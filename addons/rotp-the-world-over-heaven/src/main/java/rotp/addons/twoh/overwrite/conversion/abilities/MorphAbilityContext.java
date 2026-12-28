@@ -16,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import rotp.addons.twoh.TwohRaycast;
 import rotp.addons.twoh.net.MorphAbilityPayload;
 import rotp.core.api.entity.PlayerForms;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
@@ -71,6 +72,29 @@ final class MorphAbilityContext {
 
     @Nullable
     LivingEntity target(double range, boolean throughBlocks) {
+        var hit = pick(range, throughBlocks, false);
+        return hit == null ? null : hit.owner();
+    }
+
+    record AttackTarget(Entity contact, LivingEntity owner) {
+        Vec3 aimPoint() {
+            return contact == owner ? owner.getEyePosition() : contact.getBoundingBox().getCenter();
+        }
+
+        boolean present() {
+            return !owner.isRemoved() && !contact.isRemoved()
+                    && (contact == owner || contact.isPickable()
+                    && TargetContacts.byId(owner.level(), contact.getId()) == contact);
+        }
+    }
+
+    @Nullable
+    AttackTarget attackTarget(double range, boolean throughBlocks) {
+        return pick(range, throughBlocks, true);
+    }
+
+    @Nullable
+    private AttackTarget pick(double range, boolean throughBlocks, boolean allowParts) {
         Vec3 from = player.getEyePosition();
         Vec3 to = from.add(direction.scale(range));
         if (!throughBlocks) {
@@ -81,11 +105,11 @@ final class MorphAbilityContext {
             }
         }
         var hit = TwohRaycast.clipEntities(level, player, from, to,
-                candidate -> candidate instanceof LivingEntity living && canAffect(living)
+                candidate -> (allowParts ? TargetContacts.owner(candidate) : candidate) instanceof LivingEntity living && canAffect(living)
                         && candidate.isPickable()
                         && (throughBlocks || !PerceptionBlockers.isBlocked(player, living, PerceptionBlockers.Sight.AIM)),
                 0);
-        return hit == null ? null : (LivingEntity) hit.getEntity();
+        return hit == null ? null : new AttackTarget(hit.getEntity(), (LivingEntity) TargetContacts.owner(hit.getEntity()));
     }
 
     boolean canAffect(LivingEntity target) {

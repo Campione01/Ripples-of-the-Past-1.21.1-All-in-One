@@ -18,6 +18,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
@@ -27,6 +28,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.weatherreport.WeatherReportAddon;
@@ -171,6 +173,50 @@ public final class WeatherReportCloudShieldReachGameTests {
             user.discard();
         }
         helper.succeed();
+    }
+
+    // The gift reaches 8 blocks at size 1; the user's body size scales it.
+    @GameTest(template = "empty", batch = "wr_reach_size", timeoutTicks = 40)
+    public static void theGiftReachesByTheUsersBodySize(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer user = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "wr-size"));
+        try {
+            Vec3 pos = helper.absoluteVec(new Vec3(2.5D, 3.0D, 1.5D));
+            user.setNoGravity(true);
+            user.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
+            helper.assertTrue(level.addFreshEntity(user), "Could not add the Weather Report user");
+            StandPower power = PowerClass.STAND.attachGet(user);
+            helper.assertTrue(StandPowerTransitions.insert(power,
+                            new StandInstance(WeatherReportAddon.WEATHER_REPORT.get())).status()
+                            == StandPowerTransitions.Status.APPLIED,
+                    "Could not grant Weather Report to the user");
+            power.setStamina(power.getMaxStamina());
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean near = giftReaches(helper, user, power, 6.0D);
+                boolean far = giftReaches(helper, user, power, 10.5D);
+                helper.assertTrue(near == size >= 1.0D && far == size > 1.0D, "At size " + size
+                        + " the gift reached a cow 6 blocks away: " + near + ", 10.5 blocks away: " + far);
+            }
+            LOGGER.info("R775_WR_SIZE_PASS cloud_shield_gift ");
+        }
+        finally {
+            user.discard();
+        }
+        helper.succeed();
+    }
+
+    private static boolean giftReaches(GameTestHelper helper, Player user, StandPower power, double up) {
+        Cow cow = EntityType.COW.create(helper.getLevel());
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        cow.setPos(user.getEyePosition().add(0.0D, up, 0.0D));
+        helper.assertTrue(helper.getLevel().addFreshEntity(cow), "Could not add the target");
+        LivingComponentAction.getComponent(user).entityAim.setTarget(new ActionTarget(cow));
+        boolean reaches = power.getAbility(WeatherReportAddon.GIVE_CLOUD_SHIELD_NAME).checkConditions(power).isPositive();
+        LivingComponentAction.getComponent(user).entityAim.setTarget(ActionTarget.EMPTY);
+        cow.discard();
+        return reaches;
     }
 
     private static String why(ConditionCheck check) {

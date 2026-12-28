@@ -125,7 +125,8 @@ public final class TwohAscensionRite {
         end(player, false);
     }
 
-    static void loggedOut(ServerPlayer player) {
+    /** This body does not come back: he logs out, or a rewind gives him another. No Stand returns to it. */
+    static void abandoned(ServerPlayer player) {
         Rite rite = ACTIVE.remove(player);
         if (rite != null) {
             TwohVoice.stopAscensionPhrases(player, rite.voice);

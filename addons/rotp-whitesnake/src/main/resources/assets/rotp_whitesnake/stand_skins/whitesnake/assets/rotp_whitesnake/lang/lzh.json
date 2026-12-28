@@ -32,8 +32,6 @@
     "gui.rotp_whitesnake.inject_effect.unlocked":  "已解效果：%s",
     "gui.rotp_whitesnake.inject_effect.close":  "闔",
     "gui.rotp_whitesnake.inject_effect.search":  "尋效……",
-    "gui.rotp_whitesnake.inject_effect.no_favorites":  "未有所藏之效",
-    "gui.rotp_whitesnake.inject_effect.empty":  "無可用之效",
     "effect.rotp_whitesnake.explosion":  "爆",
     "effect.rotp_whitesnake.instant_kill":  "瞬殺",
     "tooltip.rotp_whitesnake.disc.blank":  "空白：以白蛇注效",

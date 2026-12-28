@@ -1,5 +1,8 @@
 package rotp.addons.tickettoride.state;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.Entity;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -271,7 +274,9 @@ public final class TicketToRideBehaviorService {
             if (target.isAlive()) {
                 damage = target.getMaxHealth() * 0.3F + 6.0F;
                 try (var running = StandDamageContext.enter(TearsHazardService.markersStand(target))) {
-                    target.hurt(target.damageSources().magic(), damage);
+                    UUID caster = horseOwner(horse);
+                    Entity owner = caster != null ? level.getEntity(caster) : null;
+                    Elements.hurtAs(target, DamageTypes.MAGIC, damage, owner, horse);
                 }
             }
             if (target.isAlive()) {
@@ -284,8 +289,8 @@ public final class TicketToRideBehaviorService {
                         target.getSoundSource(), 1.0F, 1.0F);
             }
             if (horse.isAlive()) {
-                horse.hurt(horse.damageSources().magic(),
-                        damage * 0.6F + 5.0F);
+                Elements.hurtAs(horse, DamageTypes.MAGIC,
+                        damage * 0.6F + 5.0F, null, null);
                 level.playSound(null, horse.getX(), horse.getY(),
                         horse.getZ(), SoundEvents.HORSE_HURT,
                         horse.getSoundSource(), 1.0F, 1.0F);

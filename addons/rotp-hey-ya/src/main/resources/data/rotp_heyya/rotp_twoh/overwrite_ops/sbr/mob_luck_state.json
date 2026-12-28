@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "batch": false,
+  "targets": ["mob"],
+  "beneficial": true,
+  "base_cost": 15,
+  "options": ["extra_rolls", "no_bonus", "save", "strip_save"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_heyya:mob_luck_state"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

@@ -1,0 +1,6 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "ripples_balls:detonator", "required": false }
+  ]
+}

@@ -74,11 +74,11 @@ public final class TwohOvertimeForecastGameTests {
             TwohSoulEnergy.set(owner, 1000);
             helper.assertTrue(TwohTimeStop.canAffordExtension(owner, segment, 0),
                     "TWOH-2_PREMISE: an owner with overtime on and 1000 souls was forecast not to pay");
-            TwohOvertimePreferences.update(owner, false, true, false);
+            TwohOvertimePreferences.update(owner, false, true);
             helper.assertTrue(!TwohTimeStop.canAffordExtension(owner, segment, 0)
                             && !TwohTimeStop.canAffordExtension(owner, segment, 7),
                     "TWOH-2 an owner who switched automatic overtime off was forecast to pay");
-            TwohOvertimePreferences.update(owner, true, true, false);
+            TwohOvertimePreferences.update(owner, true, true);
             helper.assertTrue(TwohTimeStop.canAffordExtension(owner, segment, 0),
                     "TWOH-2 an owner who switched automatic overtime on again was forecast not to pay");
         }
@@ -278,11 +278,11 @@ public final class TwohOvertimeForecastGameTests {
     }
 
     /** Everything a forecast could change: the souls, the ledger of the paid seconds, what the owner was sent. */
-    private record Snapshot(long souls, long processId, int seconds, TwohTimeStop.Drain drain, boolean ledger, int sent) {}
+    private record Snapshot(long souls, long processId, int seconds, long costPerSecond, boolean ledger, int sent) {}
 
     private static Snapshot snapshot(Owner owner) {
         return new Snapshot(TwohSoulEnergy.get(owner), TwohTimeStop.runningProcessId(owner), TwohTimeStop.processElapsedSeconds(owner),
-                TwohTimeStop.currentDrain(owner), TwohTimeStop.hasOvertimeLedger(owner.serverLevel()), owner.sent.size());
+                TwohTimeStop.costPerSecond(owner), TwohTimeStop.hasOvertimeLedger(owner.serverLevel()), owner.sent.size());
     }
 
     /** The prices of the overtime as the test needs them; the values of the server config are put back on close. */

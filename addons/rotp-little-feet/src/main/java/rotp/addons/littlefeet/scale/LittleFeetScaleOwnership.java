@@ -14,6 +14,17 @@ final class LittleFeetScaleOwnership {
     // Owner -> the Stand instance its leases were cut with.
     private final Map<UUID, Object> standBindings =
             new LinkedHashMap<>();
+    private final Map<UUID, Long> lastRecoveryStep = new LinkedHashMap<>();
+
+    void markRecoveryStep(UUID targetId, long now) {
+        lastRecoveryStep.put(targetId, now);
+    }
+
+    boolean isAdapting(UUID targetId, long now) {
+        Long last = lastRecoveryStep.get(targetId);
+        // Recovery runs every four ticks. After it stops, hits keep the original deadline again.
+        return last != null && now - last <= 4;
+    }
 
     void bindStand(UUID ownerId, Object stand) {
         if (ownerTargets.containsKey(ownerId)) {
@@ -75,6 +86,7 @@ final class LittleFeetScaleOwnership {
         if (owners == null || owners.remove(ownerId) == null) {
             return false;
         }
+        lastRecoveryStep.remove(targetId);
         if (owners.isEmpty()) {
             targetOwners.remove(targetId);
         }
@@ -89,6 +101,7 @@ final class LittleFeetScaleOwnership {
     }
 
     Set<UUID> removeTarget(UUID targetId) {
+        lastRecoveryStep.remove(targetId);
         Map<UUID, Long> removed = targetOwners.remove(targetId);
         if (removed == null) {
             return Set.of();
@@ -115,6 +128,7 @@ final class LittleFeetScaleOwnership {
         for (UUID targetId : owned) {
             Map<UUID, Long> owners = targetOwners.get(targetId);
             if (owners != null && owners.remove(ownerId) != null) {
+                lastRecoveryStep.remove(targetId);
                 removedTargets.add(targetId);
                 if (owners.isEmpty()) {
                     targetOwners.remove(targetId);
@@ -141,6 +155,7 @@ final class LittleFeetScaleOwnership {
         targetOwners.clear();
         ownerTargets.clear();
         standBindings.clear();
+        lastRecoveryStep.clear();
     }
 
     private void dropOwner(UUID ownerId) {

@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.customobjects.entity_projectile.BladeHatEntity;
 import rotp.core.customobjects.entity_projectile.ClackersEntity;
@@ -34,6 +35,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -309,6 +311,11 @@ public final class KraftWorkLockService {
         return true;
     }
 
+    public static double lockRange(LivingEntity owner) {
+        return KraftWorkSpec.LOCK_RANGE
+                * StandUserSize.stand(owner).rangeScale();
+    }
+
     public static int releaseProjectiles(
             LivingEntity owner, ReleaseFilter filter) {
         if (!(owner.level() instanceof ServerLevel level)) {
@@ -317,7 +324,7 @@ public final class KraftWorkLockService {
         AABB search = owner.getBoundingBox().inflate(
                 filter == ReleaseFilter.NEARBY
                         ? KraftWorkSpec.RELEASE_PROJECTILE_REACH
-                        : KraftWorkSpec.LOCK_RANGE);
+                        : lockRange(owner));
         List<Entity> locked = new ArrayList<>();
         for (Entity projectile :
                 level.getEntities(
@@ -374,6 +381,7 @@ public final class KraftWorkLockService {
                         level.dimension().location().toString())
                 || owner.distanceToSqr(entity)
                         > KraftWorkSpec.LOCK_RANGE_SQR
+                                * Mth.square(StandUserSize.stand(owner).rangeScale())
                 || !KraftWorkAddon.isKraftWorkUser(owner)
                 || entity instanceof LivingEntity living
                         && !(living instanceof ArmorStand
@@ -1027,7 +1035,8 @@ public final class KraftWorkLockService {
                 && !target.isRemoved()
                 && target.level() == owner.level()
                 && owner.distanceToSqr(target)
-                        <= KraftWorkSpec.LOCK_RANGE_SQR;
+                        <= KraftWorkSpec.LOCK_RANGE_SQR
+                                * Mth.square(StandUserSize.stand(owner).rangeScale());
     }
 
     /**

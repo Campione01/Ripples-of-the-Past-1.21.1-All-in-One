@@ -1,5 +1,11 @@
 package rotp.addons.bastet.magnet;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
+import rotp.core.api.interplay.Elements;
+import net.minecraft.core.SectionPos;
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -8,8 +14,13 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -21,6 +32,7 @@ import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -44,11 +56,15 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 
 /** 1.16 MagnetForceHandler: what a magnetized creature does to iron around it, and what it does to the creature. */
 public final class MagnetForceHandler {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final boolean ANUBIS_LOADED = ModList.get().isLoaded("rotp_anubis");
     public static final double BASE_RADIUS = 5.0D;
     public static final double MAX_RADIUS = 15.0D;
     public static final String ITEM_OWNER_TAG = "BastetMagnetOwner";
@@ -87,16 +103,25 @@ public final class MagnetForceHandler {
             Blocks.STONECUTTER, Blocks.SMITHING_TABLE, Blocks.GRINDSTONE, Blocks.CHAIN,
             Blocks.LANTERN, Blocks.SOUL_LANTERN, Blocks.LODESTONE);
 
-    // isIronItem depends only on the item and the recipes, so its answers hold until the recipes reload
+    // Only recipe answers are shared between stacks of the same item.
     private static final Map<Item, Boolean> IRON_ITEM_CACHE = new IdentityHashMap<>();
     @Nullable
     private static RecipeManager cachedRecipes;
 
     private MagnetForceHandler() {}
 
-    /** 5 blocks as the creature is magnetized, growing to 15 as the magnetization runs out. */
+    public static void clearCaches() {
+        IRON_ITEM_CACHE.clear();
+        cachedRecipes = null;
+    }
+
+    /**
+     * 5 blocks as the creature is magnetized, growing to 15 as the magnetization runs out, and following the body
+     * size of the outlet's user.
+     */
     public static double getRadius(LivingEntity entity) {
-        return BASE_RADIUS + (MAX_RADIUS - BASE_RADIUS) * MagnetizedData.getProgress(entity);
+        return (BASE_RADIUS + (MAX_RADIUS - BASE_RADIUS) * MagnetizedData.getProgress(entity))
+                * StandUserSize.moveSizeScale(MagnetizedData.outletUser(entity));
     }
 
     /** 1.16: a player with a Stand; no other creature counts. */
@@ -224,9 +249,37 @@ public final class MagnetForceHandler {
         return null;
     }
 
+    // The cube of a large user's outlet holds hundreds of thousands of blocks, and the search runs every tick.
+    private static LongSet ironSections(Level level, Vec3 pos, int r) {
+        LongSet sections = new LongOpenHashSet();
+        int minY = Math.max(level.getMinSection(), SectionPos.blockToSectionCoord(Mth.floor(pos.y - r)));
+        int maxY = Math.min(level.getMaxSection() - 1, SectionPos.blockToSectionCoord(Mth.floor(pos.y + r)));
+        int maxX = SectionPos.blockToSectionCoord(Mth.floor(pos.x + r));
+        int maxZ = SectionPos.blockToSectionCoord(Mth.floor(pos.z + r));
+        for (int x = SectionPos.blockToSectionCoord(Mth.floor(pos.x - r)); x <= maxX; x++) {
+            for (int z = SectionPos.blockToSectionCoord(Mth.floor(pos.z - r)); z <= maxZ; z++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk == null) {
+                    continue;
+                }
+                for (int y = minY; y <= maxY; y++) {
+                    if (chunk.getSection(level.getSectionIndexFromSectionY(y))
+                            .maybeHas(MagnetForceHandler::isIronBlock)) {
+                        sections.add(SectionPos.asLong(x, y, z));
+                    }
+                }
+            }
+        }
+        return sections;
+    }
+
     // 1.16: the cube of the given radius around pos, visited at the given step, nearest block centre first found wins
     @Nullable
     private static BlockPos findNearestIronBlock(Level level, Vec3 pos, int r, int step) {
+        LongSet ironSections = ironSections(level, pos, r);
+        if (ironSections.isEmpty()) {
+            return null;
+        }
         BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
         BlockPos nearest = null;
         double nearestDist = Double.MAX_VALUE;
@@ -234,6 +287,10 @@ public final class MagnetForceHandler {
             for (int y = -r; y <= r; y += step) {
                 for (int z = -r; z <= r; z += step) {
                     mutable.set(pos.x + x, pos.y + y, pos.z + z);
+                    if (!ironSections.contains(SectionPos.asLong(mutable))) {
+                        z += (15 - (mutable.getZ() & 15)) / step * step;
+                        continue;
+                    }
                     if (isIronBlock(level.getBlockState(mutable))) {
                         double dist = pos.distanceToSqr(
                                 mutable.getX() + 0.5D, mutable.getY() + 0.5D, mutable.getZ() + 0.5D);
@@ -257,7 +314,16 @@ public final class MagnetForceHandler {
         int attached = 0;
         UUID entityId = entity.getUUID();
         AABB hitbox = entity.getBoundingBox().inflate(0.3D);
-        for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, around(pos, radius))) {
+        Vec3 target = pos.add(0.0D, entity.getBbHeight() * 0.5D, 0.0D);
+        for (Entity candidate : level.getEntitiesOfClass(Entity.class, around(pos, radius),
+                e -> e instanceof ItemEntity || ANUBIS_LOADED && AnubisBlades.isBlade(e))) {
+            if (!(candidate instanceof ItemEntity item)) {
+                // Anubis keeps the blade, its flight and its own rules for a hit or a pickup.
+                if (!hitbox.intersects(candidate.getBoundingBox())) {
+                    pullToward(candidate, target);
+                }
+                continue;
+            }
             ItemStack stack = item.getItem();
             if (!isIronItem(stack, level)) {
                 continue;
@@ -277,8 +343,6 @@ public final class MagnetForceHandler {
             item.setNoGravity(true);
             item.lifespan = Integer.MAX_VALUE;
             item.setPickUpDelay(Integer.MAX_VALUE);
-            Vec3 target = pos.add(0.0D, entity.getBbHeight() * 0.5D, 0.0D);
-            Vec3 dir = target.subtract(item.position());
             if (hitbox.intersects(item.getBoundingBox())) {
                 item.setDeltaMovement(Vec3.ZERO);
                 item.hurtMarked = true;
@@ -287,7 +351,7 @@ public final class MagnetForceHandler {
                     float damage = getItemDamage(stack, entity);
                     if (damage > 0.0F) {
                         try (var running = StandDamageContext.enter(MagnetizedData.bastetPowerNear(entity))) {
-                            entity.hurt(entity.damageSources().generic(), damage);
+                            Elements.hurtAs(entity, DamageTypes.GENERIC, damage, MagnetizedData.outletUser(entity), item);
                         }
                         applySharpEnchantEffects(stack, entity);
                         nbt.putBoolean(ITEM_HURT_TAG, true);
@@ -295,12 +359,17 @@ public final class MagnetForceHandler {
                 }
             }
             else {
-                item.setDeltaMovement(item.getDeltaMovement().add(dir.normalize().scale(0.2D)));
-                item.hurtMarked = true;
+                pullToward(item, target);
                 attached += stack.getCount();
             }
         }
         return attached;
+    }
+
+    private static void pullToward(Entity item, Vec3 target) {
+        Vec3 dir = target.subtract(item.position());
+        item.setDeltaMovement(item.getDeltaMovement().add(dir.normalize().scale(0.2D)));
+        item.hurtMarked = true;
     }
 
     /*
@@ -435,7 +504,8 @@ public final class MagnetForceHandler {
             String key = IRON_BLOCK_HURT_PREFIX + nearest.getX() + "_" + nearest.getY() + "_" + nearest.getZ();
             if (!nbt.getBoolean(key)) {
                 try (var running = StandDamageContext.enter(MagnetizedData.bastetPowerNear(entity))) {
-                    entity.hurt(entity.damageSources().generic(), 5.0F);
+                    LivingEntity user = MagnetizedData.outletUser(entity);
+                    Elements.hurtAs(entity, DamageTypes.GENERIC, 5.0F, user, user);
                 }
                 nbt.putBoolean(key, true);
             }
@@ -483,7 +553,7 @@ public final class MagnetForceHandler {
         if (stack.isEmpty()) {
             return false;
         }
-        if (isDirectIronItem(stack)) {
+        if (isDirectIronItem(stack) || ANUBIS_LOADED && AnubisBlades.isIron(stack)) {
             return true;
         }
         if (level == null) {
@@ -509,8 +579,8 @@ public final class MagnetForceHandler {
         if (depth > 3) {
             return false;
         }
-        try {
-            for (RecipeHolder<?> holder : level.getRecipeManager().getRecipes()) {
+        for (RecipeHolder<?> holder : level.getRecipeManager().getRecipes()) {
+            try {
                 if (!(holder.value() instanceof CraftingRecipe crafting) || crafting.isSpecial()) {
                     continue;
                 }
@@ -529,11 +599,12 @@ public final class MagnetForceHandler {
                     }
                 }
             }
-            return false;
+            catch (RuntimeException e) {
+                LogOnce.warn(LOGGER, holder.id(), "Recipe {} fails when its parts are read; Bastet does not count it as iron",
+                        holder.id(), e);
+            }
         }
-        catch (RuntimeException e) {
-            return false;
-        }
+        return false;
     }
 
     public static boolean isIronBlock(BlockState state) {

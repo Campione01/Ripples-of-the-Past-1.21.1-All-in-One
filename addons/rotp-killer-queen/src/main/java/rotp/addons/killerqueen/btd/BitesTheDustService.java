@@ -27,6 +27,7 @@ import rotp.core.api.fate.LedgerSession;
 import rotp.core.api.fate.SettledNode;
 import rotp.core.api.history.ChainRequest;
 import rotp.core.api.history.ChainSession;
+import rotp.core.api.history.HistoryCloseReason;
 import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistoryRefusal;
@@ -37,8 +38,12 @@ import rotp.core.api.history.RewindTransaction;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.rollback.AtomicRollbackJournal;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.stand.WorldEffects;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.api.time.event.BitesTheDustDetonateEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.api.time.event.TimeEraseRunningEvent;
@@ -47,12 +52,14 @@ import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
+import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
 import rotp.core.subsystems.target.ActionTargetRange;
@@ -75,9 +82,14 @@ import rotp.addons.killerqueen.network.BtdTargetCuePayload;
 import rotp.addons.killerqueen.network.BtdTriggerCuePayload;
 import rotp.addons.killerqueen.state.KillerQueenState;
 import rotp.addons.killerqueen.state.KillerQueenStateService;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -85,6 +97,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -97,7 +110,11 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -122,6 +139,7 @@ import org.slf4j.Logger;
  */
 public final class BitesTheDustService {
     public static final ResourceLocation SOURCE = KillerQueenAddon.id("bites_the_dust");
+    private static final ResourceLocation RETURN_TO_ZERO = ResourceLocation.fromNamespaceAndPath("geraddon", "return_to_zero");
     private static final TicketType<UUID> HOST_TICKET = TicketType.create("rotp_kq_btd_host", Comparator.<UUID>naturalOrder());
     // Region distance 2 is ticket level 31, so only the centre chunk ticks entities.
     private static final int HOST_TICKET_DISTANCE = 2;
@@ -190,8 +208,9 @@ public final class BitesTheDustService {
     private static final Map<MinecraftServer, Map<UUID, Press>> PRESSES = new WeakHashMap<>();
     // King Crimson's erasers by the server tick their running erase was last heard (TimeEraseRunningEvent)
     private static final Map<MinecraftServer, Map<UUID, Integer>> ERASING = new WeakHashMap<>();
-    // T9: until this server tick every player is protected and the server takes no interaction
-    private static final Map<MinecraftServer, Integer> HELD_STILL_UNTIL = new WeakHashMap<>();
+    static final String BORN_TAG = "rotp_zkq_btd_born";
+    // T9: the holds, by the user whose rewind each belongs to
+    private static final Map<MinecraftServer, Map<UUID, Hold>> HOLDS = new WeakHashMap<>();
 
     private static final Map<Entity, CrackWindow> CRACK_WINDOWS = new WeakHashMap<>();
 
@@ -204,6 +223,8 @@ public final class BitesTheDustService {
         NO_MARKER("killer_queen_btd_no_marker"),
         WRONG_OWNER("killer_queen_btd_wrong_owner"),
         HISTORY_NOT_READY("killer_queen_btd_history_not_ready"),
+        HISTORY_BUDGET("killer_queen_btd_history_budget"),
+        ENTITY_LIMIT("killer_queen_btd_entity_limit"),
         UNLOADED_TARGET("killer_queen_btd_unloaded_target"),
         COMMIT_FAILED("killer_queen_btd_commit_failed"),
         NO_GRAB("killer_queen_btd_needs_grab"),
@@ -310,6 +331,21 @@ public final class BitesTheDustService {
 
     record HeldDeath(UUID owner, long heldAt, LivingEntity body) {}
 
+    /**
+     * @param rewindPoint the game time the rewind goes back to
+     * @param until       the last server tick of the hold
+     */
+    private record Hold(UUID owner, long rewindPoint, int until) {
+        boolean isOn(MinecraftServer server) {
+            return server.getTickCount() <= until;
+        }
+
+        /** Whether a rule of the core's TimeImmunities leaves them out of the rewind. */
+        boolean spares(Entity entity) {
+            return TimeImmunities.exemptFromRewind(entity, rewindPoint, new TimeImmunities.Rewinder(SOURCE, owner));
+        }
+    }
+
     record ChargeRecording(LedgerRecording recording, int startTick) {}
 
     // a fired press waiting for its hold, then the chain's rewind (DESIGN 3.3)
@@ -318,6 +354,9 @@ public final class BitesTheDustService {
         final UUID host;
         final Ledger settled;
         final int landingAge;
+        @Nullable StandPower payer;
+        float staminaPaid;
+        int cooldownSet = -1;
         // the ones its blast takes: they crack now and burst at CRACK_TICKS, a look only (G7)
         final List<UUID> cracked;
         int age;
@@ -595,7 +634,7 @@ public final class BitesTheDustService {
                 || stand == null
                 || !validVictim(owner, host)
                 || isOtherUsersVictim(owner, host)
-                || stand.distanceTo(host) > LODGE_RANGE
+                || stand.distanceTo(host) > LODGE_RANGE * StandUserSize.stand(owner).reachScale()
                 || power.isAbilityOnCooldown(KillerQueenAddon.PUT_DUST_NAME)
                 || power.usesStamina() && !power.isStaminaInfinite() && power.getStamina() < LODGE_STAMINA) {
             return false;
@@ -618,7 +657,7 @@ public final class BitesTheDustService {
                 || !host.isAlive()
                 || stand == null
                 || stand.getId() != run.standId
-                || stand.distanceTo(host) > LODGE_RANGE
+                || stand.distanceTo(host) > LODGE_RANGE * StandUserSize.stand(owner).reachScale()
                 || TimeStopState.shouldFreezeOnServer(owner)
                 || rotp.core.init.ModStatusEffects.isStunned(stand)) {
             run.phase = Phase.MARKED;
@@ -636,7 +675,7 @@ public final class BitesTheDustService {
         }
         power.setAbilityCooldown(KillerQueenAddon.PUT_DUST_NAME, LODGE_COOLDOWN_TICKS);
         long age = server.overworld().getGameTime() - run.markGameTime;
-        run.hostAtMark = host.tickCount >= age;
+        run.hostAtMark = !bornAfter(host, run.markGameTime, age);
         bindHost(owner, run, host);
         // 3.11: one bomb at a time
         KillerQueenStateService.clearPrimaryBomb(owner);
@@ -650,7 +689,7 @@ public final class BitesTheDustService {
                 owner.serverLevel().getDayTime(), dayTimeAtMark(owner)));
         run.phase = Phase.HOLD_LODGE;
         run.holdAge = 0;
-        holdStill(server, HOLD_TICKS + AFTER_LANDING_PROTECTION_TICKS);
+        holdStill(server, run.owner, run.session.markGameTime(), HOLD_TICKS + AFTER_LANDING_PROTECTION_TICKS);
     }
 
     private static void bindHost(ServerPlayer owner, Run run, LivingEntity host) {
@@ -722,9 +761,15 @@ public final class BitesTheDustService {
         ResetResult check = checkPress(owner);
         MinecraftServer server = owner.getServer();
         ChainSession chain = server != null ? chain(server) : null;
-        if (check == ResetResult.SUCCESS && (chain == null || !chain.canRewind()
-                || PRESSES.getOrDefault(server, Map.of()).containsKey(owner.getUUID()))) {
-            check = ResetResult.NO_CHECKPOINT;
+        if (check == ResetResult.SUCCESS && (chain == null || !chain.canRewind())) {
+            check = pressFailure(HistoryRuntime.checkpointRefusal(chain));
+        } else if (check == ResetResult.SUCCESS && PRESSES.getOrDefault(server, Map.of()).containsKey(owner.getUUID())) {
+            check = ResetResult.COMMIT_FAILED;
+        } else if (check == ResetResult.SUCCESS) {
+            HistoryRefusal refusal = HistoryRuntime.rewindRefusal(chain);
+            if (refusal != HistoryRefusal.NONE) {
+                check = pressFailure(refusal);
+            }
         }
         if (check != ResetResult.SUCCESS) {
             pressStopped(owner);
@@ -770,7 +815,8 @@ public final class BitesTheDustService {
                 PRESS_REWIND_TICKS, level.getDayTime(), level.getDayTime() - age));
         PRESSES.computeIfAbsent(server, ignored -> new HashMap<>()).put(owner.getUUID(),
                 new Press(owner.getUUID(), host.getUUID(), settledBlast, age, cracked));
-        holdStill(server, PRESS_REWIND_TICKS + AFTER_LANDING_PROTECTION_TICKS);
+        holdStill(server, owner.getUUID(), chain.landingGameTime(),
+                PRESS_REWIND_TICKS + AFTER_LANDING_PROTECTION_TICKS);
         return ResetResult.SUCCESS;
     }
 
@@ -864,6 +910,15 @@ public final class BitesTheDustService {
                     && power.getPowerType() == KillerQueenAddon.KILLER_QUEEN.get()
                     && !power.isSummoned()) {
                 power.getPowerType().summon(owner, power);
+            }
+            if (cause == EndCause.SESSION_CLOSED) {
+                HistoryCloseReason reason = run.session.closeReason();
+                if (reason == HistoryCloseReason.BUDGET) {
+                    owner.displayClientMessage(Component.translatable("rotp_zkq.bites_the_dust.mark_closed_budget"), false);
+                } else if (reason == HistoryCloseReason.FAILED || reason == HistoryCloseReason.LEVEL_UNLOADED
+                        || reason == HistoryCloseReason.BARRIER || reason == HistoryCloseReason.MARK_UNDONE) {
+                    owner.displayClientMessage(Component.translatable("rotp_zkq.bites_the_dust.mark_closed"), false);
+                }
             }
         }
         LOGGER.info("Bites the Dust of {} ended: {}", run.owner, cause);
@@ -1363,7 +1418,7 @@ public final class BitesTheDustService {
         }
         if (age == USER_VOICE_TICK) {
             trigger.level().playSound(null, trigger.blockPosition(),
-                    KillerQueenAddon.USER_BITES_THE_DUST.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+                    KillerQueenAddon.USER_BITES_THE_DUST.get(), SoundSource.VOICE, 1.0F, 1.0F);
         }
         if (age == STAND_VOICE_TICK) {
             trigger.level().playSound(null, trigger.blockPosition(),
@@ -1387,7 +1442,8 @@ public final class BitesTheDustService {
      * excepted (3.6). The lodge's bomb takes its trigger alone (G7).
      */
     public static List<LivingEntity> targets(ServerLevel level, Vec3 centre, @Nullable Entity host, UUID owner) {
-        double range = KillerQueenConfig.blastRange();
+        double range = KillerQueenConfig.blastRange()
+                * StandUserSize.stand(level.getPlayerByUUID(owner)).moveSizeScale();
         List<LivingEntity> found = new ArrayList<>(level.getEntitiesOfClass(
                 LivingEntity.class,
                 new AABB(centre, centre).inflate(range),
@@ -1444,8 +1500,8 @@ public final class BitesTheDustService {
                 case DETONATE -> hit.add(target);
             }
         }
-        run.triggerPlayer = null;
         if (hit.isEmpty()) {
+            run.triggerPlayer = null;
             sendCracks(trigger, 0);
             run.phase = Phase.LODGED;
             return;
@@ -1479,6 +1535,7 @@ public final class BitesTheDustService {
         sendCracks(trigger, 0);
         // G7 (D3): a blast that struck nobody (a target gone Creative meanwhile) rewinds nothing
         if (places.isEmpty()) {
+            run.triggerPlayer = null;
             run.phase = Phase.LODGED;
             return;
         }
@@ -1502,7 +1559,8 @@ public final class BitesTheDustService {
         run.guard.discard(level);
         run.phase = Phase.HOLD_DETONATION;
         run.holdAge = 0;
-        holdStill(server, DETONATION_HOLD_TICKS + AFTER_LANDING_PROTECTION_TICKS);
+        holdStill(server, run.owner, run.session.markGameTime(),
+                DETONATION_HOLD_TICKS + AFTER_LANDING_PROTECTION_TICKS);
     }
 
     // ---------------------------------------------------------------- held death (3.7)
@@ -1608,19 +1666,21 @@ public final class BitesTheDustService {
         if (body != null && body.isAlive()) {
             body.setInvulnerable(false);
             body.setInvisible(false);
-            body.hurt(body.damageSources().genericKill(), Float.MAX_VALUE);
+            body.hurt(SaintCorpseHolders.asAttack(body.damageSources().genericKill()), Float.MAX_VALUE);
         }
     }
 
     // at the landing the rewind has put a new body in each held one's place; one it left (out of its range) is let go
-    // as it is, and its death comes due with the rest of the fate
-    private static void forgetHeldDeaths(MinecraftServer server, UUID owner) {
+    // as it is, and its death comes due with the rest of the fate. One whom a rule spares has no fate to come and stays
+    // held
+    private static void forgetHeldDeaths(MinecraftServer server, UUID owner, Set<UUID> spared) {
         Map<UUID, HeldDeath> held = HELD.get(server);
         if (held == null) {
             return;
         }
-        held.values().removeIf(death -> {
-            if (!owner.equals(death.owner())) {
+        held.entrySet().removeIf(entry -> {
+            HeldDeath death = entry.getValue();
+            if (!owner.equals(death.owner()) || spared.contains(entry.getKey())) {
                 return false;
             }
             if (!death.body().isRemoved()) {
@@ -1645,7 +1705,8 @@ public final class BitesTheDustService {
         if (host != null && host.level() instanceof ServerLevel level) {
             run.guard.discard(level);
         }
-        RewindRequest request = new RewindRequest(untouched, run.owner).respectingTimeImmunities();
+        RewindRequest asked = new RewindRequest(untouched, run.owner).respectingTimeImmunities();
+        run.triggerPlayer = null;
         run.phase = Phase.LODGED;
         boolean queued = WorldHistory.runAtSafePoint(server, () -> {
             if (runs(server).get(run.owner) != run) {
@@ -1653,15 +1714,18 @@ public final class BitesTheDustService {
             }
             // DESIGN 12.6: cut, the rewind, then the fate, in this one safe point
             Ledger ledger = detonation && run.recording != null && run.recording.open() ? run.recording.cut() : null;
-            // after the cut, so that the fate does not record it
-            reviveTheLoopsDead(server, run);
-            RewindTransaction transaction = run.session.prepareRewind(request);
-            boolean done = transaction.ready() && transaction.run();
+            // Stage against the dead players. The core's own inverse then also sees the real pre-rewind state.
+            RewindTransaction transaction = run.session.prepareRewind(asked);
+            RewindRequest request = transaction.request();
+            Set<UUID> spared = sparedByARule(asked, request);
+            boolean done = transaction.ready() && applyRewind(server, run, request, transaction);
             if (!done) {
                 if (ledger != null) {
                     run.recording.resume();
                 }
-                LOGGER.warn("Bites the Dust rewind of {} was refused: {}", run.owner, transaction.refusal());
+                if (!transaction.ready()) {
+                    LOGGER.warn("Bites the Dust rewind of {} was refused: {}", run.owner, transaction.refusal());
+                }
                 end(server, run, EndCause.REWIND_FAILED);
                 return;
             }
@@ -1672,15 +1736,16 @@ public final class BitesTheDustService {
             if (restoredHost != null && restoredHost.isAlive()) {
                 keepHostChunk(run, restoredHost);
             }
-            protect(server, AFTER_LANDING_PROTECTION_TICKS);
-            pauseAfterLanding(server);
-            bringBackTheLoopsDead(server, run);
+            pauseAfterLanding(server,
+                    protect(server, run.owner, run.session.markGameTime(), AFTER_LANDING_PROTECTION_TICKS));
+            bringBackTheLoopsDead(server, run.diedInLoop, run.landingModes, run.loopDrops, request.untouched());
             if (ledger != null) {
                 Set<UUID> exempt = new LinkedHashSet<>(erasers(server));
                 exempt.addAll(escaped);
+                exempt.addAll(spared);
                 applyFate(server, run, ledger, exempt);
             }
-            forgetHeldDeaths(server, run.owner);
+            forgetHeldDeaths(server, run.owner, spared);
             ServerPlayer restored = server.getPlayerList().getPlayer(run.owner);
             if (restored != null) {
                 KillerQueenState state = KillerQueenAddon.state(restored);
@@ -1710,6 +1775,8 @@ public final class BitesTheDustService {
             run.creatureDamage = 0.0F;
             disarmStays(server, run);
             noteLanding(server, run);
+            // the blast has killed those a rule spares: they die here, in the loop that has just begun
+            releaseHeldDeaths(server, run.owner);
         });
         if (!queued) {
             end(server, run, EndCause.REWIND_FAILED);
@@ -1717,32 +1784,147 @@ public final class BitesTheDustService {
     }
 
     /**
+     * Whom a rule of the core's TimeImmunities keeps out of the rewind, beside those we asked to leave: the fate after
+     * it passes them by too. A host born after the mark, whom we ask to leave, has it to bear.
+     */
+    private static Set<UUID> sparedByARule(RewindRequest asked, RewindRequest effective) {
+        Set<UUID> spared = new LinkedHashSet<>(effective.untouched());
+        spared.removeAll(asked.untouched());
+        return spared;
+    }
+
+    /**
      * Pass 4d (the coordinator's ruling on row 39, owner G2 「預設全部嘗試倒流」): a player killed inside the loop comes back
      * with it. One still on his death screen is first respawned as the game respawns a dead player; the history's own
      * restore keeps the respawned player's synced data, so his client, given the dead body's, would stay on that screen.
      */
-    private static void reviveTheLoopsDead(MinecraftServer server, Run run) {
+    private static boolean applyRewind(MinecraftServer server, Run run, RewindRequest request,
+            RewindTransaction transaction) {
+        List<AtomicRollbackJournal.Entry> revivals = new ArrayList<>();
         for (UUID uuid : run.diedInLoop) {
             ServerPlayer dead = server.getPlayerList().getPlayer(uuid);
-            if (dead != null && dead.isDeadOrDying() && !dead.hasDisconnected()) {
-                ServerPlayer fresh = server.getPlayerList().respawn(dead, false, Entity.RemovalReason.KILLED);
-                fresh.connection.player = fresh;
-                LOGGER.info("Bites the Dust of {}: {}, killed inside the loop, comes back with it", run.owner,
-                        fresh.getGameProfile().getName());
+            if (dead == null || !dead.isDeadOrDying() || dead.hasDisconnected() || request.untouched().contains(uuid)) {
+                continue;
+            }
+            // A participant can fail before the core reaches its first player. Give each respawn its own inverse.
+            CompoundTag before = dead.saveWithoutId(new CompoundTag());
+            // as ServerPlayer.die showed it: with the rule off his death screen had no message
+            Component message = dead.level().getGameRules().getBoolean(GameRules.RULE_SHOWDEATHMESSAGES)
+                    ? dead.getCombatTracker().getDeathMessage() : CommonComponents.EMPTY;
+            SpawnCharge charge = SpawnCharge.of(server, dead);
+            revivals.add(AtomicRollbackJournal.entry("btd.revive." + uuid, () -> {
+                try {
+                    ServerPlayer fresh = server.getPlayerList().respawn(dead, false, Entity.RemovalReason.KILLED);
+                    fresh.connection.player = fresh;
+                } finally {
+                    // the rewind takes the death back, so also the anchor charge its respawn used
+                    if (charge != null) {
+                        charge.giveBack();
+                    }
+                }
+            }, () -> undoRevival(server, dead, before, message)));
+        }
+        // One journal step for the whole group. A respawn can throw after replacing the player, so count the attempt
+        // before it starts and leave the remaining players alone.
+        List<Runnable> attempted = new ArrayList<>(revivals.size());
+        AtomicRollbackJournal.Entry revive = AtomicRollbackJournal.entry("btd.revive", () -> {
+            for (AtomicRollbackJournal.Entry revival : revivals) {
+                attempted.add(revival.inverse());
+                revival.apply().run();
+            }
+        }, () -> undoRevivals(attempted));
+        AtomicRollbackJournal.Outcome outcome = AtomicRollbackJournal.apply(
+                List.of(revive, transaction.asJournalEntry("btd.rewind")));
+        if (!outcome.applied()) {
+            if (outcome.fullyRestored()) {
+                LOGGER.warn("Bites the Dust rewind of {} was rolled back", run.owner, outcome.failure());
+            } else {
+                LOGGER.error("Bites the Dust rewind of {} failed to roll back", run.owner, outcome.failure());
+            }
+            return false;
+        }
+        transaction.commit();
+        return transaction.committed();
+    }
+
+    private record SpawnCharge(ServerLevel level, BlockPos pos, BlockState state) {
+        @Nullable
+        static SpawnCharge of(MinecraftServer server, ServerPlayer player) {
+            BlockPos pos = player.getRespawnPosition();
+            ServerLevel level = pos != null ? server.getLevel(player.getRespawnDimension()) : null;
+            if (level == null) {
+                return null;
+            }
+            BlockState state = level.getBlockState(pos);
+            return state.getBlock() instanceof RespawnAnchorBlock ? new SpawnCharge(level, pos.immutable(), state) : null;
+        }
+
+        void giveBack() {
+            BlockState now = level.getBlockState(pos);
+            if (now != state && now.getBlock() instanceof RespawnAnchorBlock) {
+                level.setBlock(pos, state, Block.UPDATE_ALL);
             }
         }
     }
 
+    private static void undoRevivals(List<Runnable> attempted) {
+        RuntimeException failure = null;
+        for (Runnable inverse : attempted.reversed()) {
+            try {
+                inverse.run();
+            } catch (RuntimeException exception) {
+                if (failure == null) {
+                    failure = exception;
+                } else if (failure != exception) {
+                    failure.addSuppressed(exception);
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    // Restore the death without killing the player again. A second death would run death hooks and drop items twice.
+    private static void undoRevival(MinecraftServer server, ServerPlayer dead, CompoundTag before, Component message) {
+        ServerPlayer current = server.getPlayerList().getPlayer(dead.getUUID());
+        if (current == dead) {
+            return;
+        }
+        if (current == null) {
+            throw new IllegalStateException("Lost player while undoing a Bites the Dust respawn: " + dead.getUUID());
+        }
+        current.connection.player = current;
+        // PlayerList.respawn teleports through the old connection before it is rebound. Even the
+        // removed player object can now be at spawn. Send the same position the saved data restores.
+        var pos = before.getList("Pos", Tag.TAG_DOUBLE);
+        var rotation = before.getList("Rotation", Tag.TAG_FLOAT);
+        current.teleportTo(dead.serverLevel(), pos.getDouble(0), pos.getDouble(1), pos.getDouble(2),
+                rotation.getFloat(0), rotation.getFloat(1));
+        current.load(before);
+        current.inventoryMenu.broadcastFullState();
+        current.resetSentInfo();
+        current.connection.send(new ClientboundSetHealthPacket(current.getHealth(), current.getFoodData().getFoodLevel(),
+                current.getFoodData().getSaturationLevel()));
+        current.connection.send(new ClientboundPlayerCombatKillPacket(current.getId(), message));
+    }
+
     // after the rewind put them back as they were at the landing: the game mode they had then (the history leaves
-    // every player's as it is), and remove ordinary death drops to avoid duplicating restored items
-    private static void bringBackTheLoopsDead(MinecraftServer server, Run run) {
-        for (UUID uuid : run.diedInLoop) {
+    // every player's as it is), and remove ordinary death drops to avoid duplicating restored items. One the rewind
+    // left as he is (erasing, escaped) was not put back: his game mode and what his death dropped stay his.
+    static void bringBackTheLoopsDead(MinecraftServer server, Set<UUID> diedInLoop,
+            Map<UUID, net.minecraft.world.level.GameType> landingModes, Map<UUID, Set<UUID>> loopDrops,
+            Set<UUID> untouched) {
+        for (UUID uuid : diedInLoop) {
+            if (untouched.contains(uuid)) {
+                continue;
+            }
             ServerPlayer back = server.getPlayerList().getPlayer(uuid);
-            net.minecraft.world.level.GameType mode = run.landingModes.get(uuid);
+            net.minecraft.world.level.GameType mode = landingModes.get(uuid);
             if (back != null && mode != null && back.gameMode.getGameModeForPlayer() != mode) {
                 back.setGameMode(mode);
             }
-            for (UUID drop : run.loopDrops.getOrDefault(uuid, Set.of())) {
+            for (UUID drop : loopDrops.getOrDefault(uuid, Set.of())) {
                 for (ServerLevel level : server.getAllLevels()) {
                     Entity entity = level.getEntity(drop);
                     if (entity != null
@@ -1800,7 +1982,7 @@ public final class BitesTheDustService {
                 break;
             }
             if (node.subject() == null || run.fateCracks.containsKey(node) || !isBlastResult(node)
-                    || run.erasedOutOf == fate && run.erasedOutOfFate.contains(node.subject())) {
+                    || fate.isExempt(node.subject())) {
                 continue;
             }
             LivingEntity subject = findLiving(server, node.subject());
@@ -1878,10 +2060,6 @@ public final class BitesTheDustService {
             request = request.rememberedBy(playerHost.getUUID());
         }
         run.fate = FateLedger.apply(server, ledger, request).orElse(null);
-        ServerPlayer owner = server.getPlayerList().getPlayer(run.owner);
-        if (ledger.truncated() && owner != null) {
-            owner.displayClientMessage(Component.translatable("rotp_zkq.bites_the_dust.fate_truncated"), false);
-        }
     }
 
     /**
@@ -1992,33 +2170,90 @@ public final class BitesTheDustService {
         }
     }
 
+    private static ResetResult pressFailure(HistoryRefusal refusal) {
+        return switch (refusal) {
+            case BUDGET -> ResetResult.HISTORY_BUDGET;
+            case ENTITY_LIMIT -> ResetResult.ENTITY_LIMIT;
+            case NO_CHECKPOINT -> ResetResult.NO_CHECKPOINT;
+            default -> ResetResult.COMMIT_FAILED;
+        };
+    }
+
+    // Only the actual action pays. Its cost may be scaled or capped by the remaining stamina.
+    public static void pressPaid(ServerPlayer owner, StandPower power, float staminaBefore, int previousSet) {
+        Press press = PRESSES.getOrDefault(owner.getServer(), Map.of()).get(owner.getUUID());
+        if (press != null && press.payer == null) {
+            press.payer = power;
+            press.staminaPaid = Math.max(0.0F, staminaBefore - power.getStamina());
+            int currentSet = power.getAbilityCooldownSets(KillerQueenAddon.RESET_DAY_NAME);
+            if (currentSet != previousSet) {
+                press.cooldownSet = currentSet;
+            }
+        }
+    }
+
+    private static void failedPress(MinecraftServer server, Press press, ResetResult failure) {
+        ServerPlayer owner = server.getPlayerList().getPlayer(press.owner);
+        if (owner == null) {
+            return;
+        }
+        StandPower power = StandPower.get(owner);
+        if (power != null && press.payer == power && power.getPowerType() == KillerQueenAddon.KILLER_QUEEN.get()) {
+            press.payer = null;
+            if (press.staminaPaid > 0.0F) {
+                power.setStamina(power.getStamina() + press.staminaPaid);
+            }
+            if (press.cooldownSet == power.getAbilityCooldownSets(KillerQueenAddon.RESET_DAY_NAME)) {
+                power.restoreAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME, 0);
+            }
+        }
+        // The press sent the Stand away for the flight, but there is no lodge to bring it back from.
+        if (owner.isAlive() && !isLodged(owner) && power != null
+                && power.getPowerType() == KillerQueenAddon.KILLER_QUEEN.get() && !power.isSummoned()) {
+            power.getPowerType().summon(owner, power);
+        }
+        owner.displayClientMessage(ConditionCheck.message(failure.conditionKey()), true);
+    }
+
     // the world goes back to the chain's checkpoint; its landing is the bomb's node, with the grabbed creature the host
     private static void pressRewind(MinecraftServer server, ServerPlayer owner, Press press) {
         ChainSession chain = chain(server);
         if (chain == null) {
+            failedPress(server, press, ResetResult.NO_CHECKPOINT);
             return;
         }
         LivingEntity grabbed = findLiving(server, press.host);
         Set<UUID> untouched = new LinkedHashSet<>(erasers(server));
-        if (grabbed != null && grabbed.tickCount < press.landingAge) {
-            untouched.add(grabbed.getUUID());
+        // Erasure only spares this landing. A host born after the checkpoint needs protection on every loop.
+        long landingGameTime = chain.landingGameTime();
+        boolean bornAfterMark = grabbed != null && landingGameTime >= 0L
+                && bornAfter(grabbed, landingGameTime, server.overworld().getGameTime() - landingGameTime);
+        if (bornAfterMark) {
+            untouched.add(press.host);
         }
         RewindRequest request = new RewindRequest(untouched, press.owner).respectingTimeImmunities();
-        WorldHistory.runAtSafePoint(server, () -> {
+        boolean queued = WorldHistory.runAtSafePoint(server, () -> {
             RewindTransaction transaction = chain.prepareRewind(request);
             if (!(transaction.ready() && transaction.run())) {
-                LOGGER.warn("Bites the Dust's press rewind of {} was refused: {}", press.owner, transaction.refusal());
+                HistoryRefusal reason = transaction.refusal();
+                if (reason == HistoryRefusal.NO_CHECKPOINT) {
+                    reason = HistoryRuntime.checkpointRefusal(chain);
+                }
+                LOGGER.warn("Bites the Dust's press rewind of {} was refused: {}", press.owner, reason);
+                failedPress(server, press, pressFailure(reason));
                 return;
             }
             WholeWorldSession landing = chain.takeLanding();
-            protect(server, AFTER_LANDING_PROTECTION_TICKS);
-            pauseAfterLanding(server);
+            // the hold of the press runs over this second too
+            if (landing == null) {
+                return;
+            }
+            pauseAfterLanding(server,
+                    protect(server, press.owner, landing.markGameTime(), AFTER_LANDING_PROTECTION_TICKS));
             ServerPlayer restored = server.getPlayerList().getPlayer(press.owner);
             LivingEntity host = findLiving(server, press.host);
-            if (landing == null || restored == null || host == null || !validVictim(restored, host)) {
-                if (landing != null) {
-                    landing.close();
-                }
+            if (restored == null || host == null || !validVictim(restored, host)) {
+                landing.close();
                 return;
             }
             Run before = runs(server).get(press.owner);
@@ -2028,7 +2263,7 @@ public final class BitesTheDustService {
             Run run = new Run(press.owner, landing);
             run.markGameTime = restored.serverLevel().getGameTime();
             run.standWasOut = true;
-            run.hostAtMark = untouched.isEmpty();
+            run.hostAtMark = !bornAfterMark;
             runs(server).put(press.owner, run);
             KillerQueenAddon.state(restored).setBitesTheDustMarker(restored.serverLevel().getDayTime(),
                     run.markGameTime, restored.serverLevel().dimension().location(), landing.id(), List.of());
@@ -2050,9 +2285,14 @@ public final class BitesTheDustService {
             KillerQueenStateService.recallSheerHeart(restored);
             KillerQueenAddon.syncState(restored);
             run.recording = FateLedger.record(server, new LedgerRequest(SOURCE, press.owner, landing)).orElse(null);
+            Set<UUID> exempt = new LinkedHashSet<>(erasers(server));
+            exempt.addAll(sparedByARule(request, transaction.request()));
             run.fate = FateLedger.apply(server, press.settled, ApplyRequest.plain().rememberedBy(press.owner)
-                    .exempting(erasers(server).toArray(UUID[]::new))).orElse(null);
+                    .exempting(exempt.toArray(UUID[]::new))).orElse(null);
         });
+        if (!queued) {
+            failedPress(server, press, ResetResult.COMMIT_FAILED);
+        }
     }
 
     /** A running erase of King Crimson, the key, the reflex or the last chance, heard in this tick. */
@@ -2088,7 +2328,7 @@ public final class BitesTheDustService {
     /**
      * The players erasing time now (owner G3: an erase keeps its eraser out of the rewind and of the fate after it,
      * and the world still rewinds). The core posts the erase's event in each of its ticks; the rewind runs at the end of
-     * the tick.
+     * the tick, after the levels and the players, where the erase was heard if it still runs.
      */
     public static Set<UUID> erasers(MinecraftServer server) {
         Map<UUID, Integer> heard = ERASING.get(server);
@@ -2096,22 +2336,52 @@ public final class BitesTheDustService {
             return Set.of();
         }
         int now = server.getTickCount();
-        heard.values().removeIf(tick -> now - tick > 1);
+        heard.values().removeIf(tick -> tick != now);
         return Set.copyOf(heard.keySet());
+    }
+
+    /**
+     * A creature that joins a level while a Bites the Dust history runs carries the world's game time of that moment
+     * with it, through unloads, portals and restarts; tickCount starts again with each new object of it. One loaded from
+     * disk or generated with its terrain is as the history sampled it.
+     */
+    public static void creatureJoined(ServerLevel level, LivingEntity creature, boolean fromDisk) {
+        if (fromDisk || creature instanceof Player || creature.getPersistentData().contains(BORN_TAG)) {
+            return;
+        }
+        MinecraftServer server = level.getServer();
+        ChainSession chain = chain(server);
+        if (chain != null && chain.running() || !runs(server).isEmpty()) {
+            creature.getPersistentData().putLong(BORN_TAG, server.overworld().getGameTime());
+        }
+    }
+
+    /**
+     * Whether a creature came into the world after a history's mark, so that the rewind would take it away: never a
+     * player (the history restores one it marked and leaves the rest), nor one that has lived as this object since the
+     * mark.
+     */
+    static boolean bornAfter(LivingEntity creature, long markGameTime, long age) {
+        if (creature instanceof Player || creature.tickCount >= age) {
+            return false;
+        }
+        CompoundTag data = creature.getPersistentData();
+        return data.contains(BORN_TAG, Tag.TAG_LONG) && data.getLong(BORN_TAG) > markGameTime;
     }
 
     // ---------------------------------------------------------------- the hold and the protection (T9)
 
     /**
      * The hold before a rewind (DESIGN 3.12, T9): every creature's thinking pauses, every player is protected and the
-     * server takes no interaction from him, for the hold and the protection that follows the landing.
+     * server takes no interaction from him, for the hold and the protection that follows the landing. Whom a rule of
+     * the core's TimeImmunities leaves out of the rewind is protected with the others, but goes on freely.
      */
-    static void holdStill(MinecraftServer server, int ticks) {
-        protect(server, ticks + 2);
+    private static void holdStill(MinecraftServer server, UUID owner, long rewindPoint, int ticks) {
+        Hold hold = protect(server, owner, rewindPoint, ticks + 2);
         for (ServerLevel level : server.getAllLevels()) {
             for (Entity entity : level.getAllEntities()) {
                 if (entity instanceof Mob mob && !(entity instanceof StandEntity)
-                        && !(entity instanceof KillerQueenGuardEntity)) {
+                        && !(entity instanceof KillerQueenGuardEntity) && !hold.spares(mob)) {
                     MobAiPause.pause(mob, ticks + 2);
                 }
             }
@@ -2122,42 +2392,74 @@ public final class BitesTheDustService {
      * Row 39: for the second after a landing every creature still stands still, as during the hold. The rewind puts some
      * back as new creatures, and a pause is never saved, so it is given again here to all.
      */
-    private static void pauseAfterLanding(MinecraftServer server) {
+    private static void pauseAfterLanding(MinecraftServer server, Hold hold) {
         for (ServerLevel level : server.getAllLevels()) {
             for (Entity entity : level.getAllEntities()) {
                 if (entity instanceof Mob mob && !(entity instanceof StandEntity)
-                        && !(entity instanceof KillerQueenGuardEntity)) {
+                        && !(entity instanceof KillerQueenGuardEntity) && !hold.spares(mob)) {
                     MobAiPause.pause(mob, AFTER_LANDING_PROTECTION_TICKS);
                 }
             }
         }
     }
 
-    static void protect(MinecraftServer server, int ticks) {
+    private static Hold protect(MinecraftServer server, UUID owner, long rewindPoint, int ticks) {
+        Map<UUID, Hold> holds = HOLDS.computeIfAbsent(server, ignored -> new HashMap<>());
+        holds.values().removeIf(hold -> !hold.isOn(server));
+        Hold before = holds.get(owner);
         int until = server.getTickCount() + ticks;
-        HELD_STILL_UNTIL.merge(server, until, Math::max);
+        Hold hold = new Hold(owner, rewindPoint, before != null ? Math.max(before.until(), until) : until);
+        holds.put(owner, hold);
+        return hold;
     }
 
-    /** Whether a Bites the Dust hold, or the second after its landing, is on: players take no harm and do nothing. */
+    /** Whether a Bites the Dust hold, or the second after its landing, is on: players take no harm. */
     public static boolean isHeldStill(@Nullable MinecraftServer server) {
-        Integer until = server != null ? HELD_STILL_UNTIL.get(server) : null;
-        return until != null && server.getTickCount() <= until;
+        return server != null
+                && HOLDS.getOrDefault(server, Map.of()).values().stream().anyMatch(hold -> hold.isOn(server));
+    }
+
+    /** Whether they do nothing now: a hold is on that does not spare them. Always false on a client. */
+    public static boolean isHeldStill(Entity entity) {
+        MinecraftServer server = entity.getServer();
+        return server != null && HOLDS.getOrDefault(server, Map.of()).values().stream()
+                .anyMatch(hold -> hold.isOn(server) && !hold.spares(entity));
     }
 
     // ---------------------------------------------------------------- ways out from outside
 
-    /** Mandom and every other rewind that is not this run's own (rule G1): a pending trigger begun after its point. */
+    /** Rule G1 follows the bomb in the trigger's eye, including the hold after the blast and travel between levels. */
     public static void onRewindApplied(RewindAppliedEvent event) {
         if (SOURCE.equals(event.getSource()) || event.getLevel().getServer() == null) {
             return;
         }
         MinecraftServer server = event.getLevel().getServer();
+        boolean toZero = RETURN_TO_ZERO.equals(event.getSource());
         for (Run run : new ArrayList<>(runs(server).values())) {
-            if ((run.phase == Phase.PENDING || run.phase == Phase.HOLD_DETONATION)
-                    && run.pendingStartGameTime > event.getRewindPoint()) {
+            if (toZero && run.lodged() && isBackBeforeTheLodge(server, run)) {
+                end(server, run, EndCause.RETURN_TO_ZERO);
+            } else if ((run.phase == Phase.PENDING || run.phase == Phase.HOLD_DETONATION)
+                    && run.pendingStartGameTime > event.getRewindPoint() && reachesTrigger(server, run, event)) {
                 end(server, run, EndCause.MANDOM);
             }
         }
+    }
+
+    // runs live in memory and stay through somebody else's rewind; the owner's own state, taken back, knows of no host
+    private static boolean isBackBeforeTheLodge(MinecraftServer server, Run run) {
+        ServerPlayer owner = server.getPlayerList().getPlayer(run.owner);
+        return owner != null && !KillerQueenAddon.state(owner).hasBitesTheDustVictim();
+    }
+
+    private static boolean reachesTrigger(MinecraftServer server, Run run, RewindAppliedEvent event) {
+        ServerPlayer owner = server.getPlayerList().getPlayer(run.owner);
+        if (owner != null && (event.isExcluded(owner) || event.sparesTimeAbilityOf(owner))) {
+            return false;
+        }
+        LivingEntity trigger = run.triggerPlayer != null ? findLiving(server, run.triggerPlayer) : null;
+        return trigger != null && trigger.level() == event.getLevel()
+                && event.getRegion().intersects(trigger.getBoundingBox())
+                && !event.isExcluded(trigger) && !event.sparesTimeAbilityOf(trigger);
     }
 
     /** The Disabler's time phase (row KQ6): another owner's bomb whose host, guard or target is in range ends. */
@@ -2289,7 +2591,7 @@ public final class BitesTheDustService {
         CHAINS.remove(server);
         PRESSES.remove(server);
         ERASING.remove(server);
-        HELD_STILL_UNTIL.remove(server);
+        HOLDS.remove(server);
         Map<UUID, ChargeRecording> recordings = PRESS_RECORDINGS.remove(server);
         if (recordings != null) {
             recordings.values().forEach(charge -> charge.recording().close());
@@ -2365,7 +2667,8 @@ public final class BitesTheDustService {
                 && ActionTargetRange.isEntityWithinRange(
                         ActionTargetRange.standPerformer(owner),
                         living,
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(owner).reachScale()))
                 ? living
                 : null;
     }

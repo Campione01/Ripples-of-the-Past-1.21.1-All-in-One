@@ -6,8 +6,6 @@ import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -24,7 +22,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
  * right after an erase; one more teleport or a short wait cleared it"). After a long teleport the summoned Stand is
  * left where its user was, in a chunk that stops ticking and is unloaded a little later; until then the press gave
  * the erase to a Stand that never acts. Once the chunk is unloaded the core lets the Stand go within a tick and the
- * key summons it anew. A retry during the cooldown sends a Time Erase notice.
+ * key summons it anew. During the cooldown, which the skill bar shows, a retry starts nothing.
  */
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -35,7 +33,7 @@ public final class KingCrimsonEraseKeyAnswerGameTests {
 
     @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = 120, batch = "kc_erase_key_answer")
-    public static void theEraseKeyAnswersWhenItsStandWasLeftBehindAndExplainsItsCooldown(GameTestHelper helper) {
+    public static void theEraseKeyAnswersWhenItsStandWasLeftBehindAndOnlyAfterItsCooldown(GameTestHelper helper) {
         KingCrimsonEraseFixture fixture = new KingCrimsonEraseFixture(helper);
         fixture.floor(12, 6);
         ServerLevel level = helper.getLevel();
@@ -87,13 +85,10 @@ public final class KingCrimsonEraseKeyAnswerGameTests {
         helper.runAfterDelay(29, () -> fixture.guarded(() -> {
             helper.assertTrue(KingCrimsonEraseFixture.state(eraser).isIdle(), "Setup: the second erase goes on");
             // Right after an erase the key is on its cooldown.
-            int sent = KingCrimsonEraseFixture.listener(eraser).sentCount();
             boolean taken = fixture.startFullErase(eraser).isActionSuccess;
             fixture.release(eraser, KingCrimsonEraseFixture.ERASE_KEY);
-            rule(broken, !taken && power.getAbilityCooldown(ERASE) > 0 && messages(eraser, sent) == 1
-                            && KingCrimsonEraseFixture.state(eraser).isIdle(),
-                    "six ticks after an erase its key: taken " + taken + ", cooldown " + power.getAbilityCooldown(ERASE)
-                            + " ticks, " + messages(eraser, sent) + " messages to its user");
+            rule(broken, !taken && power.getAbilityCooldown(ERASE) > 0 && KingCrimsonEraseFixture.state(eraser).isIdle(),
+                    "six ticks after an erase its key: taken " + taken + ", cooldown " + power.getAbilityCooldown(ERASE) + " ticks");
             // And once the cooldown is over it answers (the press may wait a few ticks for its Stand).
             power.setAbilityCooldown(ERASE, 0, 0);
             fixture.startFullErase(eraser);
@@ -108,16 +103,6 @@ public final class KingCrimsonEraseKeyAnswerGameTests {
             helper.assertTrue(broken.isEmpty(), "The erase key's answer: " + String.join("; ", broken));
             fixture.succeed();
         }));
-    }
-
-    private static int messages(ServerPlayer player, int index) {
-        int messages = 0;
-        for (Packet<?> packet : KingCrimsonEraseFixture.listener(player).sentSince(index)) {
-            if (packet instanceof ClientboundSystemChatPacket) {
-                messages++;
-            }
-        }
-        return messages;
     }
 
     private static void rule(List<String> broken, boolean holds, String broke) {

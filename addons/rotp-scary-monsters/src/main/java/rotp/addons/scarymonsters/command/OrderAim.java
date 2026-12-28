@@ -16,6 +16,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
@@ -28,15 +29,20 @@ public final class OrderAim {
 
     private OrderAim() {}
 
+    private static double farthest(ServerPlayer player) {
+        return REACH * StandUserSize.stand(player).rangeScale();
+    }
+
     @Nullable
     public static Entity entity(ServerPlayer player, Predicate<Entity> filter) {
         Vec3 eyes = player.getEyePosition();
         Vec3 look = player.getLookAngle();
-        Vec3 end = eyes.add(look.scale(REACH));
+        double farthest = farthest(player);
+        Vec3 end = eyes.add(look.scale(farthest));
         BlockHitResult block = clip(player, eyes, end);
-        double reach = block.getType() == HitResult.Type.MISS ? REACH * REACH : block.getLocation().distanceToSqr(eyes);
+        double reach = block.getType() == HitResult.Type.MISS ? farthest * farthest : block.getLocation().distanceToSqr(eyes);
         EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eyes, end,
-                player.getBoundingBox().expandTowards(look.scale(REACH)).inflate(1.0D),
+                player.getBoundingBox().expandTowards(look.scale(farthest)).inflate(1.0D),
                 entity -> entity != player && !entity.isSpectator() && entity.isPickable() && entity.isAlive()
                         && !(entity instanceof StandEntity) && !CreatureDisguise.isDisguised(entity) && filter.test(entity),
                 reach);
@@ -46,7 +52,7 @@ public final class OrderAim {
     @Nullable
     public static BlockPos block(ServerPlayer player) {
         Vec3 eyes = player.getEyePosition();
-        BlockHitResult block = clip(player, eyes, eyes.add(player.getLookAngle().scale(REACH)));
+        BlockHitResult block = clip(player, eyes, eyes.add(player.getLookAngle().scale(farthest(player))));
         return block.getType() == HitResult.Type.BLOCK ? block.getBlockPos() : null;
     }
 

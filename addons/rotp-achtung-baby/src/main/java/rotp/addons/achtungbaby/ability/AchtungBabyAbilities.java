@@ -2,6 +2,7 @@ package rotp.addons.achtungbaby.ability;
 
 import java.util.function.Function;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -21,6 +22,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -79,8 +81,10 @@ public final class AchtungBabyAbilities {
                     : InteractionHand.MAIN_HAND;
             ItemStack stack = user.getItemInHand(hand);
             if (stack.isEmpty()) {
-                user.sendSystemMessage(Component.translatable(
-                        "rotp_ab.message.no_item"));
+                if (user instanceof Player player) {
+                    player.displayClientMessage(Component.translatable(
+                            "rotp_ab.message.no_item"), true);
+                }
                 return;
             }
             // 1.16: making an item visible again is free; making it invisible is paid per item.
@@ -261,7 +265,8 @@ public final class AchtungBabyAbilities {
                         .getMainEntity();
                 if (target instanceof LivingEntity living
                         && living != player
-                        && player.distanceToSqr(living) <= 36.0D) {
+                        && player.distanceToSqr(living)
+                                <= 36.0D * Mth.square(StandUserSize.stand(player).reachScale())) {
                     living.addEffect(new MobEffectInstance(
                             MobEffects.INVISIBILITY,
                             240,
@@ -270,8 +275,8 @@ public final class AchtungBabyAbilities {
                             false,
                             true));
                 } else {
-                    player.sendSystemMessage(Component.translatable(
-                            "rotp_ab.message.no_target"));
+                    player.displayClientMessage(Component.translatable(
+                            "rotp_ab.message.no_target"), true);
                 }
             } else {
                 AchtungBabyService.togglePerfect(player);

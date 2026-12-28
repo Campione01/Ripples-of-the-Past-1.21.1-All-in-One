@@ -4,7 +4,6 @@ import static rotp.addons.twoh.client.overwrite.page.PageDraw.ERROR;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_FAINT;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_SOFT;
-import static rotp.addons.twoh.client.overwrite.page.PageDraw.PENDING;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,19 +13,29 @@ import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
+import rotp.addons.twoh.OptionalText;
+import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.TwohStands;
+import rotp.addons.twoh.client.hud.CorpsePower;
 import rotp.addons.twoh.client.overwrite.CorpseCaps;
+import rotp.addons.twoh.client.overwrite.CorpseLimitText;
 import rotp.addons.twoh.client.overwrite.ItemPricing;
-import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
+import rotp.addons.twoh.client.overwrite.OwCodes.ResultCode;
+import rotp.addons.twoh.client.overwrite.OwCodes.StateCode;
+import rotp.addons.twoh.client.overwrite.OwFeedback;
 import rotp.addons.twoh.client.overwrite.OwItems;
 import rotp.addons.twoh.client.overwrite.OwModel;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.client.overwrite.OwModel.Page;
+import rotp.addons.twoh.client.overwrite.OwQuotes;
 import rotp.addons.twoh.client.overwrite.OwRequests;
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
+import rotp.addons.twoh.client.overwrite.RealmAnswer;
+import rotp.addons.twoh.client.overwrite.WriteReceipts;
 import rotp.addons.twoh.client.overwrite.edit.ItemEditModel;
 import rotp.addons.twoh.client.overwrite.edit.ItemEditModel.Mode;
+import rotp.addons.twoh.client.overwrite.line.LineControl.Switch;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 import rotp.core.config.client.screen.PaperKit;
 
@@ -43,14 +52,15 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.item.ItemStack;
 
 /**
- * The effect editor (canon brief 9): opened from the Truth Page on a held stack, in the core's paper style. Left: the
- * mode (while held, when eaten), up to the server's cap of effects with a level stepper and each one's share, one time
- * for all of them or permanent. Right: the stack, its durability (extra durability, unbreakable), never consumed, the
- * total alone (P-12), and the buttons. Every control is reached with Tab and worked with Enter, Space and
- * the arrow keys. Confirm arms the entry and goes back to the page; nothing is priced here but by the shared code.
+ * The effect editor (canon brief 9): opened from the Truth Page on a stack in his hand or in a cell, in the page's Over
+ * Heaven window.
+ * Left: the mode (while held, when eaten), up to the server's cap of effects with a level stepper and each one's share,
+ * one time for all of them or permanent. Right: the stack, its durability (extra durability, unbreakable), never
+ * consumed, the total alone (P-12), and the buttons. Every control is reached with Tab and worked with Enter, Space and
+ * the arrow keys. One press writes everything that is changed for the total on show, or nothing and says why; the editor
+ * stays open and follows the stack.
  */
 public final class ItemEditorScreen extends Screen {
     private static final int ROW_H = 21;
@@ -64,18 +74,45 @@ public final class ItemEditorScreen extends Screen {
     }
 
     private final Screen parent;
+    private final Component head;
     private SessionNonce nonce;
-    private final boolean offHand;
+    /** The hand or the cell that the stack is in. */
+    private PageOps.Target target;
     private final ItemEditModel model;
-    private final long openedAt;
-    private long confirmedAt = Long.MIN_VALUE;
+    private final RealmAnswer realm = new RealmAnswer();
+    /** The stack the model follows, as the server last sent it. */
+    private OwItems.Held seen;
+
+    /** The last press still waits for its answer; {@link #before} numbers the newest one there was when it went out. */
+    private boolean waiting;
+    private PageOps.Target pressedOn;
+    private long pressedAt;
+    private long before;
+    private final OnePress enter = new OnePress();
+
+    /** Why the last press wrote nothing; it goes when the player changes something. */
+    private record Told(Component text, ItemEditModel.Request then) {}
+
     @Nullable
-    private Component refusal;
+    private Told told;
+
+    /**
+     * One frame's view of a request: its price (negative: none, or not yet) and why the server refuses it. {@code lasts}: it
+     * does not end with his Dark Dimension.
+     */
+    private record Offer(ItemEditModel.Request request, boolean lasts, long total, boolean quoted, @Nullable Component refusal) {}
+
+    /** The changes as they stand, and taking the grant off; null when there is nothing of the kind. */
+    @Nullable
+    private Offer changes;
+    @Nullable
+    private Offer removal;
     /** The row the effect list is choosing for (rows().size() to add one), or -1 while it is shut. */
     private int picking = -1;
+    private static final int PICK_ROW_H = 14;
     private final PaperScroll pickScroll = new PaperScroll();
     @Nullable
-    private PaperKit.Field pickSearch;
+    private PageField pickSearch;
     private String pickQuery = "";
     private boolean draggingTime;
     private boolean draggingExtra;
@@ -88,13 +125,30 @@ public final class ItemEditorScreen extends Screen {
     private int focus = -1;
     private final PageHover hover = new PageHover();
 
-    public ItemEditorScreen(Screen parent, SessionNonce nonce, boolean offHand, OwItems.Held held) {
+    /**
+     * {@code head}: the words on the frame, as on the page it came from. {@code target}: the hand or the cell that
+     * {@code held} is in; its kind is one of {@link OwItems#followed}.
+     */
+    public ItemEditorScreen(Screen parent, Component head, SessionNonce nonce, PageOps.Target target, OwItems.Held held) {
         super(Component.translatable("gui.rotp_twoh.item_edit.title"));
         this.parent = parent;
+        this.head = head;
         this.nonce = nonce;
-        this.offHand = offHand;
+        this.target = target;
+        this.pressedOn = target;
         this.model = new ItemEditModel(held, OwItems.rules(), ItemPricing.get());
-        this.openedAt = gameTime();
+        this.seen = held;
+        model.limit(limits());
+    }
+
+    /** What his parts allow him to write on an item now, as the page knows it. */
+    private static ItemEditModel.Limits limits() {
+        var grant = CorpseLimitText.values(TheWorldOverHeavenAddon.id("item_aura"));
+        var durability = CorpseLimitText.values(TheWorldOverHeavenAddon.id("item_durability"));
+        ItemEditModel.Limits none = ItemEditModel.Limits.NONE;
+        return new ItemEditModel.Limits(grant.getOrDefault("max_effects", (double) none.effects()).intValue(),
+                grant.getOrDefault("max_level", (double) none.level()).intValue(),
+                durability.getOrDefault("max_bonus_percent", none.bonusPercent()));
     }
 
     private long gameTime() {
@@ -106,10 +160,11 @@ public final class ItemEditorScreen extends Screen {
     @Override
     protected void init() {
         hover.reset();
+        enter.shown();
         layout = PageLayout.of(width, height);
-        pickSearch = new PaperKit.Field(font, Component.translatable("gui.rotp_twoh.item_edit.picker.search"));
+        pickSearch = PageField.search(font, Component.translatable("gui.rotp_twoh.item_edit.picker.search"));
         pickSearch.setMaxLength(60);
-        pickSearch.setHint(Component.translatable("gui.rotp_twoh.item_edit.picker.search").withColor(INK_FAINT & 0xFFFFFF));
+        pickSearch.setHint(Component.translatable("gui.rotp_twoh.item_edit.picker.search"));
         pickSearch.setValue(pickQuery);
         pickSearch.setResponder(value -> {
             pickQuery = value;
@@ -154,22 +209,120 @@ public final class ItemEditorScreen extends Screen {
         }
         PageKeepAlive.tick(nonce, now);
         PageRenewal.tick(nonce, now);
-        long since = Math.max(openedAt, confirmedAt);
-        OwItems.Refusal armed = OwItems.refusal(TargetKind.HELD, offHand ? 1 : 0, since);
-        if (armed != null) {
-            refusal = armed.reason();
+        listen(now);
+        target = PageOps.now(target);
+        OwItems.Held held = PageOps.stack(page, target.kind(), target.row());
+        if (held == null) {
+            back();
+            return;
         }
-        for (OwState.ResultFlash flash : OwState.results()) {
-            if (flash.at() > since && isItemOp(flash.result().opIndex()) && !flash.result().succeeded()) {
-                refusal = flash.result().reason() != null || flash.result().need() != null
-                        ? CorpseCaps.reason(flash.result().reason(), flash.result().need())
-                        : Component.translatable(flash.result().code().key(), "", "", "");
-            }
+        if (held != seen) {
+            follow(held);
+        }
+        model.limit(limits());
+    }
+
+    /** The answer to the last press: the server's receipt, or its refusal to take the press at all. */
+    private void listen(long now) {
+        if (!waiting) {
+            return;
+        }
+        WriteReceipts.Line line = WriteReceipts.answer(OwState.receiptsAfter(before), pressedOn.kind(), pressedOn.row());
+        OwItems.Refusal skipped = line == null && now - pressedAt > 5
+                ? OwItems.refusal(pressedOn.kind(), pressedOn.row(), pressedAt) : null;
+        if (line == null && skipped == null) {
+            return;
+        }
+        waiting = false;
+        OwQuotes.invalidate(pressedOn.kind(), pressedOn.row());
+        if (line != null && line.result().succeeded()) {
+            model.written();
+            told = null;
+            return;
+        }
+        told = new Told(line != null ? answer(line.result()) : refused(-1, skipped.reason()), model.request());
+    }
+
+    /** The stack as the server shows it now; a change of the stack is no change of the player's. */
+    private void follow(OwItems.Held held) {
+        if (!held.item().equals(seen.item()) || held.count() != seen.count()) {
+            OwQuotes.invalidate(target.kind(), target.row());
+        }
+        boolean untouched = told != null && told.then().equals(model.request());
+        seen = held;
+        model.rebase(held);
+        told = untouched ? new Told(told.text(), model.request()) : null;
+    }
+
+    /** Why the server wrote nothing, with the one change it is about when there is one. */
+    private static Component answer(OwModel.Result result) {
+        if (result.code() == ResultCode.REFUSED && result.reason() != StateCode.PRICE_CHANGED) {
+            return refused(result.opIndex(), why(result.reason(), result.need(), result.opIndex()));
+        }
+        Component line = OwFeedback.line(List.of(result));
+        return line != null ? line : Component.translatable("overwrite.rotp_twoh.result.not_applied");
+    }
+
+    private static Component refused(int opIndex, Component why) {
+        return OwState.defs().op(opIndex)
+                .map(op -> Component.translatable("gui.rotp_twoh.item_edit.refused.part", op.name(), why))
+                .orElseGet(() -> Component.translatable("gui.rotp_twoh.item_edit.refused", why));
+    }
+
+    private static Component why(@Nullable StateCode code, @Nullable CorpseCaps.Need need, int opIndex) {
+        if (need == null && (code == StateCode.CORPSE_THRESHOLD || code == StateCode.CORPSE_LIMIT)) {
+            need = OwState.defs().op(opIndex).map(op -> missing(op.id())).orElse(null);
+        }
+        return CorpseCaps.reason(code, need);
+    }
+
+    /** The part of the Saint's Corpse that an operation needs next; null when nothing is missing. */
+    @Nullable
+    private static CorpseCaps.Need missing(ResourceLocation op) {
+        CorpseCaps.Entry entry = CorpseCaps.of(op);
+        CorpseCaps.Need lock = CorpseCaps.lock(entry, CorpsePower.mask(), List.of());
+        return lock != null ? lock : CorpseCaps.raise(entry, CorpsePower.mask());
+    }
+
+    /** A choice his parts hold back names the part that opens it. */
+    private void heldBack(GuiGraphics g, int x, int y, int w, int h, String op) {
+        CorpseCaps.Need need = missing(TheWorldOverHeavenAddon.id(op));
+        if (need != null) {
+            hover.zone(g, x, y, w, h, need.needs());
         }
     }
 
-    private static boolean isItemOp(int opIndex) {
-        return OwState.defs().op(opIndex).map(op -> op.id().getPath().startsWith("item_")).orElse(false);
+    /** The server's price for all of a request at once; the shared formula's where it quotes nothing. */
+    private Offer offer(ItemEditModel.Request request, java.util.function.LongSupplier local) {
+        OpDef chief = chief(request);
+        boolean lasts = chief != null && realm.lasts(chief, -1);
+        OwQuotes.Key key = OwQuotes.Key.itemEdit(target.kind(), target.row(), chief != null ? chief.index() : -1,
+                edit(request), lasts);
+        boolean quoted = OwQuotes.answers(nonce, key);
+        OwQuotes.Answer answer = OwQuotes.answer(nonce, key, gameTime());
+        Component refusal = answer == null || answer.state() == StateCode.OK ? null
+                : refused(answer.refusedOp(), why(answer.state(), null, answer.refusedOp()));
+        return new Offer(request, lasts, PagePrices.shown(answer, quoted, () -> part(local.getAsLong())), quoted, refusal);
+    }
+
+    /**
+     * The changes as they stand. What is to last is written whole: it may be on the stack only for as long as his Dark
+     * Dimension is there, which is for the server to say.
+     */
+    @Nullable
+    private Offer changes() {
+        OpDef chief = chief(model.request());
+        if (chief == null || !realm.lasts(chief, -1)) {
+            return model.changed() ? offer(model.request(), model::total) : null;
+        }
+        Offer whole = offer(model.whole(), model::total);
+        return model.changed() || whole.refusal() == null ? whole : null;
+    }
+
+    /** What is paid of the price of one of the changes. */
+    private long part(long souls) {
+        OpDef chief = chief(model.request());
+        return chief == null ? souls : realm.price(souls, chief, -1);
     }
 
     @Nullable
@@ -217,8 +370,9 @@ public final class ItemEditorScreen extends Screen {
         controls.clear();
         hover.begin(mouseX, mouseY);
         PageDraw.window(g, layout);
-        OwItems.Held held = model.held();
-        PageDraw.header(g, layout, title);
+        changes = changes();
+        removal = model.hasGrant() ? offer(model.removal(), () -> 1) : null;
+        PageDraw.divider(g, layout);
         left(g);
         if (picking >= 0) {
             picker(g, partialTick);
@@ -229,6 +383,7 @@ public final class ItemEditorScreen extends Screen {
         if (pickSearch != null) {
             pickSearch.visible = picking >= 0;
         }
+        PageDraw.frame(g, layout, head);
         focus = keep < controls.size() ? keep : -1;
         hover.end(g, width, height);
     }
@@ -248,7 +403,7 @@ public final class ItemEditorScreen extends Screen {
 
     private static Component effectName(ResourceLocation id) {
         Holder<MobEffect> h = effect(id);
-        return h != null ? h.value().getDisplayName() : Component.literal(id.toString());
+        return h != null ? h.value().getDisplayName() : Component.literal(OwText.words(id.toString()));
     }
 
     private void effectIcon(GuiGraphics g, ResourceLocation id, int x, int y, int size) {
@@ -286,9 +441,7 @@ public final class ItemEditorScreen extends Screen {
             x += bw + 2;
         }
         y += 23;
-        Component header = Component.translatable("gui.rotp_twoh.item_edit.effects").append(Component.literal(
-                " " + model.rows().size() + " / " + OwItems.rules().maxPerItem()).withColor(INK_SOFT & 0xFFFFFF));
-        PageDraw.fold(g, lx, y, lw, header, -1, true);
+        PageDraw.fold(g, lx, y, lw, Component.translatable("gui.rotp_twoh.item_edit.effects"), -1, true);
         y += 14;
         int r = lx + lw;
         for (int i = 0; i < model.rows().size(); i++) {
@@ -315,8 +468,11 @@ public final class ItemEditorScreen extends Screen {
             } : null, by -> model.step(at, by));
             PageDraw.button(g, Component.literal("+"), sx + 34, y + 4, 12, 12, row.level() < cap,
                     hover(sx + 34, y + 4, 12, 12), null);
+            if (row.level() >= cap && model.levelHeldBack(row.effect())) {
+                heldBack(g, sx + 34, y + 4, 12, 12, "item_aura");
+            }
             ring(g, up);
-            PageDraw.textRight(g, price(model.share(i)), r - 13, y + 5, INK);
+            PageDraw.textRight(g, price(part(model.share(i))), r - 13, y + 5, INK);
             Control cross = control(r - 10, y + 5, 10, 10, () -> {
                 model.remove(at);
                 sound();
@@ -325,11 +481,15 @@ public final class ItemEditorScreen extends Screen {
             ring(g, cross);
             y += ROW_H;
         }
-        if (model.canAdd()) {
+        boolean canAdd = model.canAdd();
+        if (canAdd || model.effectsHeldBack()) {
             Component add = Component.literal("+ ").append(Component.translatable("gui.rotp_twoh.item_edit.add"));
             int bw = PageDraw.buttonWidth(add, false);
-            Control c = control(lx, y + 1, bw, 16, () -> openPicker(model.rows().size()), null);
-            PageDraw.button(g, add, lx, y + 1, bw, 16, true, hover(lx, y + 1, bw, 16), null);
+            Control c = control(lx, y + 1, bw, 16, canAdd ? () -> openPicker(model.rows().size()) : null, null);
+            PageDraw.button(g, add, lx, y + 1, bw, 16, canAdd, canAdd && hover(lx, y + 1, bw, 16), null);
+            if (!canAdd) {
+                heldBack(g, lx, y + 1, bw, 16, "item_aura");
+            }
             ring(g, c);
             y += 20;
         }
@@ -359,23 +519,25 @@ public final class ItemEditorScreen extends Screen {
             sound();
         }, null);
         PageDraw.tickBox(g, lx, y, model.permanent(), hover(lx, y, lw, 12));
-        long surcharge = model.permanentSurcharge();
+        long surcharge = part(model.permanentSurcharge());
         Component label = !model.rows().isEmpty() && surcharge > 0
                 ? Component.translatable("gui.rotp_twoh.item_edit.permanent.surcharge", price(surcharge))
                 : Component.translatable("gui.rotp_twoh.item_edit.permanent");
         PageDraw.fitText(g, label, lx + 15, y + 2, lw - 15, INK);
         ring(g, perm);
         sliderTimeY = timeY;
-        // the left column's foot: the server's refusal, else the stack's own grant
-        if (refusal != null) {
-            Component text = Component.translatable("gui.rotp_twoh.item_edit.refused", refusal);
-            int h = PageDraw.bandHeight(text, lw);
-            PageDraw.band(g, lx, layout.bottom() - h, lw, text, PaperKit.Glyph.WARNING, ERROR, null);
-        }
-        else if (model.hasGrant()) {
-            Component text = Component.translatable("gui.rotp_twoh.item_edit.grant", grantLine());
-            int h = PageDraw.bandHeight(text, lw);
-            PageDraw.band(g, lx, layout.bottom() - h, lw, text, PaperKit.Glyph.CHECK, INK, null);
+        foot(g, lx, lw);
+    }
+
+    /** The left column's foot: why the last press wrote nothing, else why the changes cannot go, else the stack's own grant. */
+    private void foot(GuiGraphics g, int x, int w) {
+        Component refusal = told != null && told.then().equals(model.request()) ? told.text()
+                : changes != null ? changes.refusal() : null;
+        Component text = refusal != null ? refusal : model.hasGrant()
+                ? Component.translatable("gui.rotp_twoh.item_edit.grant", grantLine()) : null;
+        if (text != null) {
+            PageDraw.band(g, x, layout.bottom() - PageDraw.bandHeight(text, w), w, text, refusal != null
+                    ? PaperKit.Glyph.WARNING : PaperKit.Glyph.CHECK, refusal != null ? ERROR : INK, null);
         }
     }
 
@@ -437,15 +599,27 @@ public final class ItemEditorScreen extends Screen {
         int rw = layout.rightW();
         int y = layout.top() + 1;
         OwItems.Held held = model.held();
-        ItemStack stack = BuiltInRegistries.ITEM.getOptional(held.item()).map(ItemStack::new).orElse(ItemStack.EMPTY);
         g.pose().pushPose();
         g.pose().translate(rx, y, 0);
         g.pose().scale(2F, 2F, 1F);
-        g.renderItem(stack, 0, 0);
+        g.renderItem(held.picture(), 0, 0);
         g.pose().popPose();
-        PageDraw.bold(g, held.name(), rx + 38, y + 6, rw - 40, INK);
-        PageDraw.text(g, Component.translatable("gui.rotp_twoh.form.count").append(" " + held.count()), rx + 38, y + 18,
-                INK_SOFT);
+        OpDef chief = chief(model.request());
+        List<Switch> switches = chief == null ? List.of() : realm.switches(chief, -1);
+        // with a third line beside the picture the two above it move up
+        PageDraw.bold(g, held.name(), rx + 38, y + (switches.isEmpty() ? 6 : 1), rw - 40, INK);
+        PageDraw.text(g, Component.translatable("gui.rotp_twoh.form.count").append(" " + held.count()), rx + 38,
+                y + (switches.isEmpty() ? 18 : 11), INK_SOFT);
+        for (Switch each : switches) {
+            int cw = Math.min(rw - 38, PageDraw.chipWidth(each.name(), false));
+            Control c = control(rx + 38, y + 21, cw, 14, () -> {
+                realm.turn(each.id(), chief, -1);
+                told = null;
+                sound();
+            }, null);
+            PageDraw.filter(g, each.name(), rx + 38, y + 21, cw, 14, each.on(), hover(rx + 38, y + 21, cw, 14));
+            ring(g, c);
+        }
         y += 38;
         OwItems.Props p = held.props();
         if (model.damageable()) {
@@ -455,9 +629,8 @@ public final class ItemEditorScreen extends Screen {
             y += PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.item_edit.durability.now", OwText.souls(now),
                     OwText.souls(held.maxDamage()), OwText.souls(p.originalMax())), rx, y, rw, INK_SOFT, y + 20) + 1;
             boolean off = model.unbreakable();
-            PageDraw.text(g, Component.translatable("gui.rotp_twoh.item_edit.durability.extra",
-                    OwText.souls(model.extra())), rx, y, off ? INK_SOFT : INK);
-            long dp = model.durabilityPrice();
+            PageDraw.text(g, Component.translatable("gui.rotp_twoh.item_edit.durability.extra"), rx, y, off ? INK_SOFT : INK);
+            long dp = part(model.durabilityPrice());
             if (dp != 0) {
                 PageDraw.textRight(g, price(dp), rx + rw, y, off ? INK_SOFT : INK);
             }
@@ -470,6 +643,9 @@ public final class ItemEditorScreen extends Screen {
                 Control c = control(rx, y, rw, 16, null, by -> model.setExtra(model.extra() + by * model.extraStep()));
                 PageDraw.slider(g, rx, y, rw, 16, frac, "+" + OwText.souls(model.extra()),
                         hover(rx, y, rw, 16) || draggingExtra);
+                if (model.extra() >= model.maxExtra() && model.extraHeldBack()) {
+                    heldBack(g, rx, y, rw, 16, "item_durability");
+                }
                 ring(g, c);
                 sliderX = rx;
                 sliderW = rw;
@@ -486,20 +662,18 @@ public final class ItemEditorScreen extends Screen {
             PageDraw.tickBox(g, rx, y, model.unbreakable(), hover(rx, y, rw, 12));
             PageDraw.text(g, Component.translatable("gui.rotp_twoh.item_edit.durability.unbreakable"), rx + 15, y + 2,
                     INK);
-            PageDraw.textRight(g, price(p.unbreakablePrice()), rx + rw, y + 2, model.unbreakable() ? INK : INK_SOFT);
+            PageDraw.textRight(g, price(part(p.unbreakablePrice())), rx + rw, y + 2, model.unbreakable() ? INK : INK_SOFT);
             ring(g, unb);
             y += 18;
         }
         if (model.neverOffered()) {
-            PageDraw.fold(g, rx, y, rw, Component.translatable("gui.rotp_twoh.item_edit.never"), -1, true);
-            y += 14;
             Control nev = control(rx, y, rw, 12, () -> {
                 model.setNever(!model.never());
                 sound();
             }, null);
             PageDraw.tickBox(g, rx, y, model.never(), hover(rx, y, rw, 12));
             PageDraw.text(g, Component.translatable("gui.rotp_twoh.item_edit.never"), rx + 15, y + 2, INK);
-            PageDraw.textRight(g, price(p.neverConsumedBase()), rx + rw, y + 2, model.never() ? INK : INK_SOFT);
+            PageDraw.textRight(g, price(part(p.neverConsumedBase())), rx + rw, y + 2, model.never() ? INK : INK_SOFT);
             ring(g, nev);
             y += 15;
             Component uses = Component.empty();
@@ -510,18 +684,11 @@ public final class ItemEditorScreen extends Screen {
                 uses = uses.copy().append(Component.translatable("gui.rotp_twoh.item_edit.never.use."
                         + p.neverUses().get(i).toLowerCase(java.util.Locale.ROOT)));
             }
-            PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.item_edit.never.uses", uses), rx, y, rw, INK_SOFT);
-            hover.zone(g, rx, y - 15, rw, 25, Component.translatable("gui.rotp_twoh.item_edit.never.cooldown",
-                    p.neverCooldownSeconds()));
-            y += 10;
-            if (model.mode() == Mode.EATEN && (p.meal() != null || !model.rows().isEmpty()) && model.never()) {
-                PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.item_edit.never.meal_permanent"), rx, y, rw,
-                        PENDING, y + 20);
+            Component usesLine = Component.translatable("gui.rotp_twoh.item_edit.never.uses", uses);
+            if (OptionalText.says(usesLine)) {
+                PageDraw.fitText(g, usesLine, rx, y, rw, INK_SOFT);
+                y += 10;
             }
-        }
-        if (!model.damageable() && !model.neverOffered() && model.allowed().isEmpty()) {
-            PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.item_edit.none"), rx, y, rw, INK_SOFT,
-                    layout.bottom() - 44);
         }
         footer(g, rx, rw);
     }
@@ -531,29 +698,35 @@ public final class ItemEditorScreen extends Screen {
     private void footer(GuiGraphics g, int rx, int rw) {
         int fy = layout.bottom() - 18;
         long souls = OwState.page() != null ? OwState.page().souls() : 0;
-        boolean known = ItemPricing.known();
-        long total = model.total();
-        boolean short_ = known && total > souls;
-        Component line = !known ? Component.translatable("gui.rotp_twoh.item_edit.total", "—", OwText.souls(souls))
+        long total = changes != null ? changes.total() : 0;
+        boolean short_ = total > souls;
+        Component line = total == PagePrices.PENDING ? Component.translatable("gui.rotp_twoh.external.pending")
                 : short_ ? Component.translatable("gui.rotp_twoh.item_edit.total_short", OwText.souls(total),
                         OwText.souls(total - souls))
-                : Component.translatable("gui.rotp_twoh.item_edit.total", OwText.souls(total), OwText.souls(souls));
+                : Component.translatable("gui.rotp_twoh.item_edit.total", price(total), OwText.souls(souls));
         // the total only (P-12): no breakdown of how the price is made, and nothing charges
         PageDraw.fitText(g, line, rx, fy - 13, rw, short_ ? ERROR : INK);
-        boolean can = model.changed() && (!known || total <= souls);
-        Component confirm = Component.translatable(model.hasGrant() ? "gui.rotp_twoh.item_edit.replace"
-                : "gui.rotp_twoh.item_edit.confirm");
+        boolean can = canPress(changes, souls);
+        Component confirm = Component.translatable(model.hasGrant() && changes != null
+                && !changes.request().effects().isEmpty() ? "gui.rotp_twoh.item_edit.replace"
+                        : "gui.rotp_twoh.item_edit.confirm");
         int bx = rx;
         int bw = Math.max(44, PageDraw.buttonWidth(confirm, false));
-        Control c = control(bx, fy, bw, 18, can ? this::confirm : null, null);
+        Control c = control(bx, fy, bw, 18, can ? () -> send(changes) : null, null);
         PageDraw.button(g, confirm, bx, fy, bw, 18, can, can && hover(bx, fy, bw, 18), null);
         ring(g, c);
         bx += bw + 3;
-        if (model.hasGrant()) {
-            Component remove = Component.translatable("gui.rotp_twoh.item_edit.remove");
+        if (removal != null) {
+            Component remove = removal.total() > 0
+                    ? Component.translatable("gui.rotp_twoh.item_edit.remove.price", price(removal.total()))
+                    : Component.translatable("gui.rotp_twoh.item_edit.remove");
+            boolean canRemove = canPress(removal, souls);
             int rw2 = PageDraw.buttonWidth(remove, false);
-            Control rc = control(bx, fy, rw2, 18, () -> send(model.removal()), null);
-            PageDraw.button(g, remove, bx, fy, rw2, 18, true, hover(bx, fy, rw2, 18), null);
+            Control rc = control(bx, fy, rw2, 18, canRemove ? () -> send(removal) : null, null);
+            PageDraw.button(g, remove, bx, fy, rw2, 18, canRemove, canRemove && hover(bx, fy, rw2, 18), null);
+            if (removal.refusal() != null) {
+                hover.zone(g, bx, fy, rw2, 18, removal.refusal());
+            }
             ring(g, rc);
             bx += rw2 + 3;
         }
@@ -564,22 +737,40 @@ public final class ItemEditorScreen extends Screen {
         ring(g, k);
     }
 
-    private void confirm() {
-        send(model.request());
+    /** A price is known and in his purse, and the last press has its answer: it would only be refused for its total. */
+    private boolean canPress(@Nullable Offer offer, long souls) {
+        return offer != null && PagePrices.payable(offer.total(), souls)
+                && !(waiting && gameTime() - pressedAt < OwRequests.ANSWER_TICKS);
     }
 
-    /** The entry goes like every other: the operation it chiefly writes, and the whole edit with it. */
-    private void send(ItemEditModel.Request r) {
+    /** The operation a request chiefly writes; the whole edit goes with it. */
+    @Nullable
+    private OpDef chief(ItemEditModel.Request r) {
         OwItems.Props p = model.held().props();
-        String path = r.removeGrant() || !r.effects().isEmpty() ? r.mode() == Mode.HELD ? "item_aura" : "item_meal"
+        return op(r.removeGrant() || !r.effects().isEmpty() ? r.mode() == Mode.HELD ? "item_aura" : "item_meal"
                 : r.unbreakable() != p.unbreakable() ? "item_unbreakable"
-                : r.extraDurability() != p.extraDurability() ? "item_durability" : "item_never_consumed";
-        OpDef op = op(path);
-        OwRequests.inscribeItemEdit(nonce, TargetKind.HELD, offHand ? 1 : 0, op != null ? op.index() : -1,
-                new OwRequests.ItemEdit(r.mode().name(), r.effects(), r.ticks(), r.permanent(), r.removeGrant(),
-                        r.extraDurability(), r.unbreakable(), r.neverConsumed()));
-        confirmedAt = gameTime();
-        refusal = null;
+                : r.extraDurability() != p.extraDurability() ? "item_durability" : "item_never_consumed");
+    }
+
+    private static OwRequests.ItemEdit edit(ItemEditModel.Request r) {
+        return new OwRequests.ItemEdit(r.mode().name(), r.effects(), r.ticks(), r.permanent(), r.removeGrant(),
+                r.extraDurability(), r.unbreakable(), r.neverConsumed());
+    }
+
+    private void send(Offer offer) {
+        OpDef op = chief(offer.request());
+        if (op == null) {
+            return;
+        }
+        before = OwState.lastReceipt();
+        waiting = true;
+        pressedOn = target;
+        pressedAt = gameTime();
+        told = null;
+        model.press(offer.request());
+        // an estimate of this client is no price the server gave: it writes at its own
+        OwRequests.inscribeItemEdit(nonce, target.kind(), target.row(), op.index(), edit(offer.request()), offer.lasts(),
+                offer.quoted() ? offer.total() : -1);
         sound();
     }
 
@@ -588,15 +779,13 @@ public final class ItemEditorScreen extends Screen {
         int rx = layout.rightX();
         int rw = layout.rightW();
         int y = layout.top() + 1;
-        PageDraw.bold(g, Component.translatable("gui.rotp_twoh.item_edit.picker"), rx, y + 4, rw - 50, INK);
         Component back = Component.translatable("gui.rotp_twoh.item_edit.back");
         int bw = PageDraw.buttonWidth(back, false);
         Control c = control(rx + rw - bw, y, bw, 16, () -> picking = -1, null);
         PageDraw.button(g, back, rx + rw - bw, y, bw, 16, true, hover(rx + rw - bw, y, bw, 16), null);
         ring(g, c);
-        y += 20;
         if (pickSearch != null) {
-            pickSearch.place(rx, y, rw, PaperKit.CONTROL_HEIGHT);
+            pickSearch.place(rx, y + (16 - PaperKit.CONTROL_HEIGHT) / 2, rw - bw - 4, PaperKit.CONTROL_HEIGHT);
             pickSearch.render(g, mouseX, mouseY, partialTick);
         }
         y += 21;
@@ -613,34 +802,33 @@ public final class ItemEditorScreen extends Screen {
         int bottom = layout.bottom();
         int rowW = rw - PaperScroll.BAR_W - 3;
         g.enableScissor(rx - 2, top, rx + rw, bottom);
+        pickScroll.drag(mouseY);
         int at = top - pickScroll.offset();
-        if (shown.isEmpty()) {
-            PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.search.no_match"), rx, at + 2, INK_SOFT);
-        }
         ResourceLocation current = picking < model.rows().size() ? model.rows().get(picking).effect() : null;
         for (OwItems.Rule rule : shown) {
-            if (at + 14 > top && at < bottom) {
+            if (at + PICK_ROW_H > top && at < bottom) {
                 boolean chosen = rule.effect().equals(current);
                 boolean taken = model.has(rule.effect()) && !chosen;
-                PageDraw.rowBack(g, rx - 2, at, rowW + 2, 14, chosen, !taken && hover(rx, at, rowW, 14));
+                PageDraw.rowBack(g, rx - 2, at, rowW + 2, PICK_ROW_H, chosen, !taken && hover(rx, at, rowW, PICK_ROW_H));
                 effectIcon(g, rule.effect(), rx, at + 1, 12);
                 PageDraw.name(g, effectName(rule.effect()), rx + 16, at + 3, rowW - 16 - 50, chosen,
                         taken ? INK_FAINT : INK);
-                Component right = taken ? Component.translatable("gui.rotp_twoh.item_edit.picker.taken")
-                        : Component.translatable("gui.rotp_twoh.item_edit.picker.max", roman(Math.max(1, rule.maxLevel())));
-                PageDraw.textRight(g, right, rx + rowW, at + 3, taken ? INK_FAINT : INK_SOFT);
-                if (!taken && at >= top && at + 14 <= bottom) {
-                    control(rx, at, rowW, 14, () -> {
+                if (taken) {
+                    PageDraw.textRight(g, Component.translatable("gui.rotp_twoh.item_edit.picker.taken"), rx + rowW, at + 3,
+                            INK_FAINT);
+                }
+                else if (at >= top && at + PICK_ROW_H <= bottom) {
+                    control(rx, at, rowW, PICK_ROW_H, () -> {
                         model.choose(picking, rule.effect());
                         picking = -1;
                         sound();
                     }, null);
                 }
             }
-            at += 14;
+            at += PICK_ROW_H;
         }
         g.disableScissor();
-        pickScroll.layout(top, bottom - top, Math.max(1, shown.size()) * 14);
+        pickScroll.layout(top, bottom - top, Math.max(1, shown.size()) * PICK_ROW_H);
         PageDraw.shadows(g, pickScroll, rx - 2, rowW + 2, top, bottom);
         PageDraw.scrollbar(g, pickScroll, rx + rw - PaperScroll.BAR_W, top, bottom, false);
     }
@@ -652,6 +840,9 @@ public final class ItemEditorScreen extends Screen {
         if (button == 0) {
             if (picking >= 0 && pickSearch != null && pickSearch.isMouseOver(mx, my)) {
                 return super.mouseClicked(mx, my, button);
+            }
+            if (picking >= 0 && pickScroll.pressBar(mx, my, layout.rightX() + layout.rightW() - PaperScroll.BAR_W, PICK_ROW_H)) {
+                return true;
             }
             if (!model.permanent() && mx >= layout.leftX() && mx < layout.leftX() + layout.leftW()
                     && my >= sliderTimeY && my < sliderTimeY + 16) {
@@ -679,6 +870,10 @@ public final class ItemEditorScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        if (pickScroll.dragging()) {
+            pickScroll.release();
+            return true;
+        }
         if (draggingTime || draggingExtra) {
             draggingTime = false;
             draggingExtra = false;
@@ -692,20 +887,35 @@ public final class ItemEditorScreen extends Screen {
     public boolean mouseScrolled(double mx, double my, double sx, double sy) {
         hover.cancel();
         if (picking >= 0 && sy != 0) {
-            pickScroll.wheel(sy, 14);
+            pickScroll.wheel(sy, PICK_ROW_H);
             return true;
         }
         return super.mouseScrolled(mx, my, sx, sy);
     }
 
+    private static boolean presses(int key) {
+        return OnePress.enter(key) || key == GLFW.GLFW_KEY_SPACE;
+    }
+
+    @Override
+    public boolean keyReleased(int key, int scan, int modifiers) {
+        if (presses(key)) {
+            enter.released();
+        }
+        return super.keyReleased(key, scan, modifiers);
+    }
+
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (presses(key) && !enter.begins()) {
+            return true;
+        }
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             onClose();
             return true;
         }
         if (pickSearch != null && pickSearch.isFocused() && key != GLFW.GLFW_KEY_TAB) {
-            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+            if (OnePress.enter(key)) {
                 pickSearch.setFocused(false);
                 setFocused(null);
                 return true;
@@ -722,8 +932,7 @@ public final class ItemEditorScreen extends Screen {
         }
         Control c = focus >= 0 && focus < controls.size() ? controls.get(focus) : null;
         if (c != null) {
-            if ((key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_SPACE)
-                    && c.press() != null) {
+            if (presses(key) && c.press() != null) {
                 c.press().run();
                 return true;
             }
@@ -734,8 +943,8 @@ public final class ItemEditorScreen extends Screen {
         }
         if (picking >= 0) {
             switch (key) {
-                case GLFW.GLFW_KEY_PAGE_UP -> pickScroll.page(-1, 14);
-                case GLFW.GLFW_KEY_PAGE_DOWN -> pickScroll.page(1, 14);
+                case GLFW.GLFW_KEY_PAGE_UP -> pickScroll.page(-1, PICK_ROW_H);
+                case GLFW.GLFW_KEY_PAGE_DOWN -> pickScroll.page(1, PICK_ROW_H);
                 case GLFW.GLFW_KEY_HOME -> pickScroll.home();
                 case GLFW.GLFW_KEY_END -> pickScroll.end();
                 default -> {

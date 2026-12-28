@@ -6,6 +6,9 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.addons.purplehaze.PurpleHazeAddon;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.interplay.InterplayConfig;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.effect.MobEffect;
@@ -68,7 +71,8 @@ public final class PurpleHazeVirusEffect extends MobEffect {
         int effectiveDuration = duration;
         int effectiveAmplifier = Math.max(0, amplifier);
         BlockPos position = target.blockPosition();
-        if (target.level().isDay()
+        if ((target.level().isDay() || (InterplayConfig.enabled("purple_haze_light")
+                && Interplay.fieldAt(target.level(), position, Element.LIGHT)))
                 && target.level().canSeeSky(position)) {
             effectiveDuration = Math.max(1, duration / 2);
             effectiveAmplifier =

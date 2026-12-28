@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "rotp_rokakaka:block/wall_eyes_soil"
+  }
+}

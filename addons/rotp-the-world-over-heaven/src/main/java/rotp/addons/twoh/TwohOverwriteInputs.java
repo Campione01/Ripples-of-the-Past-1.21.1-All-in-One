@@ -5,7 +5,9 @@ import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.twoh.net.TouchPress;
 import rotp.addons.twoh.net.TwohClientHooks;
+import rotp.core.api.time.EntityTimeRates;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -13,6 +15,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -25,12 +28,14 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -40,14 +45,15 @@ public final class TwohOverwriteInputs {
             DeferredRegister.create(JojoRegistries.ABILITY_TYPES_REG, TheWorldOverHeavenAddon.MOD_ID);
     static final DeferredHolder<AbilityType<?>, AbilityType<TouchAbility>> TOUCH =
             ABILITIES.register("overwrite_touch", key -> new AbilityType<>(key, TouchAbility::new));
-    static final DeferredHolder<AbilityType<?>, AbilityType<WorldHoldAbility>> CHARGE =
-            ABILITIES.register("reality_overwrite", key -> new AbilityType<>(key, WorldHoldAbility::new));
     static final DeferredHolder<AbilityType<?>, AbilityType<OverHeavenAbility>> ULTIMATE =
             ABILITIES.register("over_heaven", key -> new AbilityType<>(key, OverHeavenAbility::new));
     static final DeferredHolder<AbilityType<?>, AbilityType<PageAbility>> PAGE =
             ABILITIES.register("overwrite_page", key -> new AbilityType<>(key, PageAbility::new));
     static final DeferredHolder<AbilityType<?>, AbilityType<QuickAbility>> QUICK =
             ABILITIES.register("overwrite_quick", key -> new AbilityType<>(key, QuickAbility::new));
+
+    /** No key of a client has this id: such a press takes the place of none that he holds. */
+    private static final short WITHOUT_KEY = -1;
 
     @Nullable private static Handler handler;
 
@@ -66,23 +72,78 @@ public final class TwohOverwriteInputs {
         return handler;
     }
 
+    /**
+     * A press of the touch that comes without its key. It goes the way of the key: what holds that press back holds this one
+     * back too and says the same, and his Stand comes when it is away.
+     */
+    static void press(ServerPlayer player, TouchPress press) {
+        if (EntityTimeRates.isPersonallyFrozen(player)) return;
+        var touch = StandPower.get(player).getAbility(TOUCH.getId().getPath());
+        if (!AbilityInput.withConditionCheck(touch, player)) return;
+        var extra = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            press.write(extra);
+            AbilityInput.keyPress(WITHOUT_KEY, touch, player, extra, InputMethod.CLICK, 0, BufferingState.clickCanBuffer(), null);
+            AbilityInput.keyRelease(WITHOUT_KEY, player);
+        } finally {
+            extra.release();
+        }
+    }
+
+    /** Whether his Stand could begin a touch now, also while he speaks a write, when the key would stop that instead. Says nothing. */
+    static boolean canTouch(ServerPlayer player) {
+        var power = StandPower.get(player);
+        return power.getAbility(TOUCH.getId().getPath()) instanceof TouchAbility touch && touch.allows(power).isPositive();
+    }
+
     public interface Handler {
-        ActionTarget strikeTarget(ServerPlayer player);
+        ActionTarget strikeTarget(ServerPlayer player, TouchPress press);
 
-        void strike(ServerPlayer player);
+        void strike(ServerPlayer player, TouchPress press);
 
-        default boolean writeWithoutContact(ServerPlayer player) {
+        default boolean writeWithoutContact(ServerPlayer player, TouchPress press) {
             return false;
         }
 
+        /**
+         * The book. This press marks whom the key's touch would mark now, and the book opens on that one. Calls his Stand when
+         * it is away.
+         *
+         * @return whether it opened
+         */
         boolean openPage(ServerPlayer player);
 
         boolean startOverHeaven(ServerPlayer player);
 
-        /** Owner decision 10: the selected world rule, time flow or area write is cast by holding X. */
-        default boolean startWorldHold(ServerPlayer player) {
+        /**
+         * A press while he speaks a write stops it. One that was meant for it and comes after its end begins nothing.
+         *
+         * @param shown whether his screen showed the write as he pressed; null when his client does not say
+         * @return whether the press was a stop
+         */
+        default boolean stopWrite(ServerPlayer player, @Nullable Boolean shown) {
             return false;
         }
+
+        /**
+         * The press as far as it is no strike: what it writes on the world or on himself, which needs no touch, or a slot that
+         * holds nothing. Calls his Stand when it is away.
+         *
+         * @return whether the press was used up
+         */
+        default boolean pressSpoken(ServerPlayer player, TouchPress press) {
+            return false;
+        }
+
+        /**
+         * He wants the facts of what this press meets, by its number: from now on only this one is answered.
+         *
+         * @param number {@link TouchPress#number}, never {@link TouchPress#NO_FACTS}
+         */
+        default void awaitFacts(ServerPlayer player, int number) {}
+
+        /** The strip of quick writes opens on his client. Calls his Stand when it is away. */
+        default void quickWheel(ServerPlayer player) {}
 
         boolean tickCharge(ServerPlayer player);
 
@@ -100,7 +161,7 @@ public final class TwohOverwriteInputs {
             return null;
         }
         StandPower power = StandPower.get(user);
-        if (!power.getStandInstance().map(stand -> stand.hasPart(StandPart.ARMS)).orElse(false)) {
+        if (!hasArms(power)) {
             return null;
         }
         StandEntity stand = power.getSummonedStandEntity();
@@ -111,8 +172,28 @@ public final class TwohOverwriteInputs {
                 && stand.showArm(InteractionHand.OFF_HAND)) ? stand : null;
     }
 
+    private static boolean hasArms(StandPower power) {
+        return power.getStandInstance().map(stand -> stand.hasPart(StandPart.ARMS)).orElse(false);
+    }
+
     private static ConditionCheck requireSummonedStand(Power<?> power) {
         return summonedWithArms(power.getUser()) != null ? ConditionCheck.POSITIVE : ConditionCheck.NEGATIVE;
+    }
+
+    /** Whether his Stand can write for him: it is out with its arms, or it is away and comes with the press. */
+    private static boolean canWrite(@Nullable LivingEntity user) {
+        if (summonedWithArms(user) != null) {
+            return true;
+        }
+        if (user == null || !TheWorldOverHeavenAddon.isTwoh(user)) {
+            return false;
+        }
+        StandPower power = StandPower.get(user);
+        return !power.isSummoned() && hasArms(power);
+    }
+
+    private static ConditionCheck requireStandToWrite(Power<?> power) {
+        return canWrite(power.getUser()) ? ConditionCheck.POSITIVE : ConditionCheck.NEGATIVE;
     }
 
     private abstract static class OverwriteStandAbility extends StandEntityAbility {
@@ -135,11 +216,75 @@ public final class TwohOverwriteInputs {
             setDefaultPhaseLength(ActionPhase.PERFORM, 10);
         }
 
+        /** Whatever holds his Stand back, he may always stop what he speaks. */
+        @Override
+        public ConditionCheck checkConditions(Power<?> power) {
+            return power != null && speaks(power.getUser()) ? ConditionCheck.POSITIVE : super.checkConditions(power);
+        }
+
+        @Override
+        public ConditionCheck checkSpecificConditions(Power<?> power) {
+            return requireStandToWrite(power);
+        }
+
+        /** While it is away the touch calls his Stand; one that is out stays as it is. */
+        @Override
+        protected AutoSummonMode getAutoSummonMode(StandPower power, LivingEntity user) {
+            return power.isSummoned() ? AutoSummonMode.DISABLED : AutoSummonMode.FULL;
+        }
+
+        /** What holds his Stand back from a touch, whatever he speaks. */
+        private ConditionCheck allows(Power<?> power) {
+            return super.checkConditions(power);
+        }
+
+        private static boolean speaks(@Nullable LivingEntity user) {
+            return user instanceof ServerPlayer player ? TwohOverwriteCharges.speaking(player)
+                    : user != null && user.level().isClientSide() && TwohClientHooks.get().speaking(user);
+        }
+
+        @Override
+        public void writeExtraInput(FriendlyByteBuf output, LivingEntity user, boolean isClientPlayer) {
+            if (isClientPlayer) TwohClientHooks.get().touchPress(user).write(output);
+        }
+
         @Override
         public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf input, InputMethod method,
                 float clickHoldResolveTime, BufferingState buffering) {
-            return method == InputMethod.CLICK
-                    ? super.onKeyPress(level, user, input, method, clickHoldResolveTime, buffering) : null;
+            if (method != InputMethod.CLICK) return null;
+            if (level.isClientSide()) TwohClientHooks.get().overwriteKey(user);
+            Handler current = handler;
+            if (user instanceof ServerPlayer player && current != null) {
+                if (buffering.isBuffered()) {
+                    // an older strike: it does not stop what he began to speak since, and what holds it back still does
+                    if (!allows(StandPower.get(player)).isPositive()) {
+                        buffering.setToBuffer();
+                        return null;
+                    }
+                } else if (usedUp(player, current, TouchPress.read(input), buffering)) {
+                    return null;
+                }
+            }
+            return super.onKeyPress(level, user, input, method, clickHoldResolveTime, buffering);
+        }
+
+        /** Whether nothing is left of the press for the Stand to strike with. */
+        private boolean usedUp(ServerPlayer player, Handler current, TouchPress press, BufferingState buffering) {
+            if (press.folds()) return true;
+            if (press.slot() == null) {
+                if (current.stopWrite(player, press.showsWrite())) return true;
+            } else {
+                // what he speaks lets every press through, to be stopped by it; this one is not meant to stop it
+                var allowed = allows(StandPower.get(player));
+                if (!allowed.isPositive()) {
+                    ConditionCheck.sendActionFailedMessage(this, allowed, player);
+                    return true;
+                }
+            }
+            if (press.number() != TouchPress.NO_FACTS) current.awaitFacts(player, press.number());
+            if (!current.pressSpoken(player, press)) return false;
+            buffering.setActionSuccess();
+            return true;
         }
 
         @Override
@@ -150,7 +295,8 @@ public final class TwohOverwriteInputs {
                 return null;
             }
             TouchAction action = (TouchAction) super.initActionOnAbilityUse(level, user, performer, input);
-            action.standRotationTarget = current.strikeTarget(player);
+            action.press = TouchPress.read(input);
+            action.standRotationTarget = current.strikeTarget(player, action.press);
             return action;
         }
 
@@ -165,7 +311,9 @@ public final class TwohOverwriteInputs {
         }
     }
 
-    private static final class TouchAction extends EntityActionInstance {
+    /** The touch, and on a client every other move that the Stand makes under it ({@link TwohSelfStrike}). */
+    static class TouchAction extends EntityActionInstance {
+        private TouchPress press = TouchPress.PLAIN;
         private boolean wroteWithoutContact;
 
         TouchAction(EntityActionType ability) {
@@ -176,7 +324,7 @@ public final class TwohOverwriteInputs {
         public void onActionSet(@Nullable EntityActionInstance previous) {
             Handler current = handler;
             if (current != null && getPowerUser() instanceof ServerPlayer player && !isRestoringInputLifecycle()) {
-                wroteWithoutContact = current.writeWithoutContact(player);
+                wroteWithoutContact = current.writeWithoutContact(player, press);
             }
             if (getPerformer() instanceof StandEntity stand && !stand.level().isClientSide()
                     && !standRotationTarget.isEmpty(stand.level())) {
@@ -189,47 +337,26 @@ public final class TwohOverwriteInputs {
             Handler current = handler;
             if (!wroteWithoutContact && current != null && getPowerUser() instanceof ServerPlayer player
                     && summonedWithArms(player) == getPerformer()) {
-                current.strike(player);
+                current.strike(player, press);
             }
         }
-    }
 
-    /** The world hold: the cast clip's PERFORM loops while held, its RECOVERY is the release. */
-    static final class WorldHoldAbility extends OverHeavenAbility {
-        static final ActionAnimIdentifier WORLD_ANIM = ActionAnimIdentifier.getOrCreate("overwrite_cast", false);
-        static final int WORLD_RELEASE_TICKS = 8;
-
-        WorldHoldAbility(AbilityType<?> type, AbilityId id) {
-            super(type, id, WORLD_RELEASE_TICKS);
-        }
-
+        /** It strikes its own user upright, whatever his height. */
         @Override
-        public ActionAnimIdentifier getEntityAnim(EntityActionInstance action) {
-            return WORLD_ANIM;
-        }
-
-        @Override
-        boolean start(Handler current, ServerPlayer player) {
-            return current.startWorldHold(player);
+        public @Nullable Vec3 getStandLookTargetPosition(StandEntity stand, ActionTarget target) {
+            LivingEntity user = getPowerUser();
+            return user != null && target.getMainEntity() == user ? new Vec3(user.getX(), stand.getEyeY(), user.getZ()) : null;
         }
     }
 
-    static class OverHeavenAbility extends OverwriteStandAbility {
+    static final class OverHeavenAbility extends OverwriteStandAbility {
         static final ActionAnimIdentifier CAST_ANIM = ActionAnimIdentifier.getOrCreate("over_heaven_cast", false);
         static final int RELEASE_TICKS = 14;
 
         OverHeavenAbility(AbilityType<?> type, AbilityId id) {
-            this(type, id, RELEASE_TICKS);
-        }
-
-        OverHeavenAbility(AbilityType<?> type, AbilityId id, int releaseTicks) {
             super(type, id, OverHeavenAction::new);
             setButtonHoldPhase(ActionPhase.PERFORM);
-            setDefaultPhaseLength(ActionPhase.RECOVERY, releaseTicks);
-        }
-
-        boolean start(Handler current, ServerPlayer player) {
-            return current.startOverHeaven(player);
+            setDefaultPhaseLength(ActionPhase.RECOVERY, RELEASE_TICKS);
         }
 
         @Override
@@ -295,7 +422,7 @@ public final class TwohOverwriteInputs {
             }
             Handler current = handler;
             chargingStand = summonedWithArms(player);
-            if (current == null || chargingStand == null || !((OverHeavenAbility) ability).start(current, player)) {
+            if (current == null || chargingStand == null || !current.startOverHeaven(player)) {
                 forceStop();
                 return;
             }
@@ -356,7 +483,7 @@ public final class TwohOverwriteInputs {
 
         @Override
         public ConditionCheck checkSpecificConditions(Power<?> power) {
-            return requireSummonedStand(power);
+            return requireStandToWrite(power);
         }
     }
 
@@ -370,7 +497,7 @@ public final class TwohOverwriteInputs {
                 float clickHoldResolveTime, BufferingState buffering) {
             Handler current = handler;
             if (method == InputMethod.CLICK && user instanceof ServerPlayer player && current != null
-                    && summonedWithArms(player) != null && current.openPage(player)) {
+                    && current.openPage(player)) {
                 buffering.setActionSuccess();
             }
             return null;
@@ -383,19 +510,21 @@ public final class TwohOverwriteInputs {
         }
 
         /**
-         * Variation + hold: the wheel is the client's alone (server brief 6.1). The core presses this ability on the
-         * client too once it has resolved the hold, and that press opens the wheel; the server only takes the input.
+         * Variation + hold: the strip of quick writes is the client's alone (server brief 6.1). The core presses this ability
+         * on the client too once it has resolved the hold, and that press opens the strip; the server calls his Stand for it.
          */
         @Override
         public HeldInput onKeyPress(Level level, LivingEntity user, FriendlyByteBuf input, InputMethod method,
                 float clickHoldResolveTime, BufferingState buffering) {
-            if (method != InputMethod.HOLD || summonedWithArms(user) == null) {
+            if (method != InputMethod.HOLD || !canWrite(user)) {
                 return null;
             }
             if (level.isClientSide()) {
-                TwohClientHooks.get().quickWheel();
+                TwohClientHooks.get().quickWheel(user);
             }
-            else if (user instanceof ServerPlayer) {
+            else if (user instanceof ServerPlayer player) {
+                Handler current = handler;
+                if (current != null) current.quickWheel(player);
                 buffering.setActionSuccess();
             }
             return null;

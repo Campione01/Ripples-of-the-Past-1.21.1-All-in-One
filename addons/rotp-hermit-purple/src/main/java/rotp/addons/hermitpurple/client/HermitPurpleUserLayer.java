@@ -1,10 +1,10 @@
 package rotp.addons.hermitpurple.client;
 
+import rotp.core.api.client.render.SkinOverlays;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
-import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.powersystem.standpower.StandPower;
@@ -106,7 +106,7 @@ public final class HermitPurpleUserLayer<
         MultiBufferSource alphaBuffer =
                 AlphaMultiBufferSource.wrap(buffer, alpha);
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucentCull(texture));
+                SkinOverlays.standCull(texture));
         getParentModel().renderToBuffer(
                 poseStack,
                 vertices,
@@ -181,7 +181,7 @@ public final class HermitPurpleUserLayer<
         MultiBufferSource alphaBuffer =
                 AlphaMultiBufferSource.wrap(buffer, alpha);
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucentCull(texture));
+                SkinOverlays.standCull(texture));
         FirstPersonModelLayer.renderArmAndOuter(
                 model,
                 side,

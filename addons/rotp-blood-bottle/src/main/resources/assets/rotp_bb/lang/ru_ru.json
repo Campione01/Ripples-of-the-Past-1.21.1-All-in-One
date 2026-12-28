@@ -12,6 +12,5 @@
   "rotp_bb.configuration.section.jojo.bb.a.common.toml.title": "Общие настройки бутылочки с кровью",
   "rotp_bb.configuration.Blood Bottle Configuration": "Бутылочка с кровью",
   "jojo.config.bottleDrinkPenalty.tooltip": "Разница в процентах между стоимостью наполнения и ценностью ресурса бутылочки с кровью.",
-  "jojo.config.fillBottleMultiplier.tooltip": "Сохраняемая ценность крови в процентах.",
-  "jojo.config.maxBottleHungerValue.tooltip": "Максимальный процент активного ресурса, при котором можно выпить бутылочку с кровью."
+  "jojo.config.fillBottleMultiplier.tooltip": "Сохраняемая ценность крови в процентах."
 }

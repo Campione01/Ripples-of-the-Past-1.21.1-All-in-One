@@ -6,7 +6,7 @@
   "wave": 4,
   "targets": ["stand"],
   "beneficial": false,
-  "base_cost": 25,
+  "base_cost": 50,
   "realm_price": "bound",
   "voice": "negate",
   "category": "living"

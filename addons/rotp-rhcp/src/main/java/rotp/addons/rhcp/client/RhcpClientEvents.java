@@ -5,6 +5,12 @@ import rotp.core.client.entityanim.barrage.BarrageSwings;
 
 import rotp.addons.rhcp.RhcpAddon;
 import rotp.addons.rhcp.ability.RhcpAbility;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudRef;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.HudStack;
+import rotp.core.client.ui.hud_layout.HudTier;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -67,5 +73,12 @@ public final class RhcpClientEvents {
         event.registerBelowAll(
                 RhcpAddon.id("battery"),
                 new RhcpHud());
+        HudLayout.register(HudSpec.builder(RhcpHud.ID, RhcpAddon.MOD_ID)
+                .anchor(HudAnchor.rightOf(HudRef.CROSSHAIR)).stack(HudStack.CROSSHAIR_RIGHT, HudTier.PERSISTENT)
+                .tags("stand:rhcp")
+                .box(frame -> RhcpHud.box(frame.width() / 2 + 9, frame.height() / 2 - 9))
+                .visible(RhcpHud::shown).relevant(RhcpHud::rhcpUser)
+                .preview((graphics, frame, box) -> RhcpHud.preview(graphics, box))
+                .build());
     }
 }

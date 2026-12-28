@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 import rotp.addons.twoh.fx.WhirlwindFxOptions;
 import java.util.Set;
@@ -11,6 +12,7 @@ import java.util.stream.Collectors;
 
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.GameRules.Category;
+import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -29,6 +31,8 @@ import rotp.addons.twoh.worldrules.WorldRuleGameRuleIndex;
 @EventBusSubscriber(modid = "rotp_twoh", bus = EventBusSubscriber.Bus.MOD)
 public final class TwohConfig {
     public static final int UNLIMITED = -1;
+    /** The server file's own note that its old rule limits were raised: no setting, so no screen shows it and it has no words. */
+    public static final String RULE_LIMITS_NOTE = "worldRuleLimitsVersion";
     public static final ModConfigSpec COMMON;
     public static final ModConfigSpec SERVER;
 
@@ -50,7 +54,8 @@ public final class TwohConfig {
     public static final ModConfigSpec.BooleanValue ALLOW_BOSS_REVIVE;
     public static final ModConfigSpec.BooleanValue REVIVE_FOLLOWERS;
     public static final ModConfigSpec.BooleanValue ALLOW_BOSS_ERASE;
-    public static final ModConfigSpec.BooleanValue ALLOW_BOSS_WILL;
+    public static final ModConfigSpec.BooleanValue ALLOW_BOSS_COMMANDS;
+    public static final ModConfigSpec.BooleanValue ALLOW_BOSS_ALLIES;
     public static final ModConfigSpec.BooleanValue OVERWRITE_HOSTILE_ON_PLAYERS;
     public static final ModConfigSpec.BooleanValue OVERWRITE_ENDS_ON_DEATH;
     public static final ModConfigSpec.BooleanValue AURA_ARMOR_BLOCK_STAND_DAMAGE;
@@ -91,21 +96,22 @@ public final class TwohConfig {
     public static final ModConfigSpec.BooleanValue BARRAGE_ERASES_PROJECTILES;
     public static final ModConfigSpec.IntValue FIST_ERASE_MAX_SECONDS;
     public static final ModConfigSpec.BooleanValue ALLOW_FORM_CHANGE;
+    public static final ModConfigSpec.IntValue FORM_MAX_SECONDS;
     public static final ModConfigSpec.DoubleValue ITEM_CREATION_UNIT;
     public static final ModConfigSpec.BooleanValue ALLOW_ITEM_OVERWRITE;
     public static final ModConfigSpec.BooleanValue ALLOW_ENCHANT_OVERWRITE;
     public static final ModConfigSpec.IntValue ENCHANT_OVERWRITE_MAX_LEVEL;
     public static final ModConfigSpec.IntValue ITEM_EFFECT_MAX_SECONDS;
-    public static final ModConfigSpec.DoubleValue ITEM_EFFECT_PERMANENT_FACTOR;
+    public static final ModConfigSpec.DoubleValue LASTING_ITEM_EFFECT_FACTOR;
     public static final ModConfigSpec.IntValue ITEM_EFFECT_MAX_LEVEL;
     public static final ModConfigSpec.IntValue ITEM_EFFECT_MAX_PER_ITEM;
     public static final ModConfigSpec.IntValue ITEM_AURA_MAX_ACTIVE;
     public static final ModConfigSpec.IntValue ITEM_EXTRA_DURABILITY_MAX_FACTOR;
     public static final ModConfigSpec.BooleanValue ALLOW_NEVER_CONSUMED;
-    public static final ModConfigSpec.IntValue NEVER_CONSUMED_INSTANT_COOLDOWN_SECONDS;
     public static final ModConfigSpec.BooleanValue ALLOW_PROJECTILE_OVERWRITE;
     public static final ModConfigSpec.BooleanValue ALLOW_STAND_OVERWRITE;
     public static final ModConfigSpec.BooleanValue ALLOW_WORLD_EFFECT_OVERWRITE;
+    public static final ModConfigSpec.BooleanValue RESPECT_LAND_PROTECTION;
     public static final ModConfigSpec.EnumValue<EraseProbe.Mode> ERASE_PROTECTION_PROBE;
     public static final ModConfigSpec.IntValue MAX_DEAD_RECORDS;
     public static final ModConfigSpec.IntValue MAX_FOLLOWER_SNAPSHOTS;
@@ -120,6 +126,7 @@ public final class TwohConfig {
     public static final ModConfigSpec.BooleanValue TIME_IMMUNITY;
     public static final ModConfigSpec.BooleanValue CONTACT_NEGATION;
     public static final ModConfigSpec.BooleanValue STAND_EFFECT_IMMUNITY;
+    private static final List<ModConfigSpec.ConfigValue<Integer>> MARK_DURATIONS;
     public static final ModConfigSpec.DoubleValue MARK_OVERWRITE_MAX_DISTANCE;
     public static final ModConfigSpec.DoubleValue PLAYER_HARM_CAP_FRACTION;
     public static final ModConfigSpec.DoubleValue RESTORE_OWN_FACTOR;
@@ -170,6 +177,11 @@ public final class TwohConfig {
     public static final ModConfigSpec.ConfigValue<List<? extends Integer>> EROSION_TIER_PARTS;
     public static final ModConfigSpec.IntValue DARK_FOG_EFFECT_SECONDS;
     public static final ModConfigSpec.IntValue DARK_FOG_LEVEL_TWO_PARTS;
+    public static final ModConfigSpec.DoubleValue ANNIHILATION_SECONDS;
+    public static final ModConfigSpec.DoubleValue EXECUTE_THRESHOLD_PERCENT;
+    public static final ModConfigSpec.IntValue EXECUTION_VOICE_COOLDOWN_SECONDS;
+    public static final ModConfigSpec.BooleanValue EXECUTE_PLAYERS;
+    public static final ModConfigSpec.BooleanValue EXECUTE_BOSSES;
     public static final ModConfigSpec.IntValue ARMAMENT_SECONDS;
     public static final ModConfigSpec.IntValue HEAVEN_PEERLESS_COOLDOWN_SECONDS;
     public static final ModConfigSpec.IntValue ARMAMENT_BOLTS_PER_SECOND;
@@ -196,6 +208,7 @@ public final class TwohConfig {
     public static final ModConfigSpec.IntValue MAX_WORLD_RULES_PER_USER;
     public static final ModConfigSpec.IntValue MAX_WORLD_RULES_PER_DIMENSION;
     public static final ModConfigSpec.IntValue MAX_UNIVERSE_RULES;
+    private static final ModConfigSpec.LongValue WORLD_RULE_LIMITS_VERSION;
     public static final ModConfigSpec.EnumValue<Policy> GAMERULE_RULES;
     private static final ModConfigSpec.ConfigValue<List<? extends String>> GAMERULE_EXCLUDE;
     private static final ModConfigSpec.ConfigValue<List<? extends String>> GAMERULE_ADMIN_ALLOW;
@@ -226,7 +239,10 @@ public final class TwohConfig {
         ALLOW_BOSS_REVIVE = server.define("allowBossRevive", true);
         REVIVE_FOLLOWERS = server.define("reviveFollowers", true);
         ALLOW_BOSS_ERASE = server.define("allowBossErase", true);
-        ALLOW_BOSS_WILL = server.define("allowBossWill", false);
+        ALLOW_BOSS_COMMANDS = server.comment("Bosses can be calmed, ordered and given their own time.")
+                .define("allowBossCommands", true);
+        ALLOW_BOSS_ALLIES = server.comment("Bosses can become allies: by an overwrite, by Over Heaven and by a revival.")
+                .define("allowBossAllies", true);
         OVERWRITE_HOSTILE_ON_PLAYERS = server.define("overwriteHostileOnPlayers", true);
         OVERWRITE_ENDS_ON_DEATH = server.define("overwriteEndsOnDeath", false);
         AURA_ARMOR_BLOCK_STAND_DAMAGE = server.define("auraArmorBlockStandDamage", false);
@@ -250,6 +266,18 @@ public final class TwohConfig {
         SOUL_FLOOR_STAND_USER = server.defineInRange("soulFloorStandUser", 200, 0, Integer.MAX_VALUE);
         SOUL_FLOOR_BOSS = server.defineInRange("soulFloorBoss", 500, 0, Integer.MAX_VALUE);
         MAX_ENTITY_MARKS = listLimit(server, "maxEntityMarks");
+        MARK_DURATIONS = List.of(
+                server.define("markDuration0Seconds", 30, TwohConfig::markSeconds),
+                server.define("markDuration1Seconds", 60, TwohConfig::markSeconds),
+                server.define("markDuration2Seconds", 120, TwohConfig::markSeconds),
+                server.define("markDuration3Seconds", 240, TwohConfig::markSeconds),
+                server.define("markDuration4Seconds", 480, TwohConfig::markSeconds),
+                server.define("markDuration5Seconds", 960, TwohConfig::markSeconds),
+                server.define("markDuration6Seconds", 1920, TwohConfig::markSeconds),
+                server.define("markDuration7Seconds", 3840, TwohConfig::markSeconds),
+                server.define("markDuration8Seconds", 7680, TwohConfig::markSeconds),
+                server.define("markDuration9Seconds", 15360, TwohConfig::markSeconds),
+                server.define("markDuration10Seconds", UNLIMITED, TwohConfig::markSeconds));
         REWIND_JOURNAL_MAX_ENTRIES = server.defineInRange("rewindJournalMaxEntries",
                 TwohRewindJournal.DEFAULT_MAX_ENTRIES, 1, Integer.MAX_VALUE);
         OVERWRITE_OBJECT_REACH = server.defineInRange("overwriteObjectReach", 4.5, 0.0, 32.0);
@@ -272,23 +300,24 @@ public final class TwohConfig {
         BARRAGE_ERASES_PROJECTILES = server.define("barrageErasesProjectiles", true);
         FIST_ERASE_MAX_SECONDS = server.defineInRange("fistEraseMaxSeconds", 60, 1, 60);
         ALLOW_FORM_CHANGE = server.define("allowFormChange", true);
+        FORM_MAX_SECONDS = server.defineInRange("formMaxSeconds", 600, 1, 86_400);
         ITEM_CREATION_UNIT = server.defineInRange("itemCreationUnit", 0.05, 0.0, Double.MAX_VALUE);
         ALLOW_ITEM_OVERWRITE = server.define("allowItemOverwrite", true);
         ALLOW_ENCHANT_OVERWRITE = server.define("allowEnchantOverwrite", true);
         ENCHANT_OVERWRITE_MAX_LEVEL = server.defineInRange("enchantOverwriteMaxLevel", 0, 0,
                 net.minecraft.world.item.enchantment.Enchantment.MAX_LEVEL);
         ITEM_EFFECT_MAX_SECONDS = server.defineInRange("itemEffectMaxSeconds", 600, 1, 86_400);
-        ITEM_EFFECT_PERMANENT_FACTOR = server.defineInRange("itemEffectPermanentFactor", 4.0, Double.MIN_VALUE, Double.MAX_VALUE);
+        LASTING_ITEM_EFFECT_FACTOR = server.comment("A lasting effect on an item costs this many times the longest timed one.")
+                .defineInRange("lastingItemEffectFactor", 1.25, Double.MIN_VALUE, Double.MAX_VALUE);
         ITEM_EFFECT_MAX_LEVEL = server.defineInRange("itemEffectMaxLevel", 3, 1, 10);
         ITEM_EFFECT_MAX_PER_ITEM = server.defineInRange("itemEffectMaxPerItem", 3, 1, 256);
         ITEM_AURA_MAX_ACTIVE = server.defineInRange("itemAuraMaxActive", 4, 1, 6);
         ITEM_EXTRA_DURABILITY_MAX_FACTOR = server.defineInRange("itemExtraDurabilityMaxFactor", 10, 1, 100);
         ALLOW_NEVER_CONSUMED = server.define("allowNeverConsumed", true);
-        NEVER_CONSUMED_INSTANT_COOLDOWN_SECONDS =
-                server.defineInRange("neverConsumedInstantCooldownSeconds", 30, 1, Integer.MAX_VALUE / 20);
         ALLOW_PROJECTILE_OVERWRITE = server.define("allowProjectileOverwrite", true);
         ALLOW_STAND_OVERWRITE = server.define("allowStandOverwrite", true);
         ALLOW_WORLD_EFFECT_OVERWRITE = server.define("allowWorldEffectOverwrite", true);
+        RESPECT_LAND_PROTECTION = server.define("respectLandProtection", false);
         ERASE_PROTECTION_PROBE = server.defineEnum("eraseProtectionProbe", EraseProbe.Mode.BREAK_EVENT);
         MAX_DEAD_RECORDS = snapshotLimit(server, "maxDeadRecords");
         MAX_FOLLOWER_SNAPSHOTS = snapshotLimit(server, "maxFollowerSnapshots");
@@ -365,6 +394,12 @@ public final class TwohConfig {
                 value -> value instanceof Integer n && n >= 1 && n <= CorpsePower.PART_COUNT);
         DARK_FOG_EFFECT_SECONDS = server.defineInRange("darkFogEffectSeconds", 3, 1, Integer.MAX_VALUE / 20);
         DARK_FOG_LEVEL_TWO_PARTS = server.defineInRange("darkFogLevelTwoParts", 3, 0, CorpsePower.PART_COUNT);
+        ANNIHILATION_SECONDS = server.defineInRange("annihilationSeconds", 2.5, 0.05, Integer.MAX_VALUE / 20.0);
+        EXECUTE_THRESHOLD_PERCENT = server.defineInRange("executeThresholdPercent", 8.0, 0.0, 100.0);
+        EXECUTION_VOICE_COOLDOWN_SECONDS = server.defineInRange("executionVoiceCooldownSeconds", 60, 0, Integer.MAX_VALUE / 20);
+        EXECUTE_PLAYERS = server.define("executePlayers", true);
+        // Under its old name, executeBosses, every server file still holds the old default.
+        EXECUTE_BOSSES = server.translation("rotp_twoh.configuration.executeBosses").define("allowBossExecution", true);
         ARMAMENT_SECONDS = server.defineInRange("armamentSeconds", 10, 1, Integer.MAX_VALUE / 20);
         HEAVEN_PEERLESS_COOLDOWN_SECONDS = server.defineInRange("heavenPeerlessCooldownSeconds", 30, 0, Integer.MAX_VALUE / 20);
         ARMAMENT_BOLTS_PER_SECOND = server.defineInRange("armamentBoltsPerSecond", 2, 0, 20);
@@ -384,17 +419,19 @@ public final class TwohConfig {
                 "overwriteBlockedDimensions", List.of(), value -> value instanceof String);
         var world = TwohWorldRules.Settings.DEFAULT;
         ALLOW_WORLD_RULES = server.define("allowWorldRules", world.enabled());
-        WORLD_RULE_MAX_RADIUS = server.defineInRange("worldRuleMaxRadius", world.maxRadius(), 0, 128);
+        WORLD_RULE_MAX_RADIUS = server.defineInRange("worldRuleMaxRadius", world.maxRadius(), 0, world.maxRadius());
         DIMENSION_RULES = server.defineEnum("dimensionRules", world.dimensionRules());
         UNIVERSE_RULES = server.defineEnum("universeRules", world.universeRules());
         INSCRIBED_RULES = server.defineEnum("inscribedRules", world.inscribedRules());
         WORLD_RULE_BLOCKED_DIMENSIONS = server.defineListAllowEmpty("worldRuleBlockedDimensions", List.of(),
                 value -> value instanceof String id && ResourceLocation.tryParse(id) != null);
-        MAX_WORLD_RULES_PER_USER = server.defineInRange(
-                "maxWorldRulesPerUser", world.maxPerUser(), 0, Integer.MAX_VALUE);
-        MAX_WORLD_RULES_PER_DIMENSION = server.defineInRange(
-                "maxWorldRulesPerDimension", world.maxPerDimension(), 0, Integer.MAX_VALUE);
-        MAX_UNIVERSE_RULES = server.defineInRange("maxUniverseRules", world.maxUniverse(), 0, Integer.MAX_VALUE);
+        MAX_WORLD_RULES_PER_USER = ruleLimit(server, "maxWorldRulesPerUser");
+        MAX_WORLD_RULES_PER_DIMENSION = ruleLimit(server, "maxWorldRulesPerDimension");
+        MAX_UNIVERSE_RULES = ruleLimit(server, "maxUniverseRules");
+        // A long, because the core's settings screen lists every kind of entry an owner could choose, and this is none.
+        // Its name stands in a list: verifyAddonConfigText asks for the words of every name given directly.
+        WORLD_RULE_LIMITS_VERSION = server.comment("Written by the mod itself.")
+                .defineInRange(List.of(RULE_LIMITS_NOTE), 0L, 0L, Long.MAX_VALUE);
         GAMERULE_RULES = server.comment("ALL, ADMINS, or OFF for game rules cast at Universe scope.")
                 .defineEnum("gameruleRules", world.gameruleRules());
         GAMERULE_EXCLUDE = server.comment("Exact registered gamerule keys excluded from all TWOH gamerule definitions.")
@@ -434,6 +471,16 @@ public final class TwohConfig {
 
     private TwohConfig() {}
 
+    private static boolean markSeconds(Object value) {
+        return value instanceof Integer seconds && (seconds == UNLIMITED || seconds > 0);
+    }
+
+    /** Every target uses the same held-part stage. */
+    public static long markDurationTicks(int heldParts) {
+        int seconds = value(MARK_DURATIONS.get(heldParts));
+        return seconds == UNLIMITED ? Long.MAX_VALUE : seconds * 20L;
+    }
+
     private static ModConfigSpec.ConfigValue<Integer> listLimit(ModConfigSpec.Builder builder, String key) {
         return builder.comment("-1 = unlimited (default); use a positive count to set a limit.")
                 .define(key, UNLIMITED, value -> value instanceof Integer count && (count == UNLIMITED || count > 0));
@@ -442,6 +489,16 @@ public final class TwohConfig {
     private static ModConfigSpec.IntValue snapshotLimit(ModConfigSpec.Builder builder, String key) {
         return builder.comment("-1 = unlimited (default); 0 = do not keep records.")
                 .defineInRange(key, UNLIMITED, UNLIMITED, Integer.MAX_VALUE);
+    }
+
+    private static ModConfigSpec.IntValue ruleLimit(ModConfigSpec.Builder builder, String key) {
+        return builder.comment("-1 = unlimited (default); 0 = none.")
+                .defineInRange(key, UNLIMITED, UNLIMITED, Integer.MAX_VALUE);
+    }
+
+    private static int ruleLimit(ModConfigSpec.IntValue entry) {
+        int limit = value(entry);
+        return limit == UNLIMITED ? Integer.MAX_VALUE : limit;
     }
 
     public static boolean limitReached(long size, int limit) {
@@ -466,6 +523,16 @@ public final class TwohConfig {
 
     public static boolean allowWorldEffectOverwrite() {
         return value(ALLOW_WORLD_EFFECT_OVERWRITE);
+    }
+
+    /** Entries are read as resource locations, like worldRuleBlockedDimensions, so "the_nether" names minecraft:the_nether. */
+    public static Set<ResourceLocation> overwriteBlockedDimensions() {
+        return value(OVERWRITE_BLOCKED_DIMENSIONS).stream().map(ResourceLocation::tryParse).filter(Objects::nonNull)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    public static boolean overwriteBlocked(Level level) {
+        return overwriteBlockedDimensions().contains(level.dimension().location());
     }
 
     public static Set<String> disabledOperationsOnPlayers() {
@@ -524,8 +591,12 @@ public final class TwohConfig {
         return value(ALLOW_BOSS_ERASE);
     }
 
-    public static boolean allowBossWill() {
-        return value(ALLOW_BOSS_WILL);
+    public static boolean allowBossCommands() {
+        return value(ALLOW_BOSS_COMMANDS);
+    }
+
+    public static boolean allowBossAllies() {
+        return value(ALLOW_BOSS_ALLIES);
     }
 
     public static boolean overwriteHostileOnPlayers() {
@@ -632,8 +703,8 @@ public final class TwohConfig {
                 : blocked.stream().map(ResourceLocation::parse).collect(Collectors.toUnmodifiableSet());
         return new TwohWorldRules.Settings(enabled(), value(ALLOW_WORLD_RULES), disabledKeepsEnforcing(),
                 value(DIMENSION_RULES), value(UNIVERSE_RULES), value(INSCRIBED_RULES),
-                value(WORLD_RULE_MAX_RADIUS), value(MAX_WORLD_RULES_PER_USER), value(MAX_WORLD_RULES_PER_DIMENSION),
-                value(MAX_UNIVERSE_RULES), dimensions, value(GAMERULE_RULES),
+                value(WORLD_RULE_MAX_RADIUS), ruleLimit(MAX_WORLD_RULES_PER_USER), ruleLimit(MAX_WORLD_RULES_PER_DIMENSION),
+                ruleLimit(MAX_UNIVERSE_RULES), dimensions, value(GAMERULE_RULES),
                 value(REALM_SOUL_COST_FACTOR), value(SOUL_COST_MULTIPLIER));
     }
 
@@ -676,10 +747,27 @@ public final class TwohConfig {
     }
 
     @SubscribeEvent
+    static void raiseOldRuleLimits(ModConfigEvent.Loading event) {
+        if (event.getConfig().getSpec() == SERVER) raiseOldRuleLimits();
+    }
+
+    /** Files from before the parts alone set the limits still hold the old defaults, and would keep everybody below his parts. */
+    private static void raiseOldRuleLimits() {
+        if (WORLD_RULE_LIMITS_VERSION.get() > 0) return;
+        Map.of(MAX_WORLD_RULES_PER_USER, 3, MAX_WORLD_RULES_PER_DIMENSION, 32, MAX_UNIVERSE_RULES, 8).forEach((limit, old) -> {
+            if (limit.get().equals(old)) limit.set(UNLIMITED);
+        });
+        WORLD_RULE_LIMITS_VERSION.set(1L);
+        // This posts a reload at once, even while the server is only starting.
+        SERVER.save();
+    }
+
+    @SubscribeEvent
     static void reloadGamerules(ModConfigEvent.Reloading event) {
         if (!event.getConfig().getModId().equals("rotp_twoh") || event.getConfig().getSpec() != SERVER) return;
+        raiseOldRuleLimits();
         var server = ServerLifecycleHooks.getCurrentServer();
-        if (server != null) server.execute(() -> {
+        if (server != null && server.overworld() != null) server.execute(() -> {
             WorldRuleCatalog.refresh();
             TwohPayloads.sendWorldRuleDefinitions(server);
         });

@@ -1,7 +1,5 @@
 package rotp.addons.kingcrimson.ability;
 
-import java.util.List;
-
 import javax.annotation.Nullable;
 
 import net.minecraft.network.FriendlyByteBuf;
@@ -24,7 +22,6 @@ import rotp.core.api.stand.StandAbilityFatigue;
 import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Snapshot;
 import rotp.core.api.temporal.TemporalSuspensionInput;
-import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.ui.hud_power.WindupIndicator;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.impl.stands._entitybase.StandEntityUnsummonAction;
@@ -108,12 +105,6 @@ public final class KingCrimsonTimeEraseAbility extends NoPoseStandEntityAbility 
     }
 
     @Override
-    public void appendWarnings(List<Component> tooltip, @Nullable Power<?> context, Player user) {
-        // the player's own Variation key, as the core's skill texts name it
-        tooltip.add(Component.translatable(getTranslationKey(".desc"), VariationKeyName.get()));
-    }
-
-    @Override
     public Ability replaceWithSubAbility(Power<?> context, AvailableAbilities abilities) {
         Ability end = context.getAbility(KingCrimsonEndTimeEraseAbility.NAME);
         return end != null && end.isAbilityAvailable(context) ? end : this;
@@ -144,17 +135,6 @@ public final class KingCrimsonTimeEraseAbility extends NoPoseStandEntityAbility 
             return byLength / 3;
         }
         return KingCrimsonConfig.configuredCooldown(super.getCooldown(context, ticksHeld), byLength);
-    }
-
-    @Override
-    public ConditionCheck checkConditions(Power<?> context) {
-        ConditionCheck check = super.checkConditions(context);
-        if (check == ConditionCheck.NEGATIVE && context instanceof StandPower power && power.getUser() instanceof Player
-                && !PlayerClientBroadcastedSettings.isNoStandAbilityCooldownEnabled(power)
-                && power.isAbilityOnCooldown(name())) {
-            return negative("timeerase_cooldown");
-        }
-        return check;
     }
 
     @Override

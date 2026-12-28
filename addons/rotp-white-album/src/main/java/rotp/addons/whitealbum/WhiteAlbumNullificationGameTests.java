@@ -8,16 +8,26 @@ import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -25,6 +35,9 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.addons.anubis.dwelling.Dwellings;
+import rotp.addons.anubis.grip.Grips;
 import rotp.addons.whitealbum.entity.WhiteAlbumControllerEntity;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModStatusEffects;
@@ -40,6 +53,92 @@ public final class WhiteAlbumNullificationGameTests {
     private static final ResourceLocation SOURCE = WhiteAlbumAddon.id("gametest_nullification");
 
     private WhiteAlbumNullificationGameTests() {}
+
+    @GameTestHolder(WhiteAlbumAddon.MOD_ID)
+    @PrefixGameTestTemplate(false)
+    public static final class ChillStrokes {
+        @GameTest(template = "empty", templateNamespace = WhiteAlbumAddon.MOD_ID, batch = "chill_strokes", timeoutTicks = 500)
+        public static void theSuitChillsBothStrokes(GameTestHelper helper) {
+            rotp.addons.anubis.gametest.BladeComparison.infusion(helper, WhiteAlbumAddon.WHITE_ALBUM.get(),
+                    rotp.addons.anubis.api.BladeCoat.Kind.FROST, WhiteAlbumAddon.PUNCH_NAME);
+        }
+    }
+
+    @GameTestHolder(WhiteAlbumAddon.MOD_ID)
+    @PrefixGameTestTemplate(false)
+    public static final class AlbumBladeComparison {
+        @GameTest(template = "empty", templateNamespace = WhiteAlbumAddon.MOD_ID, batch = "album_blows", timeoutTicks = 260)
+        public static void compareSuitedBlows(GameTestHelper helper) {
+            rotp.addons.anubis.gametest.BladeComparison.compare(helper, "Album",
+                    WhiteAlbumAddon.WHITE_ALBUM.get(), player -> {}, WhiteAlbumAddon.PUNCH_NAME, false);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = WhiteAlbumAddon.MOD_ID, batch = "wa_anubis")
+    public static void onlyTheSuitAddsColdToAnAwakeSword(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        GameProfile profile = new GameProfile(UUID.randomUUID(), "WABlade");
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+        ServerPlayer user = new ServerPlayer(level.getServer(), level, profile, cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        EmbeddedChannel channel = new EmbeddedChannel(connection);
+        try (Scene scene = new Scene(helper)) {
+            NetworkRegistry.configureMockConnection(connection);
+            level.getServer().getPlayerList().placeNewPlayer(connection, user, cookie);
+            user.setGameMode(GameType.SURVIVAL);
+            user.setPos(helper.absoluteVec(new Vec3(3.5, 4.0, 1.5)));
+            StandPower power = PowerClass.STAND.attachGet(user);
+            power.setStand(WhiteAlbumAddon.WHITE_ALBUM.get());
+            power.getStandInstance().orElseThrow().addPart(StandPart.ARMS);
+            power.skipProgression();
+            power.setStamina(power.getMaxStamina());
+            ItemStack sword = Dwellings.unseen(new ItemStack(Items.IRON_SWORD));
+            helper.assertTrue(Dwellings.settle(user, sword), "Fixture: the spirit already has another sword");
+            try {
+                helper.assertTrue(Grips.takeUp(user, InteractionHand.MAIN_HAND, sword, true).done()
+                                && Grips.holdsBare(user, sword),
+                        "Fixture: the sword did not wake in the player's hand");
+                // Equal swings in one tick, before the suit's aura or the sword's momentum can act.
+                Mob bare = scene.cow(5.0);
+                user.resetAttackStrengthTicker();
+                user.attack(bare);
+                helper.assertTrue(bare.getHealth() < bare.getMaxHealth() && !bare.hasEffect(ModStatusEffects.FREEZE),
+                        "Without the suit the sword must land an ordinary hit");
+
+                helper.assertTrue(WhiteAlbumAddon.WHITE_ALBUM.get().summon(user, power), "Fixture: summon failed");
+                WhiteAlbumControllerEntity suit = WhiteAlbumAddon.controller(user);
+                helper.assertTrue(suit != null, "Fixture: the suit is absent");
+                float cold = Math.min(4.0F, (float) suit.getAttackDamage() / 2.0F);
+                float stamina = power.getStamina();
+                Mob victim = scene.cow(2.0);
+                user.resetAttackStrengthTicker();
+                user.attack(victim);
+                MobEffectInstance freeze = victim.getEffect(ModStatusEffects.FREEZE);
+                helper.assertTrue(cold > 0 && Math.abs(bare.getHealth() - victim.getHealth() - cold) < 0.001F
+                                && freeze != null && freeze.getDuration() == 20 && freeze.getAmplifier() == 0
+                                && power.getStamina() == stamina,
+                        "The suited blow must add one cold hit and one second of Freeze I at no extra cost");
+            }
+            finally {
+                Dwellings.goBack(level.getServer());
+                user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                if (power.isSummoned()) {
+                    power.getPowerType().forceUnsummon(user, power);
+                }
+            }
+        }
+        finally {
+            try {
+                if (user.connection != null) {
+                    user.connection.disconnect(Component.empty());
+                }
+            }
+            finally {
+                channel.finishAndReleaseAll();
+            }
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", templateNamespace = WhiteAlbumAddon.MOD_ID, batch = "wa_nullification_range",
             timeoutTicks = 80)

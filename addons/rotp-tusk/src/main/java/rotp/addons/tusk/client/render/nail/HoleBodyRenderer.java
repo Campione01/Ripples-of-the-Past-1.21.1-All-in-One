@@ -19,7 +19,6 @@ import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.HumanoidArm;
-import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
 import rotp.addons.tusk.TuskAddon;
@@ -33,6 +32,7 @@ import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.state.HoleControl;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.HoleSurfaceFrame;
+import rotp.core.api.client.render.BodyPartLayers;
 
 /** The user's arm, then torso, coming out of the piloted hole (0.8.0 HoleBodyRenderer). */
 public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
@@ -109,11 +109,11 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
         m.rightSleeve.copyFrom(m.rightArm);
         m.leftSleeve.copyFrom(m.leftArm);
         m.head.visible = m.body.visible = upper && !local;
-        m.hat.visible = m.head.visible && player.isModelPartShown(PlayerModelPart.HAT);
-        m.jacket.visible = m.body.visible && player.isModelPartShown(PlayerModelPart.JACKET);
+        m.hat.visible = m.head.visible && BodyPartLayers.showsOuterLayer(player, BodyPartLayers.Part.HEAD);
+        m.jacket.visible = m.body.visible && BodyPartLayers.showsOuterLayer(player, BodyPartLayers.Part.BODY);
         m.leftArm.visible = upper;
-        m.rightSleeve.visible = player.isModelPartShown(PlayerModelPart.RIGHT_SLEEVE);
-        m.leftSleeve.visible = upper && player.isModelPartShown(PlayerModelPart.LEFT_SLEEVE);
+        m.rightSleeve.visible = BodyPartLayers.showsOuterLayer(player, BodyPartLayers.Part.RIGHT_ARM, local);
+        m.leftSleeve.visible = upper && BodyPartLayers.showsOuterLayer(player, BodyPartLayers.Part.LEFT_ARM, local);
         m.rightLeg.visible = m.leftLeg.visible = m.rightPants.visible = m.leftPants.visible = false;
 
         stack.pushPose();
@@ -138,8 +138,13 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
         stack.translate(root.x, root.y, root.z);
         stack.scale(1.0F, -1.0F, -1.0F);
         float tint = player.hurtTime > 0 ? 0.6F : 1.0F;
+        int color = NailColors.argb(1.0F, tint, tint, 1.0F);
         m.renderToBuffer(stack, buffers.getBuffer(RenderType.entityTranslucent(getTextureLocation(body))), light,
-                OverlayTexture.NO_OVERLAY, NailColors.argb(1.0F, tint, tint, 1.0F));
+                OverlayTexture.NO_OVERLAY, color);
+        layers(player, BodyPartLayers.Part.BODY, m.body, stack, buffers, light, color, partial, local);
+        layers(player, BodyPartLayers.Part.HEAD, m.head, stack, buffers, light, color, partial, local);
+        layers(player, BodyPartLayers.Part.RIGHT_ARM, m.rightArm, stack, buffers, light, color, partial, local);
+        layers(player, BodyPartLayers.Part.LEFT_ARM, m.leftArm, stack, buffers, light, color, partial, local);
         float ticks = player.tickCount + partial;
         for (boolean right : new boolean[] {true, false}) {
             if (!right && !upper) {
@@ -149,7 +154,7 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
             (right ? m.rightArm : m.leftArm).translateAndRotate(stack);
             boolean firing = right == (state.getFiringArm() == HumanoidArm.RIGHT);
             if (state.isCharging() && state.getChargeTicks() >= 35 && state.getNailCount() > 0 && firing) {
-                int finger = state.nextAct2Slot() % 5;
+                int finger = state.getVisualNailSlot() % 5;
                 float x = finger == 4 ? (right ? 0.095F : -0.09F)
                         : (right ? -0.125F + 0.055F * (3 - finger) : 0.13F - 0.055F * (3 - finger));
                 GoldenSpinEffects.armRings(stack, buffers, ticks, x, finger == 4 ? -0.08F : -0.145F,
@@ -166,14 +171,30 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
             stack.translate(right ? -0.125 : 0.13, -0.145, -0.6);
             int base = right == (player.getMainArm() == HumanoidArm.RIGHT) ? 0 : 5;
             for (int i = 0; i < 4; i++) {
-                finger(stack, buffers, ticks, 4 - i, base + 3 - i, player, state, local);
+                nails.renderFinger(stack, buffers, ticks, 4 - i, base + 3 - i, player, state, local);
                 stack.translate(right ? 0.055 : -0.055, 0.0, 0.0);
             }
             stack.mulPose(Axis.ZP.rotationDegrees(90.0F));
             stack.translate(0.065, 0.0, 0.0);
-            finger(stack, buffers, ticks, 0, base + 4, player, state, local);
+            nails.renderFinger(stack, buffers, ticks, 0, base + 4, player, state, local);
             stack.popPose();
         }
+        stack.popPose();
+    }
+
+    /**
+     * The clothes the player wears on a part that is out of the hole, and the other arm layers on an arm.
+     *
+     * @param local whether it is the pilot's own first-person view of his arms
+     */
+    private static void layers(AbstractClientPlayer player, BodyPartLayers.Part part, ModelPart own, PoseStack stack,
+            MultiBufferSource buffers, int light, int color, float partial, boolean local) {
+        if (!own.visible) {
+            return;
+        }
+        stack.pushPose();
+        own.translateAndRotate(stack);
+        BodyPartLayers.render(player, part, stack, buffers, light, OverlayTexture.NO_OVERLAY, color, partial, local);
         stack.popPose();
     }
 
@@ -187,19 +208,5 @@ public final class HoleBodyRenderer extends EntityRenderer<HoleBodyEntity> {
         }
         return poses.eased(body.getId(), body.tickCount, body.level().getGameTime(), body.frame(),
                 HoleBodyPose.pitch(body.look(), body.normal()), partial);
-    }
-
-    private void finger(PoseStack stack, MultiBufferSource buffers, float ticks, int finger, int slot,
-            AbstractClientPlayer player, TuskState state, boolean firstPerson) {
-        if (!state.isNailReady(slot)) {
-            return;
-        }
-        boolean charging = slot == state.getVisualNailSlot() && state.isCharging();
-        stack.pushPose();
-        float scale = SpinningNailModel.fingerScale(firstPerson, charging, state.getChargeTicks());
-        stack.scale(scale, scale, scale);
-        nails.renderDrillNail(stack, buffers, ticks, finger, player, slot, charging, state.getChargeTicks(),
-                charging && state.getChargeTicks() >= 35);
-        stack.popPose();
     }
 }

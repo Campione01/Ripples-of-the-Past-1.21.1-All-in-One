@@ -135,7 +135,7 @@ final class BlackHoleInfall {
         Vector3f up = camera.getUpVector();
         VertexConsumer glow = null;
         // the core's Stand translucency queue: a pack's entity program may draw entity alpha opaque (iterationRP)
-        RenderType glowType = ModRenderTypes.standTranslucentNoDepthWrite(WHITE);
+        RenderType glowType = ModRenderTypes.standEmissiveNoDepthWrite(WHITE);
         boolean realm = HeavenRealm.isRealm(level);
         BlackHoleTimeline.Shape shape = new BlackHoleTimeline.Shape();
         List<Runnable> cubes = new ArrayList<>();

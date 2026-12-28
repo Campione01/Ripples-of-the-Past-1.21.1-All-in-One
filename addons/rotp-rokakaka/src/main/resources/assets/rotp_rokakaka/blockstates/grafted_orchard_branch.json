@@ -1,0 +1,79 @@
+{
+  "variants": {
+    "facing=north,state=ordinary": {
+      "model": "rotp_rokakaka:block/grafted_orchard_branch"
+    },
+    "facing=north,state=mutating": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_mutating"
+    },
+    "facing=north,state=ripe": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_ripe"
+    },
+    "facing=north,state=mutated_ripe": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_mutated_ripe"
+    },
+    "facing=north,state=withered": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_withered"
+    },
+    "facing=east,state=ordinary": {
+      "model": "rotp_rokakaka:block/grafted_orchard_branch",
+      "y": 90
+    },
+    "facing=east,state=mutating": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_mutating",
+      "y": 90
+    },
+    "facing=east,state=ripe": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_ripe",
+      "y": 90
+    },
+    "facing=east,state=mutated_ripe": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_mutated_ripe",
+      "y": 90
+    },
+    "facing=east,state=withered": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_withered",
+      "y": 90
+    },
+    "facing=south,state=ordinary": {
+      "model": "rotp_rokakaka:block/grafted_orchard_branch",
+      "y": 180
+    },
+    "facing=south,state=mutating": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_mutating",
+      "y": 180
+    },
+    "facing=south,state=ripe": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_ripe",
+      "y": 180
+    },
+    "facing=south,state=mutated_ripe": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_mutated_ripe",
+      "y": 180
+    },
+    "facing=south,state=withered": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_withered",
+      "y": 180
+    },
+    "facing=west,state=ordinary": {
+      "model": "rotp_rokakaka:block/grafted_orchard_branch",
+      "y": 270
+    },
+    "facing=west,state=mutating": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_mutating",
+      "y": 270
+    },
+    "facing=west,state=ripe": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_ripe",
+      "y": 270
+    },
+    "facing=west,state=mutated_ripe": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_mutated_ripe",
+      "y": 270
+    },
+    "facing=west,state=withered": {
+      "model": "rotp_rokakaka:block/part/grafted_orchard_branch_withered",
+      "y": 270
+    }
+  }
+}

@@ -6,6 +6,7 @@ import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
 import rotp.addons.darkbluemoon.DarkBlueMoonConfig;
 import rotp.addons.darkbluemoon.util.BarnacleBinds;
 import rotp.addons.darkbluemoon.util.BarnacleItemHelper;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -38,7 +39,8 @@ public class DbmBarnacleAbility extends DbmStandAction {
         Vec3 look = user.getLookAngle();
         Vec3 start = stand.position().add(0.0, stand.getBbHeight() * 0.5, 0.0);
         int duration = DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.BARNACLE_BIND_DURATION);
-        double radius = DarkBlueMoonConfig.getDouble(DarkBlueMoonConfig.BARNACLE_BIND_RADIUS);
+        double radius = DarkBlueMoonConfig.getDouble(DarkBlueMoonConfig.BARNACLE_BIND_RADIUS)
+                * StandUserSize.stand(user).moveSizeScale();
         for (LivingEntity target : stand.level().getEntitiesOfClass(LivingEntity.class,
                 stand.getBoundingBox().inflate(radius), e -> e != user && e != stand && e.isAlive())) {
             Vec3 toTarget = target.position().subtract(start);

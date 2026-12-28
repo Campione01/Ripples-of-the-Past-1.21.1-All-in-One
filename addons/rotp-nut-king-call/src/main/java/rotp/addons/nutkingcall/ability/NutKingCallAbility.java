@@ -1,5 +1,6 @@
 package rotp.addons.nutkingcall.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -27,6 +28,7 @@ import rotp.addons.nutkingcall.state.NailState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -113,19 +115,21 @@ public final class NutKingCallAbility extends StandEntityAbility {
             return ConditionCheck.NEGATIVE;
         }
         LivingEntity performer = ActionTargetRange.standPerformer(user);
+        double reachSqr = Mth.square(StandUserSize.stand(user).reachScale());
         if (type == ActionTarget.TargetType.BLOCK) {
             BlockPos pos = target.getBlockPos();
             if (level.getBlockState(pos).isAir()) {
                 return ConditionCheck.NEGATIVE;
             }
             if (!ActionTargetRange.isBlockWithinRange(
-                    performer, level, pos, ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ)) {
+                    performer, level, pos, ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ * reachSqr)) {
                 return ConditionCheck.createNegative("target_too_far");
             }
             return ConditionCheck.POSITIVE;
         }
         Entity entity = target.getEntity();
-        if (!ActionTargetRange.isEntityWithinRange(performer, entity, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+        if (!ActionTargetRange.isEntityWithinRange(performer, entity,
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * reachSqr)) {
             return ConditionCheck.createNegative("target_too_far");
         }
         if (entity instanceof StandEntity

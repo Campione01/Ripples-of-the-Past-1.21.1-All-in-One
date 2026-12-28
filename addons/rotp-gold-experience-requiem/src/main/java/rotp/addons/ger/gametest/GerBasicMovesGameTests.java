@@ -40,9 +40,10 @@ public final class GerBasicMovesGameTests {
     static final float CHARGED_BY_POWER = 34.5F;
     /** The core's coming rule: the larger of it and 1.1 x the barrage's damage a second. */
     static final float CHARGED_BY_BARRAGE = 1.1F * BARRAGE_HIT * BARRAGE_HITS_A_TICK * 20;
-    static final double REACH = 10.5D;
-    static final double REACH_LIMIT = 13.125D;
-    static final double REMOTE_LIMIT = 15.75D;
+    // owner 2026-12-17: the core's row for GER, full strength to 10 blocks and 15 at most, under remote control too
+    static final double REACH = 10.0D;
+    static final double REACH_LIMIT = 15.0D;
+    static final double REMOTE_LIMIT = 15.0D;
     private static final float EPS = 1.0E-3F;
 
     private GerBasicMovesGameTests() {}

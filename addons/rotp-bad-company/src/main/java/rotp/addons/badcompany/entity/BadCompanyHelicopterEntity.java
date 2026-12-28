@@ -134,15 +134,13 @@ public final class BadCompanyHelicopterEntity
     protected boolean performRangedAttack(
             ServerLevel level,
             LivingEntity owner,
-            LivingEntity target) {
+            LivingEntity target,
+            Vec3 direction) {
         BadCompanyStandEntity coordinator =
                 resolveCoordinator();
         if (coordinator == null) {
             return false;
         }
-        Vec3 direction = target.getBoundingBox()
-                .getCenter()
-                .subtract(getEyePosition());
         BadCompanyBulletEntity bullet =
                 new BadCompanyBulletEntity(owner, level);
         bullet.bindClosure(

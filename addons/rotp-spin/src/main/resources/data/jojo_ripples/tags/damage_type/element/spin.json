@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_spin:ball_breaker_touch",
+      "required": false
+    }
+  ]
+}

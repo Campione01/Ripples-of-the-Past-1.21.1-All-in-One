@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.TrainableAbility;
@@ -52,8 +53,9 @@ public final class TempDiscEvents {
         if (!(stack.getItem() instanceof StandDiscItem)) {
             return;
         }
-        if (state(player) != null) {
-            cancel(event, InteractionResult.FAIL);
+        CompoundTag pending = state(player);
+        if (pending != null) {
+            refuse(event, player, pending.hasUUID(TOKEN) ? "jojo.disc.loan" : "jojo.disc.cannot_use");
             return;
         }
         StandPower power = StandPower.get(player);
@@ -63,15 +65,29 @@ public final class TempDiscEvents {
                 || StandUtil.isStandBanned(borrowed.getStandType(), false)) {
             return;
         }
+        // Ask before the mutation veto, which would send the same holder notice itself.
+        if (power.temporaryLoanId() == null && borrowed.standExists()) {
+            var held = StandUniquenessApi.refusal(player, borrowed.getStandId());
+            if (held.isPresent()) {
+                refuse(event, player, held.get());
+                return;
+            }
+        }
         if (StandDiscItem.isPutOut(stack)
                 && StandHolders.get(player.serverLevel().getServer()).getOnDisc(borrowed.getStandId()) <= 0) {
-            cancel(event, InteractionResult.FAIL);
+            refuse(event, player, "jojo.disc.unavailable");
             return;
         }
         Tag disc = stack.copyWithCount(1).save(player.registryAccess());
         var started = StandPowerTransitions.beginTemporaryLoan(power, borrowed, context(player));
         if (!started.applied() || started.token() == null) {
-            cancel(event, InteractionResult.FAIL);
+            refuse(event, player, switch (started.status()) {
+                case INVALID_REPLACEMENT -> borrowed.standExists() ? "jojo.disc.duplicate" : "jojo.disc.unavailable";
+                case VETOED -> power.temporaryLoanId() != null ? "jojo.disc.loan"
+                        : power.hasPower() ? "jojo.disc.protected" : "jojo.disc.unavailable";
+                case STAND_ALREADY_PRESENT, NO_STAND, SOURCE_MISMATCH -> "jojo.disc.changed";
+                default -> "jojo.disc.cannot_use";
+            });
             return;
         }
         CompoundTag data = new CompoundTag();
@@ -111,6 +127,7 @@ public final class TempDiscEvents {
         if (!(event.getEntity() instanceof ServerPlayer player) || !player.isAlive()) {
             return;
         }
+        ActionBarLine.tick(player);
         CompoundTag data = state(player);
         if (data == null) {
             return;
@@ -181,6 +198,13 @@ public final class TempDiscEvents {
     }
 
     @SubscribeEvent
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            ActionBarLine.forget(player);
+        }
+    }
+
+    @SubscribeEvent
     public static void onClone(PlayerEvent.Clone event) {
         CompoundTag old = state(event.getOriginal());
         if (old != null) {
@@ -214,10 +238,20 @@ public final class TempDiscEvents {
     }
 
     private static void showTimer(ServerPlayer player, int ticks) {
-        if (ticks > 0 && ticks % 20 == 0) {
+        if (ticks > 0 && ticks % 20 == 0 && !ActionBarLine.held(player)) {
             int seconds = ticks / 20;
-            player.displayClientMessage(Component.literal(String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)), true);
+            ActionBarLine.showCountdown(player, Component.literal(String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)));
         }
+    }
+
+    private static void refuse(PlayerInteractEvent.RightClickItem event, ServerPlayer player, String key) {
+        refuse(event, player, Component.translatable(key));
+    }
+
+    private static void refuse(PlayerInteractEvent.RightClickItem event, ServerPlayer player, Component reason) {
+        player.displayClientMessage(reason, true);
+        ActionBarLine.hold(player);
+        cancel(event, InteractionResult.FAIL);
     }
 
     private static void cancel(PlayerInteractEvent.RightClickItem event, InteractionResult result) {

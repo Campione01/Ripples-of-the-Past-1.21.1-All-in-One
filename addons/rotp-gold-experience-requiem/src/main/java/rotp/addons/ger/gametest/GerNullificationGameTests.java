@@ -4,29 +4,38 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
+import rotp.addons.ger.ability.GerReturnToZeroAbility;
+import rotp.addons.ger.creature.GerCreatures;
+import rotp.addons.ger.creature.ZeroGuardOrder;
+import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
+import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.state.GerLivingState;
 import rotp.addons.ger.state.GerRtzRewindService;
+import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.creature.CreatureOrders;
+import rotp.core.api.creature.OrderParam;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.customobjects.entity_projectile.TommyGunBulletEntity;
 import rotp.core.impl.powers.hamon.entity.HamonCutterEntity;
 import rotp.core.impl.stands.silverchariot.SCRapierEntity;
+import rotp.core.init.power.ModStandAbilities;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -35,7 +44,8 @@ import rotp.core.powersystem.standpower.StandPower;
 /**
  * R773, the Disabler table's GER rows on a nullification posted straight: what another user's Requiem keeps up in the
  * box ends, the caster's own and what lies outside the box stay. The box is 2 blocks around the cell; "far" stands 6
- * blocks above it. The caster is a mob that is never added, as only his identity counts here.
+ * blocks above it. The caster is a mob that is never added, as only his identity counts here; only for Return to Zero,
+ * which players alone can light, he is a holder too.
  */
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -46,6 +56,31 @@ public final class GerNullificationGameTests {
     private static final Vec3 FAR = new Vec3(0.5D, 8.0D, 0.5D);
 
     private GerNullificationGameTests() {}
+
+    @GameTest(template = "empty", batch = "ger_nullification_help", timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS)
+    public static void clearingHarmKeepsAnotherRequiemsLifeformAndItsGuardOrder(GameTestHelper helper) {
+        new Sequence(helper, "nullification/guard", 40) {
+            @Override
+            boolean step() {
+                Actor creator = scene.actor();
+                Wolf wolf = scene.add(new Wolf(EntityType.WOLF, scene.level), scene.origin.add(1, 0, 0));
+                wolf.setNoAi(true);
+                var life = ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get().create(scene.level);
+                life.setSourceItem(new ItemStack(Items.STICK));
+                life.withTarget(wolf);
+                creator.power().userStandEffects.addEffect(life);
+                CreatureBonds.invalidate(wolf);
+                scene.premise(CreatureOrders.issue(creator.user(), wolf, GerCreatures.ZERO_GUARD.get(), OrderParam.NONE)
+                        .isOrdered() && ZeroGuardOrder.guards(wolf, creator.user()), "the wolf guards its creator");
+                state(wolf).applyDisabler(UUID.randomUUID(), 180);
+                StandNullificationEvent.postStandHarm(caster(helper), wolf, GerRtzRewindService.RETURN_TO_ZERO_SOURCE);
+                helper.assertTrue(!state(wolf).disablerActive() && wolf.isAlive() && !life.isStopped()
+                                && ZeroGuardOrder.guards(wolf, creator.user()),
+                        "Clearing the Disabler also ended a lifeform or its order");
+                return true;
+            }
+        }.start();
+    }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
     public static void anotherRequiemsBlockAndLockdownInRangeEnd(GameTestHelper helper) {
@@ -99,6 +134,9 @@ public final class GerNullificationGameTests {
             dying.setHealth(Float.MIN_VALUE);
             state(ownVictim).armUndie(caster.getUUID());
             state(farVictim).armUndie(other);
+            helper.assertTrue(!LivingHandUseBlockers.canUseHand(dying, InteractionHand.MAIN_HAND)
+                            && LivingHandUseBlockers.canUseHand(looping, InteractionHand.MAIN_HAND),
+                    "A gun must not fire from the hand of a body in its loop death, and only from that of a living one");
 
             nullify(helper, caster);
 
@@ -106,6 +144,8 @@ public final class GerNullificationGameTests {
             helper.assertTrue(!state(dying).undieActive() && !state(dying).inUndieDeath()
                             && dying.isAlive() && dying.getHealth() >= 1.0F,
                     "A victim in a loop death was not let go standing: health " + dying.getHealth());
+            helper.assertTrue(LivingHandUseBlockers.canUseHand(dying, InteractionHand.MAIN_HAND),
+                    "A victim let go of its loop death fires no gun");
             helper.assertTrue(state(ownVictim).undieActive(), "The caster's own death loop ended");
             helper.assertTrue(state(farVictim).undieActive(), "A death loop above the range ended");
             helper.succeed();
@@ -120,33 +160,46 @@ public final class GerNullificationGameTests {
         }
     }
 
-    @GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+    /** Three holders have lit theirs; the chunks of the third one's do not reach the box. */
+    @GameTest(template = "empty", timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100,
+            batch = "ger_stand_nullification_rtz")
     public static void anotherUsersReturnToZeroMarkInRangeEnds(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        Zombie caster = caster(helper);
-        UUID other = UUID.randomUUID();
-        UUID farOwner = UUID.randomUUID();
-        BlockPos here = helper.absolutePos(BlockPos.containing(CENTRE));
-        // radius 0: the mark takes its chunk; 64 blocks away along x is 4 chunks from the box
-        BlockPos away = here.offset(64, 0, 0);
-        GerRtzRewindService.markForTests(level, other, here);
-        GerRtzRewindService.markForTests(level, caster.getUUID(), here);
-        GerRtzRewindService.markForTests(level, farOwner, away);
-        try {
-            nullify(helper, caster);
+        new Sequence(helper, "nullification/rtz", 60) {
+            private final Vec3 beyond = scene.origin.add(16.0D * (GerReturnToZeroAbility.CHUNK_RADIUS + 3), 0, 0);
+            private List<Actor> holders;
+            private List<GerRtzUses> uses;
 
-            helper.assertTrue(GerRtzRewindService.markedBlocksForTests(level.getServer(), other) == -1,
-                    "Another user's Return to Zero mark in range stayed");
-            helper.assertTrue(GerRtzRewindService.markedBlocksForTests(level.getServer(), caster.getUUID()) >= 0,
-                    "The caster's own mark ended");
-            helper.assertTrue(GerRtzRewindService.markedBlocksForTests(level.getServer(), farOwner) >= 0,
-                    "A mark whose region lies outside the box ended");
-            helper.succeed();
-        }
-        finally {
-            GerRtzRewindService.dropMarksMeeting(level, new AABB(here).inflate(1.0D), null);
-            GerRtzRewindService.dropMarksMeeting(level, new AABB(away).inflate(1.0D), null);
-        }
+            {
+                scene.force(beyond);
+            }
+
+            @Override
+            boolean step() {
+                if (holders == null) {
+                    holders = List.of(scene.actor(), scene.actor(scene.origin.add(2, 0, 0), 0, null),
+                            scene.actor(beyond, 0, null));
+                    uses = holders.stream().map(holder -> new GerRtzUses(scene, holder)).toList();
+                    return false;
+                }
+                if (uses.stream().filter(GerRtzUses::begun).count() < uses.size()) {
+                    return false;
+                }
+                Actor caster = holders.getFirst();
+                Actor other = holders.get(1);
+                StandNullificationEvent.post(caster.user(), scene.origin, RADIUS,
+                        GoldExperienceRequiemAddon.id("disabler"));
+
+                helper.assertTrue(!GerRtzRewindService.isRunning(other.user())
+                                && GoldExperienceRequiemAddon.playerState(other.user()).returnToZeroEndsAt() == 0L
+                                && other.power().getAbilityCooldown(GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME) == 0
+                                && other.power().getStamina() == other.power().getMaxStamina(),
+                        "Another user's Return to Zero in range stayed lit, or took something as it went out");
+                helper.assertTrue(GerRtzRewindService.isRunning(caster.user()), "The caster's own went out");
+                helper.assertTrue(GerRtzRewindService.isRunning(holders.getLast().user()),
+                        "One whose chunks do not reach the box went out");
+                return true;
+            }
+        }.start();
     }
 
     // R773 evidence row 53 (HM1, owner Q8): a Hamon cutter and a Tommy gun bullet are no Stand's and fly on, even from a

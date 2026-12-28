@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_bnrwk:bnrwk_bomb",
+      "required": false
+    },
+    {
+      "id": "rotp_bnrwk:bnrwk_bomb_stand",
+      "required": false
+    }
+  ]
+}

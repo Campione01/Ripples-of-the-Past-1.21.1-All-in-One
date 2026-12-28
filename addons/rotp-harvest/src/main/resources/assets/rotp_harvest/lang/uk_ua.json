@@ -1,0 +1,13 @@
+{
+  "rotp_harvest.subtitle.hv_step": "Кроки Harvest",
+  "message.rotp_harvest.harvesting": "Натисніть %s, щоб вийти",
+  "death.attack.rotp_harvest_punch": "%1$s побито до смерті",
+  "death.attack.rotp_harvest_punch.player": "%s забито ударами %s",
+  "death.attack.rotp_harvest_stab": "%1$s проколото наскрізь",
+  "death.attack.rotp_harvest_stab.player": "%s проколото атаками %s",
+  "death.attack.rotp_harvest_bite": "%1$s покусано до смерті",
+  "death.attack.rotp_harvest_bite.player": "%s пошматовано укусами %s",
+  "entity.rotp_harvest.harvest": "Harvest",
+  "entity.rotp_harvest.harvest_stand": "Harvest",
+  "stand.rotp_harvest.harvest_stand": "Harvest"
+}

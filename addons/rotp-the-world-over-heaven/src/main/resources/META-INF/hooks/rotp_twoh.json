@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "addon": "rotp_twoh",
-  "addonVersion": "1.0.1",
+  "addonVersion": "1.0.2",
   "hosts": [
     {
       "modId": "eclipticseasons",
@@ -1192,6 +1192,288 @@
           ],
           "supertypes": [
             "net/neoforged/bus/api/Event"
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "vanillabackport",
+      "verified": [
+        {
+          "version": "1.2.2",
+          "jar": "VanillaBackport-neoforge-1.2.21.1-1.2.2.jar",
+          "sha256": "af66aa2458f21c691b5c0feb14439e15c72e14051ed592050df1b6bf8bdeb089",
+          "date": "2026-12-22"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "sealed-container-vanillabackport",
+          "kind": "mixin",
+          "class": "com/blackgear/vanillabackport/common/level/entities/mob/animal/golem/copper_golem/TransportItemsBetweenContainers",
+          "method": "targetHasNotChanged",
+          "desc": "(Lnet/minecraft/world/level/Level;Lcom/blackgear/vanillabackport/common/level/entities/mob/animal/golem/copper_golem/TransportItemsBetweenContainers$TransportItemTarget;)Z",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/Level",
+              "name": "getBlockEntity",
+              "desc": "(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/blackgear/vanillabackport/common/level/entities/mob/animal/golem/copper_golem/TransportItemsBetweenContainers",
+              "name": "targetHasNotChanged",
+              "desc": "(Lnet/minecraft/world/level/Level;Lcom/blackgear/vanillabackport/common/level/entities/mob/animal/golem/copper_golem/TransportItemsBetweenContainers$TransportItemTarget;)Z",
+              "access": [
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "immersive_machinery",
+      "verified": [
+        {
+          "version": "0.2.3+1.21.1",
+          "jar": "immersive_machinery-0.2.3+1.21.1-neoforge.jar",
+          "sha256": "cf51c9e7f16e333e23bfaf7291220126469d9d377ad5f7d38729e237ec7f896e",
+          "date": "2026-12-22"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "sealed-container-immersive_machinery",
+          "kind": "mixin",
+          "class": "immersive_machinery/entity/BambooBee",
+          "method": "getTask",
+          "desc": "()Limmersive_machinery/entity/BambooBee$Task;",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/Level",
+              "name": "getBlockEntity",
+              "desc": "(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "immersive_machinery/entity/BambooBee",
+              "name": "getTask",
+              "desc": "()Limmersive_machinery/entity/BambooBee$Task;",
+              "access": [
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "sealed-container-immersive_machinery",
+          "kind": "mixin",
+          "class": "immersive_machinery/entity/BambooBee",
+          "method": "findTask",
+          "desc": "(Lnet/minecraft/core/BlockPos;ILnet/minecraft/world/item/ItemStack;)Limmersive_machinery/entity/BambooBee$Task;",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/Level",
+              "name": "getBlockEntity",
+              "desc": "(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "immersive_machinery/entity/BambooBee",
+              "name": "findTask",
+              "desc": "(Lnet/minecraft/core/BlockPos;ILnet/minecraft/world/item/ItemStack;)Limmersive_machinery/entity/BambooBee$Task;",
+              "access": [
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "sealed-container-immersive_machinery",
+          "kind": "mixin",
+          "class": "immersive_machinery/entity/BambooBee",
+          "method": "tick",
+          "desc": "()V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/Level",
+              "name": "getBlockEntity",
+              "desc": "(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "immersive_machinery/entity/BambooBee",
+              "name": "tick",
+              "desc": "()V",
+              "access": [
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "alexsmobs",
+      "verified": [
+        {
+          "version": "1.22.17",
+          "jar": "alexsmobs-1.22.17.jar",
+          "sha256": "6e502855f79e4c9f2a11d560a9b88a3ab295aa378c44b0f0a0dd95f95d0301a6",
+          "date": "2026-12-22"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "sealed-container-alexsmobs",
+          "kind": "mixin",
+          "class": "com/github/alexthe666/alexsmobs/entity/ai/AnimalAILootChests",
+          "method": "isChestRaidable",
+          "desc": "(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;)Z",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "net/minecraft/world/level/LevelReader",
+              "name": "getBlockEntity",
+              "desc": "(Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/level/block/entity/BlockEntity;"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "com/github/alexthe666/alexsmobs/entity/ai/AnimalAILootChests",
+              "name": "isChestRaidable",
+              "desc": "(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;)Z",
+              "access": [
+                "!static"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "modId": "curios",
+      "verified": [
+        {
+          "version": "9.5.1+1.21.1",
+          "jar": "curios-neoforge-9.5.1+1.21.1.jar",
+          "sha256": "a45df2125c26219974aba7507ffc9afe7b83acc941a386af3faacb1cc0056fde",
+          "date": "2026-12-22"
+        },
+        {
+          "version": "9.6.0+1.21.1",
+          "jar": "curios-neoforge-9.6.0+1.21.1.jar",
+          "sha256": "84188457b9ef22e74113f1856fca7ffeb1195445627bfdf976f2e3006f0f3f5b",
+          "date": "2026-12-22"
+        }
+      ],
+      "hooks": [
+        {
+          "branch": "curios-slot-count",
+          "kind": "mixin",
+          "class": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+          "method": "resize",
+          "desc": "(I)V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "top/theillusivec4/curios/api/type/inventory/IDynamicStackHandler",
+              "name": "shrink",
+              "desc": "(I)V"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+              "name": "resize",
+              "desc": "(I)V",
+              "access": [
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+              "name": "itemHandler",
+              "desc": "Ltop/theillusivec4/curios/api/type/capability/ICuriosItemHandler;",
+              "access": [
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+              "name": "modifiers",
+              "desc": "Ljava/util/Map;",
+              "access": [
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+              "name": "cosmeticStackHandler",
+              "desc": "Ltop/theillusivec4/curios/api/type/inventory/IDynamicStackHandler;",
+              "access": [
+                "!static"
+              ]
+            },
+            {
+              "kind": "field",
+              "owner": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+              "name": "identifier",
+              "desc": "Ljava/lang/String;",
+              "access": [
+                "!static"
+              ]
+            }
+          ]
+        },
+        {
+          "branch": "curios-slot-count",
+          "kind": "mixin",
+          "class": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+          "method": "update",
+          "desc": "()V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+              "name": "getModifiersByOperation",
+              "desc": "(Lnet/minecraft/world/entity/ai/attributes/AttributeModifier$Operation;)Ljava/util/Collection;"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "java/lang/Math",
+              "name": "max",
+              "desc": "(DD)D"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "top/theillusivec4/curios/common/inventory/CurioStacksHandler",
+              "name": "update",
+              "desc": "()V",
+              "access": [
+                "!static"
+              ]
+            }
           ]
         }
       ]

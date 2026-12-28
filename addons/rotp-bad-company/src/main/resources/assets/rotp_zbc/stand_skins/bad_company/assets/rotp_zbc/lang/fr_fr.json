@@ -1,0 +1,16 @@
+{
+  "rotp_zbc.ability.units": "Choisir le type d'unité",
+  "rotp_zbc.ability.shoot": "%s : épargner la cible",
+  "rotp_zbc.ability.to_me": "Tirez dessus",
+  "rotp_zbc.ability.random": "Choisir la formation",
+  "rotp_zbc.ability.order_wait": "%s : attendre et tirer",
+  "rotp_zbc.ability.order_no_wait": "%s : ne plus attendre",
+  "rotp_zbc.ability.put_mines": "Poser des mines",
+  "rotp_zbc.ability.explode_mines": "Faire sauter les mines",
+  "rotp_zbc.ability.target": "%s : cibler",
+  "rotp_zbc.ability.missile": "%s : missiles explosifs",
+  "rotp_zbc.ability.go_block": "%s : aller au bloc visé",
+  "rotp_zbc.ability.close": "%s : rester près",
+  "rotp_zbc.ability.closent": "%s : ne plus rester près",
+  "rotp_zbc.ability.summon": "%1$s : %2$s"
+}

@@ -1,6 +1,7 @@
 package rotp.addons.d4c;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -22,6 +23,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -33,6 +35,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.npc.InventoryCarrier;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameRules;
@@ -46,12 +49,10 @@ import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
-import top.theillusivec4.curios.api.CuriosApi;
-import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
 
 /**
  * Where the Saint Corpse registry sees the world (R773 corpse design, sections 1, 2 and 5): a scan of each player every
- * 20 ticks (inventory, the Curios slots, the absorbed parts), item entities joining and leaving, logging out,
+ * 20 ticks (inventory and absorbed parts), item entities joining and leaving, logging out,
  * and a death with absorbed parts. A copy beyond the one real part becomes a replica.
  */
 @EventBusSubscriber(modid = D4CAddon.MOD_ID)
@@ -68,14 +69,48 @@ public final class D4CCorpseEvents {
         }
     }
 
+    static void reconcileSpring(MinecraftServer server, D4CCorpseRegistry registry,
+            @Nullable UUID holder, @Nullable UUID claimDrop) {
+        if (holder == null) return;
+        for (ServerLevel level : server.getAllLevels()) {
+            Entity entity = level.getEntity(claimDrop == null ? holder : claimDrop);
+            if (entity instanceof ServerPlayer player) {
+                endInterruptedTrain(player, registry);
+                scan(player);
+            } else if (entity instanceof LivingEntity npc) {
+                endInterruptedTrain(npc, registry);
+                D4CNpcCustody.reconcileSpring(npc, registry);
+            } else if (entity instanceof ItemEntity drop && registry.recalled(drop.getItem())
+                    && registry.settleReceipt(drop.getItem(), HolderKind.ITEM_ENTITY, drop.getUUID(), null,
+                            level, drop.blockPosition(), null, 0)) {
+                drop.discard();
+            }
+        }
+    }
+
+    private static void endInterruptedTrain(LivingEntity holder, D4CCorpseRegistry registry) {
+        if (!registry.interrupted(holder.getUUID())) return;
+        var user = D4CLoveTrainManga.runningUser(holder);
+        if (user == null && holder instanceof ServerPlayer player) user = player;
+        if (user != null) D4CPhase2BService.endMangaLoveTrain(user, null);
+        if (!(holder instanceof ServerPlayer)) {
+            for (var parent : registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+                if (parent.state() == State.REMAINDER && holder.getUUID().equals(parent.holder())) {
+                    registry.distribute(parent.token(), null, (ServerLevel) holder.level(), holder.blockPosition(), null, 0);
+                }
+            }
+        }
+    }
+
     /** Reconciles carried and stored parts before publishing the player's effective part set. */
     static void scan(ServerPlayer player) {
         scan(player, true);
     }
 
     private static void scan(ServerPlayer player, boolean notifyAbsorbedChanges) {
-        if (player.isAlive()) deliverCorpseReturns(player);
         D4CCorpseRegistry registry = D4CCorpseRegistry.get(player.server);
+        registry.deliverRemainders(player);
+        if (player.isAlive()) deliverCorpseReturns(player);
         applyPendingRemovals(player, registry, notifyAbsorbedChanges);
         boolean enforced = D4CCorpseRegistry.enforced(player.server);
         if (player.isSpectator()) {
@@ -90,37 +125,8 @@ public final class D4CCorpseEvents {
 
         Set<UUID> seen = new HashSet<>();
         List<ItemStack> carried = scanInventory(player, registry, enforced, seen);
-        List<ItemStack> received = new ArrayList<>(carried);
         if (enforced) {
             corpseReturns(player).stream().map(stack -> stack.get(D4CSaintCorpse.TOKEN.get())).forEach(seen::add);
-        }
-        for (Item part : D4CSaintCorpse.parts()) {
-            ItemStack stack = D4CCorpseSlots.stack(player, part);
-            if (stack.isEmpty()) continue;
-            ItemStack kept = look(player, registry, enforced, stack, seen);
-            if (kept != stack) {
-                D4CCorpseSlots.set(player, part, ItemStack.EMPTY);
-                give(player, kept);
-            } else {
-                received.add(stack);
-            }
-        }
-        CuriosApi.getCuriosInventory(player).ifPresent(handler -> {
-            ICurioStacksHandler curios = handler.getCurios().get(D4CCuriosAdapter.SAINT_CORPSE_SLOT);
-            if (curios == null) return;
-            var stacks = curios.getStacks();
-            for (int slot = 0; slot < stacks.getSlots(); slot++) {
-                ItemStack stack = stacks.getStackInSlot(slot);
-                ItemStack kept = look(player, registry, enforced, stack, seen);
-                if (kept != stack) {
-                    stacks.setStackInSlot(slot, ItemStack.EMPTY);
-                    give(player, kept);
-                } else if (D4CSaintCorpse.isCorpse(stack)) {
-                    received.add(stack);
-                }
-            }
-        });
-        if (enforced) {
             scanCarried(player, player.containerMenu, registry, seen);
             if (player.inventoryMenu != player.containerMenu) scanCarried(player, player.inventoryMenu, registry, seen);
             scanEnder(player, registry, seen);
@@ -128,11 +134,10 @@ public final class D4CCorpseEvents {
             reconcileAbsorbed(player, registry, notifyAbsorbedChanges);
             reconcilePairs(player, registry);
             carried.removeIf(ItemStack::isEmpty);
-            received.removeIf(ItemStack::isEmpty);
         }
         publishHeld(player, carried);
         D4CCorpseAwakenings.check(player);
-        D4CSaintCorpseAwakeningService.onReceived(player, received, D4CSaintCorpse.absorbed(player));
+        D4CSaintCorpseAwakeningService.onReceived(player, carried, D4CSaintCorpse.absorbed(player));
         D4CDevilPalms.checkEntry(player);
     }
 
@@ -159,6 +164,11 @@ public final class D4CCorpseEvents {
         for (int i = 0; i < ender.getContainerSize(); i++) {
             ItemStack raw = ender.getItem(i);
             if (!D4CSaintCorpse.isCorpse(raw)) continue;
+            if (registry.recalled(raw)) {
+                if (registry.settleReceipt(raw, HolderKind.ENDER_CHEST, player.getUUID(), player, player.serverLevel(),
+                        player.blockPosition(), null, 0)) ender.setItem(i, ItemStack.EMPTY);
+                continue;
+            }
             UUID token = raw.get(D4CSaintCorpse.TOKEN.get());
             if (token != null && seen.contains(token) || registry.sight(raw, HolderKind.ENDER_CHEST, player.getUUID(),
                     player.serverLevel(), null) == Verdict.REPLICA) {
@@ -183,19 +193,6 @@ public final class D4CCorpseEvents {
         if (registry.activeStack(cursor)) {
             inventory.put(cursor.get(D4CSaintCorpse.TOKEN.get()), () -> cursor.setCount(0));
         }
-        D4CCorpseSlots.contents(player).forEach((id, stack) -> {
-            if (registry.activeStack(stack)) {
-                inventory.put(stack.get(D4CSaintCorpse.TOKEN.get()),
-                        () -> D4CCorpseSlots.set(player, stack.getItem(), ItemStack.EMPTY));
-            }
-        });
-        CuriosApi.getCuriosInventory(player).ifPresent(handler -> handler.findCurios(registry::activeStack).forEach(curio -> {
-            ItemStack stack = curio.stack();
-            equipped.put(stack.get(D4CSaintCorpse.TOKEN.get()), () -> {
-                stack.setCount(0);
-                handler.setEquippedCurio(curio.slotContext().identifier(), curio.slotContext().index(), ItemStack.EMPTY);
-            });
-        }));
         registry.reconcilePlayer(player, inventory, equipped);
     }
 
@@ -208,7 +205,8 @@ public final class D4CCorpseEvents {
             if (kept != stack) {
                 player.getInventory().setItem(slot, kept);
             }
-            else if (D4CSaintCorpse.isCorpse(stack)) {
+            // A kept receipt waits for its recorded holder to be checked. It counts as no part.
+            else if (D4CSaintCorpse.isCorpse(stack) && !(enforced && registry.recalled(stack))) {
                 received.add(stack);
             }
         }
@@ -236,17 +234,10 @@ public final class D4CCorpseEvents {
         carried.forEach(stack -> includeHeld(held, stack));
         var registry = D4CCorpseRegistry.get(player.server);
         boolean enforced = D4CCorpseRegistry.enforced(player.server);
-        D4CCorpseSlots.contents(player).values().stream()
-                .filter(stack -> D4CSaintCorpse.isCorpse(stack) && (!enforced || registry.activeStack(stack)))
-                .forEach(stack -> includeHeld(held, stack));
         ItemStack cursor = player.containerMenu.getCarried();
         if (D4CSaintCorpse.isPart(cursor.getItem()) && (!enforced || registry.activeStack(cursor))) {
             includeHeld(held, cursor);
         }
-        // Use the same active Curios slots as hasPart.
-        CuriosApi.getCuriosInventory(player).ifPresent(handler -> handler.findCurios(D4CSaintCorpse::isCorpse)
-                .stream().filter(curio -> !enforced || registry.activeStack(curio.stack()))
-                .forEach(curio -> includeHeld(held, curio.stack())));
         Set<ResourceLocation> previous = player.getExistingDataOrNull(D4CSaintCorpse.HELD);
         if (held.isEmpty()) {
             if (previous != null) {
@@ -273,6 +264,10 @@ public final class D4CCorpseEvents {
         if (!enforced || !D4CSaintCorpse.isCorpse(stack)) {
             return stack;
         }
+        if (registry.recalled(stack)) {
+            return registry.settleReceipt(stack, HolderKind.PLAYER, player.getUUID(), player, player.serverLevel(),
+                    player.blockPosition(), null, 0) ? ItemStack.EMPTY : stack;
+        }
         UUID token = stack.get(D4CSaintCorpse.TOKEN.get());
         Verdict verdict = token != null && seen.contains(token)
                 ? Verdict.REPLICA
@@ -280,7 +275,7 @@ public final class D4CCorpseEvents {
                         player.blockPosition());
         if (verdict == Verdict.REPLICA) {
             if (token != null && D4CSaintCorpse.isEye(stack.getItem()) && stack.has(D4CSaintCorpse.SEALED_STAND.get())) {
-                registry.noteConflictingSeal(stack.getItem(), token);
+                registry.noteConflictingSeal(stack);
             }
             ItemStack replica = replicaOf(stack);
             tellReplica(player, stack);
@@ -347,18 +342,36 @@ public final class D4CCorpseEvents {
             if (holds.test(player.getInventory().getItem(slot))) return true;
         }
         if (holds.test(player.containerMenu.getCarried()) || holds.test(player.inventoryMenu.getCarried())) return true;
-        if (D4CCorpseSlots.contents(player).values().stream().anyMatch(holds)) return true;
         if (corpseReturns(player).stream().anyMatch(holds)) return true;
         for (var slot : player.containerMenu.slots) {
             if (slot.container instanceof net.minecraft.world.inventory.CraftingContainer && holds.test(slot.getItem())) {
                 return true;
             }
         }
-        return CuriosApi.getCuriosInventory(player)
-                .flatMap(handler -> handler.findFirstCurio(holds))
-                .isPresent();
+        return false;
     }
     // ------------------------------------------------------------------ item entities
+
+    @SubscribeEvent(receiveCanceled = true)
+    public static void onNpcJoin(EntityJoinLevelEvent event) {
+        if (!(event.getEntity() instanceof LivingEntity npc) || npc instanceof net.minecraft.world.entity.player.Player
+                || !(event.getLevel() instanceof ServerLevel level) || level.getServer().overworld() == null) return;
+        if (event.isCanceled()) {
+            // History discards a stored companion at load, after handing over its stacks.
+            if (event.loadedFromDisk() && npc.getRemovalReason() == Entity.RemovalReason.DISCARDED
+                    && D4CCompanions.isCompanion(npc) && D4CCorpseRegistry.enforced(level.getServer())) {
+                D4CNpcCustody.layAfterRewind(npc, level);
+            }
+            return;
+        }
+        var registry = D4CCorpseRegistry.get(level.getServer());
+        if (!event.loadedFromDisk() && D4CCorpseRegistry.enforced(level.getServer())) {
+            registry.restoreNpcBody(npc);
+        }
+        if (!registry.hasSpringChanges()) return;
+        endInterruptedTrain(npc, registry);
+        D4CNpcCustody.reconcileSpring(npc, registry);
+    }
 
     @SubscribeEvent
     public static void onItemJoin(EntityJoinLevelEvent event) {
@@ -368,7 +381,19 @@ public final class D4CCorpseEvents {
             return;
         }
         ItemStack stack = item.getItem();
-        Verdict verdict = D4CCorpseRegistry.get(level.getServer())
+        var registry = D4CCorpseRegistry.get(level.getServer());
+        if (registry.recalled(stack)) {
+            if (registry.settleReceipt(stack, HolderKind.ITEM_ENTITY, item.getUUID(), null, level, item.blockPosition(),
+                    null, 0)) {
+                event.setCanceled(true);
+            } else {
+                // The receipt still answers for its children. It must outlast the wait like an original.
+                item.setUnlimitedLifetime();
+                item.setInvulnerable(true);
+            }
+            return;
+        }
+        Verdict verdict = registry
                 .sight(stack, HolderKind.ITEM_ENTITY, item.getUUID(), level, item.blockPosition());
         if (verdict == Verdict.REPLICA) {
             item.setItem(replicaOf(stack));
@@ -418,8 +443,19 @@ public final class D4CCorpseEvents {
     @SubscribeEvent
     public static void onLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            if (D4CCorpseRegistry.enforced(player.server)) scan(player, false);
-            else if (player.isAlive()) deliverCorpseReturns(player);
+            D4CCorpseSlots.returnLegacyItems(player);
+            D4CSaintCorpseAwakeningService.migrateRootHistory(player);
+            // A rumor map can be used before the first inventory scan, even with uniqueness off.
+            var registry = D4CCorpseRegistry.get(player.server);
+            if (D4CCorpseRegistry.enforced(player.server)) {
+                endInterruptedTrain(player, registry);
+                registry.resumeSpringDelivery(player);
+                scan(player, false);
+            }
+            else if (player.isAlive()) {
+                deliverCorpseReturns(player);
+                refreshHeld(player);
+            }
             D4CSaintCorpse.syncAbsorbedParts(player);
         }
     }
@@ -438,13 +474,18 @@ public final class D4CCorpseEvents {
         player.setData(D4CSaintCorpse.CORPSE_RETURNS, List.copyOf(outgoing));
     }
 
-    private static List<ItemStack> corpseReturns(ServerPlayer player) {
+    static List<ItemStack> corpseReturns(ServerPlayer player) {
         var stacks = player.getExistingDataOrNull(D4CSaintCorpse.CORPSE_RETURNS);
         return stacks == null ? List.of() : stacks;
     }
 
+    static void forgetReturn(ServerPlayer player, ItemStack waiting) {
+        moveCorpseReturns(player, List.of(waiting), stack -> true);
+    }
+
     private static void deliverCorpseReturns(ServerPlayer player) {
         moveCorpseReturns(player, corpseReturns(player), stack -> {
+            if (D4CCorpseRegistry.get(player.server).recalled(stack)) return true;
             int slot = player.getInventory().getFreeSlot();
             if (slot < 0) return false;
             player.getInventory().setItem(slot, stack);
@@ -489,6 +530,8 @@ public final class D4CCorpseEvents {
         if (!(dying.level() instanceof ServerLevel level) || event.isCanceled()) {
             return;
         }
+        // Asked before the left eye may take the Stand out of the dying user.
+        boolean staysWithUser = dying instanceof ServerPlayer player && staysThroughDeath(player);
         Set<ResourceLocation> originalBody = D4CSaintCorpse.absorbed(dying);
         List<ItemStack> originalReturns = dying instanceof ServerPlayer player ? corpseReturns(player) : List.of();
         boolean protectedByLoveTrain = dying.hasEffect(D4CAddon.LOVE_TRAIN) || D4CLoveTrainManga.isCarrying(dying)
@@ -498,11 +541,12 @@ public final class D4CCorpseEvents {
             D4CPhase2BService.endMangaLoveTrain(player, null);
         }
         D4CCorpseAwakenings.onDeath(event);
-        boolean keepInventory = dying instanceof ServerPlayer
+        boolean keepInventory = (dying instanceof ServerPlayer || D4CCompanions.isCompanion(dying))
                 && level.getGameRules().getBoolean(GameRules.RULE_KEEPINVENTORY);
         D4CCorpseRegistry registry = D4CCorpseRegistry.get(level.getServer());
         if (dying instanceof ServerPlayer) registry.dropReservations(dying.getUUID());
-        ServerPlayer claimant = protectedByLoveTrain || keepInventory && !D4CConfig.erosionOverridesKeepInventory()
+        boolean keepsParts = keepInventory || staysWithUser;
+        ServerPlayer claimant = protectedByLoveTrain || keepsParts && !D4CConfig.erosionOverridesKeepInventory()
                 ? null : claimant(dying, level);
         if (dying instanceof ServerPlayer player) {
             if (claimant != null) {
@@ -510,17 +554,24 @@ public final class D4CCorpseEvents {
                 moveCorpseReturns(player, originalReturns, stack -> registry.claimCarried(player, stack, claimant));
             }
             if (player.isDeadOrDying()) {
-                if (!keepInventory) {
+                if (!keepsParts) {
                     dropAttachedParts(player, originalBody, registry);
                     moveCorpseReturns(player, originalReturns, stack -> registry.dropCarriedOnDeath(player, stack));
+                } else if (!keepInventory) {
+                    keepCarriedParts(player, registry);
                 }
-                resolveDeathCursor(player, player.containerMenu, keepInventory, registry);
+                resolveDeathCursor(player, player.containerMenu, keepsParts, registry);
                 if (player.inventoryMenu != player.containerMenu) {
-                    resolveDeathCursor(player, player.inventoryMenu, keepInventory, registry);
+                    resolveDeathCursor(player, player.inventoryMenu, keepsParts, registry);
                 }
             }
         }
-        else if (claimant != null) {
+        else {
+            // keepInventory returns a companion's dislodged parts to its owner as well as its body.
+            ServerPlayer recipient = D4CCompanions.deathRecipient(dying, claimant);
+            D4CCompanions.settleDeath(dying, recipient, registry);
+            D4CNpcCustody.settleDeath(dying, recipient, registry);
+            if (claimant == null) return;
             for (EquipmentSlot slot : EquipmentSlot.values()) {
                 if (registry.claimCarried(dying, dying.getItemBySlot(slot), claimant)) {
                     dying.setItemSlot(slot, ItemStack.EMPTY);
@@ -529,8 +580,39 @@ public final class D4CCorpseEvents {
             if (dying instanceof InventoryCarrier carrier) {
                 claimContainer(dying, carrier.getInventory(), claimant, registry);
             }
-            claimCurios(dying, claimant, registry);
         }
+    }
+
+    // The owner, R775. Nobody comes back from a death in a hardcore world, so there the parts fall for others to find.
+    private static boolean staysThroughDeath(ServerPlayer player) {
+        return !D4CConfig.theWorldOverHeavenDropsParts() && !player.server.isHardcore()
+                && D4CWholeCorpse.holdsTheWorldOverHeaven(player);
+    }
+
+    /** Out of the bag, which the death empties, and off the crafting squares, which the closing menu does. */
+    private static void keepCarriedParts(ServerPlayer player, D4CCorpseRegistry registry) {
+        var bag = player.getInventory();
+        for (int slot = 0; slot < bag.getContainerSize(); slot++) {
+            int index = slot;
+            keepCarriedPart(player, bag.getItem(slot), () -> bag.setItem(index, ItemStack.EMPTY), registry);
+        }
+        keepCraftingParts(player, player.containerMenu, registry);
+        if (player.inventoryMenu != player.containerMenu) keepCraftingParts(player, player.inventoryMenu, registry);
+    }
+
+    private static void keepCraftingParts(ServerPlayer player, AbstractContainerMenu menu, D4CCorpseRegistry registry) {
+        for (var slot : menu.slots) {
+            if (slot.container instanceof CraftingContainer) {
+                keepCarriedPart(player, slot.getItem(), () -> slot.set(ItemStack.EMPTY), registry);
+            }
+        }
+    }
+
+    // A copy, and one that a spring has called back, falls and is dealt with there as ever.
+    private static void keepCarriedPart(ServerPlayer player, ItemStack stack, Runnable empty, D4CCorpseRegistry registry) {
+        if (!D4CSaintCorpse.isCorpse(stack) || !registry.mayUseStack(player, stack)) return;
+        empty.run();
+        keepUntilInventorySpace(player, stack);
     }
 
     private static void dropAttachedParts(ServerPlayer player, Set<ResourceLocation> originalBody,
@@ -543,12 +625,6 @@ public final class D4CCorpseEvents {
             }
         }
         D4CSaintCorpse.setAbsorbed(player, remaining);
-        for (Item part : D4CSaintCorpse.parts()) {
-            ItemStack slotted = D4CCorpseSlots.stack(player, part);
-            if (!slotted.isEmpty() && registry.dropCarriedOnDeath(player, slotted)) {
-                D4CCorpseSlots.set(player, part, ItemStack.EMPTY);
-            }
-        }
     }
 
     @Nullable
@@ -564,14 +640,8 @@ public final class D4CCorpseEvents {
 
     private static void claimPlayerParts(ServerPlayer player, ServerPlayer claimant, D4CCorpseRegistry registry) {
         claimContainer(player, player.getInventory(), claimant, registry);
-        claimCurios(player, claimant, registry);
         claimCursor(player, player.containerMenu, claimant, registry);
         if (player.inventoryMenu != player.containerMenu) claimCursor(player, player.inventoryMenu, claimant, registry);
-        for (Item part : D4CSaintCorpse.parts()) {
-            if (registry.claimCarried(player, D4CCorpseSlots.stack(player, part), claimant)) {
-                D4CCorpseSlots.set(player, part, ItemStack.EMPTY);
-            }
-        }
         applyPendingRemovals(player, registry, true);
         Set<ResourceLocation> absorbed = D4CSaintCorpse.absorbed(player);
         Set<ResourceLocation> remaining = new LinkedHashSet<>(absorbed);
@@ -592,25 +662,14 @@ public final class D4CCorpseEvents {
     }
 
     // Vanilla's inventory and respawn copying do not include menu cursors.
-    private static void resolveDeathCursor(ServerPlayer player, AbstractContainerMenu menu, boolean keepInventory,
+    private static void resolveDeathCursor(ServerPlayer player, AbstractContainerMenu menu, boolean keepsParts,
             D4CCorpseRegistry registry) {
         ItemStack stack = menu.getCarried();
         if (!D4CSaintCorpse.isCorpse(stack)) return;
-        if (keepInventory || !registry.dropCarriedOnDeath(player, stack)) {
+        if (keepsParts || !registry.dropCarriedOnDeath(player, stack)) {
             if (!corpseReturns(player).contains(stack)) keepUntilInventorySpace(player, stack);
         }
         menu.setCarried(ItemStack.EMPTY);
-    }
-
-    private static void claimCurios(LivingEntity holder, ServerPlayer claimant, D4CCorpseRegistry registry) {
-        CuriosApi.getCuriosInventory(holder).ifPresent(handler -> {
-            for (var curio : handler.findCurios(D4CSaintCorpse::isCorpse)) {
-                if (registry.claimCarried(holder, curio.stack(), claimant)) {
-                    var slot = curio.slotContext();
-                    handler.setEquippedCurio(slot.identifier(), slot.index(), ItemStack.EMPTY);
-                }
-            }
-        });
     }
 
     private static void claimContainer(LivingEntity holder, Container inventory, ServerPlayer claimant,
@@ -645,10 +704,9 @@ public final class D4CCorpseEvents {
                 12, 0.3D, 0.4D, 0.3D, 0.01D);
     }
 
+    // Inventory.add reports success and empties the stack for a full creative inventory. An original must not vanish.
     public static void give(ServerPlayer player, ItemStack stack) {
-        if (!player.getInventory().add(stack)) {
-            player.drop(stack, false);
-        }
+        D4CCorpseSlots.giveOrDrop(player, stack);
     }
 
     // ------------------------------------------------------------------ absorption
@@ -660,20 +718,21 @@ public final class D4CCorpseEvents {
         }
         boolean enforced = D4CCorpseRegistry.enforced(player.server);
         var registry = D4CCorpseRegistry.get(player.server);
+        // The next scan settles a recalled stack. A receipt may still have to stay.
+        if (registry.recalled(stack)) return stack;
         if (enforced && registry.sight(stack, HolderKind.PLAYER, player.getUUID(), player.serverLevel(),
                 player.blockPosition()) == Verdict.REPLICA) {
             tellReplica(player, stack);
             return replicaOf(stack);
         }
-        List<Item> into = D4CCorpseRegistry.isWrapper(stack.getItem())
-                ? D4CCorpseRegistry.wrappedKinds(stack.getItem()) : List.of(stack.getItem());
+        List<Item> into = partsIn(stack);
         rotp.core.powersystem.standpower.StandInstance sealed = D4CCorpseAwakenings.sealedIn(stack);
         if (stack.has(D4CSaintCorpse.SEALED_STAND.get())
                 && (!D4CSaintCorpse.isEye(stack.getItem()) || sealed == null || D4CCorpseAwakenings.hasStand(player))) {
             player.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.sealed_refused"), true);
             return stack;
         }
-        Set<ResourceLocation> absorbed = new LinkedHashSet<>(D4CSaintCorpse.absorbed(player));
+        Set<ResourceLocation> absorbed = D4CSaintCorpse.absorbed(player);
         for (Item part : into) {
             if (absorbed.contains(D4CSaintCorpse.id(part))) {
                 player.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.already_absorbed",
@@ -686,23 +745,75 @@ public final class D4CCorpseEvents {
         } else if (sealed != null && !D4CCorpseAwakenings.grant(player, sealed, D4CSaintCorpse.id(stack.getItem()))) {
             return stack;
         }
+        finishAbsorption(player, List.of(stack), into, false);
+        return stack;
+    }
+
+    /** Takes the missing parts together, leaving the Stand user's rite to supply its own sound and light. */
+    public static boolean absorbAllSilently(ServerPlayer player) {
+        if (D4CLoveTrainManga.runsWithCorpseOf(player) != null) return false;
+        var registry = D4CCorpseRegistry.get(player.server);
+        boolean enforced = D4CCorpseRegistry.enforced(player.server);
+        var missing = new LinkedHashSet<>(D4CSaintCorpse.parts());
+        for (ResourceLocation id : D4CSaintCorpse.absorbed(player)) {
+            Item part = D4CSaintCorpse.part(id);
+            if (!missing.remove(part)) continue;
+            var body = registry.body(part, player.getUUID());
+            if (body == null ? enforced : body.state() != State.ABSORBED) return false;
+        }
+        if (missing.isEmpty()) return true;
+
+        // A spare loose eye must not rule out the bundle that supplies both eyes.
+        var places = D4CWholeCorpse.places(player);
+        places.removeIf(place -> !D4CSaintCorpse.isCorpse(place.stack()));
+        places.sort(Comparator.comparingInt(place -> -partsIn(place.stack()).size()));
+        Map<D4CWholeCorpse.Place, Runnable> transfers = new LinkedHashMap<>();
+        List<Item> into = new ArrayList<>();
+        for (var place : places) {
+            var parts = partsIn(place.stack());
+            if (!missing.containsAll(parts)) continue;
+            Runnable take = registry.prepareUnsealedAbsorption(player, place.stack());
+            if (take == null) continue;
+            transfers.put(place, take);
+            into.addAll(parts);
+            missing.removeAll(parts);
+            if (missing.isEmpty()) break;
+        }
+        if (!missing.isEmpty()) return false;
+
+        transfers.values().forEach(Runnable::run);
+        finishAbsorption(player, transfers.keySet().stream().map(D4CWholeCorpse.Place::stack).toList(), into, true);
+        for (var place : transfers.keySet()) {
+            if (place.stack().isEmpty()) place.empty().run();
+        }
+        player.getInventory().setChanged();
+        return D4CSaintCorpse.absorbedAll(player);
+    }
+
+    private static List<Item> partsIn(ItemStack stack) {
+        return D4CCorpseRegistry.isWrapper(stack.getItem())
+                ? D4CCorpseRegistry.wrappedKinds(stack.getItem()) : List.of(stack.getItem());
+    }
+
+    private static void finishAbsorption(ServerPlayer player, List<ItemStack> stacks, List<Item> into, boolean silent) {
+        Set<ResourceLocation> absorbed = new LinkedHashSet<>(D4CSaintCorpse.absorbed(player));
         for (Item part : into) {
             absorbed.add(D4CSaintCorpse.id(part));
         }
         D4CSaintCorpse.setAbsorbed(player, absorbed);
         D4CCorpseEyes.onAbsorbed(player, into);
-        List<ItemStack> received = List.of(stack.copy());
-        player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(),
-                SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 0.6F, 1.6F);
-        player.serverLevel().sendParticles(D4CAddon.GOLD_LIGHT.get(), player.getX(), player.getY(1.0D),
-                player.getZ(), 30, 0.4D, 0.6D, 0.4D, 0.02D);
-        player.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.absorbed",
-                stack.getHoverName()), true);
-        stack.shrink(1);
+        List<ItemStack> received = stacks.stream().map(ItemStack::copy).toList();
+        if (!silent) {
+            player.serverLevel().playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.BEACON_POWER_SELECT, SoundSource.PLAYERS, 0.6F, 1.6F);
+            player.serverLevel().sendParticles(D4CAddon.GOLD_LIGHT.get(), player.getX(), player.getY(1.0D),
+                    player.getZ(), 30, 0.4D, 0.6D, 0.4D, 0.02D);
+        }
+        stacks.forEach(stack -> stack.shrink(1));
+        refreshHeld(player);
         // the corpse's own routes before the receipt's random roll
         D4CCorpseAwakenings.check(player);
         D4CSaintCorpseAwakeningService.onReceived(player, received, absorbed);
-        return stack;
     }
 
     /**
@@ -729,6 +840,7 @@ public final class D4CCorpseEvents {
             Set<ResourceLocation> kept = new LinkedHashSet<>(D4CSaintCorpse.absorbed(body));
             kept.remove(id);
             D4CSaintCorpse.setAbsorbed(body, kept);
+            refreshHeld(body);
         } else {
             registry.removeLater(owner, part);
         }

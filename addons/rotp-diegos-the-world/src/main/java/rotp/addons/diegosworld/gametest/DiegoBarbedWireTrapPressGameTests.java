@@ -42,6 +42,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
@@ -107,6 +108,25 @@ public final class DiegoBarbedWireTrapPressGameTests {
                 .thenSucceed();
     }
 
+    // The 8 blocks above are those of a user of size 1; the user's body size scales them.
+    @GameTest(template = "empty", timeoutTicks = 100, batch = "rotpDiegoBarbedWireSize")
+    public static void barbedWireTrapReachesByTheUsersBodySize(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(
+                        helper.getLevel().isPositionEntityTicking(scene.userPos),
+                        "Diego's chunk never started ticking entities."))
+                .thenExecute(() -> {
+                    try {
+                        scene.runSizes();
+                    }
+                    finally {
+                        scene.close();
+                    }
+                })
+                .thenSucceed();
+    }
+
     private static final class Scene {
         private final GameTestHelper helper;
         private final ServerLevel level;
@@ -158,6 +178,26 @@ public final class DiegoBarbedWireTrapPressGameTests {
             helper.assertTrue(power.getSummonedStandEntity() == null,
                     "a refused press with the Stand away summoned it");
             placed("pressed with the Stand away at a cow", otherCow, 0);
+        }
+
+        private void runSizes() {
+            setUp();
+            Mob near = mob(EntityType.COW, 6.5D, 0.0D);
+            Mob far = mob(EntityType.COW, 10.5D, 0.0D);
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean nearTaken = accepted(near);
+                boolean farTaken = accepted(far);
+                helper.assertTrue(nearTaken == (size >= 1.0D) && farTaken == (size > 1.0D), "At size " + size
+                        + " the trap was accepted at a cow 6.5 blocks away: " + nearTaken + ", 10.5 blocks away: "
+                        + farTaken + ", messages " + user.messages);
+            }
+        }
+
+        private boolean accepted(Mob target) {
+            aim(new ActionTarget(target));
+            power.setStamina(power.getMaxStamina());
+            return AbilityInput.withConditionCheck(selected(), user, InputMethod.CLICK);
         }
 
         // The Stand's eyes level with its user's, just south of the user's box, looking south as the user does, as

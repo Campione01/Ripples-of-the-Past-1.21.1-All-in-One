@@ -3,6 +3,7 @@ package rotp.addons.ultimate_lifeform;
 import java.util.List;
 import java.util.Locale;
 
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.init.ModDamageTypes;
@@ -211,7 +212,7 @@ public final class UltimateLifeformGameEvents {
                 && direct instanceof LivingEntity livingAttacker
                 && !(livingAttacker instanceof StandEntity)
                 && target.getRandom().nextFloat() < 0.3F) {
-            livingAttacker.hurt(
+            LimitBreakingHits.hurt(livingAttacker,
                     target.damageSources().playerAttack(target),
                     DamageUtil.getDamageWithoutHeldItem(target) * 0.75F);
         }
@@ -511,8 +512,9 @@ public final class UltimateLifeformGameEvents {
                 player.getRandomX(8.0D),
                 player.getY((player.getRandom().nextDouble() * 2.0D - 1.0D) * 8.0D),
                 player.getRandomZ(8.0D));
-        BlockState state = player.level()
-                .getBlockState(randomPos);
+        var chunk = player.level().getChunkSource().getChunkNow(randomPos.getX() >> 4, randomPos.getZ() >> 4);
+        if (chunk == null) return;
+        BlockState state = chunk.getBlockState(randomPos);
         if (state.is(Blocks.GRASS_BLOCK)) {
             player.level().setBlockAndUpdate(
                     randomPos, Blocks.DIRT.defaultBlockState());

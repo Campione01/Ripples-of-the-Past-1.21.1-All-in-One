@@ -1,6 +1,11 @@
 package rotp.addons.yellowtemperance.network;
 
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
+
+import com.mojang.authlib.GameProfile;
 
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
@@ -9,12 +14,15 @@ import rotp.addons.yellowtemperance.YellowTemperanceAddon;
 import rotp.addons.yellowtemperance.disguise.DisguiseMode;
 import rotp.addons.yellowtemperance.disguise.DisguisePolicy;
 import rotp.addons.yellowtemperance.entity.YellowTemperanceControllerEntity;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.StringUtil;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.block.entity.SkullBlockEntity;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public record DisguiseSelectionPayload(
@@ -48,16 +56,46 @@ public record DisguiseSelectionPayload(
         buffer.writeUtf(selection, MAX_SELECTION_LENGTH);
     }
 
+    private static final String NAME_PREFIX = "name:";
+
+    public static DisguiseSelectionPayload playerName(String name) {
+        return new DisguiseSelectionPayload(DisguiseMode.PLAYER.id(), NAME_PREFIX + name);
+    }
+
+    public static DisguiseSelectionPayload searchHelper(boolean enabled) {
+        return new DisguiseSelectionPayload(DisguiseMode.NONE.id(), enabled ? "helper:on" : "helper:off");
+    }
+
     public static void handle(
             DisguiseSelectionPayload payload,
             IPayloadContext context) {
         if (context.player() instanceof ServerPlayer player) {
-            select(player, payload.modeId(), payload.selection());
+            payload.select(player);
         }
     }
 
     public static void select(
             ServerPlayer player, byte modeId, String selection) {
+        new DisguiseSelectionPayload(modeId, selection).select(player);
+    }
+
+    private void select(ServerPlayer player) {
+        select(player,
+                id -> player.server.getPlayerList().getPlayer(id),
+                SkullBlockEntity::fetchGameProfile);
+    }
+
+    void select(ServerPlayer player, Function<UUID, ServerPlayer> online,
+            Function<String, CompletableFuture<Optional<GameProfile>>> resolve) {
+        if (modeId == DisguiseMode.NONE.id() && (selection.equals("helper:on") || selection.equals("helper:off"))) {
+            boolean enabled = selection.equals("helper:on");
+            Boolean previous = player.getExistingDataOrNull(YellowTemperanceAddon.SEARCH_HELPER);
+            boolean wasEnabled = previous == null || previous;
+            if (wasEnabled != enabled) {
+                player.setData(YellowTemperanceAddon.SEARCH_HELPER, enabled);
+            }
+            return;
+        }
         DisguiseMode mode = DisguiseMode.byId(modeId);
         YellowTemperanceControllerEntity controller =
                 YellowTemperanceAddon.controller(player);
@@ -70,13 +108,39 @@ public record DisguiseSelectionPayload(
         switch (mode) {
             case ENTITY -> applyEntity(
                     controller, player, selection);
-            case PLAYER -> applyPlayer(
-                    controller, player, selection);
+            case PLAYER -> {
+                if (selection.startsWith(NAME_PREFIX)) {
+                    String name = selection.substring(NAME_PREFIX.length());
+                    if (name.isEmpty() || !StringUtil.isValidPlayerName(name)) {
+                        return;
+                    }
+                    ServerPlayer connected = player.server.getPlayerList().getPlayerByName(name);
+                    if (connected != null) {
+                        controller.applyPlayerProfile(connected.getGameProfile(), name);
+                        return;
+                    }
+                    var receive = controller.profileReceiver(name);
+                    CompletableFuture.completedFuture(name)
+                            .thenCompose(resolve)
+                            .exceptionally(error -> Optional.empty())
+                            .thenAcceptAsync(result -> receive.accept(resolvedProfile(name, result)), player.server);
+                }
+                else {
+                    applyPlayer(controller, online, selection);
+                }
+            }
             case STAND, STAND_SELF -> applyStand(
                     controller, mode, selection);
             case NONE -> {
             }
         }
+    }
+
+    private static GameProfile resolvedProfile(String name, Optional<GameProfile> result) {
+        // The profile cache can synthesize an offline player using its lowercase lookup key.
+        return result.filter(profile -> profile.getProperties().containsKey("textures")
+                || !profile.getId().equals(UUIDUtil.createOfflinePlayerUUID(profile.getName())))
+                .orElseGet(() -> UUIDUtil.createOfflineProfile(name));
     }
 
     private static void applyEntity(
@@ -97,17 +161,19 @@ public record DisguiseSelectionPayload(
 
     private static void applyPlayer(
             YellowTemperanceControllerEntity controller,
-            ServerPlayer player,
+            Function<UUID, ServerPlayer> online,
             String value) {
+        UUID id;
         try {
-            ServerPlayer target = player.server
-                    .getPlayerList()
-                    .getPlayer(UUID.fromString(value));
-            if (target != null) {
-                controller.applyPlayerDisguise(target);
-            }
+            id = UUID.fromString(value);
         }
-        catch (IllegalArgumentException ignored) {
+        catch (IllegalArgumentException notAnId) {
+            // Only a changed client sends this.
+            return;
+        }
+        ServerPlayer target = online.apply(id);
+        if (target != null) {
+            controller.applyPlayerDisguise(target);
         }
     }
 

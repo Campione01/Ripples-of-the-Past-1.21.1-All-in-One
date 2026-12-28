@@ -73,7 +73,13 @@ public final class RealFxBatch {
     private int groupWeight;
 
     public void begin(RealFxView view) {
+        clear();
         this.view = view;
+    }
+
+    /** Empty, and nothing of the last frame's kept: the passes hold on to what they draw, its entities and level with it. */
+    void clear() {
+        view = null;
         lines.clear();
         smoke.clear();
         glows.clear();
@@ -87,6 +93,17 @@ public final class RealFxBatch {
         reset(group);
         groupDistance = 0;
         groupWeight = 0;
+    }
+
+    /** The shared buffers go from the GPU; the next frame that draws makes them anew. What is collected stays. Render thread. */
+    void close() {
+        lines.close();
+        smoke.close();
+        glows.close();
+        distortions.close();
+        surfaceDecals.close();
+        scorches.close();
+        dofRects.close();
     }
 
     public RealFxView view() {
@@ -237,8 +254,11 @@ public final class RealFxBatch {
     /** Heat shimmer over the frame rectangle of a box (kind 1): strength in pixels at 800 high, the noise's offset. */
     public void heat(float x0, float y0, float z0, float x1, float y1, float z1, float strength, float ox, float oy,
                      float oz) {
-        distortions.add(x0, y0, z0, DISTORT_BOX, x1, y1, z1, 0, strength, 0, 0, 0, 0, 0, 0, 0, ox, oy, oz, 0, 0, 0, 0, 0);
         float[] r = view().boxRect(x0, y0, z0, x1, y1, z1);
+        if (r == null) {
+            return;
+        }
+        distortions.add(x0, y0, z0, DISTORT_BOX, x1, y1, z1, 0, strength, 0, 0, 0, 0, 0, 0, 0, ox, oy, oz, 0, 0, 0, 0, 0);
         extend(r, (x0 + x1) * 0.5F, (y0 + y1) * 0.5F, (z0 + z1) * 0.5F);
     }
 
@@ -297,17 +317,30 @@ public final class RealFxBatch {
 
     // ---- an effect's own pass ----
 
-    /** A full-target pass of an effect's program over its camera-relative box, at a distance (for drawing order). */
+    /**
+     * A full-target pass of an effect's program over its camera-relative box, at a distance (for drawing order). Nothing is
+     * added for a box that lies wholly behind the camera.
+     */
     public void pass(Layer layer, String program, float distance, float x0, float y0, float z0, float x1, float y1, float z1,
                      Consumer<RealFxProgram> uniforms) {
+        pass(layer, null, program, distance, x0, y0, z0, x1, y1, z1, uniforms);
+    }
+
+    /** The same with a blend of its own, or null for the layer's. */
+    public void pass(Layer layer, @Nullable RealFxGl.Blend blend, String program, float distance, float x0, float y0, float z0,
+                     float x1, float y1, float z1, Consumer<RealFxProgram> uniforms) {
         float[] r = view().boxRect(x0, y0, z0, x1, y1, z1);
-        passes.add(new Pass(layer, program, distance, r, null, null, uniforms));
+        if (r == null) {
+            return;
+        }
+        passes.add(new Pass(layer, program, distance, r, null, blend, uniforms));
         extend(r, (x0 + x1) * 0.5F, (y0 + y1) * 0.5F, (z0 + z1) * 0.5F);
     }
 
     /**
      * An effect's own instanced draw (its program's attributes are the instances' layout, four corners each) into a
-     * layer, with a blend of its own or null; the camera-relative box bounds what it covers on screen.
+     * layer, with a blend of its own or null; the camera-relative box bounds what it covers on screen, and nothing is added
+     * when it lies wholly behind the camera.
      */
     public void draw(Layer layer, String program, float distance, RealFxInstances instances, @Nullable RealFxGl.Blend blend,
                      float x0, float y0, float z0, float x1, float y1, float z1, Consumer<RealFxProgram> uniforms) {
@@ -315,6 +348,9 @@ public final class RealFxBatch {
             return;
         }
         float[] r = view().boxRect(x0, y0, z0, x1, y1, z1);
+        if (r == null) {
+            return;
+        }
         passes.add(new Pass(layer, program, distance, r, instances, blend, uniforms));
         extend(r, (x0 + x1) * 0.5F, (y0 + y1) * 0.5F, (z0 + z1) * 0.5F);
     }

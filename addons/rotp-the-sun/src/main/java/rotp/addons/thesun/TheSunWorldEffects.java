@@ -57,6 +57,6 @@ final class TheSunWorldEffects {
 
     private static boolean recall(TheSunEntity sun) {
         sun.onUnsummonUserInput();
-        return sun.getCurStandAction() instanceof StandUnsummonInstance;
+        return sun.isRemoved() || sun.getCurStandAction() instanceof StandUnsummonInstance;
     }
 }

@@ -8,9 +8,8 @@
   "effect.rejojo.slowburn": "Ожог",
   "rejojo.configuration.title": "Настройки Ripples of the Past Reworked",
   "rejojo.configuration.Ripples of the Past Reworked": "Reworked",
-  "rejojo.configuration.Ripples of the Past Reworked.tooltip": "Настройки Ripples of the Past Reworked.",
   "rejojo.config.enableTSResolve": "Награды решимости",
-  "rejojo.config.enableTSResolve.tooltip": "Включает награды решимости The World за каждый тик и за окончание остановки времени. Награды за каток и за несколько ножей от этого не зависят.",
+  "rejojo.config.enableTSResolve.tooltip": "Даёт решимость во время и в конце остановки времени The World.",
   "rejojo.config.enableNewTSIcons": "Свои значки для стендов",
-  "rejojo.config.enableNewTSIcons.tooltip": "Использует собственные значки способностей остановки времени для каждого стенда вместо общих значков ядра."
+  "rejojo.config.enableNewTSIcons.tooltip": "Использует отдельные значки остановки времени для Star Platinum и The World."
 }

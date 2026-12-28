@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import rotp.core.api.client.render.FirstPersonPostArmLayers;
+import rotp.core.api.client.render.SkinOverlays;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -15,7 +16,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
@@ -43,7 +43,7 @@ public final class MeltHeartOverlayRenderer {
             return;
         }
         VertexConsumer vertices = arm.buffer().getBuffer(
-                RenderType.entityTranslucent(texture(
+                SkinOverlays.translucent(texture(
                         TextureSize.DEFAULT,
                         effect.getAmplifier())));
         arm.renderArm(vertices);
@@ -88,7 +88,7 @@ public final class MeltHeartOverlayRenderer {
                     parent.getTextureLocation(entity),
                     MeltHeartOverlayRenderer::readTextureSize);
             VertexConsumer vertices = buffer.getBuffer(
-                    RenderType.entityTranslucent(texture(
+                    SkinOverlays.translucent(texture(
                             size, effect.getAmplifier())));
             getParentModel().renderToBuffer(
                     poseStack,
@@ -131,7 +131,8 @@ public final class MeltHeartOverlayRenderer {
                     : width;
             return new TextureSize(width, height);
         }
-        catch (IOException | RuntimeException ignored) {
+        // The second one is what a file shorter than a PNG header ends in.
+        catch (IOException | IndexOutOfBoundsException unreadable) {
             return TextureSize.DEFAULT;
         }
     }

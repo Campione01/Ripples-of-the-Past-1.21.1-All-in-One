@@ -18,6 +18,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
@@ -27,7 +28,7 @@ import net.neoforged.neoforge.client.model.data.ModelData;
 import net.neoforged.neoforge.client.model.data.ModelProperty;
 
 public final class StickyFingersZipperBlockEntity
-        extends BlockEntity {
+        extends BlockEntity implements Clearable {
     private static final String LEASE_ID_TAG = "LeaseId";
     private static final String OWNER_ID_TAG = "OwnerId";
     private static final String DIMENSION_TAG = "Dimension";
@@ -80,18 +81,55 @@ public final class StickyFingersZipperBlockEntity
         setChanged();
     }
 
-    // The replaced block as the client draws it, null when it has no
+    // The replaced block for the chunk to draw, null when it has no
     // block model of its own.
     @Nullable
     public BlockState getShownBlock() {
-        return shownBlock;
+        return shownAs(RenderShape.MODEL);
+    }
+
+    // The replaced block when no chunk draws it, as a shulker box.
+    @Nullable
+    public BlockState getShownSingleBlock() {
+        return shownAs(RenderShape.ENTITYBLOCK_ANIMATED);
+    }
+
+    @Nullable
+    private BlockState shownAs(RenderShape shape) {
+        return shownBlock != null
+                        && shownBlock.getRenderShape() == shape
+                ? shownBlock
+                : null;
+    }
+
+    /**
+     * The replaced block, to ask for its shape. Null where the zipper
+     * counts as a whole cube: until the data is there, and for a block
+     * whose shape hangs on its own block entity, which is not there now.
+     * Both sides.
+     */
+    @Nullable
+    public BlockState getShapedBlock() {
+        return shownBlock != null
+                        && shownBlock.hasBlockEntity()
+                        && shownBlock.getBlock().hasDynamicShape()
+                ? null
+                : shownBlock;
     }
 
     @Override
     public ModelData getModelData() {
-        return shownBlock == null
+        BlockState shown = getShownBlock();
+        return shown == null
                 ? ModelData.EMPTY
-                : ModelData.of(SHOWN_BLOCK, shownBlock);
+                : ModelData.of(SHOWN_BLOCK, shown);
+    }
+
+    /** For whoever replaces a block without a drop, as /setblock does: what was in it is gone with it. */
+    @Override
+    public void clearContent() {
+        originalBlockEntity = null;
+        setChanged();
     }
 
     @Override
@@ -113,21 +151,14 @@ public final class StickyFingersZipperBlockEntity
         return leaseId;
     }
 
+    // Asked every tick, so not what is in the block: a lease never
+    // changes that.
     public boolean matches(ZipperLeaseRecord record) {
         return leaseId != null
                 && leaseId.equals(record.leaseId())
-                && ownerId != null
-                && ownerId.equals(record.ownerId())
                 && dimension != null
                 && dimension.equals(record.dimension())
-                && worldPosition.equals(record.position())
-                && createdAt == record.createdAt()
-                && expiresAt == record.expiresAt()
-                && originalState != null
-                && originalState.equals(record.originalState())
-                && equalNullable(
-                        originalBlockEntity,
-                        record.originalBlockEntity());
+                && worldPosition.equals(record.position());
     }
 
     @Nullable
@@ -261,14 +292,7 @@ public final class StickyFingersZipperBlockEntity
         return state.isAir()
                         || state.getBlock()
                                 instanceof StickyFingersZipperBlock
-                        || state.getRenderShape() != RenderShape.MODEL
                 ? null
                 : state;
-    }
-
-    private static boolean equalNullable(
-            @Nullable CompoundTag first,
-            @Nullable CompoundTag second) {
-        return first == null ? second == null : first.equals(second);
     }
 }

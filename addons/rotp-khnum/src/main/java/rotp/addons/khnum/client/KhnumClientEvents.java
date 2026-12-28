@@ -1,5 +1,6 @@
 package rotp.addons.khnum.client;
 
+import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.client.entityrender.entities.NoopEntityRenderer;
 
 import rotp.addons.khnum.KhnumAddon;
@@ -31,11 +32,16 @@ public final class KhnumClientEvents {
         event.registerEntityRenderer(
                 KhnumAddon.CONTROLLER.get(),
                 NoopEntityRenderer::new);
+        ClothesLookPolicies.register(
+                KhnumAddon.id("disguise"),
+                (wearer, firstPerson) ->
+                        KhnumDisguiseLayer.clothesLook(wearer));
     }
 
     @SubscribeEvent
     public static void addLayers(
             EntityRenderersEvent.AddLayers event) {
+        KhnumDisguiseLayer.clearCache();
         EntityModelSet models = event.getEntityModels();
         for (PlayerSkin.Model skin : event.getSkins()) {
             PlayerRenderer renderer = event.getSkin(skin);

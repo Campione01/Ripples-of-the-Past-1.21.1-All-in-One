@@ -143,8 +143,7 @@ public final class BlackHoleAbility extends StandEntityAbility {
         if (!enabled()) {
             return DISABLED;
         }
-        if (user != null && TwohConfig.value(TwohConfig.OVERWRITE_BLOCKED_DIMENSIONS)
-                .contains(user.level().dimension().location().toString())) {
+        if (user != null && TwohConfig.overwriteBlocked(user.level())) {
             return DIMENSION_BLOCKED;
         }
         return ConditionCheck.noMessage(summonedWithArms(user) != null);
@@ -198,6 +197,10 @@ public final class BlackHoleAbility extends StandEntityAbility {
                 phasesLength.put(ActionPhase.PERFORM, (float) COLLAPSE_PERFORM_TICKS);
                 phasesLength.put(ActionPhase.RECOVERY, 5.0F);
                 setPhaseStart(ActionPhase.WINDUP);
+                return;
+            }
+            if (TwohOverwriteCharges.speaking(player)) {
+                forceStop();
                 return;
             }
             chargeVisible = true;

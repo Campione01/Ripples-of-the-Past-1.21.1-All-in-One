@@ -2,12 +2,9 @@ package rotp.addons.scarymonsters.client;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.function.Function;
 
 import javax.annotation.Nullable;
 
@@ -50,23 +47,27 @@ public final class DinosaurPanelRules {
         return targets;
     }
 
+    /** A point's offset into a scrolled list as the list is drawn: at the scroll rounded to a whole pixel. */
+    public static double drawnOffset(double offset, double scroll) {
+        return offset + Math.round(scroll);
+    }
+
+    /** Enter chooses the grid's slot only while no button has the keys; a focused button takes its own Enter. */
+    public static boolean gridTakesEnter(boolean buttonFocused, int cursor, int cells) {
+        return !buttonFocused && cursor >= 0 && cursor < cells;
+    }
+
     /** How far a list of {@code content} pixels scrolls in a view {@code viewport} tall. */
     public static double maxScroll(int content, int viewport) {
         return Math.max(0, content - viewport);
     }
 
     /**
-     * Choose Dinosaur's Done: the slots the player changed on this page whose choice (null for Random) differs from what
-     * the server holds now. A slot he did not touch is never sent, so a page opened before the server's last answer
-     * cannot send that answer's slots back as changes.
+     * Choose Dinosaur's click: the slot's choice (null for Random) goes to the server only when it differs from what the
+     * server holds now, so a click on the chosen slot sends nothing.
      */
-    public static <K, V> Map<K, V> changedSlots(Map<K, V> staged, Set<K> touched, Function<K, V> held) {
-        Map<K, V> send = new LinkedHashMap<>();
-        for (K slot : touched) {
-            V choice = staged.get(slot);
-            if (!Objects.equals(choice, held.apply(slot))) send.put(slot, choice);
-        }
-        return send;
+    public static <V> boolean sends(@Nullable V held, @Nullable V chosen) {
+        return !Objects.equals(chosen, held);
     }
 
     /** The family tab's name: under Objects, the swimming sources are boats. */
@@ -94,18 +95,18 @@ public final class DinosaurPanelRules {
         return toolsTab ? "scary_monsters.dinosaurize_tool.page.tab.tools" : "scary_monsters.ability.dinosaur_orders";
     }
 
-    /** The line a Tools button's answer shows on the tab, or null for a plain refresh of the list. */
+    /** Why a Tools button was refused, for the tab, or null when the list alone is the answer. */
     @Nullable
     public static String toolReply(DinosaurToolsPayload.Result result) {
         return result == null ? null : result.translationKey();
     }
 
-    /** How long such an answer stays on the tab. */
+    /** How long such a refusal stays on the tab. */
     public static final long REPLY_MILLIS = 4000L;
 
     /**
      * The order buttons' hover box (R773 text rules, as the core's follower panel): what an order does shows once the
-     * pointer has rested 1.5 s on its button, beside the pointer, on the paper's colour with a one-pixel edge.
+     * pointer has rested 1.5 s on its button, beside the pointer, see-through with a one-pixel edge.
      */
     public static final class Hover {
         public static final long DELAY_MILLIS = 1500L;
@@ -121,8 +122,8 @@ public final class DinosaurPanelRules {
         private long since;
         private boolean cancelled;
 
-        public static int background(int paper) {
-            return BACKGROUND_ALPHA << 24 | paper & 0xFFFFFF;
+        public static int background(int page) {
+            return BACKGROUND_ALPHA << 24 | page & 0xFFFFFF;
         }
 
         public static int boxWidth(int widestLine) {

@@ -255,6 +255,112 @@ public final class BlockAgingLoadGameTests {
         helper.succeed();
     }
 
+    // R775 review N1: the withering queued when a tree part reached full age must not take the half-aged record that
+    // replaced the removed one at that place.
+    @GameTest(template = "empty", templateNamespace = GratefulDeadAddon.MOD_ID, timeoutTicks = 60,
+            batch = "rotpGdStaleTicket")
+    public static void aRemovedRecordsWitheringPassesOverTheYoungerOneInItsPlace(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        boolean ruleBefore = level.getGameRules().getBoolean(ModGamerules.BREAK_BLOCKS);
+        BlockAgingData data = new BlockAgingData();
+        ServerPlayer owner = owner(helper);
+        owner.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standBreaksBlocks = true;
+        BlockPos leaf = chunkCorner(helper).offset(5, 2, 5);
+        level.setBlockAndUpdate(leaf, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+        owner.moveTo(leaf.getX() + 0.5D, leaf.getY() + 3.0D, leaf.getZ() + 0.5D);
+        data.age(level, leaf, owner.getUUID(), 0L, 1.0F);
+        data.remove(level, leaf);
+        data.age(level, leaf, owner.getUUID(), 0L, 0.5F);
+        helper.onEachTick(() -> underRule(level, true, ruleBefore, () -> data.tick(level)));
+        helper.runAfterDelay(30, () -> {
+            try {
+                helper.assertTrue(level.getBlockState(leaf).is(Blocks.OAK_LEAVES) && data.progress(leaf) == 0.5F,
+                        "The withering queued for the removed record took the half-aged one in its place: "
+                                + level.getBlockState(leaf) + ", progress " + data.progress(leaf));
+                helper.succeed();
+            }
+            finally {
+                level.getEntitiesOfClass(ItemEntity.class, new AABB(leaf).inflate(24.0D)).forEach(Entity::discard);
+                discard(owner);
+            }
+        });
+    }
+
+    // R775: a fully aged tree part the rule kept standing withers once the rule allows it; its ticket waits meanwhile
+    @GameTest(template = "empty", templateNamespace = GratefulDeadAddon.MOD_ID, timeoutTicks = 80,
+            batch = "rotpGdWitherWaits")
+    public static void aWitheringTheRuleHeldBackComesWhenTheRuleAllowsIt(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        boolean ruleBefore = level.getGameRules().getBoolean(ModGamerules.BREAK_BLOCKS);
+        BlockAgingData data = new BlockAgingData();
+        ServerPlayer owner = owner(helper);
+        owner.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standBreaksBlocks = true;
+        BlockPos leaf = chunkCorner(helper).offset(5, 2, 5);
+        level.setBlockAndUpdate(leaf, Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+        owner.moveTo(leaf.getX() + 0.5D, leaf.getY() + 3.0D, leaf.getZ() + 0.5D);
+        data.age(level, leaf, owner.getUUID(), 0L, 1.0F);
+        boolean[] rule = {false};
+        helper.onEachTick(() -> underRule(level, rule[0], ruleBefore, () -> data.tick(level)));
+        helper.startSequence()
+                .thenIdle(3 * BlockAgingData.TREE_WITHER_INTERVAL_TICKS)
+                .thenExecute(() -> guarded(owner, () -> {
+                    helper.assertTrue(level.getBlockState(leaf).is(Blocks.OAK_LEAVES),
+                            "Setup: the leaf withered with jojoAbilitiesBreakBlocks off");
+                    rule[0] = true;
+                }))
+                .thenIdle(2 * BlockAgingData.TREE_WITHER_INTERVAL_TICKS)
+                .thenExecute(() -> {
+                    try {
+                        helper.assertTrue(level.getBlockState(leaf).isAir(),
+                                "A fully aged leaf the rule held back stayed after the rule allowed it: "
+                                        + level.getBlockState(leaf));
+                    }
+                    finally {
+                        level.getEntitiesOfClass(ItemEntity.class, new AABB(leaf).inflate(24.0D)).forEach(Entity::discard);
+                        discard(owner);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    // R775: the withering a fully aged tree part waits for is saved with the records: a restart does not leave it aged
+    // for good, and the half-aged record in a stale ticket's place stays
+    @GameTest(template = "empty", templateNamespace = GratefulDeadAddon.MOD_ID, timeoutTicks = 60,
+            batch = "rotpGdWitherSaved")
+    public static void aWaitingWitheringOutlastsASaveAndLoad(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        boolean ruleBefore = level.getGameRules().getBoolean(ModGamerules.BREAK_BLOCKS);
+        ServerPlayer owner = owner(helper);
+        owner.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standBreaksBlocks = true;
+        BlockPos leaf = chunkCorner(helper).offset(5, 2, 5);
+        BlockPos younger = leaf.offset(4, 0, 0);
+        BlockState persistent = Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true);
+        level.setBlockAndUpdate(leaf, persistent);
+        level.setBlockAndUpdate(younger, persistent);
+        owner.moveTo(leaf.getX() + 0.5D, leaf.getY() + 3.0D, leaf.getZ() + 0.5D);
+        BlockAgingData before = new BlockAgingData();
+        before.age(level, leaf, owner.getUUID(), 0L, 1.0F);
+        before.age(level, younger, owner.getUUID(), 0L, 1.0F);
+        before.remove(level, younger);
+        before.age(level, younger, owner.getUUID(), 0L, 0.5F);
+        BlockAgingData data = BlockAgingData.load(before.save(new CompoundTag(), level.registryAccess()),
+                level.registryAccess());
+        helper.onEachTick(() -> underRule(level, true, ruleBefore, () -> data.tick(level)));
+        helper.runAfterDelay(3 * BlockAgingData.TREE_WITHER_INTERVAL_TICKS, () -> {
+            try {
+                helper.assertTrue(level.getBlockState(leaf).isAir()
+                                && level.getBlockState(younger).is(Blocks.OAK_LEAVES) && data.progress(younger) == 0.5F,
+                        "After a save and load the waiting leaf did not wither, or the half-aged one in a stale "
+                                + "ticket's place did: " + level.getBlockState(leaf) + " / " + level.getBlockState(younger));
+                helper.succeed();
+            }
+            finally {
+                level.getEntitiesOfClass(ItemEntity.class, new AABB(leaf).inflate(24.0D)).forEach(Entity::discard);
+                discard(owner);
+            }
+        });
+    }
+
     /**
      * R772.1 OQ-B01: what aging destroys, a touched plant and a tree part that withers with no log to take it down, is
      * the owner's doing: it happens only with jojoAbilitiesBreakBlocks on and the owner's "breaks blocks" Stand
@@ -306,11 +412,15 @@ public final class BlockAgingLoadGameTests {
                     data.age(level, leaves[2], owner.getUUID(), 0L, 1.0F);
                     underRule(level, true, ruleBefore, () -> data.crumbleOnContact(level, new AABB(fern)));
                 }))
-                .thenIdle(14)
+                // the two leaves held back above wither now too, one a pass before this one (R775 R14)
+                .thenIdle(6 * BlockAgingData.TREE_WITHER_INTERVAL_TICKS + 4)
                 .thenExecute(() -> guarded(owner, () -> {
                     helper.assertTrue(level.getBlockState(fern).isAir() && level.getBlockState(leaves[2]).isAir(),
                             "With the rule and the switch on aging must still destroy a touched plant and a lone leaf: "
                                     + level.getBlockState(fern) + " / " + level.getBlockState(leaves[2]));
+                    helper.assertTrue(level.getBlockState(leaves[0]).isAir() && level.getBlockState(leaves[1]).isAir(),
+                            "A leaf the rule or the switch held back stayed once both allowed it: "
+                                    + level.getBlockState(leaves[0]) + " / " + level.getBlockState(leaves[1]));
                     // what the destroyed plants dropped must not reach a test that counts items on the ground
                     level.getEntitiesOfClass(ItemEntity.class, new AABB(grass).inflate(24.0D)).forEach(Entity::discard);
                     discard(owner);

@@ -4,6 +4,7 @@ import java.io.Reader;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
 import rotp.core.powersystem.standpower.StandPower;
@@ -12,6 +13,7 @@ import rotp.addons.echoes.RotpEchoes;
 import rotp.addons.echoes.network.EchoesOnomatopoeiaPayloads;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.logging.LogUtils;
 import com.mojang.math.Axis;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -34,6 +36,7 @@ import net.neoforged.neoforge.client.event.RenderLivingEvent;
  * by yaw - 90, which turns the other way round as a living target turns.
  */
 public final class EchoesOnomatopoeiaClient {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final ResourceLocation MODEL = RotpEchoes.id("geo/onomatopoeia_attached.geo.json");
     private static final ResourceLocation TEXTURE = RotpEchoes.id("textures/entity/onomatopoeia_attached.png");
     private static final Int2ObjectMap<EchoesOnomatopoeiaPayloads.Mark> MARKS = new Int2ObjectOpenHashMap<>();
@@ -106,6 +109,7 @@ public final class EchoesOnomatopoeiaClient {
                     model = ParseModEntityModel.parse(JsonParser.parseReader(reader), ModelFormat.GECKO).bakeRoot();
                 }
                 catch (Exception e) {
+                    LOGGER.warn("Model {} cannot be read; the words are not drawn", MODEL, e);
                     model = null;
                 }
             }

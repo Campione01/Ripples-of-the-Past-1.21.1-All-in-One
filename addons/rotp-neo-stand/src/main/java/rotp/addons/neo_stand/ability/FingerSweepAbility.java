@@ -6,6 +6,9 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
@@ -38,6 +41,10 @@ import net.minecraft.world.phys.Vec3;
 public final class FingerSweepAbility extends StandEntityAbility {
     public static final int PERFORM_TICKS = 10;
     public static final double RANGE = 10.0D;
+
+    public static double range(StandEntity stand) {
+        return RANGE * StandUserSize.of(stand).moveSizeScale();
+    }
     // 1.16 registered it as a plain StandEntityHeavyAttack: the builder's
     // DEFAULT_STAMINA_COST.
     public static final float STAMINA_COST = 50.0F;
@@ -271,38 +278,19 @@ public final class FingerSweepAbility extends StandEntityAbility {
             if (forward.lengthSqr() < 1.0E-6D) {
                 forward = new Vec3(0.0D, 0.0D, 1.0D);
             }
-            forward = forward.normalize();
-            Vec3 right = new Vec3(-forward.z, 0.0D, forward.x);
-            AABB area = stand.getBoundingBox().inflate(RANGE);
-            for (LivingEntity target : level().getEntitiesOfClass(
-                    LivingEntity.class,
-                    area,
-                    candidate -> candidate != stand
-                            && candidate != user
-                            && candidate.isAlive()
-                            && stand.canAttack(candidate))) {
-                if (hitTargets.contains(target.getUUID())) {
-                    continue;
-                }
-                Vec3 delta = target.getBoundingBox().getCenter()
-                        .subtract(stand.getBoundingBox().getCenter());
-                if (delta.lengthSqr() > RANGE * RANGE
-                        || delta.lengthSqr() < 1.0E-6D) {
-                    continue;
-                }
-                Vec3 horizontal =
-                        delta.multiply(1.0D, 0.0D, 1.0D);
-                if (horizontal.lengthSqr() < 1.0E-6D) {
-                    continue;
-                }
-                horizontal = horizontal.normalize();
-                double angle = Math.toDegrees(Math.atan2(
-                        horizontal.dot(right),
-                        horizontal.dot(forward)));
-                if (Math.abs(angle - center) > segment * 0.5D
-                        || Math.abs(angle) > 90.0D) {
-                    continue;
-                }
+            Vec3 direction = forward.normalize();
+            Vec3 right = new Vec3(-direction.z, 0.0D, direction.x);
+            Vec3 origin = stand.getBoundingBox().getCenter();
+            double range = range(stand);
+            AABB area = stand.getBoundingBox().inflate(range);
+            for (TargetContact hit : TargetContacts.partContacts(level(), area, origin,
+                    (contact, owner) -> owner instanceof LivingEntity living
+                            && living != stand && living != user && living.isAlive()
+                            && (contact == owner || contact.isPickable()) && stand.canAttack(living)
+                            && !hitTargets.contains(living.getUUID())
+                            && inSweep(contact.getBoundingBox().getCenter().subtract(origin),
+                                    direction, right, center, segment, range))) {
+                LivingEntity target = (LivingEntity) hit.owner();
                 DamageSource source = makePunchDamageSource();
                 if (source instanceof DamageSourceModified modified) {
                     modified.jojo_ripples$modifyKnockback(0.75F, 1);
@@ -310,12 +298,29 @@ public final class FingerSweepAbility extends StandEntityAbility {
                 }
                 float damage = StandStatFormulas.getHeavyAttackDamage(
                         stand.getAttackDamage());
-                if (standEntityAttack(
-                        stand, target, source, damage)) {
+                boolean hurt = standEntityAttack(stand, hit.contact(), source, damage);
+                // A refused part still consumes the owner's one attempt for this sweep.
+                if (hurt || target.isMultipartEntity()) {
                     hitTargets.add(target.getUUID());
+                }
+                if (hurt) {
                     bleed(target);
                 }
             }
+        }
+
+        private static boolean inSweep(Vec3 delta, Vec3 forward, Vec3 right, double center, double segment,
+                double range) {
+            if (delta.lengthSqr() > range * range || delta.lengthSqr() < 1.0E-6D) {
+                return false;
+            }
+            Vec3 horizontal = delta.multiply(1.0D, 0.0D, 1.0D);
+            if (horizontal.lengthSqr() < 1.0E-6D) {
+                return false;
+            }
+            horizontal = horizontal.normalize();
+            double angle = Math.toDegrees(Math.atan2(horizontal.dot(right), horizontal.dot(forward)));
+            return Math.abs(angle - center) <= segment * 0.5D && Math.abs(angle) <= 90.0D;
         }
 
         // 1.16 ad.java :116-125

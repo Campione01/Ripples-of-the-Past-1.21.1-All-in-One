@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -53,6 +54,15 @@ public final class SexPistolsGuidance {
             Vec3 incoming,
             int usedMemberMask,
             @Nullable LivingEntity aimLock) {
+        return plan(level, owner, coordinator, context, source, origin, incoming, usedMemberMask,
+                aimLock, coordinator.loadedMembers(level));
+    }
+
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @Nullable
+    public static Plan plan(Level level, LivingEntity owner, SexPistolsCoordinator coordinator,
+            Entity context, @Nullable SexPistolsEntity source, Vec3 origin, Vec3 incoming,
+            int usedMemberMask, @Nullable LivingEntity aimLock, List<SexPistolsEntity> members) {
         Vec3 incomingDir = incoming.lengthSqr() > 1.0E-6D
                 ? incoming.normalize()
                 : owner.getLookAngle();
@@ -65,10 +75,9 @@ public final class SexPistolsGuidance {
             if (forced.isEntity()) {
                 LivingEntity living = forced.living(level);
                 if (living != null && living != owner) {
-                    aims.add(new Aim(
-                            living,
-                            entityAimPoints(origin, incomingDir, living),
-                            null));
+                    for (Entity contact : contacts(level, living)) {
+                        aims.add(new Aim(living, entityAimPoints(origin, incomingDir, contact), null));
+                    }
                 }
             }
             else {
@@ -81,21 +90,18 @@ public final class SexPistolsGuidance {
         if (aims.isEmpty()
                 && coordinator.targetMode() == SexPistolsTargetMode.AIM
                 && aimLock != null
-                && aimLock.isAlive()
-                && aimLock.distanceToSqr(origin)
-                        <= SexPistolsAim.AIM_MAX_DISTANCE
-                                * SexPistolsAim.AIM_MAX_DISTANCE) {
-            aims.add(new Aim(
-                    aimLock,
-                    List.of(aimLock.getBoundingBox().getCenter()),
-                    null));
+                && aimLock.isAlive()) {
+            for (Entity contact : contacts(level, aimLock)) {
+                if (contact.distanceToSqr(origin) <= SexPistolsAim.AIM_MAX_DISTANCE * SexPistolsAim.AIM_MAX_DISTANCE) {
+                    aims.add(new Aim(aimLock, List.of(contact.getBoundingBox().getCenter()), null));
+                }
+            }
         }
         if (aims.isEmpty()) {
             return null;
         }
 
-        List<SexPistolsEntity> relays = coordinator
-                .loadedMembers(level).stream()
+        List<SexPistolsEntity> relays = members.stream()
                 .filter(member -> member != source)
                 .filter(SexPistolsEntity::canRedirectBullet)
                 .filter(member -> {
@@ -161,7 +167,7 @@ public final class SexPistolsGuidance {
     // 0.1.13 canReachAim: a breadth-first search over the other fixed
     // members, each hop needing a clear line.
     private static boolean reaches(
-            ServerLevel level,
+            Level level,
             SexPistolsEntity from,
             Vec3 fromPos,
             Vec3 point,
@@ -224,6 +230,15 @@ public final class SexPistolsGuidance {
             Vec3 from,
             Vec3 to,
             @Nullable BlockPos allowBlock) {
+        return clear((Level) level, context, from, to, allowBlock);
+    }
+
+    private static boolean clear(
+            Level level,
+            Entity context,
+            Vec3 from,
+            Vec3 to,
+            @Nullable BlockPos allowBlock) {
         BlockHitResult hit = level.clip(new ClipContext(
                 from,
                 to,
@@ -236,8 +251,25 @@ public final class SexPistolsGuidance {
                         && allowBlock.equals(hit.getBlockPos());
     }
 
+    // The lock belongs to the living entity. Re-evaluate its tracked parts at each kick.
+    private static List<Entity> contacts(Level level, LivingEntity body) {
+        if (!body.isMultipartEntity()) {
+            return List.of(body);
+        }
+        List<Entity> result = new ArrayList<>();
+        if (body.isPickable()) {
+            result.add(body);
+        }
+        for (var part : level.getPartEntities()) {
+            if (part.getParent() == body && !part.isRemoved() && part.isPickable()) {
+                result.add(part);
+            }
+        }
+        return result;
+    }
+
     private static List<Vec3> entityAimPoints(
-            Vec3 origin, Vec3 incomingDir, LivingEntity target) {
+            Vec3 origin, Vec3 incomingDir, Entity target) {
         List<Vec3> points = new ArrayList<>(5);
         Vec3 center = target.getBoundingBox().getCenter();
         points.add(center);

@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_twoh:the_world_over_heaven",
+      "required": false
+    },
+    {
+      "id": "geraddon:ger_stand",
+      "required": false
+    }
+  ]
+}

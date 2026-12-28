@@ -1,5 +1,7 @@
 package rotp.addons.twoh;
 
+import static rotp.addons.twoh.ItemCooldownTrace.player;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -12,6 +14,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -28,14 +31,12 @@ import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.trading.ItemCost;
 import net.minecraft.world.item.trading.MerchantOffer;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.AbstractFurnaceBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -52,15 +53,15 @@ public final class NeverConsumedUseGameTests {
     private NeverConsumedUseGameTests() {}
 
     @GameTest(template = "empty", batch = "twohNeverConsumed")
-    public static void b46FoodAndDrinkStayWithoutAContainerAndTakeTheirCooldown(GameTestHelper helper) {
-        var cooldowns = new ArrayList<ClientboundCooldownPacket>();
-        var player = player(helper, cooldowns);
+    public static void b46FoodAndDrinkStayWithoutContainersOrExtraCooldown(GameTestHelper helper) {
+        var cooldowns = new ItemCooldownTrace(helper);
+        var player = cooldowns.player;
         var stew = granted(Items.MUSHROOM_STEW, player);
         player.getFoodData().setFoodLevel(10);
         assertSameHand(helper, player, finishUse(helper, player, stew), "Protected stew");
         helper.assertTrue(player.getFoodData().getFoodLevel() > 10, "Protected stew never fed the player");
         helper.assertTrue(!player.getInventory().contains(Items.BOWL.getDefaultInstance()), "Protected stew returned a bowl");
-        assertCooldown(helper, cooldowns, Items.MUSHROOM_STEW, 20);
+        cooldowns.assertNone(Items.MUSHROOM_STEW);
 
         var swiftness = PotionContents.createItemStack(Items.POTION, Potions.SWIFTNESS);
         grant(swiftness, player);
@@ -68,25 +69,24 @@ public final class NeverConsumedUseGameTests {
         helper.assertTrue(player.hasEffect(MobEffects.MOVEMENT_SPEED), "The original potion effect did not apply");
         helper.assertTrue(!player.getInventory().contains(Items.GLASS_BOTTLE.getDefaultInstance()),
                 "Protected potion returned an empty bottle");
-        assertCooldown(helper, cooldowns, Items.POTION, Potions.SWIFTNESS.value().getEffects().getFirst().getDuration());
+        cooldowns.assertNone(Items.POTION);
 
-        player.getCooldowns().removeCooldown(Items.POTION);
         finishUse(helper, player, new ItemStack(Items.POTION));
         helper.assertTrue(player.getMainHandItem().is(Items.GLASS_BOTTLE), "An ordinary potion failed to return its bottle");
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twohNeverConsumed")
-    public static void b46InstantAndInfiniteEffectsUseTheirOwnCooldownRules(GameTestHelper helper) {
-        var cooldowns = new ArrayList<ClientboundCooldownPacket>();
-        var player = player(helper, cooldowns);
+    public static void b46InstantAndInfiniteEffectsApplyWithoutExtraCooldown(GameTestHelper helper) {
+        var cooldowns = new ItemCooldownTrace(helper);
+        var player = cooldowns.player;
         player.setHealth(8);
         player.getFoodData().setFoodLevel(10);
         var instant = PotionContents.createItemStack(Items.POTION, Potions.HEALING);
         grant(instant, player);
         assertSameHand(helper, player, finishUse(helper, player, instant), "Protected instant potion");
         helper.assertTrue(player.getHealth() > 8, "The instant potion did not heal");
-        assertCooldown(helper, cooldowns, Items.POTION, 600);
+        cooldowns.assertNone(Items.POTION);
 
         var meal = granted(Items.STICK, player);
         meal.set(DataComponents.FOOD, new FoodProperties.Builder().alwaysEdible()
@@ -95,14 +95,14 @@ public final class NeverConsumedUseGameTests {
         helper.assertTrue(player.getEffect(MobEffects.NIGHT_VISION) != null
                         && player.getEffect(MobEffects.NIGHT_VISION).isInfiniteDuration(),
                 "The infinite meal effect did not apply");
-        assertCooldown(helper, cooldowns, Items.STICK, 20);
+        cooldowns.assertNone(Items.STICK);
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twohNeverConsumed")
-    public static void b48ProtectedVanillaMealAppliesSelectedEffectsAndTheirLongestCooldown(GameTestHelper helper) {
-        var cooldowns = new ArrayList<ClientboundCooldownPacket>();
-        var player = player(helper, cooldowns);
+    public static void b48ProtectedVanillaMealAppliesSelectedEffectsWithoutExtraCooldown(GameTestHelper helper) {
+        var cooldowns = new ItemCooldownTrace(helper);
+        var player = cooldowns.player;
         var apple = granted(Items.APPLE, player);
         apple.set(DataComponents.FOOD, new FoodProperties.Builder().nutrition(4).alwaysEdible()
                 .effect(() -> new MobEffectInstance(MobEffects.REGENERATION, 600, 1), 1)
@@ -112,49 +112,66 @@ public final class NeverConsumedUseGameTests {
         helper.assertTrue(player.hasEffect(MobEffects.REGENERATION) && player.hasEffect(MobEffects.MOVEMENT_SPEED)
                         && !player.hasEffect(MobEffects.DAMAGE_BOOST),
                 "The protected meal did not preserve vanilla effect selection");
-        assertCooldown(helper, cooldowns, Items.APPLE, 900);
+        cooldowns.assertNone(Items.APPLE);
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twohNeverConsumed")
     public static void b46TaggedThrowsKeepTheirStackAndLaunchWithoutAGrant(GameTestHelper helper) {
-        var cooldowns = new ArrayList<ClientboundCooldownPacket>();
-        var player = player(helper, cooldowns);
-        try {
-            for (Item item : List.of(Items.SNOWBALL, Items.ENDER_PEARL, Items.SPLASH_POTION, Items.LINGERING_POTION,
-                    Items.WIND_CHARGE)) {
-                ItemStack held = item == Items.SPLASH_POTION
-                        ? PotionContents.createItemStack(item, Potions.HEALING) : new ItemStack(item);
-                grant(held, player);
-                ItemStack expected = held.copy();
-                player.setItemInHand(InteractionHand.OFF_HAND, held);
-                int previous = shots(player).size();
-                helper.assertTrue(player.gameMode.useItem(player, helper.getLevel(), held, InteractionHand.OFF_HAND)
-                                .consumesAction(), "Protected throwable did not use its normal entry point");
-                helper.assertTrue(ItemStack.matches(expected, player.getOffhandItem()), "Throw consumed or changed its original stack");
-                helper.assertTrue(shots(player).size() == previous + 1, "Protected throwable did not launch exactly once");
-                helper.assertTrue(shots(player).stream().noneMatch(shot -> shot instanceof ThrowableItemProjectile payload
-                                && NeverConsumed.isPresent(payload.getItem())),
-                        "A thrown projectile carried a free copy of the grant");
-                assertCooldown(helper, cooldowns, item, item == Items.SPLASH_POTION ? 600 : 20);
-                var refused = player.gameMode.useItem(player, helper.getLevel(), player.getOffhandItem(),
-                        InteractionHand.OFF_HAND);
-                helper.assertTrue(!refused.consumesAction() && shots(player).size() == previous + 1,
-                        "The protected throwable launched again during cooldown");
-            }
-            player.getCooldowns().removeCooldown(Items.SNOWBALL);
-            var ordinary = new ItemStack(Items.SNOWBALL);
-            player.setItemInHand(InteractionHand.OFF_HAND, ordinary);
-            player.gameMode.useItem(player, helper.getLevel(), ordinary, InteractionHand.OFF_HAND);
-            helper.assertTrue(player.getOffhandItem().isEmpty(), "An ordinary snowball kept its count");
+        compareThrows(helper, new ItemStack(Items.SNOWBALL), 0);
+        compareThrows(helper, PotionContents.createItemStack(Items.SPLASH_POTION, Potions.HEALING), 0);
+        compareThrows(helper, PotionContents.createItemStack(Items.LINGERING_POTION, Potions.SWIFTNESS), 0);
+        compareThrows(helper, new ItemStack(Items.ENDER_PEARL), 20);
+        compareThrows(helper, new ItemStack(Items.WIND_CHARGE), 10);
+        helper.succeed();
+    }
 
-            player.getCooldowns().addCooldown(Items.WIND_CHARGE, 40);
-            NeverConsumedUse.applyCooldown(player, Items.WIND_CHARGE, 20);
-            assertCooldown(helper, cooldowns, Items.WIND_CHARGE, 40);
+    private static void compareThrows(GameTestHelper helper, ItemStack source, int nativeTicks) {
+        var ordinary = new ItemCooldownTrace(helper);
+        var protectedUse = new ItemCooldownTrace(helper);
+        var player = protectedUse.player;
+        var item = source.getItem();
+        var expected = source.copy();
+        grant(expected, player);
+        player.setItemInHand(InteractionHand.OFF_HAND, expected.copy());
+        try {
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                ordinary.player.setItemInHand(InteractionHand.OFF_HAND, source.copy());
+                boolean launches = attempt == 1 || nativeTicks == 0;
+                var control = throwOffhand(ordinary.player);
+                var result = throwOffhand(player);
+                helper.assertTrue(control.consumesAction() == launches && ordinary.player.getOffhandItem().isEmpty() == launches,
+                        "Unexpected ordinary use or consumption for " + item);
+                helper.assertTrue(result == control && ItemStack.matches(expected, player.getOffhandItem()),
+                        "Protected throw changed the use result or original stack for " + item);
+                int count = nativeTicks == 0 ? attempt : 1;
+                helper.assertTrue(shots(ordinary.player).size() == count && shots(player).size() == count,
+                        "Unexpected projectile count on attempt " + attempt + " for " + item);
+                protectedUse.assertMatches(ordinary, item);
+            }
+            helper.assertTrue(shots(player).stream().noneMatch(shot -> shot instanceof ThrowableItemProjectile payload
+                            && NeverConsumed.isPresent(payload.getItem())),
+                    "A thrown projectile carried a free copy of the grant for " + item);
+            if (nativeTicks == 0) {
+                protectedUse.assertNone(item);
+                return;
+            }
+            for (int tick = 0; tick < nativeTicks; tick++) {
+                helper.assertTrue(player.getCooldowns().isOnCooldown(item), "Native cooldown ended early for " + item);
+                ordinary.player.getCooldowns().tick();
+                player.getCooldowns().tick();
+                protectedUse.assertMatches(ordinary, item);
+            }
+            helper.assertTrue(!player.getCooldowns().isOnCooldown(item), "Native cooldown was extended for " + item);
+            protectedUse.assertPackets(new ClientboundCooldownPacket(item, nativeTicks), new ClientboundCooldownPacket(item, 0));
         } finally {
+            shots(ordinary.player).forEach(Projectile::discard);
             shots(player).forEach(Projectile::discard);
         }
-        helper.succeed();
+    }
+
+    private static InteractionResult throwOffhand(TwohMockPlayer player) {
+        return player.gameMode.useItem(player, player.serverLevel(), player.getOffhandItem(), InteractionHand.OFF_HAND);
     }
 
     @GameTest(template = "empty", batch = "twohNeverConsumed")
@@ -305,16 +322,6 @@ public final class NeverConsumedUseGameTests {
         helper.succeed();
     }
 
-    private static TwohMockPlayer player(GameTestHelper helper, List<ClientboundCooldownPacket> cooldowns) {
-        var player = new TwohMockPlayer(helper, packet -> {
-            if (packet instanceof ClientboundCooldownPacket cooldown && cooldown.duration() > 0) {
-                cooldowns.add(cooldown);
-            }
-        });
-        player.setGameMode(GameType.SURVIVAL);
-        return player;
-    }
-
     private static ItemStack granted(Item item, TwohMockPlayer player) {
         var stack = new ItemStack(item);
         grant(stack, player);
@@ -342,12 +349,6 @@ public final class NeverConsumedUseGameTests {
         var now = player.getMainHandItem();
         helper.assertTrue(ItemStack.matches(original, now) && NeverConsumed.isPresent(now),
                 name + " did not return the original item and its grant");
-    }
-
-    private static void assertCooldown(GameTestHelper helper, List<ClientboundCooldownPacket> cooldowns, Item item, int ticks) {
-        int actual = cooldowns.stream().filter(packet -> packet.item() == item).mapToInt(ClientboundCooldownPacket::duration)
-                .reduce((before, after) -> after).orElse(0);
-        helper.assertValueEqual(actual, ticks, "Cooldown for " + item);
     }
 
     private static List<Projectile> shots(TwohMockPlayer player) {

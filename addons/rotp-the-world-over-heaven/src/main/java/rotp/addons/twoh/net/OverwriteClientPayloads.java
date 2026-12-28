@@ -3,6 +3,7 @@ package rotp.addons.twoh.net;
 import static rotp.addons.twoh.net.OverwriteWire.MAX_BATCH_MARKS;
 import static rotp.addons.twoh.net.OverwriteWire.PRESET_SLOTS;
 import static rotp.addons.twoh.net.OverwriteWireCodecs.BOOL;
+import static rotp.addons.twoh.net.OverwriteWireCodecs.HOLD_KEY;
 import static rotp.addons.twoh.net.OverwriteWireCodecs.INT;
 import static rotp.addons.twoh.net.OverwriteWireCodecs.ITEM_EDIT;
 import static rotp.addons.twoh.net.OverwriteWireCodecs.LONG;
@@ -15,13 +16,16 @@ import static rotp.addons.twoh.net.OverwriteWireCodecs.nullable;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.net.OverwriteWire.HoldKey;
 import rotp.addons.twoh.net.OverwriteWire.ItemEdit;
 import rotp.addons.twoh.net.OverwriteWire.Operation;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
@@ -32,11 +36,24 @@ import rotp.addons.twoh.net.OverwriteWire.WorldOrder;
 /** The complete set of client requests. Target references resolve against the sender's live page. */
 public final class OverwriteClientPayloads {
     private static final StreamCodec<FriendlyByteBuf, TargetSelection> TARGET_SELECTION = selectionCodec();
+    private static final StreamCodec<FriendlyByteBuf, ArmExtras> ARM_EXTRAS = StreamCodec.composite(
+            nullable(WORLD_ORDER), ArmExtras::worldRule,
+            OverwriteInputCodecs.map(INT, OverwriteInputCodecs.UUID_CODEC, MAX_BATCH_MARKS), ArmExtras::quoteIds,
+            INT, ArmExtras::holdSeconds,
+            LONG, ArmExtras::shownTotal,
+            OverwriteInputCodecs.map(INT, LONG, MAX_BATCH_MARKS), ArmExtras::shownRows,
+            ArmExtras::new);
 
     private OverwriteClientPayloads() {}
 
+    /**
+     * {@code shownTotal}: the souls the writer sees while pressing, -1 when the page shows none; {@code shownRows}: the
+     * same for each mark row of a batch. What costs more by now is not written, and an item edit at no other price.
+     */
     public record Arm(SessionNonce nonce, TargetRef target, Operation operation, int presetSlot, List<Integer> markRows,
-                      @Nullable ItemEdit itemEdit, @Nullable WorldOrder worldRule) implements CustomPacketPayload {
+                      @Nullable ItemEdit itemEdit, @Nullable WorldOrder worldRule, Map<Integer, UUID> quoteIds,
+                      int holdSeconds, long shownTotal, Map<Integer, Long> shownRows)
+            implements CustomPacketPayload {
         public static final Type<Arm> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_arm"));
         public static final StreamCodec<FriendlyByteBuf, Arm> STREAM_CODEC = StreamCodec.composite(
                 NONCE, Arm::nonce,
@@ -44,12 +61,21 @@ public final class OverwriteClientPayloads {
                 OPERATION, Arm::operation,
                 INT, Arm::presetSlot,
                 nullable(ITEM_EDIT), Arm::itemEdit,
-                nullable(WORLD_ORDER), Arm::worldRule,
-                (nonce, selection, operation, slot, itemEdit, worldRule) ->
-                        new Arm(nonce, selection.target(), operation, slot, selection.markRows(), itemEdit, worldRule));
+                ARM_EXTRAS, value -> new ArmExtras(value.worldRule(), value.quoteIds(), value.holdSeconds(),
+                        value.shownTotal(), value.shownRows()),
+                (nonce, rows, operation, slot, itemEdit, extras) ->
+                        new Arm(nonce, rows.target(), operation, slot, rows.markRows(), itemEdit, extras.worldRule(),
+                                extras.quoteIds(), extras.holdSeconds(), extras.shownTotal(), extras.shownRows()));
 
         public Arm {
             markRows = copyMarkRows(target, markRows);
+            quoteIds = Map.copyOf(quoteIds);
+            shownRows = Map.copyOf(shownRows);
+            if (!quoteIds.isEmpty() && (!quoteIds.keySet().equals(new HashSet<>(markRows))
+                    || new HashSet<>(quoteIds.values()).size() != markRows.size())
+                    || !markRows.isEmpty() && operation.quoteId() != null) {
+                throw new IllegalArgumentException("A batch needs distinct quotes for its exact rows");
+            }
             if (presetSlot < -1 || presetSlot >= PRESET_SLOTS) {
                 throw new IllegalArgumentException("Invalid overwrite preset slot");
             }
@@ -57,6 +83,37 @@ public final class OverwriteClientPayloads {
                     || target.kind() != TargetKind.WORLD && (target.kind() != TargetKind.NONE || presetSlot < 0))) {
                 throw new IllegalArgumentException("A world rule needs the world or a preset slot");
             }
+            if (shownTotal < -1 || shownTotal >= 0 && (presetSlot >= 0 || !markRows.isEmpty())) {
+                throw new IllegalArgumentException("Only one write on one target has a shown price");
+            }
+            if (!markRows.containsAll(shownRows.keySet()) || shownRows.values().stream().anyMatch(souls -> souls < 0)) {
+                throw new IllegalArgumentException("A price is shown for a mark row of the batch");
+            }
+        }
+
+        public Arm withHoldSeconds(int seconds) {
+            return new Arm(nonce, target, operation, presetSlot, markRows, itemEdit, worldRule, quoteIds, seconds,
+                    shownTotal, shownRows);
+        }
+
+        public Arm withShownTotal(long souls) {
+            return new Arm(nonce, target, operation, presetSlot, markRows, itemEdit, worldRule, quoteIds, holdSeconds,
+                    souls, shownRows);
+        }
+
+        public Arm withShownRows(Map<Integer, Long> souls) {
+            return new Arm(nonce, target, operation, presetSlot, markRows, itemEdit, worldRule, quoteIds, holdSeconds,
+                    shownTotal, souls);
+        }
+
+        public Arm(SessionNonce nonce, TargetRef target, Operation operation, int presetSlot, List<Integer> markRows,
+                @Nullable ItemEdit itemEdit, @Nullable WorldOrder worldRule, Map<Integer, UUID> quoteIds) {
+            this(nonce, target, operation, presetSlot, markRows, itemEdit, worldRule, quoteIds, 0, -1, Map.of());
+        }
+
+        public Arm(SessionNonce nonce, TargetRef target, Operation operation, int presetSlot, List<Integer> markRows,
+                @Nullable ItemEdit itemEdit, @Nullable WorldOrder worldRule) {
+            this(nonce, target, operation, presetSlot, markRows, itemEdit, worldRule, Map.of());
         }
 
         public Arm(SessionNonce nonce, TargetRef target, Operation operation, int presetSlot, List<Integer> markRows,
@@ -175,6 +232,20 @@ public final class OverwriteClientPayloads {
         }
     }
 
+    /**
+     * The words beside a target turn into the book, or a grid opens on them: the page he has open gets everything it has left
+     * out for them, as its next updates. Asked again, or for a page that has it all, it does nothing.
+     */
+    public record PageRest() implements CustomPacketPayload {
+        public static final Type<PageRest> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_page_rest"));
+        public static final StreamCodec<FriendlyByteBuf, PageRest> STREAM_CODEC = StreamCodec.unit(new PageRest());
+
+        @Override
+        public Type<PageRest> type() {
+            return TYPE;
+        }
+    }
+
     public record PageRenew(SessionNonce nonce) implements CustomPacketPayload {
         public static final Type<PageRenew> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_page_renew"));
         public static final StreamCodec<FriendlyByteBuf, PageRenew> STREAM_CODEC = StreamCodec.composite(
@@ -186,19 +257,28 @@ public final class OverwriteClientPayloads {
         }
     }
 
-    public record Prefs(boolean autoOvertime, boolean autoRealmOvertime, boolean realmPermanent, boolean marksEnabled)
-            implements CustomPacketPayload {
+    public record SetHold(SessionNonce nonce, HoldKey key, int holdSeconds) implements CustomPacketPayload {
+        public static final Type<SetHold> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_set_hold"));
+        public static final StreamCodec<FriendlyByteBuf, SetHold> STREAM_CODEC = StreamCodec.composite(
+                NONCE, SetHold::nonce,
+                HOLD_KEY, SetHold::key,
+                INT, SetHold::holdSeconds,
+                SetHold::new);
+
+        @Override
+        public Type<SetHold> type() {
+            return TYPE;
+        }
+    }
+
+    public record Prefs(boolean autoOvertime, boolean autoRealmOvertime, boolean marksEnabled) implements CustomPacketPayload {
         public static final Type<Prefs> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_prefs"));
         public static final StreamCodec<FriendlyByteBuf, Prefs> STREAM_CODEC = StreamCodec.composite(
                 BOOL, Prefs::autoOvertime,
                 BOOL, Prefs::autoRealmOvertime,
-                BOOL, Prefs::realmPermanent,
+
                 BOOL, Prefs::marksEnabled,
                 Prefs::new);
-
-        public Prefs(boolean autoOvertime, boolean autoRealmOvertime, boolean realmPermanent) {
-            this(autoOvertime, autoRealmOvertime, realmPermanent, true);
-        }
 
         @Override
         public Type<Prefs> type() {
@@ -206,7 +286,63 @@ public final class OverwriteClientPayloads {
         }
     }
 
+    /**
+     * A press of Reality Overwrite's touch that comes without the key: from the strip of quick writes.
+     *
+     * @param slot   the slot it writes, counted from 0, whatever slot the key writes; {@link TouchPress#NO_SLOT} for none
+     * @param number see {@link TouchPress#number}
+     * @param met    see {@link TouchPress#met}
+     */
+    public record Press(int slot, int number, @Nullable TouchPress.Met met) implements CustomPacketPayload {
+        public static final Type<Press> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_press"));
+        public static final StreamCodec<FriendlyByteBuf, Press> STREAM_CODEC = StreamCodec.composite(
+                INT, Press::slot,
+                INT, Press::number,
+                nullable(TouchPress.Met.STREAM_CODEC), Press::met,
+                Press::new);
+
+        public Press {
+            TouchPress.requireValid(number, slot);
+        }
+
+        /** The same press as the touch takes it. It is never meant to stop what he speaks. */
+        public TouchPress asPress() {
+            return new TouchPress(null, false, number, slot, met);
+        }
+
+        @Override
+        public Type<Press> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * What each of his quick writes costs now with what he aims at; {@link SlotPricesPayload} answers. A question that is
+     * one too many within a second gets no answer.
+     *
+     * @param number comes back with the answer, 0 or more
+     * @param met    see {@link TouchPress#met}
+     */
+    public record SlotPricesAsk(int number, @Nullable TouchPress.Met met) implements CustomPacketPayload {
+        public static final Type<SlotPricesAsk> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_slot_prices_ask"));
+        public static final StreamCodec<FriendlyByteBuf, SlotPricesAsk> STREAM_CODEC = StreamCodec.composite(
+                INT, SlotPricesAsk::number,
+                nullable(TouchPress.Met.STREAM_CODEC), SlotPricesAsk::met,
+                SlotPricesAsk::new);
+
+        public SlotPricesAsk {
+            TouchPress.requireValid(number, null);
+        }
+
+        @Override
+        public Type<SlotPricesAsk> type() {
+            return TYPE;
+        }
+    }
+
     private record TargetSelection(TargetRef target, List<Integer> markRows) {}
+    private record ArmExtras(@Nullable WorldOrder worldRule, Map<Integer, UUID> quoteIds, int holdSeconds,
+            long shownTotal, Map<Integer, Long> shownRows) {}
 
     private static StreamCodec<FriendlyByteBuf, TargetSelection> selectionCodec() {
         var rowsCodec = list(INT, MAX_BATCH_MARKS);

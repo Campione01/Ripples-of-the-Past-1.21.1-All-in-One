@@ -1,0 +1,31 @@
+{
+  "enabled": true,
+  "group": "block",
+  "handler": "block_state",
+  "kind": "event",
+  "wave": 2,
+  "targets": [
+    "block"
+  ],
+  "beneficial": true,
+  "base_cost": 2,
+  "options": [
+    "full",
+    "mostly",
+    "half",
+    "little",
+    "empty"
+  ],
+  "shapes": [
+    "single",
+    "vein",
+    "cube1",
+    "cube2",
+    "cube3"
+  ],
+  "params": {},
+  "voice": "release",
+  "category": "block",
+  "realm_price": "bound",
+  "batch": true
+}

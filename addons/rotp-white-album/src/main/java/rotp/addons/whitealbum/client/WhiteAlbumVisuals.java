@@ -1,5 +1,8 @@
 package rotp.addons.whitealbum.client;
 
+import java.util.EnumSet;
+import java.util.Set;
+
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
@@ -7,12 +10,14 @@ import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import rotp.addons.whitealbum.WhiteAlbumAddon;
 import rotp.addons.whitealbum.entity.WhiteAlbumControllerEntity;
 import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -30,18 +35,20 @@ final class WhiteAlbumVisuals {
     static final ResourceLocation SHIELD_DEFAULT =
             WhiteAlbumAddon.id(
                     "textures/entity/stand/ice_shield.png");
-    static final ResourceLocation SHIELD_SLIM =
-            WhiteAlbumAddon.id(
-                    "textures/entity/stand/ice_shield_slim.png");
 
     private WhiteAlbumVisuals() {}
 
     static RenderState resolve(
             LivingEntity user,
             float partialTick) {
-        if (!ClientGlobals.canSeeStands
-                || user.isInvisible()
-                || user.isSpectator()) {
+        return ClientGlobals.canSeeStands ? resolveWearable(user, partialTick) : null;
+    }
+
+    // The physical shield and the suit share lifecycle opacity. Only the suit requires Stand vision.
+    static RenderState resolveWearable(
+            LivingEntity user,
+            float partialTick) {
+        if (user.isInvisible() || user.isSpectator()) {
             return null;
         }
         WhiteAlbumControllerEntity controller =
@@ -61,6 +68,23 @@ final class WhiteAlbumVisuals {
                 : null;
     }
 
+    /**
+     * The suit covers the whole body. While it still comes or goes it covers nothing yet, and on the first-person arm the
+     * shield is drawn in its place.
+     */
+    static Set<ClothesSlotType> coveredClothes(
+            LivingEntity wearer,
+            boolean firstPerson) {
+        RenderState state = wearer instanceof AbstractClientPlayer
+                ? resolve(wearer, 1.0F)
+                : null;
+        return state == null
+                || state.context().lifecycleAlpha() < 1.0F
+                || firstPerson && state.controller().isStandBlocking()
+                        ? Set.of()
+                        : EnumSet.allOf(ClothesSlotType.class);
+    }
+
     static ResourceLocation resolveTexture(
             WhiteAlbumControllerEntity controller,
             ResourceLocation baseTexture) {
@@ -71,30 +95,20 @@ final class WhiteAlbumVisuals {
                 : baseTexture;
     }
 
+    /**
+     * The wearer's pose as it is drawn this frame. The core lays its clips on the wearer's model after setupAnim,
+     * so a setupAnim of the suit's own would take them off its head and limbs again.
+     */
     static <T extends LivingEntity, M extends HumanoidModel<T>>
             void prepareThirdPerson(
                     WhiteAlbumWearableModel<T> model,
-                    M parent,
-                    T entity,
-                    float limbSwing,
-                    float limbSwingAmount,
-                    float partialTick,
-                    float ageInTicks,
-                    float netHeadYaw,
-                    float headPitch) {
-        model.prepareMobModel(
-                entity,
-                limbSwing,
-                limbSwingAmount,
-                partialTick);
+                    M parent) {
         parent.copyPropertiesTo(model);
-        model.setupAnim(
-                entity,
-                limbSwing,
-                limbSwingAmount,
-                ageInTicks,
-                netHeadYaw,
-                headPitch);
+        model.jacket.copyFrom(model.body);
+        model.rightSleeve.copyFrom(model.rightArm);
+        model.leftSleeve.copyFrom(model.leftArm);
+        model.rightPants.copyFrom(model.rightLeg);
+        model.leftPants.copyFrom(model.leftLeg);
         copyVisibility(model, parent);
     }
 
@@ -121,7 +135,8 @@ final class WhiteAlbumVisuals {
                 packedLight,
                 LivingEntityRenderer.getOverlayCoords(
                         entity, 0.0F),
-                0xFFFFFFFF);
+                model.donorLayer() == WhiteAlbumWearableModel.DonorLayer.SHIELD
+                        ? 0x80FFFFFF : 0xFFFFFFFF);
         WhiteAlbumRenderDiagnostics.recordLayerDraw(
                 entity,
                 controller,

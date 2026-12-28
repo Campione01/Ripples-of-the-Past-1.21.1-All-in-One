@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -282,10 +284,11 @@ public final class DeadPhotoMementoEntity
             return;
         }
         Vec3 center = position();
+        float size = StandUserSize.stand(resolveOwner()).moveSizeScale();
         for (int i = 0; i < 360; i += 10) {
             double angle = Math.toRadians(i);
-            double x = center.x + Math.cos(angle) * 6.0D;
-            double z = center.z + Math.sin(angle) * 6.0D;
+            double x = center.x + Math.cos(angle) * 6.0D * size;
+            double z = center.z + Math.sin(angle) * 6.0D * size;
             server.sendParticles(ParticleTypes.FLAME,
                     x, center.y + 1.0D, z, 1, 0.0D, 0.1D, 0.0D, 0.05D);
             server.sendParticles(ParticleTypes.EXPLOSION,
@@ -299,16 +302,16 @@ public final class DeadPhotoMementoEntity
                     center.x, center.y + y * 0.5D, center.z,
                     6, 2.0D, 0.0D, 1.0D, 0.1D);
         }
-        server.explode(
+        StandBlockBreaking.blast(resolveOwner(), () -> server.explode(
                 this,
                 getX(),
                 getY(),
                 getZ(),
-                EXPLOSION_RADIUS,
+                EXPLOSION_RADIUS * size,
                 false,
-                Level.ExplosionInteraction.TNT);
+                Level.ExplosionInteraction.TNT));
         for (Entity nearby : server.getEntities(
-                this, getBoundingBox().inflate(6.0D))) {
+                this, getBoundingBox().inflate(6.0D * size))) {
             if (nearby instanceof LivingEntity target
                     && TearsWoundService.isMarked(target)) {
                 target.addEffect(new MobEffectInstance(
@@ -323,24 +326,25 @@ public final class DeadPhotoMementoEntity
     // 1.16 Deadphotomemtor.explodeD: on hitting the ground or a wall, a 6
     // blast that breaks blocks only with mobGriefing, and its particles.
     private void explodeOnImpact(ServerLevel server) {
+        float size = StandUserSize.stand(resolveOwner()).moveSizeScale();
         Level.ExplosionInteraction interaction =
                 server.getGameRules().getBoolean(
                         GameRules.RULE_MOBGRIEFING)
                         ? Level.ExplosionInteraction.MOB
                         : Level.ExplosionInteraction.NONE;
-        server.explode(
+        StandBlockBreaking.blast(resolveOwner(), () -> server.explode(
                 this,
                 getX(),
                 getY(),
                 getZ(),
-                IMPACT_EXPLOSION_RADIUS,
-                interaction);
+                IMPACT_EXPLOSION_RADIUS * size,
+                interaction));
         server.sendParticles(ParticleTypes.FLAME,
-                getX(), getY(), getZ(), 200, 3.0D, 3.0D, 3.0D, 0.1D);
+                getX(), getY(), getZ(), 200, 3.0D * size, 3.0D * size, 3.0D * size, 0.1D);
         server.sendParticles(ParticleTypes.SMOKE,
-                getX(), getY(), getZ(), 100, 3.0D, 3.0D, 3.0D, 0.1D);
+                getX(), getY(), getZ(), 100, 3.0D * size, 3.0D * size, 3.0D * size, 0.1D);
         server.sendParticles(ParticleTypes.LAVA,
-                getX(), getY(), getZ(), 50, 2.0D, 2.0D, 2.0D, 0.05D);
+                getX(), getY(), getZ(), 50, 2.0D * size, 2.0D * size, 2.0D * size, 0.05D);
         discard();
     }
 

@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "rotp.addons.twoh.overwrite.position.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["PositionEntityMixin", "PositionServerPlayerMixin"],
+  "mixins": ["PositionEntityMixin", "PositionServerPlayerMixin", "PositionEchoBodyAccessor"],
   "injectors": {"defaultRequire": 1}
 }

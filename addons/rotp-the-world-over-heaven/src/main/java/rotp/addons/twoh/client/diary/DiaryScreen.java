@@ -22,9 +22,9 @@ import rotp.addons.twoh.client.diary.DiaryProse.Reading;
 import rotp.addons.twoh.client.diary.ProseLayout.Ink;
 import rotp.addons.twoh.client.diary.ProseLayout.Laid;
 import rotp.addons.twoh.client.diary.ProseLayout.Piece;
-import rotp.addons.twoh.client.overwrite.DimensionNames;
 import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.api.sinner.SinnerSoulLedger;
+import rotp.core.api.world.DimensionNames;
 import rotp.core.config.client.screen.PaperKit;
 
 import net.minecraft.Util;

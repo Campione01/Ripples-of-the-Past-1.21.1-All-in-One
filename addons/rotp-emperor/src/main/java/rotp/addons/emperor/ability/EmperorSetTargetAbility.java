@@ -2,6 +2,8 @@ package rotp.addons.emperor.ability;
 
 import java.util.Optional;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -88,21 +90,33 @@ public final class EmperorSetTargetAbility extends Ability {
         Vec3 start = player.getEyePosition();
         Vec3 direction = player.getLookAngle();
         // The donor selects entities on the full ray before checking blocks.
-        Vec3 end = start.add(direction.scale(TARGET_RANGE));
+        EmperorStandEntity controller = EmperorAddon.controller(player);
+        double range = controller != null
+                ? controller.getMaxRange()
+                : TARGET_RANGE * StandUserSize.stand(player).rangeScale();
+        Vec3 end = start.add(direction.scale(range));
 
         AABB search = player.getBoundingBox()
                 .expandTowards(end.subtract(start))
                 .inflate(TARGET_INFLATION);
+        LivingEntity direct = null;
+        double directDistance = start.distanceToSqr(end);
         LivingEntity best = null;
         double bestDistance = start.distanceToSqr(end);
-        for (Entity candidate : level.getEntities(
-                player, search, entity -> canTarget(player, entity))) {
-            LivingEntity living = (LivingEntity) candidate;
-            if (!JojoModUtil.canHarm(player, living)) {
+        for (Entity candidate : TargetContacts.candidates(level, player, search, Entity::isPickable)) {
+            if (!(TargetContacts.owner(candidate) instanceof LivingEntity living)
+                    || !canTarget(player, living) || !JojoModUtil.canHarm(player, living)) {
                 continue;
             }
-            AABB hitbox = living.getBoundingBox().inflate(
-                    living.getPickRadius() + TARGET_INFLATION);
+            // Makuta's exact ray wins. Retain the 1.16 assisted lock when the crosshair narrowly misses.
+            AABB bounds = candidate.getBoundingBox().inflate(candidate.getPickRadius());
+            Optional<Vec3> hit = bounds.contains(start) ? Optional.of(start) : bounds.clip(start, end);
+            if (hit.isPresent() && start.distanceToSqr(hit.get()) < directDistance) {
+                direct = living;
+                directDistance = start.distanceToSqr(hit.get());
+            }
+            AABB hitbox = candidate.getBoundingBox().inflate(
+                    candidate.getPickRadius() + TARGET_INFLATION);
             Optional<Vec3> intersection = hitbox.contains(start)
                     ? Optional.of(start)
                     : hitbox.clip(start, end);
@@ -116,17 +130,15 @@ public final class EmperorSetTargetAbility extends Ability {
                 best = living;
             }
         }
-        return best;
+        return direct != null ? direct : best;
     }
 
-    private static boolean canTarget(Player user, Entity entity) {
+    private static boolean canTarget(Player user, LivingEntity living) {
         // 1.16 JojoModUtil.rayTrace picked only !isSpectator() && isPickable() entities, and StandTarget's own filter
         // was isAlive() && !isAlliedTo(user)
-        return entity instanceof LivingEntity living
-                && living.isAlive()
+        return living.isAlive()
                 && !living.isAlliedTo(user)
                 && !living.isSpectator()
-                && living.isPickable()
                 && !(living instanceof EmperorStandEntity)
                 && (!(living instanceof StandEntity)
                         || ((StandEntity) living).getUser() != null);

@@ -78,7 +78,7 @@ public final class CMoonPunchAbility
                             || !StandEntity.isStandAttackInvulnerable(living));
             boolean hurt = standEntityAttack(
                     stand,
-                    targetEntity,
+                    target.getEntity(),
                     source,
                     CANONICAL_DAMAGE);
             impactSoundDue = hurt || !(targetEntity instanceof LivingEntity);

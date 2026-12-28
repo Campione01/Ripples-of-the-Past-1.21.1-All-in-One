@@ -4,7 +4,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
-import net.minecraft.core.particles.ParticleTypes;
+import rotp.addons.novemberrain.NovemberRainZones;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
@@ -22,7 +22,7 @@ import net.minecraft.world.level.Level;
 /**
  * The remake's destroy_item (DestroyItem): staminaCost(5), cooldown(20), resolveLevelToUnlock(3), holdToFire(15, false),
  * aimed at an entity (TargetRequirement.ENTITY). As it fires, the rain wears away unprotected equipment on creatures within 3
- * blocks of its user (players excepted), without a drop.
+ * blocks of the Stand (players excepted), without a drop.
  */
 public final class DestroyItemAbility extends NovemberRainStandAbility {
     public static final double ACTION_RADIUS = 3.0D;
@@ -50,16 +50,10 @@ public final class DestroyItemAbility extends NovemberRainStandAbility {
             return;
         }
         if (level.isClientSide()) {
-            for (int i = 0; i < PARTICLES_PER_TICK; i++) {
-                double x = user.getX() + (level.random.nextDouble() - 0.5D) * ACTION_RADIUS * 2.0D;
-                double y = user.getY() + 3.0D;
-                double z = user.getZ() + (level.random.nextDouble() - 0.5D) * ACTION_RADIUS * 2.0D;
-                level.addParticle(ParticleTypes.RAIN, x, y, z, 0.0D, -0.5D, 0.0D);
-            }
             return;
         }
-        for (Entity target : level.getEntities(user, user.getBoundingBox().inflate(ACTION_RADIUS))) {
-            if (!(target instanceof LivingEntity living) || target instanceof Player) {
+        for (Entity target : level.getEntities(stand, NovemberRainZones.bounds(stand))) {
+            if (!(target instanceof LivingEntity living) || target instanceof Player || !NovemberRainZones.canStrike(stand, target)) {
                 continue;
             }
             boolean itemDestroyed = false;

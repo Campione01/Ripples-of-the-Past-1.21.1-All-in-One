@@ -1,0 +1,36 @@
+{
+  "character": "jojo_ripples:gyro",
+  "story_part": "jojo_ripples:p7",
+  "authors": "sbraddon team (original designs)",
+  "pieces": {
+    "head": {
+      "asset_id": "rotp_sbr_extras:gyro_zeppeli",
+      "item_model": "rotp_sbr_extras:gyro_zeppeli_head",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.gyro_zeppeli_head"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    },
+    "chest": {
+      "asset_id": "rotp_sbr_extras:gyro_zeppeli",
+      "item_model": "rotp_sbr_extras:gyro_zeppeli_chest",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.gyro_zeppeli_chest"
+      }
+    },
+    "legs": {
+      "asset_id": "rotp_sbr_extras:gyro_zeppeli",
+      "item_model": "rotp_sbr_extras:gyro_zeppeli_legs",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.gyro_zeppeli_legs"
+      }
+    },
+    "feet": {
+      "asset_id": "rotp_sbr_extras:gyro_zeppeli",
+      "item_model": "rotp_sbr_extras:gyro_zeppeli_feet",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.gyro_zeppeli_feet"
+      }
+    }
+  }
+}

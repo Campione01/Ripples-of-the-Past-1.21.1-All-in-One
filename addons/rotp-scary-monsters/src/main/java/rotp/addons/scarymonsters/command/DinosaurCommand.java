@@ -65,6 +65,11 @@ public final class DinosaurCommand {
         return rows;
     }
 
+    /** Tells the player why an order was refused; one that was taken shows in what the dinosaurs do. */
+    public static void tellRefusal(ServerPlayer player, OrderResult result) {
+        if (!result.isOrdered()) player.displayClientMessage(result.message(), true);
+    }
+
     /** The order for the dinosaurs of these ids that are the user's to order; the others are left out. */
     public static OrderResult order(ServerPlayer player, List<Integer> ids, ResourceLocation orderId, String mode) {
         CommanderProfile profile = CreatureOrders.profile(DinosaurOrders.PROFILE);

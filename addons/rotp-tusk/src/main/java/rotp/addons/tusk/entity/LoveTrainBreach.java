@@ -3,6 +3,7 @@ package rotp.addons.tusk.entity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -16,6 +17,7 @@ import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.LoveTrainBreachTiming;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 final class LoveTrainBreach {
     private final TuskEntity stand;
@@ -77,6 +79,9 @@ final class LoveTrainBreach {
         stand.setYHeadRot(stand.getYRot());
         stand.setDeltaMovement(Vec3.ZERO);
 
+        if (execution && TimeStopState.shouldFreezeOnServer(victim)) {
+            return;
+        }
         if (victim instanceof ServerPlayer player) {
             player.connection.teleport(origin.x, origin.y, origin.z, yaw, 0.0F);
         } else {
@@ -185,7 +190,7 @@ final class LoveTrainBreach {
     private static void playVoice(LivingEntity speaker, SoundEvent voice) {
         TuskState state = TuskAddon.state(speaker);
         HoleBodyEntity body = state != null && state.holes().active() ? state.holes().projection() : null;
-        speaker.level().playSound(null, body == null ? speaker : body, voice, speaker.getSoundSource(), 1.0F, 1.0F);
+        speaker.level().playSound(null, body == null ? speaker : body, voice, SoundSource.VOICE, 1.0F, 1.0F);
     }
 
     private record Followup(Player victim, boolean execution) {}

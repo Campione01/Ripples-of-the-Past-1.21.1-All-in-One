@@ -1,0 +1,33 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "rotp_rokakaka:block/rokakaka_tree_upper"
+      }
+    },
+    {
+      "when": {
+        "fruits": "1|2|3"
+      },
+      "apply": {
+        "model": "rotp_rokakaka:block/part/rokakaka_tree_upper_fruit_1"
+      }
+    },
+    {
+      "when": {
+        "fruits": "2|3"
+      },
+      "apply": {
+        "model": "rotp_rokakaka:block/part/rokakaka_tree_upper_fruit_2"
+      }
+    },
+    {
+      "when": {
+        "fruits": "3"
+      },
+      "apply": {
+        "model": "rotp_rokakaka:block/part/rokakaka_tree_upper_fruit_3"
+      }
+    }
+  ]
+}

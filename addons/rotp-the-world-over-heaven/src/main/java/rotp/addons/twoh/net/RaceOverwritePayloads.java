@@ -31,15 +31,20 @@ public final class RaceOverwritePayloads {
     public enum Action { VIEW, PREVIEW, ARM, DISARM, DISCARD }
     public enum Phase { QUOTE, ARMED, DISARMED, START, UPDATE, END, CANCELLED, INTERRUPTED }
 
+    /** {@code shownSouls}: the price on the page as he presses (ARM), -1 for none; what costs more by now is not written. */
     public record Request(SessionNonce nonce, TargetRef target, Action action, @Nullable RaceJobs.Edit edit,
-                          @Nullable ResourceLocation archive) implements CustomPacketPayload {
+                          @Nullable ResourceLocation archive, long shownSouls) implements CustomPacketPayload {
         public static final Type<Request> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_race_request"));
         public static final StreamCodec<FriendlyByteBuf, Request> STREAM_CODEC = StreamCodec.of(
                 (buf, row) -> {
                     writeTarget(buf, row.nonce(), row.target());
                     buf.writeEnum(row.action());
                     switch (row.action()) {
-                        case PREVIEW, ARM -> writeEdit(buf, row.edit());
+                        case PREVIEW -> writeEdit(buf, row.edit());
+                        case ARM -> {
+                            writeEdit(buf, row.edit());
+                            buf.writeLong(row.shownSouls());
+                        }
                         case DISCARD -> buf.writeResourceLocation(row.archive());
                         case VIEW, DISARM -> {}
                     }
@@ -48,7 +53,8 @@ public final class RaceOverwritePayloads {
                     var target = OverwriteWireCodecs.TARGET_REF.decode(buf);
                     var action = buf.readEnum(Action.class);
                     return switch (action) {
-                        case PREVIEW, ARM -> new Request(nonce, target, action, readEdit(buf), null);
+                        case PREVIEW -> new Request(nonce, target, action, readEdit(buf), null);
+                        case ARM -> new Request(nonce, target, action, readEdit(buf), null, buf.readLong());
                         case DISCARD -> new Request(nonce, target, action, null, buf.readResourceLocation());
                         case VIEW, DISARM -> new Request(nonce, target, action, null, null);
                     };
@@ -56,27 +62,34 @@ public final class RaceOverwritePayloads {
 
         public Request {
             if ((action == Action.PREVIEW || action == Action.ARM) != (edit != null)
-                    || (action == Action.DISCARD) != (archive != null)) {
+                    || (action == Action.DISCARD) != (archive != null)
+                    || shownSouls < -1 || shownSouls >= 0 && action != Action.ARM) {
                 throw new IllegalArgumentException("Invalid race overwrite request");
             }
         }
+
+        public Request(SessionNonce nonce, TargetRef target, Action action, @Nullable RaceJobs.Edit edit,
+                @Nullable ResourceLocation archive) {
+            this(nonce, target, action, edit, archive, -1);
+        }
+
         @Override public Type<Request> type() { return TYPE; }
     }
 
-    public record Status(SessionNonce nonce, TargetRef target, Phase phase, Code code, long souls, int ticks,
-                         int held, boolean affordable, boolean archived, boolean beneficial,
+    public record Status(SessionNonce nonce, TargetRef target, Phase phase, Code code, long souls,
+                         boolean affordable, boolean archived, boolean beneficial,
                          Map<RaceOrder.Field, Double> values) implements CustomPacketPayload {
         public static final Type<Status> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_race_status"));
         public static final StreamCodec<FriendlyByteBuf, Status> STREAM_CODEC = StreamCodec.of(
                 (buf, row) -> {
                     writeTarget(buf, row.nonce(), row.target());
                     buf.writeEnum(row.phase()).writeEnum(row.code());
-                    buf.writeVarLong(row.souls()).writeVarInt(row.ticks()).writeVarInt(row.held());
+                    buf.writeVarLong(row.souls());
                     buf.writeBoolean(row.affordable()).writeBoolean(row.archived()).writeBoolean(row.beneficial());
                     writeValues(buf, row.values());
                 }, buf -> new Status(OverwriteWireCodecs.NONCE.decode(buf), OverwriteWireCodecs.TARGET_REF.decode(buf),
-                        buf.readEnum(Phase.class), buf.readEnum(Code.class), buf.readVarLong(), buf.readVarInt(),
-                        buf.readVarInt(), buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), readValues(buf)));
+                        buf.readEnum(Phase.class), buf.readEnum(Code.class), buf.readVarLong(),
+                        buf.readBoolean(), buf.readBoolean(), buf.readBoolean(), readValues(buf)));
 
         public Status { values = Map.copyOf(values); }
         @Override public Type<Status> type() { return TYPE; }
@@ -146,9 +159,9 @@ public final class RaceOverwritePayloads {
         buf.writeCollection(row.abilities(), (out, ability) -> {
             out.writeUtf(ability.ability(), 512);
             out.writeUtf(ability.trainingKey(), 512);
-            ComponentSerialization.STREAM_CODEC.encode(buf, ability.name());
             out.writeDouble(ability.percent());
             out.writeBoolean(ability.writable());
+            out.writeVarInt(ability.timeStopTicks());
         });
     }
 
@@ -158,8 +171,7 @@ public final class RaceOverwritePayloads {
         int xp = buf.readVarInt();
         var resolve = buf.readBoolean() ? new RaceJobs.ResolveTraining(buf.readVarInt(), buf.readDouble()) : null;
         var abilities = buf.readList(in -> new RaceJobs.AbilityTraining(
-                in.readUtf(512), in.readUtf(512), ComponentSerialization.STREAM_CODEC.decode(buf),
-                in.readDouble(), in.readBoolean()));
+                in.readUtf(512), in.readUtf(512), in.readDouble(), in.readBoolean(), in.readVarInt()));
         return new RaceJobs.StandTraining(slot, power, xp, resolve, abilities);
     }
 
@@ -184,11 +196,12 @@ public final class RaceOverwritePayloads {
                 writeId(buf, order.expected());
                 writeId(buf, order.destination());
                 buf.writeBoolean(order.fullVampire()).writeByte(order.pillarStage());
-                buf.writeEnum(order.mode());
+                buf.writeEnum(order.mode()).writeBoolean(order.permanent());
             }
             case RaceJobs.Suppress action -> {
                 buf.writeByte(2);
-                buf.writeResourceLocation(action.order().weakness()).writeResourceLocation(action.order().grade());
+                buf.writeResourceLocation(action.order().weakness()).writeResourceLocation(action.order().grade())
+                        .writeBoolean(action.order().permanent());
             }
             case RaceJobs.RestoreTraining action -> {
                 buf.writeByte(3);
@@ -207,8 +220,9 @@ public final class RaceOverwritePayloads {
             case 0 -> new RaceJobs.Train(new RaceOrder(buf.readEnum(RaceOrder.Operation.class), readId(buf),
                     buf.readVarInt(), buf.readUtf(512), readValues(buf)));
             case 1 -> new RaceJobs.Swap(new RaceChange.Order(readId(buf), readId(buf), buf.readBoolean(),
-                    buf.readUnsignedByte(), buf.readEnum(PillarmanMode.class)));
-            case 2 -> new RaceJobs.Suppress(new RaceWeaknesses.Order(buf.readResourceLocation(), buf.readResourceLocation()));
+                    buf.readUnsignedByte(), buf.readEnum(PillarmanMode.class), buf.readBoolean()));
+            case 2 -> new RaceJobs.Suppress(new RaceWeaknesses.Order(buf.readResourceLocation(), buf.readResourceLocation(),
+                    buf.readBoolean()));
             case 3 -> new RaceJobs.RestoreTraining(buf.readEnum(RaceOrder.Operation.class));
             case 4 -> new RaceJobs.RestoreRace();
             case 5 -> new RaceJobs.RestoreWeakness(buf.readResourceLocation());

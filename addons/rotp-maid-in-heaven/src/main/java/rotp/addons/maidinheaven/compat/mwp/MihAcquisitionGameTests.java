@@ -26,6 +26,12 @@ import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.mechanics.standarrow.StandVirusEffect;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.addons.maidinheaven.compat.tlm.MihTask;
+import rotp.addons.whitesnake.buffdisc.DiscItem;
+import rotp.core.init.ModStatusEffects;
+import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
@@ -43,7 +49,7 @@ public final class MihAcquisitionGameTests {
     }
 
     @GameTest(template = "empty", batch = "mih_owner_extract")
-    public static void ownersMaidKeepsHerStand(GameTestHelper helper) {
+    public static void ownerExtractsHerStandDisc(GameTestHelper helper) {
         disc(helper, true, true);
     }
 
@@ -73,7 +79,7 @@ public final class MihAcquisitionGameTests {
             var ability = power.getAbility("whitesnake_remove_stand_disc");
             helper.assertTrue(ability != null, "Missing Stand disc ability");
             boolean admitted = AbilityInput.withConditionCheck(ability, caster);
-            helper.assertTrue(admitted == !extract, "Unexpected disc permission for own=" + own + ", extract=" + extract);
+            helper.assertTrue(admitted == own, "Unexpected disc permission for own=" + own + ", extract=" + extract);
             if (admitted) {
                 var action = ((EntityActionType) ability).initActionOnAbilityUse(caster.level(), caster, standEntity, null);
                 var component = LivingComponentAction.getComponent(standEntity);
@@ -85,7 +91,15 @@ public final class MihAcquisitionGameTests {
                     component.setAction(null, caster, SyncType.NO_SYNC);
                 }
             }
-            helper.assertTrue(STAR_PLATINUM.equals(MihMaids.standIdOf(target)), "Unexpected maid Stand after disc action");
+            if (own && extract) {
+                helper.assertTrue(!MihMaids.hasStand(target) && caster.getInventory().items.stream().anyMatch(stack ->
+                        StandDiscItem.isPutOut(stack)
+                                && STAR_PLATINUM.equals(StandDiscItem.getStandInstance(stack).getStandId())),
+                        "Missing the counted disc of her Stand");
+            }
+            else {
+                helper.assertTrue(STAR_PLATINUM.equals(MihMaids.standIdOf(target)), "Unexpected maid Stand after disc action");
+            }
             helper.succeed();
         }
         finally {
@@ -230,6 +244,228 @@ public final class MihAcquisitionGameTests {
             clearStand(shooter);
             disconnect(owner);
             disconnect(shooter);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_hold")
+    public static void fullHoldInsertsOffhandDisc(GameTestHelper helper) {
+        charged(helper, false);
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_job")
+    public static void extractionThenGiftUnlocksJob(GameTestHelper helper) {
+        charged(helper, true);
+    }
+
+    private static void charged(GameTestHelper helper, boolean extract) {
+        var user = recorder(helper, "mih-charge", OWNER_AT);
+        try {
+            var target = maid(helper, user, MAID_AT, true);
+            clearStand(target);
+            var power = give(user, WHITESNAKE);
+            helper.assertTrue(WhitesnakeAddon.WHITESNAKE.get().summon(user, power), "No Whitesnake");
+            var entity = power.getSummonedStandEntity();
+            entity.setPos(user.position());
+            entity.summonLockTicks = 0;
+            if (extract) {
+                give(target, STAR_PLATINUM);
+            }
+            else {
+                user.setItemInHand(InteractionHand.MAIN_HAND, DiscItem.createBlank());
+                user.setItemInHand(InteractionHand.OFF_HAND, StandDiscItem.withStand(new StandInstance(stand(STAR_PLATINUM))));
+            }
+            LivingComponentAction.getComponent(user);
+            LivingComponentAction.getAim(user).setTarget(new ActionTarget(target));
+            var ability = power.getAbility("whitesnake_remove_stand_disc");
+            var state = BufferingState.clickCanBuffer();
+            short key = 121;
+            helper.assertTrue(AbilityInput.withConditionCheck(ability, user), "Disc press refused");
+            AbilityInput.keyPress(key, ability, user, null, InputMethod.HOLD, 0, state, ability.getAbilityId());
+            var action = LivingComponentAction.getComponent(entity).getAction();
+            helper.assertTrue(state.isActionSuccess && action != null, "Hold did not start");
+            for (int i = 0; i < 30; ++i) action._tickAction();
+            helper.assertTrue(MihMaids.hasStand(target) == extract, "Disc moved before release");
+            AbilityInput.keyRelease(key, user);
+            if (!action.isOver()) action._tickAction();
+            if (extract) {
+                helper.assertFalse(MihMaids.hasStand(target), "Extraction missed");
+                user.setShiftKeyDown(true);
+                user.setItemInHand(InteractionHand.MAIN_HAND, StandDiscItem.withStand(new StandInstance(stand(WHITESNAKE))));
+                user.interactOn(target, InteractionHand.MAIN_HAND);
+                helper.assertTrue(MihTask.INSTANCE.isEnable(target), "Gift did not unlock the job");
+            }
+            else {
+                helper.assertTrue(STAR_PLATINUM.equals(MihMaids.standIdOf(target)) && user.getOffhandItem().isEmpty()
+                        && DiscItem.isDisc(user.getMainHandItem()), "Offhand disc did not reach the maid");
+            }
+            helper.succeed();
+        }
+        finally {
+            clearStand(user);
+            disconnect(user);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_virus")
+    public static void failedArrowLeavesHalfAHeart(GameTestHelper helper) {
+        var user = recorder(helper, "mih-recovery", OWNER_AT);
+        var chance = MihConfig.OWNER_ARROW_AWAKEN_CHANCE;
+        double previous = chance.get();
+        try {
+            chance.set(0.0);
+            var target = maid(helper, user, MAID_AT, true);
+            clearStand(target);
+            StandArrowItem.onPiercedByArrow(target, new ItemStack(ModItems.STAND_ARROW.get()), target.level(), Optional.of(user));
+            target.setHealth(2);
+            var virus = StandVirusEffect.getActualVirusEffect(target, false);
+            for (int i = 0; i < 10; i++) virus.onTick();
+            helper.assertTrue(target.isAlive() && target.getHealth() == 1 && !target.hasEffect(ModStatusEffects.STAND_VIRUS),
+                    "Virus failure did not leave half a heart");
+            target.heal(4);
+            target.setHealth(6);
+            helper.assertTrue(target.getHealth() == 1, "Healing escaped the pin");
+            for (int i = 0; i < 1199; i++) target.tick();
+            target.heal(3);
+            helper.assertTrue(target.getHealth() == 1, "Recovered early");
+            target.tick();
+            target.heal(3);
+            helper.assertTrue(target.getHealth() > 1, "Still pinned after a minute");
+            helper.succeed();
+        }
+        finally {
+            chance.set(previous);
+            disconnect(user);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_holder")
+    public static void reservedSnakeBlocksEgg(GameTestHelper helper) {
+        var user = recorder(helper, "mih-reserved", OWNER_AT);
+        try {
+            give(user, THE_WORLD);
+            var target = maid(helper, user, MAID_AT, true);
+            clearStand(target);
+            StandUniquenessApi.reserve(user, WHITESNAKE, "mih_test");
+            new TestArrow(user).hit(target);
+            helper.assertTrue(!MihMaids.hasStand(target) && target.hasEffect(ModStatusEffects.STAND_VIRUS),
+                    "Reservation ignored");
+            helper.succeed();
+        }
+        finally {
+            StandUniquenessApi.release(user.serverLevel().getServer(), user.getUUID(), "mih_test");
+            clearStand(user);
+            disconnect(user);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_click")
+    public static void foreignArrowClickIsConsumed(GameTestHelper helper) {
+        var user = recorder(helper, "mih-click", OWNER_AT);
+        try {
+            var target = maid(helper, user, MAID_AT, true);
+            target.setOwnerUUID(java.util.UUID.randomUUID());
+            give(target, STAR_PLATINUM);
+            user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.STAND_ARROW.get()));
+            var event = new net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract(
+                    user, InteractionHand.MAIN_HAND, target);
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(event);
+            helper.assertTrue(event.isCanceled() && event.getCancellationResult().consumesAction(),
+                    "A refused Arrow can still hit its user");
+            helper.succeed();
+        }
+        finally {
+            disconnect(user);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_disc")
+    public static void discRefusalsExplainWhy(GameTestHelper helper) {
+        var user = recorder(helper, "mih-refuse", OWNER_AT);
+        try {
+            var target = maid(helper, user, MAID_AT, true);
+            give(target, STAR_PLATINUM);
+            var power = give(user, WHITESNAKE);
+            WhitesnakeAddon.WHITESNAKE.get().summon(user, power);
+            power.getSummonedStandEntity().setPos(user.position());
+            LivingComponentAction.getComponent(user);
+            LivingComponentAction.getAim(user).setTarget(new ActionTarget(target));
+            user.setItemInHand(InteractionHand.MAIN_HAND, StandDiscItem.withStand(new StandInstance(stand(WHITESNAKE))));
+            var check = power.getAbility("whitesnake_remove_stand_disc").checkSpecificConditions(power);
+            helper.assertTrue(!check.isPositive() && net.minecraft.network.chat.Component.translatable(
+                    "jojo.message.action_condition.whitesnake_stand_already_present").equals(check.getWarning()),
+                    "Wrong occupied Stand refusal");
+            var buff = power.getAbility("insert_disc").checkSpecificConditions(power);
+            helper.assertTrue(!buff.isPositive() && buff.getWarning() != null, "Silent buff refusal");
+            helper.succeed();
+        }
+        finally {
+            clearStand(user);
+            disconnect(user);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_mob")
+    public static void mobHoldingSnakeBlocksEgg(GameTestHelper helper) {
+        var user = recorder(helper, "mih-mob", OWNER_AT);
+        var holder = maid(helper, user, MAID_AT, true);
+        try {
+            give(user, THE_WORLD);
+            give(holder, WHITESNAKE);
+            var other = maid(helper, user, MAID_AT, true);
+            clearStand(other);
+            new TestArrow(user).hit(other);
+            helper.assertTrue(other.hasEffect(ModStatusEffects.STAND_VIRUS) && !MihMaids.hasStand(other),
+                    "An existing maid holder was ignored");
+            helper.succeed();
+        }
+        finally {
+            holder.discard();
+            clearStand(user);
+            disconnect(user);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_milestones", timeoutTicks = 200)
+    public static void eggThenExtractionEarnsMilestones(GameTestHelper helper) {
+        var user = recorder(helper, "mih-milestone", OWNER_AT);
+        var target = maid(helper, user, MAID_AT, true);
+        clearStand(target);
+        give(user, THE_WORLD);
+        new TestArrow(user).hit(target);
+        helper.assertTrue(rotp.addons.maidinheaven.ops.MihOperations.extract(user, target), "Could not begin extraction");
+        checkFrom(helper, AFTER_SHOW, () -> {
+            for (String path : List.of("whitesnake", "egg", "first_extract")) {
+                var entry = user.serverLevel().getServer().getAdvancements().get(MaidInHeavenAddon.id(path));
+                helper.assertTrue(entry != null && user.getAdvancements().getOrStartProgress(entry).isDone(),
+                        "Missing advancement " + path);
+            }
+        }, () -> disconnect(user));
+    }
+
+    @GameTest(template = "empty", batch = "mih_feedback_strain")
+    public static void meteoriteAndForeignArrowSpareMaids(GameTestHelper helper) {
+        var user = recorder(helper, "mih-strain", OWNER_AT);
+        try {
+            for (boolean meteorite : List.of(true, false)) {
+                var target = maid(helper, user, MAID_AT, true);
+                clearStand(target);
+                target.setOwnerUUID(java.util.UUID.randomUUID());
+                target.setHealth(1.0F);
+                if (meteorite) StandVirusEffect.onNearbyVirusSource(target);
+                else StandArrowItem.onPiercedByArrow(target, new ItemStack(ModItems.STAND_ARROW.get()), target.level(), Optional.of(user));
+                var virus = StandVirusEffect.getActualVirusEffect(target, false);
+                helper.assertTrue(virus != null, "No infection");
+                target.getRandom().setSeed(12L);
+                for (int i = 0; i < 10; ++i) virus.onTick();
+                helper.assertTrue(target.isAlive() && target.getHealth() == 1 && !target.hasEffect(ModStatusEffects.STAND_VIRUS),
+                        "Lethal virus, meteorite=" + meteorite);
+                target.setHealth(0.5F);
+                helper.assertTrue(target.getHealth() == 0.5F, "Damage was blocked");
+            }
+            helper.succeed();
+        }
+        finally {
+            disconnect(user);
         }
     }
 

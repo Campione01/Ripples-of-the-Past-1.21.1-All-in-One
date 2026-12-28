@@ -2,6 +2,9 @@ package rotp.addons.sexpistols.content.sexpistols;
 
 import javax.annotation.Nullable;
 
+import com.google.common.collect.Iterables;
+
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.sexpistols.SexPistolsIds;
@@ -10,7 +13,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -87,11 +89,16 @@ public final class SexPistolsAim {
         LivingEntity best = null;
         double bestDot = AIM_FOV_MIN_DOT;
         double bestDistance = Double.MAX_VALUE;
-        for (LivingEntity entity : level.getEntitiesOfClass(
-                LivingEntity.class,
-                box,
-                candidate -> isAimCandidate(owner, candidate))) {
-            Vec3 center = entity.getBoundingBox().getCenter();
+        // The cone is evaluated every frame. Query living entities by class and include tracked limbs separately.
+        for (Entity contact : Iterables.concat(
+                level.getEntitiesOfClass(LivingEntity.class, box), level.getPartEntities())) {
+            if (contact.isRemoved() || !contact.getBoundingBox().intersects(box)
+                    || !(TargetContacts.owner(contact) instanceof LivingEntity entity)
+                    || !isAimCandidate(owner, entity)
+                    || (contact != entity || entity.isMultipartEntity()) && !contact.isPickable()) {
+                continue;
+            }
+            Vec3 center = contact.getBoundingBox().getCenter();
             Vec3 toEntity = center.subtract(eye);
             double distance = toEntity.length();
             if (distance < 0.4D || distance > AIM_MAX_DISTANCE) {
@@ -169,17 +176,20 @@ public final class SexPistolsAim {
         Vec3 entityEnd = blockHit.getType() == HitResult.Type.MISS
                 ? end
                 : blockHit.getLocation();
-        EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
+        var entityHit = TargetContacts.projectileRay(
                 level,
                 owner,
                 eye,
                 entityEnd,
                 new AABB(eye, entityEnd).inflate(1.0D),
-                entity -> entity instanceof LivingEntity living
-                        && isForcedCandidate(owner, living),
-                0.15F);
+                0.15F,
+                (contact, body) -> body instanceof LivingEntity living
+                        && isForcedCandidate(owner, living)).orElse(null);
         if (entityHit != null) {
-            return entityHit;
+            // Ordinary marks use the entity position. A limb marks its owner at the point of contact.
+            return entityHit.contact() == entityHit.owner()
+                    ? new EntityHitResult(entityHit.owner())
+                    : new EntityHitResult(entityHit.owner(), entityHit.hitPoint());
         }
         LivingEntity aim = findAimTarget(
                 owner, eye, owner.getLookAngle());

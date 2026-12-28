@@ -20,6 +20,7 @@ import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
 import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.entity.tactic.FriendlyStandSupport.Kind;
 import rotp.addons.stand_bearing_creatures.gametest.TemplateChunkLayout;
+import rotp.addons.stand_bearing_creatures.gametest.MobStandPoolGameTests;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.MobStandAI;
@@ -267,8 +268,9 @@ public final class FriendlySupportHandoffGameTests {
         boolean[] wounded = { false };
         scene.observe(tick -> {
             if (scene.enemy == null) {
-                // Leave a few idle goal ticks before its next 20-tick support poll.
-                if (tick.wolfTick() >= 16) {
+                // The 19th idle goal tick starts recall. Poll support on the next one, while the wolf's
+                // shorter Stand reach still leaves it outside the arrival radius. Movement caps the parked distance.
+                if (tick.wolfTick() >= 18) {
                     scene.startBattle();
                 }
                 return;
@@ -363,7 +365,7 @@ public final class FriendlySupportHandoffGameTests {
             helper.assertTrue(CreatureBonds.isBondedTo(wolf, owner.getUUID()) && !wolf.isNoAi()
                             && wolf.goalSelector.getAvailableGoals().stream().anyMatch(goal -> goal.getGoal() instanceof StandPowerMobGoal),
                     "Fixture requires a bonded wolf ticking its installed Stand goal and native AI");
-            helper.assertTrue(MobPowerUtil.grantStand(wolf, JojoRegistries.DEFAULT_STANDS_REG.get(firstId), true),
+            helper.assertTrue(MobStandPoolGameTests.grantForTest(wolf, JojoRegistries.DEFAULT_STANDS_REG.get(firstId)),
                     "Fixture could not grant its primary Stand " + firstId);
             first = StandPower.get(wolf);
             first.setStamina(first.getMaxStamina());

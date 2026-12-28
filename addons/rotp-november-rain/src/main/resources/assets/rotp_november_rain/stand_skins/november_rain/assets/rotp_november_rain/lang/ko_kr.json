@@ -1,0 +1,17 @@
+{
+  "stand.rotp_november_rain.november_rain": "노벰버 레인",
+  "rotp_november_rain.ability.light_rain": "가랑비",
+  "rotp_november_rain.ability.rain_thread": "빗줄기",
+  "rotp_november_rain.ability.heavy_rain": "폭우",
+  "rotp_november_rain.ability.rain_shield": "비 방패",
+  "rotp_november_rain.ability.rain_barrier": "대형 비 방패",
+  "rotp_november_rain.ability.destroy_item": "아이템 파괴",
+  "rotp_november_rain.ability.barrage_rain": "빗방울 연타",
+  "rotp_november_rain.ability.rain_at_spot": "지점 강우",
+  "rotp_november_rain.ability.follow_rain": "추적 및 보호",
+  "rotp_november_rain.ability.follow_rain.crush": "추적 압사",
+  "rotp_november_rain.message.follow_out_of_range": "%s이(가) 사거리 밖입니다",
+  "rotp_november_rain.ability.precision_drop": "정밀 낙하",
+  "rotp_november_rain.ability.manual_control": "수동 조작",
+  "entity.rotp_november_rain.november_rain": "노벰버 레인"
+}

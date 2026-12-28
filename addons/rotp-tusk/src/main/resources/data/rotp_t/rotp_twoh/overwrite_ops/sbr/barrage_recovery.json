@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "batch": false,
+  "targets": ["stand"],
+  "beneficial": false,
+  "base_cost": 3,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_t:nail_barrage"
+  },
+  "voice": "negate",
+  "category": "living",
+  "realm_price": "event"
+}

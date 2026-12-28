@@ -47,6 +47,9 @@ public final class CheckTargetAbility extends Ability {
         }
         LivingEntity rawTarget =
                 TheLockTargeting.raytraceRawTarget(user);
+        if (TheLockTargeting.rejectDistantTarget(user, rawTarget)) {
+            return;
+        }
         if (!(rawTarget instanceof Player target)) {
             if (user instanceof Player player) {
                 player.displayClientMessage(

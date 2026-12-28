@@ -222,24 +222,31 @@ public final class UltimatePillarRulesGameTests {
         summoned.setPos(sky);
         boolean vanillaBurns = false;
         boolean summonedBurns = false;
+        long originalDay = level.getDayTime();
         try {
+            level.setDayTime(6000L);
+            level.updateSkyBrightness();
             Method burn = Mob.class.getDeclaredMethod("isSunBurnTick");
             burn.setAccessible(true);
             for (int i = 0; i < 500; i++) {
                 vanillaBurns |= (Boolean) burn.invoke(vanilla);
                 summonedBurns |= (Boolean) burn.invoke(summoned);
             }
+            helper.assertTrue(vanillaBurns,
+                    "Premise: a vanilla phantom under the sky did not burn"
+                            + " (day=" + level.isDay() + ")");
+            helper.assertTrue(!summonedBurns,
+                    "1.16 summoned phantoms never burned by day; this one"
+                            + " burned where a vanilla one did");
         }
         catch (ReflectiveOperationException exception) {
             throw new IllegalStateException(
                     "Premise: no Mob.isSunBurnTick", exception);
         }
-        helper.assertTrue(vanillaBurns,
-                "Premise: a vanilla phantom under the sky did not burn"
-                        + " (day=" + level.isDay() + ")");
-        helper.assertTrue(!summonedBurns,
-                "1.16 summoned phantoms never burned by day; this one"
-                        + " burned where a vanilla one did");
+        finally {
+            level.setDayTime(originalDay);
+            level.updateSkyBrightness();
+        }
         helper.succeed();
     }
 
@@ -655,9 +662,9 @@ public final class UltimatePillarRulesGameTests {
                     "Premise: the summon did not fire");
             helper.assertTrue(sounds.atPosition(UltimateLifeformAddon.SOUNDS
                             .get("ultimate_lifeform_summon").get(),
-                            holder.player.position(), SoundSource.MASTER,
+                            holder.player.position(), holder.player.getSoundSource(),
                             1.0F, 1.0F),
-                    "1.16 played the summon sound at the fire (MASTER, 1.0,"
+                    "Expected the summon sound at fire time on the user channel (1.0,"
                             + " 1.0) for everyone; heard " + sounds.heard);
             AbilityInput.keyRelease(key, holder.player);
             holder.close();

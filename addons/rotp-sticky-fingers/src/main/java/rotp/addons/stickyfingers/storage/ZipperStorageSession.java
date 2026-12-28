@@ -6,9 +6,11 @@ import javax.annotation.Nullable;
 
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -115,7 +117,8 @@ public record ZipperStorageSession(
                 && target.getBoundingBox().distanceToSqr(
                         viewer.getEyePosition())
                         <= StickyFingersPhase1Spec
-                                .STORAGE_RANGE_SQR;
+                                .STORAGE_RANGE_SQR
+                                * Mth.square(StandUserSize.stand(viewer).reachScale());
     }
 
     private boolean validBlock(
@@ -136,6 +139,7 @@ public record ZipperStorageSession(
                 && new AABB(position).distanceToSqr(
                         viewer.getEyePosition())
                         <= StickyFingersPhase1Spec
-                                .STORAGE_RANGE_SQR;
+                                .STORAGE_RANGE_SQR
+                                * Mth.square(StandUserSize.stand(viewer).reachScale());
     }
 }

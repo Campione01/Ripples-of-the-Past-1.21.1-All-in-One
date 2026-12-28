@@ -1,0 +1,13 @@
+{
+  "stand.rotp_nextalbum.silver_chariot_requiem": "Silver Chariot Requiem",
+  "entity.rotp_nextalbum.silver_chariot_requiem": "Silver Chariot Requiem",
+  "rotp_nextalbum.ability.chariot_requiem_punch": "Schlag",
+  "rotp_nextalbum.ability.chariot_requiem_barrage": "Schlagsalve",
+  "rotp_nextalbum.ability.chariot_requiem_heavy_punch": "Schwerer Schlag",
+  "rotp_nextalbum.ability.chariot_requiem_finisher_punch": "Finisher-Schlag",
+  "rotp_nextalbum.ability.chariot_requiem_block": "Blocken",
+  "rotp_nextalbum.ability.chariot_requiem_aura": "Traumaura",
+  "rotp_nextalbum.ability.chariot_requiem_virus": "Virus einleiten",
+  "rotp_nextalbum.ability.chariot_requiem_stand_virus": "Meteoriten-Virus einleiten",
+  "rotp_nextalbum.ability.heavy_charged": "Geladener schwerer Schlag"
+}

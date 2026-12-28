@@ -7,10 +7,19 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.systems.RenderSystem;
+
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
+import rotp.core.client.ui.hamonkit.ModGroups;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.SearchQuery;
-import rotp.core.config.client.screen.PaperKit;
+import rotp.core.impl.stands.goldexperience.client.LifeformSlotIcon;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.util.mc.entitysubtype.EntitySubtype;
 
 import rotp.addons.highwaystar.entity.HighwayStarSoleEntity;
 import rotp.addons.highwaystar.network.HighwayStarPayloads;
@@ -18,13 +27,14 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.EntityTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -34,31 +44,32 @@ import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Slime;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.SpawnEggItem;
 
-/** 1.16 TrackingScreen: the creatures the user has smelled, with a name search and filters, on the core's paper. */
+/**
+ * 1.16 TrackingScreen: the creatures the user has smelled, with a name search and filters, in the Hamon window. A
+ * creature's slot shows it as the Gold Experience window shows a lifeform, a player's their face; one click tracks it.
+ */
 public final class TrackingScreen extends Screen {
-    private static final int PADDING = 12;
-    private static final int GAP = 4;
-    private static final int TILE = PaperKit.SLOT_FRAME;
-    private static final int STEP = TILE + GAP;
-    private static final int WHEEL_STEP = STEP;
     private static final String SEARCH = "gui.highwaystar.tracking.search";
+    private static final ResourceLocation TEXT_FIELD = ResourceLocation.withDefaultNamespace("widget/text_field");
+    private static final ResourceLocation TEXT_FIELD_FOCUSED =
+            ResourceLocation.withDefaultNamespace("widget/text_field_highlighted");
+    // the filter in use: vanilla's button pressed in
+    private static final ResourceLocation CHOSEN_TAB = ResourceLocation.withDefaultNamespace("widget/button_disabled");
+    // 1.16's clear cross, as the Gold Experience window's search has it
+    private static final ResourceLocation CLEAR = ResourceLocation.fromNamespaceAndPath("jojo_ripples",
+            "textures/gui/lifeform_choose.png");
+    private static final Component HINT = Component.translatable(SEARCH).withStyle(ChatFormatting.DARK_GRAY);
+    private static final int FACE_INSET = (TrackingLayout.SLOT - 16) / 2;
 
     private final List<UUID> allValidTargets = new ArrayList<>();
     private final List<LivingEntity> shown = new ArrayList<>();
     private FilterType currentFilter = FilterType.ALL;
     private String searchText = "";
-    @Nullable private PaperKit.Field searchField;
+    @Nullable private EditBox searchBox;
+    private HamonTheme theme = HamonThemes.neutral();
+    private TrackingLayout layout = TrackingLayout.of(0, 0, FilterType.values().length, 0);
     private double scroll;
-    private int left;
-    private int top;
-    private int windowWidth;
-    private int windowHeight;
-    private int columns;
-    private int listTop;
-    private int listBottom;
     private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
         @Override
         public double amount() {
@@ -67,19 +78,19 @@ public final class TrackingScreen extends Screen {
 
         @Override
         public double max() {
-            return maxScroll();
+            return layout.maxScroll();
         }
 
         @Override
         public double viewport() {
-            return listBottom - listTop;
+            return layout.viewport();
         }
 
         @Override
         public void scrollTo(double amount) {
-            scroll = Mth.clamp(amount, 0.0D, maxScroll());
+            scroll = Mth.clamp(amount, 0.0D, layout.maxScroll());
         }
-    }, 12);
+    }, HamonLayout.MIN_THUMB);
 
     public TrackingScreen(List<UUID> targets) {
         super(Component.translatable("gui.highwaystar.tracking"));
@@ -99,32 +110,25 @@ public final class TrackingScreen extends Screen {
 
     @Override
     protected void init() {
-        windowWidth = Math.min(width - 16, 220);
-        windowHeight = Math.min(height - 16, 200);
-        left = (width - windowWidth) / 2;
-        top = (height - windowHeight) / 2;
-        int inner = windowWidth - 2 * PADDING;
-        searchField = new PaperKit.Field(font, Component.translatable(SEARCH));
-        searchField.setMaxLength(64);
-        searchField.setHint(Component.translatable(SEARCH).withColor(PaperKit.INK_FAINT & 0xFFFFFF));
-        searchField.place(left + PADDING, top + 24, inner, PaperKit.CONTROL_HEIGHT);
-        searchField.setValue(searchText);
-        searchField.setTooltip(Tooltip.create(Component.translatable(SEARCH + ".tip")));
-        searchField.setResponder(value -> {
+        theme = HamonThemes.current();
+        FilterType[] modes = FilterType.values();
+        layout = TrackingLayout.of(width, height, modes.length, shown.size());
+        // the field itself, without its border, inside vanilla's text field drawn whole
+        searchBox = new EditBox(font, layout.fieldX() + 4, layout.fieldY() + 6, layout.fieldWidth() - 18, 12,
+                Component.translatable(SEARCH));
+        searchBox.setBordered(false);
+        searchBox.setMaxLength(64);
+        searchBox.setHint(HINT);
+        searchBox.setValue(searchText);
+        searchBox.setResponder(value -> {
             searchText = value == null ? "" : value;
             updateFilteredList();
         });
-        addRenderableWidget(searchField);
-        FilterType[] modes = FilterType.values();
-        int tabY = top + 24 + PaperKit.CONTROL_HEIGHT + GAP;
-        int tabWidth = (inner - (modes.length - 1) * 2) / modes.length;
+        addRenderableWidget(searchBox);
         for (int i = 0; i < modes.length; i++) {
-            addRenderableWidget(new FilterTab(left + PADDING + i * (tabWidth + 2), tabY, tabWidth, modes[i]));
+            addRenderableWidget(new FilterTab(layout.tabX(i), layout.tabY(), layout.tabWidth(), modes[i]));
         }
-        listTop = tabY + PaperKit.CONTROL_HEIGHT + 8;
-        listBottom = top + windowHeight - PADDING;
-        columns = Math.max(1, (inner - PaperKit.SCROLL_BAR_WIDTH - 2 + GAP) / STEP);
-        setInitialFocus(searchField);
+        setInitialFocus(searchBox);
         updateFilteredList();
     }
 
@@ -138,7 +142,8 @@ public final class TrackingScreen extends Screen {
                 shown.add(entity);
             }
         }
-        scroll = Mth.clamp(scroll, 0.0D, maxScroll());
+        layout = TrackingLayout.of(width, height, FilterType.values().length, shown.size());
+        scroll = Mth.clamp(scroll, 0.0D, layout.maxScroll());
     }
 
     private static String nameOf(LivingEntity entity) {
@@ -170,105 +175,117 @@ public final class TrackingScreen extends Screen {
         };
     }
 
-    private double maxScroll() {
-        return TrackingGrid.maxScroll(shown.size(), columns, TILE, STEP, listBottom - listTop);
-    }
-
-    private int barX() {
-        return left + windowWidth - 8 - PaperKit.SCROLL_BAR_WIDTH;
-    }
-
+    /** The world behind the window as every Hamon window draws it: vanilla's background, blurred as the player set it. */
     @Override
     public void renderBackground(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(gui, mouseX, mouseY, partialTick);
-        gui.blitSprite(PaperKit.WINDOW, left, top, windowWidth, windowHeight);
+        HamonWindow.inside(gui, theme, layout.inside());
+        renderGrid(gui, mouseX, mouseY);
+        renderSearchField(gui, mouseX, mouseY);
+        HamonWindow.frame(gui, theme, layout.window());
+        HamonWindow.title(gui, font, title, layout.window());
     }
 
     @Override
     public void render(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
         super.render(gui, mouseX, mouseY, partialTick);
-        Component name = title.copy().withStyle(ChatFormatting.BOLD);
-        PaperKit.text(gui, font, name, left + (windowWidth - font.width(name)) / 2, top + 9, PaperKit.INK);
-        gui.fill(left + 8, listTop - 3, left + windowWidth - 8, listTop - 2, PaperKit.LINE_SOFT);
-        int x0 = left + PADDING;
-        int y0 = listTop - (int) scroll;
-        LivingEntity hovered = null;
-        gui.enableScissor(left + 8, listTop, barX() - 1, listBottom);
-        for (int i = 0; i < shown.size(); i++) {
-            LivingEntity entity = shown.get(i);
-            int x = x0 + (i % columns) * STEP;
-            int y = y0 + (i / columns) * STEP;
-            if (y + TILE < listTop || y > listBottom) {
-                continue;
+        int hovered = grip.held() ? -1 : layout.cellAt(mouseX, mouseY, scroll);
+        if (hovered >= 0 && hovered < shown.size()) {
+            LivingEntity entity = shown.get(hovered);
+            List<Component> lines = new ArrayList<>();
+            lines.add(entity.getDisplayName());
+            if (!(entity instanceof Player)) {
+                String namespace = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getNamespace();
+                lines.add(Component.literal(ModGroups.modName(namespace)).withStyle(ChatFormatting.BLUE,
+                        ChatFormatting.ITALIC));
             }
-            PaperKit.slotFrame(gui, x, y);
-            drawIcon(gui, entity, x + 2, y + 2);
-            boolean over = mouseX >= x && mouseX < x + TILE && mouseY >= y && mouseY < y + TILE
-                    && mouseY >= listTop && mouseY < listBottom && !grip.held();
-            if (over) {
-                gui.fill(x + 1, y + 1, x + TILE - 1, y + TILE - 1, 0x40FFFFFF);
-                hovered = entity;
-            }
-        }
-        gui.disableScissor();
-        if (shown.isEmpty()) {
-            PaperKit.text(gui, font, Component.translatable("gui.highwaystar.tracking.none"), x0, listTop + 4,
-                    PaperKit.INK_SOFT);
-        }
-        double max = maxScroll();
-        PaperKit.scrollShadows(gui, left + 8, listTop, barX() - 1, listBottom, scroll > 0.5D,
-                max > 0 && scroll < max - 0.5D);
-        grip.bar(barX(), listTop, PaperKit.SCROLL_BAR_WIDTH, listBottom - listTop)
-                .area(left + 8, listTop, barX(), listBottom)
-                .renderPaper(gui, mouseX, mouseY);
-        if (hovered != null) {
-            gui.renderTooltip(font, hovered.getDisplayName(), mouseX, mouseY);
+            gui.renderComponentTooltip(font, lines, mouseX, mouseY);
         }
     }
 
-    // a player's face, a creature's spawn egg, else the name's first letter
+    private void renderGrid(GuiGraphics gui, int mouseX, int mouseY) {
+        int hovered = grip.held() ? -1 : layout.cellAt(mouseX, mouseY, scroll);
+        gui.enableScissor(layout.inside().x(), layout.top(), layout.scrollX() - 1, layout.bottom());
+        for (int i = 0; i < shown.size(); i++) {
+            int x = layout.cellX(i);
+            int y = layout.cellY(i, scroll);
+            if (y + TrackingLayout.SLOT <= layout.top() || y >= layout.bottom()) {
+                continue;
+            }
+            HamonWindow.slot(gui, theme, x, y, HamonWindow.Slot.OPEN);
+            if (i == hovered) {
+                HamonWindow.slotHover(gui, theme, x, y);
+            }
+            drawIcon(gui, shown.get(i), x, y);
+        }
+        gui.disableScissor();
+        grip.bar(layout.scrollX(), layout.top(), HamonLayout.SCROLL_BAR_WIDTH, layout.viewport())
+                .area(layout.inside().x(), layout.top(), layout.scrollX() + HamonLayout.SCROLL_BAR_WIDTH, layout.bottom());
+        grip.renderHamon(gui, theme);
+    }
+
+    // a player's face; a creature as the Gold Experience window draws a lifeform: its model, else its icon, egg or silhouette
     private void drawIcon(GuiGraphics gui, LivingEntity entity, int x, int y) {
         if (entity instanceof AbstractClientPlayer player) {
-            PlayerFaceRenderer.draw(gui, player.getSkin().texture(), x, y, 16);
+            PlayerFaceRenderer.draw(gui, player.getSkin().texture(), x + FACE_INSET, y + FACE_INSET, 16);
             return;
         }
-        SpawnEggItem egg = SpawnEggItem.byId(entity.getType());
-        if (egg != null) {
-            gui.renderItem(new ItemStack(egg), x, y);
+        LifeformSlotIcon.render(gui, EntitySubtype.base(entity.getType()), entity, x, y);
+    }
+
+    // vanilla's text field drawn whole; 1.16's clear cross at its end once there is text
+    private void renderSearchField(GuiGraphics gui, int mouseX, int mouseY) {
+        if (searchBox == null) {
             return;
         }
-        String name = nameOf(entity);
-        String letter = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
-        gui.drawString(font, letter, x + 8 - font.width(letter) / 2, y + 4, 0xFFFFFF, true);
+        gui.blitSprite(searchBox.isFocused() ? TEXT_FIELD_FOCUSED : TEXT_FIELD, layout.fieldX(), layout.fieldY(),
+                layout.fieldWidth(), TrackingLayout.CONTROL);
+        // vanilla's box hides its hint while it has the keys, and this one has them from the start
+        if (searchBox.isFocused() && searchBox.getValue().isEmpty()) {
+            gui.drawString(font, HINT, searchBox.getX(), searchBox.getY(), 0xFFFFFFFF);
+        }
+        if (!searchBox.getValue().isEmpty()) {
+            RenderSystem.enableBlend();
+            gui.blit(CLEAR, clearX(), layout.fieldY() + 6, 40, overClear(mouseX, mouseY) ? 120 : 112, 8, 7, 128, 128);
+            RenderSystem.disableBlend();
+        }
+    }
+
+    private int clearX() {
+        return layout.fieldX() + layout.fieldWidth() - 12;
+    }
+
+    private boolean overClear(double mouseX, double mouseY) {
+        return searchBox != null && !searchBox.getValue().isEmpty() && mouseX >= clearX() && mouseX < clearX() + 8
+                && mouseY >= layout.fieldY() + 6 && mouseY < layout.fieldY() + 13;
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        scroll = Mth.clamp(scroll - scrollY * WHEEL_STEP, 0.0D, maxScroll());
+        scroll = Mth.clamp(scroll - scrollY * TrackingLayout.PITCH, 0.0D, layout.maxScroll());
         return true;
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (overClear(mouseX, mouseY) && button == InputConstants.MOUSE_BUTTON_LEFT) {
+            searchBox.setValue("");
+            return true;
+        }
         if (grip.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
-        if (button != 0 || mouseY < listTop || mouseY >= listBottom) {
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }
-        int x0 = left + PADDING;
-        int y0 = listTop - (int) scroll;
-        for (int i = 0; i < shown.size(); i++) {
-            int x = x0 + (i % columns) * STEP;
-            int y = y0 + (i / columns) * STEP;
-            if (mouseX >= x && mouseX < x + TILE && mouseY >= y && mouseY < y + TILE) {
-                HighwayStarPayloads.sendTrackTarget(shown.get(i).getUUID());
-                Minecraft.getInstance().setScreen(null);
-                return true;
-            }
+        int at = layout.cellAt(mouseX, mouseY, scroll);
+        if (at >= 0 && at < shown.size()) {
+            HighwayStarPayloads.sendTrackTarget(shown.get(at).getUUID());
+            Minecraft.getInstance().setScreen(null);
+            return true;
         }
         return false;
     }
@@ -286,7 +303,7 @@ public final class TrackingScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (grip.pageKey(keyCode, searchField == null || !searchField.isFocused())) {
+        if (grip.pageKey(keyCode, searchBox == null || !searchBox.isFocused())) {
             return true;
         }
         return super.keyPressed(keyCode, scanCode, modifiers);
@@ -305,12 +322,12 @@ public final class TrackingScreen extends Screen {
         return null;
     }
 
-    /** A filter; the one in use is drawn pressed in. */
+    /** A filter as one of vanilla's buttons; the one in use is drawn pressed in. */
     private final class FilterTab extends AbstractButton {
         private final FilterType type;
 
         private FilterTab(int x, int y, int width, FilterType type) {
-            super(x, y, width, PaperKit.CONTROL_HEIGHT, type.name);
+            super(x, y, width, TrackingLayout.CONTROL, type.name);
             this.type = type;
         }
 
@@ -323,12 +340,14 @@ public final class TrackingScreen extends Screen {
 
         @Override
         protected void renderWidget(GuiGraphics gui, int mouseX, int mouseY, float partialTick) {
-            boolean chosen = currentFilter == type;
-            PaperKit.pressable(gui, getX(), getY(), width, height,
-                    chosen ? PaperKit.Press.SUNKEN : PaperKit.Press.RAISED, isHoveredOrFocused() && !chosen);
-            String label = PaperKit.oneLine(font, getMessage().getString(), width - 4);
-            PaperKit.text(gui, font, Component.literal(label), getX() + (width - font.width(label)) / 2,
-                    getY() + (height - 8) / 2, chosen ? PaperKit.ACCENT : PaperKit.INK);
+            if (currentFilter != type) {
+                super.renderWidget(gui, mouseX, mouseY, partialTick);
+                return;
+            }
+            RenderSystem.enableBlend();
+            RenderSystem.enableDepthTest();
+            gui.blitSprite(CHOSEN_TAB, getX(), getY(), getWidth(), getHeight());
+            renderString(gui, font, 0xFFFFFFFF);
         }
 
         @Override

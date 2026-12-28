@@ -8,6 +8,8 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.TwohRaycast;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.overwrite.OverwriteReach;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class BlackHoleAim {
@@ -28,7 +30,8 @@ public final class BlackHoleAim {
         var blocks = TwohRaycast.loadedBlocks(level);
         var block = blocks.clip(new ClipContext(from, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, eye));
         var entity = TwohRaycast.clipEntities(level, eye, from, end,
-                candidate -> candidate != caster && candidate != stand && !candidate.isSpectator(), 0.0F);
+                candidate -> !OverwriteReach.surroundsParts(candidate) && TargetContacts.owner(candidate) != caster
+                        && TargetContacts.owner(candidate) != stand && !candidate.isSpectator(), 0.0F);
         boolean hasBlock = block.getType() == HitResult.Type.BLOCK;
         if (entity != null && (!hasBlock || from.distanceToSqr(entity.getLocation()) <= from.distanceToSqr(block.getLocation()))) {
             return new Target(entity.getLocation(), false, (float) from.distanceTo(entity.getLocation()));

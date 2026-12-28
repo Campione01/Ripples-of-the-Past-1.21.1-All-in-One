@@ -1,11 +1,16 @@
 package rotp.addons.heavensdoor;
 
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -13,8 +18,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.heavensdoor.network.BookCommand;
 import rotp.addons.heavensdoor.state.BookCommandLeaseService;
 import rotp.addons.heavensdoor.state.BookState;
+import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
 import rotp.addons.heavensdoor.state.WrittenCommandService;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
 
 /**
@@ -86,6 +93,73 @@ public final class HeavensDoorNullificationGameTests {
             HeavensDoorOwnerRulesGameTests.close(other);
             HeavensDoorOwnerRulesGameTests.close(caster);
         }
+    }
+
+    // The owner, R775: the tenth page, with which one forgets one's Stand, does not take it from a user who has the whole
+    // Saint's Corpse; it does as soon as a part is gone.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 40,
+            batch = "rotp_hd_whole_corpse")
+    public static void whoeverHasTheWholeCorpseForgetsNoStand(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> whoeverHasTheWholeCorpseForgetsNoStandInArea(helper));
+    }
+
+    private static void whoeverHasTheWholeCorpseForgetsNoStandInArea(GameTestHelper helper) {
+        ServerPlayer writer = HeavensDoorOwnerRulesGameTests.owner(helper, "HdWholeWriter");
+        ServerPlayer target = HeavensDoorOwnerRulesGameTests.owner(helper, "HdWholeTarget");
+        try {
+            target.setPos(helper.absoluteVec(new Vec3(3.5D, 2.0D, 2.5D)));
+            writer.setPos(target.position().add(-2.0D, 0.0D, 0.0D));
+            answerForTheCorpse();
+            WITH_THE_WHOLE_CORPSE.add(target.getUUID());
+            helper.assertTrue(BookStateService.markFromHit(HeavensDoorAddon.controller(writer), target),
+                    "Fixture: the book was refused");
+            for (int page = 1; page <= BookStateRules.MAX_PAGES; page++) {
+                helper.assertTrue(BookStateService.tearPage(writer, target), "Fixture: page " + page + " was refused");
+            }
+            helper.assertTrue(target.hasEffect(HeavensDoorAddon.FORGOT_BREAK),
+                    "Fixture: the ninth page made the target forget nothing");
+            helper.assertTrue(!target.hasEffect(HeavensDoorAddon.FORGOT_STAND),
+                    "The last page took the Stand from one who has the whole corpse");
+
+            WITH_THE_WHOLE_CORPSE.remove(target.getUUID());
+            // an open book renews what its pages do every 20 ticks
+            target.tickCount = 20;
+            BookStateService.tick(target);
+            helper.assertTrue(target.hasEffect(HeavensDoorAddon.FORGOT_STAND),
+                    "The last page does not take the Stand when the corpse is whole no longer");
+            WITH_THE_WHOLE_CORPSE.add(target.getUUID());
+            BookStateService.tick(target);
+            helper.assertTrue(!target.hasEffect(HeavensDoorAddon.FORGOT_STAND),
+                    "The Stand stayed forgotten when the corpse was whole again");
+            helper.succeed();
+        }
+        finally {
+            WITH_THE_WHOLE_CORPSE.clear();
+            HeavensDoorOwnerRulesGameTests.close(target);
+            HeavensDoorOwnerRulesGameTests.close(writer);
+        }
+    }
+
+    private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    private static boolean answersForTheCorpse;
+
+    // D4C, whose the corpse is, is not in this module's test server, and there can be only one to answer.
+    private static void answerForTheCorpse() {
+        if (answersForTheCorpse) {
+            return;
+        }
+        answersForTheCorpse = true;
+        SaintCorpseHolders.register(HeavensDoorAddon.id("gametest_corpse"), new SaintCorpseHolders.Corpse() {
+            @Override
+            public boolean isWholeWith(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.contains(body.getUUID());
+            }
+
+            @Override
+            public boolean dropOnePart(LivingEntity body) {
+                return false;
+            }
+        });
     }
 
     // R773 HD2: another writer's written commands and command leases on a creature in range are released, and a creature that

@@ -15,12 +15,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Parts pull toward each other (R773 corpse design, section 4): a holder of a part (carried, worn or absorbed) feels on
- * the action bar the direction and distance band of the nearest other known part, with a faint heartbeat.
+ * Parts pull toward each other (R773 corpse design, section 4): a holder of a part (carried, worn or absorbed) feels a
+ * faint heartbeat, and reads on the action bar the direction and distance band of the nearest other known part when one
+ * of the two has changed.
  * A non-Spin Right Eye holder also feels a directional pulse and gets a distance and height within 48 blocks.
  */
 final class D4CCorpseGuidance {
@@ -49,7 +51,7 @@ final class D4CCorpseGuidance {
         update(player, rightEye);
     }
 
-    /** Works the pull out and shows it if due; returns what was shown, or null. */
+    /** Works the pull out and lets the player feel it if due; returns what was felt, or null. */
     @Nullable
     static Pull update(ServerPlayer player) {
         return update(player, D4CCorpseEyes.hasRightEyeGuidance(player));
@@ -80,7 +82,7 @@ final class D4CCorpseGuidance {
             return null;
         }
         SHOWN.put(player.getUUID(), new Shown(pull.direction(), distance, height, detailed, now));
-        player.displayClientMessage(message(player, pull), true);
+        if (changed || detailed) player.displayClientMessage(message(player, pull), true);
         player.playNotifySound(SoundEvents.WARDEN_HEARTBEAT, SoundSource.PLAYERS, detailed ? 0.6F : 0.3F, 1.0F);
         if (detailed) showDirection(player, pull.target());
         return pull;
@@ -139,6 +141,11 @@ final class D4CCorpseGuidance {
             }
             else if (!player.level().dimension().equals(where.dimension())) {
                 continue;
+            }
+            else if (where.holderKind() == HolderKind.NPC && !where.pendingConfirmation() && where.holder() != null
+                    && player.serverLevel().getEntity(where.holder()) instanceof LivingEntity npc) {
+                // Follow a loaded holder between registry updates. Unloaded holders keep their last known location.
+                at = npc.blockPosition();
             }
             else if (rightEye && where.holderKind() == HolderKind.ITEM_ENTITY && where.holder() != null
                     && player.serverLevel().getEntity(where.holder()) instanceof ItemEntity drop) {

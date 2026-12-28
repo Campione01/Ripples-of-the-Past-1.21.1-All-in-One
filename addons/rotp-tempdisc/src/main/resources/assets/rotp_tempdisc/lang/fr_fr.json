@@ -1,0 +1,7 @@
+{
+  "rotp_tempdisc.configuration.title": "Config : Disque de Stand temporaire",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "Paramètres communs",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "Paramètres du Disque de Stand temporaire",
+  "rotp_tempdisc.configuration.durationSeconds": "Durée du prêt (secondes)",
+  "rotp_tempdisc.configuration.cooldownSeconds": "Recharge après un prêt (secondes)"
+}

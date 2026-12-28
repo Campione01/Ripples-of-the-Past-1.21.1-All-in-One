@@ -25,6 +25,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.WorldRenderBuffers;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import rotp.addons.tusk.TuskAddon;
@@ -109,7 +110,7 @@ public final class ExecutionHeadVisual {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || HEADS.isEmpty()) {
+        if (HEADS.isEmpty() || !WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();

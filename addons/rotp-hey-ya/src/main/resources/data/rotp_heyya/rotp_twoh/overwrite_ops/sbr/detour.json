@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "batch": false,
+  "targets": ["self", "mob"],
+  "beneficial": true,
+  "base_cost": 15,
+  "options": ["grant", "remove"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_heyya:detour"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

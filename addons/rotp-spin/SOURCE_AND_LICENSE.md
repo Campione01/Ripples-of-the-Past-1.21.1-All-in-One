@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-spin`, mod id `rotp_spin`, version `1.0-port.5`.
+- Module: `rotp-spin`, mod id `rotp_spin`, version `1.0-port.6`.
 - Original 1.16.5 add-on: `RotP-Spin-1.0.jar` (RotP Spin Addon, mod id `rotp_spin`), by Loischsiy; declared license: GNU GPL v3.0; SHA-256 `2F6139AD48B5890D2E81EC5C1A2D162CB3D073F163CFE2579EE3948ED6323E35`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-06 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-06 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -18,8 +18,8 @@ The donor's `META-INF/mods.toml` declares `GNU GPL v3.0`; no separate
 license file is present in that JAR. This module uses `GPL-3.0-only`.
 
 Donor source was recovered with Vineflower from the verified local JAR,
-without executing donor code. Compatible art is transferred from the donor,
-not redesigned. Java, data and rendering routes that require migration are
+without executing donor code. Compatible art was transferred from the donor
+in the original port. Java, data and rendering routes that require migration are
 reviewed against the donor; see the migration inventory and handback for the
 scope of the candidate and its verification.
 
@@ -51,3 +51,13 @@ stone texture. English text was written for the ROTP port.
 The Right Eye Scan follows Steel Ball Run chapters 31, 34–35, and 40 and
 the coordinator's R1 decision. The ball's eye uses an original procedural
 texture on the existing sphere mesh.
+
+### Steel Ball art (R775)
+
+The redraw keeps RotP Spin's green steel and paired hexagonal engravings.
+The sbraddon team credited above inspired the pixel treatment and dye option.
+Four intersecting cuboids form a stepped four-unit ball in hand and in flight.
+The 64 by 32 atlas maps each face at two pixels per model unit. The holster
+draws this model at half size. A separate 16 by 16 sprite keeps a one-pixel
+margin. Both versions use neutral masks for dyes. The stone sphere retains
+the original item sprite. This redraw uses no sbraddon asset files or new audio.

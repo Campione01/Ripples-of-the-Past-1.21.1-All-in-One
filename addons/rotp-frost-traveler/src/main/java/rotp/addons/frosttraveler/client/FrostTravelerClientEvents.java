@@ -2,7 +2,7 @@ package rotp.addons.frosttraveler.client;
 
 import rotp.addons.frosttraveler.FrostTravelerAddon;
 import rotp.addons.frosttraveler.item.SprayerData;
-import rotp.core.client.entityrender.stand.StandEntityRenderer;
+import rotp.core.api.client.render.ClothesLookPolicies;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
@@ -33,6 +33,11 @@ public final class FrostTravelerClientEvents {
                     FrostTravelerAddon.id(
                             "item/cream_starter_pkmn"));
 
+    static final ModelResourceLocation SPRAYER_MANGA_MODEL =
+            ModelResourceLocation.standalone(
+                    FrostTravelerAddon.id(
+                            "item/cream_starter_manga"));
+
     private FrostTravelerClientEvents() {}
 
     @SubscribeEvent
@@ -55,13 +60,16 @@ public final class FrostTravelerClientEvents {
             EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(
                 FrostTravelerAddon.CREAM_STARTER_ENTITY.get(),
-                StandEntityRenderer::new);
+                CreamStarterStandRenderer::new);
         event.registerEntityRenderer(
                 FrostTravelerAddon.SPRAY_BULLET_ENTITY.get(),
                 CreamProjectileRenderer::new);
         event.registerEntityRenderer(
                 FrostTravelerAddon.HEAL_SPRAY_ENTITY.get(),
                 CreamProjectileRenderer::new);
+        ClothesLookPolicies.register(
+                FrostTravelerAddon.id("disguise"),
+                DisguiseLayer::clothesLook);
     }
 
     @SubscribeEvent
@@ -77,6 +85,7 @@ public final class FrostTravelerClientEvents {
             ModelEvent.RegisterAdditional event) {
         event.register(SPRAYER_MODEL);
         event.register(SPRAYER_PKMN_MODEL);
+        event.register(SPRAYER_MANGA_MODEL);
     }
 
     @SubscribeEvent

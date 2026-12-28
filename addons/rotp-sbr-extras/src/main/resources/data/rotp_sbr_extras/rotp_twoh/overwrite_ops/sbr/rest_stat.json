@@ -1,0 +1,23 @@
+{
+  "enabled": true,
+  "handler": "external",
+  "wave": 2,
+  "kind": "event",
+  "group": "vital",
+  "category": "living",
+  "targets": [
+    "self",
+    "player"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 2,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_sbr_extras:rest_stat",
+    "version": 1
+  },
+  "voice": "release",
+  "realm_price": "none"
+}

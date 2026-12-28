@@ -9,6 +9,7 @@ import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -17,6 +18,7 @@ import net.minecraft.world.entity.LivingEntity;
 import org.joml.Vector3f;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.ability.Act2Nails;
+import rotp.addons.tusk.state.TuskState;
 
 public class SpinningNailModel extends HierarchicalModel<LivingEntity> {
     public static final ResourceLocation TEXTURE = TuskAddon.id("textures/reference/nail.png");
@@ -51,8 +53,28 @@ public class SpinningNailModel extends HierarchicalModel<LivingEntity> {
             float netHeadYaw, float headPitch) {
     }
 
-    public void renderNail(PoseStack stack, MultiBufferSource buffers, float ticks, int finger) {
-        renderNail(stack, buffers, ticks, finger, false, false);
+    /** A nail on a player's finger. One that is growing back stays smaller than a grown one until it can be shot. */
+    public void renderFinger(PoseStack stack, MultiBufferSource buffers, float ticks, int finger, int slot,
+            AbstractClientPlayer player, TuskState state, boolean firstPerson) {
+        float size = 1.0F;
+        if (!state.isNailReady(slot) && !(state.isExecutionCharging() && slot == 0)) {
+            size = state.availableHoleSlot(slot) ? 0.8F * state.getNailGrowth(slot) : 0.0F;
+        }
+        if (size <= 0.0F) {
+            return;
+        }
+        stack.pushPose();
+        if (state.getAct() == TuskAddon.ACT_1) {
+            stack.scale(size, size, size);
+            renderNail(stack, buffers, ticks, finger, false, false);
+        } else {
+            boolean charging = state.isCharging() && slot == state.getVisualNailSlot();
+            size *= fingerScale(firstPerson, charging, state.getChargeTicks());
+            stack.scale(size, size, size);
+            renderDrillNail(stack, buffers, ticks, finger, player, slot, charging, state.getChargeTicks(),
+                    charging && state.getChargeTicks() >= 35);
+        }
+        stack.popPose();
     }
 
     public void renderNail(PoseStack stack, MultiBufferSource buffers, float ticks, int finger, boolean useDrill,

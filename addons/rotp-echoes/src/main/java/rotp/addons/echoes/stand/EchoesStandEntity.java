@@ -13,6 +13,7 @@ import rotp.addons.echoes.init.EchoesSounds;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -86,7 +87,7 @@ public final class EchoesStandEntity extends StandEntity {
             String name = user.getName().getString();
             if (name.contains("康神") || name.toLowerCase(Locale.ROOT).contains("kangshen")) {
                 level().playSound(null, user.getX(), user.getY(), user.getZ(),
-                        EchoesSounds.EASTER_EGG_SUMMON.get(), user.getSoundSource(), 1.0F, 1.0F);
+                        EchoesSounds.EASTER_EGG_SUMMON.get(), SoundSource.VOICE, 1.0F, 1.0F);
             }
         }
     }

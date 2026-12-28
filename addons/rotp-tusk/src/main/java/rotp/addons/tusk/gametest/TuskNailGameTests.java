@@ -9,6 +9,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
@@ -17,7 +18,14 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.TuskConfig;
+import rotp.addons.tusk.ability.Act2Nails;
+import rotp.addons.tusk.client.act1.NailHud;
+import rotp.addons.tusk.compat.TuskSpinApi;
 import rotp.addons.tusk.entity.NailEntity;
+import rotp.addons.tusk.network.TuskStatePayload;
+import rotp.addons.tusk.state.TuskState;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.controls.InputKey;
@@ -36,6 +44,111 @@ public final class TuskNailGameTests {
     private static final String NAIL_SCRATCH = "tusk_nail_scratch";
 
     private TuskNailGameTests() {}
+
+    @GameTest(template = "empty", batch = "tusk_recovery_2", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act2WaitsForServerNailRecovery(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> checkRecovery(helper, TuskAddon.ACT_2));
+    }
+
+    @GameTest(template = "empty", batch = "tusk_recovery_4", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act4WaitsForServerNailRecovery(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> checkRecovery(helper, TuskAddon.ACT_4));
+    }
+
+    private static void checkRecovery(GameTestHelper helper, int act) {
+        var fixture = summon(helper, "TuskSync" + act, act, act);
+        if (act == TuskAddon.ACT_4) nailMode(helper, fixture);
+        var state = TuskAddon.state(fixture.owner);
+        var mirror = new TuskState(fixture.owner);
+        for (int slot = 0; slot < 10; slot++) state.setNailCooldown(slot, slot == 5 ? 1 : 50);
+        mirror.fromSyncNBT(fixture.drainPayload(TuskStatePayload.class).state());
+        helper.assertTrue(mirror.getAct() == act && mirror.getNailCooldown(5) == 1 && !mirror.canFireAct2(),
+                "Setup: the last nail should still be cooling");
+        // The display advances once while the server is still on the previous tick.
+        mirror.tick();
+        var cell = NailHud.cell(5, mirror.availableHoleSlot(5), mirror.getNailCooldown(5), mirror.getNailCooldownLength(5));
+        helper.assertTrue(!state.canFireAct2() && !mirror.canFireAct2() && mirror.getNailCount() == 0
+                        && !mirror.isNailReady(5) && mirror.getVisualNailSlot() == -1 && cell.kind() == NailHud.Kind.COOLING,
+                "ACT" + (act + 1) + " displayed a ready nail before the server could fire it");
+        state.tick();
+        mirror.fromSyncNBT(fixture.drainPayload(TuskStatePayload.class).state());
+        helper.assertTrue(mirror.canFireAct2() && mirror.isNailReady(5) && mirror.getNailCount() == 1
+                        && mirror.getVisualNailSlot() == 5 && state.nextAct2Slot() == 5,
+                "The completion packet must unlock the same finger the server selects");
+        state.fireQuickNail();
+        helper.assertTrue(nails(fixture).size() == 1 && state.getNailCooldown(5) == TuskConfig.cooldown(act),
+                "The recovered nail did not fire and restart its configured timer");
+        nails(fixture).forEach(NailEntity::discard);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "tusk_hand_2", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act2ChargeSwitchesHandsDuringRecoil(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> checkChargeHand(helper, TuskAddon.ACT_2, HumanoidArm.RIGHT));
+    }
+
+    @GameTest(template = "empty", batch = "tusk_hand_4", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act4ChargeSwitchesHandsDuringRecoil(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> checkChargeHand(helper, TuskAddon.ACT_4, HumanoidArm.LEFT));
+    }
+
+    private static void checkChargeHand(GameTestHelper helper, int act, HumanoidArm main) {
+        var fixture = summon(helper, "TuskHand" + act, act, act);
+        fixture.owner.setMainArm(main);
+        if (act == TuskAddon.ACT_4) nailMode(helper, fixture);
+        var state = TuskAddon.state(fixture.owner);
+        for (int slot = 0; slot < 4; slot++) state.setNailCooldown(slot, 50);
+        state.fireQuickNail();
+        for (int tick = 0; tick < Act2Nails.FIRE_DELAY; tick++) state.tick();
+        helper.assertTrue(state.getShotTicks() > 0 && state.getFiringArm() == main && state.nextAct2Slot() == 5,
+                "Setup: the main hand must still recoil after firing its last nail");
+        state.beginCharge();
+        var mirror = new TuskState(fixture.owner);
+        mirror.fromSyncNBT(fixture.drainPayload(TuskStatePayload.class).state());
+        helper.assertTrue(mirror.isCharging() && mirror.getVisualNailSlot() == 5
+                        && mirror.getFiringArm() == main.getOpposite() && state.getFiringArm() == main.getOpposite(),
+                "ACT" + (act + 1) + " charged on the spent hand during recoil");
+        state.endCharge(true, 1);
+        helper.assertTrue(nails(fixture).size() == 2 && state.getNailCooldown(5) == TuskConfig.cooldown(act),
+                "The second shot did not spend the opposite hand's first nail");
+        nails(fixture).forEach(NailEntity::discard);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "tusk_projectile_tags", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void nailTagsFollowActAndGoldenSnapshot(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            for (int act = TuskAddon.ACT_1; act <= TuskAddon.ACT_4; act++) {
+                var fixture = summon(helper, "TuskTag" + act, act, act);
+                if (act == TuskAddon.ACT_4) {
+                    nailMode(helper, fixture);
+                }
+                fire(helper, fixture, act == TuskAddon.ACT_1 ? 1 : Act2Nails.FULL_CHARGE);
+                var nail = nails(fixture).getFirst();
+                helper.assertTrue(nail.getTags().contains("rotp_spin_nail") == (act >= TuskAddon.ACT_2)
+                                && !nail.getTags().contains("rotp_golden_spin"),
+                        "Wrong tags for the ordinary ACT" + (act + 1) + " nail: " + nail.getTags());
+                nail.removeTag(TuskSpinApi.SPIN_NAIL_TAG);
+                helper.assertTrue(Interplay.strength(nail, Element.SPIN) == (act == TuskAddon.ACT_1 ? 0 : 2),
+                        "Only fully charged ACT2 and later shots carry Golden Spin in this volley");
+                nail.discard();
+            }
+            var rider = TuskAct4NailGameTests.act4(helper, "TuskTagGolden");
+            nailMode(helper, rider);
+            TuskSpinApi.reportGoldenSpin(rider.owner, true, 1.0F);
+            fire(helper, rider, Act2Nails.FULL_CHARGE);
+            var golden = nails(rider).getFirst();
+            helper.assertTrue(golden.carrierGolden() && golden.getTags().contains("rotp_spin_nail")
+                            && golden.getTags().contains("rotp_golden_spin"),
+                    "The ACT4 shot must carry both tags after spending its Golden Spin");
+            golden.removeTag(TuskSpinApi.SPIN_NAIL_TAG);
+            golden.removeTag(TuskSpinApi.GOLDEN_SPIN_TAG);
+            helper.assertTrue(Interplay.strength(golden, Element.SPIN) == 3,
+                    "The ACT4 Infinite Spin charge must survive spending the rider's gallop");
+            golden.discard();
+            helper.succeed();
+        });
+    }
 
     @GameTest(template = "empty", batch = "tusk_b2_n1", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
     public static void act1ChargeFiresTheBurstOfItsCount(GameTestHelper helper) {
@@ -64,6 +177,32 @@ public final class TuskNailGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "tusk_act1_eye", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void act1ShotStaysForwardWhenMobOverlapsEye(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = summon(helper, "TuskEye", TuskAddon.ACT_1, 0);
+            var zombie = fixture.spawnStillZombie(fixture.owner.position());
+            Vec3 eye = fixture.owner.getEyePosition();
+            Vec3 forward = fixture.owner.getLookAngle();
+            helper.assertTrue(zombie.isPickable() && zombie.getBoundingBox().contains(eye),
+                    "Setup: the shooter's eye must be inside a pickable mob");
+            try {
+                fire(helper, fixture, 1);
+                var shots = nails(fixture);
+                helper.assertTrue(shots.size() == 1 && shots.getFirst().isPointShot(),
+                        "The ACT1 tap must fire one point shot");
+                var shot = shots.getFirst();
+                helper.assertTrue(shot.position().subtract(eye).dot(forward) > 0.0,
+                        "Setup: the fingertip must be ahead of the shooter's eye");
+                helper.assertTrue(shot.getDeltaMovement().dot(forward) > 0.0,
+                        "The mob overlapping the shooter's eye turned the ACT1 nail backwards: " + shot.getDeltaMovement());
+            } finally {
+                nails(fixture).forEach(NailEntity::discard);
+            }
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "tusk_b2_n3", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
     public static void act2NailUsesItsOwnTimer(GameTestHelper helper) {
         TuskFixture.whenTicking(helper, () -> {
@@ -72,6 +211,10 @@ public final class TuskNailGameTests {
             fire(helper, fixture, 25);
             int cooldown = TuskConfig.cooldown(1);
             helper.assertTrue(nails(fixture).size() == 1, "The charged ACT2 shot did not spawn one nail");
+            var partial = nails(fixture).getFirst();
+            partial.removeTag(TuskSpinApi.SPIN_NAIL_TAG);
+            helper.assertTrue(Interplay.strength(partial, Element.SPIN) == 1,
+                    "A partially charged ACT2 shot needs ordinary Spin without its old scoreboard marker");
             helper.assertTrue(state.getNailCooldown(0) == cooldown && state.getNailCooldownLength(0) == cooldown
                             && state.getNailCount() == 9,
                     "Only the fired nail should be missing for its full ACT2 cooldown");
@@ -352,11 +495,22 @@ public final class TuskNailGameTests {
         tickUserAction(fixture);
     }
 
-    private static void tickUserAction(TuskFixture fixture) {
+    // At ACT4 the LMB hold is the melee barrage; Nail Mode puts the nail shot on it.
+    static void nailMode(GameTestHelper helper, TuskFixture fixture) {
+        click(fixture, "tusk_nail_mode");
+        helper.assertTrue(TuskAddon.state(fixture.owner).isNailMode(), "Could not enter ACT4 Nail Mode");
+    }
+
+    static void tickUserAction(TuskFixture fixture) {
         LivingComponentAction.getComponent(fixture.owner, PowerClass.STAND).tick();
     }
 
-    private static void fire(GameTestHelper helper, TuskFixture fixture, int ticks) {
+    static void fire(GameTestHelper helper, TuskFixture fixture, int ticks) {
+        charge(helper, fixture, ticks);
+        release(fixture);
+    }
+
+    static void charge(GameTestHelper helper, TuskFixture fixture, int ticks) {
         var action = pressHold(helper, fixture, "tusk_barrage");
         for (int tick = 0; tick < ticks; tick++) {
             helper.assertTrue(AbilityInput.getHeldAction(fixture.owner, PowerClass.STAND) == action,
@@ -365,6 +519,9 @@ public final class TuskNailGameTests {
         }
         helper.assertTrue(action.getPhaseTick() == ticks,
                 "The nail shot did not record " + ticks + " held ticks: " + action.getPhaseTick());
+    }
+
+    static void release(TuskFixture fixture) {
         AbilityInput.keyRelease(INPUT_KEY, fixture.owner);
     }
 
@@ -411,7 +568,7 @@ public final class TuskNailGameTests {
                         + ", got " + (checked == null ? "unavailable" : checked.ability.name()));
     }
 
-    private static List<? extends NailEntity> nails(TuskFixture fixture) {
+    static List<? extends NailEntity> nails(TuskFixture fixture) {
         return fixture.level.getEntities(TuskAddon.NAIL_ENTITY.get(), nail -> nail.getOwner() == fixture.owner);
     }
 }

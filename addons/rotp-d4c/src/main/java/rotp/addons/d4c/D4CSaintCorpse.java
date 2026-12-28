@@ -2,6 +2,7 @@ package rotp.addons.d4c;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +26,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.attachment.AttachmentType;
@@ -40,17 +40,17 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
  * <ul>
  * <li>Item tag {@code rotp_d4c:saint_corpse_parts}: the ten parts, eye bundle and complete corpse. A replica is another item
  * ({@code rotp_d4c:saint_corpse_replica}) and is never in it.</li>
- * <li>Player attachment {@code rotp_d4c:absorbed_saint_corpse}: the absorbed parts as an unmodifiable
- * {@code Set<ResourceLocation>} of part item ids, retained on death according to the corpse rules. Read it without a compile dependency:
+ * <li>Living entity attachment {@code rotp_d4c:absorbed_saint_corpse}: the absorbed parts as an unmodifiable
+ * {@code Set<ResourceLocation>} of part item ids in absorption order. Read it without a compile dependency:
  * {@code NeoForgeRegistries.ATTACHMENT_TYPES.get(id)}, then {@code player.getExistingDataOrNull(type) instanceof Set<?> s
  * && s.contains(partId)}. All ten absorbed count as the complete corpse.</li>
- * <li>Player attachment {@code rotp_d4c:held_saint_corpse}: the unmodifiable set of all carried, worn and absorbed
+ * <li>Player attachment {@code rotp_d4c:held_saint_corpse}: the unmodifiable set of all carried and absorbed
  * part ids, read the same way. The complete corpse contributes all ten ids and the bundle contributes both eyes.
  * Updated by the server's 20-tick scan, absent when empty and never serialized.</li>
  * <li>Entity persistent data {@code rotp_d4c:corpse_claim}: a compound containing {@code claimant} (UUID) and
  * {@code until} (long game time, inclusive). An active claim can transfer parts after Love Train and keepInventory
  * have been resolved.</li>
- * <li>{@link #hasPart(LivingEntity, ResourceLocation)}: carried, worn or absorbed, with a composite counting as its own
+ * <li>{@link #hasPart(LivingEntity, ResourceLocation)}: carried or absorbed, with a composite counting as its own
  * parts. Tusk reads it through reflection.</li>
  * </ul>
  */
@@ -58,6 +58,7 @@ public final class D4CSaintCorpse {
     public static final TagKey<Item> PARTS_TAG = TagKey.create(Registries.ITEM, D4CAddon.id("saint_corpse_parts"));
     public static final ResourceLocation ABSORBED_ID = D4CAddon.id("absorbed_saint_corpse");
     public static final ResourceLocation HELD_ID = D4CAddon.id("held_saint_corpse");
+    static final ResourceLocation CORPSE_RETURNS_ID = D4CAddon.id("saint_corpse_returns");
     static final String CLAIM_KEY = "rotp_d4c:corpse_claim";
 
     private static final Codec<Set<ResourceLocation>> PART_SET_CODEC = ResourceLocation.CODEC.listOf()
@@ -73,7 +74,12 @@ public final class D4CSaintCorpse {
                     .build());
     public static final Supplier<AttachmentType<Set<ResourceLocation>>> HELD = ATTACHMENT_TYPES.register(
             HELD_ID.getPath(), () -> AttachmentType.<Set<ResourceLocation>>builder(() -> Set.of()).build());
-    static final Supplier<AttachmentType<Map<ResourceLocation, ItemStack>>> SLOTS =
+    // Transient views are reconstructed from the host ledger. Never copy them to a clone or another viewer.
+    static final Supplier<AttachmentType<Map<UUID, D4CCustodyViews.Window>>> CUSTODY_VIEWS =
+            ATTACHMENT_TYPES.register("custody_views", () -> AttachmentType
+                    .<Map<UUID, D4CCustodyViews.Window>>builder(() -> new LinkedHashMap<>()).build());
+    // Read and drain pre-redesign saves once at login.
+    static final Supplier<AttachmentType<Map<ResourceLocation, ItemStack>>> LEGACY_SLOTS =
             ATTACHMENT_TYPES.register("saint_corpse_slots",
                     () -> AttachmentType.<Map<ResourceLocation, ItemStack>>builder(Map::of)
                             .serialize(Codec.unboundedMap(ResourceLocation.CODEC, ItemStack.CODEC),
@@ -81,7 +87,7 @@ public final class D4CSaintCorpse {
                             .copyOnDeath()
                             .build());
     static final Supplier<AttachmentType<List<ItemStack>>> CORPSE_RETURNS = ATTACHMENT_TYPES.register(
-            "saint_corpse_returns", () -> AttachmentType.<List<ItemStack>>builder(() -> List.of())
+            CORPSE_RETURNS_ID.getPath(), () -> AttachmentType.<List<ItemStack>>builder(() -> List.of())
                     .serialize(ItemStack.CODEC.listOf(), stacks -> !stacks.isEmpty())
                     .copyOnDeath()
                     .build());
@@ -182,11 +188,11 @@ public final class D4CSaintCorpse {
         return isPart(item) && absorbed(entity).contains(id(item));
     }
 
-    static void setAbsorbed(Player player, Set<ResourceLocation> parts) {
+    static void setAbsorbed(LivingEntity player, Set<ResourceLocation> parts) {
         setAbsorbed(player, parts, true);
     }
 
-    static void setAbsorbed(Player player, Set<ResourceLocation> parts, boolean notifyHolder) {
+    static void setAbsorbed(LivingEntity player, Set<ResourceLocation> parts, boolean notifyHolder) {
         Set<ResourceLocation> canonical = frozen(parts);
         boolean changed = !canonical.equals(absorbed(player));
         if (canonical.isEmpty()) {
@@ -204,6 +210,10 @@ public final class D4CSaintCorpse {
         if (!D4CPayloads.canReceive(holder, AbsorbedCorpsePartsPayload.TYPE)) {
             return;
         }
+        PacketDistributor.sendToPlayer(holder, new AbsorbedCorpsePartsPayload(absorbedMask(holder)));
+    }
+
+    public static int absorbedMask(LivingEntity holder) {
         List<Item> ordered = parts();
         Set<ResourceLocation> absorbed = absorbed(holder);
         int mask = 0;
@@ -212,10 +222,10 @@ public final class D4CSaintCorpse {
                 mask |= 1 << bit;
             }
         }
-        PacketDistributor.sendToPlayer(holder, new AbsorbedCorpsePartsPayload(mask));
+        return mask;
     }
 
-    /** Carried, worn or absorbed, including parts of a carried or worn composite. */
+    /** Carried or absorbed, including parts of a carried composite. */
     public static boolean hasPart(LivingEntity entity, ResourceLocation partId) {
         Item item = BuiltInRegistries.ITEM.get(partId);
         if (!isPart(item) && !isComplete(item)) {

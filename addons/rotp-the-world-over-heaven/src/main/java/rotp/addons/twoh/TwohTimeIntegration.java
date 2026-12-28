@@ -24,10 +24,9 @@ import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.addons.twoh.overwrite.stand.StandOverwriteMarks;
 import rotp.addons.twoh.overwrite.stand.StandOverwrites;
-import rotp.addons.twoh.time.TwohForeignTimeHud;
 import rotp.addons.twoh.time.TwohPowerImmunity;
-import rotp.addons.twoh.time.TwohTimeImmunity;
 import rotp.addons.twoh.time.TwohZeroing;
+import rotp.addons.twoh.time.ZeroingContest;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.ZeroingEvent;
@@ -42,8 +41,6 @@ final class TwohTimeIntegration {
     static void register() {
         TwohTimeStop.configure(TwohConfig::trueTimeStop, TwohConfig::timeImmunity,
                 TwohConfig::contactNegation, TwohConfig::standEffectImmunity);
-        TwohTimeImmunity.setHudSender(TwohPayloads::send);
-        TwohForeignTimeHud.register();
         TwohTimeStop.setIntrusionFx((intruder, interrupted) -> sendCue(
                 interrupted, fx(FxKind.STOP_INTRUDED, "time", intruder, interrupted)));
         TwohPowerImmunity.setContactFx((body, kind) -> sendCue(
@@ -51,7 +48,7 @@ final class TwohTimeIntegration {
         TwohZeroing.register(new TwohZeroing.Hooks(TwohTimeIntegration::zeroMarks, TwohTimeIntegration::zeroReleasedSkills,
                 TwohRealm::escapeFormingRealm, TwohTimeIntegration::zeroingSealed, TwohTimeIntegration::restoreOtherSelfRecords,
                 TwohTimeIntegration::publishZeroing));
-        ZeroingSpectatorAccess.register(TheWorldOverHeavenAddon.id("player_erasure"), DisplacedPlayers::hasActiveErasure);
+        ZeroingSpectatorAccess.register(TheWorldOverHeavenAddon.id("player_erasure"), DisplacedPlayers::canZeroErasure);
         AbilityRefusals.register(TheWorldOverHeavenAddon.id("zeroing_seal"),
                 (ability, power, user) -> power instanceof StandPower stand && StandOverwrites.isZeroingSealed(stand, ability)
                         ? ConditionCheck.NEGATIVE : null, true);
@@ -78,10 +75,16 @@ final class TwohTimeIntegration {
         return restored;
     }
 
-    static Set<UUID> zeroReleasedSkills(ServerLevel level, AABB region) {
-        Set<UUID> authors = new LinkedHashSet<>(BlackHoleRuntime.zeroInRegion(level, region));
-        TwohKnifeAttack.zeroInRegion(level, region, authors);
-        authors.addAll(TwohAttacks.stopFieldsIn(level, region));
+    /** What has been released and not ended yet, and what is still being charged on the zeroer. */
+    static Set<UUID> zeroReleasedSkills(ZeroingEvent event) {
+        LivingEntity zeroer = event.getUser();
+        ServerLevel level = event.getLevel();
+        AABB region = event.getRegion();
+        Set<UUID> authors = new LinkedHashSet<>(BlackHoleRuntime.zeroInRegion(level, region, zeroer));
+        TwohKnifeAttack.zeroInRegion(level, region, zeroer, authors);
+        authors.addAll(TwohAttacks.stopFieldsIn(level, region, zeroer));
+        authors.addAll(TwohArmament.stopTornadoesIn(level, region, zeroer));
+        authors.addAll(TwohOverwriteCharges.spare(zeroer, writer -> ZeroingContest.mayStop(zeroer, writer, () -> true)));
         return authors;
     }
 

@@ -132,7 +132,7 @@ public final class SetLockAbility
         }
         if (!ActionTargetRange.isEntityWithinRange(
                 ActionTargetRange.standPerformer(user), raw,
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                TheLockTargeting.pressRangeSq(user))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         if ((target.hasData(TheLockAddon.LOCK_STATE)

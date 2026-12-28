@@ -5,6 +5,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
@@ -441,13 +443,14 @@ public final class KraftWorkItemProjectile
             @Nullable BlockHitResult hit) {
         ItemStack stack = getItem();
         if (stack.is(Items.TNT)) {
-            level().explode(
+            LivingEntity owner = getOwner() instanceof LivingEntity living ? living : resolveController();
+            StandBlockBreaking.blast(owner, () -> level().explode(
                     this,
                     getX(),
                     getY(),
                     getZ(),
-                    6.0F,
-                    Level.ExplosionInteraction.TNT);
+                    6.0F * StandUserSize.moveSizeScale(owner),
+                    Level.ExplosionInteraction.TNT));
         }
         else if (stack.getItem() instanceof SpawnEggItem egg
                 && level() instanceof ServerLevel serverLevel) {

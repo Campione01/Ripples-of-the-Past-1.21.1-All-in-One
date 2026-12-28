@@ -18,11 +18,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.api.stand.StandUserSize;
 
 /** Justice fog and puppets, owned by one server and used only on its main thread. */
 public final class JusticeFogPuppet {
 	public static final double RADIUS = 150.0;
-	private static final double RADIUS_SQR = RADIUS * RADIUS;
 	private static final int TICK_INTERVAL = 5;
 	private static final int CLOUDS_PER_BURST = 500;
 	private static final double LAUNCH_SPEED = 2.5;
@@ -35,6 +35,11 @@ public final class JusticeFogPuppet {
 	private final Map<LivingEntity, Set<UUID>> injured = new IdentityHashMap<>();
 	// What a puppet targeted before the fog first gave it a target; a null value is a puppet that had none.
 	private final Map<Mob, LivingEntity> priorTargets = new IdentityHashMap<>();
+
+	/** The fog around this caster, for the caster's size. */
+	static double radius(ServerPlayer caster) {
+		return RADIUS * StandUserSize.stand(caster).rangeScale();
+	}
 
 	public boolean enable(ServerPlayer caster) {
 		return enabled.add(caster.getUUID());
@@ -144,7 +149,7 @@ public final class JusticeFogPuppet {
 		Vec3 launch = caster.getLookAngle().scale(LAUNCH_SPEED);
 		int launched = 0;
 		for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class,
-				caster.getBoundingBox().inflate(RADIUS), candidate -> candidate != caster && candidate.isAlive()
+				caster.getBoundingBox().inflate(radius(caster)), candidate -> candidate != caster && candidate.isAlive()
 						&& candidate.getHealth() < candidate.getMaxHealth() && withinFog(caster, candidate)
 						&& !releasedPuppets.getOrDefault(owner, Set.of()).contains(candidate.getUUID()))) {
 			target.setDeltaMovement(launch);
@@ -192,7 +197,7 @@ public final class JusticeFogPuppet {
 
 	private void tickPuppets(ServerPlayer caster, ServerLevel level) {
 		UUID owner = caster.getUUID();
-		var area = caster.getBoundingBox().inflate(RADIUS);
+		var area = caster.getBoundingBox().inflate(radius(caster));
 		for (Mob mob : level.getEntitiesOfClass(Mob.class, area,
 				candidate -> candidate.isAlive() && isLowHealth(candidate) && withinFog(caster, candidate))) {
 			retain(owner, mob);
@@ -230,11 +235,12 @@ public final class JusticeFogPuppet {
 
 	private static void emitFog(ServerPlayer caster, ServerLevel level) {
 		double y = caster.getY() + caster.getBbHeight() / 2.0;
+		double radius = radius(caster);
 		ThreadLocalRandom random = ThreadLocalRandom.current();
 		for (int i = 0; i < CLOUDS_PER_BURST; i++) {
 			double vertical = random.nextDouble(-1.0, 1.0);
 			double angle = random.nextDouble(0.0, Math.PI * 2.0);
-			double distance = RADIUS * Math.cbrt(random.nextDouble());
+			double distance = radius * Math.cbrt(random.nextDouble());
 			double horizontal = distance * Math.sqrt(1.0 - vertical * vertical);
 			level.sendParticles(ParticleTypes.CLOUD, caster.getX() + horizontal * Math.cos(angle),
 					y + distance * vertical, caster.getZ() + horizontal * Math.sin(angle), 1, 0, 0, 0, 0);
@@ -248,7 +254,8 @@ public final class JusticeFogPuppet {
 	}
 
 	private static boolean withinFog(ServerPlayer caster, LivingEntity target) {
-		return caster.distanceToSqr(target) <= RADIUS_SQR;
+		double radius = radius(caster);
+		return caster.distanceToSqr(target) <= radius * radius;
 	}
 
 	private static boolean isLowHealth(Mob mob) {

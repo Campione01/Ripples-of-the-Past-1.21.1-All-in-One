@@ -1,37 +1,44 @@
 {
   "kiss_summon": {
+    "subtitle": "kiss.subtitle.kiss_summon",
     "sounds": [
       "kiss:kiss_summon"
     ]
   },
   "kiss_summon_voiceline": {
+    "subtitle": "kiss.subtitle.kiss_summon_voiceline",
     "sounds": [
       "kiss:kiss1",
       "kiss:kiss2"
     ]
   },
   "kiss_lianda": {
+    "subtitle": "kiss.subtitle.kiss_lianda",
     "sounds": [
       "kiss:lianda",
       "kiss:lianda1"
     ]
   },
   "kiss_teshuzhongji": {
+    "subtitle": "kiss.subtitle.kiss_teshuzhongji",
     "sounds": [
       "kiss:teshuzhongji"
     ]
   },
   "kiss_zhongji": {
+    "subtitle": "kiss.subtitle.kiss_zhongji",
     "sounds": [
       "kiss:zhongji"
     ]
   },
   "kiss_tiezhi": {
+    "subtitle": "kiss.subtitle.kiss_tiezhi",
     "sounds": [
       "kiss:tiezhi"
     ]
   },
   "kiss_tiezhi2": {
+    "subtitle": "kiss.subtitle.kiss_tiezhi2",
     "sounds": [
       "kiss:tiezhi2"
     ]

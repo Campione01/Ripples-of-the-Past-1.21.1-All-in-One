@@ -1,0 +1,13 @@
+{
+  "structures": [
+    {
+      "structure": "rotp_rokakaka:morioh_wall_eyes",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "rotp_rokakaka:site",
+    "site": "morioh_wall_eyes",
+    "salt": 775014671
+  }
+}

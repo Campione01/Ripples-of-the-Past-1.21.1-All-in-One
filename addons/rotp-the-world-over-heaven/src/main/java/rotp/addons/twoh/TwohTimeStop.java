@@ -20,7 +20,6 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
-import rotp.addons.twoh.net.TwohOvertimePayload;
 import rotp.addons.twoh.time.TwohPowerImmunity;
 import rotp.addons.twoh.time.TwohTimeImmunity;
 import rotp.core.api.timestop.TimeStopAudioContext;
@@ -174,7 +173,7 @@ public final class TwohTimeStop {
             return false;
         }
         var drains = player.serverLevel().getExistingData(OVERTIME).orElseGet(Map::of);
-        return TwohSoulEnergy.get(player) >= overtimeQuote(player, segment.id(), priorExtensions, drains).payment().souls();
+        return TwohSoulEnergy.get(player) >= overtimeQuote(player, segment.id(), priorExtensions, drains).souls();
     }
 
     static boolean payForOvertime(LivingEntity owner, TimeStopState.Instance expiring, int priorExtensions) {
@@ -182,29 +181,23 @@ public final class TwohTimeStop {
             return false;
         }
         var drains = player.serverLevel().getData(OVERTIME);
-        var quote = overtimeQuote(player, expiring.id(), priorExtensions, drains);
-        var payment = quote.payment();
-        var overtime = new PaidOvertime(expiring.id(), payment.souls(), priorExtensions + 1, quote.stepSeconds(),
-                quote.realmFactor() < 1.0, payment.carry());
-        // The core installs the new segment after this callback returns. Report the whole prepaid second with its debit.
-        if (!TwohSoulEnergy.trySpend(player, payment.souls(), overtime.drain(TimeStopOvertimePolicy.EXTENSION_TICKS))) {
+        var payment = overtimeQuote(player, expiring.id(), priorExtensions, drains);
+        if (!TwohSoulEnergy.trySpend(player, payment.souls())) {
             return false;
         }
-        drains.put(player, overtime);
-        publish(player, overtime, true, TimeStopOvertimePolicy.EXTENSION_TICKS);
+        drains.put(player, new PaidOvertime(expiring.id(), payment.souls(), priorExtensions + 1, payment.carry()));
         return true;
     }
 
     /** The price of the next second, for the purchase and for its forecast alike; it reads and writes nothing. */
-    private static OvertimeQuote overtimeQuote(ServerPlayer player, int segmentId, int priorExtensions,
+    private static TwohOvertimePricing.Payment overtimeQuote(ServerPlayer player, int segmentId, int priorExtensions,
             Map<ServerPlayer, PaidOvertime> drains) {
-        int stepSeconds = TwohConfig.TIME_STOP_OVERTIME_DOUBLING_SECONDS.get();
-        long rate = overtimeCost(TwohConfig.TIME_STOP_OVERTIME_BASE.get(), stepSeconds, priorExtensions);
+        long rate = overtimeCost(TwohConfig.TIME_STOP_OVERTIME_BASE.get(),
+                TwohConfig.TIME_STOP_OVERTIME_DOUBLING_SECONDS.get(), priorExtensions);
         var previous = drains.get(player);
         BigDecimal carry = previous != null && previous.id == segmentId ? previous.carry : BigDecimal.ZERO;
         double realmFactor = ownRealmSession.test(player) ? TwohConfig.REALM_SOUL_COST_FACTOR.get() : 1.0;
-        return new OvertimeQuote(stepSeconds, realmFactor,
-                TwohOvertimePricing.quote(rate, TwohConfig.SOUL_COST_MULTIPLIER.get(), realmFactor, carry));
+        return TwohOvertimePricing.quote(rate, TwohConfig.SOUL_COST_MULTIPLIER.get(), realmFactor, carry);
     }
 
     /** For GameTests: whether the level keeps a ledger of the paid seconds at all. */
@@ -223,26 +216,27 @@ public final class TwohTimeStop {
         return level.getData(ModDataAttachmentTypes.TIME_STOP.get());
     }
 
-    static long runningProcessId(ServerPlayer owner) {
+    @Nullable
+    private static PaidOvertime running(ServerPlayer owner) {
         ServerLevel level = owner.serverLevel();
         var overtime = level.getExistingData(OVERTIME).orElseGet(Map::of).get(owner);
-        return overtime != null && !overtime.suspended && activeInstance(level, owner, overtime) != null
-                ? overtime.id : -1;
+        return overtime != null && !overtime.suspended && activeInstance(level, owner, overtime) != null ? overtime : null;
+    }
+
+    static long runningProcessId(ServerPlayer owner) {
+        var overtime = running(owner);
+        return overtime != null ? overtime.id : -1;
+    }
+
+    /** What the second that runs now took, in souls; 0 when no overtime runs. */
+    static long costPerSecond(ServerPlayer owner) {
+        var overtime = running(owner);
+        return overtime != null ? overtime.cost : 0;
     }
 
     static int processElapsedSeconds(ServerPlayer owner) {
         var overtime = owner.serverLevel().getExistingData(OVERTIME).orElseGet(Map::of).get(owner);
         return overtime == null ? 0 : Math.max(0, overtime.seconds - 1);
-    }
-
-    static Drain currentDrain(ServerPlayer owner) {
-        ServerLevel level = owner.serverLevel();
-        var overtime = level.getExistingData(OVERTIME).orElseGet(Map::of).get(owner);
-        if (overtime == null || overtime.suspended) {
-            return Drain.IDLE;
-        }
-        var instance = activeInstance(level, owner, overtime);
-        return instance != null ? overtime.drain(instance.ticksLeft()) : Drain.IDLE;
     }
 
     @Nullable
@@ -275,7 +269,6 @@ public final class TwohTimeStop {
                 else {
                     timeStops.removeInstance(overtime.id, TimeStopLifecycleEvent.RemovalReason.INTERRUPTED);
                 }
-                endHud(owner, overtime);
             }
             else {
                 state(level).endSuspension(owner);
@@ -285,21 +278,15 @@ public final class TwohTimeStop {
 
     private static void onRemoved(TimeStopLifecycleEvent.Removed event) {
         var drains = event.getLevel().getExistingData(OVERTIME).orElseGet(Map::of);
-        var entries = drains.entrySet().iterator();
+        var entries = drains.values().iterator();
         while (entries.hasNext()) {
-            var entry = entries.next();
-            ServerPlayer owner = entry.getKey();
-            PaidOvertime overtime = entry.getValue();
+            PaidOvertime overtime = entries.next();
             if (overtime.id == event.getInstance().id()) {
-                boolean wasDraining = !overtime.suspended;
                 if (event.getReason() == TimeStopLifecycleEvent.RemovalReason.SUSPENDED) {
                     overtime.suspended = true;
                 }
                 else {
                     entries.remove();
-                }
-                if (wasDraining) {
-                    endHud(owner, overtime);
                 }
             }
         }
@@ -316,8 +303,6 @@ public final class TwohTimeStop {
         }
         if (event.isSwiftReentry() && overtime.suspended && isLiveOwner(event.getLevel(), owner)) {
             overtime.suspended = false;
-            TwohSoulEnergy.sync(owner);
-            publish(owner, overtime, true, event.getInstance().ticksLeft());
         }
         else {
             drains.remove(owner);
@@ -341,29 +326,9 @@ public final class TwohTimeStop {
             else if (activeInstance(level, owner, overtime) == null) {
                 // A manual resume can cut the current segment before core fires its Removed event.
                 entries.remove();
-                endHud(owner, overtime);
             }
         }
     }
-
-    private static void endHud(ServerPlayer owner, PaidOvertime overtime) {
-        TwohSoulEnergy.sync(owner);
-        publish(owner, overtime, false, 0);
-    }
-
-    private static void publish(ServerPlayer owner, PaidOvertime overtime, boolean active, int ticksLeft) {
-        int remaining = active ? (int) Math.ceilDiv(overtime.ticksToNextStep(ticksLeft),
-                TimeStopOvertimePolicy.EXTENSION_TICKS) : 0;
-        TwohPayloads.sendOvertime(owner, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, active,
-                overtime.seconds, active ? overtime.cost : 0, overtime.stepSeconds, remaining,
-                active && overtime.realmPrice, TwohSoulEnergy.get(owner), 0));
-    }
-
-    record Drain(long perSecond, int ticksToDoubling) {
-        private static final Drain IDLE = new Drain(0, -1);
-    }
-
-    private record OvertimeQuote(int stepSeconds, double realmFactor, TwohOvertimePricing.Payment payment) {}
 
     /**
      * What the core asks of an overtime policy from 6820779d on, as a type of this module: the core this builds against has
@@ -377,27 +342,14 @@ public final class TwohTimeStop {
         private final int id;
         private final long cost;
         private final int seconds;
-        private final int stepSeconds;
-        private final boolean realmPrice;
         private final BigDecimal carry;
         private boolean suspended;
 
-        private PaidOvertime(int id, long cost, int seconds, int stepSeconds, boolean realmPrice, BigDecimal carry) {
+        private PaidOvertime(int id, long cost, int seconds, BigDecimal carry) {
             this.id = id;
             this.cost = cost;
             this.seconds = seconds;
-            this.stepSeconds = stepSeconds;
-            this.realmPrice = realmPrice;
             this.carry = carry;
-        }
-
-        private Drain drain(int ticksLeft) {
-            return cost > 0 ? new Drain(cost, (int) Math.min(Integer.MAX_VALUE, ticksToNextStep(ticksLeft))) : Drain.IDLE;
-        }
-
-        private long ticksToNextStep(int ticksLeft) {
-            long fullSeconds = stepSeconds - 1L - (seconds - 1) % stepSeconds;
-            return fullSeconds * TimeStopOvertimePolicy.EXTENSION_TICKS + ticksLeft;
         }
     }
 }

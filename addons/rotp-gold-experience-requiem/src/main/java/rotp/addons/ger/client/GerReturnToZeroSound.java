@@ -2,9 +2,11 @@ package rotp.addons.ger.client;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.network.GerRtzPayloads.StartPayload;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Entity;
 
 public final class GerReturnToZeroSound
         extends AbstractTickableSoundInstance {
@@ -21,10 +23,23 @@ public final class GerReturnToZeroSound
         delay = 0;
         volume = 1.0F;
         pitch = 1.0F;
-        x = trigger.center().x;
-        y = trigger.center().y;
-        z = trigger.center().z;
+        followCaster();
         elapsed = trigger.elapsedTicks();
+    }
+
+    private void followCaster() {
+        var level = Minecraft.getInstance().level;
+        Entity caster = level == null ? null : level.getPlayerByUUID(trigger.owner());
+        if (caster == null) {
+            caster = GerRtzClientState.sourceEntity();
+        }
+        if (caster == null) {
+            stop();
+            return;
+        }
+        x = caster.getX();
+        y = caster.getY();
+        z = caster.getZ();
     }
 
     @Override
@@ -42,5 +57,6 @@ public final class GerReturnToZeroSound
         volume = fadeOut > 0 && remaining < fadeOut
                 ? Math.max(0.0F, remaining / (float) fadeOut)
                 : 1.0F;
+        followCaster();
     }
 }

@@ -15,8 +15,9 @@ import rotp.addons.scarymonsters.tool.ToolRow;
 
 public record DinosaurToolsPayload(int used, int cap, int nextRise, List<ToolRow> rows, Result result)
         implements CustomPacketPayload {
+    /** Why a button's press was refused; NONE when it was not, which the rows show, and for a refresh. */
     public enum Result {
-        NONE, REMOVED, REVOKED, NOT_CARRIED, MISSING;
+        NONE, NOT_CARRIED, MISSING;
 
         @Nullable
         public String translationKey() {
@@ -25,7 +26,7 @@ public record DinosaurToolsPayload(int used, int cap, int nextRise, List<ToolRow
     }
 
     public static final int MAX_ROWS = 64;
-    public static final String NETWORK_VERSION = "12";
+    public static final String NETWORK_VERSION = "13";
     public static final Type<DinosaurToolsPayload> TYPE = new Type<>(ScaryMonstersAddon.id("dinosaur_tools"));
     private static final StreamCodec<RegistryFriendlyByteBuf, Result> RESULT_CODEC =
             StreamCodec.of((buffer, result) -> buffer.writeEnum(result), buffer -> buffer.readEnum(Result.class));

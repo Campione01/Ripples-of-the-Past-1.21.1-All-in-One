@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_detonator": {
+      "conditions": {
+        "items": [
+          {
+            "items": "rotp_sbr_extras:detonator"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "rotp_sbr_extras:detonator_reset"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_detonator"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "rotp_sbr_extras:detonator_reset"
+    ]
+  }
+}

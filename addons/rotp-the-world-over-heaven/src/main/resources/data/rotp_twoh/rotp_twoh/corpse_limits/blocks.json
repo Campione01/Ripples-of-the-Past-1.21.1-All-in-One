@@ -72,5 +72,145 @@
         "total": 64
       }
     }
+  },
+  "block_open": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_lit": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_ripe": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_hatch": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_full": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_count": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_facing": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_power": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_wet": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
+  },
+  "block_half": {
+    "base": {
+      "cube_radius": 1,
+      "vein": false,
+      "vein_blocks": 0
+    },
+    "parts": {
+      "ears": {
+        "cube_radius": 3,
+        "vein": true,
+        "vein_blocks": 64
+      }
+    }
   }
 }

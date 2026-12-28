@@ -1,0 +1,18 @@
+{
+  "entity.rotp_lovers.lovers": "Lovers",
+  "stand.rotp_lovers.lovers": "Lovers",
+  "rotp_lovers.ability.into_entity": "Войти в существо",
+  "rotp_lovers.ability.retract": "Выйти из существа",
+  "rotp_lovers.message.target_occupied": "Lovers уже внутри этой цели",
+  "rotp_lovers.message.invalid_target": "Lovers не может войти в эту цель",
+  "rotp_lovers.message.no_link": "Lovers ни с кем не связан",
+  "rotp_lovers.config.multiple_damage": "Множитель урона",
+  "rotp_lovers.subtitle.void": "Lovers появляется",
+  "death.attack.rotp_lovers.lovers_feedback": "%1$s был повержен Lovers",
+  "death.attack.rotp_lovers.lovers_feedback.player": "%1$s был повержен Lovers игрока %2$s",
+  "rotp_lovers.configuration.title": "RotP — Конфигурация Lovers",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml": "Общие настройки",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "Общая конфигурация Lovers",
+  "rotp_lovers.configuration.Lovers Settings": "Настройки Lovers",
+  "rotp_lovers.config.multiple_damage.tooltip": "Множитель урона для атак, переносимых на существо с Lovers внутри."
+}

@@ -21,7 +21,8 @@ public final class ShadowTheWorldNullification {
     @SubscribeEvent
     public static void onOthers(StandNullificationEvent.Others event) {
         for (LivingEntity entity : event.getLevel().getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                entity -> !event.isCaster(entity) && entity.hasEffect(ShadowTheWorldAddon.KNOCKDOWN))) {
+                entity -> (entity == event.getTarget() || !event.isCaster(entity))
+                        && entity.hasEffect(ShadowTheWorldAddon.KNOCKDOWN))) {
             entity.removeEffect(ShadowTheWorldAddon.KNOCKDOWN);
         }
     }

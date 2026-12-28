@@ -1,0 +1,20 @@
+{
+  "entity.rotp_tl.the_lock": "The Lock",
+  "stand.rotp_tl.the_lock": "The Lock",
+  "item.rotp_tl.the_lock": "The Lock",
+  "effect.rotp_tl.lock_effect": "The Lock",
+  "action.rotp_tl.the_lock_set_lock": "Schloss anlegen",
+  "action.rotp_tl.the_lock_remove_lock": "Schloss entfernen",
+  "action.rotp_tl.the_lock_check_target": "Ziel prüfen",
+  "rotp_tl.ability.the_lock_set_lock": "Schloss anlegen",
+  "rotp_tl.ability.the_lock_remove_lock": "Schloss entfernen",
+  "rotp_tl.ability.the_lock_check_target": "Ziel prüfen",
+  "rotp_tl.message.no_target": "Kein Ziel in Reichweite",
+  "rotp_tl.message.target_locked": "Trägt bereits ein Schloss",
+  "rotp_tl.message.no_locked_target": "Niemand in der Nähe trägt ein Schloss",
+  "rotp_tl.message.player_target_required": "Nur Spieler können geprüft werden",
+  "rotp_tl.message.valuable_slots": "%1$s trägt %2$s Stapel Wertsachen",
+  "jojo.message.action_condition.the_lock_not_summoned": "Rufe zuerst The Lock",
+  "death.attack.self.harm.lock": "%1$s wurde von %1$s getötet",
+  "death.attack.self.harm.lock.item": "%1$s wurde von %1$s mit %3$s getötet"
+}

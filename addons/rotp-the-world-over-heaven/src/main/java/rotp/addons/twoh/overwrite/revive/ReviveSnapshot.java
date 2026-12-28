@@ -17,7 +17,6 @@ import javax.annotation.Nullable;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
@@ -29,8 +28,6 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.tags.TagKey;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.monster.Enemy;
@@ -39,6 +36,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import org.slf4j.Logger;
+import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.core.api.creature.CreatureBonds;
@@ -47,7 +45,7 @@ import rotp.core.api.entity.EntityStateRestore;
 import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.api.stand.StandSlots;
 
-/** The pre-contact state. Possession slots and transferable powers are restored from the death instead. */
+/** State at registration. Possession slots and transferable powers come from the death. */
 public record ReviveSnapshot(UUID identity, ResourceLocation type, Component name, ReviveRecords.Category category,
                              float maxHealth, int kindBits, long gameTime, long wallTime, CompoundTag tag) {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -61,11 +59,8 @@ public record ReviveSnapshot(UUID identity, ResourceLocation type, Component nam
             ATTACHMENTS + "." + OVERWRITES);
     private static final Set<String> PLAYER_FIELDS = Set.of(
             "Health", "MaxHealth", "foodLevel", "foodSaturationLevel", "active_effects", "playerGameType");
-    private static final TagKey<EntityType<?>> HUMANOIDS =
-            TagKey.create(Registries.ENTITY_TYPE, ResourceLocation.fromNamespaceAndPath("rotp_twoh", "soul_humanoids"));
 
     public static final int DEFAULT_MAX_BYTES = 262_144;
-    public static final int REFRESH_TICKS = 20;
     public static final int BOSS = 1;
     public static final int STAND_USER = 1 << 1;
     public static final int PLAYER = 1 << 2;
@@ -119,11 +114,7 @@ public record ReviveSnapshot(UUID identity, ResourceLocation type, Component nam
         return category == ReviveRecords.Category.PLAYER ? GameType.byId(tag.getInt("playerGameType")) : null;
     }
 
-    public boolean canRefreshAt(long now) {
-        return now < gameTime || now - gameTime >= REFRESH_TICKS;
-    }
-
-    /** Called before damage, then retained by the caller only when the contact is accepted. */
+    /** A size refusal leaves the previous registration untouched. */
     @Nullable
     public static ReviveSnapshot capture(UUID author, LivingEntity entity, Rules rules, int maxBytes) {
         if (!(entity.level() instanceof ServerLevel level)) {
@@ -139,7 +130,7 @@ public record ReviveSnapshot(UUID identity, ResourceLocation type, Component nam
             tag = EntityStateRestore.capture(entity).tag();
             category = author.equals(ownerOf(entity, tag, rules.ownerPaths().get(type)))
                     ? ReviveRecords.Category.FOLLOWER : ReviveRecords.Category.GENERAL;
-            tag.put("active_effects", captureEffects(entity));
+            putLastingEffects(entity, tag);
             scrubMob(tag, rules);
         }
         int bytes = encodedBytes(tag);
@@ -164,7 +155,7 @@ public record ReviveSnapshot(UUID identity, ResourceLocation type, Component nam
         if (entity instanceof ServerPlayer) {
             bits |= PLAYER;
         }
-        if (entity.getType().is(HUMANOIDS) || entity.getType().is(SinnerQuotas.SINNERS)) {
+        if (TwohSoulEnergy.isHumanoid(entity) || entity.getType().is(SinnerQuotas.SINNERS)) {
             bits |= HUMANOID;
         }
         if (entity instanceof Enemy) {
@@ -179,25 +170,44 @@ public record ReviveSnapshot(UUID identity, ResourceLocation type, Component nam
         tag.putFloat("MaxHealth", player.getMaxHealth());
         tag.putInt("foodLevel", player.getFoodData().getFoodLevel());
         tag.putFloat("foodSaturationLevel", player.getFoodData().getSaturationLevel());
-        tag.put("active_effects", captureEffects(player));
+        putLastingEffects(player, tag);
         tag.putInt("playerGameType", player.gameMode.getGameModeForPlayer().getId());
         return tag;
     }
 
-    private static ListTag captureEffects(LivingEntity entity) {
+    /** Of the effects on it only those that may come back with it. */
+    public static void putLastingEffects(LivingEntity entity, CompoundTag state) {
         ListTag effects = new ListTag();
         LivingOverwriteHandlers.permanentSnapshotEffects(entity).forEach(effect -> effects.add(effect.save()));
-        return effects;
+        state.put("active_effects", effects);
     }
 
-    /** An entry without a Value clears that path from the mark. */
+    /**
+     * Takes out of a mob's saved state what cannot come back with it: its things, its riders and what holds only for this
+     * life. A state from the moment of the death needs nothing else.
+     */
+    public static void makeReturnable(CompoundTag state, Rules rules) {
+        scrubMob(state, rules);
+        dropWrittenModifiers(state);
+    }
+
+    private static void dropWrittenModifiers(CompoundTag state) {
+        ListTag attributes = state.getList("attributes", Tag.TAG_COMPOUND);
+        for (int i = 0; i < attributes.size(); i++) {
+            ListTag modifiers = attributes.getCompound(i).getList("modifiers", Tag.TAG_COMPOUND);
+            modifiers.removeIf(modifier -> modifier instanceof CompoundTag data
+                    && data.getString("id").startsWith("rotp_twoh:ow/"));
+        }
+    }
+
+    /** An entry without a Value clears that path from the registered snapshot. */
     public static CompoundTag captureDeathOverlay(LivingEntity entity, Rules rules) {
         CompoundTag overlay = new CompoundTag();
         if (entity instanceof ServerPlayer) {
             return overlay;
         }
         CompoundTag state = EntityStateRestore.capture(entity).tag();
-        state.put("active_effects", captureEffects(entity));
+        putLastingEffects(entity, state);
         scrubMob(state, rules);
         ListTag entries = new ListTag();
         for (String path : rules.atDeathPaths()) {
@@ -219,7 +229,7 @@ public record ReviveSnapshot(UUID identity, ResourceLocation type, Component nam
             throw new IllegalStateException("A player revive may not load entity NBT");
         }
         CompoundTag prepared = tag();
-        // An absent overlay must not recover powers from the mark.
+        // An absent overlay must not recover powers from the registered snapshot.
         for (String path : DEATH_ATTACHMENTS) {
             replacePath(prepared, path, null);
         }
@@ -228,12 +238,7 @@ public record ReviveSnapshot(UUID identity, ResourceLocation type, Component nam
             CompoundTag entry = entries.getCompound(i);
             replacePath(prepared, entry.getString("Path"), entry.get("Value"));
         }
-        ListTag attributes = prepared.getList("attributes", Tag.TAG_COMPOUND);
-        for (int i = 0; i < attributes.size(); i++) {
-            ListTag modifiers = attributes.getCompound(i).getList("modifiers", Tag.TAG_COMPOUND);
-            modifiers.removeIf(modifier -> modifier instanceof CompoundTag data
-                    && data.getString("id").startsWith("rotp_twoh:ow/"));
-        }
+        dropWrittenModifiers(prepared);
         prepared.putUUID("UUID", identity);
         return prepared;
     }
@@ -355,7 +360,7 @@ public record ReviveSnapshot(UUID identity, ResourceLocation type, Component nam
         return item != null && BuiltInRegistries.ITEM.get(item) != Items.AIR;
     }
 
-    private static int encodedBytes(CompoundTag tag) {
+    static int encodedBytes(CompoundTag tag) {
         try (var output = new DataOutputStream(OutputStream.nullOutputStream())) {
             NbtIo.write(tag, output);
             return output.size();

@@ -5,6 +5,9 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.PowerData;
@@ -12,6 +15,7 @@ import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.zombie.ZombieData;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -22,6 +26,7 @@ import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 
 public final class PlayerPowerMobGoal
         extends AbstractPowerMobGoal<PlayerPower> {
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     public PlayerPowerMobGoal(Mob mob) {
         super(mob, MobPowerUtil.PLAYER_POWER_HELD_KEY_TAG);
@@ -78,7 +83,12 @@ public final class PlayerPowerMobGoal
 
     @Override
     protected double maximumTargetRange(PlayerPower power) {
-        return 32.0D;
+        return 32.0D * StandUserSize.power(mob).rangeScale();
+    }
+
+    @Override
+    protected double comboScale(PlayerPower power) {
+        return StandUserSize.power(mob).reachScale();
     }
 
     @Override
@@ -165,7 +175,8 @@ public final class PlayerPowerMobGoal
                     ? percentage < threshold
                     : percentage > threshold;
         }
-        catch (NumberFormatException ignored) {
+        catch (NumberFormatException notNumber) {
+            LogOnce.warn(LOGGER, condition, "Condition \"{}\" cannot be read; its step is never used", condition);
             return false;
         }
     }

@@ -19,4 +19,5 @@ sourceSets {
 
 dependencies {
     compileOnly sourceSets.stubs.output
+    compileOnly project(':rotp-anubis')
 }

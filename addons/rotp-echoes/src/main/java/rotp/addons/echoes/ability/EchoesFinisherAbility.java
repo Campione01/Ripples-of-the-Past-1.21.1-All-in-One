@@ -1,5 +1,7 @@
 package rotp.addons.echoes.ability;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -12,6 +14,7 @@ import rotp.core.subsystems.target.HitResultUtil;
 
 import rotp.addons.echoes.state.EchoesGravityService;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
@@ -64,27 +67,29 @@ public final class EchoesFinisherAbility extends StandEntityHeavyPunchAbility {
                     || !(getPowerUser() instanceof ServerPlayer player)) {
                 return;
             }
+            double range = RANGE * StandUserSize.stand(player).reachScale();
             ActionTarget aimed = HitResultUtil.clip(
                     player.getEyePosition(),
                     player.getLookAngle(),
-                    RANGE,
-                    RANGE,
+                    range,
+                    range,
                     player.level(),
-                    entity -> entity instanceof LivingEntity
-                            && entity.isAlive()
-                            && entity != player
-                            && entity != stand,
+                    entity -> TargetContacts.owner(entity) instanceof LivingEntity living
+                            && living.isAlive()
+                            && living != player
+                            && living != stand,
                     player,
                     0.0D);
-            if (!(aimed.getMainEntity() instanceof LivingEntity target) || stand.distanceTo(target) > RANGE) {
+            Entity contact = aimed.getEntity();
+            if (!(aimed.getMainEntity() instanceof LivingEntity target) || stand.distanceTo(contact) > range) {
                 return;
             }
             // master FinisherAction: switchSkill(FREEZE) ends self-freeze or gravity infuse
             if (mode == Mode.ACT3) {
                 EchoesGravityService.onAct3FinisherHit(player);
             }
-            for (int hit = 0; hit < HITS && target.isAlive(); hit++) {
-                target.hurt(player.damageSources().playerAttack(player), DAMAGE_PER_HIT);
+            for (int hit = 0; hit < HITS && target.isAlive() && !contact.isRemoved(); hit++) {
+                contact.hurt(player.damageSources().playerAttack(player), DAMAGE_PER_HIT);
             }
             // master GravityFreezeAction.startFreeze
             if (mode == Mode.ACT3) {

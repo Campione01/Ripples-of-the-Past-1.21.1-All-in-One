@@ -76,9 +76,9 @@ public final class WhiteAlbumEpicFightCompat {
                 float yRot,
                 float xRot,
                 float partialTick) {
-            WhiteAlbumVisuals.RenderState state =
-                    WhiteAlbumVisuals.resolve(
-                            entity, partialTick);
+            WhiteAlbumVisuals.RenderState state = shield
+                    ? WhiteAlbumVisuals.resolveWearable(entity, partialTick)
+                    : WhiteAlbumVisuals.resolve(entity, partialTick);
             if (state == null
                     || state.controller().isStandBlocking()
                             != shield) {
@@ -91,9 +91,7 @@ public final class WhiteAlbumEpicFightCompat {
             SkinnedMesh mesh = (
                     slim ? Meshes.ALEX : Meshes.BIPED).get();
             ResourceLocation texture = shield
-                    ? slim
-                            ? WhiteAlbumVisuals.SHIELD_SLIM
-                            : WhiteAlbumVisuals.SHIELD_DEFAULT
+                    ? WhiteAlbumVisuals.SHIELD_DEFAULT
                     : slim
                             ? WhiteAlbumVisuals.SUIT_SLIM
                             : WhiteAlbumVisuals.SUIT_DEFAULT;

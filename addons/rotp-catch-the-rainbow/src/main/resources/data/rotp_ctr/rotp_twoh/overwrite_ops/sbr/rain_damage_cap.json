@@ -1,0 +1,38 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "self",
+    "player",
+    "mob",
+    "stand"
+  ],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 1,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_ctr:rain",
+    "inputs": {
+      "caster": {
+        "kind": "choice",
+        "required": false
+      }
+    }
+  },
+  "voice": "release",
+  "category": "living",
+  "magnitude": {
+    "min": 0,
+    "max": 4,
+    "step": 0.25,
+    "default": 2,
+    "reference": 1,
+    "exponent": 0,
+    "unit": "health"
+  }
+}

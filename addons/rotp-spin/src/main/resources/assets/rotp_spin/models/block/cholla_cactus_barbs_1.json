@@ -1,0 +1,160 @@
+{
+  "ambientocclusion": false,
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "rotp_spin:block/cholla_cactus",
+    "stem": "rotp_spin:block/cholla_cactus"
+  },
+  "elements": [
+    {
+      "name": "High tip spines",
+      "from": [
+        4.01,
+        8.08,
+        5.85
+      ],
+      "to": [
+        11.01,
+        15.08,
+        5.85
+      ],
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            14,
+            9,
+            7,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            14,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "High tip cross",
+      "from": [
+        7.51,
+        8.08,
+        2.35
+      ],
+      "to": [
+        7.51,
+        15.08,
+        9.35
+      ],
+      "faces": {
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            0,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            9,
+            7,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "East tip spines",
+      "from": [
+        8.83,
+        5.09,
+        8.42
+      ],
+      "to": [
+        15.83,
+        12.09,
+        8.42
+      ],
+      "rotation": {
+        "origin": [
+          12.33,
+          6.09,
+          8.42
+        ],
+        "axis": "x",
+        "angle": -22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            14,
+            9,
+            7,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            14,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "East tip cross",
+      "from": [
+        12.33,
+        5.09,
+        4.92
+      ],
+      "to": [
+        12.33,
+        12.09,
+        11.92
+      ],
+      "rotation": {
+        "origin": [
+          12.33,
+          6.09,
+          8.42
+        ],
+        "axis": "x",
+        "angle": -22.5
+      },
+      "faces": {
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            0,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            9,
+            7,
+            16
+          ]
+        }
+      }
+    }
+  ]
+}

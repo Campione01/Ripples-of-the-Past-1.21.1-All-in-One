@@ -2,6 +2,7 @@ package rotp.addons.spin.equipment;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -28,8 +29,10 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import rotp.addons.spin.SpinAddon;
+import rotp.addons.spin.client.render.SteelBallRenderer;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.addons.spin.item.WreckingBallItem;
+import rotp.core.api.client.render.BodyJoints;
 
 final class SpinWearableRenderer {
     private static final ResourceLocation CLOAK_TEXTURE = SpinAddon.id("textures/entity/gyros_cloak.png");
@@ -113,7 +116,10 @@ final class SpinWearableRenderer {
             panel.xRot = Mth.clamp(base + amplitude * Mth.sin(age * speed + i * 2.1F), 0.0F, 95.0F) * DEGREES;
             panel.zRot = ((1 - i) * 24.0F * state.open + lean) * DEGREES;
         }
+        pose.pushPose();
+        BodyJoints.toChest(model, pose);
         cloak.render(pose, buffers.getBuffer(RenderType.entityCutoutNoCull(CLOAK_TEXTURE)), light, OverlayTexture.NO_OVERLAY);
+        pose.popPose();
     }
 
     private static boolean isSailing(LivingEntity wearer) {
@@ -153,18 +159,43 @@ final class SpinWearableRenderer {
         hips.setPos(0.0F, (model.leftLeg.y + model.rightLeg.y) / 2.0F - 12.0F,
                 (model.leftLeg.z + model.rightLeg.z) / 2.0F - 0.1F);
         hips.yRot = model.body.yRot;
+        pose.pushPose();
+        if (BodyJoints.isInClip(model)) {
+            // Both hang from the waist then; the legs go their own way.
+            BodyJoints.toChest(model, pose);
+            model.body.translateAndRotate(pose);
+            BodyJoints.belowWaist(model, pose);
+            belt.loadPose(PartPose.ZERO);
+            hips.loadPose(PartPose.offset(0.0F, 0.0F, -0.1F));
+        }
         List<ItemStack> balls = GyrosHolsterItem.contents(stack);
-        setBall(hips, "right", balls.isEmpty() ? ItemStack.EMPTY : balls.get(0));
-        setBall(hips, "left", balls.size() < 2 ? ItemStack.EMPTY : balls.get(1));
+        setBall(hips, "right", 4, balls.isEmpty() ? ItemStack.EMPTY : balls.get(0), pose, buffers, light);
+        setBall(hips, "left", -4, balls.size() < 2 ? ItemStack.EMPTY : balls.get(1), pose, buffers, light);
         VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(HOLSTER_TEXTURE));
         belt.render(pose, vertices, light, OverlayTexture.NO_OVERLAY);
         hips.render(pose, vertices, light, OverlayTexture.NO_OVERLAY);
+        pose.popPose();
     }
 
-    private static void setBall(ModelPart hips, String side, ItemStack ball) {
+    private static void setBall(ModelPart hips, String side, int x, ItemStack ball,
+            PoseStack pose, MultiBufferSource buffers, int light) {
         boolean wrecking = ball.getItem() instanceof WreckingBallItem;
-        hips.getChild(side + "_steel").visible = !ball.isEmpty() && !wrecking;
+        boolean steel = ball.is(SpinAddon.STEEL_BALL.get());
+        hips.getChild(side + "_steel").visible = !ball.isEmpty() && !wrecking && !steel;
         hips.getChild(side + "_wrecking").visible = wrecking;
+        if (steel) {
+            pose.pushPose();
+            try {
+                hips.translateAndRotate(pose);
+                pose.translate(x / 16.0F, 12.0F / 16, -3.8F / 16);
+                pose.mulPose(Axis.XP.rotationDegrees(180));
+                // Fit the original two-unit holster opening.
+                pose.scale(0.5F, 0.5F, 0.5F);
+                SteelBallRenderer.drawSteelItem(ball, pose, buffers, light, OverlayTexture.NO_OVERLAY);
+            } finally {
+                pose.popPose();
+            }
+        }
     }
 
     private static final class CloakState {

@@ -1,0 +1,13 @@
+{
+  "type": "rotp_sbr_extras:explosives_shapeless",
+  "category": "equipment",
+  "ingredients": [
+    {
+      "item": "rotp_sbr_extras:kamikaze_belt"
+    }
+  ],
+  "result": {
+    "count": 8,
+    "id": "rotp_sbr_extras:explosive"
+  }
+}

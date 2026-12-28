@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rotp_sw:go_beyond", "required": false },
+    { "id": "rotp_twoh:black_hole", "required": false },
+    { "id": "rotp_t:nail_air_blade", "required": false }
+  ]
+}

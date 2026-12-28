@@ -2,14 +2,18 @@ package rotp.addons.twoh;
 
 import java.math.BigDecimal;
 import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
@@ -19,7 +23,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.entity.PartEntity;
@@ -30,12 +34,17 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.api.EraseProbe;
 import rotp.addons.twoh.net.OverwriteWire;
-import rotp.addons.twoh.net.TwohOvertimePayload;
+import rotp.addons.twoh.overwrite.HostileWrites;
+import rotp.addons.twoh.overwrite.conversion.ConversionService;
+import rotp.addons.twoh.overwrite.conversion.ConversionService.RecordView;
+import rotp.addons.twoh.overwrite.conversion.body.Walkers;
+import rotp.addons.twoh.overwrite.undo.WriteRun;
 import rotp.addons.twoh.realm.RealmPricing;
 import rotp.addons.twoh.worldrules.TwohWorldRuleHooks;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Denial;
 import rotp.core.api.entity.LifeClassifier;
-import rotp.core.api.history.SilentBlocks;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -61,6 +70,7 @@ final class TwohFistErasure {
         var bus = NeoForge.EVENT_BUS;
         bus.addListener(TwohFistErasure::onLevelTick);
         bus.addListener(TwohFistErasure::onLogout);
+        bus.addListener(TwohFistErasure::onDimensionChange);
         bus.addListener(EventPriority.LOWEST, TwohFistErasure::onDeath);
         bus.addListener(TwohFistErasure::onServerStopping);
     }
@@ -70,7 +80,11 @@ final class TwohFistErasure {
     }
 
     static Start start(ServerPlayer owner) {
-        if (!enabled(owner)) {
+        return start(owner, 0);
+    }
+
+    static Start start(ServerPlayer owner, int holdSeconds) {
+        if (holdSeconds < 0 || !enabled(owner)) {
             return Start.DISABLED;
         }
         if (ACTIVE.containsKey(owner)) {
@@ -80,10 +94,7 @@ final class TwohFistErasure {
         if (!TwohSoulEnergy.trySpend(owner, payment.souls())) {
             return Start.NO_SOULS;
         }
-        var active = new Active(owner, nextId++, owner.serverLevel().getGameTime(), payment.carry());
-        ACTIVE.put(owner, active);
-        publish(active, true);
-        TwohPayloads.syncOverwrites(owner);
+        ACTIVE.put(owner, new Active(owner, nextId++, owner.serverLevel().getGameTime(), holdSeconds, payment.carry()));
         return Start.STARTED;
     }
 
@@ -92,15 +103,15 @@ final class TwohFistErasure {
         return active == null ? -1 : active.id;
     }
 
-    static long drainPerSecond(ServerPlayer owner) {
-        var active = ACTIVE.get(owner);
-        return active == null ? 0 : quote(owner, SECOND_COST, active.carry).souls();
-    }
-
     static @Nullable OverwriteWire.Process pageProcess(ServerPlayer owner) {
         var active = ACTIVE.get(owner);
-        return active == null ? null : new OverwriteWire.Process(active.id, TheWorldOverHeavenAddon.id("fist_erase"),
-                quote(owner, SECOND_COST, active.carry).souls(), (int) (elapsedTicks(active) / TICKS_PER_SECOND));
+        if (active == null) {
+            return null;
+        }
+        long elapsed = elapsedTicks(active);
+        return new OverwriteWire.Process(active.id, TheWorldOverHeavenAddon.id("fist_erase"),
+                quote(owner, SECOND_COST, active.carry).souls(), (int) (elapsed / TICKS_PER_SECOND),
+                active.remainingTicks(elapsed));
     }
 
     static boolean end(ServerPlayer owner, long id) {
@@ -112,28 +123,42 @@ final class TwohFistErasure {
         return true;
     }
 
-    static boolean canEraseTarget(StandEntity stand, Entity target) {
+    static boolean canEraseTarget(StandEntity stand, Entity contact) {
+        Entity target = TargetContacts.owner(contact);
         var active = forStrike(stand);
-        return active != null && target != active.owner && target.level() == stand.level()
+        return active != null && contact.level() == stand.level() && contact.isAlive() && !contact.isSpectator()
+                && target != active.owner && target.level() == stand.level()
                 && target.isAlive() && !target.isSpectator()
-                && !target.getType().is(IMMUNE_ENTITY) && ERASABLE_LIFE.test(target)
+                && !target.getType().is(IMMUNE_ENTITY) && !HostileWrites.hasWholeCorpse(active.owner, target)
+                && ERASABLE_LIFE.test(target)
                 && !ownProjectile(stand, active.owner, target)
                 && !(target instanceof LivingEntity living && StandEntity.isStandAttackInvulnerable(living))
                 && target.getSelfAndPassengers().noneMatch(Player.class::isInstance)
-                && !StandProof.carriesProtected(target);
+                && !ObjectErasure.protectedContents(active.owner, target);
     }
 
     /** Call at an admitted direct stand strike, before its ordinary damage. True consumes the entity impact. */
-    static boolean entityHit(StandEntity stand, @Nullable Entity target) {
-        if (target == null || !canEraseTarget(stand, target)) {
+    static boolean entityHit(StandEntity stand, @Nullable Entity contact) {
+        if (contact == null || !canEraseTarget(stand, contact)) {
             return false;
+        }
+        Entity target = TargetContacts.owner(contact);
+        var active = ACTIVE.get(stand.getUser());
+        var being = ConversionService.being(active.owner.serverLevel(), target).filter(RecordView::vessel);
+        if (being.isPresent()) {
+            active.spare(being.get());
+            return true;
         }
         target.ejectPassengers();
         if (target.isVehicle()) {
             return false;
         }
-        target.discard();
-        return target.isRemoved();
+        active = ACTIVE.get(stand.getUser());
+        if (active == null || !active.run.take(target)) {
+            return false;
+        }
+        TwohWriteFx.erased(active.owner, target, target.position());
+        return true;
     }
 
     /** True consumes an active fist's block impact even when the erasure is refused. */
@@ -152,6 +177,16 @@ final class TwohFistErasure {
                 || !level.getWorldBorder().isWithinBounds(pos)) {
             return true;
         }
+        // A walking block that has settled is still the being it is.
+        var settled = Walkers.settledAt(level, pos);
+        if (settled != null) {
+            return entityHit(stand, settled);
+        }
+        var being = ConversionService.being(level, pos);
+        if (being.isPresent()) {
+            active.spare(being.get());
+            return true;
+        }
 
         var block = level.getBlockState(pos);
         float hardness = block.getDestroySpeed(level, pos);
@@ -161,8 +196,11 @@ final class TwohFistErasure {
                 && !TwohWorldRuleHooks.deniesBlockChange(level, pos, Denial.BLOCK_BREAK, active.owner)
                 && EraseProbe.allows(level, pos, block, active.owner)
                 && ACTIVE.get(active.owner) == active && level.getBlockState(pos) == block
-                && SilentBlocks.set(level, pos, Blocks.AIR.defaultBlockState())) {
+                && StandBlockBreaking.hit(level, pos, active.owner)
+                && active.run.erase(pos)) {
+            active.run.finish();
             active.erasedBlocks.addLast(now);
+            TwohWriteFx.erased(active.owner, null, Vec3.atCenterOf(pos));
         }
         return true;
     }
@@ -185,8 +223,7 @@ final class TwohFistErasure {
     private static boolean enabled(ServerPlayer owner) {
         return owner.server.isSameThread() && owner.isAlive() && !owner.isRemoved() && !owner.isSpectator()
                 && TwohConfig.enabled() && TheWorldOverHeavenAddon.isTwoh(owner)
-                && !TwohConfig.value(TwohConfig.OVERWRITE_BLOCKED_DIMENSIONS)
-                        .contains(owner.level().dimension().location().toString());
+                && !TwohConfig.overwriteBlocked(owner.level());
     }
 
     private static double realmFactor(ServerPlayer owner) {
@@ -202,13 +239,9 @@ final class TwohFistErasure {
         return Math.max(0, active.owner.serverLevel().getGameTime() - active.started);
     }
 
-    private static long capTicks() {
-        return TICKS_PER_SECOND * (long) TwohConfig.value(TwohConfig.FIST_ERASE_MAX_SECONDS);
-    }
-
     private static boolean advance(Active active) {
         long elapsed = elapsedTicks(active);
-        if (!enabled(active.owner) || elapsed > capTicks()) {
+        if (!enabled(active.owner) || elapsed > active.limitTicks()) {
             finish(active);
             return false;
         }
@@ -222,7 +255,6 @@ final class TwohFistErasure {
             }
             active.paidSeconds++;
             active.carry = payment.carry();
-            publish(active, true);
         }
         return true;
     }
@@ -232,13 +264,19 @@ final class TwohFistErasure {
             return;
         }
         for (var active : List.copyOf(ACTIVE.values())) {
-            if (active.owner.level() == level && advance(active) && elapsedTicks(active) >= capTicks()) {
-                finish(active);
+            if (active.owner.level() == level && advance(active) && elapsedTicks(active) >= active.limitTicks()) {
+                end(active.owner, active.id);
             }
         }
     }
 
     private static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer owner) {
+            stop(owner);
+        }
+    }
+
+    private static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer owner) {
             stop(owner);
         }
@@ -262,19 +300,7 @@ final class TwohFistErasure {
     }
 
     private static void finish(Active active) {
-        if (ACTIVE.remove(active.owner, active)) {
-            publish(active, false);
-            TwohPayloads.syncOverwrites(active.owner);
-        }
-    }
-
-    private static void publish(Active process, boolean active) {
-        var owner = process.owner;
-        int seconds = (int) (Math.min(elapsedTicks(process), capTicks()) / TICKS_PER_SECOND);
-        TwohPayloads.sendOvertime(owner, new TwohOvertimePayload(TwohOvertimePayload.Kind.FIST_ERASE, active,
-                seconds, active ? quote(owner, SECOND_COST, process.carry).souls() : 0,
-                0, 0, active && realmFactor(owner) < 1.0, TwohSoulEnergy.get(owner), 0));
-        TwohSoulEnergy.sync(owner);
+        ACTIVE.remove(active.owner, active);
     }
 
     private static Predicate<Entity> classifier() {
@@ -300,15 +326,37 @@ final class TwohFistErasure {
         private final ServerPlayer owner;
         private final long id;
         private final long started;
+        private final int holdSeconds;
+        /** All that these fists erase is one row of his list. */
+        private final WriteRun run;
         private final ArrayDeque<Long> erasedBlocks = new ArrayDeque<>(BLOCKS_PER_SECOND);
+        private final Set<UUID> spared = new HashSet<>();
         private int paidSeconds = 1;
         private BigDecimal carry;
 
-        private Active(ServerPlayer owner, long id, long started, BigDecimal carry) {
+        private Active(ServerPlayer owner, long id, long started, int holdSeconds, BigDecimal carry) {
             this.owner = owner;
             this.id = id;
             this.started = started;
+            this.holdSeconds = holdSeconds;
             this.carry = carry;
+            run = new WriteRun(owner, TheWorldOverHeavenAddon.id("fist_erase"), null);
+        }
+
+        /** These fists erase only what is not alive, and this thing is. He is told once, not at every blow. */
+        private void spare(RecordView being) {
+            if (spared.add(being.subject())) {
+                owner.displayClientMessage(Component.translatable("overwrite.rotp_twoh.state.being_inside"), true);
+            }
+        }
+
+        private long limitTicks() {
+            int cap = TwohConfig.value(TwohConfig.FIST_ERASE_MAX_SECONDS);
+            return (long) TICKS_PER_SECOND * (holdSeconds == 0 ? cap : Math.min(holdSeconds, cap));
+        }
+
+        private long remainingTicks(long elapsed) {
+            return holdSeconds == 0 ? -1 : Math.max(0, limitTicks() - elapsed);
         }
     }
 }

@@ -202,8 +202,7 @@ public final class MobSkillUnlockGameTests {
                 EntityType.HUSK, new BlockPos(1, 2, 1));
         mob.setNoGravity(true);
         helper.assertTrue(
-                MobPowerUtil.grantStand(
-                        mob, ModStands.THE_WORLD.get(), true),
+                MobStandPoolGameTests.grantForTest(mob, ModStands.THE_WORLD.get()),
                 "Could not give the mob The World.");
         StandPower power = StandPower.get(mob);
         helper.assertTrue(

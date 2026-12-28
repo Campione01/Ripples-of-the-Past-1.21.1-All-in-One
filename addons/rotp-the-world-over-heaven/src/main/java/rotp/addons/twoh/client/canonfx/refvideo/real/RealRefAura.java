@@ -9,6 +9,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.addons.twoh.client.canonfx.StoppedTime;
+import rotp.addons.twoh.client.canonfx.overwrite.real.AuraFlames;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxBatch;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
@@ -66,7 +68,11 @@ public final class RealRefAura implements RealFxItem {
     public void collect(RealFxFrame f) {
         List<RefAuraFx.Body> bodies = RefAuraFx.bodies(f.level(), f.camera(), f.partial());
         for (RefAuraFx.Body b : bodies) {
-            emit(f, b, f.now());
+            boolean claimed = AuraFlames.claimed(b.entity().getId(), f.partial());
+            if (claimed) {
+                AuraFlames.aura(b);
+            }
+            emit(f, b, StoppedTime.now(b.entity(), f.now()), claimed);
         }
     }
 
@@ -130,6 +136,11 @@ public final class RealRefAura implements RealFxItem {
 
     /** One body (the offline harness calls this directly with its own frame). */
     public static void emit(RealFxFrame f, RefAuraFx.Body b, double now) {
+        emit(f, b, now, false);
+    }
+
+    /** {@code claimed}: mist and tongues are drawn by {@link AuraFlames}, for something else lets them stand or flare up. */
+    private static void emit(RealFxFrame f, RefAuraFx.Body b, double now, boolean claimed) {
         Vector3f r = f.view().right();
         Vector3f u = f.view().up();
         Vector3f fw = f.view().fwd();
@@ -145,7 +156,7 @@ public final class RealRefAura implements RealFxItem {
         double ey = Math.abs(r.y()) * hb[0] + Math.abs(u.y()) * hb[1];
         double ez = Math.abs(r.z()) * hb[0] + Math.abs(u.z()) * hb[1];
         AABB box = new AABB(plane.x - ex, plane.y - ey, plane.z - ez, plane.x + ex, plane.y + ey, plane.z + ez);
-        for (int mode = 0; mode < 2; mode++) {
+        for (int mode = 0; mode < 2 && !claimed; mode++) {
             int m = mode;
             f.pass(mode == 0 ? RealFxBatch.Layer.VOLUME : RealFxBatch.Layer.EMISSION, PROGRAM, box, p -> {
                 p.setInt("Mode", m);

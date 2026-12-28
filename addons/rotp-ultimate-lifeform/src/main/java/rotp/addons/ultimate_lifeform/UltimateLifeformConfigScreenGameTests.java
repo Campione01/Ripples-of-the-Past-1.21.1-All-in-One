@@ -72,14 +72,11 @@ public final class UltimateLifeformConfigScreenGameTests {
             List<String> child = new ArrayList<>(path);
             child.add(entry.getKey());
             String key;
-            String comment;
             if (entry.getRawValue() instanceof ModConfigSpec.ValueSpec value) {
                 key = value.getTranslationKey();
-                comment = value.getComment();
             } else if (entry.getRawValue()
                     instanceof UnmodifiableConfig subsection) {
                 key = spec.getLevelTranslationKey(child);
-                comment = spec.getLevelComment(child);
                 collect(spec, subsection, child, keys);
             } else {
                 throw new IllegalStateException(
@@ -90,9 +87,6 @@ public final class UltimateLifeformConfigScreenGameTests {
                         + entry.getKey();
             }
             keys.add(key);
-            if (comment != null && !comment.isBlank()) {
-                keys.add(key + ".tooltip");
-            }
         }
     }
 

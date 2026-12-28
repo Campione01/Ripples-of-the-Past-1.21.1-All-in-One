@@ -51,6 +51,13 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.CreativeModeTab;
+import rotp.core.init.ModItems;
+import rotp.core.init.ModItemDataComponents;
+import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.addons.echoes.state.EchoesDisc;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
@@ -93,6 +100,7 @@ import rotp.addons.echoes.state.EchoesSoundService;
 import rotp.addons.echoes.state.EchoesUserState;
 import rotp.addons.echoes.state.GravityInfusion;
 import rotp.addons.echoes.state.GravityMarkSavedData;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.leap.LeapAccessPolicies;
 import rotp.core.api.leap.LeapSource;
 import rotp.core.client.entityanim.AnimationSet;
@@ -703,6 +711,44 @@ public final class EchoesPilotGameTests {
         });
     }
 
+    /** The 5 blocks of an item and the 2.8 of the field are those of a user of size 1; the body size scales them. */
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot", timeoutTicks = 40,
+            batch = "rotpEchoesGravitySize")
+    public static void gravityReachesByTheUsersBodySize(GameTestHelper helper) {
+        ServerPlayer user = freezer(helper, "EchoesGravitySize");
+        Pig nearPig = pig(helper, user.position().add(0.0D, 0.0D, 2.4D));
+        Pig farPig = pig(helper, user.position().add(0.0D, 0.0D, -4.0D));
+        try {
+            PowerClass.STAND.attachGet(user).setStand(EchoesStands.ECHOES_ACT3.get());
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                ItemEntity near = lyingGravityItem(helper, user, user.getUUID(), 4.0D);
+                ItemEntity far = lyingGravityItem(helper, user, user.getUUID(), 6.5D);
+                EchoesGravityService.tickInfusedItem(near);
+                EchoesGravityService.tickInfusedItem(far);
+                boolean nearKept = EchoesGravityService.isInfused(near.getItem());
+                boolean farKept = EchoesGravityService.isInfused(far.getItem());
+                helper.assertTrue(nearKept == (size >= 1.0D) && farKept == (size > 1.0D), "At size " + size
+                        + " the item 4 blocks away kept its gravity: " + nearKept + ", 6.5 blocks away: " + farKept);
+
+                inventory(user, 1);
+                nearPig.setDeltaMovement(MOTION);
+                farPig.setDeltaMovement(MOTION);
+                EchoesGameEvents.onPlayerTick(new PlayerTickEvent.Post(user));
+                boolean nearPinned = nearPig.getDeltaMovement().y < 0.0D;
+                boolean farPinned = farPig.getDeltaMovement().y < 0.0D;
+                user.getInventory().clearContent();
+                helper.assertTrue(nearPinned == (size >= 1.0D) && farPinned == (size > 1.0D), "At size " + size
+                        + " the field pinned the pig 2.4 blocks away: " + nearPinned + ", 4 blocks away: " + farPinned);
+            }
+        } finally {
+            nearPig.discard();
+            farPig.discard();
+            remove(helper, user);
+        }
+        helper.succeed();
+    }
+
     private static ItemEntity lyingGravityItem(GameTestHelper helper, ServerPlayer user, UUID owner, double blocks) {
         ItemStack stack = new ItemStack(Items.COBBLESTONE);
         EchoesGravityService.infuse(stack, owner);
@@ -789,6 +835,91 @@ public final class EchoesPilotGameTests {
                     remove(helper, user);
                 })
                 .thenSucceed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot", timeoutTicks = 40,
+            batch = "rotpEchoesGravityThrowStart")
+    public static void gravityThrowHitsTheFirstEntryBeyondAnOverlappingMob(GameTestHelper helper) {
+        ServerPlayer user = freezer(helper, "EchoesThrow");
+        Zombie touching = null;
+        Zombie ahead = null;
+        ItemEntity thrown = null;
+        try {
+            PowerClass.STAND.attachGet(user).setStand(EchoesStands.ECHOES_ACT3.get());
+            user.setYRot(0.0F);
+            user.setXRot(0.0F);
+            touching = standingZombie(helper, user, 0.0D);
+            // The first two-block step reaches the second zombie only with the item's 0.3 padding.
+            ahead = standingZombie(helper, user, 2.4D);
+            ItemStack stack = new ItemStack(Items.COBBLESTONE);
+            EchoesGravityService.infuse(stack, user.getUUID());
+            user.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            EchoesGravityService.perform(user, EchoesGravityAbility.Mode.PROJECTILE);
+            thrown = helper.getLevel().getEntitiesOfClass(ItemEntity.class, user.getBoundingBox().inflate(1.0D),
+                    item -> item.getOwner() == user).getFirst();
+            helper.assertTrue(touching.getBoundingBox().contains(thrown.position()),
+                    "Setup: the item must start inside the touching zombie");
+            thrown.setOldPosAndRot();
+            thrown.tick();
+            EchoesGravityService.tickInfusedItem(thrown);
+            GravityInfusion infusion = thrown.getItem().get(EchoesDataComponents.GRAVITY_INFUSION);
+            helper.assertTrue(touching.getHealth() == touching.getMaxHealth() && ahead.getHealth() < ahead.getMaxHealth()
+                            && infusion != null && !infusion.thrown(),
+                    "The first flight step must leave the touching zombie unharmed and hit the zombie ahead");
+        } finally {
+            if (thrown != null) thrown.discard();
+            if (ahead != null) ahead.discard();
+            if (touching != null) touching.discard();
+            remove(helper, user);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot", timeoutTicks = 40,
+            batch = "rotpEchoesWordAimStart")
+    public static void act2WordSkipsTouchingMobForAimedMobOrWall(GameTestHelper helper) {
+        ServerPlayer user = freezer(helper, "EchoesAim");
+        BlockPos wall = BlockPos.containing(user.getEyePosition()).north(3);
+        BlockPos mark = wall.south();
+        var oldWall = helper.getLevel().getBlockState(wall);
+        var oldMark = helper.getLevel().getBlockState(mark);
+        Zombie touching = null;
+        Zombie ahead = null;
+        try {
+            PowerClass.STAND.attachGet(user).setStand(EchoesStands.ECHOES_ACT2.get());
+            user.setYRot(0.0F);
+            user.setXRot(0.0F);
+            touching = standingZombie(helper, user, 0.0D);
+            ahead = standingZombie(helper, user, 3.0D);
+            helper.assertTrue(touching.getBoundingBox().contains(user.getEyePosition()),
+                    "Setup: the user's eyes must be inside the touching zombie");
+            EchoesOnomatopoeiaService.select(user, EchoesOnomatopoeia.YOUHUO);
+            helper.assertTrue(EchoesOnomatopoeiaService.attachInAim(user)
+                            && EchoesOnomatopoeiaService.markOf(ahead) != null
+                            && EchoesOnomatopoeiaService.markOf(touching) == null,
+                    "The aimed zombie must get the word before the one surrounding the user's eyes");
+            EchoesOnomatopoeiaService.takeBackMarks(user);
+            user.setYRot(180.0F);
+            helper.getLevel().setBlock(wall, Blocks.STONE.defaultBlockState(), 3);
+            helper.assertTrue(!EchoesOnomatopoeiaService.attachInAim(user)
+                            && EchoesOnomatopoeiaService.markOf(touching) == null
+                            && EchoesOnomatopoeiaService.markOf(ahead) == null,
+                    "Youhuo must fail when only the wall is in sight");
+            RotpEchoes.userState(user).setEntityForm(false);
+            EchoesOnomatopoeiaService.select(user, EchoesOnomatopoeia.YINGBANGBANG);
+            helper.assertTrue(EchoesOnomatopoeiaService.attachInAim(user)
+                            && EchoesOnomatopoeiaMarkBlockEntity.wordAt(helper.getLevel(), mark) == EchoesOnomatopoeia.YINGBANGBANG
+                            && EchoesOnomatopoeiaService.markOf(touching) == null,
+                    "A block word must reach the wall through the touching zombie");
+        } finally {
+            EchoesOnomatopoeiaService.takeBackMarks(user);
+            helper.getLevel().setBlock(mark, oldMark, 3);
+            helper.getLevel().setBlock(wall, oldWall, 3);
+            if (ahead != null) ahead.discard();
+            if (touching != null) touching.discard();
+            remove(helper, user);
+        }
+        helper.succeed();
     }
 
     // its middle at the user's eyes, straight ahead of a user who looks along yaw 0
@@ -1181,6 +1312,10 @@ public final class EchoesPilotGameTests {
                     "A frozen Sheer Heart Attack must freeze its owner's hands; the owner has" + activeEffects(owner));
             helper.assertTrue(jumpRise(owner) == 0.0F && !LeapAccessPolicies.allowsHud(owner, LeapSource.STAND),
                     "The owner of a frozen car cannot jump or leap; jump " + jumpRise(owner));
+            for (InteractionHand hand : InteractionHand.values()) {
+                helper.assertTrue(!LivingHandUseBlockers.canUseHand(owner, hand) && LivingHandUseBlockers.canUseHand(user, hand),
+                        "A gun must not fire from the frozen " + hand + ", and only from a free one");
+            }
 
             EchoesGravityService.tickFrozenTarget(owner);
             helper.assertTrue(EchoesGravityService.isHandFrozen(owner), "It has no range: the owner is 40 blocks away");
@@ -1194,6 +1329,7 @@ public final class EchoesPilotGameTests {
                             && owner.getAbilities().mayfly && jumpRise(owner) > 0.0F,
                     "The owner's hands must come free with the car; effects" + activeEffects(owner) + ", mayfly "
                             + owner.getAbilities().mayfly + ", jump " + jumpRise(owner));
+            helper.assertTrue(LivingHandUseBlockers.canUseHand(owner, InteractionHand.MAIN_HAND), "The freed hand fires no gun");
         } finally {
             EchoesGravityService.releaseFrozenTarget(owner);
             EchoesGravityService.releaseFrozenTarget(car);
@@ -1773,7 +1909,7 @@ public final class EchoesPilotGameTests {
     }
 
     // A server player in the server's player list, which the freeze's per-tick hold looks its owner up in.
-    private static ServerPlayer connectedFreezer(GameTestHelper helper, String name) {
+    static ServerPlayer connectedFreezer(GameTestHelper helper, String name) {
         GameProfile profile = new GameProfile(UUID.randomUUID(), name);
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
         ServerPlayer player = new ServerPlayer(helper.getLevel().getServer(), helper.getLevel(), profile,
@@ -1838,7 +1974,7 @@ public final class EchoesPilotGameTests {
         helper.succeed();
     }
 
-    private static void disconnect(ServerPlayer player) {
+    static void disconnect(ServerPlayer player) {
         player.connection.disconnect(Component.literal("Echoes freeze GameTest complete"));
     }
 
@@ -1888,6 +2024,55 @@ public final class EchoesPilotGameTests {
             effects.append(' ').append(effect);
         }
         return effects.toString();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot", timeoutTicks = 40)
+    public static void oneEchoesDiscRemembersTheHighestAct(GameTestHelper helper) {
+        ServerPlayer user = freezer(helper, "EchoesDisc");
+        StandPower power = PowerClass.STAND.attachGet(user);
+        try {
+            var tab = ModItems.MAIN_TAB.get();
+            tab.buildContents(new CreativeModeTab.ItemDisplayParameters(
+                    helper.getLevel().enabledFeatures(), true, helper.getLevel().registryAccess()));
+            var discs = tab.getDisplayItems().stream().filter(stack -> stack.has(EchoesDataComponents.REACHED_ACT.get())).toList();
+            helper.assertTrue(discs.size() == 1 && discs.getFirst().get(EchoesDataComponents.REACHED_ACT.get()) == 0,
+                    "Creative should offer only the egg");
+            helper.assertTrue(StandDiscItem.giveStandFromDisc(user, discs.getFirst().copy())
+                    && power.getPowerType() == EchoesForms.typeOf(0), "The egg did not dispense as ACT0");
+            power.setStand(null);
+
+            ItemStack legacy = new ItemStack(ModItems.STAND_DISC.get());
+            legacy.set(ModItemDataComponents.DISC_STAND.get(), new StandWrittenOnDisc(new StandInstance(EchoesForms.typeOf(2))));
+            EchoesDisc.convert(legacy);
+            helper.assertTrue(legacy.get(ModItemDataComponents.DISC_STAND.get()).getInstance().getStandType() == EchoesForms.typeOf(1)
+                    && StandDiscItem.getStandInstance(legacy).getStandType() == EchoesForms.typeOf(2),
+                    "Old ACT2 loot did not retain its form under the single icon");
+            user.setItemInHand(InteractionHand.MAIN_HAND, legacy);
+            ModItems.STAND_DISC.get().use(helper.getLevel(), user, InteractionHand.MAIN_HAND);
+            helper.assertTrue(power.getPowerType() == EchoesForms.typeOf(2) && !EchoesForms.select(user, 3),
+                    "ACT2 disc granted the wrong form or opened ACT3 early");
+            power.setResolveLevel(3);
+            helper.assertTrue(EchoesForms.select(user, 3) && EchoesForms.select(user, 1), "Could not switch down from ACT3");
+            user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.STAND_EJECT.get()));
+            ModItems.STAND_EJECT.get().use(helper.getLevel(), user, InteractionHand.MAIN_HAND);
+            var ejected = user.getInventory().items.stream().filter(stack -> stack.is(ModItems.STAND_DISC.get())).toList();
+            helper.assertTrue(!power.hasPower() && ejected.size() == 1
+                    && ejected.getFirst().getOrDefault(EchoesDataComponents.REACHED_ACT.get(), -1) == 3,
+                    "ECHOES_DISC_REACHED: ejecting ACT1 lost ACT3");
+            ItemStack disc = ejected.getFirst();
+            var registry = helper.getLevel().registryAccess();
+            ItemStack restored = ItemStack.parse(registry, disc.save(registry)).orElseThrow();
+            user.getInventory().clearContent();
+            power.applyDestructiveTransition(true);
+            user.setItemInHand(InteractionHand.MAIN_HAND, restored);
+            ModItems.STAND_DISC.get().use(helper.getLevel(), user, InteractionHand.MAIN_HAND);
+            helper.assertTrue(power.getPowerType() == EchoesForms.typeOf(3)
+                    && EchoesForms.select(user, 1) && EchoesForms.select(user, 2) && EchoesForms.select(user, 3),
+                    "After a full reset the disc must give ACT3 and the selector must keep ACT1-3");
+        } finally {
+            remove(helper, user);
+        }
+        helper.succeed();
     }
 
     // Clear of the barrier ring the runner puts one and two blocks above each structure block, which would stop
@@ -2270,7 +2455,7 @@ public final class EchoesPilotGameTests {
         }
     }
 
-    private static void refuses(GameTestHelper helper, Ability ability, StandPower power, String key) {
+    static void refuses(GameTestHelper helper, Ability ability, StandPower power, String key) {
         ConditionCheck check = ability.checkSpecificConditions(power);
         helper.assertTrue(!check.isPositive() && check.getWarning() != null
                         && check.getWarning().getContents() instanceof TranslatableContents text
@@ -2278,7 +2463,7 @@ public final class EchoesPilotGameTests {
                 ability.name() + " must refuse and say " + key + ", says " + check.getWarning());
     }
 
-    private static void press(GameTestHelper helper, ServerPlayer user, Ability ability) {
+    static void press(GameTestHelper helper, ServerPlayer user, Ability ability) {
         BufferingState state = BufferingState.clickCanBuffer();
         AbilityInput.keyPress(SHORT_BAR_KEY, ability, user, null, InputMethod.CLICK, 0.0F, state, ability.getAbilityId());
         helper.assertTrue(state.isActionSuccess, ability.name() + " was not started");
@@ -3000,7 +3185,7 @@ public final class EchoesPilotGameTests {
         return heavy != null ? heavy.name() : null;
     }
 
-    private static ServerPlayer freezer(GameTestHelper helper, String name) {
+    static ServerPlayer freezer(GameTestHelper helper, String name) {
         FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), name));
         BlockPos origin = helper.absolutePos(BlockPos.ZERO);
         player.setPos(SectionPos.sectionToBlockCoord(SectionPos.blockToSectionCoord(origin.getX())) + 8.5D,
@@ -3056,7 +3241,7 @@ public final class EchoesPilotGameTests {
         return player;
     }
 
-    private static Pig pig(GameTestHelper helper, Vec3 position) {
+    static Pig pig(GameTestHelper helper, Vec3 position) {
         Pig pig = EntityType.PIG.create(helper.getLevel());
         pig.setPos(position);
         pig.setNoAi(true);
@@ -3070,7 +3255,7 @@ public final class EchoesPilotGameTests {
                 label + " expected " + expected + ", got " + actual);
     }
 
-    private static void remove(GameTestHelper helper, ServerPlayer player) {
+    static void remove(GameTestHelper helper, ServerPlayer player) {
         helper.getLevel().removePlayerImmediately(player, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
     }
 }

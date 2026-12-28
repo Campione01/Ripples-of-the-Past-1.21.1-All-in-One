@@ -14,21 +14,32 @@ import rotp.addons.twoh.client.canonfx.refvideo.MarkCrackFx;
 import rotp.addons.twoh.client.canonfx.refvideo.MarkCracks;
 
 /**
- * The realistic first-mark cracks (ADDENDUM-55 sections 2, 9): the same paths as MarkCracks, each visible step a line
- * with a near-black medium (the crack) and a faint violet glow (light through it); a white spark at the touch for 2
- * ticks; the air round the point shimmers for the cracks' 14 ticks. Read from MarkCrackFx; same timeline.
+ * The realistic first-mark cracks (ADDENDUM-55 sections 2, 9; redrawn for the owner 2026-12-17): the same fracture as
+ * the classic texels (MarkCracks.lines), each stroke a gap that tapers from the impact. The gap is a near-black medium
+ * as wide as the crack; through it a thin line of pale light from beyond, which the pipeline's bloom spreads; round it
+ * a faint violet halo. A dark void and a glow sit on the impact, a white spark marks the touch for 2 ticks, and the air
+ * round the point shimmers while the fracture lasts. The composite draws all of it after a shader pack's final image.
  */
 @OnlyIn(Dist.CLIENT)
 public final class RealMarkCracks implements RealFxItem {
     public static final RealMarkCracks INSTANCE = new RealMarkCracks();
-    public static final float WIDTH = 0.016F;
-    public static final float GLOW = 0.07F;
-    public static final float TINT_ALPHA = 0.95F;
+    /** The medium's opacity before ribbon.fsh's cap of 0.85: a flat dark band across about 1.5 glow widths. */
+    public static final float GAP_OPACITY = 2.0F;
+    /** The glow width of the medium for a crack of width w is w x this (its band is about 1.5 glow widths). */
+    public static final float GAP_SPREAD = 0.6F;
+    public static final float LIGHT = 2.5F;
+    /** The light's width, of the crack's. */
+    public static final float LIGHT_WIDTH = 0.22F;
+    public static final float HALO = 0.24F;
+    /** The halo's glow width, of the crack's. */
+    public static final float HALO_SPREAD = 1.7F;
+    public static final float FRINGE = 0.06F;
+    public static final float VOID = 0.05F;
     public static final float HEAT = 1.2F;
-    public static final float[] SHEEN = linear(MarkCracks.CRACK_SHEEN);
-    public static final float[] DARK = linearRaw(MarkCracks.CRACK);
+    public static final float[] DARK = linearRaw(MarkCracks.CORE);
+    public static final float[] PALE = linear(MarkCracks.LIP);
+    public static final float[] VIOLET = linear(0x8F78EA);
     static final float[] WHITE = {1.0F, 1.0F, 1.0F};
-    static final float[] LITE = linear(0x8F78EA);
 
     private RealMarkCracks() {}
 
@@ -61,30 +72,46 @@ public final class RealMarkCracks implements RealFxItem {
         }
     }
 
-    /** One mark's lines, spark and shimmer (the offline harness calls this directly). */
+    /** One mark's cracks, impact, spark and shimmer. */
     public static void emit(RealFxFrame f, Vec3 touch, List<MarkCracks.Crack> cracks, float t, Vector3f fwd,
                             Vector3f right, Vector3f up) {
         Vec3 o = MarkCrackFx.origin(touch, fwd);
-        for (double[] s : MarkCracks.segments(cracks, t)) {
-            float fade = (float) s[4];
-            Vec3 a = o.add(right.x() * s[0] + up.x() * s[1], right.y() * s[0] + up.y() * s[1],
-                    right.z() * s[0] + up.z() * s[1]);
-            Vec3 b = o.add(right.x() * s[2] + up.x() * s[3], right.y() * s[2] + up.y() * s[3],
-                    right.z() * s[2] + up.z() * s[3]);
-            f.batch().lineGlow(f.rx(a.x), f.ry(a.y), f.rz(a.z), 1.0F, f.rx(b.x), f.ry(b.y), f.rz(b.z), 1.0F,
-                    SHEEN[0] * GLOW * fade, SHEEN[1] * GLOW * fade, SHEEN[2] * GLOW * fade, WIDTH, DARK[0], DARK[1],
-                    DARK[2], TINT_ALPHA * fade);
+        for (MarkCracks.Line s : MarkCracks.lines(cracks, t)) {
+            Vec3 a = on(o, right, up, s.ax(), s.ay());
+            Vec3 b = on(o, right, up, s.bx(), s.by());
+            float w = (float) s.width();
+            float k = (float) s.light();
+            float ax = f.rx(a.x);
+            float ay = f.ry(a.y);
+            float az = f.rz(a.z);
+            float bx = f.rx(b.x);
+            float by = f.ry(b.y);
+            float bz = f.rz(b.z);
+            f.batch().lineGlow(ax, ay, az, k, bx, by, bz, k, VIOLET[0] * FRINGE, VIOLET[1] * FRINGE, VIOLET[2] * FRINGE,
+                    w * GAP_SPREAD, DARK[0], DARK[1], DARK[2], GAP_OPACITY);
+            f.batch().lineGlow(ax, ay, az, k, bx, by, bz, k, VIOLET[0] * HALO, VIOLET[1] * HALO, VIOLET[2] * HALO,
+                    w * HALO_SPREAD, 0.0F, 0.0F, 0.0F, 0.0F);
+            f.batch().lineCore(ax, ay, az, k, bx, by, bz, k, PALE[0] * LIGHT, PALE[1] * LIGHT, PALE[2] * LIGHT,
+                    w * LIGHT_WIDTH);
+        }
+        float impact = (float) MarkCracks.impact(t);
+        if (impact > 0.0F) {
+            f.batch().lineGlow(f.rx(o.x), f.ry(o.y), f.rz(o.z), impact, f.rx(o.x), f.ry(o.y), f.rz(o.z), impact,
+                    0.0F, 0.0F, 0.0F, VOID, DARK[0], DARK[1], DARK[2], GAP_OPACITY);
+            f.glow(o, 0.2F, VIOLET, 0.5F * impact);
         }
         if (t < 2) {
             float k = 1.0F - t / 2.0F;
             f.glow(o, 0.04F, WHITE, 10.0F * k);
-            f.glow(o, 0.25F, LITE, 0.8F * k);
+            f.glow(o, 0.25F, VIOLET, 0.8F * k);
         }
-        if (t < MarkCracks.TICKS) {
-            float k = 1.0F - t / MarkCracks.TICKS;
-            f.batch().heat(f.rx(o.x - 0.5), f.ry(o.y - 0.5), f.rz(o.z - 0.5), f.rx(o.x + 0.5), f.ry(o.y + 0.5),
-                    f.rz(o.z + 0.5), HEAT * k, t * 0.3F, 0.0F, 0.0F);
-        }
+        float k = 1.0F - t / MarkCracks.TICKS;
+        f.batch().heat(f.rx(o.x - 0.5), f.ry(o.y - 0.5), f.rz(o.z - 0.5), f.rx(o.x + 0.5), f.ry(o.y + 0.5),
+                f.rz(o.z + 0.5), HEAT * k, t * 0.3F, 0.0F, 0.0F);
+    }
+
+    private static Vec3 on(Vec3 o, Vector3f right, Vector3f up, double x, double y) {
+        return o.add(right.x() * x + up.x() * y, right.y() * x + up.y() * y, right.z() * x + up.z() * y);
     }
 
     /** sRGB hex to linear, largest channel 1 (the prototype's lin()). */

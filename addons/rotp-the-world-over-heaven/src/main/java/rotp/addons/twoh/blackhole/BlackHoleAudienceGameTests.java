@@ -28,6 +28,7 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.net.BlackHoleFxPayload;
 import rotp.core.powersystem.PowerClass;
 
@@ -103,6 +104,7 @@ public final class BlackHoleAudienceGameTests {
             NetworkRegistry.configureMockConnection(transport);
             player.server.getPlayerList().placeNewPlayer(transport, player,
                     new CommonListenerCookie(profile, 0, info, false, ConnectionType.NEOFORGE));
+            TwohTestIsolation.of(helper).guard(player);
             player.setNoGravity(true);
             move(pos);
         }

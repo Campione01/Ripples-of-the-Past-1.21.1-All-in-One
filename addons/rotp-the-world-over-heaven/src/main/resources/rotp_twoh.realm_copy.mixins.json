@@ -4,7 +4,6 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "RealmCopyBlockCapabilityMixin",
-    "RealmCopyBlockDropsMixin",
     "RealmCopyBlockEntityTickerMixin",
     "RealmCopyComposterMixin",
     "RealmCopyDragonEggMixin",
@@ -15,7 +14,7 @@
     "RealmBoundArmorStandDropsMixin",
     "RealmBoundContainerDropsMixin",
     "RealmBoundEntityDropsMixin",
-    "RealmEntitySectionsMixin", "PlayerChunkSenderMixin", "RealmChunkMapMixin", "RealmTicketAccess", "ChunkMapUnloadAccess",
+    "RealmEntitySectionsMixin", "PlayerChunkSenderMixin", "RealmChunkMapMixin", "RealmTicketAccess", "ChunkMapUnloadAccess", "PlayerDigAccess",
     "RealmHomeReachMixin", "RealmHomeStepMixin", "RealmHomeTargetMixin", "RealmHomeChargedTargetMixin",
     "RealmHomeCooldownMixin"
   ],

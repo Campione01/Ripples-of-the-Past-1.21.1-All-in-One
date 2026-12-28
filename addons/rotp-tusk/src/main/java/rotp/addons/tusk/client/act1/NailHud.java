@@ -1,16 +1,20 @@
 package rotp.addons.tusk.client.act1;
 
+import rotp.addons.tusk.ability.Act1Nails;
+
 /**
- * Layout of the ACT2-4 nail HUD on the 0.8.x atlas {@code textures/gui/act1_nail_hud.png} (owner, 12-03: every bar in
+ * Layout of the nail HUD on the 0.8.x atlas {@code textures/gui/act1_nail_hud.png} (owner, 12-03: every bar in
  * the textured style of the original Tusk bars). The nail cells are cut from the atlas's own bars: the dark groove
  * under them, a blue bar for a ready nail, a dark teal one for a recovering nail, a dark purple one for a slot the
- * arm-only stage cannot use; the charge is drawn with the atlas's thin blue and gold lines. Pure, so the frontend
- * contract checks what each nail shows without a client.
+ * arm-only stage cannot use; the charge is drawn with the atlas's thin blue and gold lines. ACT1's twenty nails fill
+ * the bar without gaps, as its shots did in 0.8.x: blue for those the next shot takes, teal for the others. Pure, so
+ * the frontend contract checks what each nail shows without a client.
  */
 public final class NailHud {
     public static final int WIDTH = 182;
     public static final int HEIGHT = 5;
     public static final int SLOTS = 10;
+    public static final int ACT1_SLOTS = Act1Nails.MAX_NAILS;
     public static final int CELL_PITCH = 18;
     public static final int CELL_WIDTH = 16;
     public static final int FULL_CHARGE_TICKS = 35;
@@ -27,7 +31,7 @@ public final class NailHud {
     public static final int V_CHARGE = 54;
     public static final int V_CHARGE_FULL = 59;
 
-    public enum Kind { READY, COOLING, LOCKED }
+    public enum Kind { READY, WAITING, COOLING, LOCKED }
 
     /** One nail's fill: {@code width} texels at x offset (and u) {@code x}, from row {@code v}. */
     public record Cell(Kind kind, int x, int width, int v) {}
@@ -42,12 +46,21 @@ public final class NailHud {
         if (cooldown <= 0) {
             return new Cell(Kind.READY, x, CELL_WIDTH, V_READY);
         }
-        int width = cooldownLength <= 0 ? 0 : Math.max(0, cooldownLength - cooldown) * CELL_WIDTH / cooldownLength;
-        return new Cell(Kind.COOLING, x, width, V_COOLING);
+        return new Cell(Kind.COOLING, x, grown(CELL_WIDTH, cooldown, cooldownLength), V_COOLING);
     }
 
-    public static String count(int ready, int capacity) {
-        return ready + "/" + capacity;
+    /** {@code next}: whether the next shot takes this grown nail (TuskState.goesNext). */
+    public static Cell act1Cell(int slot, boolean next, int cooldown, int cooldownLength) {
+        int x = slot * WIDTH / ACT1_SLOTS;
+        int whole = (slot + 1) * WIDTH / ACT1_SLOTS - x;
+        if (cooldown > 0) {
+            return new Cell(Kind.COOLING, x, grown(whole, cooldown, cooldownLength), V_COOLING);
+        }
+        return next ? new Cell(Kind.READY, x, whole, V_READY) : new Cell(Kind.WAITING, x, whole, V_COOLING);
+    }
+
+    private static int grown(int width, int cooldown, int cooldownLength) {
+        return cooldownLength <= 0 ? 0 : Math.max(0, cooldownLength - cooldown) * width / cooldownLength;
     }
 
     /** Columns of the charge line, as 0.8.x measured it. */

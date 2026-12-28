@@ -9,6 +9,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -115,6 +116,47 @@ public final class MandomRewoundDataGameTests {
                 helper.succeed();
             }));
         }))));
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_experience_transfer", timeoutTicks = 220)
+    public static void xpReturnsWithItsOrbOnlyWhenTheCollectorRewinds(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        if (level.getGameTime() % 20L != 0L) {
+            helper.runAfterDelay(1, () -> xpReturnsWithItsOrbOnlyWhenTheCollectorRewinds(helper));
+            return;
+        }
+        FakePlayer caster = user(helper, "MandomXp");
+        FakePlayer leaving = user(helper, "DepartingXp");
+        Vec3 at = helper.absoluteVec(new Vec3(4.5, 3, 4.5));
+        ExperienceOrb local = new ExperienceOrb(level, at.x, at.y, at.z, 5);
+        ExperienceOrb exported = new ExperienceOrb(level, at.x, at.y, at.z, 7);
+        level.addFreshEntity(local);
+        level.addFreshEntity(exported);
+        Runnable close = () -> {
+            caster.discard();
+            leaving.discard();
+            for (UUID id : new UUID[]{local.getUUID(), exported.getUUID()}) {
+                if (level.getEntity(id) instanceof ExperienceOrb orb) orb.discard();
+            }
+        };
+        afterBaseSample(helper, () -> guard(close, () -> {
+            local.playerTouch(caster);
+            exported.playerTouch(leaving);
+            helper.assertTrue(local.isRemoved() && exported.isRemoved()
+                    && caster.totalExperience == 5 && leaving.totalExperience == 7, "setup: XP pickups");
+            level.removePlayerImmediately(leaving, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
+            helper.runAfterDelay(119, () -> guard(close, () -> {
+                var result = MandomRewindService.rewind(level, caster, null);
+                helper.assertTrue(result == MandomRewindService.Result.SUCCESS, "The rewind failed: " + result);
+                helper.assertTrue(caster.totalExperience == 0
+                                && level.getEntity(local.getUUID()) instanceof ExperienceOrb orb && orb.getValue() == 5
+                                && level.getEntity(exported.getUUID()) == null && leaving.totalExperience == 7,
+                        "XP returned without its collector or was restored twice");
+                close.run();
+                helper.succeed();
+            }));
+        }));
     }
 
     private static FakePlayer user(GameTestHelper helper, String name) {

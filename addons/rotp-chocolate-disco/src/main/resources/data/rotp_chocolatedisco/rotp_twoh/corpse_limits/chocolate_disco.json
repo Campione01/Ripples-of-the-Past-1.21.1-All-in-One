@@ -1,0 +1,39 @@
+{
+  "rotp_chocolatedisco:sbr/choco_grid_expand": {
+    "base": {"duration_ticks": 1200, "expansion": 2},
+    "parts": {
+      "left_eye": {"duration_ticks": 2400, "expansion": 4},
+      "spine": {"duration_ticks": 2400, "expansion": 4}
+    },
+    "gates": {"transfer": {"all_nine": true}}
+  },
+  "rotp_chocolatedisco:sbr/choco_grid_scramble": {
+    "base": {"duration_ticks": 300, "lock_ticks": 200, "max_targets": 1},
+    "parts": {"right_eye": {"duration_ticks": 900, "lock_ticks": 900}}
+  },
+  "rotp_chocolatedisco:sbr/mob_cell_pin": {
+    "base": {"duration_ticks": 300, "radius": 12, "max_targets": 1},
+    "parts": {"head": {"duration_ticks": 600, "max_targets": 6}}
+  },
+  "rotp_chocolatedisco:sbr/spatial_grid_override": {
+    "base": {"duration_ticks": 900, "radius": 8, "max_targets": 4},
+    "parts": {"head": {"duration_ticks": 1800, "radius": 12}}
+  },
+  "rotp_chocolatedisco:sbr/dump_destination": {
+    "base": {"radius": 8}
+  },
+  "rotp_chocolatedisco:sbr/nail_spread": {
+    "base": {"duration_ticks": 600, "min": 0, "max": 0.35, "max_targets": 1}
+  },
+  "rotp_chocolatedisco:sbr/held_hazard_seal": {
+    "base": {"duration_ticks": 200, "max_targets": 1},
+    "parts": {"right_eye": {"duration_ticks": 600}}
+  },
+  "rotp_chocolatedisco:sbr/volley_direction": {
+    "base": {"radius": 8, "max_targets": 3}
+  },
+  "rotp_chocolatedisco:sbr/exit_suppression": {
+    "base": {"duration_ticks": 300, "radius": 8},
+    "parts": {"head": {"radius": 12}}
+  }
+}

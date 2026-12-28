@@ -58,7 +58,7 @@ public class SpeedwagonActionAbility extends EntityActionAbility {
         }
         // 1.16 PowerBaseImpl.checkRequirements refused an action on
         // cooldown without a message.
-        if (data.isAbilityOnCooldown(name())) {
+        if (isRefusedByCooldown(data.isAbilityOnCooldown(name()))) {
             return ConditionCheck.NEGATIVE;
         }
         if (!isCreative(context)

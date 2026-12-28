@@ -1,0 +1,29 @@
+{
+    "stand_summon":  {
+                         "sounds":  [
+                                        "rotp_20thcenturyboy:twenty_century_boy/summon"
+                                    ]
+                     },
+    "stand_unsummon":  {
+                           "sounds":  [
+                                          "rotp_20thcenturyboy:twenty_century_boy/unsummon"
+                                      ]
+                       },
+    "twenty_redirect":  {
+                            "subtitle":  "rotp_20thcenturyboy.subtitle.twenty_redirect",
+                            "sounds":  [
+                                           "rotp_20thcenturyboy:twenty_century_boy/deflect1",
+                                           "rotp_20thcenturyboy:twenty_century_boy/deflect2"
+                                       ]
+                        },
+    "twenty_redirect_projectile":  {
+                                       "subtitle":  "rotp_20thcenturyboy.subtitle.twenty_redirect",
+                                       "sounds":  [
+                                                      "rotp_20thcenturyboy:twenty_century_boy/redirect_projectile1",
+                                                      "rotp_20thcenturyboy:twenty_century_boy/redirect_projectile2",
+                                                      "rotp_20thcenturyboy:twenty_century_boy/redirect_projectile3",
+                                                      "rotp_20thcenturyboy:twenty_century_boy/redirect_projectile4",
+                                                      "rotp_20thcenturyboy:twenty_century_boy/redirect_projectile5"
+                                                  ]
+                                   }
+}

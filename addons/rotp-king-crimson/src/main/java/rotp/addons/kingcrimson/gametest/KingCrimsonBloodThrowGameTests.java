@@ -24,6 +24,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.Blocks;
@@ -396,6 +397,30 @@ public final class KingCrimsonBloodThrowGameTests {
         helper.runAfterDelay(96, () -> scene.fixture.guarded(() -> {
             scene.rule(scene.blindness(pig) == null, "thrown out of his erase a tick after the throw, his blood half "
                     + "blinded the pig all the same");
+            scene.finish(title);
+        }));
+    }
+
+    // The throw's 32 blocks are those of a user of size 1; the user's body size scales them.
+    @GameTest(template = "empty", timeoutTicks = 60, batch = "kc_blood_size")
+    public static void bloodIsThrownAsFarAsTheUsersBodySizeReaches(GameTestHelper helper) {
+        String title = "Blood Throw's reach by body size";
+        Scene scene = new Scene(helper, "kc-blood-size", 14, 8);
+        Pig pig = scene.place(EntityType.PIG.create(helper.getLevel()), 2.5D, 4.5D);
+        pig.setNoGravity(true);
+        helper.runAfterDelay(4, () -> scene.fixture.guarded(() -> {
+            Vec3 eyes = scene.eraser.getEyePosition();
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                scene.eraser.getAttribute(Attributes.SCALE).setBaseValue(size);
+                pig.setPos(eyes.add(0.0D, 27.0D, 0.0D));
+                scene.aim(pig);
+                boolean near = KingCrimsonBloodThrowService.hasTarget(scene.eraser);
+                pig.setPos(eyes.add(0.0D, 38.0D, 0.0D));
+                scene.aim(pig);
+                boolean far = KingCrimsonBloodThrowService.hasTarget(scene.eraser);
+                scene.rule(near == (size >= 1.0D) && far == (size > 1.0D), "at size " + size
+                        + " a pig 27 blocks away was in reach: " + near + ", 38 blocks away: " + far);
+            }
             scene.finish(title);
         }));
     }

@@ -48,6 +48,7 @@ final class ScaryPossessions {
         dinosaur.getPersistentData().putLong(ScaryDinosaurEntity.POSSESSED_SINCE, player.server.overworld().getGameTime());
         var state = ScaryMonstersAddon.state(player);
         state.setPossessedDinosaur(dinosaur.getUUID());
+        if (state.dinosaurForm()) DinosaurParts.refresh(player);
         state.applyOwnedEffect(FACET, player, new MobEffectInstance(MobEffects.INVISIBILITY, 6000));
         return true;
     }
@@ -178,6 +179,7 @@ final class ScaryPossessions {
 
     private static void syncIdentity(ServerPlayer player, Binding binding) {
         ScaryMonstersAddon.state(player).setPossessedDinosaur(binding.token());
+        if (ScaryMonstersAddon.state(player).dinosaurForm()) DinosaurParts.refresh(player);
         if (!player.isSpectator() || player.getVehicle() == null) PlayerVessels.recover(player);
     }
 
@@ -185,6 +187,7 @@ final class ScaryPossessions {
         var state = ScaryMonstersAddon.state(player);
         state.setPossessedDinosaur(null);
         state.restoreOwnedEffect(FACET, player, MobEffects.INVISIBILITY);
+        if (state.dinosaurForm()) DinosaurParts.refresh(player);
     }
 
     static boolean releaseDinosaur(ScaryDinosaurEntity dinosaur, @Nullable ServerPlayer player,

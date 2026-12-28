@@ -15,6 +15,7 @@
     "rotp_cm.ability.destroy":  "Знищити",
     "effect.rotp_cm.cm_inversion":  "Інверсія поверхні",
     "effect.rotp_cm.cm_shift":  "Гравітаційний зсув",
+  "rotp_cm.ability.manual_control": "Ручне керування",
     "rotp_cm.config.inversion_damage":  "Інверсійний урон",
     "rotp_cm.config.heart_inversion_damage":  "Урон інверсії серця",
     "jojo.message.action_condition.cant_attack_self":  "Не можна атакувати себе",
@@ -24,7 +25,5 @@
     "rotp_cm.configuration.section.rotp.cm.common.toml":  "Загальні налаштування",
     "rotp_cm.configuration.section.rotp.cm.common.toml.title":  "Загальні налаштування C-Moon",
     "rotp_cm.configuration.defaultInversionDamage":  "Підсилювач інверсії",
-    "rotp_cm.configuration.defaultInversionDamage.tooltip":  "Рівень ефекту інверсії від звичайних ударів C-Moon.",
-    "rotp_cm.configuration.defaultHeartInversionDamage":  "Підсилювач інверсії серця",
-    "rotp_cm.configuration.defaultHeartInversionDamage.tooltip":  "Рівень ефекту інверсії від добивання «Інверсія серця»."
+    "rotp_cm.configuration.defaultHeartInversionDamage":  "Підсилювач інверсії серця"
 }

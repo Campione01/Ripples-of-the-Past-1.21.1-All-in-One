@@ -1,125 +1,161 @@
 package rotp.addons.twoh.overwrite;
 
+import java.util.AbstractMap;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.mojang.serialization.JsonOps;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.AttachedStemBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CandleBlock;
+import net.minecraft.world.level.block.CandleCakeBlock;
+import net.minecraft.world.level.block.StemBlock;
 import rotp.core.api.entity.BossLikeEntities;
 
-/** Reads weights from direct item pools without depending on private loot implementation fields. */
+/** What loot is worth by its best chance ({@link BaseLootChances}). A block's own table counts by its plain pools only. */
 public final class OverwriteLootScarcity {
     private OverwriteLootScarcity() {}
 
     public record Snapshot(Map<ResourceLocation, Double> items,
-                           Map<ResourceLocation, Map<ResourceLocation, Double>> outputsByTable) {}
+                           Map<ResourceLocation, Map<ResourceLocation, Double>> outputsByTable) {
+        public Snapshot {
+            items = new Prices(items, outputsByTable);
+        }
+    }
 
-    public static Snapshot build(MinecraftServer server, OverwriteCost cost,
-            Map<ResourceLocation, OverwriteScarcity.Value> entityValues, Consumer<String> report) {
-        var reloadable = server.reloadableRegistries();
-        var ops = reloadable.get().createSerializationContext(JsonOps.INSTANCE);
+    // Preserve independent entity odds alongside the immutable minimum over all loot.
+    // A chest may price an unresolved input, but cannot compete with its recipe.
+    static final class Prices extends AbstractMap<ResourceLocation, Double> {
+        private final Map<ResourceLocation, Double> all;
+        private final Map<ResourceLocation, Double> entities = new TreeMap<>();
+
+        private Prices(Map<ResourceLocation, Double> items,
+                Map<ResourceLocation, Map<ResourceLocation, Double>> tables) {
+            all = Map.copyOf(items);
+            tables.forEach((id, drops) -> {
+                if (id.getPath().startsWith("entities/")) {
+                    drops.forEach((item, chance) -> entities.merge(item, chance, Math::max));
+                }
+            });
+        }
+
+        @Override public Set<Entry<ResourceLocation, Double>> entrySet() { return all.entrySet(); }
+        @Override public Double get(Object key) { return all.get(key); }
+
+        Double entityPrice(ResourceLocation item, OverwriteCost cost) {
+            var chance = entities.get(item);
+            return chance == null ? null : Math.max(all.get(item), cost.lootScarcity(chance, 1));
+        }
+    }
+
+    public static Snapshot build(LootTableJson tables, List<ScarcityRecipe> recipes, OverwriteCost cost,
+            Map<ResourceLocation, OverwriteScarcity.Value> entityValues, Consumer<Supplier<String>> report) {
+        return build(tables, recipes, cost, entityValues, report, Runnable::run).get();
+    }
+
+    public static Supplier<Snapshot> build(LootTableJson tables, List<ScarcityRecipe> recipes, OverwriteCost cost,
+            Map<ResourceLocation, OverwriteScarcity.Value> entityValues, Consumer<Supplier<String>> report, Consumer<Runnable> steps) {
+        var reader = new BaseLootChances(tables.ops(), tables::read, report);
         var chances = new TreeMap<ResourceLocation, Map<ResourceLocation, Double>>();
         var sources = new TreeMap<ResourceLocation, Candidate>();
-        Map<ResourceLocation, Double> bossTables = bossTables(entityValues);
-        for (ResourceLocation id : reloadable.getKeys(Registries.LOOT_TABLE).stream().sorted().toList()) {
-            var table = reloadable.getLootTable(ResourceKey.create(Registries.LOOT_TABLE, id));
-            var encodedResult = LootTable.DIRECT_CODEC.encodeStart(ops, table);
-            encodedResult.error().ifPresent(error -> report.accept(id + ": " + error.message()));
-            var encoded = encodedResult.result();
-            if (encoded.isEmpty() || !encoded.get().isJsonObject()) {
-                continue;
+        var bossTables = BossTables.of(entityValues);
+        var crafted = ScarcityRecipe.craftedBlocks(recipes);
+        var returns = new TreeMap<ResourceLocation, Block>();
+        var ownTables = new HashSet<ResourceLocation>();
+        for (var block : BuiltInRegistries.BLOCK) {
+            ownTables.add(block.getLootTable().location());
+            if (block instanceof CandleCakeBlock || block instanceof AttachedStemBlock) {
+                returns.put(block.getLootTable().location(), block);
             }
-            var tableChances = directChances(encoded.get().getAsJsonObject(),
-                    reason -> report.accept(id + ": " + reason));
-            if (tableChances.isEmpty()) {
-                continue;
+        }
+        var ids = tables.ids();
+        ids.forEach(id -> steps.accept(() -> tables.cache(id)));
+        ids.forEach(id -> steps.accept(() -> {
+            var drops = reader.of(id);
+            if (drops.equipment()) return;
+            boolean blockTable = id.getPath().startsWith("blocks/") || ownTables.contains(id);
+            // A conditional drop of a block is worth what the block is worth, so it is no source by itself.
+            var tableChances = new TreeMap<>(blockTable ? drops.plain() : drops.all());
+            // Recovering a placed block (including a candle on a cake or a planted seed) cannot
+            // bootstrap its own crafting cost. Keep unrelated drops and independent loot tables.
+            tableChances.keySet().removeIf(item -> {
+                var output = BuiltInRegistries.ITEM.get(item);
+                return crafted.contains(output) && output instanceof BlockItem placed
+                        && (placed.getBlock().getLootTable().location().equals(id)
+                            || returns.get(id) instanceof CandleCakeBlock && placed.getBlock() instanceof CandleBlock
+                            || returns.get(id) instanceof AttachedStemBlock && placed.getBlock() instanceof StemBlock);
+            });
+            // Inspect conditional drops only as evidence for their originating block.
+            // The caller knows which blocks actually generate or are protected deposits.
+            if (blockTable) {
+                var branches = new TreeMap<>(tableChances);
+                drops.all().forEach((item, chance) -> {
+                    if (!crafted.contains(BuiltInRegistries.ITEM.get(item))
+                            || !id.equals(BuiltInRegistries.BLOCK.get(item).getLootTable().location())) {
+                        branches.merge(item, chance, Math::max);
+                    }
+                });
+                if (!branches.isEmpty()) chances.put(id, Map.copyOf(branches));
+            } else if (!tableChances.isEmpty()) {
+                chances.put(id, Map.copyOf(tableChances));
             }
-            chances.put(id, tableChances);
-            double boss = bossTables.getOrDefault(id, 1.0);
+            double boss = blockTable ? bossTables.named().getOrDefault(id, 1.0) : bossTables.factor(id);
             tableChances.forEach((item, chance) -> sources.merge(item, new Candidate(chance, boss, boss > 1.0),
                     Candidate::combine));
-        }
+        }));
+        return () -> prices(cost, sources, chances);
+    }
+
+    private static Snapshot prices(OverwriteCost cost, Map<ResourceLocation, Candidate> sources,
+            Map<ResourceLocation, Map<ResourceLocation, Double>> chances) {
         var values = new LinkedHashMap<ResourceLocation, Double>();
         sources.forEach((id, best) -> values.put(id, cost.lootScarcity(best.chance(), best.bossOnly() ? best.boss() : 1.0)));
         return new Snapshot(Map.copyOf(values), Map.copyOf(chances));
     }
 
-    static Map<ResourceLocation, Double> directChances(JsonObject table, Consumer<String> report) {
-        Map<ResourceLocation, Double> result = new TreeMap<>();
-        if (!table.has("pools") || !table.get("pools").isJsonArray()) {
-            return Map.of();
-        }
-        int index = 0;
-        for (JsonElement entry : table.getAsJsonArray("pools")) {
-            if (!entry.isJsonObject() || !readPool(entry.getAsJsonObject(), result)) {
-                report.accept("pool " + index + " has unsupported nested entries, conditions, or luck weights");
-            }
-            index++;
-        }
-        return Map.copyOf(result);
-    }
+    /**
+     * How much dearer the drops of a boss are, by its table: as strong as the boss is.
+     *
+     * @param named     the tables that a being has as its own, with their factors
+     * @param creatures the strength of each living being
+     * @param least     the strength of the weakest known boss
+     */
+    record BossTables(Map<ResourceLocation, Double> named, Map<ResourceLocation, Double> creatures, double least) {
+        // Some mods let a boss drop from a table in such a folder by code; its own table is empty then.
+        private static final Set<String> FOLDERS = Set.of("boss", "bosses");
 
-    private static boolean readPool(JsonObject pool, Map<ResourceLocation, Double> result) {
-        if (hasConditions(pool) || !pool.has("entries") || !pool.get("entries").isJsonArray()) {
-            return false;
+        private static BossTables of(Map<ResourceLocation, OverwriteScarcity.Value> entityValues) {
+            var named = new TreeMap<ResourceLocation, Double>();
+            var creatures = new TreeMap<ResourceLocation, Double>();
+            double least = Double.POSITIVE_INFINITY;
+            for (var type : BuiltInRegistries.ENTITY_TYPE) {
+                var id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
+                var value = entityValues.get(id);
+                boolean boss = BossLikeEntities.is(type) && value != null;
+                if (boss) least = Math.min(least, value.value());
+                if (value != null && DefaultAttributes.hasSupplier(type)) creatures.put(id, value.value());
+                named.merge(type.getDefaultLootTable().location(), boss ? value.value() : 1.0, Math::min);
+            }
+            return new BossTables(named, creatures, least == Double.POSITIVE_INFINITY ? 1 : least);
         }
-        long total = 0;
-        Map<ResourceLocation, Long> weights = new TreeMap<>();
-        for (JsonElement element : pool.getAsJsonArray("entries")) {
-            if (!element.isJsonObject()) {
-                return false;
-            }
-            JsonObject entry = element.getAsJsonObject();
-            if (hasConditions(entry) || !entry.has("type")
-                    || entry.has("quality") && entry.get("quality").getAsInt() != 0) {
-                return false;
-            }
-            long weight = entry.has("weight") ? entry.get("weight").getAsInt() : 1;
-            if (weight <= 0) {
-                return false;
-            }
-            total += weight;
-            String type = entry.get("type").getAsString();
-            if (type.equals("minecraft:empty")) {
-                continue;
-            }
-            if (!type.equals("minecraft:item") || !entry.has("name")) {
-                return false;
-            }
-            ResourceLocation item = ResourceLocation.tryParse(entry.get("name").getAsString());
-            if (item == null || !BuiltInRegistries.ITEM.containsKey(item)) {
-                return false;
-            }
-            weights.merge(item, weight, Long::sum);
-        }
-        if (total > 0) {
-            double denominator = total;
-            weights.forEach((id, weight) -> result.merge(id, weight / denominator, Math::max));
-        }
-        return true;
-    }
 
-    private static boolean hasConditions(JsonObject value) {
-        return value.has("conditions") && !value.getAsJsonArray("conditions").isEmpty();
-    }
-
-    private static Map<ResourceLocation, Double> bossTables(Map<ResourceLocation, OverwriteScarcity.Value> entityValues) {
-        Map<ResourceLocation, Double> tables = new TreeMap<>();
-        for (var type : BuiltInRegistries.ENTITY_TYPE) {
-            var value = entityValues.get(BuiltInRegistries.ENTITY_TYPE.getKey(type));
-            double factor = BossLikeEntities.is(type) && value != null ? value.value() : 1.0;
-            tables.merge(type.getDefaultLootTable().location(), factor, Math::min);
+        double factor(ResourceLocation table) {
+            var own = named.get(table);
+            if (own != null) return own;
+            var path = List.of(table.getPath().split("/"));
+            if (Collections.disjoint(path.subList(0, path.size() - 1), FOLDERS)) return 1;
+            return creatures.getOrDefault(table.withPath(path.getLast()), least);
         }
-        return tables;
     }
 
     private record Candidate(double chance, double boss, boolean bossOnly) {

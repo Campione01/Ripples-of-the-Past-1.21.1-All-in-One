@@ -12,9 +12,9 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * The buffers one mummified entity is drawn into: its body's textures swapped for their dried copies through the same
- * vanilla factory (same name, shader, format, blending and outline, so a shader pack keeps its entity program), its
- * equipment and effects as they are, and any other entity draw tinted.
+ * The buffers one mummified entity is drawn into: the textures of its body and clothes swapped for their dried copies
+ * through the same type (same name, shader, format, blending, outline and layering, so a shader pack keeps its entity
+ * program), its equipment and effects as they are, and any other entity draw tinted.
  */
 final class D4CMummyBufferSource implements MultiBufferSource {
     private final MultiBufferSource delegate;
@@ -42,7 +42,7 @@ final class D4CMummyBufferSource implements MultiBufferSource {
         }
         if (route == D4CMummyRouting.Route.SWAP) {
             ResourceLocation dried = D4CMummyTextures.dried(texture, stage);
-            RenderType swapped = dried == null ? null : D4CMummyRenderTypes.remake(info.name(), dried, info.outline());
+            RenderType swapped = dried == null ? null : D4CMummyRenderTypes.remake(info, dried);
             if (swapped != null) {
                 return delegate.getBuffer(swapped);
             }

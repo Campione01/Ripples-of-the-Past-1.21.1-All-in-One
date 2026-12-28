@@ -8,8 +8,10 @@ import static rotp.addons.twoh.client.overwrite.timeflow.TimeFlowDraw.LINE_SOFT;
 import static rotp.addons.twoh.client.overwrite.timeflow.TimeFlowDraw.PENDING;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -18,18 +20,24 @@ import javax.annotation.Nullable;
 import org.lwjgl.glfw.GLFW;
 
 import rotp.addons.twoh.client.hud.CorpsePower;
-import rotp.addons.twoh.client.hud.SoulHud;
+import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
+import rotp.addons.twoh.client.overwrite.OwFeedback;
 import rotp.addons.twoh.client.overwrite.OwModel;
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
+import rotp.addons.twoh.client.overwrite.WriteReceipts;
+import rotp.addons.twoh.client.overwrite.line.LineControl.Switch;
+import rotp.addons.twoh.client.overwrite.page.PageField;
 import rotp.addons.twoh.client.overwrite.page.PageHover;
 import rotp.addons.twoh.client.overwrite.page.PageLayout;
 import rotp.addons.twoh.client.overwrite.page.PaperScroll;
 import rotp.addons.twoh.client.overwrite.page.SearchQuery;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
+import rotp.addons.twoh.timeflow.TimeFlowPayloads.Purpose;
 import rotp.addons.twoh.timeflow.TimeFlowSpec;
 import rotp.addons.twoh.timeflow.TwohTimeFlow;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
+import rotp.core.api.world.DimensionNames;
 import rotp.core.config.client.screen.PaperKit;
 
 import net.minecraft.client.Minecraft;
@@ -41,13 +49,14 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 
 /**
- * The Truth Page's Time Flow tab (ADDENDUM-62 A), in the page's paper style; it draws both pages and takes its own
+ * The Truth Page's Time Flow tab (ADDENDUM-62 A), in the page's kit window; it draws both pages and takes its own
  * input, as the World tab does. Left: who the flow touches, by kind or by being, searchable, with the default rows on
  * top (speeding up spares players, slowing down spares the caster) and a tick per row; each table holds up to 64
  * choices. Right: the scope (limited by what the server allows him), the radius in chunks for an area, the rate (fixed
  * stops and a fine step, as ×N and how much faster or slower), the thought toggle above 1x, his flows in force with a
- * Stop on each, and at the foot the server's quote and Write, which selects the flow for X to apply at once. Controls
- * stay local until Write or Stop; previews are asked of the server as the edits rest (TimeFlowSession).
+ * Stop on each, and at the foot the server's quote and Write, which has him speak and write the flow; the page closes as
+ * he begins. Controls stay local until Write or Stop; previews are asked of the server as the edits rest
+ * (TimeFlowSession).
  */
 public final class TimeFlowTab {
     /** The tab's icon in the page's tab column. */
@@ -58,7 +67,6 @@ public final class TimeFlowTab {
     private static final int ROW_H2 = ROW_H + 10;
     private static final int FIELD_H = 22;
     private static final int FOLD_H = 13;
-    private static final int NOTE_H = 12;
     private static final int CHIP_H = 16;
 
     private enum Mode { KINDS, BEINGS }
@@ -69,7 +77,7 @@ public final class TimeFlowTab {
     private boolean othersOpen;
     private String query = "";
     @Nullable
-    private PaperKit.Field search;
+    private PageField search;
     private boolean shown;
     private final PaperScroll leftScroll = new PaperScroll();
     private final PaperScroll fieldScroll = new PaperScroll();
@@ -91,6 +99,18 @@ public final class TimeFlowTab {
     private List<FormattedCharSequence> tip;
 
     private final PageHover hover;
+    /** The width of a row's state and tick box this frame, the same on every row. */
+    private int cells;
+    @Nullable
+    private KindRows kindRows;
+
+    /** What the kinds' rows hang on. */
+    private record KindsAsked(List<TimeFlowKinds.Kind> all, Set<ResourceLocation> table, boolean speedsUp, String query,
+            boolean othersOpen, int width, int cells) {}
+
+    /** The kinds as last asked for, with their rows' heights: several hundred names, too many to measure every frame. */
+    private record KindRows(KindsAsked asked, TimeFlowKinds.Sections parts, int[] edited, int[] pinned, int[] creatures,
+            int[] others) {}
 
     public TimeFlowTab(PageHover hover, Runnable sound) {
         this.hover = hover;
@@ -99,10 +119,10 @@ public final class TimeFlowTab {
 
     // ---------------------------------------------------------------------------------------------- the page's calls
     /** The search box joins the screen's widgets, hidden until the tab is shown. */
-    public void initFields(Font font, Consumer<PaperKit.Field> add) {
-        search = new PaperKit.Field(font, Component.translatable("gui.rotp_twoh.timeflow.search"));
+    public void initFields(Font font, Consumer<PageField> add) {
+        search = PageField.search(font, Component.translatable("gui.rotp_twoh.timeflow.search"));
         search.setMaxLength(80);
-        search.setHint(Component.translatable("gui.rotp_twoh.timeflow.search.hint").withColor(INK_FAINT & 0xFFFFFF));
+        search.setHint(Component.translatable("gui.rotp_twoh.timeflow.search.hint"));
         search.setValue(query);
         search.setResponder(value -> {
             if (!value.equals(query)) {
@@ -144,9 +164,10 @@ public final class TimeFlowTab {
         fieldScroll.home();
         radiusDrag = false;
         othersOpen = false;
+        TimeFlowClient.session().draft().forgetRealmAnswer();
     }
 
-    /** Each tick while the tab is shown: previews go out as the edits rest; an unanswered arming says so. */
+    /** Each tick while the tab is shown: previews go out as the edits rest; an unanswered write says so. */
     public void tick() {
         TimeFlowSession s = TimeFlowClient.session();
         long now = TimeFlowClient.now();
@@ -196,6 +217,10 @@ public final class TimeFlowTab {
     /** Draws both pages; returns the tooltip, if any. */
     @Nullable
     public List<FormattedCharSequence> render(GuiGraphics g, PageLayout l, int mouseX, int mouseY, float partialTick) {
+        TimeFlowDraw.use();
+        cells = TimeFlowDraw.BOX + 3 + Math.max(TimeFlowDraw.width(Component.translatable(
+                "gui.rotp_twoh.timeflow.affected")), TimeFlowDraw.width(Component.translatable(
+                "gui.rotp_twoh.timeflow.exempt")));
         this.mouseX = mouseX;
         this.mouseY = mouseY;
         boxes.clear();
@@ -223,8 +248,6 @@ public final class TimeFlowTab {
 
     private void notice(GuiGraphics g, PageLayout l, Component text, PaperKit.Glyph glyph, int colour) {
         TimeFlowDraw.band(g, l.leftX(), l.top() + 2, l.leftW(), text, glyph, colour, INK);
-        TimeFlowDraw.wrap(g, Component.translatable("gui.rotp_twoh.timeflow.what"), l.rightX(), l.top() + 2,
-                l.rightW(), INK_SOFT, l.bottom());
     }
 
     // ---------------------------------------------------------------------------------------------- left: who
@@ -266,24 +289,10 @@ public final class TimeFlowTab {
         y += CHIP_H + 3;
         if (search != null) {
             search.visible = true;
-            search.place(x, y, w - 20, PaperKit.CONTROL_HEIGHT);
+            search.place(x, y, w, PaperKit.CONTROL_HEIGHT);
             search.render(g, mouseX, mouseY, partialTick);
         }
-        boolean canClear = !query.isEmpty();
-        TimeFlowDraw.button(g, Component.empty(), x + w - 18, y, 18, 18, canClear, canClear && hover(x + w - 18, y, 18, 18));
-        TimeFlowDraw.cross(g, x + w - 13, y + 5, canClear && hover(x + w - 18, y, 18, 18));
-        if (canClear) {
-            click(x + w - 18, y, 18, 18, () -> {
-                if (search != null) {
-                    search.setValue("");
-                }
-                sound.run();
-            });
-        }
         y += 21;
-        Component rule = Component.translatable(d.speedsUp() ? "gui.rotp_twoh.timeflow.default.faster"
-                : "gui.rotp_twoh.timeflow.default.slower");
-        y += TimeFlowDraw.wrap(g, rule, x, y, w, INK_SOFT, y + 20) + 3;
         int listTop = y;
         int listBottom = l.bottom();
         int rowW = w - PaperScroll.BAR_W - 3;
@@ -302,30 +311,20 @@ public final class TimeFlowTab {
 
     private int kindRows(GuiGraphics g, TimeFlowDraft d, int x, int y, int w, int top, int bottom) {
         SearchQuery q = SearchQuery.parse(query);
-        // a kind the table names that this client does not know (another side's mod) still shows, and can be undone
-        TimeFlowKinds.Sections parts = TimeFlowKinds.sections(TimeFlowKinds.all(), d.kinds().keySet(), d.speedsUp(), q,
-                othersOpen);
+        KindRows rows = kinds(d, q, w);
+        TimeFlowKinds.Sections parts = rows.parts();
         int at = y;
         if (!parts.edited().isEmpty()) {
             at = fold(g, x, at, w, Component.translatable("gui.rotp_twoh.timeflow.list.edited"), parts.edited().size());
-            for (TimeFlowKinds.Kind k : parts.edited()) {
-                at = kindRow(g, d, k, x, at, w, top, bottom);
-            }
+            at = kindList(g, d, parts.edited(), rows.edited(), x, at, w, top, bottom);
         }
         if (!parts.pinned().isEmpty()) {
             at = fold(g, x, at, w, Component.translatable("gui.rotp_twoh.timeflow.list.defaults"), -1);
-            for (TimeFlowKinds.Kind k : parts.pinned()) {
-                at = kindRow(g, d, k, x, at, w, top, bottom);
-            }
+            at = kindList(g, d, parts.pinned(), rows.pinned(), x, at, w, top, bottom);
         }
         at = fold(g, x, at, w, Component.translatable("gui.rotp_twoh.timeflow.list.creatures"),
                 parts.creatures().size());
-        if (parts.creatures().isEmpty() && parts.others().isEmpty() && parts.edited().isEmpty()
-                && parts.pinned().isEmpty()) {
-            TimeFlowDraw.text(g, Component.translatable("gui.rotp_twoh.page.search.no_match"), x + 11, at + 2, INK_SOFT);
-            at += 14;
-        }
-        at = kindList(g, d, parts.creatures(), x, at, w, top, bottom);
+        at = kindList(g, d, parts.creatures(), rows.creatures(), x, at, w, top, bottom);
         if (parts.others().isEmpty() && !q.isEmpty()) {
             return at;
         }
@@ -340,33 +339,50 @@ public final class TimeFlowTab {
             });
         }
         at += FOLD_H;
-        return open ? kindList(g, d, parts.others(), x, at, w, top, bottom) : at;
+        return open ? kindList(g, d, parts.others(), rows.others(), x, at, w, top, bottom) : at;
     }
 
-    private int kindList(GuiGraphics g, TimeFlowDraft d, List<TimeFlowKinds.Kind> kinds, int x, int at, int w, int top,
-            int bottom) {
-        for (TimeFlowKinds.Kind k : kinds) {
-            int h = kindHeight(d, k, w);
-            if (at + h > top && at < bottom) {
-                kindRow(g, d, k, x, at, w, top, bottom);
+    private KindRows kinds(TimeFlowDraft d, SearchQuery q, int w) {
+        // a kind the table names that this client does not know (another side's mod) still shows, and can be undone
+        KindsAsked asked = new KindsAsked(TimeFlowKinds.all(), new LinkedHashSet<>(d.kinds().keySet()), d.speedsUp(),
+                query, othersOpen, w, cells);
+        if (kindRows == null || !kindRows.asked().equals(asked)) {
+            TimeFlowKinds.Sections parts = TimeFlowKinds.sections(asked.all(), asked.table(), asked.speedsUp(), q,
+                    othersOpen);
+            kindRows = new KindRows(asked, parts, heights(parts.edited(), nameRoom(w, true)),
+                    heights(parts.pinned(), nameRoom(w, false)), heights(parts.creatures(), nameRoom(w, false)),
+                    heights(parts.others(), nameRoom(w, false)));
+        }
+        return kindRows;
+    }
+
+    private static int[] heights(List<TimeFlowKinds.Kind> kinds, int room) {
+        return kinds.stream().mapToInt(k -> rowHeight(k.name(), room)).toArray();
+    }
+
+    private int kindList(GuiGraphics g, TimeFlowDraft d, List<TimeFlowKinds.Kind> kinds, int[] heights, int x, int at,
+            int w, int top, int bottom) {
+        for (int i = 0; i < heights.length; i++) {
+            if (at + heights[i] > top && at < bottom) {
+                kindRow(g, d, kinds.get(i), x, at, w, heights[i], top, bottom);
             }
-            at += h;
+            at += heights[i];
         }
         return at;
     }
 
-    private static int kindHeight(TimeFlowDraft d, TimeFlowKinds.Kind k, int w) {
-        boolean edited = d.kindVerdict(k.id()).source() == TimeFlowDraft.Source.KIND;
-        return rowHeight(k.name(), nameRoom(w, edited));
-    }
-
     /** The room a row's name has: the row less its icon, its state cells and, when his own, the undo cross. */
-    private static int nameRoom(int w, boolean undo) {
-        return w - cellsWidth() - 20 - (undo ? 14 : 4);
+    private int nameRoom(int w, boolean undo) {
+        return w - cells - 20 - (undo ? 14 : 4);
     }
 
     private static int rowHeight(Component name, int room) {
         return TimeFlowDraw.width(name) <= room ? ROW_H : ROW_H2;
+    }
+
+    /** Whether a row of this height does not show the whole name. */
+    private static boolean cut(Component name, int room, int h) {
+        return h != ROW_H && !TimeFlowDraw.fitsTwoLines(name, room);
     }
 
     private static void rowName(GuiGraphics g, Component name, int x, int y, int room, int h, int colour) {
@@ -378,9 +394,9 @@ public final class TimeFlowTab {
         }
     }
 
-    private int kindRow(GuiGraphics g, TimeFlowDraft d, TimeFlowKinds.Kind k, int x, int y, int w, int top, int bottom) {
+    private void kindRow(GuiGraphics g, TimeFlowDraft d, TimeFlowKinds.Kind k, int x, int y, int w, int h, int top,
+            int bottom) {
         TimeFlowDraft.Verdict v = d.kindVerdict(k.id());
-        int h = kindHeight(d, k, w);
         boolean over = hover(x, y, w, h - 1) && mouseY >= top && mouseY < bottom;
         TimeFlowDraw.rowBack(g, x - 2, y, w + 2, h - 1, false, over);
         TimeFlowDraw.kindIcon(g, k.id(), x, y);
@@ -394,13 +410,12 @@ public final class TimeFlowTab {
             });
         }
         if (!hoverUndo(x + w - cell, y)) {
-            hover.zone(g, x, y, w, h - 1, Component.literal(k.id().toString()), why(v, null));
+            hover.named(g, x, y, w, h - 1, k.name(), cut(k.name(), nameRoom(w, edited), h));
         }
         click(x, y, w - (edited ? cell + 11 : 0), h - 1, top, bottom, () -> {
             d.setKind(k.id(), !v.affected());
             edited();
         });
-        return y + h;
     }
 
     /**
@@ -413,13 +428,7 @@ public final class TimeFlowTab {
         Component exempt = Component.translatable("gui.rotp_twoh.timeflow.exempt");
         int colour = v.source() == TimeFlowDraft.Source.DEFAULT ? INK_FAINT : v.affected() ? INK : PENDING;
         TimeFlowDraw.textRight(g, v.affected() ? affected : exempt, right - TimeFlowDraw.BOX - 3, y + 5, colour);
-        return cellsWidth();
-    }
-
-    private static int cellsWidth() {
-        int affected = TimeFlowDraw.width(Component.translatable("gui.rotp_twoh.timeflow.affected"));
-        int exempt = TimeFlowDraw.width(Component.translatable("gui.rotp_twoh.timeflow.exempt"));
-        return TimeFlowDraw.BOX + 3 + Math.max(affected, exempt);
+        return cells;
     }
 
     private void undo(GuiGraphics g, int x, int y, int top, int bottom, Runnable action) {
@@ -433,26 +442,11 @@ public final class TimeFlowTab {
         return hover(cellLeft - 11, y + 4, 10, 10);
     }
 
-    /** Why a row is as it is: the default, his choice, or its kind's (named). */
-    private static Component why(TimeFlowDraft.Verdict v, @Nullable Component kind) {
-        String state = v.affected() ? "affected" : "exempt";
-        return switch (v.source()) {
-            case DEFAULT -> Component.translatable("gui.rotp_twoh.timeflow.why.default." + state);
-            case BEING -> Component.translatable("gui.rotp_twoh.timeflow.why.own." + state);
-            case KIND -> kind != null ? Component.translatable("gui.rotp_twoh.timeflow.why.kind." + state, kind)
-                    : Component.translatable("gui.rotp_twoh.timeflow.why.own." + state);
-        };
-    }
-
     private int beingRows(GuiGraphics g, TimeFlowDraft d, int x, int y, int w, int top, int bottom) {
         List<TimeFlowBeings.Being> rows = TimeFlowBeings.rows(d.beings().keySet(), SearchQuery.parse(query));
         UUID caster = casterId();
         int at = y;
         TimeFlowBeings.Origin section = null;
-        if (rows.isEmpty()) {
-            TimeFlowDraw.text(g, Component.translatable("gui.rotp_twoh.page.search.no_match"), x + 11, at + 2, INK_SOFT);
-            return at + 14;
-        }
         for (TimeFlowBeings.Being b : rows) {
             if (b.origin() != section) {
                 section = b.origin();
@@ -464,12 +458,6 @@ public final class TimeFlowTab {
                 beingRow(g, d, b, caster, x, at, w, top, bottom);
             }
             at += h;
-            if (b.origin() == TimeFlowBeings.Origin.YOU) {
-                // his Stand has no row: it follows his own rate and exemption (the server's rule)
-                TimeFlowDraw.fitText(g, Component.translatable("gui.rotp_twoh.timeflow.stand_follows"), x + 20, at + 1,
-                        w - 20, INK_SOFT);
-                at += NOTE_H;
-            }
         }
         return at;
     }
@@ -479,7 +467,7 @@ public final class TimeFlowTab {
                 ? Component.translatable("gui.rotp_twoh.timeflow.being.you", b.name()) : b.name();
     }
 
-    private static int beingHeight(TimeFlowDraft d, TimeFlowBeings.Being b, UUID caster, int w) {
+    private int beingHeight(TimeFlowDraft d, TimeFlowBeings.Being b, UUID caster, int w) {
         boolean own = d.verdict(b.id(), b.type(), b.player(), caster).source() == TimeFlowDraft.Source.BEING;
         return rowHeight(beingName(b), nameRoom(w, own));
     }
@@ -502,7 +490,8 @@ public final class TimeFlowTab {
             });
         }
         if (!hoverUndo(x + w - cell, y)) {
-            hover.zone(g, x, y, w, h - 1, why(v, TimeFlowKinds.name(b.type())));
+            // his Stand has no row: it follows his own rate and exemption (the server's rule)
+            hover.named(g, x, y, w, h - 1, name, cut(name, nameRoom(w, own), h));
         }
         click(x, y, w - (own ? cell + 11 : 0), h - 1, top, bottom, () -> {
             d.setBeing(b.id(), !v.affected(), b.type(), b.player(), caster);
@@ -532,8 +521,6 @@ public final class TimeFlowTab {
             boolean over = hover(x, y, w, 12);
             TimeFlowDraw.tickBox(g, x, y, d.thought(), over);
             TimeFlowDraw.fitText(g, Component.translatable("gui.rotp_twoh.timeflow.thought"), x + 15, y + 2, w - 15, INK);
-            hover.zone(g, x, y, w, 12, Component.translatable("gui.rotp_twoh.timeflow.thought.desc",
-                    TimeFlowText.rate(1F / d.multiplier())));
             click(x, y, w, 12, () -> {
                 d.setThought(!d.thought());
                 edited();
@@ -577,7 +564,6 @@ public final class TimeFlowTab {
                         }
                     });
                 }
-                hover.zone(g, cx, cy, cw, CHIP_H, Component.translatable(TimeFlowText.scopeKey(sc) + ".desc"));
             }
             else {
                 TimeFlowDraw.lockedChoice(g, label, cx, cy, cw, CHIP_H);
@@ -588,17 +574,9 @@ public final class TimeFlowTab {
         return cy - y + CHIP_H;
     }
 
+    /** With the parts the server counts, the absorbed ones: those he only carries open nothing here. */
     private static Component lockReason(Scope scope, TwohTimeFlow.Limits limits) {
-        if (!limits.available()) {
-            return Component.translatable("gui.rotp_twoh.timeflow.code.disabled");
-        }
-        return switch (scope) {
-            case REALM -> Component.translatable("gui.rotp_twoh.timeflow.lock.realm");
-            case DIMENSION, UNIVERSE -> CorpsePower.parts() < CorpsePower.PARTS && SoulHud.corpseOnServer()
-                    ? Component.translatable("gui.rotp_twoh.timeflow.lock.all_nine", CorpsePower.parts(), CorpsePower.PARTS)
-                    : Component.translatable("gui.rotp_twoh.timeflow.lock.not_here");
-            default -> Component.translatable("gui.rotp_twoh.timeflow.lock.not_here");
-        };
+        return Component.translatable(TimeFlowText.lockKey(scope, limits), limits.absorbedParts(), CorpsePower.PARTS);
     }
 
     private int radiusRow(GuiGraphics g, TimeFlowDraft d, int x, int y, int w, int headW) {
@@ -618,13 +596,8 @@ public final class TimeFlowTab {
         });
         y += 18;
         int side = TimeFlowText.side(d.radius());
-        Component line = Component.translatable("gui.rotp_twoh.timeflow.radius.area", side * 16, side * 16, max * 16);
-        if (CorpsePower.parts() < CorpsePower.PARTS && SoulHud.corpseOnServer()) {
-            line = line.copy().append(Component.translatable("gui.rotp_twoh.timeflow.radius.grows", CorpsePower.parts(),
-                    CorpsePower.PARTS));
-        }
-        TimeFlowDraw.fitText(g, line, sx, y, sw, INK_SOFT);
-        hover.zone(g, sx, y - 1, sw, 10, Component.translatable("gui.rotp_twoh.timeflow.radius.desc"));
+        TimeFlowDraw.fitText(g, Component.translatable("gui.rotp_twoh.timeflow.radius.area", side * 16, side * 16), sx, y, sw,
+                INK_SOFT);
         return y + 12;
     }
 
@@ -640,12 +613,12 @@ public final class TimeFlowTab {
         }
     }
 
-    /** The rate: its value with the fine step, the fixed stops, then what it means. */
+    /** The rate: its value with the fine step, then the fixed stops. */
     private int rateRows(GuiGraphics g, TimeFlowDraft d, TwohTimeFlow.Limits limits, int x, int y, int w, int headW) {
         TimeFlowDraw.text(g, Component.translatable("gui.rotp_twoh.timeflow.rate"), x, y + 4, INK_SOFT);
         float m = d.multiplier();
         int vx = x + headW;
-        boolean down = m - TimeFlowDraft.STEP >= Math.max(limits.minimum(), TimeFlowSpec.MIN_MULTIPLIER);
+        boolean down = m - TimeFlowDraft.STEP >= d.lowest();
         boolean up = m + TimeFlowDraft.STEP <= limits.maximum();
         TimeFlowDraw.button(g, Component.literal("-"), vx, y + 2, 12, 12, down, down && hover(vx, y + 2, 12, 12));
         if (down) {
@@ -657,7 +630,9 @@ public final class TimeFlowTab {
         }
         Component value = Component.literal(TimeFlowText.rate(m));
         int valueW = Math.max(40, TimeFlowDraw.width(value) + 8);
-        TimeFlowDraw.bold(g, value, vx + 14 + (valueW - TimeFlowDraw.width(value) - 2) / 2, y + 4, valueW, INK);
+        // a long value keeps clear of the + beside it, which stays where it is as he steps
+        int valueX = Math.min((valueW - TimeFlowDraw.width(value) - 2) / 2, valueW - TimeFlowDraw.boldWidth(value) - 1);
+        TimeFlowDraw.bold(g, value, vx + 14 + valueX, y + 4, valueW, INK);
         rateBox = new int[] {vx + 13, y, valueW, 16};
         int px = vx + 14 + valueW;
         TimeFlowDraw.button(g, Component.literal("+"), px, y + 2, 12, 12, up, up && hover(px, y + 2, 12, 12));
@@ -668,34 +643,52 @@ public final class TimeFlowTab {
                 }
             });
         }
-        hover.zone(g, vx, y, px + 12 - vx, 16, Component.translatable("gui.rotp_twoh.timeflow.rate.desc",
-                TimeFlowText.rate(TimeFlowDraft.STEP), TimeFlowText.rate(Math.max(limits.minimum(),
-                        TimeFlowSpec.MIN_MULTIPLIER)), TimeFlowText.rate(limits.maximum())));
+        for (Switch each : d.realmSwitches()) {
+            int cw = TimeFlowDraw.width(each.name()) + 8;
+            if (px + 14 + cw > x + w) {
+                // a long word in a narrow window
+                y += 18;
+            }
+            int cx = x + w - cw;
+            TimeFlowDraw.filter(g, each.name(), cx, y, cw, CHIP_H, each.on(), hover(cx, y, cw, CHIP_H));
+            click(cx, y, cw, CHIP_H, () -> {
+                d.turnRealmAnswer();
+                edited();
+            });
+        }
         y += 18;
         int cx = x;
+        if (d.offersStill()) {
+            Component label = Component.translatable("gui.rotp_twoh.timeflow.still");
+            int cw = TimeFlowDraw.width(label) + 8;
+            cx = rateChip(g, d, label, 0F, m == 0F, cx, y, cw);
+        }
         for (float stop : TimeFlowDraft.STOPS) {
             if (!d.offers(stop)) {
                 continue;
             }
             Component label = Component.literal(TimeFlowText.rate(stop));
             int cw = TimeFlowDraw.width(label) + 8;
-            if (cx + cw > x + w) {
-                break;
+            if (cx + cw > x + w && cx > x) {
+                cx = x;
+                y += CHIP_H + 2;
             }
-            boolean on = m == stop;
-            TimeFlowDraw.filter(g, label, cx, y, cw, CHIP_H, on, hover(cx, y, cw, CHIP_H));
-            if (!on) {
-                click(cx, y, cw, CHIP_H, () -> {
-                    if (d.setMultiplier(stop)) {
-                        edited();
-                    }
-                });
-            }
-            cx += cw + 2;
+            cx = rateChip(g, d, label, stop, m == stop, cx, y, cw);
         }
-        y += CHIP_H + 3;
-        TimeFlowDraw.fitText(g, meaningOf(m), x, y, w, m == 1F ? ERROR : INK);
-        return y + 13;
+        return y + CHIP_H + 3;
+    }
+
+    /** One rate chip at {@code cx}; returns where the next one starts. */
+    private int rateChip(GuiGraphics g, TimeFlowDraft d, Component label, float rate, boolean on, int cx, int y, int cw) {
+        TimeFlowDraw.filter(g, label, cx, y, cw, CHIP_H, on, hover(cx, y, cw, CHIP_H));
+        if (!on) {
+            click(cx, y, cw, CHIP_H, () -> {
+                if (d.setMultiplier(rate)) {
+                    edited();
+                }
+            });
+        }
+        return cx + cw + 2;
     }
 
     // ---------------------------------------------------------------------------------------------- his fields
@@ -710,10 +703,6 @@ public final class TimeFlowTab {
         long now = TimeFlowClient.now();
         g.enableScissor(x - TimeFlowDraw.POINTER_ROOM, listTop, x + w, listBottom);
         int at = listTop - fieldScroll.offset();
-        if (rows.isEmpty()) {
-            TimeFlowDraw.wrap(g, Component.translatable("gui.rotp_twoh.timeflow.fields.none"), x + 11, at + 1,
-                    rowW - 11, INK_SOFT, listBottom);
-        }
         for (TwohTimeFlow.ActiveRow row : rows) {
             if (at + FIELD_H > listTop && at < listBottom) {
                 fieldRow(g, s, row, x, at, rowW, listTop, listBottom, now);
@@ -741,7 +730,7 @@ public final class TimeFlowTab {
                 sound.run();
             });
         }
-        Component head = summary(spec);
+        Component head = TimeFlowText.summary(spec);
         TimeFlowDraw.fitText(g, head, x, y + 1, bx - x - 4, row.effective() ? INK : INK_SOFT);
         Component where = where(row);
         if (!row.effective()) {
@@ -750,36 +739,18 @@ public final class TimeFlowTab {
         TimeFlowDraw.fitText(g, where, x, y + 11, bx - x - 4, row.effective() ? INK_SOFT : ERROR);
         if (!hover(bx, y + 3, bw, 16)) {
             List<Component> lines = new ArrayList<>();
-            lines.add(meaningOf(spec.multiplier()));
             if (spec.multiplier() > 1F) {
                 lines.add(Component.translatable(spec.thoughtEnabled() ? "gui.rotp_twoh.timeflow.field.thought_on"
                         : "gui.rotp_twoh.timeflow.field.thought_off"));
             }
             lines.add(Component.translatable("gui.rotp_twoh.timeflow.field.edits", spec.types().size(),
                     spec.entities().size()));
-            if (!row.effective()) {
-                lines.add(Component.translatable("gui.rotp_twoh.timeflow.field.paused"));
-            }
             hover.zone(g, x, y, w, FIELD_H - 1, lines);
         }
     }
 
-    /** "Area 3 · ×2", "My Heaven · ×1/2", "Universe · ×4". */
-    static Component summary(TimeFlowSpec spec) {
-        Component scope = spec.scope() == Scope.AREA
-                ? Component.translatable("gui.rotp_twoh.timeflow.scope.area_r", spec.radiusChunks())
-                : Component.translatable(TimeFlowText.scopeKey(spec.scope()));
-        return Component.translatable("gui.rotp_twoh.timeflow.field.line", scope, TimeFlowText.rate(spec.multiplier()));
-    }
-
-    private static Component meaningOf(float m) {
-        return m > 1F ? Component.translatable("gui.rotp_twoh.timeflow.faster", TimeFlowText.amount(m))
-                : m < 1F ? Component.translatable("gui.rotp_twoh.timeflow.slower", TimeFlowText.amount(m))
-                : Component.translatable("gui.rotp_twoh.timeflow.unchanged");
-    }
-
     private static Component where(TwohTimeFlow.ActiveRow row) {
-        Component dimension = rotp.addons.twoh.client.overwrite.DimensionNames.of(row.dimension());
+        Component dimension = DimensionNames.of(row.dimension());
         return switch (row.spec().scope()) {
             case AREA -> Component.translatable("gui.rotp_twoh.timeflow.field.at_chunk", dimension,
                     row.chunkX() * 16 + 8, row.chunkZ() * 16 + 8);
@@ -791,112 +762,94 @@ public final class TimeFlowTab {
     }
 
     // ---------------------------------------------------------------------------------------------- the foot
-    /** The quote, the arming's state and the buttons, from the page's foot up; returns the foot's top. */
+    /** The quote, what became of the last write and the buttons, from the page's foot up; returns the foot's top. */
     private int foot(GuiGraphics g, PageLayout l, TimeFlowSession s, int x, int w) {
         TimeFlowDraft d = s.draft();
         int by = l.bottom() - 18;
-        List<Component> lines = new ArrayList<>();
-        List<Integer> colours = new ArrayList<>();
+        Component price = null;
+        int priceColour = INK;
         Component band = null;
-        int bandColour = ERROR;
         TimeFlowDraft.Problem problem = d.problem();
         TimeFlowSession.Quote q = s.freshQuote();
-        long souls = OwState.page() != null ? OwState.page().souls() : 0;
+        long souls = souls();
         if (problem == TimeFlowDraft.Problem.UNAVAILABLE) {
             band = Component.translatable("gui.rotp_twoh.timeflow.code.disabled");
         }
         else if (problem == TimeFlowDraft.Problem.NO_SCOPE) {
             band = Component.translatable("gui.rotp_twoh.timeflow.no_scope");
         }
+        // x1 changes nothing and has no price: its row stays, empty, so that no row moves
         else if (problem == TimeFlowDraft.Problem.NO_CHANGE) {
-            band = Component.translatable("gui.rotp_twoh.timeflow.unchanged.note");
-            bandColour = INK_SOFT;
-        }
-        else if (q == null) {
-            lines.add(Component.translatable("gui.rotp_twoh.timeflow.pricing"));
-            colours.add(INK_FAINT);
-        }
-        else if (q.code() != Code.OK) {
-            band = Component.translatableWithFallback(TimeFlowText.codeKey(q.code(), d.multiplier(), d.radius(), d.scope(),
-                    d.limits()), q.code().name());
+            price = Component.empty();
         }
         else {
-            boolean realm = q.request().scope() == Scope.REALM;
-            boolean short_ = q.souls() > souls;
-            lines.add(Component.translatable(realm ? "gui.rotp_twoh.timeflow.price.realm" : "gui.rotp_twoh.timeflow.price",
-                    OwText.souls(q.souls()), OwText.souls(souls)));
-            colours.add(short_ ? ERROR : INK);
+            if (q == null) {
+                price = Component.translatable("gui.rotp_twoh.timeflow.pricing");
+                priceColour = INK_FAINT;
+            }
+            else if (q.code() != Code.OK) {
+                band = Component.translatableWithFallback(TimeFlowText.codeKey(q.code(), d.multiplier(), d.radius(),
+                        d.scope(), d.limits()), q.code().name());
+            }
+            else if (q.souls() > souls) {
+                price = Component.translatable("gui.rotp_twoh.page.price_short", OwText.souls(q.souls()),
+                        OwText.souls(q.souls() - souls));
+                priceColour = ERROR;
+            }
+            else {
+                price = Component.translatable("gui.rotp_twoh.timeflow.price", OwText.souls(q.souls()), OwText.souls(souls));
+            }
         }
-        Code refusal = s.refusal();
-        if (refusal != null && band == null && refusal != Code.OK) {
-            band = Component.translatableWithFallback(TimeFlowText.codeKey(refusal, d.multiplier(), d.radius(), d.scope(),
-                    d.limits()), refusal.name());
+        if (band == null) {
+            band = refusal(s);
         }
-        // the selection's own line: Write selects the flow, X applies it at once (no hold, owner 2026-12-11)
         Component status = null;
-        int statusColour = INK;
-        PaperKit.Glyph glyph = null;
-        TimeFlowSpec held = s.serverArmed();
-        switch (s.arm()) {
-            case ARMING -> {
-                status = Component.translatable("gui.rotp_twoh.timeflow.arming");
-                statusColour = INK_SOFT;
-            }
-            case UNANSWERED -> {
-                status = Component.translatable("gui.rotp_twoh.timeflow.unanswered");
-                statusColour = ERROR;
-            }
-            default -> {
-                if (s.armedNow()) {
-                    status = Component.translatable("gui.rotp_twoh.timeflow.armed");
-                    glyph = PaperKit.Glyph.CHECK;
-                }
-                else if (held != null) {
-                    status = Component.translatable("gui.rotp_twoh.timeflow.armed_earlier", summary(held));
-                    statusColour = PENDING;
-                }
-            }
+        int statusColour = INK_SOFT;
+        if (s.asked() == TimeFlowSession.Asked.WAITING) {
+            status = Component.translatable("gui.rotp_twoh.timeflow.arming");
         }
-        if (status == null && s.carried()) {
-            status = Component.translatable("gui.rotp_twoh.timeflow.carried");
-            statusColour = INK_SOFT;
+        else if (s.asked() == TimeFlowSession.Asked.UNANSWERED) {
+            status = Component.translatable("gui.rotp_twoh.timeflow.unanswered");
+            statusColour = ERROR;
         }
-        int y = by - 3;
+        // the buttons' row: Write, Defaults, and Aim the area while an area can be written; Aim goes above when the
+        // row is too narrow for it
+        boolean can = canWrite(s);
+        Component busy = OwState.busy();
+        Component write = Component.translatable("gui.rotp_twoh.timeflow.arm");
+        int aw = Math.max(44, TimeFlowDraw.buttonWidth(write));
+        Component reset = Component.translatable("gui.rotp_twoh.timeflow.defaults");
+        int rw = Math.max(44, TimeFlowDraw.buttonWidth(reset));
+        int rx = x + aw + 3;
+        boolean aimShown = d.allowed(Scope.AREA) && TimeFlowAim.channel();
+        Component aimLabel = Component.translatable("gui.rotp_twoh.timeflow.aim");
+        int mw = Math.max(44, TimeFlowDraw.buttonWidth(aimLabel));
+        int mx = rx + rw + 3;
+        int my = by;
+        if (aimShown && mx + mw > x + w) {
+            mx = x;
+            my = by - 20;
+        }
+        int y = aimShown && my != by ? my - 3 : by - 3;
         if (status != null) {
             int sh = TimeFlowDraw.bandHeight(status, w);
             y -= sh;
-            if (glyph != null) {
-                TimeFlowDraw.band(g, x, y, w, status, glyph, INK, INK);
-            }
-            else {
-                TimeFlowDraw.wrap(g, status, x, y + 1, w, statusColour, y + sh + 10);
-            }
+            TimeFlowDraw.wrap(g, status, x, y + 1, w, statusColour, y + sh + 10);
         }
         if (band != null) {
             int bh = TimeFlowDraw.bandHeight(band, w);
             y -= bh;
-            TimeFlowDraw.band(g, x, y, w, band, PaperKit.Glyph.LOCK, bandColour == ERROR ? ERROR : INK_SOFT,
-                    bandColour == ERROR ? INK : INK_SOFT);
+            TimeFlowDraw.band(g, x, y, w, band, PaperKit.Glyph.LOCK, ERROR, INK);
         }
-        for (int i = lines.size() - 1; i >= 0; i--) {
+        if (price != null) {
             y -= 10;
-            TimeFlowDraw.fitText(g, lines.get(i), x, y, w, colours.get(i));
+            TimeFlowDraw.fitText(g, price, x, y, w, priceColour);
         }
-        // the buttons
-        boolean can = s.canArm() && TimeFlowClient.channel();
-        Component armLabel = Component.translatable(held != null && !s.armedNow() ? "gui.rotp_twoh.timeflow.arm_instead"
-                : "gui.rotp_twoh.timeflow.arm");
-        int aw = Math.max(44, TimeFlowDraw.buttonWidth(armLabel));
-        TimeFlowDraw.button(g, armLabel, x, by, aw, 18, can, can && hover(x, by, aw, 18));
+        TimeFlowDraw.button(g, write, x, by, aw, 18, can, can && hover(x, by, aw, 18));
         if (can) {
-            click(x, by, aw, 18, this::arm);
+            click(x, by, aw, 18, () -> ask(Purpose.WRITE));
         }
-        else if (s.armedNow()) {
-            hover.zone(g, x, by, aw, 18, Component.translatable("gui.rotp_twoh.timeflow.armed.desc"));
-        }
-        Component reset = Component.translatable("gui.rotp_twoh.timeflow.defaults");
-        int rw = Math.max(44, TimeFlowDraw.buttonWidth(reset));
-        int rx = x + aw + 3;
+        hover.zone(g, x, by, aw, 18, busy);
         if (rx + rw <= x + w) {
             TimeFlowDraw.button(g, reset, rx, by, rw, 18, true, hover(rx, by, rw, 18));
             click(rx, by, rw, 18, () -> {
@@ -904,13 +857,54 @@ public final class TimeFlowTab {
                 edited();
             });
         }
+        if (aimShown && mx + mw <= x + w) {
+            boolean aim = can && TimeFlowAim.available();
+            TimeFlowDraw.button(g, aimLabel, mx, my, mw, 18, aim, aim && hover(mx, my, mw, 18));
+            if (aim) {
+                click(mx, my, mw, 18, () -> ask(Purpose.AIM));
+            }
+            hover.zone(g, mx, my, mw, 18, busy);
+        }
         return y;
     }
 
+    private static long souls() {
+        OwModel.Page page = OwState.page();
+        return page != null ? page.souls() : 0;
+    }
 
-    private void arm() {
-        TimeFlowSession s = TimeFlowClient.session();
-        TimeFlowSession.Request request = s.arm(TimeFlowClient.now());
+    private static boolean canWrite(TimeFlowSession s) {
+        return s.canWrite(souls()) && TimeFlowClient.channel() && OwState.busy() == null;
+    }
+
+    /** Why the server did not take the last write of these settings: their own refusal, else its answer to the write. */
+    @Nullable
+    private static Component refusal(TimeFlowSession s) {
+        Code code = s.refusal();
+        if (code == null) {
+            return null;
+        }
+        TimeFlowDraft d = s.draft();
+        if (code != Code.OK) {
+            return Component.translatableWithFallback(TimeFlowText.codeKey(code, d.multiplier(), d.radius(), d.scope(),
+                    d.limits()), code.name());
+        }
+        WriteReceipts.Line told = WriteReceipts.lineFor(OwState.receiptsSince(s.askedAt()), TargetKind.WORLD, -1, opIndex());
+        Component why = told != null ? OwFeedback.line(List.of(told.result())) : null;
+        return why != null ? why : Component.translatable("message.rotp_twoh.overwrite.charge_running");
+    }
+
+    private static int opIndex() {
+        for (OwModel.OpDef op : OwState.defs().ops()) {
+            if (TimeFlowClient.OP.equals(op.id())) {
+                return op.index();
+            }
+        }
+        return -1;
+    }
+
+    private void ask(Purpose purpose) {
+        TimeFlowSession.Request request = TimeFlowClient.session().ask(purpose, TimeFlowClient.now(), souls());
         if (request != null) {
             TimeFlowClient.send(request);
             sound.run();
@@ -1020,12 +1014,12 @@ public final class TimeFlowTab {
         return true;
     }
 
-    /** Enter arms the draft when nothing stops it. */
+    /** Enter writes the draft when nothing stops it. */
     public boolean enter() {
-        if (!TimeFlowClient.session().canArm() || !TimeFlowClient.channel()) {
+        if (!canWrite(TimeFlowClient.session())) {
             return false;
         }
-        arm();
+        ask(Purpose.WRITE);
         return true;
     }
 }

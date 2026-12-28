@@ -1,0 +1,15 @@
+{
+  "rotp_november_rain.ability.light_rain": "Дрібний дощ",
+  "rotp_november_rain.ability.rain_thread": "Дощова нитка",
+  "rotp_november_rain.ability.heavy_rain": "Злива",
+  "rotp_november_rain.ability.rain_shield": "Дощовий щит",
+  "rotp_november_rain.ability.rain_barrier": "Великий дощовий щит",
+  "rotp_november_rain.ability.destroy_item": "Знищити предмет",
+  "rotp_november_rain.ability.barrage_rain": "Шквальний дощ",
+  "rotp_november_rain.ability.rain_at_spot": "Дощ у точці",
+  "rotp_november_rain.ability.follow_rain": "Слідувати й захищати",
+  "rotp_november_rain.ability.follow_rain.crush": "Слідувати й розчавлювати",
+  "rotp_november_rain.message.follow_out_of_range": "%s поза межами дальності",
+  "rotp_november_rain.ability.precision_drop": "Точна крапля",
+  "rotp_november_rain.ability.manual_control": "Ручне керування"
+}

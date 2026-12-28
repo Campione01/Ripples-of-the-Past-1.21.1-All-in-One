@@ -3,6 +3,9 @@ package rotp.addons.khnum.entity;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.google.common.collect.Iterables;
+import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -26,6 +29,7 @@ public final class KhnumControllerEntity extends StandEntity {
     private DisguiseMode pendingMode = DisguiseMode.NONE;
     private long selectionExpiresAt = Long.MIN_VALUE;
     private long lastRequestAt = Long.MIN_VALUE;
+    private long selectionGeneration;
 
     public KhnumControllerEntity(
             EntityType<? extends KhnumControllerEntity> type,
@@ -34,6 +38,11 @@ public final class KhnumControllerEntity extends StandEntity {
         noPhysics = true;
         setNoGravity(true);
         setInvisible(true);
+    }
+
+    @Override
+    public boolean canHoldItems() {
+        return false;
     }
 
     public DisguiseMode getDisguiseMode() {
@@ -60,10 +69,16 @@ public final class KhnumControllerEntity extends StandEntity {
         if (level().isClientSide() || mode == DisguiseMode.NONE) {
             return;
         }
-        clearDisguise();
+        cancelSelection();
+        selectionGeneration++;
         pendingMode = mode;
         selectionExpiresAt =
                 level().getGameTime() + SELECTION_WINDOW_TICKS;
+    }
+
+    /** Which opening of the picker a request belongs to; a lookup that comes back takes it to its own one. */
+    public long selectionGeneration() {
+        return selectionGeneration;
     }
 
     public boolean canAcceptSelection(
@@ -103,19 +118,37 @@ public final class KhnumControllerEntity extends StandEntity {
     }
 
     public void applyPlayerDisguise(Player target) {
+        if (target != null) {
+            applyPlayerProfile(target.getGameProfile());
+        }
+    }
+
+    /**
+     * A looked-up name that comes back late: it applies only to the picker opening it was asked in, so a later opening,
+     * or a Stand summoned anew, keeps its own choice.
+     */
+    public void applyPlayerProfile(GameProfile profile, long generation) {
+        if (!isRemoved() && generation == selectionGeneration) {
+            applyPlayerProfile(profile);
+        }
+    }
+
+    public void applyPlayerProfile(GameProfile profile) {
         if (level().isClientSide()
-                || target == null
                 || !canAcceptSelection(
                         DisguiseMode.PLAYER,
                         level().getGameTime())) {
             return;
         }
+        Property textures = Iterables.getFirst(profile.getProperties().get("textures"), null);
         setState(new KhnumDisguiseState(
                 DisguiseMode.PLAYER,
                 Optional.empty(),
-                Optional.of(target.getUUID()),
-                target.getGameProfile().getName()));
-        applyScale(target.getType().getDimensions());
+                Optional.of(profile.getId()),
+                profile.getName(),
+                textures != null ? textures.value() : "",
+                textures != null && textures.signature() != null ? textures.signature() : ""));
+        applyScale(EntityType.PLAYER.getDimensions());
         cancelSelection();
     }
 

@@ -590,6 +590,34 @@ public final class KillerQueenDonorParityGameTests {
         helper.succeed();
     }
 
+    // The block bomb's radius of 2 is that of a user of size 1; the user's body size scales it.
+    @GameTest(template = "empty", batch = "kqParityBlastSize", timeoutTicks = 20)
+    public static void blockBlastRadiusFollowsTheUsersBodySize(GameTestHelper helper) {
+        Fixture kq = killerQueen(helper, "kq-blast-size", GameType.CREATIVE);
+        ServerPlayer owner = kq.owner();
+        ServerLevel level = helper.getLevel();
+        StandEntity stand = summon(helper, kq);
+        BlockPos bomb = kq.pad().offset(12, 0, 4);
+        List<Blast> blasts = new ArrayList<>();
+        Consumer<ExplosionEvent.Start> listener = recordBlasts(level, owner, blasts);
+        try {
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                level.setBlockAndUpdate(bomb, Blocks.STONE.defaultBlockState());
+                helper.assertTrue(KillerQueenStateService.markBlockBomb(owner, bomb), "fixture: the mark was rejected");
+                blasts.clear();
+                performNow(helper, owner, kq.power(), stand, KillerQueenLionAddon.BLOCK_BOMB_DETONATE_NAME);
+                double expected = 2.0D * Math.pow(size, 0.75D);
+                helper.assertTrue(blasts.size() == 1 && Math.abs(blasts.getFirst().radius() - expected) < 1.0E-4D,
+                        "At size " + size + " the block bomb must explode with radius " + expected + "; got " + blasts);
+            }
+        } finally {
+            NeoForge.EVENT_BUS.unregister(listener);
+            cleanup(helper, owner);
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", batch = "kqParityMarkLifetime", timeoutTicks = 60)
     public static void bubbleMarksOutliveIdleTimeDimensionChangeAndRelog(GameTestHelper helper) {
         Fixture kq = killerQueen(helper, "kq-mark-life", GameType.CREATIVE);

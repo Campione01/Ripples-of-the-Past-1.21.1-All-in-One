@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +19,11 @@ import javax.annotation.Nullable;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.ModEntityDataSerializers;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.StandRedstoneUtil;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.customobjects.EntityWithStandSkin;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.mechanics.KnockbackCollisionImpact;
@@ -211,6 +216,9 @@ public final class RevolverBulletEntity
     @Nullable
     private UUID splittingVolleyUuid;
     private boolean splittingTrackerReleased;
+    // Only multipart bodies share a hit across direct contact, kicks and the burst on one flight step.
+    @Nullable
+    private Set<LivingEntity> encirclementHits;
     private boolean encirclementActive;
     private int encirclementTicks;
     private int encirclementMemberMask;
@@ -223,6 +231,7 @@ public final class RevolverBulletEntity
     private Vec3 timeStopStoredMotion;
     @Nullable
     private Vec3 timeStopHitMotion;
+    private boolean pendingMultipartHit;
 
     public RevolverBulletEntity(
             EntityType<? extends RevolverBulletEntity> type,
@@ -344,6 +353,10 @@ public final class RevolverBulletEntity
                 return;
             }
         }
+        if (encirclementHits != null) {
+            encirclementHits.clear();
+        }
+        pendingMultipartHit = false;
         Vec3 before = position();
         super.tick();
         if (!isAlive()) {
@@ -371,7 +384,7 @@ public final class RevolverBulletEntity
                 case PIERCING ->
                         tickPiercingShot(serverLevel, before);
                 case ENCIRCLEMENT -> {
-                    if (encirclementActive) {
+                    if (encirclementActive && !pendingMultipartHit) {
                         tickEncirclement(serverLevel, before);
                     }
                 }
@@ -605,6 +618,23 @@ public final class RevolverBulletEntity
         return DRAG;
     }
 
+    // Piercing and encirclement supply their own flight segments. Keep a single activation set for every shot.
+    @Override
+    protected boolean hasCustomDevicePath() {
+        return true;
+    }
+
+    // A contact kick replaces the segment that moveProjectile will traverse this tick.
+    // Each member can redirect this bullet only once. Attached kicks happen after movement.
+    @Override
+    protected void checkHit() {
+        int before;
+        do {
+            before = redirectedMemberMask;
+            super.checkHit();
+        } while (isAlive() && redirectedMemberMask != before);
+    }
+
     @Override
     protected HitResult[] rayTrace() {
         return specialShotType() == ShotType.PIERCING
@@ -628,9 +658,7 @@ public final class RevolverBulletEntity
                                 & 1 << slot) != 0
                         && member.isOwnedBy(owner);
             }
-            return entity instanceof LivingEntity living
-                    && isValidEncirclementTarget(
-                            owner, living);
+            return isValidEncirclementTarget(owner, entity, TargetContacts.owner(entity));
         }
         if (entity instanceof SexPistolsEntity member) {
             LivingEntity owner = getOwner();
@@ -646,9 +674,18 @@ public final class RevolverBulletEntity
     }
 
     @Override
+    protected boolean defersEntityHit(EntityHitResult hit) {
+        return entityData.get(TIME_STOP_ACTIVE);
+    }
+
+    @Override
     protected void onHitEntity(EntityHitResult hit) {
-        if (entityData.get(TIME_STOP_ACTIVE)) {
+        if (defersEntityHit(hit)) {
             if (!level().isClientSide()) {
+                // Only a deferred multipart impact must prevent the same step's pulse from settling it early.
+                Entity contact = hit.getEntity();
+                Entity body = TargetContacts.owner(contact);
+                pendingMultipartHit = contact != body || body.isMultipartEntity();
                 timeStopHitMotion = getDeltaMovement();
                 setDeltaMovement(Vec3.ZERO);
                 entityData.set(
@@ -678,20 +715,21 @@ public final class RevolverBulletEntity
             return;
         }
 
-        Entity target = hit.getEntity();
+        Entity contact = hit.getEntity();
+        Entity target = TargetContacts.owner(contact);
         LivingEntity owner = getOwner();
         float damage = getDamageAmount();
         float healthBefore = target instanceof LivingEntity living
                 ? living.getHealth()
                 : 0.0F;
         boolean entityHurt = DamageUtil.hurtThroughInvulTicks(
-                target, getDamageSource(owner), damage);
+                contact, getDamageSource(owner), damage);
         if (target instanceof LivingEntity living) {
             float actualDamage = Math.max(
                     0.0F, healthBefore - living.getHealth());
             if (!isEffectiveActualDamage(
                     living, actualDamage, damage)) {
-                if (tryRicochetOffEntity(hit, living)) {
+                if (tryRicochetOffEntity(hit, contact)) {
                     return;
                 }
                 discard();
@@ -752,12 +790,11 @@ public final class RevolverBulletEntity
                     RevolverRedstone.resolvePlayer(getOwner());
             Vec3 shot = getDeltaMovement();
             if (redstonePlayer != null
-                    && RevolverRedstone.tryActivate(
+                    && StandRedstoneUtil.tryActivate(
                             serverLevel,
-                            pos,
-                            state,
+                            hit,
                             redstonePlayer,
-                            hit.getDirection(),
+                            this,
                             shot.lengthSqr() > 1.0E-6D
                                     ? hit.getLocation().add(shot.normalize())
                                     : hit.getLocation())) {
@@ -788,12 +825,15 @@ public final class RevolverBulletEntity
         }
 
         if (tier == ImpactTier.FRAGILE_BREAK && canDestroy) {
-            clearBlockDamage(serverLevel, pos);
-            JojoModUtil.destroyBlock(
-                    serverLevel,
-                    pos,
-                    JojoModUtil.dropBrokenBlock(owner),
-                    owner);
+            if (getDamageTypeKey() != STAND_REVOLVER_BULLET_DAMAGE
+                    || StandBlockBreaking.hit(serverLevel, pos, owner)) {
+                clearBlockDamage(serverLevel, pos);
+                JojoModUtil.destroyBlock(
+                        serverLevel,
+                        pos,
+                        JojoModUtil.dropBrokenBlock(owner),
+                        owner);
+            }
             discard();
             return;
         }
@@ -917,6 +957,10 @@ public final class RevolverBulletEntity
             BlockState state,
             LivingEntity owner,
             int requiredHits) {
+        boolean standShot = getDamageTypeKey() == STAND_REVOLVER_BULLET_DAMAGE;
+        if (standShot && !StandBlockBreaking.canBreak(level, pos, owner)) {
+            return false;
+        }
         BlockImpactKey key = new BlockImpactKey(
                 level.dimension(), pos.asLong());
         int stateId = Block.getId(state);
@@ -928,8 +972,9 @@ public final class RevolverBulletEntity
             BLOCK_DAMAGE.put(key, record);
         }
         record.hits++;
+        record.damage += standShot ? StandBlockBreaking.factor(owner) : 1.0F;
         record.lastHitGameTime = level.getGameTime();
-        if (record.hits >= requiredHits) {
+        if (record.damage >= requiredHits) {
             level.destroyBlockProgress(record.breakerId, pos, -1);
             BLOCK_DAMAGE.remove(key);
             return JojoModUtil.destroyBlock(
@@ -939,7 +984,7 @@ public final class RevolverBulletEntity
                     owner);
         }
         int crackStage = Mth.clamp(
-                (int) ((float) record.hits
+                (int) ((float) record.damage
                         * 10.0F / requiredHits) - 1,
                 0,
                 9);
@@ -1071,7 +1116,7 @@ public final class RevolverBulletEntity
 
     private boolean tryRicochetOffEntity(
             EntityHitResult hit,
-            LivingEntity target) {
+            Entity target) {
         Vec3 motion = getDeltaMovement();
         if (ricochetCount >= SexPistolsConfig.maxRicochetCount()
                 || motion.lengthSqr() < RICOCHET_MIN_SPEED_SQR) {
@@ -1123,7 +1168,7 @@ public final class RevolverBulletEntity
     }
 
     private Vec3 getDeflectingEntityWallNormal(
-            LivingEntity target,
+            Entity target,
             Vec3 motion,
             Vec3 hitPosition) {
         Vec3 targetCenter = target.getBoundingBox().getCenter();
@@ -1154,7 +1199,7 @@ public final class RevolverBulletEntity
     }
 
     private Vec3 getGuardDeflectedMotion(
-            LivingEntity target,
+            Entity target,
             Vec3 motion,
             Vec3 wallNormal,
             Vec3 hitPosition) {
@@ -1254,29 +1299,13 @@ public final class RevolverBulletEntity
         redirectedMemberMask |= 1 << slot;
         resolveRicochetCount++;
 
-        // 0.1.13: forced targets first, then the AIM lock.
-        SexPistolsGuidance.Plan plan = SexPistolsGuidance.plan(
-                level,
-                owner,
-                coordinator,
-                this,
-                member,
-                hitPosition,
-                getDeltaMovement(),
-                redirectedMemberMask,
-                lockedTargetUuid != null
-                        && level.getEntity(lockedTargetUuid)
-                                instanceof LivingEntity locked
-                        ? locked
-                        : null);
-        LivingEntity target = plan != null
-                ? plan.target()
-                : findTarget(
-                        level,
-                        owner,
-                        hitPosition,
-                        coordinator.targetMode(),
-                        specialShotType() == ShotType.SPLITTING);
+        Kick kick = Kick.choose(level, owner, coordinator, this, member, hitPosition, getDeltaMovement(),
+                redirectedMemberMask, lastTransferMemberUuid,
+                lockedTargetUuid == null ? null : level.getEntity(lockedTargetUuid),
+                coordinator.loadedMembers(level), SexPistolsConfig.targetSearchRange(),
+                SexPistolsConfig.transferAssistRange(), specialShotType() == ShotType.SPLITTING);
+        Entity contact = kick.contact();
+        LivingEntity target = kick.target();
         if (specialShotType() == ShotType.SPLITTING
                 && !splittingFragment
                 && target != null
@@ -1286,57 +1315,15 @@ public final class RevolverBulletEntity
                         standPower,
                         coordinator,
                         member,
-                        target,
+                        contact,
                         hitPosition,
                         returnAfterKick)) {
             return true;
         }
-        SexPistolsEntity relay = plan != null && plan.relay() != null
-                ? plan.relay()
-                : findRelay(
-                        level,
-                        owner,
-                        member,
-                        target,
-                        coordinator,
-                        hitPosition);
-
-        Vec3 aimPoint;
-        if (relay != null) {
-            aimPoint = relay.getBoundingBox().getCenter();
-            lockedTargetUuid =
-                    target != null ? target.getUUID() : null;
-            lastTransferMemberUuid = member.getUUID();
-        }
-        else if (plan != null) {
-            aimPoint = plan.aimPoint();
-            lockedTargetUuid =
-                    target != null ? target.getUUID() : null;
-            lastTransferMemberUuid = member.getUUID();
-        }
-        else if (target != null) {
-            aimPoint = target.getBoundingBox().getCenter();
-            lockedTargetUuid = target.getUUID();
-            lastTransferMemberUuid = member.getUUID();
-        }
-        else {
-            Vec3 fallback = getDeltaMovement();
-            if (fallback.lengthSqr() <= 1.0E-7D) {
-                fallback = owner.getLookAngle();
-            }
-            aimPoint = hitPosition.add(fallback.normalize());
-            lockedTargetUuid = null;
-            lastTransferMemberUuid = member.getUUID();
-        }
-
-        Vec3 direction = aimPoint.subtract(hitPosition);
-        if (direction.lengthSqr() <= 1.0E-7D) {
-            direction = owner.getLookAngle();
-        }
-        direction = direction.normalize();
-        double speed = Math.max(
-                0.25D, getDeltaMovement().length());
-        Vec3 movement = direction.scale(speed);
+        lockedTargetUuid = target != null ? target.getUUID() : null;
+        lastTransferMemberUuid = member.getUUID();
+        Vec3 direction = kick.direction();
+        Vec3 movement = kick.movement();
         boolean critical = rollSpecialCritical(owner);
         if (critical) {
             movement = movement.scale(1.15D);
@@ -1345,10 +1332,7 @@ public final class RevolverBulletEntity
                     0.7F,
                     1.65F + random.nextFloat() * 0.2F);
         }
-        Vec3 exitPosition = hitPosition.add(
-                direction.scale(0.35D));
-
-        setPos(exitPosition);
+        setPos(kick.exit());
         setDeltaMovement(movement);
         entityData.set(REDIRECTED, true);
         setIsDeflected(movement, hitPosition);
@@ -1605,32 +1589,25 @@ public final class RevolverBulletEntity
                         .targetMode();
         AABB area = new AABB(start, end)
                 .inflate(PIERCING_TRACE_RADIUS);
-        List<LivingEntity> targets =
-                level.getEntitiesOfClass(
-                        LivingEntity.class,
-                        area,
-                        target -> isValidTarget(
-                                    owner,
-                                    target,
-                                    mode,
-                                    true)
-                                && target.isPickable()
-                                && !piercingHitTargets
-                                        .contains(
-                                                target.getUUID())
-                                && segmentIntersectsInflatedBox(
-                                        start,
-                                        end,
-                                        target.getBoundingBox(),
-                                        PIERCING_TRACE_RADIUS));
-        for (LivingEntity target : targets) {
+        // Keep the first intersection along the clipped path for each body, even if a later part was listed first.
+        Map<LivingEntity, TargetContact> targets = new LinkedHashMap<>();
+        for (Entity contact : TargetContacts.candidates(level, owner, area, Entity::isPickable)) {
+            if (!(TargetContacts.owner(contact) instanceof LivingEntity target)
+                    || !isValidTarget(owner, target, mode, true)
+                    || piercingHitTargets.contains(target.getUUID())) {
+                continue;
+            }
+            collectSegmentHit(targets, target, contact, start, end, PIERCING_TRACE_RADIUS);
+        }
+        for (var entry : targets.entrySet()) {
             if (piercingHitTargets.size()
                     >= MAX_TRACKED_PIERCING_TARGETS) {
                 break;
             }
+            LivingEntity target = entry.getKey();
             piercingHitTargets.add(target.getUUID());
             damagePiercingTarget(
-                    level, owner, target, motion);
+                    level, owner, target, entry.getValue().contact(), motion);
         }
     }
 
@@ -1638,6 +1615,7 @@ public final class RevolverBulletEntity
             ServerLevel level,
             LivingEntity owner,
             LivingEntity target,
+            Entity contact,
             Vec3 motion) {
         if (target instanceof Player player
                 && player.isBlocking()
@@ -1660,7 +1638,7 @@ public final class RevolverBulletEntity
                         * PIERCING_CRITICAL_MULTIPLIER
                 : configuredPiercingDamage;
         DamageUtil.hurtThroughInvulTicks(
-                target, getDamageSource(owner), damage);
+                contact, getDamageSource(owner), damage);
         if (motion.lengthSqr() > 1.0E-7D) {
             Vec3 direction = motion.normalize();
             target.knockback(
@@ -1693,10 +1671,10 @@ public final class RevolverBulletEntity
         }
         level.sendParticles(
                 ParticleTypes.CRIT,
-                target.getX(),
-                target.getY()
-                        + target.getBbHeight() * 0.5D,
-                target.getZ(),
+                contact.getX(),
+                contact.getY()
+                        + contact.getBbHeight() * 0.5D,
+                contact.getZ(),
                 4,
                 0.12D,
                 0.12D,
@@ -1725,6 +1703,7 @@ public final class RevolverBulletEntity
                 && JojoModUtil.canEntityDestroy(
                         level, pos, state, owner);
         if (canDestroy
+                && StandBlockBreaking.hit(level, pos, owner)
                 && JojoModUtil.destroyBlock(
                         level,
                         pos,
@@ -1789,15 +1768,8 @@ public final class RevolverBulletEntity
                     serverLevel, member);
             return;
         }
-        if (owner != null
-                && hitEntity instanceof LivingEntity target
-                && isValidEncirclementTarget(
-                        owner, target)) {
-            damageEncirclementTarget(
-                    serverLevel,
-                    owner,
-                    target,
-                    configuredDamage(ENCIRCLEMENT_DAMAGE));
+        if (owner != null && isValidEncirclementTarget(owner, hitEntity, TargetContacts.owner(hitEntity))) {
+            damageEncirclementTarget(serverLevel, owner, hitEntity, configuredDamage(ENCIRCLEMENT_DAMAGE));
         }
     }
 
@@ -2076,20 +2048,15 @@ public final class RevolverBulletEntity
             float damage,
             boolean burst) {
         AABB area = new AABB(from, to).inflate(0.85D);
-        List<LivingEntity> targets =
-                level.getEntitiesOfClass(
-                        LivingEntity.class,
-                        area,
-                        target -> isValidEncirclementTarget(
-                                    owner, target)
-                                && segmentIntersectsInflatedBox(
-                                        from,
-                                        to,
-                                        target.getBoundingBox(),
-                                        0.85D));
-        for (LivingEntity target : targets) {
-            damageEncirclementTarget(
-                    level, owner, target, damage);
+        Map<LivingEntity, TargetContact> targets = new LinkedHashMap<>();
+        for (Entity contact : TargetContacts.candidates(level, owner, area, null)) {
+            Entity body = TargetContacts.owner(contact);
+            if (isValidEncirclementTarget(owner, contact, body)) {
+                collectSegmentHit(targets, (LivingEntity) body, contact, from, to, 0.85D);
+            }
+        }
+        for (TargetContact hit : targets.values()) {
+            damageEncirclementTarget(level, owner, hit.contact(), damage);
         }
         if (!burst) {
             return;
@@ -2105,34 +2072,36 @@ public final class RevolverBulletEntity
                 encirclementCenter.y + 1.75D,
                 encirclementCenter.z
                         + ENCIRCLEMENT_RADIUS);
-        for (LivingEntity target :
-                level.getEntitiesOfClass(
-                        LivingEntity.class,
-                        burstArea,
-                        candidate ->
-                                isValidEncirclementTarget(
-                                        owner, candidate))) {
-            damageEncirclementTarget(
-                    level, owner, target, damage);
+        for (TargetContact hit : encirclementTargets(level, owner, burstArea)) {
+            damageEncirclementTarget(level, owner, hit.contact(), damage);
         }
     }
 
     private void damageEncirclementTarget(
             ServerLevel level,
             LivingEntity owner,
-            LivingEntity target,
+            Entity contact,
             float damage) {
-        if (!target.isAlive()) {
+        if (!(TargetContacts.owner(contact) instanceof LivingEntity target) || !target.isAlive()) {
             return;
         }
-        target.hurt(getDamageSource(owner), damage);
+        if (contact != target || target.isMultipartEntity()) {
+            if (encirclementHits == null) {
+                encirclementHits = new HashSet<>();
+            }
+            if (!encirclementHits.add(target)) {
+                return;
+            }
+        }
+        contact.hurt(getDamageSource(owner), damage);
+        recordSettledContact(contact);
         suspendEncirclementTarget(target);
         level.sendParticles(
                 ParticleTypes.ENCHANTED_HIT,
-                target.getX(),
-                target.getY()
-                        + target.getBbHeight() * 0.5D,
-                target.getZ(),
+                contact.getX(),
+                contact.getY()
+                        + contact.getBbHeight() * 0.5D,
+                contact.getZ(),
                 2,
                 0.12D,
                 0.12D,
@@ -2147,14 +2116,8 @@ public final class RevolverBulletEntity
                 ENCIRCLEMENT_RADIUS * 2.0D,
                 ENCIRCLEMENT_RADIUS * 2.0D,
                 ENCIRCLEMENT_RADIUS * 2.0D);
-        for (LivingEntity target :
-                level.getEntitiesOfClass(
-                        LivingEntity.class,
-                        area,
-                        candidate ->
-                                isValidEncirclementTarget(
-                                        owner, candidate))) {
-            suspendEncirclementTarget(target);
+        for (TargetContact hit : encirclementTargets(level, owner, area)) {
+            suspendEncirclementTarget((LivingEntity) hit.owner());
         }
     }
 
@@ -2172,9 +2135,16 @@ public final class RevolverBulletEntity
         target.hasImpulse = true;
     }
 
+    private List<TargetContact> encirclementTargets(ServerLevel level, LivingEntity owner, AABB area) {
+        return TargetContacts.partContacts(level, area, encirclementCenter,
+                (contact, body) -> isValidEncirclementTarget(owner, contact, body));
+    }
+
     private boolean isValidEncirclementTarget(
-            LivingEntity owner, LivingEntity target) {
-        if (target instanceof StandEntity
+            LivingEntity owner, Entity contact, Entity body) {
+        if (!(body instanceof LivingEntity target)
+                || (contact != body || body.isMultipartEntity()) && !contact.isPickable()
+                || target instanceof StandEntity
                 || !owner.hasData(
                         SexPistolsAttachments
                                 .SEX_PISTOLS_COORDINATOR)) {
@@ -2333,7 +2303,7 @@ public final class RevolverBulletEntity
     }
 
     @Nullable
-    private LivingEntity randomEncirclementTarget(
+    private Entity randomEncirclementTarget(
             ServerLevel level, LivingEntity owner) {
         AABB area = new AABB(
                 encirclementCenter.x
@@ -2347,17 +2317,8 @@ public final class RevolverBulletEntity
                         + ENCIRCLEMENT_RADIUS + 1.5D,
                 encirclementCenter.z
                         + ENCIRCLEMENT_RADIUS);
-        List<LivingEntity> targets =
-                level.getEntitiesOfClass(
-                        LivingEntity.class,
-                        area,
-                        target ->
-                                isValidEncirclementTarget(
-                                        owner, target));
-        return targets.isEmpty()
-                ? null
-                : targets.get(
-                        random.nextInt(targets.size()));
+        List<TargetContact> targets = encirclementTargets(level, owner, area);
+        return targets.isEmpty() ? null : targets.get(random.nextInt(targets.size())).contact();
     }
 
     private void finishEncirclement(
@@ -2365,9 +2326,13 @@ public final class RevolverBulletEntity
         List<SexPistolsEntity> members =
                 encirclementMembers(level, owner);
         int shots = Math.max(1, members.size());
+        // The finisher is a separate shot even when the final periodic burst just ran.
+        if (encirclementHits != null) {
+            encirclementHits.clear();
+        }
         boolean dealtDamage = false;
         for (int index = 0; index < shots; index++) {
-            LivingEntity target =
+            Entity target =
                     randomEncirclementTarget(level, owner);
             if (target == null) {
                 break;
@@ -2439,15 +2404,17 @@ public final class RevolverBulletEntity
         encirclementMembersReturned = true;
     }
 
-    private static boolean segmentIntersectsInflatedBox(
-            Vec3 from,
-            Vec3 to,
-            AABB box,
-            double inflate) {
-        AABB inflated = box.inflate(inflate);
-        return inflated.contains(from)
-                || inflated.contains(to)
-                || inflated.clip(from, to).isPresent();
+    private static void collectSegmentHit(Map<LivingEntity, TargetContact> targets, LivingEntity target,
+            Entity contact, Vec3 start, Vec3 end, double radius) {
+        AABB bounds = contact.getBoundingBox().inflate(radius);
+        Vec3 point = bounds.contains(start) ? start : bounds.clip(start, end).orElse(null);
+        if (point == null && bounds.contains(end)) {
+            point = end;
+        }
+        if (point != null) {
+            TargetContact hit = new TargetContact(contact, target, point, start.distanceToSqr(point));
+            targets.merge(target, hit, (a, b) -> b.distanceSq() < a.distanceSq() ? b : a);
+        }
     }
 
     private boolean splitFromMember(
@@ -2456,9 +2423,10 @@ public final class RevolverBulletEntity
             StandPower standPower,
             SexPistolsCoordinator coordinator,
             SexPistolsEntity member,
-            LivingEntity target,
+            Entity contact,
             Vec3 splitOrigin,
             boolean returnAfterKick) {
+        LivingEntity target = (LivingEntity) TargetContacts.owner(contact);
         if (!isValidTarget(
                 owner,
                 target,
@@ -2468,7 +2436,7 @@ public final class RevolverBulletEntity
         }
 
         Vec3 incoming = getDeltaMovement();
-        Vec3 targetPoint = target.getBoundingBox().getCenter();
+        Vec3 targetPoint = contact.getBoundingBox().getCenter();
         Vec3 direction = targetPoint.subtract(splitOrigin);
         if (direction.lengthSqr() <= 1.0E-7D) {
             direction = incoming.lengthSqr() > 1.0E-7D
@@ -2512,7 +2480,7 @@ public final class RevolverBulletEntity
                 level,
                 owner,
                 coordinator,
-                target,
+                contact,
                 splitOrigin,
                 incoming);
         releaseSplittingMembers(
@@ -2545,7 +2513,7 @@ public final class RevolverBulletEntity
             ServerLevel level,
             LivingEntity owner,
             SexPistolsCoordinator coordinator,
-            LivingEntity primaryTarget,
+            Entity primaryTarget,
             Vec3 origin,
             Vec3 incomingMotion) {
         boolean resolve =
@@ -2556,7 +2524,7 @@ public final class RevolverBulletEntity
                 + random.nextInt(maxCount - minCount + 1);
         UUID volleyId = coordinator.beginSplittingVolley(
                 owner, fragmentCount);
-        List<LivingEntity> targets =
+        List<Entity> targets =
                 splittingFragmentTargets(
                         level,
                         owner,
@@ -2567,7 +2535,7 @@ public final class RevolverBulletEntity
         for (int index = 0;
                 index < fragmentCount;
                 index++) {
-            LivingEntity target = targets.isEmpty()
+            Entity target = targets.isEmpty()
                     ? primaryTarget
                     : targets.get(index % targets.size());
             if (!spawnSplittingFragment(
@@ -2585,16 +2553,17 @@ public final class RevolverBulletEntity
         }
     }
 
-    private List<LivingEntity> splittingFragmentTargets(
+    private List<Entity> splittingFragmentTargets(
             ServerLevel level,
             LivingEntity owner,
-            LivingEntity primaryTarget,
+            Entity primaryTarget,
             Vec3 origin,
             int fragmentCount,
             SexPistolsTargetMode targetMode) {
-        List<LivingEntity> targets =
+        List<Entity> targets =
                 new ArrayList<>(fragmentCount);
-        if (primaryTarget.isAlive()) {
+        Entity primaryBody = TargetContacts.owner(primaryTarget);
+        if (primaryBody.isAlive()) {
             targets.add(primaryTarget);
         }
         AABB search = AABB.ofSize(
@@ -2602,25 +2571,19 @@ public final class RevolverBulletEntity
                 SPLITTING_TARGET_SEARCH_RANGE * 2.0D,
                 SPLITTING_TARGET_SEARCH_RANGE * 2.0D,
                 SPLITTING_TARGET_SEARCH_RANGE * 2.0D);
-        List<LivingEntity> candidates =
-                new ArrayList<>(level.getEntitiesOfClass(
-                        LivingEntity.class,
-                        search,
-                        candidate -> candidate != primaryTarget
-                                && isValidTarget(
-                                        owner,
-                                        candidate,
-                                        targetMode,
-                                        true)));
-        candidates.sort(Comparator.comparingDouble(
-                candidate -> candidate.distanceToSqr(origin)));
+        List<Entity> candidates = TargetContacts.candidates(level, owner, search,
+                candidate -> TargetContacts.owner(candidate) instanceof LivingEntity body
+                        && body != primaryBody && isValidTarget(owner, body, targetMode, true)
+                        && (candidate == body && !body.isMultipartEntity() || candidate.isPickable()));
+        candidates.sort(Comparator.comparingDouble(candidate -> candidate.distanceToSqr(origin)));
         double minDistanceSqr =
                 SPLITTING_TARGET_SPACING
                         * SPLITTING_TARGET_SPACING;
-        for (LivingEntity candidate : candidates) {
+        for (Entity candidate : candidates) {
             boolean spaced = true;
-            for (LivingEntity selected : targets) {
-                if (candidate.distanceToSqr(selected)
+            for (Entity selected : targets) {
+                if (TargetContacts.owner(candidate) == TargetContacts.owner(selected)
+                        || candidate.distanceToSqr(selected)
                         < minDistanceSqr) {
                     spaced = false;
                     break;
@@ -2639,7 +2602,7 @@ public final class RevolverBulletEntity
     private boolean spawnSplittingFragment(
             ServerLevel level,
             LivingEntity owner,
-            LivingEntity target,
+            Entity target,
             Vec3 origin,
             Vec3 incomingMotion,
             int index,
@@ -2732,7 +2695,7 @@ public final class RevolverBulletEntity
         fragment.resolveRicochetCount =
                 resolveRicochetCount + 1;
         fragment.setSplittingFragment(
-                target,
+                (LivingEntity) TargetContacts.owner(target),
                 spawnPosition,
                 targetPoint,
                 curve,
@@ -2905,29 +2868,67 @@ public final class RevolverBulletEntity
         return multiplier * ricochetMultiplier;
     }
 
-    @Nullable
-    private LivingEntity findTarget(
-            ServerLevel level,
-            LivingEntity owner,
-            Vec3 origin,
-            SexPistolsTargetMode mode) {
-        return findTarget(
-                level, owner, origin, mode, false);
+    // Only the server pays for the kick, rolls a critical and applies the result.
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public record Kick(@Nullable Entity contact, Vec3 direction, Vec3 movement, Vec3 exit) {
+        @Nullable
+        public LivingEntity target() {
+            return contact == null ? null : (LivingEntity) TargetContacts.owner(contact);
+        }
+
+        public static Kick choose(Level level, LivingEntity owner, SexPistolsCoordinator coordinator,
+                Entity context, SexPistolsEntity member, Vec3 origin, Vec3 incoming, int used,
+                @Nullable UUID previous, @Nullable Entity locked, List<SexPistolsEntity> members,
+                double targetRange, double transferRange, boolean splitting) {
+            var plan = SexPistolsGuidance.plan(level, owner, coordinator, context, member, origin,
+                    incoming, used, locked instanceof LivingEntity living ? living : null, members);
+            Entity contact = plan != null ? plannedContact(level, plan, origin)
+                    : findTarget(level, context, owner, origin, coordinator.targetMode(), splitting, locked, targetRange);
+            SexPistolsEntity relay = plan != null && plan.relay() != null ? plan.relay()
+                    : findRelay(level, members, member, contact, coordinator, origin, previous, used, transferRange);
+            Vec3 aim;
+            if (relay != null) aim = relay.getBoundingBox().getCenter();
+            else if (plan != null) aim = plan.aimPoint();
+            else if (contact != null) aim = contact.getBoundingBox().getCenter();
+            else aim = origin.add((incoming.lengthSqr() <= 1.0E-7D ? owner.getLookAngle() : incoming).normalize());
+
+            Vec3 direction = aim.subtract(origin);
+            if (direction.lengthSqr() <= 1.0E-7D) direction = owner.getLookAngle();
+            direction = direction.normalize();
+            return new Kick(contact, direction, direction.scale(Math.max(0.25D, incoming.length())),
+                    origin.add(direction.scale(0.35D)));
+        }
     }
 
     @Nullable
-    private LivingEntity findTarget(
-            ServerLevel level,
+    private static Entity plannedContact(Level level, SexPistolsGuidance.Plan plan, Vec3 origin) {
+        LivingEntity target = plan.target();
+        if (target == null || !target.isMultipartEntity()) {
+            return target;
+        }
+        Vec3 point = plan.relay() == null ? plan.aimPoint() : origin;
+        Entity best = target.isPickable() ? target : null;
+        for (var part : level.getPartEntities()) {
+            if (part.getParent() == target && !part.isRemoved() && part.isPickable()
+                    && (best == null || part.getBoundingBox().getCenter().distanceToSqr(point)
+                            < best.getBoundingBox().getCenter().distanceToSqr(point))) {
+                best = part;
+            }
+        }
+        return best;
+    }
+
+    @Nullable
+    private static Entity findTarget(
+            Level level,
+            Entity context,
             LivingEntity owner,
             Vec3 origin,
             SexPistolsTargetMode mode,
-            boolean allowEnemyStands) {
-        double targetSearchRange =
-                SexPistolsConfig.targetSearchRange();
-        Entity locked = lockedTargetUuid != null
-                ? level.getEntity(lockedTargetUuid)
-                : null;
-        if (locked instanceof LivingEntity living
+            boolean allowEnemyStands,
+            @Nullable Entity locked,
+            double targetSearchRange) {
+        if (locked instanceof LivingEntity living && !living.isMultipartEntity()
                 && living.distanceToSqr(origin)
                         <= targetSearchRange
                                 * targetSearchRange
@@ -2937,7 +2938,7 @@ public final class RevolverBulletEntity
                         mode,
                         allowEnemyStands)
                 && hasLineOfSight(
-                        level, this, origin,
+                        level, context, origin,
                         living.getBoundingBox().getCenter())) {
             return living;
         }
@@ -2947,26 +2948,25 @@ public final class RevolverBulletEntity
                 targetSearchRange * 2.0D,
                 targetSearchRange * 2.0D,
                 targetSearchRange * 2.0D);
-        List<LivingEntity> candidates = level.getEntitiesOfClass(
-                LivingEntity.class,
-                search,
-                candidate -> isValidTarget(
+        List<Entity> candidates = TargetContacts.candidates(level, owner, search,
+                candidate -> TargetContacts.owner(candidate) instanceof LivingEntity body
+                        && (candidate == body && !body.isMultipartEntity() || candidate.isPickable())
+                        && isValidTarget(
                                 owner,
-                                candidate,
+                                body,
                                 mode,
                                 allowEnemyStands)
                         && candidate.distanceToSqr(origin)
                                 <= targetSearchRange
                                         * targetSearchRange);
-        LivingEntity seen = candidates.stream()
+        Entity seen = candidates.stream()
                 .filter(candidate -> hasLineOfSight(
                         level,
-                        this,
+                        context,
                         origin,
                         candidate.getBoundingBox().getCenter()))
-                .min(Comparator.comparingDouble(
-                        candidate ->
-                                candidate.distanceToSqr(origin)))
+                .min(Comparator.comparing((Entity candidate) -> TargetContacts.owner(candidate) != locked)
+                        .thenComparingDouble(candidate -> candidate.distanceToSqr(origin)))
                 .orElse(null);
         if (seen != null) {
             return seen;
@@ -2989,23 +2989,23 @@ public final class RevolverBulletEntity
     }
 
     @Nullable
-    private SexPistolsEntity findRelay(
-            ServerLevel level,
-            LivingEntity owner,
+    private static SexPistolsEntity findRelay(
+            Level level,
+            List<SexPistolsEntity> members,
             SexPistolsEntity source,
-            @Nullable LivingEntity target,
+            @Nullable Entity target,
             SexPistolsCoordinator coordinator,
-            Vec3 origin) {
+            Vec3 origin,
+            @Nullable UUID lastTransferMemberUuid,
+            int redirectedMemberMask,
+            double transferSearchRange) {
         SexPistolsTransferOrder order =
                 coordinator.transferOrder();
         if (order == SexPistolsTransferOrder.NONE) {
             return null;
         }
-        double transferSearchRange =
-                SexPistolsConfig.transferAssistRange();
-
         List<SexPistolsEntity> candidates =
-                coordinator.loadedMembers(level).stream()
+                members.stream()
                         .filter(member -> member != source)
                         .filter(SexPistolsEntity::canRedirectBullet)
                         .filter(member -> lastTransferMemberUuid == null
@@ -3109,7 +3109,7 @@ public final class RevolverBulletEntity
     }
 
     private static boolean hasLineOfSight(
-            ServerLevel level,
+            Level level,
             Entity context,
             Vec3 start,
             Vec3 end) {
@@ -3134,6 +3134,15 @@ public final class RevolverBulletEntity
         }
     }
 
+    @Nullable
+    private Vec3 clientDeflectionPosition;
+
+    @org.jetbrains.annotations.ApiStatus.Internal
+    @Nullable
+    public Vec3 clientDeflectionPosition() {
+        return clientDeflectionPosition;
+    }
+
     @Override
     public boolean hasDeflectedVisuals() {
         return true;
@@ -3145,6 +3154,7 @@ public final class RevolverBulletEntity
             Vec3 deflectPos) {
         super.setIsDeflected(deflectVec, deflectPos);
         if (level().isClientSide() && deflectVec != null) {
+            clientDeflectionPosition = deflectPos;
             setDeltaMovement(deflectVec);
             appendTrace(deflectPos);
         }
@@ -3156,7 +3166,7 @@ public final class RevolverBulletEntity
             boolean entityHurt) {
         if (splittingFragment
                 && entityHurt
-                && hit.getEntity()
+                && TargetContacts.owner(hit.getEntity())
                         instanceof LivingEntity target
                 && (!target.isAlive()
                         || target.getHealth() <= 0.0F)) {
@@ -3726,6 +3736,7 @@ public final class RevolverBulletEntity
         private final int breakerId;
         private final int blockStateId;
         private int hits;
+        private double damage;
         private long lastHitGameTime;
 
         private BlockDamageRecord(

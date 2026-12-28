@@ -30,48 +30,47 @@ public final class OverwriteCostGameTests {
         double standUser = COST.livingFactor(LivingKind.STAND_USER, 20, false);
         double villager = COST.livingFactor(LivingKind.HUMANOID, 20, false);
         double golem = COST.livingFactor(LivingKind.OTHER, 100, false);
-        quote(helper, "cleanse self", flat(1, self), 1, 23);
-        quote(helper, "heal 20 missing", COST.heal(0.2, 40, 0, 20, self, 1, 1), 4, 26);
-        quote(helper, "restore full", COST.restoreFull(0.2, 40, 0, 20, self, 1, 1), 9, 29);
-        equal(helper, "heal caps at the chosen amount", COST.heal(0.2, 5, 0, 20, self, 1, 1).souls(), 1);
-        equal(helper, "heal caps at release health missing", COST.heal(0.2, 40, 17, 20, self, 1, 1).souls(), 1);
-        quote(helper, "pull zombie", flat(5, zombie), 8, 28);
-        quote(helper, "harm zombie for 40", flat(8, zombie), 12, 30);
-        quote(helper, "harm player for 20", flat(4, player), 16, 32);
-        quote(helper, "recall Stand", flat(3, standUser), 18, 33);
-        quote(helper, "swap with a player", flat(7, player), 28, 36);
-        quote(helper, "negate field 8", COST.negateField(8, 1, 1), 50, 41);
-        quote(helper, "negate field 16", COST.negateField(16, 1, 1), 200, 62);
-        quote(helper, "negate self", COST.negateSelf(1, 1), 10, 29);
+        quote(helper, "cleanse self", flat(1, self), 1);
+        quote(helper, "heal 20 missing", COST.heal(0.5, 40, 0, 20, 1, 1), 10);
+        quote(helper, "restore full", COST.restoreFull(0.5, 40, 0, 20, self, 1, 1), 15);
+        equal(helper, "heal caps at the chosen amount", COST.heal(0.5, 5, 0, 20, 1, 1).souls(), 3);
+        equal(helper, "heal caps at release health missing", COST.heal(0.5, 40, 17, 20, 1, 1).souls(), 2);
+        equal(helper, "a point of health costs the same in a big body", COST.heal(0.5, 20, 280, 300, 1, 1).souls(), 10);
+        quote(helper, "pull zombie", flat(5, zombie), 8);
+        quote(helper, "harm zombie for 40", COST.harmLiving(LivingKind.MONSTER, 40, 20, 1, 1), 45);
+        quote(helper, "harm player for 20", COST.harmLiving(LivingKind.PLAYER, 20, 20, 1, 1), 360);
+        quote(helper, "harm wither for 20", COST.harmLiving(LivingKind.BOSS, 20, 300, 1, 1), 96);
+        quote(helper, "his own life", COST.lifePrice(LivingKind.SELF, 80, 80, 1), 90);
+        quote(helper, "recall Stand", flat(3, standUser), 18);
+        quote(helper, "swap with a player", flat(7, player), 28);
+        quote(helper, "negate field 8", COST.negateField(8, 1, 1), 50);
+        quote(helper, "negate field 16", COST.negateField(16, 1, 1), 200);
+        quote(helper, "negate self", COST.negateSelf(1, 1), 10);
 
-        quote(helper, "night vision", flat(10, self), 10, 29);
-        quote(helper, "attack damage +50 percent", attribute(50, self), 50, 41);
-        quote(helper, "resistance I", flat(50, self), 50, 41);
-        quote(helper, "regeneration II", COST.price(42, 2, self, 1, false, 1, 1), 84, 47);
-        quote(helper, "strength II", COST.price(42, 2, self, 1, false, 1, 1), 84, 47);
-        quote(helper, "self max health +100 percent", attribute(100, self), 100, 50);
-        quote(helper, "undying", flat(100, self), 100, 50);
-        quote(helper, "enrage zombie", flat(10, zombie), 15, 32);
-        quote(helper, "stop zombie", flat(17, zombie), 26, 35);
-        Price allyZombie = flat(48, zombie);
-        quote(helper, "ally zombie", allyZombie, 72, 45);
-        quote(helper, "ally villager", flat(48, villager), 96, 49);
-        quote(helper, "ally golem", flat(48, golem), 96, 49);
-        equal(helper, "Over Heaven: three zombies", allyZombie.plus(allyZombie).plus(allyZombie).souls(), 216);
+        quote(helper, "night vision", flat(20, self), 20);
+        quote(helper, "resistance I", flat(150, self), 150);
+        quote(helper, "regeneration II", COST.price(100, 2, self, 1, false, 1, 1), 200);
+        quote(helper, "strength II", COST.price(100, 2, self, 1, false, 1, 1), 200);
+        quote(helper, "undying", flat(100, self), 100);
+        quote(helper, "enrage zombie", flat(10, zombie), 15);
+        quote(helper, "stop zombie", flat(50, zombie), 75);
+        Price allyZombie = flat(75, zombie);
+        quote(helper, "ally zombie", allyZombie, 113);
+        quote(helper, "ally villager", flat(75, villager), 150);
+        quote(helper, "ally golem", flat(75, golem), 150);
+        equal(helper, "Over Heaven: three zombies", allyZombie.plus(allyZombie).plus(allyZombie).souls(), 338);
         equal(helper, "Over Heaven charge", COST.overHeavenRequiredTicks(), 60);
-        quote(helper, "zombie scale +100 percent", attribute(100, zombie), 150, 57);
-        quote(helper, "blind player", flat(20, player), 80, 47);
-        quote(helper, "slow player II", COST.price(10, 2, player, 1, false, 1, 1), 80, 47);
-        quote(helper, "pacify player", flat(25, player), 100, 50);
-        quote(helper, "player speed -30 percent", attribute(-30, player), 120, 53);
-        quote(helper, "forbid player break", flat(33, player), 132, 54);
-        quote(helper, "poison player", flat(42, player), 168, 59);
-        quote(helper, "wither player", flat(50, player), 200, 62);
-        quote(helper, "forbid player move", flat(50, player), 200, 62);
-        quote(helper, "seal Stand ability", flat(17, standUser), 102, 50);
-        quote(helper, "anchor Stand user", flat(25, standUser), 150, 57);
-        quote(helper, "forbid Stand", flat(33, standUser), 198, 62);
-        quote(helper, "restore own truth", COST.restoreTruth(560), 0, 20);
+        quote(helper, "blind player", flat(20, player), 80);
+        quote(helper, "slow player II", COST.price(10, 2, player, 1, false, 1, 1), 80);
+        quote(helper, "pacify player", flat(25, player), 100);
+        quote(helper, "forbid player break", flat(33, player), 132);
+        quote(helper, "poison player", flat(42, player), 168);
+        quote(helper, "wither player", COST.lifePrice(LivingKind.PLAYER, 20, 20, 1), 360);
+        quote(helper, "forbid player move", flat(50, player), 200);
+        quote(helper, "seal Stand ability", flat(25, standUser), 150);
+        quote(helper, "anchor Stand user", flat(50, standUser), 300);
+        quote(helper, "forbid Stand", flat(50, standUser), 300);
+        quote(helper, "restore own truth", COST.restoreTruth(560), 0);
         equal(helper, "restore own minimum", COST.restoreTruth(1).souls(), 0);
         equal(helper, "configured restore factor", COST.restoreTruth(560, 0.5, 1, 1).souls(), 280);
 
@@ -85,38 +84,78 @@ public final class OverwriteCostGameTests {
         equal(helper, "free base stays free", COST.price(0, 1, 1, 1, false, 1, 3).souls(), 0);
         equal(helper, "saturating price", flat(Double.MAX_VALUE, 2).souls(), Long.MAX_VALUE);
         equal(helper, "saturating assignment sum", OverwriteCost.sumAssignmentSouls(Long.MAX_VALUE - 1, 2), Long.MAX_VALUE);
-        equal(helper, "saturating price charge cap", COST.requiredTicks(Long.MAX_VALUE), 160);
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_overwrite_cost")
     public static void eraseAndRevivePrices(GameTestHelper helper) {
-        quote(helper, "erase arrow or item entity", COST.eraseEntity(1), 10, 29);
-        quote(helper, "erase held stack", COST.eraseItemStack(1), 5, 27);
-        quote(helper, "erase stone", COST.eraseBlock(1.5, 1, false, 1), 4, 26);
-        quote(helper, "erase obsidian", COST.eraseBlock(50, 1, false, 1), 52, 42);
-        quote(helper, "erase stone cube", COST.eraseBlock(1.5, 125, true, 1), 547, 90);
-        quote(helper, "erase chicken", COST.eraseLiving(LivingKind.OTHER, 4, 4, 1), 4, 26);
-        quote(helper, "erase full zombie", COST.eraseLiving(LivingKind.MONSTER, 20, 20, 1), 12, 30);
-        quote(helper, "erase 40 percent zombie", COST.eraseLiving(LivingKind.MONSTER, 8, 20, 1), 7, 28);
-        quote(helper, "erase villager", COST.eraseLiving(LivingKind.HUMANOID, 20, 20, 1), 16, 32);
-        quote(helper, "erase full player", COST.eraseLiving(LivingKind.PLAYER, 20, 20, 1), 240, 66);
-        quote(helper, "erase half health player", COST.eraseLiving(LivingKind.PLAYER, 10, 20, 1), 150, 57);
-        quote(helper, "erase full Stand user", COST.eraseLiving(LivingKind.STAND_USER, 20, 20, 1), 360, 77);
-        quote(helper, "erase 30 percent Stand user", COST.eraseLiving(LivingKind.STAND_USER, 6, 20, 1), 171, 59);
-        quote(helper, "erase full wither", COST.eraseLiving(LivingKind.BOSS, 300, 300, 1), 960, 113);
-        quote(helper, "erase quarter health wither", COST.eraseLiving(LivingKind.BOSS, 75, 300, 1), 420, 81);
+        quote(helper, "erase arrow or item entity", COST.eraseEntity(1), 10);
+        quote(helper, "erase held stack", COST.eraseItemStack(1), 5);
+        quote(helper, "erase stone", COST.eraseBlock(1.5, 1, false, 1), 4);
+        quote(helper, "erase obsidian", COST.eraseBlock(50, 1, false, 1), 52);
+        quote(helper, "erase stone cube", COST.eraseBlock(1.5, 125, true, 1), 547);
+        quote(helper, "erase chicken", COST.eraseLiving(LivingKind.OTHER, 4, 4, 1), 120);
+        quote(helper, "erase full zombie", COST.eraseLiving(LivingKind.MONSTER, 20, 20, 1), 120);
+        quote(helper, "erase 40 percent zombie", COST.eraseLiving(LivingKind.MONSTER, 8, 20, 1), 120);
+        quote(helper, "erase villager", COST.eraseLiving(LivingKind.HUMANOID, 20, 20, 1), 120);
+        quote(helper, "erase full player", COST.eraseLiving(LivingKind.PLAYER, 20, 20, 1), 720);
+        quote(helper, "erase half health player", COST.eraseLiving(LivingKind.PLAYER, 10, 20, 1), 450);
+        quote(helper, "erase full Stand user", COST.eraseLiving(LivingKind.STAND_USER, 20, 20, 1), 1080);
+        quote(helper, "erase 30 percent Stand user", COST.eraseLiving(LivingKind.STAND_USER, 6, 20, 1), 514);
+        quote(helper, "erase full wither", COST.eraseLiving(LivingKind.BOSS, 300, 300, 1), 2880);
+        quote(helper, "erase quarter health wither", COST.eraseLiving(LivingKind.BOSS, 75, 300, 1), 1260);
 
-        quote(helper, "revive zombie", COST.revive(LivingKind.MONSTER, 20, false, 1), 75, 46);
-        quote(helper, "revive villager", COST.revive(LivingKind.HUMANOID, 20, false, 1), 100, 50);
-        quote(helper, "revive iron golem", COST.revive(LivingKind.OTHER, 100, false, 1), 100, 50);
-        quote(helper, "revive own cat", COST.revive(LivingKind.OTHER, 10, true, 1), 36, 38);
-        quote(helper, "revive own maid", COST.revive(LivingKind.HUMANOID, 20, true, 1), 50, 41);
-        quote(helper, "revive own wolf", COST.revive(LivingKind.OTHER, 40, true, 1), 71, 45);
-        quote(helper, "revive player", COST.revive(LivingKind.PLAYER, 20, false, 1), 200, 62);
-        quote(helper, "revive Stand user", COST.revive(LivingKind.STAND_USER, 20, false, 1), 300, 72);
-        quote(helper, "revive wither", COST.revive(LivingKind.BOSS, 300, false, 1), 800, 105);
-        quote(helper, "revive boss follower", COST.revive(LivingKind.BOSS, 300, true, 1), 800, 105);
+        quote(helper, "revive zombie", COST.revive(LivingKind.MONSTER, 20, false, 1), 45);
+        quote(helper, "revive villager", COST.revive(LivingKind.HUMANOID, 20, false, 1), 60);
+        quote(helper, "revive iron golem", COST.revive(LivingKind.OTHER, 100, false, 1), 60);
+        quote(helper, "revive own cat", COST.revive(LivingKind.OTHER, 10, true, 1), 22);
+        quote(helper, "revive own maid", COST.revive(LivingKind.HUMANOID, 20, true, 1), 30);
+        quote(helper, "revive own wolf", COST.revive(LivingKind.OTHER, 40, true, 1), 43);
+        quote(helper, "revive player", COST.revive(LivingKind.PLAYER, 20, false, 1), 360);
+        quote(helper, "revive Stand user", COST.revive(LivingKind.STAND_USER, 20, false, 1), 540);
+        quote(helper, "revive wither", COST.revive(LivingKind.BOSS, 300, false, 1), 1440);
+        quote(helper, "revive boss follower", COST.revive(LivingKind.BOSS, 300, true, 1), 1440);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_overwrite_cost")
+    public static void livingEraseCostsTwoLivesAndFloorsEachTarget(GameTestHelper helper) {
+        // At 3x configured cost, round 166.5 to 167 before doubling. This stays above the floor.
+        quote(helper, "rounded villager", COST.eraseLiving(LivingKind.HUMANOID, 18, 20, 3), 334);
+        equal(helper, "configured multiplier", COST.eraseLiving(LivingKind.MONSTER, 20, 20, 4).souls(), 360);
+        equal(helper, "minimum per target", COST.eraseLiving(LivingKind.OTHER, 4, 4, 1)
+                .plus(COST.eraseLiving(LivingKind.MONSTER, 1, 20, 1)).souls(), 240);
+        equal(helper, "saturating direct erasure", COST.eraseLiving(LivingKind.BOSS, 300, 300, Double.MAX_VALUE).souls(),
+                Long.MAX_VALUE);
+        near(helper, "conversion retains fractional source", COST.lifePrice(LivingKind.HUMANOID, 18, 20, 1).rawSouls(), 55.5);
+        near(helper, "infusion takes the realm factor its data allows", COST.infuseLiving(LivingKind.HUMANOID, 18, 20, 0.1, 1).rawSouls(), 5.55);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_overwrite_cost")
+    public static void aShortWriteCostsLessAndAnotherOneIsNeverUnderHalf(GameTestHelper helper) {
+        near(helper, "his own minute", OverwriteCost.timeFactor(60 * 20, false), 0.25);
+        near(helper, "his own five minutes", OverwriteCost.timeFactor(300 * 20, false), 0.5);
+        near(helper, "his own ten minutes", OverwriteCost.timeFactor(600 * 20, false), 0.75);
+        near(helper, "his own last second under an hour", OverwriteCost.timeFactor(3599 * 20, false), 0.75);
+        near(helper, "his own hour", OverwriteCost.timeFactor(3600 * 20, false), 1);
+        near(helper, "another one's week", OverwriteCost.timeFactor(7 * 24 * 3600 * 20, true), 1);
+        near(helper, "his own until restored", OverwriteCost.timeFactor(0, false), 1);
+        near(helper, "another one's minute", OverwriteCost.timeFactor(60 * 20, true), 0.5);
+        near(helper, "another one's ten minutes", OverwriteCost.timeFactor(600 * 20, true), 0.75);
+        near(helper, "another one's until restored", OverwriteCost.timeFactor(0, true), 1);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_overwrite_cost")
+    public static void sendingAwayNeverCostsMoreThanErasingUntilItKills(GameTestHelper helper) {
+        equal(helper, "zombie nearby", COST.banishLiving(20, 1, LivingKind.MONSTER, 20, 20, false, 1, 1).souls(), 30);
+        equal(helper, "wither nearby", COST.banishLiving(20, 1, LivingKind.BOSS, 300, 300, false, 1, 1).souls(), 320);
+        equal(helper, "player at the farthest", COST.banishLiving(20, 8, LivingKind.PLAYER, 20, 20, false, 1, 1).souls(), 640);
+        equal(helper, "a zombie across the farthest way", COST.banishLiving(20, 16, LivingKind.MONSTER, 20, 20, false, 1, 1).souls(), 120);
+        equal(helper, "player into the air", COST.banishLiving(20, 1, LivingKind.PLAYER, 20, 20, true, 1, 1).souls(), 440);
+        equal(helper, "wither into the air", COST.banishLiving(20, 1, LivingKind.BOSS, 300, 300, true, 1, 1).souls(), 1760);
+        equal(helper, "the life in his own Heaven", COST.banishLiving(20, 1, LivingKind.PLAYER, 20, 20, true, 0.1, 1).souls(), 368);
         helper.succeed();
     }
 
@@ -148,20 +187,20 @@ public final class OverwriteCostGameTests {
         near(helper, "block without item", COST.blockWithoutItemScarcity(), 3);
         near(helper, "object without matching item", COST.objectScarcity(), 5);
 
-        quote(helper, "stone to dirt", creation(matter, matter, 1, 1, 1, false), 4, 26);
-        quote(helper, "air to water", creation(FormKind.VOID, matter, 1, 1, 1, false), 8, 28);
-        quote(helper, "air to lava", creation(FormKind.VOID, matter, 6, 1, 1, false), 48, 41);
-        quote(helper, "stone to fire", creation(matter, matter, 2, 1, 1, false), 8, 28);
-        quote(helper, "stone to obsidian", creation(matter, matter, 6, 1, 1, false), 24, 35);
-        quote(helper, "stone to TNT", creation(matter, matter, 19, 1, 1, false), 76, 46);
-        quote(helper, "stone to iron block", creation(matter, matter, 72, 1, 1, false), 288, 71);
-        quote(helper, "stone cube to glass", creation(matter, matter, 1, 125, 1, true), 625, 95);
-        quote(helper, "stone to diamond block", creation(matter, matter, 360, 1, 1, false), 1440, 134);
-        quote(helper, "held item to diamond", creation(item, item, 40, 1, 1, false), 160, 58);
-        quote(helper, "held stack to diamonds", creation(item, item, 40, 64, 1, false), 10240, 160);
-        quote(helper, "held item to totem", creation(item, item, 150, 1, 1, false), 600, 93);
-        quote(helper, "held item to netherite ingot", creation(item, item, 288, 1, 1, false), 1152, 122);
-        quote(helper, "held item to nether star", creation(item, item, 600, 1, 1, false), 2400, 160);
+        quote(helper, "stone to dirt", creation(matter, matter, 1, 1, 1, false), 4);
+        quote(helper, "air to water", creation(FormKind.VOID, matter, 1, 1, 1, false), 8);
+        quote(helper, "air to lava", creation(FormKind.VOID, matter, 6, 1, 1, false), 48);
+        quote(helper, "stone to fire", creation(matter, matter, 2, 1, 1, false), 8);
+        quote(helper, "stone to obsidian", creation(matter, matter, 6, 1, 1, false), 24);
+        quote(helper, "stone to TNT", creation(matter, matter, 19, 1, 1, false), 76);
+        quote(helper, "stone to iron block", creation(matter, matter, 72, 1, 1, false), 288);
+        quote(helper, "stone cube to glass", creation(matter, matter, 1, 125, 1, true), 625);
+        quote(helper, "stone to diamond block", creation(matter, matter, 360, 1, 1, false), 1440);
+        quote(helper, "held item to diamond", creation(item, item, 40, 1, 1, false), 160);
+        quote(helper, "held stack to diamonds", creation(item, item, 40, 64, 1, false), 10240);
+        quote(helper, "held item to totem", creation(item, item, 150, 1, 1, false), 600);
+        quote(helper, "held item to netherite ingot", creation(item, item, 288, 1, 1, false), 1152);
+        quote(helper, "held item to nether star", creation(item, item, 600, 1, 1, false), 2400);
 
         double cowFactor = COST.livingFactor(LivingKind.OTHER, 10, false);
         double zombieFactor = COST.livingFactor(LivingKind.MONSTER, 20, false);
@@ -169,20 +208,20 @@ public final class OverwriteCostGameTests {
         double golemFactor = COST.livingFactor(LivingKind.OTHER, 100, false);
         double witherFactor = COST.livingFactor(LivingKind.BOSS, 300, false);
         double wardenFactor = COST.livingFactor(LivingKind.BOSS, 500, false);
-        quote(helper, "stone to cow", creation(matter, life, cow, 1, cowFactor, false), 15, 32);
-        quote(helper, "stone to zombie", creation(matter, life, zombie, 1, zombieFactor, false), 26, 35);
-        quote(helper, "stone to villager", creation(matter, life, villager, 1, villagerFactor, false), 136, 55);
-        quote(helper, "stone to golem", creation(matter, life, golem, 1, golemFactor, false), 236, 66);
-        quote(helper, "stone to wither", creation(matter, life, wither, 1, witherFactor, false), 76800, 160);
-        quote(helper, "stone to warden", creation(matter, life, warden, 1, wardenFactor, false), 97902, 160);
+        quote(helper, "stone to cow", creation(matter, life, cow, 1, cowFactor, false), 15);
+        quote(helper, "stone to zombie", creation(matter, life, zombie, 1, zombieFactor, false), 26);
+        quote(helper, "stone to villager", creation(matter, life, villager, 1, villagerFactor, false), 136);
+        quote(helper, "stone to golem", creation(matter, life, golem, 1, golemFactor, false), 236);
+        quote(helper, "stone to wither", creation(matter, life, wither, 1, witherFactor, false), 76800);
+        quote(helper, "stone to warden", creation(matter, life, warden, 1, wardenFactor, false), 97902);
 
-        Price eraseFullZombie = COST.eraseLiving(LivingKind.MONSTER, 20, 20, 1);
-        Price eraseHurtZombie = COST.eraseLiving(LivingKind.MONSTER, 8, 20, 1);
-        Price erasePlayer = COST.eraseLiving(LivingKind.PLAYER, 20, 20, 1);
-        quote(helper, "full zombie to cow", COST.form(life, life, cow, 1, cowFactor, false, eraseFullZombie, 1, 1).total(), 17, 32);
-        quote(helper, "hurt zombie to cow", COST.form(life, life, cow, 1, cowFactor, false, eraseHurtZombie, 1, 1).total(), 12, 30);
-        quote(helper, "zombie to diamond block", COST.form(life, matter, 360, 1, 1, false, eraseFullZombie, 1, 1).total(), 4332, 160);
-        quote(helper, "player to stone", COST.form(life, matter, 1, 1, 1, false, erasePlayer, 1, 1).total(), 252, 68);
+        Price fullZombie = COST.lifePrice(LivingKind.MONSTER, 20, 20, 1);
+        Price hurtZombie = COST.lifePrice(LivingKind.MONSTER, 8, 20, 1);
+        Price wholePlayer = COST.lifePrice(LivingKind.PLAYER, 20, 20, 1);
+        quote(helper, "full zombie to cow", COST.form(life, life, cow, 1, cowFactor, false, fullZombie, 1, 1).total(), 50);
+        quote(helper, "hurt zombie to cow", COST.form(life, life, cow, 1, cowFactor, false, hurtZombie, 1, 1).total(), 30);
+        quote(helper, "zombie to diamond block", COST.form(life, matter, 360, 1, 1, false, fullZombie, 1, 1).total(), 4365);
+        quote(helper, "player to stone", COST.form(life, matter, 1, 1, 1, false, wholePlayer, 1, 1).total(), 372);
         near(helper, "matter to item span", COST.formSpan(matter, item), 1.5);
         near(helper, "object to item span", COST.formSpan(FormKind.OBJECT, item), 2);
         near(helper, "air to living span", COST.formSpan(FormKind.VOID, life), 3);
@@ -199,23 +238,23 @@ public final class OverwriteCostGameTests {
         double stone = COST.blockFactor(1.5);
         near(helper, "block hardness floor", COST.blockFactor(-1), 0.5);
         near(helper, "block hardness cap", COST.blockFactor(250), 13);
-        quote(helper, "one unbreakable stone", COST.price(3, 1, stone, 1, false, 1, 1), 3, 25);
-        quote(helper, "75 unbreakable stone", COST.price(3, 1, stone, 75, true, 1, 1), 247, 67);
-        quote(helper, "lock chest", flat(80, 1), 80, 47);
-        quote(helper, "common item unbreakable", COST.unbreakableItem(ItemRarity.COMMON, 1), 100, 50);
-        quote(helper, "repair 1000 durability", COST.repairItem(ItemRarity.COMMON, 1000, 1), 55, 42);
-        quote(helper, "rare item uncurse", COST.uncurseItem(ItemRarity.RARE, 1), 50, 41);
-        enchant(helper, "sharpness I", 10, 1, false, 8, 28);
-        enchant(helper, "sharpness V", 10, 5, false, 200, 62);
-        enchant(helper, "sharpness X", 10, 10, false, 800, 105);
-        enchant(helper, "sharpness 20", 10, 20, false, 3200, 160);
-        enchant(helper, "sharpness 255", 10, 255, false, 520200, 160);
-        enchant(helper, "unbreaking III", 5, 3, false, 144, 56);
-        enchant(helper, "fortune III", 2, 3, false, 360, 77);
-        enchant(helper, "silk touch", 1, 1, false, 80, 47);
-        enchant(helper, "mending", 2, 1, true, 120, 53);
+        quote(helper, "one unbreakable stone", COST.price(3, 1, stone, 1, false, 1, 1), 3);
+        quote(helper, "75 unbreakable stone", COST.price(3, 1, stone, 75, true, 1, 1), 247);
+        quote(helper, "lock chest", flat(80, 1), 80);
+        quote(helper, "common item unbreakable", COST.unbreakableItem(ItemRarity.COMMON, 1), 250);
+        quote(helper, "repair 1000 durability", COST.repairItem(ItemRarity.COMMON, 1000, 1), 25);
+        quote(helper, "rare item uncurse", COST.uncurseItem(ItemRarity.RARE, 1), 50);
+        enchant(helper, "sharpness I", 10, 1, false, 8);
+        enchant(helper, "sharpness V", 10, 5, false, 200);
+        enchant(helper, "sharpness X", 10, 10, false, 800);
+        enchant(helper, "sharpness 20", 10, 20, false, 3200);
+        enchant(helper, "sharpness 255", 10, 255, false, 520200);
+        enchant(helper, "unbreaking III", 5, 3, false, 144);
+        enchant(helper, "fortune III", 2, 3, false, 360);
+        enchant(helper, "silk touch", 1, 1, false, 80);
+        enchant(helper, "mending", 2, 1, true, 120);
         near(helper, "curse scarcity", COST.enchantmentScarcity(10, false, true), 0.5);
-        quote(helper, "remove enchantment", COST.enchantItem(ItemRarity.EPIC, 20, 0, 1), 80, 47);
+        quote(helper, "remove enchantment", COST.enchantItem(ItemRarity.EPIC, 20, 0, 1), 80);
         helper.succeed();
     }
 
@@ -229,30 +268,29 @@ public final class OverwriteCostGameTests {
         near(helper, "target outside", OverwriteCost.realmFactor(RealmPrice.BOUND, true, false, false, 0.1), 1);
         near(helper, "no discount", OverwriteCost.realmFactor(RealmPrice.NONE, true, true, false, 0.1), 1);
         near(helper, "realm factor one", OverwriteCost.realmFactor(RealmPrice.BOUND, true, true, false, 1), 1);
-        quote(helper, "realm harm 20", COST.price(4, 1, 4, 1, false, event, 1), 2, 24);
-        quote(helper, "realm swap", COST.price(7, 1, 4, 1, false, event, 1), 3, 25);
-        quote(helper, "realm heal", COST.heal(0.2, 20, 0, 20, 1, event, 1), 1, 23);
-        quote(helper, "realm restore own truth", COST.restoreTruth(560, event, 1), 0, 20);
-        quote(helper, "realm blind", COST.price(20, 1, 4, 1, false, bound, 1), 8, 28);
-        quote(helper, "realm forbid Stand", COST.price(33, 1, 6, 1, false, bound, 1), 20, 33);
-        Price ally = COST.price(48, 1, 1.5, 1, false, bound, 1);
-        quote(helper, "realm ally zombie", ally, 8, 28);
-        equal(helper, "realm Over Heaven rounds after three targets", ally.plus(ally).plus(ally).souls(), 22);
-        quote(helper, "realm bound health", COST.price(25, 4, 1, 1, false, bound, 1), 10, 29);
-        quote(helper, "realm permanent health", COST.price(25, 4, 1, 1, false, permanent, 1), 100, 50);
-        quote(helper, "realm erase full player", COST.eraseLiving(LivingKind.PLAYER, 20, 20, 1), 240, 66);
-        quote(helper, "realm revive zombie", COST.revive(LivingKind.MONSTER, 20, false, 1), 75, 46);
+        quote(helper, "realm swap", COST.price(7, 1, 4, 1, false, event, 1), 3);
+        quote(helper, "realm heal", COST.heal(0.5, 20, 0, 20, event, 1), 1);
+        quote(helper, "realm restore own truth", COST.restoreTruth(560, event, 1), 0);
+        quote(helper, "realm blind", COST.price(20, 1, 4, 1, false, bound, 1), 8);
+        quote(helper, "realm forbid Stand", COST.price(50, 1, 6, 1, false, bound, 1), 30);
+        Price ally = COST.price(75, 1, 1.5, 1, false, bound, 1);
+        quote(helper, "realm ally zombie", ally, 12);
+        equal(helper, "realm Over Heaven rounds after three targets", ally.plus(ally).plus(ally).souls(), 34);
+        quote(helper, "realm bound", COST.price(25, 4, 1, 1, false, bound, 1), 10);
+        quote(helper, "realm permanent", COST.price(25, 4, 1, 1, false, permanent, 1), 100);
+        quote(helper, "realm erase full player", COST.eraseLiving(LivingKind.PLAYER, 20, 20, 1), 720);
+        quote(helper, "realm revive zombie", COST.revive(LivingKind.MONSTER, 20, false, 1), 45);
         quote(helper, "realm drop to zombie", COST.form(FormKind.ITEM, FormKind.LIFE, COST.entityScarcity(20, true, false),
-                1, 1.5, false, Price.FREE, bound, 1).total(), 3, 25);
+                1, 1.5, false, Price.FREE, bound, 1).total(), 3);
         quote(helper, "realm drop to wither", COST.form(FormKind.ITEM, FormKind.LIFE, 400,
-                1, 16, false, Price.FREE, bound, 1).total(), 7680, 160);
+                1, 16, false, Price.FREE, bound, 1).total(), 7680);
         quote(helper, "realm drop to diamond", COST.form(FormKind.ITEM, FormKind.ITEM, 40,
-                1, 1, false, Price.FREE, bound, 1).total(), 160, 58);
+                1, 1, false, Price.FREE, bound, 1).total(), 160);
         var cow = COST.form(FormKind.LIFE, FormKind.LIFE, COST.entityScarcity(10, true, false), 1, 0.707,
-                false, COST.eraseLiving(LivingKind.MONSTER, 20, 20, 1), bound, 1);
-        equal(helper, "realm cow creation rounds once with its erase", cow.erase().souls(), 12);
+                false, COST.lifePrice(LivingKind.MONSTER, 20, 20, 1), bound, 1);
+        equal(helper, "realm cow creation rounds once with its erase", cow.erase().souls(), 45);
         near(helper, "realm cow creation debt", cow.creation().rawSouls(), 0.4898979485566356);
-        quote(helper, "realm zombie to cow", cow.total(), 13, 31);
+        quote(helper, "realm zombie to cow", cow.total(), 46);
         near(helper, "negate attacks opening", COST.negateAttacksOpening(1, 1), 5);
         near(helper, "negate attacks per second", COST.negateAttacksPerSecond(1, 1), 1);
         near(helper, "negate Stand attack fee", COST.negateAttacksHit(7, true, 1, 1), 36);
@@ -276,15 +314,11 @@ public final class OverwriteCostGameTests {
         near(helper, "universe four per second", COST.worldHeld(300, COST.universeScopeFactor(4), 1).perSecond(), 40);
         equal(helper, "inscribe no_block_break", COST.worldInscribed(400, COST.areaScopeFactor(32), 1).souls(), 4000);
         equal(helper, "inscribe sanctuary", COST.worldInscribed(1500, COST.areaScopeFactor(16), 1).souls(), 3750);
-        equal(helper, "inscribe weather_hold", COST.worldInscribed(8, dimension, 1).souls(), 3200);
-        equal(helper, "held weather_hold", COST.worldHeld(8, dimension, 1).opening().souls(), 64);
+        equal(helper, "inscribe weather_hold", COST.worldInscribed(120, dimension, 1).souls(), 48000);
+        equal(helper, "held weather_hold", COST.worldHeld(120, dimension, 1).opening().souls(), 960);
         equal(helper, "realm no_projectile_damage", COST.worldRealm(350, bound, 1).souls(), 35);
         equal(helper, "realm sanctuary", COST.worldRealm(1500, bound, 1).souls(), 150);
         equal(helper, "world restore truth", COST.restoreTruth(3000).souls(), 0);
-        equal(helper, "ritual 60", COST.worldRequiredTicks(60, false), 83);
-        equal(helper, "ritual 4500", COST.worldRequiredTicks(4500, false), 261);
-        equal(helper, "ritual cap", COST.worldRequiredTicks(18000, false), 400);
-        equal(helper, "realm ritual time", COST.worldRequiredTicks(150, true), 60);
         helper.succeed();
     }
 
@@ -328,20 +362,14 @@ public final class OverwriteCostGameTests {
         equal(helper, "non-Stand ignores Stand stats", COST.soulIncome(IncomeKind.MONSTER, 20, 2, 3, false, 100, 4, FLOORS), 14);
         equal(helper, "uncapped health strength", COST.soulIncome(IncomeKind.BOSS, 200000, 20, 50, false, 0, 0, FLOORS), 168750);
         equal(helper, "saturating income", COST.soulIncome(IncomeKind.BOSS, Double.MAX_VALUE, 20, 50, false, 0, 0, FLOORS), Long.MAX_VALUE);
-        equal(helper, "harm kill has no erase cap", COST.creditedIncome(3, true, false, false, 1), 5);
-        equal(helper, "spawner floors the quarter", COST.creditedIncome(3, false, true, false, 1), 0);
-        equal(helper, "maximum integer quarter floors exactly", COST.creditedIncome(Long.MAX_VALUE, false, true, false, 1), Long.MAX_VALUE / 4);
-        equal(helper, "overwrite bonus then reduced source", COST.creditedIncome(Long.MAX_VALUE, true, true, false, 1), 3_458_764_513_820_540_927L);
-        equal(helper, "realm-bound yields zero", COST.creditedIncome(2130, true, false, true, 5), 0);
+        equal(helper, "harm kill has no erase cap", COST.creditedIncome(3, true, false, 1), 5);
+        equal(helper, "a bonus never passes the largest balance", COST.creditedIncome(Long.MAX_VALUE, true, false, 1), Long.MAX_VALUE);
+        equal(helper, "realm-bound yields zero", COST.creditedIncome(2130, true, true, 5), 0);
         helper.succeed();
     }
 
     private static Price flat(double base, double target) {
         return COST.price(base, 1, target, 1, false, 1, 1);
-    }
-
-    private static Price attribute(double percent, double target) {
-        return COST.price(25, OverwriteCost.magnitudeFactor(percent, 25, 1), target, 1, false, 1, 1);
     }
 
     private static Price creation(FormKind source, FormKind result, double scarcity, int units,
@@ -350,9 +378,9 @@ public final class OverwriteCostGameTests {
     }
 
     private static void enchant(GameTestHelper helper, String name, int weight, int level, boolean treasure,
-            long souls, int ticks) {
+            long souls) {
         double scarcity = COST.enchantmentScarcity(weight, treasure, false);
-        quote(helper, name, COST.enchantItem(ItemRarity.COMMON, scarcity, level, 1), souls, ticks);
+        quote(helper, name, COST.enchantItem(ItemRarity.COMMON, scarcity, level, 1), souls);
     }
 
     private static void world(GameTestHelper helper, int radius, long inscribed, long opening, double rate, long hour) {
@@ -375,9 +403,8 @@ public final class OverwriteCostGameTests {
         equal(helper, kind + " with Stand power " + power + " and resolve " + resolve, actual, expected);
     }
 
-    private static void quote(GameTestHelper helper, String name, Price price, long souls, int ticks) {
+    private static void quote(GameTestHelper helper, String name, Price price, long souls) {
         equal(helper, name + " souls", price.souls(), souls);
-        equal(helper, name + " charge ticks", COST.requiredTicks(price.souls()), ticks);
     }
 
     private static void equal(GameTestHelper helper, String name, long actual, long expected) {

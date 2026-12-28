@@ -1,0 +1,34 @@
+{
+  "enabled": true,
+  "handler": "external",
+  "wave": 2,
+  "kind": "event",
+  "group": "item",
+  "category": "item",
+  "targets": [
+    "self",
+    "player"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 6,
+  "options": [
+    "enchantment",
+    "quantity"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_sbr_extras:equipment_adjust",
+    "version": 1,
+    "option_costs": {
+      "enchantment": 6,
+      "quantity": 4
+    },
+    "option_intents": {
+      "enchantment": "hostile",
+      "quantity": "hostile"
+    }
+  },
+  "voice": "release",
+  "realm_price": "none"
+}

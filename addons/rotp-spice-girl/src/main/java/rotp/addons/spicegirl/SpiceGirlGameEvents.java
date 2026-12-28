@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -29,10 +30,9 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 @EventBusSubscriber(modid = SpiceGirlAddon.MOD_ID)
 public final class SpiceGirlGameEvents {
-    public static final double MIN_FALL_BOUNCE = 0.6D;
+    static final double SETTLE_SPEED = 0.2D;
     public static final double MAX_FALL_BOUNCE = 1.5D;
     public static final double PROJECTILE_REFLECTION_SPEED = 0.5D;
-    public static final float MAX_KNOCKBACK_MULTIPLIER = 2.0F;
 
     private SpiceGirlGameEvents() {}
 
@@ -46,6 +46,10 @@ public final class SpiceGirlGameEvents {
             if (living.hasData(
                     SpiceGirlAddon.ELASTIC_TARGET)) {
                 SpiceGirlElasticService.tickTarget(living);
+            }
+            else if (living.hasEffect(SpiceGirlAddon.BOUNCE)) {
+                // The effect can be loaded from a save without its transient target state.
+                living.removeEffect(SpiceGirlAddon.BOUNCE);
             }
         }
     }
@@ -73,27 +77,27 @@ public final class SpiceGirlGameEvents {
         if (!(entity.level() instanceof ServerLevel level)) {
             return;
         }
-        boolean elastic =
-                SpiceGirlElasticService.isElastic(entity);
-        boolean softArea = SpiceGirlSoftAreaService.isSoftArea(
-                level, entity.blockPosition())
-                || SpiceGirlSoftAreaService.isSoftArea(
-                        level, entity.blockPosition().below());
-        if (!elastic && !softArea) {
+        if (!SpiceGirlSoftLandingProvider.isSoftLanding(level, entity)) {
             return;
         }
 
-        double bounce = Math.min(
-                MAX_FALL_BOUNCE,
-                Math.max(
-                        MIN_FALL_BOUNCE,
-                        event.getDistance() * 0.08D));
-        Vec3 movement = entity.getDeltaMovement();
-        entity.setDeltaMovement(
-                movement.x, bounce, movement.z);
-        entity.hurtMarked = true;
         entity.fallDistance = 0.0F;
         event.setCanceled(true);
+        if (entity.isSuppressingBounce()) {
+            return;
+        }
+
+        // On a block collision the post-landing hook needs the original downward velocity.
+        // Player movement packets and direct fall events can report only a fall distance.
+        if (SpiceGirlSoftLandingProvider.hasLandingVelocity(entity)) {
+            return;
+        }
+        double bounce = Math.min(MAX_FALL_BOUNCE, Math.sqrt(0.16D * event.getDistance()));
+        if (bounce >= SETTLE_SPEED) {
+            Vec3 movement = entity.getDeltaMovement();
+            entity.setDeltaMovement(movement.x, bounce, movement.z);
+            entity.hurtMarked = true;
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)
@@ -105,13 +109,7 @@ public final class SpiceGirlGameEvents {
         if (state == null) {
             return;
         }
-        float multiplier =
-                1.5F + 0.25F * state.amplifier();
-        float capped = Math.min(
-                event.getOriginalStrength()
-                        * MAX_KNOCKBACK_MULTIPLIER,
-                event.getStrength() * multiplier);
-        event.setStrength(capped);
+        event.setStrength(1.5F * (state.amplifier() + 1));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -122,7 +120,7 @@ public final class SpiceGirlGameEvents {
                 || !(event.getRayTraceResult()
                         instanceof EntityHitResult hit)
                 || !(hit.getEntity()
-                        instanceof LivingEntity target)
+                        instanceof Player target)
                 || !SpiceGirlElasticService.isElastic(target)) {
             return;
         }
@@ -162,8 +160,8 @@ public final class SpiceGirlGameEvents {
                 || !SpiceGirlElasticService.isElastic(entity)) {
             return;
         }
-        if (event.getSource().getDirectEntity()
-                instanceof Projectile) {
+        if (entity instanceof Player
+                && event.getSource().getDirectEntity() instanceof Projectile) {
             event.setCanceled(true);
             return;
         }

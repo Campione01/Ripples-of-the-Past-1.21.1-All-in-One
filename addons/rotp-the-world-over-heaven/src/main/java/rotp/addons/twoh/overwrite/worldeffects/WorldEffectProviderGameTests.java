@@ -33,6 +33,7 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.net.OverwriteWire.ResultCode;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.worldeffects.WorldEffectOverwrites.Lock;
@@ -207,6 +208,7 @@ public final class WorldEffectProviderGameTests {
             test.testInfo.addListener(this);
             NetworkRegistry.configureMockConnection(connection);
             level.getServer().getPlayerList().placeNewPlayer(connection, owner, cookie);
+            TwohTestIsolation.of(test).guard(owner);
             owner.setGameMode(GameType.SURVIVAL);
             owner.setPos(test.absoluteVec(new Vec3(1.5, 2, 1.5)));
             owner.setNoGravity(true);

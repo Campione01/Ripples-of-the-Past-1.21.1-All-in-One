@@ -1,0 +1,8 @@
+{
+  "type": "rotp_rokakaka:site",
+  "site": "new_guinea_grove",
+  "biomes": "#rotp_rokakaka:has_structure/new_guinea_grove",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

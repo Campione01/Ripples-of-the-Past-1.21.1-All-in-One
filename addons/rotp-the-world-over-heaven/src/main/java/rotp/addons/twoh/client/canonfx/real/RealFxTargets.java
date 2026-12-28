@@ -110,6 +110,8 @@ public final class RealFxTargets {
             black = RealFxGl.texture2d(GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, 1, 1, false, 1);
             glClearTexImageCompat(black);
         }
+        // from here on, so that one that fails half made is released with the others
+        made[g.ordinal()] = true;
         int w = width;
         int h = height;
         switch (g) {
@@ -169,7 +171,6 @@ public final class RealFxTargets {
                 focusValid = false;
             }
         }
-        made[g.ordinal()] = true;
     }
 
     private static void glClearTexImageCompat(int texture) {
@@ -182,6 +183,12 @@ public final class RealFxTargets {
     /** A 1 x 1 transparent black texture for a sampler whose layer is not made. */
     public int black() {
         return black;
+    }
+
+    /** Depth copy B with nothing in it, as far as one sees. It must be made. */
+    void emptyDepthB() {
+        glBindFramebuffer(GL_FRAMEBUFFER, depthBFbo);
+        glClearBufferfv(GL_COLOR, 0, new float[] {1, 1, 1, 1});
     }
 
     /** Drops the groups unused for ten seconds. */

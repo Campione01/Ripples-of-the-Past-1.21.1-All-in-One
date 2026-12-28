@@ -23,8 +23,8 @@ public final class OrderChoice {
         Entity aimed = OrderAim.entity(owner, LivingEntity.class::isInstance);
         if (aimed instanceof ScaryDinosaurEntity dinosaur && owner.getUUID().equals(dinosaur.getOwnerUuid())
                 && SourcePose.canPose(dinosaur)) {
-            owner.displayClientMessage(CreatureOrders.issue(owner, dinosaur, DinosaurOrders.POSE_AS_SOURCE.get(),
-                    OrderParam.mode(SourcePose.ON_USE)).message(), true);
+            DinosaurCommand.tellRefusal(owner, CreatureOrders.issue(owner, dinosaur, DinosaurOrders.POSE_AS_SOURCE.get(),
+                    OrderParam.mode(SourcePose.ON_USE)));
             return true;
         }
         if (aimed instanceof LivingEntity target && SelfDestructOrder.mayTarget(owner, target)) {
@@ -36,8 +36,8 @@ public final class OrderChoice {
                                     && !CreatureBonds.relation(dinosaur, target).isFriendly())
                     .stream().min(Comparator.comparingDouble(dinosaur -> dinosaur.distanceToSqr(target)));
             if (closest.isPresent()) {
-                owner.displayClientMessage(CreatureOrders.issue(owner, closest.get(), DinosaurOrders.SELF_DESTRUCT.get(),
-                        OrderParam.entity(target)).message(), true);
+                DinosaurCommand.tellRefusal(owner, CreatureOrders.issue(owner, closest.get(),
+                        DinosaurOrders.SELF_DESTRUCT.get(), OrderParam.entity(target)));
                 return true;
             }
         }

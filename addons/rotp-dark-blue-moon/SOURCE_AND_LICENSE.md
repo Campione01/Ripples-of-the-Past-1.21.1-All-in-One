@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-dark-blue-moon`, mod id `darkbluemoon`, version `1.0.0-port.3`.
-- Original 1.16.5 add-on: see the record below (original authors: Grasshopper, Day_GeE).
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-10-29 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- Module: `rotp-dark-blue-moon`, mod id `darkbluemoon`, version `1.0.0-port.4`.
+- Original 1.16.5 add-on: see the record below (original authors: 蚂蚱 (HC_Maza), Day_GeE).
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-10-29 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -33,9 +33,48 @@ Moon Addon") by another author, which this module does not use.
 The Java implementation is a clean NeoForge 1.21.1 port onto the Ripples of the Past 1.21.1 core API.
 The donor's models, animations, textures, sounds, sound declarations, language files, item models,
 recipes, loot table and Stand skin are redistributed under the donor's GPL-3.0 license, the 1.21
-layouts (Stand skin folder, ability icons, recipe and loot table folders) copied from them. In the Stand
-skins' clips, the head's rotation is the look (`migration/head_follows_look.py`), which the donor's model
+layouts (Stand skin folder, ability icons, recipe and loot table folders) copied from them. In the `ddm-a`
+skin's clips, the head's rotation is the look (`migration/head_follows_look.py`), which the donor's model
 applied in code. Port code is provided under GPL-3.0-only.
+
+### The default skin: 蚂蚱 (HC_Maza)'s 1.21.1 Dark Blue Moon (R775)
+
+**蚂蚱 (HC_Maza)** is the author of the 1.21.1 model, animations and texture of the default skin
+`darkbluemoon:dark_blue_moon`. He made them on this core's skeleton and sent them on 2026-12-12. Thanks to him for
+all three. They replace the donor's model and clips in that skin, and ship as he made them:
+
+- `geo/dark_blue_moon.geo.json`: his 187 cubes on a 128x128 UV canvas; his two elbow blocks have bones of their own;
+- `textures/entity/dark_blue_moon.png`: his 512x512 texture, the same bytes the skin already had;
+- `animations/dark_blue_moon.animation.json`: all 24 of his clips.
+
+Four of his clips take the names this module's moves ask for:
+
+- `handkilling` is Chop (`chop`);
+- `call` is the barnacle moves and Push (`whirlpool`);
+- `waterspout` is the Undersea Whirlpool (`Stir`);
+- `finisher` is the water tornado finisher (`finisher_punch`).
+
+The installer makes three more changes, each because this core needs it:
+
+- Blockbench wrote a uniform scale as one number (`"scale": 1`), and the core skips a clip it cannot read, so the
+  installer writes that scale as a vector.
+- Channels for bones that his rig does not have are dropped.
+- The heavy punch and the finisher enter their recovery one tick after the strike, as every heavy clip of this core
+  does.
+
+Two moves have no clip of his, the guard (`block`) and the scale shots (`MAZA`). They play the donor's default clips,
+with their seams moved onto his idle. His `bearing_shot` is Crazy Diamond's bearing shot re-posed: it holds the aim
+and throws in its recovery, which the scale shot does not have.
+
+No move of this module plays `bearing_shot`, `block_bullet`, `grab`, `grab_miss`, `grab_punch`, `grab_barrage`,
+`grab_uppercut` or `block_toss`. They ship under their own names.
+
+`migration/author-1211-skin/install_author_skin.py` installs his three files. `pre-r775-default-clips.json` holds the
+donor default's `idle`, `block` and `MAZA`, and `author-1211-skin.json` records the inputs and outputs.
+
+The barnacle, necklace, tornado, whirlpool and scale-shot models are the donor's, as before. `ddm-a` is the donor's
+alternate skin, unchanged. The one clip it lacks, `whirlpool`, it takes from the default skin, so it now plays his
+`call`.
 
 ### Push, from the other author's add-on (2026-11-19)
 

@@ -1,22 +1,30 @@
 package rotp.addons.ger.evolution;
 
+import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.GoldExperienceRequiemGameEvents;
-import rotp.addons.ger.entity.GerFieldEntity;
+import rotp.addons.ger.entity.GerStandEntity;
+import rotp.addons.ger.evolution.GerEvolutionRise.Rise;
 import rotp.addons.ger.evolution.GerEvolutionTimeline.Outcome;
 import rotp.addons.ger.state.GerPlayerState;
 import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
+import rotp.core.init.ModItems;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
+import rotp.core.mixin.entity_like_player.npc.LivingEntityAccessor;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
@@ -26,13 +34,14 @@ import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.ItemUtil;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -42,7 +51,9 @@ import net.minecraft.world.phys.Vec3;
 public final class GerEvolutionService {
     private static final ResourceLocation LOCK = GoldExperienceRequiemAddon.id("evolution");
     private static final int SYNC_INTERVAL = 10;
-    private static final int SLOW_FALLING_TICKS = 100;
+    /** Vanilla's after every blow. */
+    private static final int BLOW_COOLDOWN_TICKS = 20;
+    private static final Set<ServerPlayer> PENDING_EJECTS = Collections.newSetFromMap(new WeakHashMap<>());
 
     public enum Interruption { DEATH, STAND_CHANGED, SPECTATOR, NULLIFIED, LOGOUT, DIMENSION }
 
@@ -54,6 +65,10 @@ public final class GerEvolutionService {
 
     /** Called after the readiness and uniqueness checks. */
     public static boolean start(ServerPlayer player, StandPower power, GerPlayerState state, ItemStack stack) {
+        if (state.hasEmbeddedArrow()) {
+            ItemStack stale = state.takeEmbeddedArrow();
+            ItemUtil.giveItemTo(player, stale, true);
+        }
         state.keepEvolutionArrow(stack.copyWithCount(1));
         stack.split(1);
         StandEntity ge = summonGoldExperience(player, power);
@@ -67,15 +82,21 @@ public final class GerEvolutionService {
             message(player, "geraddon.evolution.failed");
             return false;
         }
-        state.beginEvolution(GerEvolutionTimeline.TOTAL, player.level().getGameTime());
-        player.addEffect(new MobEffectInstance(MobEffects.LEVITATION, GerEvolutionTimeline.TOTAL, 0, false, false, true));
-        play(player, GoldExperienceRequiemAddon.GER_EVOLUTION_VOICELINE1.get());
+        int duration = state.hasEvolved() ? GerEvolutionTimeline.REPEAT_TOTAL : GerEvolutionTimeline.TOTAL;
+        state.beginEvolution(duration, player.level().getGameTime());
+        if (!state.hasEvolved()) {
+            play(player, GoldExperienceRequiemAddon.GER_EVOLUTION_VOICELINE1.get());
+        }
         sync(player);
         return true;
     }
 
     public static void tick(ServerPlayer player) {
+        if (PENDING_EJECTS.remove(player)) {
+            eject(player);
+        }
         GerPlayerState state = GoldExperienceRequiemAddon.playerState(player);
+        GerEvolutionRise.clearLeftovers(player, state);
         if (!state.isEvolving() || TimeStopState.shouldFreezeOnServer(player)) {
             return;
         }
@@ -102,6 +123,9 @@ public final class GerEvolutionService {
             }
         }
         else if (tick < GerEvolutionTimeline.TOTAL && (tick == GerEvolutionTimeline.SHATTER || ge != null)) {
+            if (state.hasEvolved() && tick == GerEvolutionTimeline.SHATTER && ge != null) {
+                state.setRepeatEntrance(whereItStands(player, ge));
+            }
             hideGoldExperience(player, power, ge, state);
         }
 
@@ -117,17 +141,15 @@ public final class GerEvolutionService {
             }
             case GerEvolutionTimeline.VOICE_2 ->
                     play(player, GoldExperienceRequiemAddon.GER_EVOLUTION_VOICELINE2.get());
-            case GerEvolutionTimeline.EFFECTS ->
-                    player.serverLevel().addFreshEntity(new GerFieldEntity(player, GerFieldEntity.EVOLUTION, 2.5F,
-                            GoldExperienceRequiemGameEvents.EVOLUTION_VFX_DURATION_TICKS));
             case GerEvolutionTimeline.END_SOUND ->
                     play(player, GoldExperienceRequiemAddon.GER_EVOLUTION_END.get());
             default -> {}
         }
+        boolean riseChanged = !state.hasEvolved() && GerEvolutionRise.tick(player, state);
         if (state.evolutionRemaining() == 0) {
             complete(player, true);
         }
-        else if (tick % SYNC_INTERVAL == 0
+        else if (riseChanged || state.hasEvolved() || tick % SYNC_INTERVAL == 0
                 || tick == GerEvolutionTimeline.MOVE_TO_FRONT || tick == GerEvolutionTimeline.IMPACT
                 || tick == GerEvolutionTimeline.ABSORB || tick == GerEvolutionTimeline.VOICE_2
                 || tick == GerEvolutionTimeline.SHATTER || tick == GerEvolutionTimeline.EFFECTS
@@ -180,6 +202,13 @@ public final class GerEvolutionService {
             ge.offsetFromUser.setOffset(front, Rotations.HEAD, false);
             ge.offsetFromUser.syncToTracking();
         }
+    }
+
+    /** A repeat's picture ends where Gold Experience last stood: nobody leaves the ground in it. */
+    private static GerEvolutionEntrance whereItStands(ServerPlayer player, StandEntity ge) {
+        // It last followed a user who may have walked on since.
+        ge.updatePosition(player);
+        return new GerEvolutionEntrance(ge.position().subtract(player.position()), ge.getYRot(), player.getY(), false);
     }
 
     private static boolean ownsEvolutionHand(StandEntity ge, GerPlayerState state) {
@@ -236,58 +265,170 @@ public final class GerEvolutionService {
         StandPower power = StandPower.get(player);
         StandInstance current = power != null ? power.getStandInstance().orElse(null) : null;
         if (current == null || current.getStandType() != ModStands.GOLD_EXPERIENCE.get()) {
-            end(player, state, power, Outcome.SPENT, true);
+            end(player, state, power, Outcome.SPENT);
             message(player, "geraddon.evolution.failed");
             return;
         }
         hideGoldExperience(player, power, power.getSummonedStandEntity(), state);
         StandInstance replacement = new StandInstance(GoldExperienceRequiemAddon.GER_STAND.get());
+        copyParts(current, replacement);
+        state.handOverLooks(current, replacement);
+        StandPowerTransitions.Result result = StandPowerTransitions.replace(power, current.getStandId(), replacement,
+                new TransitionContext(LOCK, player));
+        ItemStack arrow = state.takeEvolutionArrow();
+        boolean first = !state.hasEvolved();
+        Rise rise = state.rise();
+        GerEvolutionEntrance entrance = first ? GerEvolutionRise.entrance(player, rise) : state.repeatEntrance();
+        if (first) {
+            GerEvolutionRise.letGo(player, state);
+            GerEvolutionRise.sinkSlowly(player);
+        }
+        if (!result.applied()) {
+            ItemUtil.giveItemTo(player, arrow, true);
+            state.endEvolution(Outcome.RETURNED);
+            if (summonGer) {
+                ModStands.GOLD_EXPERIENCE.get().summon(player, power);
+            }
+            player.displayClientMessage(StandUniquenessApi.refusal(player, replacement.getStandId())
+                    .orElseGet(() -> Component.translatable(onLoan(power)
+                            ? "geraddon.evolution.loan" : "geraddon.evolution.veto")), true);
+            sync(player);
+            return;
+        }
+        state.embedArrow(arrow);
+        state.endEvolution(Outcome.COMPLETED);
+        // While Requiem is out her user's own blows pass the cooldown that this one hides in.
+        takePointOfHealth(player);
+        if (summonGer && player.isAlive()) {
+            GoldExperienceRequiemAddon.GER_STAND.get().summon(player, power, stand -> {
+                if (entrance != null && stand instanceof GerStandEntity requiem) {
+                    requiem.appearAt(player, entrance);
+                }
+            }, true);
+        }
+        if (first) {
+            player.addEffect(new MobEffectInstance(ModStatusEffects.RESOLVE,
+                    GoldExperienceRequiemGameEvents.EVOLUTION_RESOLVE_TICKS, 5, false, false, true));
+        }
+        sync(player);
+    }
+
+    /**
+     * One point of damage by the player's own blow, which nobody sees or hears. Within the cooldown of a blow before it a
+     * blow deals what it has beyond that one and gives no sign: here the one before it was of nothing.
+     */
+    private static void takePointOfHealth(ServerPlayer player) {
+        int cooldown = player.invulnerableTime;
+        float lastHurt = player.lastHurt;
+        player.invulnerableTime = BLOW_COOLDOWN_TICKS;
+        player.lastHurt = 0.0F;
+        if (!player.hurt(player.damageSources().playerAttack(player), 1.0F)) {
+            player.invulnerableTime = cooldown;
+            player.lastHurt = lastHurt;
+        }
+        else if (player.isAlive()) {
+            // Their own client takes a fall in the health packet for a blow (LocalPlayer.hurtTo), but not one in the entity data.
+            player.connection.send(new ClientboundSetEntityDataPacket(player.getId(), List.of(
+                    SynchedEntityData.DataValue.create(LivingEntityAccessor.jojo_ripples$healthData(), player.getHealth()))));
+        }
+    }
+
+    private static void copyParts(StandInstance current, StandInstance replacement) {
         EnumSet<StandPart> parts = current.getAllParts();
         for (StandPart part : StandPart.values()) {
             if (!parts.contains(part)) {
                 replacement.removePart(part);
             }
         }
-        StandPowerTransitions.Result result = StandPowerTransitions.replace(power, current.getStandId(), replacement);
-        ItemStack arrow = state.takeEvolutionArrow();
-        finishMovementEffects(player);
+    }
+
+    public static boolean onLoan(StandPower power) {
+        return StandPowerTransitions.isTemporaryLoanActive(power, power.temporaryLoanId());
+    }
+
+    /** While a Stand is lent to the player, their own is the one kept for them. */
+    private static boolean ownsRequiem(@Nullable StandPower power) {
+        if (power == null) {
+            return false;
+        }
+        ResourceLocation kept = power.reservedStandDuringLoan();
+        ResourceLocation own = kept != null ? kept
+                : power.getStandInstance().map(StandInstance::getStandId).orElse(null);
+        return GoldExperienceRequiemAddon.GER_STAND.getId().equals(own);
+    }
+
+    /**
+     * The press of Eject the Arrow: refused here as ever, but the change back to Gold Experience waits for the player's next
+     * tick. The press is replayed to the players tracking the user as soon as this returns, and they look the ability up by
+     * name in the user's Stand as they hold it then; changing the Stand first left them without it.
+     */
+    public static boolean requestEject(ServerPlayer player) {
+        if (!canEject(player)) {
+            return false;
+        }
+        PENDING_EJECTS.add(player);
+        return true;
+    }
+
+    private static boolean canEject(ServerPlayer player) {
+        GerPlayerState state = GoldExperienceRequiemAddon.playerState(player);
+        if (state.isEvolving()) {
+            message(player, "geraddon.evolution.in_progress");
+            return false;
+        }
+        StandPower power = StandPower.get(player);
+        StandInstance current = power != null ? power.getStandInstance().orElse(null) : null;
+        if (current == null || current.getStandType() != GoldExperienceRequiemAddon.GER_STAND.get()) {
+            return false;
+        }
+        if (onLoan(power)) {
+            message(player, "geraddon.evolution.loan");
+            return false;
+        }
+        if (!state.hasEmbeddedArrow()) {
+            message(player, "geraddon.evolution.no_arrow");
+            return false;
+        }
+        // Checked again on the tick that carries the press out: the player may have died or been stopped since.
+        return player.isAlive() && !GoldExperienceRequiemAddon.livingState(player).undieActive()
+                && power.canUsePower() && !TimeStopState.shouldFreezeOnServer(player)
+                && !GoldExperienceRequiemGameEvents.actionsDisabled(player);
+    }
+
+    public static boolean eject(ServerPlayer player) {
+        if (!canEject(player)) {
+            return false;
+        }
+        GerPlayerState state = GoldExperienceRequiemAddon.playerState(player);
+        StandPower power = StandPower.get(player);
+        StandInstance current = power.getStandInstance().orElseThrow();
+        boolean summoned = power.isSummoned();
+        StandInstance ge = new StandInstance(ModStands.GOLD_EXPERIENCE.get());
+        copyParts(current, ge);
+        state.handOverLooks(current, ge);
+        var result = StandPowerTransitions.replace(power, current.getStandId(), ge,
+                new TransitionContext(GoldExperienceRequiemAddon.id("arrow_eject"), player));
         if (!result.applied()) {
-            if (result.status() == StandPowerTransitions.Status.VETOED
-                    && !StandUniquenessApi.canPlayerGain(player, replacement.getStandId())) {
-                ItemUtil.giveItemTo(player, arrow, true);
-                state.endEvolution(Outcome.RETURNED);
-                if (summonGer) {
-                    ModStands.GOLD_EXPERIENCE.get().summon(player, power);
-                }
-                player.displayClientMessage(StandUniquenessApi.refusal(player, replacement.getStandId())
-                        .orElseGet(() -> Component.translatable("geraddon.evolution.failed")), true);
-            }
-            else {
-                state.endEvolution(Outcome.SPENT);
-                message(player, "geraddon.evolution.failed");
-            }
-            sync(player);
-            return;
+            message(player, "geraddon.evolution.veto");
+            return false;
         }
-        state.endEvolution(Outcome.COMPLETED);
-        if (summonGer) {
-            GoldExperienceRequiemAddon.GER_STAND.get().summon(player, power);
+        ItemUtil.giveItemTo(player, state.takeEmbeddedArrow(), true);
+        if (summoned) {
+            ModStands.GOLD_EXPERIENCE.get().summon(player, power);
         }
-        player.hurt(player.damageSources().playerAttack(player), 1.0F);
-        player.addEffect(new MobEffectInstance(ModStatusEffects.RESOLVE,
-                GoldExperienceRequiemGameEvents.EVOLUTION_RESOLVE_TICKS, 5, false, false, true));
-        message(player, "geraddon.evolution.complete");
         sync(player);
+        return true;
     }
 
     public static void interrupt(ServerPlayer player, Interruption reason) {
+        PENDING_EJECTS.remove(player);
         GerPlayerState state = GoldExperienceRequiemAddon.playerState(player);
         if (!state.isEvolving()) {
             return;
         }
         StandPower power = StandPower.get(player);
         if (!GerEvolutionTimeline.committed(state.evolutionElapsed())) {
-            end(player, state, power, Outcome.RETURNED, true);
+            end(player, state, power, Outcome.RETURNED);
             if (reason != Interruption.LOGOUT) {
                 message(player, "geraddon.evolution.returned");
             }
@@ -296,7 +437,7 @@ public final class GerEvolutionService {
             complete(player, false);
         }
         else {
-            end(player, state, power, Outcome.SPENT, reason != Interruption.DEATH);
+            end(player, state, power, Outcome.SPENT);
             if (reason != Interruption.DEATH) {
                 message(player, "geraddon.evolution.spent");
             }
@@ -305,12 +446,17 @@ public final class GerEvolutionService {
 
     public static void settleLogin(ServerPlayer player) {
         GerPlayerState state = GoldExperienceRequiemAddon.playerState(player);
+        // Asked before the evolution below ends: that one puts its own arrow into the Stand.
+        if (state.takeFromR774() && ownsRequiem(StandPower.get(player))) {
+            state.embedArrow(new ItemStack(ModItems.STAND_ARROW_BEETLE.get()));
+            sync(player);
+        }
         if (state.isEvolving()) {
             if (GerEvolutionTimeline.committed(state.evolutionElapsed())) {
                 complete(player, false);
             }
             else {
-                end(player, state, StandPower.get(player), Outcome.RETURNED, true);
+                end(player, state, StandPower.get(player), Outcome.RETURNED);
             }
         }
     }
@@ -321,29 +467,30 @@ public final class GerEvolutionService {
                 continue;
             }
             GerPlayerState state = GoldExperienceRequiemAddon.playerState(player);
-            if (state.isEvolving() && state.evolutionStartGameTime() > event.getRewindPoint()) {
-                end(player, state, StandPower.get(player), Outcome.REWOUND, true);
+            if (!state.isEvolving()) {
+                continue;
+            }
+            if (state.evolutionStartGameTime() > event.getRewindPoint()) {
+                end(player, state, StandPower.get(player), Outcome.REWOUND);
+            }
+            else if (state.rise() != null) {
+                // The rewind has put the user elsewhere.
+                GerEvolutionRise.letGo(player, state);
+                sync(player);
             }
         }
     }
 
     private static void end(ServerPlayer player, GerPlayerState state, @Nullable StandPower power,
-            Outcome outcome, boolean finishMovement) {
+            Outcome outcome) {
         releaseStand(power != null ? power.getSummonedStandEntity() : null, state);
         ItemStack arrow = state.takeEvolutionArrow();
         if (outcome == Outcome.RETURNED) {
             ItemUtil.giveItemTo(player, arrow, true);
         }
-        if (finishMovement) {
-            finishMovementEffects(player);
-        }
+        GerEvolutionRise.letGo(player, state);
         state.endEvolution(outcome);
         sync(player);
-    }
-
-    private static void finishMovementEffects(ServerPlayer player) {
-        player.removeEffect(MobEffects.LEVITATION);
-        player.addEffect(new MobEffectInstance(MobEffects.SLOW_FALLING, SLOW_FALLING_TICKS, 0, false, false, true));
     }
 
     private static void sync(ServerPlayer player) {

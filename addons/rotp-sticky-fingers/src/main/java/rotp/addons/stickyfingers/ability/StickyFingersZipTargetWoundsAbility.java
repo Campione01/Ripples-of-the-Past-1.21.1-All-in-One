@@ -2,6 +2,7 @@ package rotp.addons.stickyfingers.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.powersystem.Power;
@@ -73,6 +74,12 @@ public final class StickyFingersZipTargetWoundsAbility
         return false;
     }
 
+    private static double range(LivingEntity user) {
+        return StickyFingersPhase1Spec
+                .ZIP_WOUNDS_TARGET_RANGE
+                * StandUserSize.stand(user).reachScale();
+    }
+
     @Nullable
     static LivingEntity findLookTarget(
             LivingEntity user, Level level) {
@@ -87,10 +94,8 @@ public final class StickyFingersZipTargetWoundsAbility
                         synced,
                         user,
                         level,
-                        StickyFingersPhase1Spec
-                                .ZIP_WOUNDS_TARGET_RANGE,
-                        StickyFingersPhase1Spec
-                                .ZIP_WOUNDS_TARGET_RANGE)) {
+                        range(user),
+                        range(user))) {
             Entity entity = synced.getMainEntity();
             if (entity instanceof LivingEntity living
                     && living != user) {
@@ -100,10 +105,8 @@ public final class StickyFingersZipTargetWoundsAbility
         ActionTarget clipped = HitResultUtil.clip(
                 user.getEyePosition(),
                 user.getLookAngle(),
-                StickyFingersPhase1Spec
-                        .ZIP_WOUNDS_TARGET_RANGE,
-                StickyFingersPhase1Spec
-                        .ZIP_WOUNDS_TARGET_RANGE,
+                range(user),
+                range(user),
                 level,
                 entity -> entity instanceof LivingEntity
                         && entity != user,
@@ -188,10 +191,8 @@ public final class StickyFingersZipTargetWoundsAbility
                             target,
                             user,
                             level(),
-                            StickyFingersPhase1Spec
-                                    .ZIP_WOUNDS_TARGET_RANGE,
-                            StickyFingersPhase1Spec
-                                    .ZIP_WOUNDS_TARGET_RANGE)) {
+                            range(user),
+                            range(user))) {
                 return null;
             }
             Entity entity = target.getMainEntity();

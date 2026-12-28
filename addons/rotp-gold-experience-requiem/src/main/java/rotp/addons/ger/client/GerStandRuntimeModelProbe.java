@@ -109,7 +109,7 @@ public final class GerStandRuntimeModelProbe {
                 .getAsJsonObject();
         Map<String, String> parents =
                 validateSourceGeometry(model);
-        checkItemAnchors(model, "ger_stand");
+        checkItemAnchors(model, "ger_stand", -2.0D);
 
         ModelPart canonicalRoot =
                 GerStandModelValidator.bakeAndValidate(
@@ -128,15 +128,22 @@ public final class GerStandRuntimeModelProbe {
                 json(resources.resolve(ANIMATION_JSON)),
                 parents.keySet());
         validateTexture(resources.resolve(TEXTURE));
-        validateSelectableSkin(resources, "ger_manga", 72, 256, 1024);
-        checkItemAnchors(json(resources.resolve(
-                        "assets/geraddon/stand_skins/ger_manga/"
-                                + "assets/geraddon/geo/ger_stand.geo.json"))
-                        .getAsJsonArray("minecraft:geometry")
-                        .get(0)
-                        .getAsJsonObject(),
-                "ger_manga");
-        validateSelectableSkin(resources, "ger_pack", 75, 128, 512);
+        validateSelectableSkin(resources, "ger_anime",
+                GerStandModelValidator.DEFAULT_SKIN_CUBE_COUNT, 128, 256, 256, true);
+        validateSelectableSkin(resources, "ger_stand_previous",
+                GerStandModelValidator.PREVIOUS_SKIN_CUBE_COUNT, 256, 512, 1024, false);
+        validateSelectableSkin(resources, "ger_manga_previous",
+                GerStandModelValidator.PREVIOUS_MANGA_SKIN_CUBE_COUNT, 256, 512, 1024, false);
+        for (String id : List.of("ger_anime", "ger_stand_previous", "ger_manga_previous")) {
+            checkItemAnchors(json(resources.resolve(
+                            "assets/geraddon/stand_skins/" + id + "/"
+                                    + "assets/geraddon/geo/ger_stand.geo.json"))
+                            .getAsJsonArray("minecraft:geometry")
+                            .get(0)
+                            .getAsJsonObject(),
+                    id, id.endsWith("_previous") ? -1.25D : -2.0D);
+        }
+        validateSelectableSkin(resources, "ger_pack", 75, 128, 512, 512, true);
         validateRuntimeJar(jar, geometry);
 
         System.out.println(
@@ -156,8 +163,8 @@ public final class GerStandRuntimeModelProbe {
                 model.getAsJsonObject("description");
         check(description.get("texture_width").getAsInt() == 128
                         && description.get("texture_height").getAsInt()
-                                == 256,
-                "GER model UV atlas must be 128x256 (a 512x1024 PNG).");
+                                == 128,
+                "GER model UV atlas must be 128x128 (a 256x256 PNG).");
 
         Map<String, String> parents = new HashMap<>();
         Map<String, JsonArray> pivots = new HashMap<>();
@@ -268,10 +275,11 @@ public final class GerStandRuntimeModelProbe {
                 pivots, "left_leg_bend", 1.9F, 7.0F, 0.0F);
     }
 
-    // A held item sits on the fist: each item point lies on the front (-z) face of its
-    // forearm body (the *_arm_bend bone's largest cube), z -1.25 since the slimmer limbs
-    // of 2026-11-21 (-1.5 before), at the rig-2 hand height y 16.25.
-    private static void checkItemAnchors(JsonObject model, String id) {
+    // A held item sits on the fist: each item point lies on the front (-z) face of its forearm
+    // body (the *_arm_bend bone's largest cube), at the rig-2 hand height y 16.25. The R775 model
+    // (the default since 2026-12-16) has 4-unit fists, so its points are at z -2; the model of
+    // 2026-11-14 to 2026-12-16 (slimmer limbs of 2026-11-21) has them at z -1.25.
+    private static void checkItemAnchors(JsonObject model, String id, double expectedZ) {
         for (String side : List.of("right", "left")) {
             JsonObject item = null;
             JsonObject forearm = null;
@@ -288,7 +296,7 @@ public final class GerStandRuntimeModelProbe {
             check(item != null && item.has("pivot") && forearm != null
                             && forearm.has("cubes"),
                     id + " has no " + side + " item point or forearm.");
-            double front = Double.NaN;
+            double[] box = null;
             double largest = -1.0D;
             for (JsonElement element : forearm.getAsJsonArray("cubes")) {
                 JsonArray origin = element.getAsJsonObject()
@@ -300,17 +308,22 @@ public final class GerStandRuntimeModelProbe {
                         * size.get(2).getAsDouble();
                 if (volume > largest) {
                     largest = volume;
-                    front = origin.get(2).getAsDouble();
+                    box = new double[] {
+                            origin.get(0).getAsDouble(), origin.get(1).getAsDouble(), origin.get(2).getAsDouble(),
+                            origin.get(0).getAsDouble() + size.get(0).getAsDouble(),
+                            origin.get(1).getAsDouble() + size.get(1).getAsDouble(),
+                            origin.get(2).getAsDouble() + size.get(2).getAsDouble()};
                 }
             }
             JsonArray pivot = item.getAsJsonArray("pivot");
-            check(pivot.get(0).getAsDouble()
-                            == ("right".equals(side) ? -6.0D : 6.0D)
-                            && pivot.get(1).getAsDouble() == 16.25D
-                            && pivot.get(2).getAsDouble() == -1.25D
-                            && pivot.get(2).getAsDouble() == front,
+            double x = pivot.get(0).getAsDouble();
+            double y = pivot.get(1).getAsDouble();
+            double z = pivot.get(2).getAsDouble();
+            check(x == ("right".equals(side) ? -6.0D : 6.0D) && y == 16.25D && z == expectedZ,
+                    id + " " + side + " item point left the rig's anchor: " + pivot);
+            check(z == box[2],
                     id + " " + side + " item point is off the fist's front face: "
-                            + pivot + ", fist front z " + front);
+                            + pivot + ", fist front z " + box[2]);
         }
     }
 
@@ -518,9 +531,9 @@ public final class GerStandRuntimeModelProbe {
             throws Exception {
         BufferedImage image = ImageIO.read(texture.toFile());
         check(image != null
-                        && image.getWidth() == 512
-                        && image.getHeight() == 1024,
-                "GER entity texture must be a readable 512x1024 PNG.");
+                        && image.getWidth() == 256
+                        && image.getHeight() == 256,
+                "GER entity texture must be a readable 256x256 PNG.");
         int opaquePixels = 0;
         for (int y = 0; y < image.getHeight(); y++) {
             for (int x = 0; x < image.getWidth(); x++) {
@@ -536,7 +549,8 @@ public final class GerStandRuntimeModelProbe {
     /** The other selectable skins: bound to the Stand, baked and validated, texture and names present. */
     private static void validateSelectableSkin(
             Path resources, String id, int expectedCubes,
-            int atlasHeight, int pngHeight) throws Exception {
+            int atlasHeight, int pngWidth, int pngHeight,
+            boolean named) throws Exception {
         String root = "assets/geraddon/stand_skins/" + id + "/";
         check("geraddon:ger_stand".equals(json(resources.resolve(
                                 root + "skin.json"))
@@ -573,11 +587,12 @@ public final class GerStandRuntimeModelProbe {
         BufferedImage image = ImageIO.read(resources.resolve(
                 root + "assets/geraddon/textures/entity/stand/"
                         + "ger_stand.png").toFile());
-        check(image != null && image.getWidth() == 512
+        check(image != null && image.getWidth() == pngWidth
                         && image.getHeight() == pngHeight,
-                id + " texture must be a readable 512x" + pngHeight
+                id + " texture must be a readable " + pngWidth + "x" + pngHeight
                         + " PNG.");
-        for (String language : List.of("en_us", "ru_ru", "zh_cn", "zh_tw")) {
+        // the earlier-look skins take their names from the text lane's language files
+        for (String language : named ? List.of("en_us", "ru_ru", "zh_cn", "zh_tw") : List.<String>of()) {
             JsonObject lang = json(resources.resolve(
                     root + "assets/geraddon/lang/" + language + ".json"));
             check(lang.has("stand.geraddon.ger_stand")
@@ -639,7 +654,9 @@ public final class GerStandRuntimeModelProbe {
                 "GER runtime JAR is missing: " + jar);
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             for (String entry : List.of(
-                    "assets/geraddon/stand_skins/ger_manga/skin.json",
+                    "assets/geraddon/stand_skins/ger_anime/skin.json",
+                    "assets/geraddon/stand_skins/ger_stand_previous/skin.json",
+                    "assets/geraddon/stand_skins/ger_manga_previous/skin.json",
                     "assets/geraddon/stand_skins/ger_pack/skin.json",
                     SKIN_JSON,
                     MODEL_JSON,

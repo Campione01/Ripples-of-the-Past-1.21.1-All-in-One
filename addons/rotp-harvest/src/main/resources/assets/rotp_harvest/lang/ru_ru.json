@@ -1,0 +1,13 @@
+{
+  "rotp_harvest.subtitle.hv_step": "Шаги Harvest",
+  "message.rotp_harvest.harvesting": "Нажмите %s, чтобы выйти",
+  "death.attack.rotp_harvest_punch": "%1$s был забит ударами",
+  "death.attack.rotp_harvest_punch.player": "%1$s был забит ударами %2$s",
+  "death.attack.rotp_harvest_stab": "%1$s был заколот",
+  "death.attack.rotp_harvest_stab.player": "%1$s был заколот %2$s",
+  "death.attack.rotp_harvest_bite": "%1$s был загрызен",
+  "death.attack.rotp_harvest_bite.player": "%1$s был загрызен %2$s",
+  "entity.rotp_harvest.harvest": "Harvest",
+  "entity.rotp_harvest.harvest_stand": "Harvest",
+  "stand.rotp_harvest.harvest_stand": "Harvest"
+}

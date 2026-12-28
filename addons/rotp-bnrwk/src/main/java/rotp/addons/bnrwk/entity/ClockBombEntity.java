@@ -31,7 +31,9 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 import rotp.addons.bnrwk.BnrwkAddon;
 import rotp.addons.bnrwk.BombUtil;
+import rotp.addons.bnrwk.PinPause;
 import rotp.addons.bnrwk.network.UseKeyTracker;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /** The donor's clock pin: flies, sticks to a block point or rides an entity, ticks down and blows up with BombUtil's blast. */
@@ -62,6 +64,9 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
     @Nullable private UUID ownerUUID;
     @Nullable private UUID targetUUID;
     @Nullable private UUID holderUUID;
+    // A dropped stack gets a new entity, but its pin keeps its identity through pickup.
+    private long pinUid = getUUID().getLeastSignificantBits();
+    @Nullable private PinPause pause;
     private int holdGrace;
     private Vec3 attachOffset = Vec3.ZERO;
     private float damage = 18.0F;
@@ -145,7 +150,7 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
         if (scaleToSize && !isSmall()) {
             float f = sizeFactor(target);
             damage *= f;
-            radius = Math.min(radius * f, MAX_RADIUS);
+            radius = Math.min(radius * f, MAX_RADIUS * StandUserSize.moveSizeScale(getOwner()));
         }
     }
 
@@ -269,6 +274,9 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
     }
 
     private void tickFlying() {
+        // drag and gravity first: the hit is tested along the very step the pin then takes
+        Vec3 motion = getDeltaMovement().scale(0.99).add(0, -0.04, 0);
+        setDeltaMovement(motion);
         if (!level().isClientSide()) {
             if (isInWaterOrBubble() || isInLava()) {
                 stickAt(getCenter(), Direction.UP);
@@ -287,8 +295,6 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
                 return;
             }
         }
-        Vec3 motion = getDeltaMovement().scale(0.99).add(0, -0.04, 0);
-        setDeltaMovement(motion);
         setPos(getX() + motion.x, getY() + motion.y, getZ() + motion.z);
     }
 
@@ -330,13 +336,35 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
         return false;
     }
 
+    public long pinUid() { return pinUid; }
+
+    @Nullable
+    public PinPause pause() { return pause; }
+
+    public void setPause(@Nullable PinPause value) {
+        pause = value;
+        if (value != null) value.track(this, "live");
+        entityData.set(HELD, value != null || isHeldByCarrier() || holderUUID != null);
+    }
+
     private void updateHold() {
+        PinPause pausedThisTick = pause;
+        if (pause != null) {
+            var server = level().getServer();
+            if (server.overworld().getGameTime() >= pause.until()) {
+                var ended = pause;
+                setPause(null);
+                ended.finish(server);
+            } else {
+                pause.track(this, "live");
+            }
+        }
         if (isHeldByCarrier()) {
             entityData.set(FUSE_TOTAL, entityData.get(FUSE_TOTAL) + 1);
             entityData.set(HELD, true);
         }
         else if (holderUUID == null) {
-            entityData.set(HELD, false);
+            entityData.set(HELD, pause != null);
         }
         else {
             Player holder = getHolder();
@@ -353,13 +381,15 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
                 setHolder(null);
             }
         }
+        // Both holds together still stop only one tick of fuse time.
+        if (pausedThisTick != null) entityData.set(FUSE_TOTAL, tickCount + pausedThisTick.left());
     }
 
     private void setHolder(@Nullable Player player) {
         holderUUID = player == null ? null : player.getUUID();
         holdGrace = player == null ? 0 : HOLD_GRACE_TICKS;
         entityData.set(HOLDER_ID, player == null ? -1 : player.getId());
-        entityData.set(HELD, player != null);
+        entityData.set(HELD, player != null || pause != null);
     }
 
     @Override
@@ -408,12 +438,27 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
         if (ownerUUID != null) {
             tag.putUUID("Owner", ownerUUID);
         }
-        tag.putLong("Uid", getUUID().getLeastSignificantBits());
+        tag.putLong("Uid", pinUid);
+        if (pause != null) pause.save(tag);
         return tag;
     }
 
     public void readStored(CompoundTag tag, long now) {
-        int fuse = tag.contains("Frozen") ? tag.getInt("Frozen") : (int) (tag.getLong("Detonate") - now);
+        if (tag.contains("Uid")) pinUid = tag.getLong("Uid");
+        int fuse = tag.contains(BombUtil.HELD_FUSE_TAG) ? tag.getInt(BombUtil.HELD_FUSE_TAG)
+                : (int) (tag.getLong("Detonate") - now);
+        pause = PinPause.read(tag);
+        if (pause != null && now >= pause.until()) {
+            // The pause ran out while the item lay where nothing ticks it: the clock has run since then.
+            if (!tag.contains(BombUtil.HELD_FUSE_TAG)) fuse = (int) Math.max(1L, pause.until() + pause.left() - now);
+            PinPause ended = pause;
+            pause = null;
+            if (level().getServer() != null) ended.finish(level().getServer());
+        }
+        if (pause != null) {
+            fuse = pause.left();
+            entityData.set(HELD, true);
+        }
         configure(tag.getFloat("Damage"), tag.getFloat("Radius"), Math.max(fuse, 1), false);
         ownerUUID = tag.hasUUID("Owner") ? tag.getUUID("Owner") : null;
     }
@@ -438,6 +483,7 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
 
     private void explode() {
         if (level() instanceof ServerLevel serverLevel) {
+            if (pause != null) pause.finish(serverLevel.getServer());
             BombUtil.detonate(serverLevel, getCenter(), radius, damage, getOwner(), this, isSmall());
         }
         discard();
@@ -445,6 +491,9 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
 
     @Override
     protected void readAdditionalSaveData(CompoundTag tag) {
+        pause = PinPause.read(tag);
+        entityData.set(HELD, pause != null);
+        pinUid = tag.contains("Uid") ? tag.getLong("Uid") : getUUID().getLeastSignificantBits();
         if (tag.hasUUID("Owner")) {
             ownerUUID = tag.getUUID("Owner");
         }
@@ -463,6 +512,8 @@ public class ClockBombEntity extends Entity implements IEntityWithComplexSpawn {
 
     @Override
     protected void addAdditionalSaveData(CompoundTag tag) {
+        if (pause != null) pause.save(tag);
+        tag.putLong("Uid", pinUid);
         if (ownerUUID != null) {
             tag.putUUID("Owner", ownerUUID);
         }

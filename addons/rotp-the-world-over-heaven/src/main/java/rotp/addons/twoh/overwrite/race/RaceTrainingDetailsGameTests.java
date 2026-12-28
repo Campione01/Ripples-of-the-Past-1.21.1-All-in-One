@@ -32,6 +32,7 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.TrainableAbility;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
@@ -105,8 +106,8 @@ public final class RaceTrainingDetailsGameTests {
             helper.assertTrue(slots.getFirst().power().equals(ModStands.THE_WORLD.getId()) && slots.getFirst().xp() == 13
                             && slots.getLast().power().equals(ModStands.STAR_PLATINUM.getId()) && slots.getLast().xp() == 47,
                     "A57_DETAILS_STAND_XP: the slots did not report their own Stand and XP");
-            assertAbility(helper, slots.getFirst(), 25);
-            assertAbility(helper, slots.getLast(), 75);
+            assertAbility(helper, slots.getFirst(), primary, 25);
+            assertAbility(helper, slots.getLast(), extra, 75);
 
             var own = player.stand(ModStands.THE_WORLD.get());
             own.getCurTypeData().setResolveLevel(own, 2);
@@ -124,6 +125,18 @@ public final class RaceTrainingDetailsGameTests {
         helper.succeed();
     }
 
+    /** This server has no looks, as a dedicated one: a move that is named by one must not be named here. */
+    @GameTest(template = "empty")
+    public static void theDetailsOfAStandWithoutATimeStopReachThePage(GameTestHelper helper) {
+        try (var player = new Fixture(helper, "MoveDetails")) {
+            player.stand(ModStands.MAGICIANS_RED.get());
+            var moves = roundTrip(helper, RaceJobs.view(player, player)).standSlots().getFirst().abilities();
+            helper.assertTrue(!moves.isEmpty() && moves.stream().allMatch(move -> move.timeStopTicks() == 0),
+                    "The moves of Magician's Red: " + moves);
+        }
+        helper.succeed();
+    }
+
     private static void prepareTraining(StandPower power, float xp, float ratio) {
         var data = power.getCurTypeData();
         data.setExp(xp, power);
@@ -132,11 +145,13 @@ public final class RaceTrainingDetailsGameTests {
         data.setAbilityLearningProgressPoints("time_stop", max * ratio, max, power);
     }
 
-    private static void assertAbility(GameTestHelper helper, RaceJobs.StandTraining slot, double percent) {
+    private static void assertAbility(GameTestHelper helper, RaceJobs.StandTraining slot, StandPower power, double percent) {
         var row = slot.abilities().stream().filter(ability -> ability.ability().equals("time_stop")).findFirst();
         helper.assertTrue(row.isPresent() && row.get().trainingKey().equals("time_stop")
                         && row.get().writable() && Math.abs(row.get().percent() - percent) < 0.001,
                 "A57_DETAILS_ABILITY: the move's native training or writable key was wrong in slot " + slot.slot());
+        helper.assertValueEqual(row.get().timeStopTicks(), TimeStopLearning.getTimeStopTicks(power, "time_stop"),
+                "The ticks of the time stop in slot " + slot.slot());
     }
 
     private static RaceJobs.TargetData roundTrip(GameTestHelper helper, RaceJobs.TargetData data) {

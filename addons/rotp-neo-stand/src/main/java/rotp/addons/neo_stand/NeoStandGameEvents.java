@@ -11,6 +11,7 @@ import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.addons.neo_stand.ability.BulletTimeService;
 import rotp.addons.neo_stand.ability.MovementHistory;
 import rotp.addons.neo_stand.ability.TimeStopTeleportationAbility;
+import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 
 import net.minecraft.world.entity.LivingEntity;
@@ -19,6 +20,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
@@ -97,6 +99,11 @@ public final class NeoStandGameEvents {
     }
 
     @SubscribeEvent
+    public static void onTransportTimeStopAdded(TimeStopLifecycleEvent.Added event) {
+        TimeStopTeleportationAbility.interruptTransport(event);
+    }
+
+    @SubscribeEvent
     public static void onTransportTimeStopRemoved(TimeStopLifecycleEvent.Removed event) {
         TimeStopTeleportationAbility.timeStopRemoved(event);
     }
@@ -116,7 +123,16 @@ public final class NeoStandGameEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onTransportDamage(LivingIncomingDamageEvent event) {
-        if (TimeStopTeleportationAbility.protects(event.getEntity())) event.setCanceled(true);
+        if (TimeStopTeleportationAbility.protects(event.getEntity())
+                && !HitAnswerExemptions.isExempt(event.getEntity(), event.getSource())) event.setCanceled(true);
+    }
+
+    // The transport also raises the vanilla flag, which ends a hit before the damage event.
+    @SubscribeEvent
+    public static void onTransportInvulnerability(EntityInvulnerabilityCheckEvent event) {
+        if (event.isInvulnerable() && event.getEntity() instanceof LivingEntity living
+                && TimeStopTeleportationAbility.madeInvulnerable(living)
+                && HitAnswerExemptions.isExempt(living, event.getSource())) event.setInvulnerable(false);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

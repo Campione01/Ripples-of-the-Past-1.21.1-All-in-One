@@ -1,17 +1,32 @@
 package rotp.addons.khnum.client;
 
+import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
+import org.slf4j.Logger;
+
+import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.api.client.render.ClothesLook;
+import rotp.core.api.client.render.ClothesLookPolicies;
+import rotp.core.api.client.render.WornPose;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
+import rotp.core.mechanics.clothes.client.layer.BodyPartClothes;
+import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
+import rotp.core.util.mod.LogOnce;
 import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.logging.LogUtils;
 
 import rotp.addons.khnum.disguise.DisguiseMode;
 import rotp.addons.khnum.disguise.KhnumDisguiseState;
@@ -38,6 +53,8 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.WalkAnimationState;
+import net.minecraft.world.entity.animal.IronGolem;
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
 
 public final class KhnumDisguiseLayer extends RenderLayer<
         AbstractClientPlayer,
@@ -45,13 +62,22 @@ public final class KhnumDisguiseLayer extends RenderLayer<
         implements FirstPersonModelLayer {
     private static final Map<ResourceLocation, EntityVisual>
             ENTITY_VISUALS = new HashMap<>();
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final Set<ResourceLocation> REJECTED_TYPES =
             new HashSet<>();
+    private static final Field SHADOW_RADIUS =
+            ObfuscationReflectionHelper.findField(EntityRenderer.class, "shadowRadius");
+    private static final Map<EntityRenderer<?>, Float> BASE_SHADOW = new IdentityHashMap<>();
+    private static final Field GOLEM_ATTACK_TICK =
+            ObfuscationReflectionHelper.findField(IronGolem.class, "attackAnimationTick");
+    private static final Map<UUID, int[]> GOLEM_SWINGS = new HashMap<>();
     private static ClientLevel cachedLevel;
     private static PlayerModel<AbstractClientPlayer>
             firstPersonNormalModel;
     private static PlayerModel<AbstractClientPlayer>
             firstPersonSlimModel;
+    /** Set while the layers of an arm drawn here are drawn; this layer is one of them. */
+    private static boolean drawingArmLayers;
 
     private final PlayerModel<AbstractClientPlayer> normalModel;
     private final PlayerModel<AbstractClientPlayer> slimModel;
@@ -98,12 +124,7 @@ public final class KhnumDisguiseLayer extends RenderLayer<
                 AlphaMultiBufferSource.wrap(
                         buffer,
                         state.alpha()),
-                packedLight,
-                limbSwing,
-                limbSwingAmount,
-                ageInTicks,
-                netHeadYaw,
-                headPitch);
+                packedLight);
     }
 
     /**
@@ -149,14 +170,16 @@ public final class KhnumDisguiseLayer extends RenderLayer<
             LivingEntity entity,
             LivingEntityRenderer<?, ?> entityRenderer,
             float partialTick) {
-        if (entity instanceof AbstractClientPlayer player) {
-            renderFirstPersonReplacement(
+        if (!drawingArmLayers
+                && entity instanceof AbstractClientPlayer player) {
+            renderReplacementArm(
                     player,
                     side,
                     poseStack,
                     buffer,
                     light,
-                    partialTick);
+                    partialTick,
+                    false);
         }
     }
 
@@ -176,6 +199,12 @@ public final class KhnumDisguiseLayer extends RenderLayer<
                                 .orElse(null)) != null;
     }
 
+    /**
+     * Draws the disguise's arm in place of the wearer's own hand, with
+     * the pose stack as vanilla has it for a hand.
+     *
+     * @return false if the wearer's own hand is to be drawn
+     */
     public static boolean renderFirstPersonReplacement(
             AbstractClientPlayer player,
             HumanoidArm side,
@@ -183,6 +212,25 @@ public final class KhnumDisguiseLayer extends RenderLayer<
             MultiBufferSource buffer,
             int light,
             float partialTick) {
+        return renderReplacementArm(
+                player,
+                side,
+                poseStack,
+                buffer,
+                light,
+                partialTick,
+                true);
+    }
+
+    /** @param withLayers false where the caller draws the other arm layers itself */
+    private static boolean renderReplacementArm(
+            AbstractClientPlayer player,
+            HumanoidArm side,
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            int light,
+            float partialTick,
+            boolean withLayers) {
         KhnumVisuals.RenderState state =
                 KhnumVisuals.resolve(player, partialTick);
         if (state == null
@@ -205,6 +253,11 @@ public final class KhnumDisguiseLayer extends RenderLayer<
             if (skin == null || model == null) {
                 return false;
             }
+            // The body's draw shares this model and hides what its clothes cover.
+            model.setAllVisible(true);
+            FirstPersonModelLayer.getArmOuter(model, side).visible =
+                    !BodyPartClothes.covers(
+                            player, ClothesSlotType.CHEST, true);
             renderFirstPersonArm(
                     model,
                     player,
@@ -214,6 +267,16 @@ public final class KhnumDisguiseLayer extends RenderLayer<
                     light,
                     skin.texture(),
                     partialTick);
+            if (withLayers) {
+                renderArmLayers(
+                        model,
+                        player,
+                        side,
+                        poseStack,
+                        alphaBuffer,
+                        light,
+                        partialTick);
+            }
             return true;
         }
 
@@ -237,7 +300,43 @@ public final class KhnumDisguiseLayer extends RenderLayer<
         return true;
     }
 
+    public static void syncShadow(EntityRenderer<?> playerRenderer, AbstractClientPlayer player, float partialTick) {
+        KhnumVisuals.RenderState state = KhnumVisuals.resolve(player, partialTick);
+        EntityVisual visual = state != null && state.disguise().mode() == DisguiseMode.ENTITY
+                ? entityVisual(state.disguise().entityId().orElse(null)) : null;
+        if (visual == null) {
+            Float base = BASE_SHADOW.remove(playerRenderer);
+            if (base != null) {
+                restoreShadow(playerRenderer, base);
+            }
+            return;
+        }
+        try {
+            BASE_SHADOW.putIfAbsent(playerRenderer, SHADOW_RADIUS.getFloat(playerRenderer));
+            SHADOW_RADIUS.setFloat(playerRenderer, SHADOW_RADIUS.getFloat(visual.renderer()));
+        }
+        catch (IllegalAccessException ignored) {
+            // Keep the player's normal shadow if the renderer field is inaccessible.
+        }
+    }
+
+    private static void restoreShadow(EntityRenderer<?> renderer, float radius) {
+        try {
+            SHADOW_RADIUS.setFloat(renderer, radius);
+        }
+        catch (IllegalAccessException ignored) {
+            // The renderer field is inaccessible.
+        }
+    }
+
+    public static void tickGolemSwings() {
+        KhnumVisuals.tickGolemSwings(GOLEM_SWINGS);
+    }
+
     public static void clearCache() {
+        BASE_SHADOW.forEach(KhnumDisguiseLayer::restoreShadow);
+        BASE_SHADOW.clear();
+        GOLEM_SWINGS.clear();
         for (EntityVisual visual : ENTITY_VISUALS.values()) {
             visual.dummy().remove(Entity.RemovalReason.DISCARDED);
         }
@@ -251,12 +350,7 @@ public final class KhnumDisguiseLayer extends RenderLayer<
             AbstractClientPlayer wearer,
             PoseStack poseStack,
             MultiBufferSource buffer,
-            int packedLight,
-            float limbSwing,
-            float limbSwingAmount,
-            float ageInTicks,
-            float netHeadYaw,
-            float headPitch) {
+            int packedLight) {
         PlayerSkin skin = playerSkin(disguise);
         if (skin == null) {
             return;
@@ -265,15 +359,9 @@ public final class KhnumDisguiseLayer extends RenderLayer<
                 skin.model() == PlayerSkin.Model.SLIM
                         ? slimModel
                         : normalModel;
-        getParentModel().copyPropertiesTo(model);
+        WornPose.copyToBody(wearer, getParentModel(), model);
         model.setAllVisible(true);
-        model.setupAnim(
-                wearer,
-                limbSwing,
-                limbSwingAmount,
-                ageInTicks,
-                netHeadYaw,
-                headPitch);
+        ClothesLookPolicies.hideCoveredOuterLayer(model);
         VertexConsumer vertices = buffer.getBuffer(
                 ModRenderTypes.standTranslucentCull(
                         skin.texture()));
@@ -283,6 +371,25 @@ public final class KhnumDisguiseLayer extends RenderLayer<
                 packedLight,
                 LivingEntityRenderer.getOverlayCoords(
                         wearer, 0.0F));
+    }
+
+    /** A player disguise wears that player's clothes, as this client sees him wear them, and never the wearer's own. */
+    @Nullable
+    static ClothesLook clothesLook(LivingEntity wearer) {
+        KhnumVisuals.RenderState state =
+                KhnumVisuals.resolve(wearer, 1.0F);
+        if (!(wearer instanceof AbstractClientPlayer)
+                || state == null
+                || state.disguise().mode()
+                        != DisguiseMode.PLAYER) {
+            return null;
+        }
+        PlayerSkin skin = playerSkin(state.disguise());
+        return skin == null
+                ? null
+                : ClothesLook.ofPlayer(
+                        state.disguise().playerId().orElse(null),
+                        skin.model() == PlayerSkin.Model.SLIM);
     }
 
     private static PlayerSkin playerSkin(
@@ -296,12 +403,16 @@ public final class KhnumDisguiseLayer extends RenderLayer<
         var info = connection != null
                 ? connection.getPlayerInfo(uuid)
                 : null;
-        return info != null
-                ? info.getSkin()
-                : minecraft.getSkinManager().getInsecureSkin(
-                        new GameProfile(
-                                uuid,
-                                disguise.playerName()));
+        if (info != null) {
+            return info.getSkin();
+        }
+        GameProfile profile = new GameProfile(uuid, disguise.playerName());
+        if (!disguise.skinTextures().isEmpty()) {
+            String signature = disguise.skinSignature();
+            profile.getProperties().put("textures", new Property("textures", disguise.skinTextures(),
+                    signature.isEmpty() ? null : signature));
+        }
+        return minecraft.getSkinManager().getInsecureSkin(profile);
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -355,6 +466,15 @@ public final class KhnumDisguiseLayer extends RenderLayer<
         dummy.swinging = wearer.swinging;
         dummy.swingingArm = wearer.swingingArm;
         dummy.swingTime = wearer.swingTime;
+        if (dummy instanceof IronGolem golem) {
+            try {
+                GOLEM_ATTACK_TICK.setInt(golem, KhnumVisuals.golemSwing(GOLEM_SWINGS, wearer.getUUID(), wearer.swinging,
+                        wearer.swingTime, wearer.tickCount));
+            }
+            catch (IllegalAccessException ignored) {
+                // Leave the dummy's animation alone if the timer is inaccessible.
+            }
+        }
         dummy.hurtTime = wearer.hurtTime;
         dummy.hurtDuration = wearer.hurtDuration;
         dummy.oAttackAnim = wearer.oAttackAnim;
@@ -441,8 +561,9 @@ public final class KhnumDisguiseLayer extends RenderLayer<
             ENTITY_VISUALS.put(typeId, visual);
             return visual;
         }
-        catch (RuntimeException | LinkageError ignored) {
+        catch (RuntimeException | LinkageError failure) {
             REJECTED_TYPES.add(typeId);
+            LogOnce.warn(LOGGER, typeId, "{} cannot be drawn as a disguise", typeId, failure);
             return null;
         }
     }
@@ -500,6 +621,40 @@ public final class KhnumDisguiseLayer extends RenderLayer<
                 OverlayTexture.NO_OVERLAY,
                 0xFFFFFFFF,
                 FirstPersonModelLayer.isRipplesAnimPlaying(model));
+    }
+
+    /**
+     * The coat the disguise shows and whatever else lies on the arm, as on
+     * the body: a hand drawn by an event's listener gets none by itself.
+     */
+    private static void renderArmLayers(
+            PlayerModel<AbstractClientPlayer> model,
+            AbstractClientPlayer player,
+            HumanoidArm side,
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            int light,
+            float partialTick) {
+        poseStack.pushPose();
+        drawingArmLayers = true;
+        try {
+            FirstPersonModelLayer.getArm(model, side)
+                    .translateAndRotate(poseStack);
+            BodyPartLayers.render(
+                    player,
+                    BodyPartLayers.Part.arm(side),
+                    poseStack,
+                    buffer,
+                    light,
+                    OverlayTexture.NO_OVERLAY,
+                    0xFFFFFFFF,
+                    partialTick,
+                    true);
+        }
+        finally {
+            drawingArmLayers = false;
+            poseStack.popPose();
+        }
     }
 
     private record EntityVisual(

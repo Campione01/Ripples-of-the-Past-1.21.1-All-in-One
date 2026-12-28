@@ -22,7 +22,6 @@ import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandControlType;
 import rotp.core.powersystem.standpower.type.StandType;
-import rotp.core.util.sound.OstSoundList;
 
 import rotp.addons.diverdown.ability.BoneShardBombAbility;
 import rotp.addons.diverdown.ability.DiverDownHeavyPunchAbility;
@@ -237,9 +236,6 @@ public final class DiverDownAddon {
             sound("diver_down_inside_protection");
     public static final DeferredHolder<SoundEvent, SoundEvent>
             DIVER_DOWN_RETRACT = sound("diver_down_retract");
-    public static final OstSoundList DIVER_DOWN_OST =
-            new OstSoundList(
-                    id("diver_down_ost"), SOUND_EVENTS);
 
     public static final DeferredHolder<StandType, EntityStandType>
             DIVER_DOWN = STAND_TYPES.register(

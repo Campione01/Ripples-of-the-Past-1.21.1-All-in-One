@@ -25,7 +25,7 @@ public final class AttributeEditor {
             boolean toggle = RegistryAttributes.toggle(attribute);
             var relative = toggle ? new Bounds(0, 1) : CorpseAttributeLimits.percentBounds(author, target, attributeId);
             var instance = target == null ? null : RegistryAttributes.instance(target, attributeId);
-            var current = instance == null ? null : new AttributeEditorPayloads.Current(RegistryAttributes.currentValue(instance),
+            var current = instance == null ? null : new AttributeEditorPayloads.Current(AttributeWrites.current(target, attributeId),
                     CorpseAttributeLimits.absoluteBounds(author, target, attributeId));
             int sentiment = absoluteOperation == null ? RegistryAttributes.sentiment(attribute)
                     : absoluteOperation.attributeGoodDirection(attributeId.toString());

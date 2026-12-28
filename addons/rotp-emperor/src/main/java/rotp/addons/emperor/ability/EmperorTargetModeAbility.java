@@ -40,6 +40,13 @@ public final class EmperorTargetModeAbility extends Ability {
 
     @Override
     public Component getName(Power<?> context) {
+        if (name().equals(EmperorAddon.D_TARGET_NAME)) {
+            return abilityName(context, "", modeName(context));
+        }
+        return modeName(context);
+    }
+
+    private Component modeName(Power<?> context) {
         return Component.translatable(
                 "rotp_zemperor.ability.target."
                         + mode(context).name().toLowerCase(
@@ -48,8 +55,16 @@ public final class EmperorTargetModeAbility extends Ability {
 
     @Override
     public String getSpriteName(Power<?> context) {
+        if (name().equals(EmperorAddon.D_TARGET_NAME)) {
+            return switch (mode(context)) {
+                case HOSTILE -> "emp_d_target_hostile";
+                case PLAYERS_AND_STANDS -> "emp_d_target_player";
+                case GUN, NONE -> "emp_d_target_gun";
+                case ANY_LIVING -> "emp_d_target";
+            };
+        }
         return switch (mode(context)) {
-            case NONE -> "target_none";
+            case GUN, NONE -> "target_none";
             case HOSTILE -> "target_hostile";
             case PLAYERS_AND_STANDS -> "target_player";
             case ANY_LIVING -> "target";
@@ -67,7 +82,7 @@ public final class EmperorTargetModeAbility extends Ability {
             return;
         }
         EmperorMode next = EmperorAddon.modeState(player).mode()
-                .cycle(StandManualInput.isShiftHeld(player));
+                .cycle(name().equals(EmperorAddon.D_TARGET_NAME) || StandManualInput.isShiftHeld(player));
         EmperorAddon.modeState(player).setMode(next);
         EmperorAddon.syncMode(player);
     }

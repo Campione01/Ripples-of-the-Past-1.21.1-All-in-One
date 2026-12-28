@@ -41,7 +41,8 @@ public final class EchoesAct2Stand {
                     finisher.initIsFinisher("act2_heavy_punch");
                 })
                 .addAbility("select_act", EchoesAbilities.SELECT_ACT)
-                // R772 F11: the master's onomatopoeia; each cancel is the Shift variation of its slot
+                // R772 F11: the master's onomatopoeia; each cancel is the Shift variation of its slot, and the needle's
+                // slot is the recall while the tail is out
                 .addAbility("onomatopoeia_select", EchoesAbilities.ONOMATOPOEIA_SELECT)
                 .addAbility("onomatopoeia_cancel", EchoesAbilities.ONOMATOPOEIA_CANCEL)
                 .addAbility("onomatopoeia_attach", EchoesAbilities.ONOMATOPOEIA_ATTACH)
@@ -64,8 +65,6 @@ public final class EchoesAct2Stand {
                     .addHotbarSlotVariation(
                             "onomatopoeia_cancel", "onomatopoeia_select", InputKey.Modifier.SHIFT, InputMethod.CLICK)
                     .addToHotbar("tail_needle", 0, InputMethod.CLICK)
-                    .addHotbarSlotVariation(
-                            "tail_needle_recall", "tail_needle", InputKey.Modifier.SHIFT, InputMethod.CLICK)
                     .addToHotbar("onomatopoeia_attach", 0, InputMethod.CLICK)
                     .addHotbarSlotVariation("onomatopoeia_attach_cancel", "onomatopoeia_attach",
                             InputKey.Modifier.SHIFT, InputMethod.CLICK)
@@ -99,7 +98,7 @@ public final class EchoesAct2Stand {
                 .addSkill(StandUnlockableSkill.startingAbility("onomatopoeia_entity_toggle"))
                 .addHumanoidStandSkills();
 
-        return new EntityStandType(
+        return new EchoesStandType(
                 // master EchoesStandStats ACT2; the arrow now gives ACT0, the egg
                 new StandStats.Builder()
                         .power(8.0, 8.0)

@@ -3,6 +3,7 @@ package rotp.addons.catchtherainbow.effect;
 import javax.annotation.Nullable;
 
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.customobjects.StatusEffectApplicable;
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.init.ModStatusEffects;
@@ -169,7 +170,8 @@ public final class RainRedemptionEffect
     private static void killUser(LivingEntity entity) {
         if (entity.isAlive() && !entity.isRemoved()) {
             entity.hurt(
-                    entity.damageSources().genericKill(),
+                    SaintCorpseHolders.asAttack(
+                            entity.damageSources().genericKill()),
                     Float.MAX_VALUE);
         }
     }

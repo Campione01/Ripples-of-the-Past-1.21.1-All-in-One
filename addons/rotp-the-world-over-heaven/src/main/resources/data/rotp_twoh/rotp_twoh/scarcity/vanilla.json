@@ -8,6 +8,8 @@
     "minecraft:water": 1,
     "minecraft:fire": 2,
     "minecraft:lava": 6,
+    "minecraft:nether_portal": 3,
+    "minecraft:end_portal": 6,
     "minecraft:obsidian": 6,
     "minecraft:iron_ingot": 8,
     "minecraft:gold_ingot": 12,

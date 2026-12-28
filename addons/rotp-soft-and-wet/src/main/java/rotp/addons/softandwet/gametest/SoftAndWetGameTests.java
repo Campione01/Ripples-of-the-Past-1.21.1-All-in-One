@@ -180,9 +180,13 @@ public final class SoftAndWetGameTests {
             test.assertTrue(Shooting.toggle(user.player), "Fixture could not enable shooting mode");
             test.assertTrue(!user.admits("item_bubble", InputMethod.CLICK), "Item Bubble worked with empty hands");
             Vec3 origin = user.player.getEyePosition();
-            test.assertTrue(Shooting.chargedBomb(user.player, origin) && Shooting.chargedBomb(user.player, origin),
-                    "Fixture could not overheat in shooting mode");
-            test.assertTrue(!user.admits("charged_bomb", InputMethod.CLICK), "Charged Bomb worked while overheated");
+            for (int bomb = 0; bomb < 4; bomb++) {
+                test.assertTrue(Shooting.chargedBomb(user.player, origin), "Fixture could not tire its shooter");
+            }
+            user.power.setStamina(SoftAndWetTuning.CHARGED_BOMB_STAMINA);
+            test.assertTrue(!user.admits("charged_bomb", InputMethod.CLICK), "A tired shooter fired a Charged Bomb for its plain cost");
+            user.power.setStamina(user.power.getMaxStamina());
+            test.assertTrue(user.admits("charged_bomb", InputMethod.CLICK), "A tired shooter with a full bar was refused");
             for (int hit = 0; hit < 25; hit++) {
                 Shooting.hit(user.player);
             }
@@ -191,8 +195,8 @@ public final class SoftAndWetGameTests {
             test.assertTrue(user.actionBar.equals(List.of("jojo.message.action_condition.soft_and_wet_no_water",
                     "jojo.message.action_condition.soft_and_wet_not_encased", "jojo.message.action_condition.soft_and_wet_shooting_off",
                     "jojo.message.action_condition.soft_and_wet_no_spin", "jojo.message.action_condition.soft_and_wet_no_item",
-                    "rotp_sw.shooting.overheat", "jojo.message.action_condition.soft_and_wet_overheated",
-                    "rotp_sw.shooting.explosive_spin", "jojo.message.action_condition.soft_and_wet_no_target")),
+                    "jojo.message.action_condition.not_enough_stamina",
+                    "jojo.message.action_condition.soft_and_wet_no_target")),
                     "Soft & Wet refusal action bars were missing or wrong: " + user.actionBar);
         }
         test.succeed();
@@ -411,6 +415,31 @@ public final class SoftAndWetGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void clearingStandHarmKeepsAnAllysBubbleButEndsAHostileWrap(GameTestHelper test) {
+        try (User owner = new User(test); User target = new User(test); User caster = new User(test)) {
+            var source = SoftAndWetAddon.id("test_nullification");
+            test.assertTrue(Encasement.encaseHostile(owner.player, target.player), "Could not wrap the target");
+            StandNullificationEvent.postStandHarm(caster.player, target.player, source);
+            test.assertTrue(!Encasement.isEncased(target.player), "A hostile wrap survived");
+
+            var scoreboard = owner.level.getScoreboard();
+            var team = scoreboard.addPlayerTeam("sw_ally_wrap");
+            try {
+                scoreboard.addPlayerToTeam(owner.player.getScoreboardName(), team);
+                scoreboard.addPlayerToTeam(target.player.getScoreboardName(), team);
+                owner.aim(new Vec3(0, 1, 0));
+                var bubble = Encasement.place(owner.player);
+                test.assertTrue(bubble != null && Encasement.enter(bubble, target.player), "Could not enter an ally's bubble");
+                StandNullificationEvent.postStandHarm(caster.player, target.player, source);
+                test.assertTrue(Encasement.lift(target.player), "The ally's bubble no longer lifts its occupant");
+            } finally {
+                scoreboard.removePlayerTeam(team);
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void t25TargetGate(GameTestHelper test) {
         try (User user = new User(test); User other = new User(test)) {
             var cow = EntityType.COW.create(test.getLevel());
@@ -452,7 +481,7 @@ public final class SoftAndWetGameTests {
     public static void t27ProductionPacketCodecs(GameTestHelper test) {
         roundTrip(test, SoftAndWetPayloads.PlunderPick.CODEC, new SoftAndWetPayloads.PlunderPick(7));
         roundTrip(test, SoftAndWetPayloads.ShootingState.CODEC,
-                new SoftAndWetPayloads.ShootingState(true, 0.75F, 0.9F, 198, false, 2));
+                new SoftAndWetPayloads.ShootingState(true, 0.75F, 0.9F, 198, 2));
         var entry = new PlunderedState.Entry(PlunderKind.SIGHT, UUID.randomUUID(), UUID.randomUUID(), 76, 8, 1);
         roundTrip(test, SoftAndWetPayloads.Plundered.CODEC,
                 new SoftAndWetPayloads.Plundered(43, new PlunderedState(List.of(entry), 89)));
@@ -475,6 +504,8 @@ public final class SoftAndWetGameTests {
         final StandPower power;
         final List<String> actionBar = new ArrayList<>();
         final List<TrStandAbilityCooldownPacket> spreadCooldowns = new ArrayList<>();
+        final List<SoftAndWetPayloads.ShootingState> shootingStates = new ArrayList<>();
+        final List<SoftAndWetPayloads.ShootingPose> shootingPoses = new ArrayList<>();
         private final EmbeddedChannel channel;
 
         User(GameTestHelper test) {
@@ -496,7 +527,7 @@ public final class SoftAndWetGameTests {
             };
             Connection connection = new Connection(PacketFlow.SERVERBOUND);
             channel = new EmbeddedChannel(connection);
-            new SilentListener(level.getServer(), connection, player, CommonListenerCookie.createInitial(profile, false), spreadCooldowns);
+            new SilentListener(level.getServer(), connection, player, CommonListenerCookie.createInitial(profile, false), this);
             player.moveTo(Vec3.atBottomCenterOf(test.absolutePos(new BlockPos(0, 5, 0))));
             player.setNoGravity(true);
             level.addNewPlayer(player);
@@ -518,6 +549,10 @@ public final class SoftAndWetGameTests {
         HeldInputEntry press(String name, InputMethod method) {
             var ability = power.getAbility(name);
             return AbilityInput.keyPress(KEY, ability, player, null, method, 0, BufferingState.clickOnly(), ability.abilityId);
+        }
+
+        void release() {
+            AbilityInput.keyRelease(KEY, player);
         }
 
         boolean admits(String name, InputMethod method) {
@@ -558,22 +593,29 @@ public final class SoftAndWetGameTests {
     }
 
     private static final class SilentListener extends ServerGamePacketListenerImpl {
-        private final List<TrStandAbilityCooldownPacket> spreadCooldowns;
+        private final User user;
 
         private SilentListener(MinecraftServer server, Connection connection, ServerPlayer player, CommonListenerCookie cookie,
-                List<TrStandAbilityCooldownPacket> spreadCooldowns) {
+                User user) {
             super(server, connection, player, cookie);
-            this.spreadCooldowns = spreadCooldowns;
+            this.user = user;
         }
 
-        @Override public void send(Packet<?> packet) { recordCooldown(packet); }
-        @Override public void send(Packet<?> packet, PacketSendListener listener) { recordCooldown(packet); }
+        @Override public void send(Packet<?> packet) { record(packet); }
+        @Override public void send(Packet<?> packet, PacketSendListener listener) { record(packet); }
 
-        private void recordCooldown(Packet<?> packet) {
-            if (packet instanceof ClientboundCustomPayloadPacket custom
-                    && custom.payload() instanceof TrStandAbilityCooldownPacket cooldown
-                    && cooldown.abilityName().equals("rotp_sw:plunder_spread")) {
-                spreadCooldowns.add(cooldown);
+        private void record(Packet<?> packet) {
+            if (packet instanceof ClientboundCustomPayloadPacket custom) {
+                if (custom.payload() instanceof TrStandAbilityCooldownPacket cooldown
+                        && cooldown.abilityName().equals("rotp_sw:plunder_spread")) {
+                    user.spreadCooldowns.add(cooldown);
+                }
+                if (custom.payload() instanceof SoftAndWetPayloads.ShootingState state) {
+                    user.shootingStates.add(state);
+                }
+                if (custom.payload() instanceof SoftAndWetPayloads.ShootingPose pose) {
+                    user.shootingPoses.add(pose);
+                }
             }
         }
     }

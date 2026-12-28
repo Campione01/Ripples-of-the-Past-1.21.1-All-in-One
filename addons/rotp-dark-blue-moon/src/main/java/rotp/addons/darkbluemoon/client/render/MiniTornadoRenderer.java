@@ -37,6 +37,7 @@ public class MiniTornadoRenderer extends EntityRenderer<MiniTornadoEntity> {
             poseStack.pushPose();
             root.yRot = (float) Math.toRadians(-entity.getTickCount() * 360.0 / 10.0 % 360.0);
             root.xRot = (float) Math.toRadians(180.0);
+            poseStack.scale(entity.getSize(), entity.getSize(), entity.getSize());
             root.render(poseStack, buffer.getBuffer(RenderType.entityCutout(TEXTURE)), packedLight, OverlayTexture.NO_OVERLAY);
             poseStack.popPose();
         }

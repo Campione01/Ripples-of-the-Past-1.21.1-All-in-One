@@ -11,6 +11,7 @@ import rotp.core.init.ModEntityTypes;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.client.GerRtzVfxSettings.Mode;
+import rotp.addons.ger.client.evolution.EvolutionPicture;
 import rotp.addons.ger.client.evolution.GerEvolutionClientSetup;
 import rotp.addons.ger.client.evolution.GerEvolutionCrackLayer;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -56,12 +57,15 @@ public final class GoldExperienceRequiemClientEvents {
     @SuppressWarnings({"rawtypes", "unchecked"})
     public static void addLayers(
             EntityRenderersEvent.AddLayers event) {
-        EntityRenderer<?> renderer = event.getRenderer(
-                ModEntityTypes.GOLD_EXPERIENCE_STAND.get());
-        if (renderer instanceof LivingEntityRenderer livingRenderer) {
-            livingRenderer.addLayer(
-                    new GerEvolutionCrackLayer(livingRenderer));
+        // Gold Experience uses the shared humanoid by default. Its dedicated entity can also be selected.
+        for (var type : Set.of(ModEntityTypes.HUMANOID_STAND.get(), ModEntityTypes.GOLD_EXPERIENCE_STAND.get())) {
+            EntityRenderer<?> renderer = event.getRenderer(type);
+            if (renderer instanceof LivingEntityRenderer livingRenderer) {
+                livingRenderer.addLayer(new GerEvolutionCrackLayer(livingRenderer));
+            }
         }
+        EntityRenderer<?> requiem = event.getRenderer(GoldExperienceRequiemAddon.GER_STAND_ENTITY.get());
+        EvolutionPicture.useRequiemRenderer(requiem instanceof GerStandRenderer own ? own : null);
     }
 
     @SubscribeEvent
@@ -69,6 +73,7 @@ public final class GoldExperienceRequiemClientEvents {
             RegisterShadersEvent event) {
         GerRtzCosmicSkyRenderer.onRegisterShaders(event);
         GerRtzVoidShell.onRegisterShaders(event);
+        GerEvolutionClientSetup.registerShaders(event);
     }
 
     @SubscribeEvent
@@ -78,7 +83,6 @@ public final class GoldExperienceRequiemClientEvents {
                 GoldExperienceRequiemAddon.id(
                         "rtz_golden_fog_shader_pack"),
                 new GerRtzGoldenFogShaderPackLayer());
-        GerEvolutionClientSetup.registerGuiLayers(event);
     }
 
     private static void registerClientPolicies() {

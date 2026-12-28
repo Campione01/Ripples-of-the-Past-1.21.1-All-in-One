@@ -1,5 +1,6 @@
 package rotp.addons.killerqueen.ability;
 
+import rotp.core.api.history.HistoryRefusal;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -26,7 +27,6 @@ import rotp.addons.killerqueen.KillerQueenPhase1Spec;
 import rotp.addons.killerqueen.btd.BitesTheDustService;
 import rotp.addons.killerqueen.btd.BitesTheDustService.ResetResult;
 import rotp.addons.killerqueen.state.KillerQueenState;
-import net.minecraft.ChatFormatting;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -44,12 +44,6 @@ public final class BitesTheDustAbility
     public static final int RESET_CHARGE_TICKS = BitesTheDustService.PRESS_TICKS;
     public static final int RESET_RECOVERY_TICKS = 1;
     public static final int RESET_COOLDOWN_TICKS = 2_000;
-    // 1.16 SelectHayato :65 (020) sent this untranslated line
-    static final String STAND_TARGET_LINE = ChatFormatting.DARK_PURPLE
-            + "\u00a75<Voidzyy> \u4f60\u4e2a\u795e\u4eba,\u66ff\u8eab"
-            + "\u4f7f\u8005\u4e0d\u80fd\u6807\u8bb0,\u5c31\u6807\u8bb0"
-            + "\u66ff\u8eab?\u7ed9\u4f60\u9a73\u56de\u4e86[\u25cb\uff65"
-            + "\uff40\u0414\u00b4\uff65 \u25cb]";
 
     private final Operation operation;
 
@@ -95,7 +89,7 @@ public final class BitesTheDustAbility
                 && BitesTheDustService.aimedLiving(player)
                         instanceof StandEntity) {
             player.displayClientMessage(
-                    Component.literal(STAND_TARGET_LINE), false);
+                    Component.translatable("message.rotp_kq.btd.stand_target"), false);
             return null;
         }
         return setOrBufferAction(level, user,
@@ -345,17 +339,22 @@ public final class BitesTheDustAbility
             switch (operation) {
                 // DESIGN 3.1: a refused open costs nothing
                 case TIME_MARK -> {
-                    if (BitesTheDustService.markTime(user)) {
+                    HistoryRefusal refusal = BitesTheDustService.markTimeResult(user);
+                    if (refusal == HistoryRefusal.NONE) {
                         StandAbilityStamina.consume(
                                 ability,
                                 power,
                                 KillerQueenPhase1Spec.BTD_MARK_STAMINA,
                                 false);
                     } else {
+                        ResetResult result = switch (refusal) {
+                            case BUDGET -> ResetResult.HISTORY_BUDGET;
+                            case ENTITY_LIMIT -> ResetResult.ENTITY_LIMIT;
+                            default -> ResetResult.HISTORY_NOT_READY;
+                        };
                         ConditionCheck.sendActionFailedMessage(
                                 ability instanceof Ability value ? value : null,
-                                ConditionCheck.createNegative(
-                                        ResetResult.HISTORY_NOT_READY.conditionKey()),
+                                ConditionCheck.createNegative(result.conditionKey()),
                                 user);
                     }
                 }
@@ -363,6 +362,8 @@ public final class BitesTheDustAbility
                     ResetResult result =
                             BitesTheDustService.resetDay(user);
                     if (result == ResetResult.SUCCESS) {
+                        float staminaBefore = power.getStamina();
+                        int previousSet = power.getAbilityCooldownSets(KillerQueenAddon.RESET_DAY_NAME);
                         StandAbilityStamina.consume(
                                 ability,
                                 power,
@@ -371,6 +372,7 @@ public final class BitesTheDustAbility
                         if (ability instanceof BitesTheDustAbility reset) {
                             reset.setCooldownOnUse(power);
                         }
+                        BitesTheDustService.pressPaid(user, power, staminaBefore, previousSet);
                     } else {
                         ConditionCheck.sendActionFailedMessage(
                                 ability instanceof Ability value

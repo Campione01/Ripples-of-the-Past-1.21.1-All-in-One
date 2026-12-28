@@ -9,6 +9,9 @@ import javax.annotation.Nullable;
 import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 import rotp.addons.beachboy.entity.BeachBoyStandEntity;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.init.ModDamageTypes;
@@ -18,6 +21,7 @@ import rotp.core.network.s2c.BloodParticlesPacket;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.util.functions.DamageUtil;
 import net.minecraft.core.BlockPos;
@@ -63,8 +67,12 @@ public final class BeachBoyCombatUtil {
 
     private BeachBoyCombatUtil() {}
 
-    public static double whipRange(boolean vertical) {
-        return vertical ? WHIP_SLASH_RANGE : WHIP_RANGE;
+    public static double whipRange(LivingEntity user, boolean vertical) {
+        return (vertical ? WHIP_SLASH_RANGE : WHIP_RANGE) * StandUserSize.moveSizeScale(user);
+    }
+
+    private static double trapRange(LivingEntity user) {
+        return TRAP_PLACE_RANGE * StandUserSize.stand(user).rangeScale();
     }
 
     public static LivingEntity getSkillLookSource(LivingEntity user) {
@@ -73,8 +81,8 @@ public final class BeachBoyCombatUtil {
     }
 
     public static ActionTarget resolveTrapTarget(LivingEntity user) {
-        ActionTarget look = resolveLookTarget(user, TRAP_PLACE_RANGE);
-        ItemEntity item = findLookedAtItem(user, TRAP_PLACE_RANGE);
+        ActionTarget look = resolveLookTarget(user, trapRange(user));
+        ItemEntity item = findLookedAtItem(user, trapRange(user));
         if (item == null) {
             return look;
         }
@@ -164,7 +172,7 @@ public final class BeachBoyCombatUtil {
     }
 
     public static boolean isWithinTrapRange(LivingEntity user, Vec3 point) {
-        return getSkillLookSource(user).distanceToSqr(point) <= TRAP_PLACE_RANGE * TRAP_PLACE_RANGE;
+        return getSkillLookSource(user).distanceToSqr(point) <= Mth.square(trapRange(user));
     }
 
     public static boolean performWhip(Level level, LivingEntity user, @Nullable StandPower power, boolean vertical) {
@@ -182,14 +190,14 @@ public final class BeachBoyCombatUtil {
         float damage = whipDamage(power, stand);
         Vec3 origin = user.getEyePosition(1.0F);
         Vec3 look = user.getLookAngle();
-        double range = whipRange(vertical);
+        double range = whipRange(user, vertical);
         AABB box = user.getBoundingBox().inflate(range + 1.25);
-        for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box,
-                candidate -> isWhipEnemy(user, candidate) && candidate != grabbed)) {
-            if (isInWhipArc(origin, look, target, vertical, range)) {
-                hurtStand(user, power, stand, target, damage, null);
-                tryApplyStrikeEffects(user, target);
-            }
+        for (TargetContact hit : TargetContacts.partContacts(level, box, origin,
+                (contact, owner) -> owner != grabbed && isWhipEnemy(user, owner)
+                        && (contact == owner || contact.isPickable())
+                        && isInWhipArc(origin, look, contact, vertical, range))) {
+            hurtStand(user, power, stand, hit.contact(), damage, null);
+            tryApplyStrikeEffects(user, (LivingEntity) hit.owner());
         }
         if (level instanceof ServerLevel serverLevel) {
             Vec3 tip = origin.add(look.scale(range * 0.55));
@@ -214,7 +222,7 @@ public final class BeachBoyCombatUtil {
         Vec3 look = user.getLookAngle();
         boolean vertical = stand.isWhipVertical();
         List<Vec3> path = buildWhipArc(origin, look, vertical, stand.isWhipLeftToRight(), stand.isWhipUpward(),
-                progress, whipRange(vertical));
+                progress, whipRange(user, vertical));
         if (path.size() < 2) {
             return;
         }
@@ -274,9 +282,12 @@ public final class BeachBoyCombatUtil {
         KnockbackCollisionImpact impact = KnockbackCollisionImpact.getHandler(grabbed);
         if (impact != null) {
             impact.onPunchSetKnockbackImpact(kb, stand)
-                    .withImpactExplosion(Math.max(StandEntityHeavyPunchAbility.calcExplosionRadius(stand) - 0.5F, 0.0F),
-                            null, 0.0F);
-            impact.collideBreakBlocks(before, dest, grabbed.level());
+                    .withImpactExplosion(StandStatFormulas.getHeavyImpactBlastRadius(stand,
+                            StandEntityHeavyPunchAbility.calcExplosionRadius(stand)), null, 0.0F);
+            // the part of this tick's swing the blocks stopped: the core takes the move itself, not a position
+            Vec3 left = dest.subtract(grabbed.position());
+            Vec3 requested = left.lengthSqr() > 1.0E-7 ? left : kb.normalize().scale(0.25);
+            impact.collideBreakBlocks(requested, Vec3.ZERO, grabbed.level());
         }
     }
 
@@ -299,13 +310,13 @@ public final class BeachBoyCombatUtil {
 
     static boolean performRip(Level level, LivingEntity user, @Nullable StandPower power, boolean heartCrush,
             @Nullable BeachBoyHookEntity hook) {
-        LivingEntity target = hookedLiving(hook);
-        if (hook == null || target == null) {
+        Entity contact = hook != null ? hook.getHookedContact() : null;
+        if (contact == null || !(TargetContacts.owner(contact) instanceof LivingEntity target) || !target.isAlive()) {
             return false;
         }
         BeachBoyStandEntity stand = BeachBoyStandUtil.getStand(user);
         float amount = heartCrush ? HEART_CRUSH_DAMAGE : ripDamage(power, stand);
-        hurtStand(user, power, stand, target, amount,
+        hurtStand(user, power, stand, contact, amount,
                 heartCrush ? BeachBoyAddon.HEART_CRUSH_DAMAGE_TYPE : BeachBoyAddon.RIP_DAMAGE_TYPE);
         applyBleed(target);
         double yaw = user.getRandom().nextDouble() * (Math.PI * 2);
@@ -477,7 +488,7 @@ public final class BeachBoyCombatUtil {
     }
 
     private static void hurtStand(LivingEntity user, @Nullable StandPower power, @Nullable BeachBoyStandEntity stand,
-            LivingEntity target, float amount, @Nullable ResourceKey<DamageType> armorPiercingType) {
+            Entity target, float amount, @Nullable ResourceKey<DamageType> armorPiercingType) {
         DamageSource source = standSource(user, power, stand, armorPiercingType);
         if (stand != null) {
             EntityActionInstance.standEntityAttack(stand, target, source, amount);
@@ -508,7 +519,7 @@ public final class BeachBoyCombatUtil {
         return user.canAttack(target);
     }
 
-    private static boolean isInWhipArc(Vec3 origin, Vec3 look, LivingEntity target, boolean vertical, double range) {
+    private static boolean isInWhipArc(Vec3 origin, Vec3 look, Entity target, boolean vertical, double range) {
         Vec3 to = target.getBoundingBox().getCenter().subtract(origin);
         double distSq = to.lengthSqr();
         if (distSq < 1.0E-6 || distSq > range * range) {
@@ -521,7 +532,7 @@ public final class BeachBoyCombatUtil {
             return (toH.lengthSqr() <= 1.0E-8 || lookH.dot(toH.normalize()) >= 0.72)
                     && look.normalize().dot(to.normalize()) > -0.05;
         }
-        if (Math.abs(to.y) > 3.1) {
+        if (Math.abs(to.y) > 3.1 * range / WHIP_RANGE) {
             return false;
         }
         return toH.lengthSqr() < 1.0E-8 || lookH.dot(toH.normalize()) > 0.12;

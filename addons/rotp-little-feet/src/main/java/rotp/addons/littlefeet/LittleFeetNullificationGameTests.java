@@ -1,6 +1,7 @@
 package rotp.addons.littlefeet;
 
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
@@ -101,6 +102,104 @@ public final class LittleFeetNullificationGameTests {
         helper.succeed();
     }
 
+    // A nullification of one target frees that target of another's cut, whoever nullifies, itself too; its own cut on
+    // somebody else and its own shrink stay.
+    @GameTest(template = "empty", timeoutTicks = 40, batch = "rotp_littlefeet_target_nullification")
+    public static void aFreedTargetGrowsBackAndKeepsWhatIsItsOwn(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 at = helper.absoluteVec(new Vec3(1.5D, 6.0D, 1.5D));
+        Zombie caster = EntityType.ZOMBIE.create(level);
+        caster.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        Zombie other = EntityType.ZOMBIE.create(level);
+        other.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        Cow target = cow(level, at);
+        Cow held = cow(level, at);
+        try {
+            shrinkBy(other, target);
+            shrinkBy(target, held);
+            helper.assertTrue(small(target) && small(held), "Fixture: the shrinks did not go on");
+
+            StandNullificationEvent.postStandTarget(caster, target, DISABLER);
+            helper.assertTrue(!LittleFeetScaleService.isOwnedTarget(target) && !small(target),
+                    "The target of another user's nullification is still small or leased: " + scale(target));
+            helper.assertTrue(LittleFeetScaleService.isOwnedTarget(held) && small(held),
+                    "The target's own cut on another creature ended");
+
+            shrinkBy(other, target);
+            LittleFeetScaleService.setSelfSmall(target);
+            helper.assertTrue(LittleFeetScaleService.isOwnedTarget(target) && small(target),
+                    "Fixture: the second shrinks did not go on");
+
+            StandNullificationEvent.postStandTarget(target, target, DISABLER);
+            helper.assertTrue(!LittleFeetScaleService.isOwnedTarget(target),
+                    "One who nullifies for itself is still leased by the other owner");
+            helper.assertTrue(small(target), "The target's own shrink ended: " + scale(target));
+            helper.assertTrue(LittleFeetScaleService.isOwnedTarget(held) && small(held),
+                    "The nullifier's own cut on another creature ended");
+
+            LittleFeetScaleService.setSelfNormal(target);
+            helper.assertTrue(!small(target), "The other owner's cut still counts under the own shrink: " + scale(target));
+        }
+        finally {
+            for (LivingEntity creature : new LivingEntity[] {target, held}) {
+                LittleFeetScaleService.clearEntity(creature);
+                creature.discard();
+            }
+            LittleFeetScaleService.clearEntity(caster);
+            LittleFeetScaleService.clearEntity(other);
+        }
+        helper.succeed();
+    }
+
+    // A creature the caster's lease also cuts keeps the size the cuts share; the caller hears "back at its size" only of a
+    // creature that was smaller and is back: not of one a lease had not cut yet, nor of a self-shrunk user a cut still holds.
+    @GameTest(template = "empty", timeoutTicks = 40, batch = "rotp_littlefeet_release_report")
+    public static void aCastersSurvivingCutKeepsTheSizeAndOnlyARealReturnIsReported(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 at = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        Zombie caster = EntityType.ZOMBIE.create(level);
+        caster.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        Zombie other = EntityType.ZOMBIE.create(level);
+        other.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        Cow shared = cow(level, at);
+        Cow pending = cow(level, at);
+        Cow selfSmall = cow(level, at);
+        Predicate<UUID> casters = id -> id.equals(caster.getUUID());
+        try {
+            LittleFeetScaleService.shrinkAfterHit(caster, shared);
+            shrinkBy(other, shared);
+            boolean sharedBack = LittleFeetScaleService.releaseResizedByOthers(shared, casters);
+            helper.assertTrue(LittleFeetScaleService.isOwnedTarget(shared) && small(shared),
+                    "The caster's cut went with the other owner's: leased " + LittleFeetScaleService.isOwnedTarget(shared)
+                            + ", scale " + scale(shared));
+            helper.assertTrue(!sharedBack, "A creature the caster's cut still holds was reported back at its size");
+
+            LittleFeetScaleService.shrinkAfterHit(other, pending);
+            helper.assertTrue(!small(pending), "Fixture: the hit cut at once");
+            helper.assertTrue(!LittleFeetScaleService.releaseResizedByOthers(pending, casters)
+                            && !LittleFeetScaleService.isOwnedTarget(pending),
+                    "A lease that had not cut yet was reported as a size given back, or stayed");
+
+            shrinkBy(caster, selfSmall);
+            LittleFeetScaleService.setSelfSmall(selfSmall);
+            helper.assertTrue(scale(selfSmall) <= LittleFeetScaleService.MIN_SCALE + 1.0E-4F,
+                    "Fixture: the self shrink did not go on: " + scale(selfSmall));
+            boolean selfBack = LittleFeetScaleService.releaseResizedByOthers(selfSmall, casters);
+            helper.assertTrue(!selfBack && LittleFeetScaleService.isOwnedTarget(selfSmall) && small(selfSmall),
+                    "A self-shrunk user the caster's cut still holds was reported back at his size: reported "
+                            + selfBack + ", scale " + scale(selfSmall));
+        }
+        finally {
+            for (LivingEntity creature : new LivingEntity[] {shared, pending, selfSmall}) {
+                LittleFeetScaleService.clearEntity(creature);
+                creature.discard();
+            }
+            LittleFeetScaleService.clearEntity(caster);
+            LittleFeetScaleService.clearEntity(other);
+        }
+        helper.succeed();
+    }
+
     private static Cow cow(ServerLevel level, Vec3 at) {
         Cow cow = EntityType.COW.create(level);
         cow.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
@@ -112,8 +211,10 @@ public final class LittleFeetNullificationGameTests {
 
     private static void shrinkBy(LivingEntity owner, Cow target) {
         LittleFeetScaleService.shrinkAfterHit(owner, target);
-        LittleFeetScaleService.setSelfSmall(target);
-        LittleFeetScaleTypes.scale().getScaleData(target).tick();
+        // Seed the cut at its minimum without marking the cow as a self-shrunk user.
+        var scale = LittleFeetScaleTypes.scale().getScaleData(target);
+        scale.setScale(LittleFeetScaleService.MIN_SCALE);
+        scale.tick();
         target.refreshDimensions();
     }
 

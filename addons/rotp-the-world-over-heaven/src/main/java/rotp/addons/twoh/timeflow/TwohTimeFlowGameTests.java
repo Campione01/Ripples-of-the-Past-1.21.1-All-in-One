@@ -14,6 +14,7 @@ import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.DecoderException;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -35,10 +36,16 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.connection.ConnectionType;
@@ -48,14 +55,19 @@ import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
+import rotp.addons.twoh.timeflow.TimeFlowPayloads.Purpose;
 import rotp.addons.twoh.timeflow.TimeFlowSpec.Thought;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
+import rotp.core.JojoModConfig;
 import rotp.core.api.time.TimeFlowFields;
+import rotp.core.api.time.LevelTimeRates;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.subsystems.time.NaturalFlora;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -126,6 +138,24 @@ public final class TwohTimeFlowGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
+    public static void timeFlowAreaNeverCostsMoreThanItsDimension(GameTestHelper helper) {
+        var caster = new TwohMockPlayer(helper);
+        if (TwohCorpseLimits.restrictionsEnabled()) {
+            caster.setData(corpseAttachment("absorbed_saint_corpse"), CorpsePower.allPartIds());
+        }
+        long dimension = quote(caster, spec(Scope.DIMENSION, 0, 2)).souls();
+        helper.assertValueEqual(dimension, 80_000L, "A dimension twice as fast");
+        helper.assertValueEqual(quote(caster, spec(Scope.AREA, 8, 2)).souls(), 32_000L, "Eight chunks twice as fast");
+        helper.assertValueEqual(quote(caster, spec(Scope.AREA, 1, 0.5F)).souls(), 500L, "Three by three chunks at half speed");
+        for (int radius = 1; radius <= 24; radius++) {
+            var area = quote(caster, spec(Scope.AREA, radius, 2));
+            helper.assertTrue(area.code() == Code.OK && area.souls() <= dimension,
+                    radius + " chunks cost " + area + ", the whole dimension " + dimension);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
     public static void timeFlowScopesAndEntityChoicesUseFixedRates(GameTestHelper helper) {
         var login = new Online(helper, new Vec3(0.5, 1, 0.5));
         var caster = login.player;
@@ -148,6 +178,7 @@ public final class TwohTimeFlowGameTests {
         var server = level.getServer();
         boolean pvp = server.isPvpAllowed();
         server.setPvpAllowed(true);
+        var limits = TwohWorldRules.configureLimits(player -> TwohWorldRules.Limits.UNRESTRICTED);
         try {
             helper.assertTrue(server.getPlayerList().getPlayer(caster.getUUID()) == caster && caster.canHarmPlayer(other),
                     "Time-flow fixture did not establish its online caster and PvP access");
@@ -181,6 +212,7 @@ public final class TwohTimeFlowGameTests {
                             && Float.isNaN(TimeFlowFields.entityRate(other)) && TimeFlowFields.entityRate(pig) == 0.5F,
                     "A62_OFFLINE_AUTHOR_DOES_NOT_SLOW_OTHER_PLAYERS");
         } finally {
+            TwohWorldRules.configureLimits(limits);
             server.setPvpAllowed(pvp);
             clear(caster);
             login.close();
@@ -195,7 +227,8 @@ public final class TwohTimeFlowGameTests {
                         && quote(caster, spec(Scope.AREA, 1, 8.1F)).code() == Code.LIMIT_REACHED,
                 "A62_MAX_ACCELERATION_DEFAULT_EIGHT");
         helper.assertTrue(quote(caster, new TimeFlowSpec(Scope.AREA, 1, 0.5F, Thought.ENABLED, Map.of(), Map.of())).code()
-                        == Code.WRONG_TARGET && quote(caster, spec(Scope.AREA, 1, 0)).code() == Code.WRONG_TARGET,
+                        == Code.WRONG_TARGET && quote(caster,
+                        new TimeFlowSpec(Scope.AREA, 1, 0, Thought.ENABLED, Map.of(), Map.of())).code() == Code.WRONG_TARGET,
                 "A62_EXPLICIT_THOUGHT_REQUIRES_ACCELERATION");
         var unknown = new TimeFlowSpec(Scope.AREA, 1, 2, Thought.DISABLED, Map.of(),
                 Map.of(TheWorldOverHeavenAddon.id("unregistered_time_flow_entity"), false));
@@ -211,6 +244,57 @@ public final class TwohTimeFlowGameTests {
             TwohConfig.TIME_FLOW_MAX_ACCELERATION.set(original);
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_time_flow_still", timeoutTicks = 60)
+    public static void stillFlowPreservesZeroAndUsesTheNativeClock(GameTestHelper helper) {
+        var caster = new TwohMockPlayer(helper);
+        var level = helper.getLevel();
+        var still = new TimeFlowSpec(Scope.AREA, 1, 0F, Thought.DEFAULT, Map.of(), Map.of());
+        var selected = TwohTimeFlow.select(caster, still);
+        var request = new TimeFlowPayloads.Edit(SessionNonce.from(UUID.randomUUID()), 0, Purpose.WRITE, still);
+        var stored = new TimeFlowSavedData();
+        stored.put(new TwohTimeFlow.Applied(UUID.randomUUID(), caster.getUUID(), selected, level.getGameTime()));
+        var registries = level.registryAccess();
+        helper.assertTrue(still.validShape() && !still.thoughtEnabled() && !still.affects(caster, caster.getUUID())
+                        && still.affects(EntityType.PIG.create(level), caster.getUUID())
+                        && !spec(Scope.AREA, 1, 0.0625F).validShape()
+                        && request.equals(wireRoundTrip(helper, request, TimeFlowPayloads.Edit.STREAM_CODEC, 32_767))
+                        && TimeFlowSavedData.load(stored.save(new CompoundTag(), registries), registries)
+                                .rows().equals(stored.rows()),
+                "A still field must keep its zero, target policy and disabled thought through wire and save");
+        var quote = TwohTimeFlow.quote(caster, selected);
+        try {
+            new TimeFlowFields.Field(TwohTimeFlow.ID, TimeFlowFields.Scope.dimension(level.dimension()), 0F, e -> true);
+        } catch (IllegalArgumentException positiveRatesOnly) {
+            helper.assertTrue(quote.code() == Code.DISABLED && quote.souls() == 0
+                            && TwohTimeFlow.limits(caster).minimum() == TimeFlowSpec.FIRST_MOVING_RATE
+                            && !TwohTimeFlow.install(caster, selected, quote) && TwohTimeFlow.rows(caster).isEmpty(),
+                    "An older core must never charge for or simulate a still field at a positive rate");
+            com.mojang.logging.LogUtils.getLogger().info("TWOH 0x: native simulation unavailable ({})",
+                    positiveRatesOnly.getMessage());
+            helper.succeed();
+            return;
+        }
+        var pig = helper.spawnWithNoFreeWill(EntityType.PIG, 1, 2, 1);
+        helper.assertTrue(quote.code() == Code.OK && TwohTimeFlow.limits(caster).minimum() == 0F
+                && TwohTimeFlow.install(caster, selected, quote), "The native still field was not installed");
+        int age = pig.tickCount;
+        helper.runAfterDelay(5, () -> {
+            try {
+                helper.assertTrue(pig.tickCount == age && TimeFlowFields.entityRate(pig) == 0F
+                                && Float.isNaN(TimeFlowFields.entityRate(caster))
+                                && LevelTimeRates.rateAt(LevelTimeRates.Channel.BLOCK_ENTITIES, level,
+                                        pig.chunkPosition().x, pig.chunkPosition().z) == 0F,
+                        "Still time must stop covered clocks and retain the caster exemption");
+            } finally {
+                clear(caster);
+            }
+            helper.runAfterDelay(2, () -> {
+                helper.assertTrue(pig.tickCount == age + 2, "Still time accrued tick debt or did not let go");
+                helper.succeed();
+            });
+        });
     }
 
     @GameTest(template = "empty", batch = "twoh_time_flow_thought", timeoutTicks = 50)
@@ -261,9 +345,13 @@ public final class TwohTimeFlowGameTests {
         var caster = new TwohMockPlayer(helper);
         var spec = new TimeFlowSpec(Scope.AREA, 1, 1.75F, Thought.ENABLED,
                 Map.of(caster.getUUID(), true), Map.of(ResourceLocation.withDefaultNamespace("cow"), false));
-        var request = new TimeFlowPayloads.Edit(nonce, 2, true, spec);
+        var request = new TimeFlowPayloads.Edit(nonce, 2, Purpose.WRITE, spec);
         helper.assertTrue(request.equals(wireRoundTrip(helper, request, TimeFlowPayloads.Edit.STREAM_CODEC, 32_767)),
                 "A62_EDIT_WIRE_ROUNDTRIP");
+        var inFull = new TimeFlowPayloads.Edit(nonce, 3, Purpose.WRITE, new TimeFlowSpec(spec.scope(), spec.radiusChunks(),
+                spec.multiplier(), spec.thought(), spec.entities(), spec.types(), true));
+        helper.assertTrue(inFull.equals(wireRoundTrip(helper, inFull, TimeFlowPayloads.Edit.STREAM_CODEC, 32_767)),
+                "His answer that he pays the full price was lost on the wire");
         boolean restricted = TwohCorpseLimits.restrictionsEnabled();
         if (restricted) {
             caster.setData(corpseAttachment("held_saint_corpse"), CorpsePower.allPartIds());
@@ -271,7 +359,7 @@ public final class TwohTimeFlowGameTests {
                     Set.of(CorpsePower.LEFT_EYE, CorpsePower.RIGHT_EYE));
         }
         var limits = TwohTimeFlow.limits(caster);
-        var reply = new TimeFlowPayloads.Reply(request.revision(), true, spec, Code.OK, 19, 60);
+        var reply = new TimeFlowPayloads.Reply(request.revision(), true, spec, Code.OK, 19);
         var active = new TwohTimeFlow.ActiveRow(UUID.randomUUID(), spec, caster.serverLevel().dimension().location(),
                 caster.chunkPosition().x, caster.chunkPosition().z, null, true);
         var state = new TimeFlowPayloads.State(nonce, limits, spec, reply, List.of(active));
@@ -288,7 +376,7 @@ public final class TwohTimeFlowGameTests {
         try {
             buffer.writeUUID(nonce.value());
             buffer.writeVarInt(3);
-            buffer.writeBoolean(true);
+            buffer.writeEnum(Purpose.WRITE);
             buffer.writeVarInt(0);
             buffer.writeVarInt(Integer.MAX_VALUE);
             buffer.writeVarInt(0);
@@ -309,7 +397,7 @@ public final class TwohTimeFlowGameTests {
         }
 
         var stored = new TimeFlowSavedData();
-        var row = new TwohTimeFlow.Applied(UUID.randomUUID(), caster.getUUID(), TwohTimeFlow.select(caster, spec));
+        var row = new TwohTimeFlow.Applied(UUID.randomUUID(), caster.getUUID(), TwohTimeFlow.select(caster, spec), 1_234);
         stored.put(row);
         var registries = helper.getLevel().registryAccess();
         CompoundTag serialized = stored.save(new CompoundTag(), registries);
@@ -321,6 +409,10 @@ public final class TwohTimeFlowGameTests {
         entries.add(invalid);
         var decoded = TimeFlowSavedData.load(serialized, registries);
         helper.assertTrue(decoded.rows().equals(stored.rows()), "A62_SAVE_ROUNDTRIP_AND_REJECT_REALM");
+        entries.getCompound(0).remove("Created");
+        var old = TimeFlowSavedData.load(serialized, registries).rows().get(row.id());
+        helper.assertTrue(old != null && old.selection().equals(row.selection()) && old.createdGameTime() == 0,
+                "A flow saved without its moment must load, and know none: " + old);
         helper.succeed();
     }
 
@@ -339,7 +431,7 @@ public final class TwohTimeFlowGameTests {
                     (i & 1) != 0);
         }
         var large = new TimeFlowSpec(Scope.AREA, 1, 2, Thought.DISABLED, exact, types);
-        var request = new TimeFlowPayloads.Edit(nonce, Integer.MAX_VALUE, true, large);
+        var request = new TimeFlowPayloads.Edit(nonce, Integer.MAX_VALUE, Purpose.WRITE, large);
         var receiver = new TimeFlowPayloads.EditReceiver();
         receiver.retain(nonce, 0);
         int parts = 0;
@@ -362,7 +454,7 @@ public final class TwohTimeFlowGameTests {
                     i, -i, null, i % 2 == 0));
         }
         var state = new TimeFlowPayloads.State(nonce, TwohTimeFlow.limits(caster), large,
-                new TimeFlowPayloads.Reply(request.revision(), true, large, Code.OK, 19, 60), fields);
+                new TimeFlowPayloads.Reply(request.revision(), true, large, Code.OK, 19), fields);
         var outgoing = new ArrayList<TimeFlowPayloads.StatePart>();
         TimeFlowPayloads.sendState(state, outgoing::add);
         long total = outgoing.stream().mapToLong(part -> part.bytes().length).sum();
@@ -377,8 +469,8 @@ public final class TwohTimeFlowGameTests {
         }
 
         var stored = new TimeFlowSavedData();
-        stored.put(new TwohTimeFlow.Applied(UUID.randomUUID(), caster.getUUID(), TwohTimeFlow.select(caster, plain)));
-        stored.put(new TwohTimeFlow.Applied(UUID.randomUUID(), caster.getUUID(), TwohTimeFlow.select(caster, large)));
+        stored.put(new TwohTimeFlow.Applied(UUID.randomUUID(), caster.getUUID(), TwohTimeFlow.select(caster, plain), 1));
+        stored.put(new TwohTimeFlow.Applied(UUID.randomUUID(), caster.getUUID(), TwohTimeFlow.select(caster, large), 2));
         var registries = helper.getLevel().registryAccess();
         CompoundTag nbt = stored.save(new CompoundTag(), registries);
         helper.assertTrue(TimeFlowSavedData.load(nbt, registries).rows().equals(stored.rows()),
@@ -399,40 +491,40 @@ public final class TwohTimeFlowGameTests {
         UUID second = UUID.randomUUID();
         var firstSpec = new TimeFlowSpec(Scope.AREA, 1, 2, Thought.DISABLED, Map.of(first, true), Map.of());
         var secondSpec = new TimeFlowSpec(Scope.AREA, 1, 2, Thought.DISABLED, Map.of(second, false), Map.of());
-        var start = new TimeFlowPayloads.Edit(nonce, 1, true, 0, 2, 0, firstSpec);
-        var duplicate = new TimeFlowPayloads.Edit(nonce, 1, true, 1, 2, 0, firstSpec);
-        var end = new TimeFlowPayloads.Edit(nonce, 1, true, 1, 2, 0, secondSpec);
+        var start = new TimeFlowPayloads.Edit(nonce, 1, Purpose.WRITE, 0, 2, 0, firstSpec);
+        var duplicate = new TimeFlowPayloads.Edit(nonce, 1, Purpose.WRITE, 1, 2, 0, firstSpec);
+        var end = new TimeFlowPayloads.Edit(nonce, 1, Purpose.WRITE, 1, 2, 0, secondSpec);
         helper.assertTrue(receiver.accept(start, 0) == null && receiver.accept(duplicate, 1) == null
                         && receiver.accept(end, 2) == null,
                 "A62_DUPLICATE_UUID_ACROSS_PARTS_INVALIDATES_THE_EDIT");
 
-        start = new TimeFlowPayloads.Edit(nonce, 2, true, 0, 2, 0, firstSpec);
-        end = new TimeFlowPayloads.Edit(nonce, 2, true, 1, 2, 0, secondSpec);
+        start = new TimeFlowPayloads.Edit(nonce, 2, Purpose.WRITE, 0, 2, 0, firstSpec);
+        end = new TimeFlowPayloads.Edit(nonce, 2, Purpose.WRITE, 1, 2, 0, secondSpec);
         helper.assertTrue(receiver.accept(start, 10) == null
                         && receiver.accept(end, 10 + TimeFlowPayloads.EDIT_IDLE_TICKS) == null,
                 "A62_INTERRUPTED_EDIT_EXPIRES_WITHOUT_COMMIT");
 
-        start = new TimeFlowPayloads.Edit(nonce, 3, true, 0, 2, 0, firstSpec);
-        end = new TimeFlowPayloads.Edit(nonce, 3, true, 1, 2, 0, secondSpec);
-        var newest = new TimeFlowPayloads.Edit(nonce, 4, false, firstSpec);
+        start = new TimeFlowPayloads.Edit(nonce, 3, Purpose.WRITE, 0, 2, 0, firstSpec);
+        end = new TimeFlowPayloads.Edit(nonce, 3, Purpose.WRITE, 1, 2, 0, secondSpec);
+        var newest = new TimeFlowPayloads.Edit(nonce, 4, Purpose.PREVIEW, firstSpec);
         helper.assertTrue(receiver.accept(start, 111) == null && newest.equals(receiver.accept(newest, 112))
                         && receiver.accept(end, 113) == null && receiver.accept(newest, 114) == null,
                 "A62_NEW_REVISION_SUPERSEDES_PENDING_EDIT_AND_CANNOT_REPLAY");
 
 
-        start = new TimeFlowPayloads.Edit(nonce, 5, true, 0, 2, 0, firstSpec);
-        var gap = new TimeFlowPayloads.Edit(nonce, 5, true, 2, 2, 0, secondSpec);
-        end = new TimeFlowPayloads.Edit(nonce, 5, true, 1, 2, 0, secondSpec);
+        start = new TimeFlowPayloads.Edit(nonce, 5, Purpose.WRITE, 0, 2, 0, firstSpec);
+        var gap = new TimeFlowPayloads.Edit(nonce, 5, Purpose.WRITE, 2, 2, 0, secondSpec);
+        end = new TimeFlowPayloads.Edit(nonce, 5, Purpose.WRITE, 1, 2, 0, secondSpec);
         helper.assertTrue(receiver.accept(start, 115) == null && receiver.accept(gap, 116) == null
                         && receiver.accept(end, 117) == null,
                 "A62_MISSING_FRAGMENT_INVALIDATES_EVEN_A_COMPLETE_CHOICE_COUNT");
 
-        start = new TimeFlowPayloads.Edit(nonce, 6, true, 0, 2, 0, firstSpec);
-        end = new TimeFlowPayloads.Edit(nonce, 6, true, 1, 2, 0, secondSpec);
+        start = new TimeFlowPayloads.Edit(nonce, 6, Purpose.WRITE, 0, 2, 0, firstSpec);
+        end = new TimeFlowPayloads.Edit(nonce, 6, Purpose.WRITE, 1, 2, 0, secondSpec);
         helper.assertTrue(receiver.accept(start, 118) == null, "A62_FIRST_FRAGMENT_DOES_NOT_ARM");
         var nextNonce = SessionNonce.from(UUID.randomUUID());
         receiver.retain(nextNonce, 119);
-        var current = new TimeFlowPayloads.Edit(nextNonce, 0, true, secondSpec);
+        var current = new TimeFlowPayloads.Edit(nextNonce, 0, Purpose.WRITE, secondSpec);
         helper.assertTrue(receiver.accept(end, 120) == null && current.equals(receiver.accept(current, 120)),
                 "A62_OLD_PAGE_CANNOT_FINISH_AND_NEW_PAGE_RESTARTS_REVISION");
 
@@ -497,6 +589,7 @@ public final class TwohTimeFlowGameTests {
                 settings.enabled(), settings.disabledKeepsEnforcing(), settings.dimensionRules(), settings.universeRules(),
                 settings.inscribedRules(), settings.maxRadius(), 36, 128, settings.maxUniverse(), settings.blockedDimensions(),
                 settings.allowGamerules(), settings.realmCostFactor(), settings.costMultiplier()));
+        var limits = TwohWorldRules.configureLimits(player -> TwohWorldRules.Limits.UNRESTRICTED);
         var spec = spec(Scope.AREA, 1, 2);
         Vec3 start = caster.position();
         try {
@@ -512,9 +605,87 @@ public final class TwohTimeFlowGameTests {
                     "A62_LAST_VISIBLE_FIELD_CAN_BE_STOPPED");
         } finally {
             for (int pass = 0; pass < 2 && !TwohTimeFlow.rows(caster).isEmpty(); pass++) clear(caster);
+            TwohWorldRules.configureLimits(limits);
             TwohWorldRules.configureSettings(previous);
         }
         helper.succeed();
+    }
+
+    // Three by three chunks at the highest rate he can write; in the first chunk past their border time runs as ever, and
+    // nothing comes over from the plants that stand along it.
+    @GameTest(template = "empty", batch = "twoh_time_flow_plants", timeoutTicks = 400)
+    public static void plantsSpreadInsideAFastAreaOnly(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var caster = new Online(helper, new Vec3(0.5, 1, 0.5)).player;
+        var middle = new ChunkPos(helper.absolutePos(BlockPos.ZERO).west(640));
+        var border = new ChunkPos(middle.x + 1, middle.z);
+        var outside = new ChunkPos(middle.x + 2, middle.z);
+        BlockPos column = middle.getMiddleBlockPosition(0);
+        level.getChunk(middle.x, middle.z);
+        int plantY = level.getHeight(Heightmap.Types.WORLD_SURFACE, column.getX(), column.getZ());
+        List<ChunkPos> held = ChunkPos.rangeClosed(new ChunkPos(middle.x - 1, middle.z - 1),
+                new ChunkPos(middle.x + 3, middle.z + 1)).toList();
+        held.forEach(chunk -> level.setChunkForced(chunk.x, chunk.z, true));
+        // a game test server has no random ticks, and without them nothing spreads
+        var ticking = level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING);
+        int before = ticking.get();
+        ticking.set(3, level.getServer());
+        ModConfigSpec.ConfigValue<Double> spread = JojoModConfig.COMMON_SPEC.getValues().get(List.of("plantSpreadRate"));
+        spread.set(4.0);
+        Runnable end = () -> {
+            spread.set(spread.getDefault());
+            ticking.set(before, level.getServer());
+            clear(caster);
+            for (var chunk : held) {
+                for (var pos : BlockPos.betweenClosed(chunk.getMinBlockX(), plantY, chunk.getMinBlockZ(),
+                        chunk.getMaxBlockX(), plantY + 1, chunk.getMaxBlockZ())) {
+                    level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                }
+                level.setChunkForced(chunk.x, chunk.z, false);
+            }
+        };
+        helper.testInfo.addListener(new GameTestListener() {
+            @Override public void testStructureLoaded(GameTestInfo test) {}
+            @Override public void testPassed(GameTestInfo test, GameTestRunner runner) { end.run(); }
+            @Override public void testFailed(GameTestInfo test, GameTestRunner runner) { end.run(); }
+            @Override public void testAddedForRerun(GameTestInfo old, GameTestInfo next, GameTestRunner runner) { end.run(); }
+        });
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
+                held.stream().allMatch(chunk -> level.shouldTickBlocksAt(chunk.toLong())), "The held chunks do not tick yet"))
+                .thenExecute(() -> {
+                    helper.assertTrue(level.getBlockState(column.atY(plantY - 1)).is(Blocks.GRASS_BLOCK), "Setup: no meadow there");
+                    for (var chunk : List.of(middle, outside)) {
+                        for (int x = 2; x < 16; x += 4) {
+                            for (int z = 2; z < 16; z += 4) {
+                                level.setBlock(chunk.getBlockAt(x, plantY, z), Blocks.SHORT_GRASS.defaultBlockState(),
+                                        Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                            }
+                        }
+                    }
+                    for (int z = 0; z < 16; z += 3) {
+                        level.setBlock(border.getBlockAt(15, plantY, z), Blocks.SHORT_GRASS.defaultBlockState(),
+                                Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                    }
+                    caster.setPos(Vec3.atBottomCenterOf(column.atY(plantY)));
+                    cast(helper, caster, spec(Scope.AREA, 1, TwohTimeFlow.limits(caster).maximum()));
+                    for (int tick = 0; tick < 4000; tick++) {
+                        NaturalFlora.serverTick(new ServerTickEvent.Post(() -> true, level.getServer()));
+                    }
+                    int fast = plants(level, middle, plantY);
+                    int ordinary = plants(level, outside, plantY);
+                    helper.assertTrue(fast > 16 && ordinary == 16, "Of 16 plants each there are " + fast
+                            + " in the fast area and " + ordinary + " outside");
+                }).thenSucceed();
+    }
+
+    private static int plants(ServerLevel level, ChunkPos chunk, int y) {
+        int found = 0;
+        for (int x = 0; x < 16; x++) {
+            for (int z = 0; z < 16; z++) {
+                if (!level.getBlockState(chunk.getBlockAt(x, y, z)).isAir()) found++;
+            }
+        }
+        return found;
     }
 
     private static <P extends CustomPacketPayload> P wireRoundTrip(GameTestHelper helper, P packet,
@@ -603,6 +774,7 @@ public final class TwohTimeFlowGameTests {
             helper.testInfo.addListener(this);
             NetworkRegistry.configureMockConnection(connection);
             players.placeNewPlayer(connection, player, new CommonListenerCookie(profile, 0, info, false, ConnectionType.NEOFORGE));
+            TwohTestIsolation.of(helper).guard(player);
             player.setGameMode(GameType.SURVIVAL);
             player.setPos(helper.absoluteVec(position));
             player.setNoGravity(true);

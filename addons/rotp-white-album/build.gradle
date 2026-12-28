@@ -12,6 +12,7 @@ ext.gameTestStructures = [
 apply from: rootProject.file('gradle/addon-module.gradle')
 
 dependencies {
+    compileOnly project(':rotp-anubis')
     compileOnly('maven.modrinth:vu3NZ5Ma:8HHhJt6i') {
         transitive = false
     }

@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwModel;
+import rotp.addons.twoh.client.overwrite.OwRequests;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 
 /**
@@ -28,6 +29,11 @@ public final class RaceStore {
     @Nullable
     private static RaceModel.Quote quote;
     private static int unanswered;
+    private static long askedAt;
+    /** The quote he pressed for last, and when (game time). */
+    @Nullable
+    private static RaceModel.Quote pressed;
+    private static long pressedAt;
 
     private RaceStore() {}
 
@@ -49,15 +55,42 @@ public final class RaceStore {
         quote = status;
     }
 
-    /** The page sent a preview for this target: its answer is awaited, the old price no longer stands. */
-    public static void previewSent(SessionNonce nonce, TargetKind kind, int row) {
+    /** The page sent a preview for this target (game time): its answer is awaited, the old price no longer stands. */
+    public static void previewSent(SessionNonce nonce, TargetKind kind, int row, long now) {
         Key key = new Key(nonce, kind, row);
-        if (quoteKey == null || !quoteKey.equals(key)) {
+        if (quoteKey == null || !quoteKey.equals(key) || lost(now)) {
             unanswered = 0;
         }
         quoteKey = key;
         quote = null;
         unanswered++;
+        askedAt = now;
+    }
+
+    /** He presses for the change this quote prices. */
+    public static void pressed(RaceModel.Quote shown, long now) {
+        pressed = shown;
+        pressedAt = now;
+    }
+
+    /** Whether the button beside this quote {@linkplain OwRequests#takesAgain takes a press} now; an answer brings a new one. */
+    public static boolean takes(RaceModel.Quote shown, long now) {
+        return shown.phase() == RaceModel.Phase.QUOTE
+                && (pressed == null || OwRequests.takesAgain(pressedAt, shown != pressed, now));
+    }
+
+    /** Whether a preview has gone unanswered for so long that its price is not coming and has to be asked for again. */
+    public static boolean lost(long now) {
+        return unanswered > 0 && now - askedAt >= OwRequests.ANSWER_TICKS;
+    }
+
+    /** The target is within his reach now: an answer that it is too far away stands no longer, and counts as {@link #lost}. */
+    public static void nearAgain(SessionNonce nonce, TargetKind kind, int row, long now) {
+        var last = quote(nonce, kind, row);
+        if (last == null || last.code() != RaceModel.Code.OUT_OF_REACH) return;
+        quote = null;
+        unanswered = 1;
+        askedAt = now - OwRequests.ANSWER_TICKS;
     }
 
     @Nullable
@@ -76,5 +109,6 @@ public final class RaceStore {
         quoteKey = null;
         quote = null;
         unanswered = 0;
+        pressed = null;
     }
 }

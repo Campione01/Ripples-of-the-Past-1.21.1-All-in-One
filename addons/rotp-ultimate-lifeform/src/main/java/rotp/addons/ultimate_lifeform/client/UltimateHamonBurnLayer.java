@@ -5,6 +5,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.client.render.SkinOverlays;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.layer.HamonBurnLayer.TextureSize;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
@@ -14,7 +15,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -55,7 +55,7 @@ public final class UltimateHamonBurnLayer<T extends LivingEntity, M extends Enti
         if (texture == null) {
             return;
         }
-        getParentModel().renderToBuffer(poseStack, buffer.getBuffer(RenderType.entityTranslucent(texture)),
+        getParentModel().renderToBuffer(poseStack, buffer.getBuffer(SkinOverlays.translucent(texture)),
                 packedLight, LivingEntityRenderer.getOverlayCoords(entity, 0.0F));
     }
 
@@ -72,8 +72,11 @@ public final class UltimateHamonBurnLayer<T extends LivingEntity, M extends Enti
     public void renderHandFirstPerson(HumanoidArm side, PoseStack poseStack, MultiBufferSource buffer, int light,
             LivingEntity entity, LivingEntityRenderer<?, ?> entityRenderer, float partialTick) {
         if (entityRenderer.getModel() instanceof HumanoidModel<?> model) {
-            FirstPersonModelLayer.defaultRender(side, poseStack, buffer, light, entity, entityRenderer,
-                    model, getTexture(model, entity), partialTick);
+            ResourceLocation texture = getTexture(model, entity);
+            if (texture != null) {
+                FirstPersonModelLayer.defaultRender(side, poseStack, buffer, light, entity, model,
+                        SkinOverlays.translucent(texture), partialTick, 0xFFFFFFFF);
+            }
         }
     }
 }

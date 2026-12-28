@@ -24,12 +24,13 @@ import net.minecraft.world.entity.LivingEntity;
 import org.slf4j.Logger;
 import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
+import rotp.addons.stand_bearing_creatures.util.MobStandHistory;
 
 /**
  * Lets an add-on replace the Stand a creature rolled (spawn, Arrow, random command, Debug Stand), once per roll at the end
  * of MobPowerUtil.randomStand. Adjusters are asked in ascending order of their owner id, mod load order being no
  * contract; the first non-null answer is the answer. The answer still has to be enabled, not banned by the core's
- * bannedStands nor by blockedStandsForMobs, outside the disruptive list, and free of the player-held rule for that
+ * bannedStands nor by blockedStandsForMobs, allowed for this recipient, and free of the player-held rule for that
  * roll's source; otherwise the normal roll stands. An adjuster may give a Stand outside the tier table's pool on
  * purpose (Maid in Heaven's Whitesnake). With no adjuster a roll is what it was.
  */
@@ -72,7 +73,8 @@ public final class MobStandRollAdjusters {
     /** The rolled Stand after the adjusters. */
     @Nullable
     public static StandType adjust(LivingEntity mob, @Nullable StandType rolled, MobStandSource source) {
-        if (rolled != null && MobPowerUtil.isDisruptiveStand(rolled)) {
+        if (rolled != null && (!MobPowerUtil.allowsStand(mob, rolled.getId())
+                || MobStandHistory.multiplier(mob.getServer(), rolled.getId()) <= 0.0D)) {
             rolled = null;
         }
         List<Map.Entry<ResourceLocation, MobStandRollAdjuster>> adjusters = ordered;
@@ -97,7 +99,7 @@ public final class MobStandRollAdjusters {
                 continue;
             }
             if (answer != null) {
-                return answer == rolled || allowed(mob.getServer(), answer, source) ? answer : rolled;
+                return answer == rolled || allowed(mob.getServer(), answer, source, mob) ? answer : rolled;
             }
         }
         return rolled;
@@ -105,10 +107,16 @@ public final class MobStandRollAdjusters {
 
     /** Whether a creature may be given this Stand by an adjuster: the bans and the player-held rule. */
     public static boolean allowed(@Nullable MinecraftServer server, StandType stand, MobStandSource source) {
+        return allowed(server, stand, source, null);
+    }
+
+    private static boolean allowed(@Nullable MinecraftServer server, StandType stand, MobStandSource source,
+            @Nullable LivingEntity recipient) {
         return stand.isEnabled()
                 && !StandUtil.isStandBanned(stand, false)
-                && !MobPowerUtil.isDisruptiveStand(stand)
+                && MobPowerUtil.allowsStand(recipient, stand.getId())
                 && !MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.get().contains(stand.getId().toString())
+                && MobStandHistory.multiplier(server, stand.getId()) > 0.0D
                 && (server == null || StandUniquenessApi.canMobGain(server, stand.getId(), source));
     }
 

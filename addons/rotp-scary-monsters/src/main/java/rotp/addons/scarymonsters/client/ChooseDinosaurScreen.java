@@ -2,8 +2,6 @@ package rotp.addons.scarymonsters.client;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -11,19 +9,26 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import org.lwjgl.glfw.GLFW;
+
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.addons.scarymonsters.ChoosePartPayload;
+import rotp.addons.scarymonsters.DinosaurParts.Part;
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
 import rotp.addons.scarymonsters.kind.DinosaurKind;
@@ -36,37 +41,66 @@ import rotp.addons.scarymonsters.network.MakeDinosaurCostsPayload;
 import rotp.addons.scarymonsters.skill.CostClass;
 import rotp.addons.scarymonsters.skill.MakeDinosaurCosts;
 import rotp.addons.scarymonsters.state.DinosaurChoices;
+import rotp.core.api.entity.PlayerVessels;
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonSlotGrid;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
+import rotp.core.client.ui.utils.CjkText;
+import rotp.core.client.ui.utils.HoverTip;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.client.screen.PaperKit;
 
 /**
- * Choose Dinosaur (owner: 轉化種類可在同體型中選擇): for creatures and for objects, and for walking, flying and swimming
- * sources apart, one kind per size class that Make Dinosaur turns a source into - any kind of that size, of any family -
- * or Random, a kind of the source's own family, which every slot starts on. On paper like Gold Experience's Choose
- * Lifeform, with its search (mod: words) and the paper bar to drag and page. Done sends only the slots changed here
- * (DinosaurPanelRules.changedSlots); the others follow the server's answers while the page is open. A family tab with a
- * kind chosen carries a dot; under Objects the swimming sources are boats.
+ * Choose Dinosaur, the kind a source turns into among those of its size, in the Hamon window, as the Gold Experience
+ * picker: creatures or objects on the left tabs; walking, flying or swimming sources on the right tabs (under objects
+ * the swimming ones are boats), a tab marked while a kind is chosen for it. Each size class that Make Dinosaur turns a source into has its slots: Random,
+ * a kind of the source's own family, which every slot starts on, then every kind of that size of any family, each its
+ * model, the chosen one gold. One click or Enter chooses: the choice goes to the server at once when it is not what the
+ * server holds, and the window stays for the other slots. The part buttons on the top line send the next form of a part
+ * of the user's own Dinosaur Form at once. The search (mod: words) is on the bottom line; the bar drags and pages.
  */
 public final class ChooseDinosaurScreen extends Screen {
     private static final String TEXT = "scary_monsters.choose_dinosaur.";
-    static final String SEARCH = "scary_monsters.search";
-    private static final int CELL_WIDTH = 52;
-    private static final int CELL_HEIGHT = 50;
-    private static final int PORTRAIT = 30;
-    private static final int SECTION_HEADER = 14;
-    private static final int GAP = 4;
-    private static final int WHEEL_STEP = 18;
+    private static final String PARTS = "gui.scary_monsters.parts";
+    // a part choice the server has not echoed yet is dropped after this many ticks
+    private static final int PART_ECHO_TICKS = 40;
+    /** Over the kinds' models (a model is drawn at 50, an item at 150): the cursor's ring and the tabs' marks. */
+    static final float MARKS_Z = 300F;
+    static final int TOOLTIP_WRAP = 200;
+    private static final int PITCH = DinosaurPanelLayout.PITCH;
+    private static final int SLOT = DinosaurPanelLayout.SLOT;
+    private static final KindList[] LISTS = {KindList.LIVING, KindList.OBJECT};
+    private static final Body[] FAMILIES = {Body.GROUND, Body.FLYING, Body.AQUATIC};
     private static KindList shownList = KindList.LIVING;
     private static Body shownFamily = Body.GROUND;
     // kept while the game runs, as the Gold Experience picker keeps its search
     private static String searchText = "";
 
-    private final Map<KindList, Map<ScaryDinosaurType, Map<Body, ResourceLocation>>> picked = new EnumMap<>(KindList.class);
-    private final Set<Slot> touched = new LinkedHashSet<>();
-    private int buttonsLeft;
+    private final Map<Part, Body> requestedParts = new EnumMap<>(Part.class);
+    private final Map<Part, Integer> requestedAge = new EnumMap<>(Part.class);
+    private final HoverTip hover = new HoverTip(0x100010, 0x5000FF, 0xFFFFFF);
+    private final List<ScaryDinosaurType> sections = new ArrayList<>();
     private final List<Cell> cells = new ArrayList<>();
-    private final Map<ScaryDinosaurType, Integer> sectionY = new EnumMap<>(ScaryDinosaurType.class);
+    private final ItemStack livingIcon = new ItemStack(Items.COW_SPAWN_EGG);
+    private final ItemStack objectIcon = new ItemStack(Items.CHEST);
+    private final ItemStack groundIcon = new ItemStack(Items.GRASS_BLOCK);
+    private final ItemStack flyingIcon = new ItemStack(Items.FEATHER);
+    private final ItemStack swimmingIcon = new ItemStack(Items.COD);
+    private final ItemStack boatIcon = new ItemStack(Items.OAK_BOAT);
+    private HamonSlotGrid grid = HamonSlotGrid.of(new int[0], 0, 1, PITCH, PITCH, SLOT, null, 1);
+    private DinosaurPanelLayout.Picker layout = DinosaurPanelLayout.Picker.forScreen(0, 0);
+    private HamonTheme theme = HamonThemes.neutral();
+    @Nullable private DinosaurSearch search;
+    private int cursor = -1;
+    // after an arrow key the mouse has no say until it moves
+    private boolean keysMoved;
+    private int lastMouseX = Integer.MIN_VALUE;
+    private int lastMouseY = Integer.MIN_VALUE;
+    private double scroll;
     private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
         @Override
         public double amount() {
@@ -80,40 +114,17 @@ public final class ChooseDinosaurScreen extends Screen {
 
         @Override
         public double viewport() {
-            return listBottom - listTop;
+            return layout.viewport();
         }
 
         @Override
         public void scrollTo(double amount) {
             scroll = Mth.clamp(amount, 0.0D, maxScroll());
         }
-    }, 18);
-    private int left;
-    private int top;
-    private int windowWidth;
-    private int windowHeight;
-    private int listTop;
-    private int listBottom;
-    private double scroll;
-    private int contentHeight;
-    @Nullable private PaperKit.Field search;
-    @Nullable private PaperKit.Action clearSearch;
+    }, HamonLayout.MIN_THUMB);
 
     public ChooseDinosaurScreen() {
         super(Component.translatable("scary_monsters.ability.choose_dinosaur"));
-        DinosaurChoices choices = choices();
-        for (KindList list : KindList.values()) {
-            Map<ScaryDinosaurType, Map<Body, ResourceLocation>> bySize = new EnumMap<>(ScaryDinosaurType.class);
-            for (ScaryDinosaurType size : ScaryDinosaurType.values()) {
-                Map<Body, ResourceLocation> byFamily = new EnumMap<>(Body.class);
-                for (Body family : Body.values()) {
-                    ResourceLocation kind = choices != null ? choices.get(list, size, family) : null;
-                    if (kind != null) byFamily.put(family, kind);
-                }
-                bySize.put(size, byFamily);
-            }
-            picked.put(list, bySize);
-        }
     }
 
     public static void open() {
@@ -129,209 +140,394 @@ public final class ChooseDinosaurScreen extends Screen {
 
     @Override
     protected void init() {
-        windowWidth = Math.min(width - 16, 6 * (CELL_WIDTH + GAP) + 28 + PaperKit.SCROLL_BAR_WIDTH);
-        windowHeight = Math.min(height - 16, 340);
-        left = (width - windowWidth) / 2;
-        top = (height - windowHeight) / 2;
-        int tabY = top + 24;
-        int listTabWidth = (windowWidth - 24 - GAP) / 2;
-        addRenderableWidget(new ListTab(left + 12, tabY, listTabWidth, KindList.LIVING));
-        addRenderableWidget(new ListTab(left + 12 + listTabWidth + GAP, tabY, listTabWidth, KindList.OBJECT));
-        int familyY = tabY + PaperKit.CONTROL_HEIGHT + GAP;
-        int familyTabWidth = (windowWidth - 24 - 2 * GAP) / 3;
-        for (Body family : Body.values()) {
-            addRenderableWidget(new FamilyTab(left + 12 + family.ordinal() * (familyTabWidth + GAP), familyY,
-                    familyTabWidth, family));
+        theme = HamonThemes.current();
+        layout = DinosaurPanelLayout.Picker.forScreen(width, height);
+        int label = partsLabel();
+        for (Part part : Part.values()) {
+            addRenderableWidget(new PartButton(layout.partX(label, part.ordinal()), layout.partsY(),
+                    layout.partWidth(label, part.ordinal()), part));
         }
-        int searchY = familyY + PaperKit.CONTROL_HEIGHT + GAP;
-        int clearX = left + windowWidth - 12 - PaperKit.CONTROL_HEIGHT;
-        search = new PaperKit.Field(font, Component.translatable(SEARCH));
-        search.setMaxLength(80);
-        search.setHint(Component.translatable(SEARCH).withColor(PaperKit.INK_FAINT & 0xFFFFFF));
-        search.place(left + 12, searchY, clearX - GAP - left - 12, PaperKit.CONTROL_HEIGHT);
-        search.setValue(searchText);
-        search.setTooltip(Tooltip.create(Component.translatable(SEARCH + ".tip")));
-        search.setResponder(this::searched);
-        addRenderableWidget(search);
-        clearSearch = addRenderableWidget(new PaperKit.Action(clearX, searchY, PaperKit.CONTROL_HEIGHT,
-                PaperKit.CONTROL_HEIGHT, Component.literal("×"), () -> {
-                    if (search != null) search.setValue("");
-                }));
-        clearSearch.setTooltip(Tooltip.create(Component.translatable(SEARCH + ".clear")));
-        clearSearch.active = !searchText.isEmpty();
-        listTop = searchY + PaperKit.CONTROL_HEIGHT + 6;
-        listBottom = top + windowHeight - PaperKit.CONTROL_HEIGHT - 14;
-        int buttonsY = top + windowHeight - PaperKit.CONTROL_HEIGHT - 8;
-        int buttonWidth = Math.max(60, font.width(CommonComponents.GUI_DONE) + 16);
-        addRenderableWidget(new PaperKit.Action(left + windowWidth - 12 - buttonWidth, buttonsY, buttonWidth,
-                PaperKit.CONTROL_HEIGHT, CommonComponents.GUI_DONE, this::done));
-        buttonsLeft = left + windowWidth - 12 - 2 * buttonWidth - GAP;
-        addRenderableWidget(new PaperKit.Action(buttonsLeft, buttonsY, buttonWidth,
-                PaperKit.CONTROL_HEIGHT, CommonComponents.GUI_CANCEL, this::onClose));
+        search = new DinosaurSearch(font, layout.left(), layout.searchY(), layout.width(), searchText, this::searched);
+        addRenderableWidget(search.field);
         layoutCells();
+    }
+
+    private int partsLabel() {
+        return layout.partsLabel(font.width(Component.translatable(PARTS)));
+    }
+
+    /** The room for the words of the parts' label. */
+    private int partsRoom() {
+        return partsLabel() - 6;
+    }
+
+    private static Body syncedPart(Part part) {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.player != null ? minecraft.player.getData(ScaryMonstersAddon.PARTS).form(part) : Body.GROUND;
+    }
+
+    /** The choice just sent while its echo is on the way, else what the server last synced. */
+    private Body shownPart(Part part) {
+        Body requested = requestedParts.get(part);
+        return requested != null ? requested : syncedPart(part);
+    }
+
+    private static boolean possessed() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.player != null && PlayerVessels.isBound(minecraft.player);
+    }
+
+    private static Component partEntry(Part part, Body form) {
+        return Component.translatable(PARTS + ".entry", Component.translatable(PARTS + "." + lower(part)),
+                Component.translatable(PARTS + "." + lower(form)));
+    }
+
+    private List<Component> partHover(Part part) {
+        Body form = shownPart(part);
+        return withRefusal(partEntry(part, form).copy().withStyle(ChatFormatting.BOLD),
+                Component.translatable(PARTS + "." + lower(part) + "." + lower(form)));
+    }
+
+    /** The lines, and during possession why the parts cannot be changed. */
+    private static List<Component> withRefusal(Component... says) {
+        List<Component> lines = new ArrayList<>(List.of(says));
+        if (possessed()) lines.add(Component.translatable(PARTS + ".possessed").withStyle(ChatFormatting.GRAY));
+        return lines;
     }
 
     private void searched(String value) {
         searchText = value;
         scroll = 0.0D;
         layoutCells();
-        if (clearSearch != null) clearSearch.active = !value.isEmpty();
     }
 
-    /** The shown list's cells by size: Random first while nothing is searched, then the kinds the search shows. */
+    /** The shown list's slots by size class: Random first while nothing is searched, then the kinds the search shows. */
     private void layoutCells() {
+        Cell under = cursor >= 0 && cursor < cells.size() ? cells.get(cursor) : null;
         cells.clear();
-        sectionY.clear();
+        sections.clear();
         SearchQuery query = SearchQuery.parse(searchText);
         List<DinosaurKind> kinds = DinosaurKinds.all(true);
-        int perRow = Math.max(1, (windowWidth - 24 - PaperKit.SCROLL_BAR_WIDTH - 2 + GAP) / (CELL_WIDTH + GAP));
-        int y = 0;
+        List<Integer> sizes = new ArrayList<>();
         for (ScaryDinosaurType size : ScaryDinosaurType.values()) {
-            List<DinosaurKind> row = new ArrayList<>();
-            if (DinosaurPanelRules.showsRandom(query)) row.add(null);
+            List<Cell> row = new ArrayList<>();
+            if (DinosaurPanelRules.showsRandom(query)) row.add(new Cell(size, null));
             for (DinosaurKind kind : DinosaurKindRules.choices(kinds, shownList, size)) {
                 if (DinosaurPanelRules.shows(query, Component.translatable(kind.translationKey()).getString(),
                         kind.id().toString())) {
-                    row.add(kind);
+                    row.add(new Cell(size, kind));
                 }
             }
             if (row.isEmpty()) continue;
-            sectionY.put(size, y);
-            y += SECTION_HEADER;
-            for (int index = 0; index < row.size(); index++) {
-                int column = index % perRow;
-                if (index > 0 && column == 0) y += CELL_HEIGHT + GAP;
-                cells.add(new Cell(size, row.get(index), column * (CELL_WIDTH + GAP), y));
-            }
-            y += CELL_HEIGHT + GAP + 2;
+            sections.add(size);
+            sizes.add(row.size());
+            cells.addAll(row);
         }
-        contentHeight = y;
+        grid = HamonSlotGrid.of(sizes.stream().mapToInt(Integer::intValue).toArray(), DinosaurPanelLayout.HEADING,
+                layout.columns(), PITCH, PITCH, SLOT, null, 1);
+        cursor = under != null ? cells.indexOf(under) : -1;
         scroll = Mth.clamp(scroll, 0.0D, maxScroll());
     }
 
     private double maxScroll() {
-        return DinosaurPanelRules.maxScroll(contentHeight, listBottom - listTop);
+        return DinosaurPanelRules.maxScroll(grid.height(), layout.viewport());
     }
 
-    private int barX() {
-        return left + windowWidth - 8 - PaperKit.SCROLL_BAR_WIDTH;
-    }
-
-    private Map<Body, ResourceLocation> slot(KindList list, ScaryDinosaurType size) {
-        return picked.get(list).get(size);
-    }
-
-    /** A slot of the choices: the list, the size class and the family of the sources. */
-    private record Slot(KindList list, ScaryDinosaurType size, Body family) {}
-
-    private Map<Slot, ResourceLocation> changes() {
+    @Nullable
+    private static ResourceLocation held(KindList list, ScaryDinosaurType size, Body family) {
         DinosaurChoices choices = choices();
-        Map<Slot, ResourceLocation> staged = new HashMap<>();
-        for (Slot slot : touched) staged.put(slot, slot(slot.list(), slot.size()).get(slot.family()));
-        return DinosaurPanelRules.changedSlots(staged, touched,
-                slot -> choices == null ? null : choices.get(slot.list(), slot.size(), slot.family()));
+        return choices == null ? null : choices.get(list, size, family);
     }
 
-    private void done() {
+    private static boolean chosen(Cell cell) {
+        ResourceLocation current = held(shownList, cell.size(), shownFamily);
+        return cell.kind() == null ? current == null : cell.kind().id().equals(current);
+    }
+
+    /** One click: the slot's choice goes to the server at once, unless the server holds it already. */
+    private void choose(Cell cell) {
+        ResourceLocation kind = cell.kind() == null ? null : cell.kind().id();
+        if (!DinosaurPanelRules.sends(held(shownList, cell.size(), shownFamily), kind)) return;
+        PacketDistributor.sendToServer(new ChooseDinosaurPayload(shownList, cell.size(), shownFamily, kind));
         DinosaurChoices choices = choices();
-        changes().forEach((slot, kind) -> {
-            PacketDistributor.sendToServer(new ChooseDinosaurPayload(slot.list(), slot.size(), slot.family(), kind));
-            if (choices != null) choices.set(slot.list(), slot.size(), slot.family(), kind);
-        });
-        onClose();
+        if (choices != null) choices.predict(shownList, cell.size(), shownFamily, kind);
     }
 
-    /** The slots not changed here show what the server holds now, a late answer to an earlier page too. */
+    /** A family tab is marked while a size class of the shown list has a kind chosen for that family (not Random). */
+    private static boolean familyHasChoice(Body family) {
+        DinosaurChoices choices = choices();
+        if (choices == null) return false;
+        for (ScaryDinosaurType size : ScaryDinosaurType.values()) {
+            if (choices.get(shownList, size, family) != null) return true;
+        }
+        return false;
+    }
+
+    private void setList(KindList list) {
+        if (shownList != list) {
+            shownList = list;
+            scroll = 0.0D;
+            cursor = -1;
+            layoutCells();
+        }
+    }
+
+    private void setFamily(Body family) {
+        if (shownFamily != family) {
+            shownFamily = family;
+            scroll = 0.0D;
+        }
+    }
+
     @Override
     public void tick() {
         super.tick();
-        DinosaurChoices choices = choices();
-        if (choices == null) return;
-        for (KindList list : KindList.values()) {
-            for (ScaryDinosaurType size : ScaryDinosaurType.values()) {
-                for (Body family : Body.values()) {
-                    if (touched.contains(new Slot(list, size, family))) continue;
-                    ResourceLocation held = choices.get(list, size, family);
-                    if (held != null) slot(list, size).put(family, held);
-                    else slot(list, size).remove(family);
-                }
+        for (Part part : Part.values()) {
+            Body requested = requestedParts.get(part);
+            if (requested == null) continue;
+            int age = requestedAge.merge(part, 1, Integer::sum);
+            if (requested == syncedPart(part) || age > PART_ECHO_TICKS) {
+                requestedParts.remove(part);
+                requestedAge.remove(part);
             }
         }
     }
+
+    // -- drawing: the inside, the slots, the search's field, then the frame, the tabs and the title
 
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.blitSprite(PaperKit.WINDOW, left, top, windowWidth, windowHeight);
+        Box window = layout.window();
+        HamonWindow.inside(graphics, theme, layout.inside());
+        String parts = PaperKit.oneLine(font, Component.translatable(PARTS).getString(), partsRoom());
+        HamonWindow.text(graphics, font, theme, Component.literal(parts), layout.left(),
+                layout.partsY() + (DinosaurPanelLayout.CONTROL - 8) / 2, theme.heading);
+        renderGrid(graphics);
+        if (search != null) search.render(graphics, mouseX, mouseY);
+        HamonWindow.frame(graphics, theme, window);
+        renderTabs(graphics);
+        HamonWindow.title(graphics, font, title, window);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (mouseX != lastMouseX || mouseY != lastMouseY) {
+            lastMouseX = mouseX;
+            lastMouseY = mouseY;
+            keysMoved = false;
+            int hovered = cellAt(mouseX, mouseY);
+            if (hovered >= 0) cursor = hovered;
+        }
         super.render(graphics, mouseX, mouseY, partialTick);
-        Component name = title.copy().withStyle(ChatFormatting.BOLD);
-        PaperKit.text(graphics, font, name, left + (windowWidth - font.width(name)) / 2, top + 9, PaperKit.INK);
-        graphics.fill(left + 8, listTop - 3, left + windowWidth - 8, listTop - 2, PaperKit.LINE_SOFT);
-        graphics.fill(left + 8, listBottom + 2, left + windowWidth - 8, listBottom + 3, PaperKit.LINE_SOFT);
-        int x0 = left + 12;
-        int y0 = listTop - (int) scroll;
-        graphics.enableScissor(left + 8, listTop, left + windowWidth - 8, listBottom);
-        for (Map.Entry<ScaryDinosaurType, Integer> section : sectionY.entrySet()) {
-            Component label = Component.translatable(TEXT + "size." + section.getKey().id()).withStyle(ChatFormatting.BOLD);
-            PaperKit.text(graphics, font, label, x0, y0 + section.getValue() + 3, PaperKit.INK_SOFT);
-            PaperKit.text(graphics, font, costLine(section.getKey()), x0 + font.width(label) + 6,
-                    y0 + section.getValue() + 3, PaperKit.INK_SOFT);
+        renderTooltips(graphics, mouseX, mouseY);
+        Component parts = Component.translatable(PARTS);
+        // otherwise the box would only repeat the label
+        if (possessed() || font.width(parts) > partsRoom()) {
+            hover.offer(PARTS, layout.left(), layout.partsY(), partsLabel(), DinosaurPanelLayout.CONTROL, mouseX, mouseY,
+                    () -> withRefusal(parts));
         }
-        Cell hovered = null;
-        for (Cell cell : cells) {
-            int x = x0 + cell.x;
-            int y = y0 + cell.y;
-            if (y + CELL_HEIGHT < listTop || y > listBottom) continue;
-            boolean over = mouseX >= x && mouseX < x + CELL_WIDTH && mouseY >= y && mouseY < y + CELL_HEIGHT
-                    && mouseY >= listTop && mouseY < listBottom && !grip.held();
-            if (over) hovered = cell;
-            cell.render(graphics, x, y, over);
+        for (var child : children()) {
+            if (child instanceof PartButton button) hover.offer(button, mouseX, mouseY, () -> partHover(button.part));
         }
-        graphics.disableScissor();
+        hover.render(graphics, font, mouseX, mouseY);
+    }
+
+    private void renderGrid(GuiGraphics graphics) {
+        int left = layout.gridLeft();
+        int top = layout.gridTop();
+        int viewport = layout.viewport();
+        int originY = top - (int) Math.round(scroll);
+        graphics.enableScissor(left - 3, top - 3, layout.scrollX() - 1, layout.gridBottom());
         if (cells.isEmpty()) {
-            PaperKit.text(graphics, font, Component.translatable(TEXT + "no_match"), x0, listTop + 4, PaperKit.INK_SOFT);
+            graphics.disableScissor();
         }
-        double max = maxScroll();
-        PaperKit.scrollShadows(graphics, left + 8, listTop, left + windowWidth - 8, listBottom, scroll > 0.5D,
-                max > 0 && scroll < max - 0.5D);
-        grip.bar(barX(), listTop, PaperKit.SCROLL_BAR_WIDTH, listBottom - listTop)
-                .area(left + 8, listTop, barX(), listBottom)
-                .renderPaper(graphics, mouseX, mouseY);
-        if (!changes().isEmpty()) {
-            String pending = PaperKit.oneLine(font, Component.translatable(TEXT + "pending").getString(), buttonsLeft - left - 20);
-            PaperKit.text(graphics, font, Component.literal(pending), left + 12,
-                    top + windowHeight - PaperKit.CONTROL_HEIGHT - 8 + (PaperKit.CONTROL_HEIGHT - 8) / 2, PaperKit.INK_SOFT);
+        else {
+            for (int group = 0; group < grid.groups(); group++) {
+                int y = originY + grid.headingY(group);
+                if (y + DinosaurPanelLayout.HEADING > top && y < top + viewport) {
+                    renderHeading(graphics, sections.get(group), left, y + 2);
+                }
+            }
+            for (int row = grid.firstRowBelow(scroll - 4); row < grid.rows(); row++) {
+                if (grid.rowY(row) - scroll > viewport + 4) break;
+                for (int cell = grid.rowFirst(row); cell < grid.rowEnd(row); cell++) {
+                    renderCell(graphics, cells.get(grid.index(cell)), left + grid.x(cell), originY + grid.y(cell),
+                            cell == cursor);
+                }
+            }
+            graphics.disableScissor();
         }
-        if (hovered != null) graphics.renderTooltip(font, hovered.tooltip(), mouseX, mouseY);
+        grip.bar(layout.scrollX(), top, HamonLayout.SCROLL_BAR_WIDTH, viewport)
+                .area(left, top, layout.scrollX() + HamonLayout.SCROLL_BAR_WIDTH, layout.gridBottom());
+        grip.renderHamon(graphics, theme);
+    }
+
+    // the size class in the heading's colour, then what Make Dinosaur costs for it and the user's count against its cap
+    private void renderHeading(GuiGraphics graphics, ScaryDinosaurType size, int x, int y) {
+        int end = HamonWindow.text(graphics, font, theme, Component.translatable(TEXT + "size." + size.id()), x, y, theme.heading);
+        String cost = costLine(size).getString();
+        int room = x + layout.gridWidth() - end - 6;
+        if (!cost.isEmpty() && room > 8) {
+            HamonWindow.text(graphics, font, theme, Component.literal(PaperKit.oneLine(font, cost, room)), end + 6, y, theme.soft);
+        }
+    }
+
+    private void renderCell(GuiGraphics graphics, Cell cell, int x, int y, boolean cursorOn) {
+        HamonWindow.slot(graphics, theme, x, y, chosen(cell) ? HamonWindow.Slot.CHOSEN : HamonWindow.Slot.OPEN);
+        // the ring's translucent fill would wash a model drawn under it, so it goes right after the slot
+        if (cursorOn) {
+            HamonWindow.slotHover(graphics, theme, x, y);
+        }
+        if (cell.kind() != null) {
+            DinosaurPortrait.render(graphics, cell.kind(), cell.size(), x + 3, y + 3, SLOT - 6);
+        }
+        else {
+            // Random: a question mark twice the font's size, in the title's grey
+            graphics.pose().pushPose();
+            graphics.pose().translate(x + SLOT / 2.0F, y + SLOT / 2.0F, 0.0F);
+            graphics.pose().scale(2.0F, 2.0F, 1.0F);
+            graphics.drawString(font, "?", -font.width("?") / 2, -4, 0xFF000000 | HamonTheme.TITLE, false);
+            graphics.pose().popPose();
+        }
+    }
+
+    // creatures and objects on the left, the families on the right, each family marked while a kind is chosen for it
+    private void renderTabs(GuiGraphics graphics) {
+        Box window = layout.window();
+        for (int i = 0; i < LISTS.length; i++) {
+            HamonWindow.leftTab(graphics, theme, window, i, LISTS[i] == shownList);
+        }
+        for (int i = 0; i < FAMILIES.length; i++) {
+            HamonWindow.tab(graphics, theme, DinosaurPanelLayout.rightTabX(window), DinosaurPanelLayout.rightTabY(window, i),
+                    DinosaurToolPage.tabU(i), DinosaurToolPage.tabV(FAMILIES[i] == shownFamily));
+        }
+        for (int i = 0; i < LISTS.length; i++) {
+            graphics.renderItem(LISTS[i] == KindList.OBJECT ? objectIcon : livingIcon, HamonWindow.leftTabX(window) + 10,
+                    HamonWindow.leftTabY(window, i) + 6);
+        }
+        for (int i = 0; i < FAMILIES.length; i++) {
+            int x = DinosaurPanelLayout.rightTabX(window) + 6;
+            int y = DinosaurPanelLayout.rightTabY(window, i) + 6;
+            graphics.renderItem(familyIcon(FAMILIES[i]), x, y);
+            if (familyHasChoice(FAMILIES[i])) {
+                graphics.pose().pushPose();
+                graphics.pose().translate(0.0F, 0.0F, MARKS_Z);
+                HamonWindow.mark(graphics, x + 14, y - 3, HamonWindow.Mark.GREEN);
+                graphics.pose().popPose();
+            }
+        }
+    }
+
+    private ItemStack familyIcon(Body family) {
+        return switch (family) {
+            case GROUND -> groundIcon;
+            case FLYING -> flyingIcon;
+            case AQUATIC -> shownList == KindList.OBJECT ? boatIcon : swimmingIcon;
+        };
+    }
+
+    private static Component familyName(Body family) {
+        return Component.translatable(DinosaurPanelRules.familyKey(shownList == KindList.OBJECT, lower(family)));
+    }
+
+    private void renderTooltips(GuiGraphics graphics, int mouseX, int mouseY) {
+        Box window = layout.window();
+        List<Component> lines = null;
+        int anchorX = mouseX;
+        int anchorY = mouseY;
+        int list = -1;
+        for (int i = 0; i < LISTS.length; i++) {
+            if (HamonWindow.overLeftTab(window, i, mouseX, mouseY)) list = i;
+        }
+        int family = DinosaurPanelLayout.rightTabAt(window, FAMILIES.length, mouseX, mouseY);
+        int hovered = cellAt(mouseX, mouseY);
+        if (list >= 0) {
+            lines = List.of(Component.translatable(TEXT + "list." + lower(LISTS[list])));
+        }
+        else if (family >= 0) {
+            lines = List.of(familyName(FAMILIES[family]));
+        }
+        else if (keysMoved && cursor >= 0 && cursor < grid.cells()) {
+            lines = cells.get(grid.index(cursor)).tooltip();
+            anchorX = layout.gridLeft() + grid.x(cursor) + 18;
+            anchorY = layout.gridTop() + grid.y(cursor) - (int) Math.round(scroll) + 16;
+        }
+        else if (hovered >= 0) {
+            lines = cells.get(grid.index(hovered)).tooltip();
+        }
+        if (lines != null) tooltip(graphics, font, lines, anchorX, anchorY);
+    }
+
+    /** Vanilla's tooltip, its lines cut to {@link #TOOLTIP_WRAP} as Chinese text cuts. */
+    static void tooltip(GuiGraphics graphics, Font font, List<Component> lines, int x, int y) {
+        List<FormattedCharSequence> split = new ArrayList<>();
+        for (Component line : lines) split.addAll(CjkText.split(font, line, TOOLTIP_WRAP));
+        graphics.renderTooltip(font, split, x, y);
+    }
+
+    // -- input
+
+    private boolean overGrid(double mouseX, double mouseY) {
+        return mouseX >= layout.gridLeft() - 2 && mouseX < layout.gridLeft() + layout.gridWidth() + 2
+                && mouseY >= layout.gridTop() && mouseY < layout.gridBottom();
+    }
+
+    private int cellAt(double mouseX, double mouseY) {
+        if (!overGrid(mouseX, mouseY) || grip.held()) return -1;
+        return grid.at(mouseX - layout.gridLeft(), DinosaurPanelRules.drawnOffset(mouseY - layout.gridTop(), scroll),
+                PITCH, PITCH);
+    }
+
+    // a size class's first row comes into sight with its heading
+    private void reveal(int cell) {
+        int top = grid.y(cell);
+        for (int group = 0; group < grid.groups(); group++) {
+            if (grid.headingY(group) + DinosaurPanelLayout.HEADING == top) top = grid.headingY(group);
+        }
+        scroll = Mth.clamp(HamonSlotGrid.reveal(top, grid.y(cell) + SLOT, scroll, layout.viewport()), 0.0D, maxScroll());
+    }
+
+    private void playClick() {
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (grip.mouseClicked(mouseX, mouseY, button)) return true;
-        if (mouseY >= listTop && mouseY < listBottom) {
-            int x0 = left + 12;
-            int y0 = listTop - (int) scroll;
-            for (Cell cell : cells) {
-                int x = x0 + cell.x;
-                int y = y0 + cell.y;
-                if (mouseX >= x && mouseX < x + CELL_WIDTH && mouseY >= y && mouseY < y + CELL_HEIGHT) {
-                    Map<Body, ResourceLocation> slot = slot(shownList, cell.size);
-                    if (cell.kind == null) slot.remove(shownFamily);
-                    else slot.put(shownFamily, cell.kind.id());
-                    touched.add(new Slot(shownList, cell.size, shownFamily));
-                    return true;
+        hover.cancel();
+        Box window = layout.window();
+        for (int i = 0; i < LISTS.length; i++) {
+            if (HamonWindow.overLeftTab(window, i, mouseX, mouseY)) {
+                if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                    playClick();
+                    setList(LISTS[i]);
                 }
+                return true;
             }
+        }
+        int family = DinosaurPanelLayout.rightTabAt(window, FAMILIES.length, mouseX, mouseY);
+        if (family >= 0) {
+            if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+                playClick();
+                setFamily(FAMILIES[family]);
+            }
+            return true;
+        }
+        if (search != null && search.clicked(mouseX, mouseY, button)) return true;
+        if (grip.mouseClicked(mouseX, mouseY, button)) return true;
+        int cell = cellAt(mouseX, mouseY);
+        if (cell >= 0 && button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+            cursor = cell;
+            playClick();
+            choose(cells.get(grid.index(cell)));
+            return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        hover.cancel();
         return grip.mouseDragged(mouseY, button) || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
@@ -343,14 +539,43 @@ public final class ChooseDinosaurScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        scroll = Mth.clamp(scroll - scrollY * WHEEL_STEP, 0.0D, maxScroll());
-        return true;
+        hover.cancel();
+        if (overGrid(mouseX, mouseY) || grip.over(mouseX, mouseY)) {
+            scroll = Mth.clamp(scroll - scrollY * PITCH, 0.0D, maxScroll());
+            // the grid moved under a still mouse: the next frame takes the slot now under it as the cursor
+            lastMouseX = Integer.MIN_VALUE;
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
-    /** Page Up and Page Down turn a page of the list; Home and End go to its ends unless the search has the keys. */
+    /**
+     * The arrow keys move between the slots as 1.16's grid did (left and right only while the search has not the keys),
+     * Enter chooses; Page Up and Page Down turn a page, Home and End go to the ends unless the search has the keys.
+     */
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (grip.pageKey(keyCode, search == null || !search.isFocused())) return true;
+        boolean typing = search != null && search.typing();
+        HamonSlotGrid.Move move = switch (keyCode) {
+            case GLFW.GLFW_KEY_LEFT -> typing ? null : HamonSlotGrid.Move.LEFT;
+            case GLFW.GLFW_KEY_RIGHT -> typing ? null : HamonSlotGrid.Move.RIGHT;
+            case GLFW.GLFW_KEY_UP -> HamonSlotGrid.Move.UP;
+            case GLFW.GLFW_KEY_DOWN -> HamonSlotGrid.Move.DOWN;
+            default -> null;
+        };
+        if (move != null && grid.cells() > 0) {
+            cursor = grid.move(cursor, move, (modifiers & GLFW.GLFW_MOD_CONTROL) != 0);
+            keysMoved = true;
+            reveal(cursor);
+            return true;
+        }
+        if ((keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)
+                && DinosaurPanelRules.gridTakesEnter(getFocused() instanceof AbstractButton, cursor, grid.cells())) {
+            playClick();
+            choose(cells.get(grid.index(cursor)));
+            return true;
+        }
+        if (grip.pageKey(keyCode, search == null || !search.typing())) return true;
         return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
@@ -365,7 +590,7 @@ public final class ChooseDinosaurScreen extends Screen {
         super.removed();
     }
 
-    /** The shown tab's cost and the user's count against its cap (design 0.6.4), as the server last sent them. */
+    /** The size class's cost and the user's count against its cap (design 0.6.4), as the server last sent them. */
     private static Component costLine(ScaryDinosaurType size) {
         MakeDinosaurCostsPayload.Line line = MakeDinosaurCostsPayload.latest().get(CostClass.base(shownList, size));
         return line == null ? Component.empty()
@@ -376,151 +601,65 @@ public final class ChooseDinosaurScreen extends Screen {
         return value.name().toLowerCase(Locale.ROOT);
     }
 
-    /** A kind (or Random, kind null) for one size class of the shown list and family. */
-    private final class Cell {
-        private final ScaryDinosaurType size;
-        @Nullable private final DinosaurKind kind;
-        private final int x;
-        private final int y;
-
-        private Cell(ScaryDinosaurType size, @Nullable DinosaurKind kind, int x, int y) {
-            this.size = size;
-            this.kind = kind;
-            this.x = x;
-            this.y = y;
-        }
-
-        private boolean chosen() {
-            ResourceLocation current = slot(shownList, size).get(shownFamily);
-            return kind == null ? current == null : kind.id().equals(current);
-        }
-
+    /** A kind (or Random, kind null) of one size class of the shown list. */
+    private record Cell(ScaryDinosaurType size, @Nullable DinosaurKind kind) {
         private Component name() {
             return kind == null ? Component.translatable(TEXT + "random") : Component.translatable(kind.translationKey());
         }
 
-        // the Gold Experience picker's tile: the accent when chosen, the paper's hover shade under the mouse
-        private void render(GuiGraphics graphics, int x, int y, boolean over) {
-            boolean on = chosen();
-            graphics.fill(x, y, x + CELL_WIDTH, y + CELL_HEIGHT, on ? PaperKit.ACCENT : PaperKit.LINE_SOFT);
-            graphics.fill(x + 1, y + 1, x + CELL_WIDTH - 1, y + CELL_HEIGHT - 1, on ? PaperKit.ACCENT_FILL : PaperKit.PAPER_LIGHT);
-            if (over && !on) graphics.fill(x + 1, y + 1, x + CELL_WIDTH - 1, y + CELL_HEIGHT - 1, PaperKit.HOVER);
-            int portraitX = x + (CELL_WIDTH - PORTRAIT) / 2;
-            if (kind != null) {
-                DinosaurPortrait.render(graphics, kind, size, portraitX, y + 3, PORTRAIT);
-            }
-            else {
-                Component dice = Component.literal("?").withStyle(ChatFormatting.BOLD);
-                graphics.pose().pushPose();
-                graphics.pose().translate(x + CELL_WIDTH / 2.0F, y + 3 + PORTRAIT / 2.0F, 0.0F);
-                graphics.pose().scale(2.0F, 2.0F, 1.0F);
-                PaperKit.text(graphics, font, dice, -font.width(dice) / 2, -4, PaperKit.INK_SOFT);
-                graphics.pose().popPose();
-            }
-            graphics.pose().pushPose();
-            // over the portrait, which the inventory drawing puts in front of the page
-            graphics.pose().translate(0.0F, 0.0F, 300.0F);
-            String label = PaperKit.oneLine(font, name().getString(), CELL_WIDTH - 4);
-            PaperKit.text(graphics, font, Component.literal(label), x + (CELL_WIDTH - font.width(label)) / 2,
-                    y + CELL_HEIGHT - 11, on ? PaperKit.ACCENT : PaperKit.INK);
-            graphics.pose().popPose();
-        }
-
-        private List<FormattedCharSequence> tooltip() {
-            List<FormattedCharSequence> lines = new ArrayList<>();
-            lines.add(name().getVisualOrderText());
+        // the name; what the slot turns a source into; a ride-flight kind's extra cost
+        private List<Component> tooltip() {
+            List<Component> lines = new ArrayList<>();
+            lines.add(name());
             Component hint = kind == null ? Component.translatable(TEXT + "random.hint",
                     Component.translatable(TEXT + "size." + size.id()),
                     Component.translatable(TEXT + "body." + lower(shownFamily)))
                     : Component.translatable(TEXT + "body." + lower(kind.body()));
-            lines.addAll(font.split(hint.copy().withStyle(ChatFormatting.GRAY), 200));
-            // a kind with a trait class of its own costs more (a ride-flight kind)
+            lines.add(hint.copy().withStyle(ChatFormatting.GRAY));
             MakeDinosaurCostsPayload.Line extra = MakeDinosaurCostsPayload.latest().get(CostClass.RIDE_FLIGHT);
-            if (kind != null && extra != null && MakeDinosaurCosts.classesOf(shownList, size, java.util.Set.of(), kind)
+            if (kind != null && extra != null && MakeDinosaurCosts.classesOf(shownList, size, Set.of(), kind)
                     .contains(CostClass.RIDE_FLIGHT)) {
                 lines.add(Component.translatable(TEXT + "extra_cost", Math.round(extra.cost()),
-                        Component.translatable(CostClass.RIDE_FLIGHT.translationKey())).withStyle(ChatFormatting.GOLD)
-                        .getVisualOrderText());
+                        Component.translatable(CostClass.RIDE_FLIGHT.translationKey())).withStyle(ChatFormatting.GOLD));
             }
             return lines;
         }
     }
 
-    /** Creatures or objects: the one shown is filled. */
-    private final class ListTab extends AbstractButton {
-        private final KindList list;
+    /**
+     * A part of the user's own Dinosaur Form, apart from the kinds: a click sends the next form at once, as the part
+     * shortcuts do, and the button follows the synced parts. A forced possession leaves the parts as they are.
+     */
+    private final class PartButton extends AbstractButton {
+        private final Part part;
 
-        private ListTab(int x, int y, int width, KindList list) {
-            super(x, y, width, PaperKit.CONTROL_HEIGHT, Component.translatable(TEXT + "list." + lower(list)));
-            this.list = list;
+        private PartButton(int x, int y, int width, Part part) {
+            super(x, y, width, DinosaurPanelLayout.CONTROL, partEntry(part, Body.GROUND));
+            this.part = part;
         }
 
         @Override
         public void onPress() {
-            if (shownList != list) {
-                shownList = list;
-                scroll = 0.0D;
-                layoutCells();
-            }
+            Body next = switch (shownPart(part)) {
+                case GROUND -> Body.AQUATIC;
+                case AQUATIC -> Body.FLYING;
+                case FLYING -> Body.GROUND;
+            };
+            PacketDistributor.sendToServer(new ChoosePartPayload(part, null));
+            requestedParts.put(part, next);
+            requestedAge.put(part, 0);
         }
 
         @Override
         protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            tab(graphics, this, shownList == list);
+            active = !possessed();
+            setMessage(partEntry(part, shownPart(part)));
+            super.renderWidget(graphics, mouseX, mouseY, partialTick);
         }
 
         @Override
         protected void updateWidgetNarration(NarrationElementOutput output) {
             defaultButtonNarrationText(output);
-        }
-    }
-
-    /** Walking, flying or swimming sources: each has its own choices, which start on Random of its own family. */
-    private final class FamilyTab extends AbstractButton {
-        private final Body family;
-
-        private FamilyTab(int x, int y, int width, Body family) {
-            super(x, y, width, PaperKit.CONTROL_HEIGHT, Component.translatable(TEXT + "family." + lower(family)));
-            this.family = family;
-        }
-
-        @Override
-        public void onPress() {
-            if (shownFamily != family) {
-                shownFamily = family;
-                scroll = 0.0D;
-            }
-        }
-
-        @Override
-        protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-            Component name = Component.translatable(DinosaurPanelRules.familyKey(shownList == KindList.OBJECT, lower(family)));
-            setMessage(DinosaurPanelRules.familyHasChoice(picked.get(shownList).values(), family)
-                    ? Component.translatable(TEXT + "family.marked", name) : name);
-            tab(graphics, this, shownFamily == family);
-        }
-
-        @Override
-        protected void updateWidgetNarration(NarrationElementOutput output) {
-            defaultButtonNarrationText(output);
-        }
-    }
-
-    // the Gold Experience picker's filter buttons: the one in force filled with the accent, the others paper buttons
-    private void tab(GuiGraphics graphics, AbstractButton button, boolean on) {
-        if (on) {
-            graphics.fill(button.getX(), button.getY(), button.getRight(), button.getBottom(), PaperKit.ACCENT);
-            graphics.fill(button.getX() + 1, button.getY() + 1, button.getRight() - 1, button.getBottom() - 1, PaperKit.ACCENT_FILL);
-        }
-        else {
-            PaperKit.pressable(graphics, button.getX(), button.getY(), button.getWidth(), button.getHeight(),
-                    PaperKit.Press.RAISED, button.isHovered());
-        }
-        Component text = button.getMessage();
-        PaperKit.text(graphics, font, text, button.getX() + (button.getWidth() - font.width(text)) / 2,
-                button.getY() + (button.getHeight() - 8) / 2, on ? PaperKit.ACCENT : PaperKit.INK);
-        if (button.isFocused()) {
-            graphics.renderOutline(button.getX() - 1, button.getY() - 1, button.getWidth() + 2, button.getHeight() + 2, PaperKit.INK);
         }
     }
 }

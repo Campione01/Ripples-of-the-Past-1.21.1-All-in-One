@@ -11,7 +11,7 @@ import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 import rotp.addons.twoh.overwrite.slots.CuriosSlotOverwrites.SlotView;
 
 /**
- * The page target's attribute catalogue (overwrite_attribute_query / _catalogue v1): asked for the target the detail
+ * The page target's attribute catalogue (overwrite_attribute_query v1 / _catalogue v2): asked for the target the detail
  * shows, asked again for a new target and every {@link #AGAIN_MS} while it stays (its values move with every write), and
  * kept only for the target it was asked for.
  */
@@ -95,6 +95,12 @@ public final class AttrCatalogue {
         held = view;
         heldFor = key;
         heldId = requestId;
+    }
+
+    /** A slot kind by its place in the server's list, which is the same for every target; null before its first answer. */
+    @Nullable
+    static String slotAt(int option) {
+        return AttrUi.slotAt(held, option);
     }
 
     public static void reset() {

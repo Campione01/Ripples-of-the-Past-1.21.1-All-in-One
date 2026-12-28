@@ -1,0 +1,16 @@
+{
+  "block.tournament.spikes": "Шипы",
+  "block.tournament.tile": "Плитка",
+  "block.tournament.light_bulb": "Лампочка",
+  "block.tournament.fake_spikes": "Ложные шипы",
+  "item.tournament.assgore_disc": "Пластинка",
+  "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
+  "weakness.tournament.spike_undead_drain": "Потеря крови или энергии на шипах",
+  "weakness.tournament.grade.full": "Полностью подавлен",
+  "tournament.configuration.title": "Настройки Tournament",
+  "tournament.configuration.section.tournament.common.toml": "Общие параметры Tournament",
+  "tournament.configuration.section.tournament.common.toml.title": "Общие настройки Tournament",
+  "tournament.configuration.Tournament compatibility": "Совместимость с Tournament",
+  "tournament.configuration.enableCorrectedRecordPlayerList": "Исправленный список пластинок",
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Исправляет устаревший список выпадающих пластинок."
+}

@@ -6,8 +6,6 @@ import java.util.UUID;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.chat.contents.TranslatableContents;
-import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -56,7 +54,6 @@ public final class GerInvasionGameTests {
     private static final int OTHER_STOP_ID = 77_402;
     private static final int THIRD_STOP_ID = 77_403;
     private static final int STOP_CHUNK_RANGE = 8;
-    private static final int MARK_CHUNK_RADIUS = GerMeleeGameTestScene.MARK_CHUNK_RADIUS;
     private static final short MANUAL_KEY = 410;
     private static final String MANUAL_CONTROL = "manual_control";
     private static final int BLOCKS_PER_CHUNK = 16;
@@ -114,18 +111,6 @@ public final class GerInvasionGameTests {
         for (Object packet : List.copyOf(received)) {
             if (packet instanceof OverlayPayload payload) {
                 last = payload.on();
-            }
-        }
-        return last;
-    }
-
-    /** The key of the last action-bar line this player was sent, or null. */
-    static String notice(List<Object> received) {
-        String last = null;
-        for (Object packet : List.copyOf(received)) {
-            if (packet instanceof ClientboundSystemChatPacket chat && chat.overlay()
-                    && chat.content().getContents() instanceof TranslatableContents contents) {
-                last = contents.getKey();
             }
         }
         return last;
@@ -202,9 +187,6 @@ public final class GerInvasionGameTests {
                                         && GerInvasion.holdsGivenControl(server, user.getUUID()),
                                 scene.id + ": a stop on the holder took his Requiem to him and gave it his control: "
                                         + where(user));
-                        helper.assertTrue("geraddon.invasion.taken.stop".equals(notice(holder.received())),
-                                scene.id + ": the holder was not told why the stop moved him into his Requiem: "
-                                        + notice(holder.received()));
                         helper.assertTrue(stops(scene).shouldFreeze(user) && !stops(scene).shouldFreeze(stand),
                                 scene.id + ": the holder is held " + stops(scene).shouldFreeze(user)
                                         + " and his Requiem moves " + !stops(scene).shouldFreeze(stand));
@@ -506,9 +488,6 @@ public final class GerInvasionGameTests {
                                         && GerInvasion.holdsGivenControl(server, user.getUUID()),
                                 scene.id + ": an eraser who came within four chunks did not take Requiem to the holder "
                                         + "and give it his control: " + where(user));
-                        helper.assertTrue("geraddon.invasion.taken.erase".equals(notice(holder.received())),
-                                scene.id + ": the holder was not told why the erase moved him into his Requiem: "
-                                        + notice(holder.received()));
                         helper.assertTrue(GerInvasion.invadesErase(user, near.player()) && witnesses(user, near.player())
                                         && !GerInvasion.invadesErase(user, far.player())
                                         && !witnesses(user, far.player()),
@@ -600,8 +579,8 @@ public final class GerInvasionGameTests {
     }
 
     /**
-     * Spec 6: a stop that holds the holder after his mark is not answered by Return to Zero by itself: his mark stays, no
-     * rewind starts and the stop runs, whatever the ticks that pass.
+     * Spec 6: a stop that holds the holder while his Return to Zero is lit is not answered by it by itself: it stays lit, no
+     * zero starts and the stop runs, whatever the ticks that pass.
      */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 200, batch = "ger_invasion_no_auto")
@@ -610,6 +589,7 @@ public final class GerInvasionGameTests {
             private static final int WATCHED_TICKS = 10;
             private Actor holder;
             private Actor stopper;
+            private GerRtzUses uses;
             private int stoppedAt;
             private int stage;
 
@@ -618,27 +598,29 @@ public final class GerInvasionGameTests {
                 switch (stage) {
                     case 0 -> {
                         holder = scene.actor();
+                        uses = new GerRtzUses(scene, holder);
                         stopper = worldUser(scene, scene.origin.add(-2.0D, 0.0D, 0.0D));
                         scene.onClose(() -> stops(scene).removeInstance(STOP_ID));
-                        scene.premise(GerRtzRewindService.setMark(scene.level, holder.user(), MARK_CHUNK_RADIUS)
-                                        == GerRtzRewindService.Result.SUCCESS,
-                                "the mark is set");
                         stage = 1;
                     }
                     case 1 -> {
+                        if (!uses.begun()) {
+                            break;
+                        }
                         ordinaryStop(scene, STOP_ID, holder.user(), stopper.user());
-                        scene.premise(stops(scene).shouldFreeze(holder.user()), "a stop after the mark holds the holder");
+                        scene.premise(stops(scene).shouldFreeze(holder.user()),
+                                "a stop after the first use holds the holder");
                         stoppedAt = tick;
                         stage = 2;
                     }
                     case 2 -> {
                         ServerPlayer user = holder.user();
-                        helper.assertTrue(GerRtzRewindService.hasMark(user)
+                        helper.assertTrue(GerRtzRewindService.isRunning(user)
                                         && !GerRtzRewindService.hasActivePresentation(user)
                                         && stops(scene).getInstance(STOP_ID).isPresent()
                                         && stops(scene).shouldFreeze(user),
-                                scene.id + ": the stop was answered; his mark kept " + GerRtzRewindService.hasMark(user)
-                                        + ", a rewind began " + GerRtzRewindService.hasActivePresentation(user)
+                                scene.id + ": the stop was answered; it is still lit " + GerRtzRewindService.isRunning(user)
+                                        + ", a zero began " + GerRtzRewindService.hasActivePresentation(user)
                                         + ", the stop runs " + stops(scene).getInstance(STOP_ID).isPresent()
                                         + ", the holder held " + stops(scene).shouldFreeze(user));
                         return tick - stoppedAt >= WATCHED_TICKS;
@@ -664,6 +646,7 @@ public final class GerInvasionGameTests {
             private Actor east;
             private Actor south;
             private Actor north;
+            private GerRtzUses uses;
             private int stage;
 
             {
@@ -695,19 +678,32 @@ public final class GerInvasionGameTests {
                                         && stand.z - south.user().chunkPosition().z == 5
                                         && north.user().chunkPosition().z - stand.z == 4,
                                 "the stoppers stand where the test counts them from Requiem");
-                        scene.premise(GerRtzRewindService.setMark(scene.level, holder.user(), MARK_CHUNK_RADIUS)
-                                        == GerRtzRewindService.Result.SUCCESS,
-                                "the mark is set");
+                        uses = new GerRtzUses(scene, holder);
                         stage = 1;
                     }
                     case 1 -> {
+                        if (!uses.begun() || !uses.mayZero()) {
+                            break;
+                        }
                         ordinaryStop(scene, STOP_ID, holder.user(), east.user());
                         ordinaryStop(scene, OTHER_STOP_ID, holder.user(), south.user());
                         ordinaryStop(scene, THIRD_STOP_ID, holder.user(), north.user());
                         scene.premise(stops(scene).shouldFreeze(holder.user()), "the stops hold the holder");
-                        boolean taken = GerRtzTimeStatesGameTests.pressReturnToZero(scene, holder);
-                        helper.assertTrue(taken && !GerRtzRewindService.hasMark(holder.user()),
-                                scene.id + ": the press of the frozen holder did not go off: "
+                        // Requiem's movement range is 15 blocks, so the ticks since stage 0 pulled it a block back. That
+                        // left it in the holder's chunk when the random test place set him in his chunk's first row.
+                        holder.stand().moveTo(holder.user().getX(), holder.user().getY(),
+                                holder.user().getZ() + BLOCKS_PER_CHUNK, 0, 0);
+                        scene.premise(holder.stand().chunkPosition().z == holder.user().chunkPosition().z + 1,
+                                "Requiem is one chunk north of its holder when Return to Zero is pressed");
+                        GerRtzTimeStatesGameTests.releaseReturnToZero(holder);
+                        helper.assertTrue(GerRtzTimeStatesGameTests.pressReturnToZero(scene, holder),
+                                scene.id + ": the slot refused the press of the frozen holder");
+                        stage = 2;
+                    }
+                    case 2 -> {
+                        helper.assertTrue(!GerRtzRewindService.isRunning(holder.user())
+                                        && GerRtzRewindService.lastRefusalForTests().isEmpty(),
+                                scene.id + ": the press of the frozen holder did not go off at the end of its tick: "
                                         + GerRtzRewindService.lastRefusalForTests());
                         helper.assertTrue(stops(scene).getInstance(STOP_ID).isEmpty()
                                         && stops(scene).getInstance(THIRD_STOP_ID).isEmpty(),
@@ -719,9 +715,9 @@ public final class GerInvasionGameTests {
                                 scene.id + ": the stop of the stopper beyond four chunks of Requiem was ended, or the "
                                         + "holder was freed from it: running "
                                         + stops(scene).getInstance(OTHER_STOP_ID).isPresent());
-                        stage = 2;
+                        stage = 3;
                     }
-                    case 2 -> {
+                    case 3 -> {
                         helper.assertTrue(stops(scene).getInstance(OTHER_STOP_ID).isPresent()
                                         && stops(scene).shouldFreeze(holder.user()),
                                 scene.id + ": the stop beyond four chunks did not go on after the press");

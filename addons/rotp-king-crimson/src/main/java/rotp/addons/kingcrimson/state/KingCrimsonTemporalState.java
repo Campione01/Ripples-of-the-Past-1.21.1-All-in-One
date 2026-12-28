@@ -295,8 +295,10 @@ public final class KingCrimsonTemporalState
         eraseEndPress = now;
     }
 
-    boolean hasPendingErasePress() {
-        return eraseFirstPress != Long.MIN_VALUE / 2 || eraseBufferedPress != Long.MIN_VALUE / 2;
+    /** A first press waits for its second only within the double press's window; an older one is no press at all. */
+    boolean hasPendingErasePress(long now) {
+        int window = rotp.core.impl.stands.theworld.TimeStopAbility.DOUBLE_PRESS_WINDOW_TICKS;
+        return now - Math.max(eraseFirstPress, eraseBufferedPress) <= window;
     }
 
     // a break between a double press's two presses: the next press is a first one

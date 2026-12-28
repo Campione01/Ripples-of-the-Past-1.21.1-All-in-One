@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import net.minecraft.core.Holder;
@@ -42,7 +43,10 @@ import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
 import rotp.addons.kingcrimson.epitaph.EpitaphSession;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
+import rotp.addons.kingcrimson.epitaph.record.RecordedOp.ItemMove;
+import rotp.addons.kingcrimson.epitaph.record.RecordedOp.ItemPlace;
 import rotp.addons.kingcrimson.epitaph.replay.OpExecutor;
+import rotp.core.init.ModDataAttachmentTypes;
 
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -52,7 +56,7 @@ public final class KingCrimsonEpitaphStandProofGameTests {
             TagKey.create(Registries.ITEM, ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     private static final Item ORDINARY = Items.COBBLESTONE;
     private static final int REPLAY_TICK = 1;
-    private static Item protectedItem;
+    static Item protectedItem;
 
     private KingCrimsonEpitaphStandProofGameTests() {}
 
@@ -76,7 +80,7 @@ public final class KingCrimsonEpitaphStandProofGameTests {
             session.registerFree(ordinary);
             session.registerFree(original);
 
-            // The room records the removal first and names it in the equipment operation that follows.
+            // The room records the removal first and names the item in the moves that follow.
             recordPickup(session, wearer, original, EquipmentSlot.MAINHAND, new ItemStack(ORDINARY));
             session.record().add(REPLAY_TICK,
                     new RecordedOp.Remove(ActorKey.of(ordinary), ActorKey.of(wearer), Entity.RemovalReason.DISCARDED));
@@ -101,13 +105,15 @@ public final class KingCrimsonEpitaphStandProofGameTests {
             ActorKey actor = ActorKey.of(wearer);
             ItemStack helmet = new ItemStack(Items.IRON_HELMET);
             helper.assertTrue(!helmet.is(STAND_PROOF), "Setup: the ordinary helmet is tagged");
-            session.record().add(REPLAY_TICK, new RecordedOp.Equip(actor, EquipmentSlot.HEAD, helmet, List.of()));
-            session.record().add(REPLAY_TICK,
-                    new RecordedOp.Equip(actor, EquipmentSlot.MAINHAND, new ItemStack(ORDINARY), List.of()));
-            session.record().add(REPLAY_TICK,
-                    new RecordedOp.Equip(actor, EquipmentSlot.FEET, ItemStack.EMPTY, List.of()));
-            session.record().add(REPLAY_TICK,
-                    new RecordedOp.Equip(actor, EquipmentSlot.OFFHAND, new ItemStack(protectedItem), List.of()));
+            recordMoves(session, wearer, new ItemMove(new ItemPlace.Worn(actor, EquipmentSlot.HEAD), ItemPlace.Nowhere.NOWHERE,
+                    new ItemStack(Items.LEATHER_HELMET)),
+                    new ItemMove(ItemPlace.Nowhere.NOWHERE, new ItemPlace.Worn(actor, EquipmentSlot.HEAD), helmet));
+            recordMoves(session, wearer, new ItemMove(ItemPlace.Nowhere.NOWHERE, new ItemPlace.Worn(actor, EquipmentSlot.MAINHAND),
+                    new ItemStack(ORDINARY)));
+            recordMoves(session, wearer, new ItemMove(new ItemPlace.Worn(actor, EquipmentSlot.FEET), ItemPlace.Nowhere.NOWHERE,
+                    new ItemStack(ORDINARY)));
+            recordMoves(session, wearer, new ItemMove(ItemPlace.Nowhere.NOWHERE, new ItemPlace.Worn(actor, EquipmentSlot.OFFHAND),
+                    new ItemStack(protectedItem)));
             OpExecutor.run(session, REPLAY_TICK);
 
             helper.assertTrue(ItemStack.matches(wearer.getItemBySlot(EquipmentSlot.HEAD), helmet),
@@ -275,36 +281,80 @@ public final class KingCrimsonEpitaphStandProofGameTests {
     @GameTest(template = "empty", timeoutTicks = 90, batch = "kc_stand_proof_checkpoint")
     public static void replayCheckpointPreservesCurrentProtectedSlots(GameTestHelper helper) {
         withReplay(helper, "kc-proof-close", scene -> {
-            int seconds = KingCrimsonConfig.EPITAPH_MAX_FORESIGHT_SECONDS.get();
-            scene.base.onClose(() -> KingCrimsonConfig.EPITAPH_MAX_FORESIGHT_SECONDS.set(seconds));
-            KingCrimsonConfig.EPITAPH_MAX_FORESIGHT_SECONDS.set(1);
+            foreseeOneSecond(scene);
             Zombie wearer = wearer(scene);
             ItemStack ordinary = new ItemStack(Items.IRON_HELMET);
             ItemStack historical = named(protectedItem, 1, "historical offhand");
             wearer.setItemSlot(EquipmentSlot.HEAD, ordinary.copy());
             wearer.setItemSlot(EquipmentSlot.OFFHAND, historical);
+            BooleanSupplier ended = scene.endStateReaches(wearer);
             EpitaphSession session = scene.pressAtFriend(wearer);
             session.foreseeAll();
             var track = session.record().track(wearer.getId());
             helper.assertTrue(session.binder().of(wearer) != null && track != null && track.checkpoint() != null,
                     "Setup: the actual prediction did not capture a checkpoint for the wearer");
-            helper.assertTrue(!ordinary.is(STAND_PROOF) && KingCrimsonEpitaphFixture.ops(session, RecordedOp.Equip.class)
-                            .stream().noneMatch(op -> op.actor().equals(ActorKey.of(wearer))),
-                    "Setup: the ordinary helmet comparison depends on the checkpoint, without a recorded equip");
+            helper.assertTrue(!ordinary.is(STAND_PROOF) && KingCrimsonEpitaphFixture.ops(session, RecordedOp.ItemMoves.class)
+                            .stream().noneMatch(op -> op.owners().anyMatch(ActorKey.of(wearer)::equals)),
+                    "Setup: the vision moved something of the wearer's, and nobody but the player should");
             ItemStack current = named(protectedItem, 2, "current main hand");
             wearer.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
             wearer.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
             wearer.setItemSlot(EquipmentSlot.MAINHAND, current.copy());
 
             helper.runAfterDelay(65, () -> scene.guarded(() -> {
-                helper.assertTrue(session.passed() >= track.lastTick() && session.binder().of(wearer) == null
-                                && ItemStack.matches(wearer.getItemBySlot(EquipmentSlot.HEAD), ordinary),
-                        "Setup: ordinary equipment was not restored by the actual end-of-track checkpoint");
+                helper.assertTrue(session.passed() >= track.lastTick() && session.binder().of(wearer) == null && ended.getAsBoolean(),
+                        "Setup: the actual end-of-track checkpoint did not reach the wearer");
+                scene.rule(wearer.getItemBySlot(EquipmentSlot.HEAD).isEmpty(),
+                        "the end-of-track checkpoint gave back the helmet that was taken off the wearer during the playback");
                 scene.rule(ItemStack.matches(wearer.getMainHandItem(), current),
                         "the end-of-track checkpoint cleared a current protected slot");
                 scene.rule(wearer.getOffhandItem().isEmpty(),
                         "the end-of-track checkpoint synthesized historical protected gear");
                 scene.finish("The final checkpoint respects protected slots");
+            }));
+        });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 90, batch = "kc_stand_proof_changed_places")
+    public static void replayCheckpointKeepsWhatLayWhereAProtectedStackLiesNow(GameTestHelper helper) {
+        withReplay(helper, "kc-proof-swap", scene -> {
+            foreseeOneSecond(scene);
+            Zombie wearer = wearer(scene);
+            ItemStack helmet = new ItemStack(Items.IRON_HELMET);
+            ItemStack held = named(protectedItem, 1, "changed hands");
+            ItemStack shield = named(Items.SHIELD, 1, "changed hands with it");
+            wearer.setItemSlot(EquipmentSlot.HEAD, helmet.copy());
+            wearer.setItemSlot(EquipmentSlot.MAINHAND, held.copy());
+            wearer.setItemSlot(EquipmentSlot.OFFHAND, shield.copy());
+            BooleanSupplier ended = scene.endStateReaches(wearer);
+            EpitaphSession session = scene.pressAtFriend(wearer);
+            session.foreseeAll();
+            var track = session.record().track(wearer.getId());
+            helper.assertTrue(session.binder().of(wearer) != null && track != null && track.checkpoint() != null,
+                    "Setup: the actual prediction did not capture a checkpoint for the wearer");
+            ItemStack packed = named(protectedItem, 1, "in the backpack");
+            ItemStack bread = new ItemStack(Items.BREAD, 3);
+            wearer.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+            wearer.setItemSlot(EquipmentSlot.MAINHAND, shield.copy());
+            wearer.setItemSlot(EquipmentSlot.OFFHAND, held.copy());
+            var backpack = wearer.getData(ModDataAttachmentTypes.CREATURE_BACKPACK);
+            backpack.resize(wearer, 9);
+            backpack.items().setItem(0, packed.copy());
+            backpack.items().setItem(4, bread.copy());
+
+            helper.runAfterDelay(65, () -> scene.guarded(() -> {
+                helper.assertTrue(session.passed() >= track.lastTick() && session.binder().of(wearer) == null && ended.getAsBoolean(),
+                        "Setup: the actual end-of-track checkpoint did not reach the wearer");
+                scene.rule(wearer.getItemBySlot(EquipmentSlot.HEAD).isEmpty(),
+                        "the end-of-track checkpoint gave back the helmet that was taken off the wearer during the playback");
+                scene.rule(ItemStack.matches(wearer.getOffhandItem(), held),
+                        "the end-of-track checkpoint moved or changed a current protected stack");
+                scene.rule(ItemStack.matches(wearer.getMainHandItem(), shield),
+                        "the end-of-track checkpoint lost the ordinary stack a protected one changed places with");
+                var carried = wearer.getData(ModDataAttachmentTypes.CREATURE_BACKPACK).items();
+                scene.rule(ItemStack.matches(carried.getItem(0), packed) && ItemStack.matches(carried.getItem(4), bread),
+                        "the end-of-track checkpoint emptied a backpack with a protected stack in it");
+                scene.finish("The final checkpoint keeps what lay where a protected stack lies now");
             }));
         });
     }
@@ -349,6 +399,12 @@ public final class KingCrimsonEpitaphStandProofGameTests {
         }));
     }
 
+    private static void foreseeOneSecond(KingCrimsonEpitaphFixture scene) {
+        int seconds = KingCrimsonConfig.EPITAPH_MAX_FORESIGHT_SECONDS.get();
+        scene.base.onClose(() -> KingCrimsonConfig.EPITAPH_MAX_FORESIGHT_SECONDS.set(seconds));
+        KingCrimsonConfig.EPITAPH_MAX_FORESIGHT_SECONDS.set(1);
+    }
+
     private static Zombie wearer(KingCrimsonEpitaphFixture scene) {
         Zombie wearer = scene.hunter(EntityType.ZOMBIE, 6.5D, 2.5D);
         wearer.setNoAi(true);
@@ -386,7 +442,11 @@ public final class KingCrimsonEpitaphStandProofGameTests {
         ActorKey source = ActorKey.of(ground);
         ActorKey actor = ActorKey.of(wearer);
         session.record().add(REPLAY_TICK, new RecordedOp.Remove(source, actor, Entity.RemovalReason.DISCARDED));
-        session.record().add(REPLAY_TICK, new RecordedOp.Equip(actor, slot, historical, List.of(source)));
+        recordMoves(session, wearer, new ItemMove(new ItemPlace.Lying(source), new ItemPlace.Worn(actor, slot), historical));
+    }
+
+    private static void recordMoves(EpitaphSession session, Zombie actor, ItemMove... moves) {
+        session.record().add(REPLAY_TICK, new RecordedOp.ItemMoves(ActorKey.of(actor), List.of(moves)));
     }
 
     private static void recordSpawn(EpitaphSession session, Zombie actor, Entity historical) {
@@ -415,7 +475,7 @@ public final class KingCrimsonEpitaphStandProofGameTests {
         OpExecutor.run(session, REPLAY_TICK);
     }
 
-    private static void bindTestTag(KingCrimsonEpitaphFixture scene) {
+    static void bindTestTag(KingCrimsonEpitaphFixture scene) {
         scene.helper.assertTrue(protectedItem != null, "Setup: the GameTest dummy item was not registered");
         Map<TagKey<Item>, List<Holder<Item>>> original = new IdentityHashMap<>();
         BuiltInRegistries.ITEM.getTags()

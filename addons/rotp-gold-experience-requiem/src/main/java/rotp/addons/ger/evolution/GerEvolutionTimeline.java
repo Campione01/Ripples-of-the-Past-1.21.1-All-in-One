@@ -6,6 +6,7 @@ package rotp.addons.ger.evolution;
  */
 public final class GerEvolutionTimeline {
     public static final int TOTAL = 300;
+    public static final int REPEAT_TOTAL = 40;
     public static final int MOVE_TO_FRONT = 2;
     public static final int WINDUP = 12;
     public static final int STAB = 24;
@@ -16,6 +17,12 @@ public final class GerEvolutionTimeline {
     public static final int SHATTER = 120;
     public static final int FLASH = 126;
     public static final int EFFECTS = 138;
+    /** The user goes up with Requiem, until TOTAL lets go of them; not in a repeat. */
+    public static final int RISE = 215;
+    public static final int RISE_TOP = 240;
+    /** After TOTAL: Requiem stays as they were in the air, then goes over to her usual place. */
+    public static final int REQUIEM_STAYS_TICKS = 6;
+    public static final int REQUIEM_GOES_OVER_TICKS = 24;
     public static final int END_SOUND = 280;
     /** Blocks in front of the user, past the core's 3-block first-person obstruction cone. */
     public static final double STAND_FRONT_DISTANCE = 3.2D;
@@ -43,6 +50,26 @@ public final class GerEvolutionTimeline {
             }
             return NONE;
         }
+    }
+
+    /** Sample the original animation so clients can use the same stab, cracks and burst. */
+    public static int repeatFrame(int tick) {
+        if (tick <= 12) {
+            return tick;
+        }
+        if (tick <= 20) {
+            return WINDUP + (tick - 12) * 2;
+        }
+        return switch (tick) {
+            case 21 -> ABSORB;
+            case 22 -> VOICE_2;
+            case 23, 24, 25, 26, 27, 28, 29 -> CRACKS + (tick - 23) * 10;
+            case 30 -> SHATTER;
+            case 31 -> FLASH;
+            case 39 -> END_SOUND;
+            case REPEAT_TOTAL -> TOTAL;
+            default -> EFFECTS + tick - 32;
+        };
     }
 
     public static Stage stageAt(int elapsed) {

@@ -43,6 +43,8 @@ public final class EncasementBubbleEntity extends Entity implements TraceableEnt
             EncasementBubbleEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> LIFTING = SynchedEntityData.defineId(
             EncasementBubbleEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Float> PLACED_SCALE = SynchedEntityData.defineId(
+            EncasementBubbleEntity.class, EntityDataSerializers.FLOAT);
 
     @Nullable
     private LivingEntity occupant;
@@ -61,6 +63,11 @@ public final class EncasementBubbleEntity extends Entity implements TraceableEnt
         builder.define(MODE, PLACED);
         builder.define(RISE_CEILING, 0F);
         builder.define(LIFTING, false);
+        builder.define(PLACED_SCALE, 1F);
+    }
+
+    public void setPlacedScale(float scale) {
+        entityData.set(PLACED_SCALE, scale);
     }
 
     public void setOwner(LivingEntity owner) {
@@ -189,7 +196,7 @@ public final class EncasementBubbleEntity extends Entity implements TraceableEnt
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
-        if (MODE.equals(key)) {
+        if (MODE.equals(key) || PLACED_SCALE.equals(key)) {
             refreshDimensions();
         }
         if (level().isClientSide && (OCCUPANT.equals(key) || MODE.equals(key))) {
@@ -199,7 +206,7 @@ public final class EncasementBubbleEntity extends Entity implements TraceableEnt
 
     @Override
     public EntityDimensions getDimensions(Pose pose) {
-        return isPlaced() ? super.getDimensions(pose)
+        return isPlaced() ? super.getDimensions(pose).scale(entityData.get(PLACED_SCALE))
                 : EntityDimensions.fixed(SoftAndWetTuning.ENCASE_WRAPPED_SIZE, SoftAndWetTuning.ENCASE_WRAPPED_SIZE);
     }
 

@@ -1,5 +1,7 @@
 package rotp.addons.shadowtheworld.ability;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.network.s2c.BloodParticlesPacket;
 import rotp.core.powersystem.ability.Ability;
@@ -191,11 +193,13 @@ public final class ShadowStunComboAbility
             }
             // 1.16 moveStandForward, on every perform tick: 1.8 blocks along
             // the user's look from where the Stand is, if that stays within
-            // 3 blocks of the user's feet, turned to the user's look
+            // 3 blocks of the user's feet, turned to the user's look; both
+            // distances follow the user's size
             if (user != null) {
+                double reach = StandUserSize.of(stand).reachScale();
                 Vec3 moved = stand.position().add(
-                        user.getLookAngle().scale(1.8D));
-                if (moved.distanceTo(user.position()) <= 3.0D) {
+                        user.getLookAngle().scale(1.8D * reach));
+                if (moved.distanceTo(user.position()) <= 3.0D * reach) {
                     stand.setPos(moved);
                 }
                 faceUserYaw(stand, user);
@@ -217,7 +221,7 @@ public final class ShadowStunComboAbility
             // stopTask could not cancel a perform (canBeCanceled), so neither
             // this nor the third hit ends the combo before its 20 ticks.
             ActionTarget held = getTaskTarget(level);
-            Entity heldEntity = held.getEntity();
+            Entity heldEntity = held.getMainEntity();
             boolean heldDead =
                     held.getType() == ActionTarget.TargetType.ENTITY
                             && (heldEntity == null || !heldEntity.isAlive());
@@ -275,8 +279,9 @@ public final class ShadowStunComboAbility
         private void punchEntity(
                 ServerLevel level,
                 StandEntity stand,
-                Entity target,
+                Entity contact,
                 boolean finalHit) {
+            Entity target = TargetContacts.owner(contact);
             float damage =
                     StandStatFormulas.getLightAttackDamage(
                             stand.getAttackDamage())
@@ -288,7 +293,7 @@ public final class ShadowStunComboAbility
                             && StandEntity.isStandAttackInvulnerable(living));
             boolean hurt = standEntityAttack(
                     stand,
-                    target,
+                    contact,
                     makePunchDamageSource(),
                     damage);
             if (admitted) {
@@ -297,9 +302,9 @@ public final class ShadowStunComboAbility
                 // knockbackTarget pushed any target it attacked once more
                 float strength = finalHit ? 0.25F : 0.05F;
                 if (hurt && target instanceof LivingEntity) {
-                    knockback(stand, target, strength);
+                    knockback(stand, contact, strength);
                 }
-                knockback(stand, target, strength);
+                knockback(stand, contact, strength);
             }
             if (target instanceof LivingEntity living) {
                 if (!hurt) {
@@ -319,28 +324,29 @@ public final class ShadowStunComboAbility
                 // landed on a living target
                 PacketDistributor.sendToPlayersTrackingChunk(
                         level,
-                        new ChunkPos(living.blockPosition()),
+                        new ChunkPos(contact.blockPosition()),
                         new BloodParticlesPacket(
                                 new Vec3(
-                                        living.getX(),
-                                        living.getY()
-                                                + living.getBbHeight()
+                                        contact.getX(),
+                                        contact.getY()
+                                                + contact.getBbHeight()
                                                         * 0.5D,
-                                        living.getZ()),
+                                        contact.getZ()),
                                 0.3F,
                                 8,
                                 living.getId()));
             }
             // 1.16 attackTarget: the impact of a living target's hit that
             // landed, and of every hit on another entity
-            playImpact(level, stand, target.getBoundingBox().getCenter());
+            playImpact(level, stand, contact.getBoundingBox().getCenter());
         }
 
         // 1.16 DamageUtil.knockback along the Stand-to-target yaw; a target
         // that is not living gets that motion set
         private static void knockback(
-                StandEntity stand, Entity target, float strength) {
-            Vec3 toTarget = target.position().subtract(stand.position());
+                StandEntity stand, Entity contact, float strength) {
+            Entity target = TargetContacts.owner(contact);
+            Vec3 toTarget = contact.position().subtract(stand.position());
             float yaw = (float) -Mth.atan2(toTarget.x, toTarget.z)
                     * Mth.RAD_TO_DEG;
             float radians = yaw * Mth.DEG_TO_RAD;

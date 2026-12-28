@@ -19,6 +19,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.client.blackhole.BlackHoleDepthCopy;
+import rotp.addons.twoh.client.canonfx.overwrite.pixel.PixelFx;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxGl;
 import rotp.addons.twoh.client.canonfx.real.RealFxProgram;
@@ -50,6 +51,7 @@ public final class RefTwirlPass {
     public static final int MARGIN = 2;
     /** The texture unit of the scene depth (the frame copy is on 1). */
     public static final int UNIT_SCENE_DEPTH = 2;
+    private static final int UNIT_KEEP_SHEET = 3;
 
     private static int copyTexture;
     private static int copyFbo;
@@ -65,10 +67,48 @@ public final class RefTwirlPass {
     private static int depthH;
     private static boolean depthFailed;
 
+    /**
+     * The cells of the pixel fronts over written blocks: they neither turn nor are taken, so they stay whole while the block
+     * under them bends, the old one on their one side and the new one on the other. Positions camera-relative, in blocks.
+     *
+     * @param sheet the texture they are on; {@code count}: how many boxes, at most {@link #MOST}
+     * @param from  four numbers a box: its lowest corner, and where its place on the sheet begins, in texels from the left
+     * @param size  four numbers a box: its size, and where its place begins from below
+     * @param cells of a block's length; {@code face}: a face's place on the sheet, in texels; {@code lift}: how far the cells
+     *              stand off the box
+     */
+    public record Keep(int sheet, int count, float[] from, float[] size, float cells, float face, float lift) {
+        /** reftwirl.fsh's KEEP_MOST; there are never more pixel fronts at once. */
+        public static final int MOST = 24;
+        static final Keep NOTHING = new Keep(0, 0, new float[0], new float[0], 0.0F, 0.0F, 0.0F);
+
+        /** Those a region can touch: its centre, camera-relative, and its half axes. */
+        Keep within(float x, float y, float z, float rx, float ry) {
+            float[] centre = {x, y, z};
+            float[] reach = {rx + lift, ry + lift, rx + lift};
+            float[] itsFrom = new float[from.length];
+            float[] itsSize = new float[size.length];
+            int touched = 0;
+            for (int i = 0; i < count; i++) {
+                boolean touches = true;
+                for (int axis = 0; axis < 3; axis++) {
+                    float low = from[4 * i + axis];
+                    touches &= low - reach[axis] <= centre[axis] && centre[axis] <= low + size[4 * i + axis] + reach[axis];
+                }
+                if (touches) {
+                    System.arraycopy(from, 4 * i, itsFrom, 4 * touched, 4);
+                    System.arraycopy(size, 4 * i, itsSize, 4 * touched++, 4);
+                }
+            }
+            return new Keep(sheet, touched, itsFrom, itsSize, cells, face, lift);
+        }
+    }
+
     private RefTwirlPass() {}
 
     /** Frame start: the depth copy's target, made here (never in the middle of a frame) while a twirl plays. */
     public static void beginFrame() {
+        RefTwirls.nextFrame();
         RefTwirls.frame().clearDepth();
         if (depthFailed || RefTwirls.twirls().isEmpty()) {
             return;
@@ -93,11 +133,12 @@ public final class RefTwirlPass {
     /** The core's pre-composite hook under a shader pack: the scene's depth, the hand and translucent surfaces in it. */
     public static void beforeComposites() {
         if (!RefTwirls.twirls().isEmpty()) {
-            copyDepth();
+            copyDepth(false);
         }
     }
 
-    private static void copyDepth() {
+    /** {@code finished}: the frame is, but for the hand, and no pack has drawn it ({@link BlackHoleDepthCopy#copyFinished}). */
+    private static void copyDepth(boolean finished) {
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         RefTwirlFrame frame = RefTwirls.frame();
         if (depthFailed || depthFbo == 0 || main.width != depthW || main.height != depthH) {
@@ -108,7 +149,11 @@ public final class RefTwirlPass {
             frame.captureDepth(main.getDepthTextureId(), depthTexture, main.frameBufferId, main.width, main.height,
                     source -> {
                         int[] scaled = CosmosRenderExtent.scaledOrNull(main.width, main.height);
-                        BlackHoleDepthCopy.copy(source, depthFbo, depthW, depthH);
+                        if (finished) {
+                            BlackHoleDepthCopy.copyFinished(main, depthFbo);
+                        } else {
+                            BlackHoleDepthCopy.copy(source, depthFbo, depthW, depthH);
+                        }
                         return scaled;
                     });
         } catch (RuntimeException | LinkageError e) {
@@ -122,20 +167,28 @@ public final class RefTwirlPass {
         LOGGER.warn("Reference-video twirl: {} failed; the twirl is skipped until the next login.", what, e);
     }
 
-    /** AFTER_LEVEL (low priority, after RealFx.afterLevel): every region of this frame. */
+    /**
+     * AFTER_LEVEL (low priority, after RealFx.afterLevel): every region of this frame. Every twirl is marked covered when
+     * the pass drew its regions or had none to draw; a frame without the program, its depth or a working draw leaves the
+     * marks, so the next frame shows the fallbacks (RefTwirls.nextFrame).
+     */
     public static void afterLevel(ClientLevel level, Camera camera, Matrix4f view, Matrix4f projection, float partial,
                                   float now) {
-        List<RefTwirls.Region> regions = RefTwirls.regions(level, camera.getPosition(), now, partial);
-        if (regions.isEmpty()) {
+        if (RefTwirls.twirls().isEmpty()) {
             return;
         }
         RealFxProgram p = RealFxShaders.get(PROGRAM);
         if (p == null || p == failed) {
             return;
         }
+        List<RefTwirls.Region> regions = RefTwirls.regions(level, camera, now, partial);
+        if (regions.isEmpty()) {
+            RefTwirls.covered();
+            return;
+        }
         RenderSystem.assertOnRenderThread();
         if (CosmosPackRouter.general() == CosmosPackRoute.NO_SHADERS) {
-            copyDepth();
+            copyDepth(true);
         }
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         RefTwirlFrame.Input input = RefTwirls.frame().input(regions, main.frameBufferId, main.width, main.height);
@@ -144,13 +197,16 @@ public final class RefTwirlPass {
         }
         RealFxView v = RealFx.view(level, camera, view, projection, partial, now, main);
         RefTwirlFrame.Depth depth = input.depth();
+        Keep fronts = PixelFx.fronts();
         try {
             drawRegions(p, v, input.regions(), main.frameBufferId, depth.texture(), depth.scaleX(), depth.scaleY(),
-                    RealFx.enabled());
+                    RealFx.enabled(), fronts == null ? Keep.NOTHING : fronts);
         } catch (RuntimeException | LinkageError e) {
             failed = p;
             LOGGER.warn("Reference-video twirl failed; it is skipped until the next resource reload.", e);
+            return;
         }
+        RefTwirls.covered();
     }
 
     /**
@@ -160,7 +216,7 @@ public final class RefTwirlPass {
      * its own context.
      */
     public static void drawRegions(RealFxProgram p, RealFxView v, List<RefTwirls.Region> regions, int frameFbo,
-                                   int sceneDepth, float depthScaleX, float depthScaleY, boolean smooth) {
+                                   int sceneDepth, float depthScaleX, float depthScaleY, boolean smooth, Keep keep) {
         if (sceneDepth == 0) {
             return;
         }
@@ -172,7 +228,7 @@ public final class RefTwirlPass {
             for (RefTwirls.Region r : regions) {
                 int[] rect = rect(v, r);
                 if (rect != null) {
-                    draw(p, v, r, rect, frameFbo, sceneDepth, depthScaleX, depthScaleY, smooth);
+                    draw(p, v, r, rect, frameFbo, sceneDepth, depthScaleX, depthScaleY, smooth, keep);
                 }
             }
         });
@@ -194,7 +250,7 @@ public final class RefTwirlPass {
 
     /** One region: copy its rectangle of the frame, then redraw the ellipse's pixels from the copy. */
     static void draw(RealFxProgram p, RealFxView v, RefTwirls.Region r, int[] rect, int frameFbo, int sceneDepth,
-                     float depthScaleX, float depthScaleY, boolean smooth) {
+                     float depthScaleX, float depthScaleY, boolean smooth, Keep fronts) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, frameFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copyFbo);
         glBlitFramebuffer(rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3], rect[0], rect[1], rect[0] + rect[2],
@@ -206,13 +262,22 @@ public final class RefTwirlPass {
         p.sampler("Copy", 1, GL_TEXTURE_2D, copyTexture);
         p.sampler("SceneDepth", UNIT_SCENE_DEPTH, GL_TEXTURE_2D, sceneDepth);
         p.set("DepthScale", depthScaleX, depthScaleY);
-        p.set("Centre", (float) (r.centre().x - v.camX()), (float) (r.centre().y - v.camY()), (float) (r.centre().z - v.camZ()));
+        float x = (float) (r.centre().x - v.camX());
+        float y = (float) (r.centre().y - v.camY());
+        float z = (float) (r.centre().z - v.camZ());
+        Keep keep = fronts.within(x, y, z, (float) r.rx(), (float) r.ry());
+        p.set("Centre", x, y, z);
         p.set("Radii", (float) r.rx(), (float) r.ry());
         p.set("Strength", (float) r.strength());
         p.set("MaxTwist", (float) r.max());
         p.set("Power", r.power());
         p.set("Pinch", (float) r.pinch());
         p.setInt("Smooth", smooth ? 1 : 0);
+        p.setInt("KeepCount", keep.count());
+        p.sampler("KeepSheet", UNIT_KEEP_SHEET, GL_TEXTURE_2D, keep.sheet());
+        p.setVec4Array("KeepFrom", keep.from(), keep.count());
+        p.setVec4Array("KeepSize", keep.size(), keep.count());
+        p.set("KeepCells", keep.cells(), keep.face(), keep.lift());
         RealFxGl.scissor(rect);
         RealFxRenderer.fullscreen();
         RealFxGl.scissor(null);

@@ -10,25 +10,30 @@ import rotp.addons.d4c.network.AbsorbedCorpsePartsPayload;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
-import top.theillusivec4.curios.api.CuriosApi;
-import top.theillusivec4.curios.api.SlotContext;
+import rotp.core.subsystems.entity_useitem.ServerSideLivingClick;
 
 /**
- * Parts in the body (R773 corpse C1, C2, A4): sneak-hold absorption (a plain use stays Curios's), effects while absorbed,
+ * Parts in the body (R773 corpse C1, C2, A4): held-use absorption, effects while absorbed,
  * D4C's corpse_extract, the remains of a dead holder, the guidance line, and first receipt from any route.
  */
 @GameTestHolder(D4CAddon.MOD_ID)
@@ -79,24 +84,18 @@ public final class D4CCorpseBodyGameTests {
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_body_absorb")
-    public static void aSneakingHeldUseAbsorbsAndThePartWorksInTheBody(GameTestHelper helper) {
+    public static void aStandingHeldUseAbsorbsAndThePartWorksInTheBody(GameTestHelper helper) {
         ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-absorb", new Vec3(1.5D, 2.0D, 1.5D));
         ItemStack heart = new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get());
         player.setItemInHand(InteractionHand.MAIN_HAND, heart);
-        SlotContext slot = new SlotContext(D4CCuriosAdapter.SAINT_CORPSE_SLOT, player, 0, false, true);
-        boolean equipsStanding = CuriosApi.getCurio(heart).map(curio -> curio.canEquipFromUse(slot)).orElse(false);
         var plain = heart.use(player.serverLevel(), player, InteractionHand.MAIN_HAND);
-        helper.assertTrue(equipsStanding && !plain.getResult().consumesAction() && !player.isUsingItem(),
-                "a plain use did not stay Curios's equip-from-use");
-        player.setShiftKeyDown(true);
-        boolean equipsSneaking = CuriosApi.getCurio(heart).map(curio -> curio.canEquipFromUse(slot)).orElse(true);
-        heart.use(player.serverLevel(), player, InteractionHand.MAIN_HAND);
-        helper.assertTrue(!equipsSneaking && player.isUsingItem()
-                        && heart.getUseDuration(player) == D4CConfig.absorbTicks(),
-                "a sneaking use did not start the absorption");
-        ItemStack left = heart.finishUsingItem(player.serverLevel(), player);
-        player.setShiftKeyDown(false);
-        helper.assertTrue(left.isEmpty() && D4CSaintCorpse.absorbed(player).contains(id(D4CAddon.SAINT_CORPSE_HEART.get())),
+        helper.assertTrue(!player.isShiftKeyDown() && plain.getResult().consumesAction() && player.isUsingItem()
+                        && player.getUseItemRemainingTicks() == D4CConfig.absorbTicks()
+                        && D4CSaintCorpse.absorbed(player).isEmpty(),
+                "a standing use must start the full absorption hold");
+        D4CCorpseTestPlayers.ticks(player, D4CConfig.absorbTicks());
+        helper.assertTrue(player.getMainHandItem().isEmpty()
+                        && D4CSaintCorpse.hasAbsorbed(player, D4CAddon.SAINT_CORPSE_HEART.get()),
                 "the heart did not sink into the body: " + D4CSaintCorpse.absorbed(player));
         player.setHealth(10.0F);
         D4CCorpseTestPlayers.hungry(player);
@@ -108,6 +107,149 @@ public final class D4CCorpseBodyGameTests {
         helper.assertTrue(health >= 14.0F, "the absorbed heart healed 10 to " + health);
         helper.assertTrue(second.getCount() == 1, "a second heart was absorbed into the same body");
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_body_all_loose")
+    public static void tenLoosePartsEnterTogetherInSilence(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            try (var holder = new D4CRecordingServerPlayer(helper, "d4c-all-loose",
+                    helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)))) {
+                ServerPlayer player = holder.player;
+                PowerClass.STAND.attachGet(player).setStand(D4CAddon.D4C.get());
+                int slot = 0;
+                for (Item part : D4CSaintCorpse.parts()) {
+                    ItemStack stack = new ItemStack(part);
+                    if (stack.is(D4CAddon.SAINT_CORPSE_HEART.get())) stack = D4CCorpseFinderService.finderStack(stack);
+                    if (stack.is(D4CAddon.SAINT_CORPSE_SPINE.get())) D4CCorpseEvents.keepUntilInventorySpace(player, stack);
+                    else player.getInventory().setItem(slot++, stack);
+                }
+                D4CCorpseEvents.reconcileGivenCorpse(player);
+                holder.clear();
+                helper.assertTrue(D4CCorpseEvents.absorbAllSilently(player), "the ten loose parts were refused");
+                wholeBody(helper, registry, player);
+                helper.assertTrue(holder.payloads(AbsorbedCorpsePartsPayload.class).equals(
+                                List.of(new AbsorbedCorpsePartsPayload((1 << D4CSaintCorpse.parts().size()) - 1)))
+                                && D4CCorpseFinderService.hasObtainedThroughFinder(player, D4CAddon.SAINT_CORPSE_HEART.get()),
+                        "the single full mask or the Finder's receipt was missing");
+                silent(helper, holder);
+            }
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_body_all_complete")
+    public static void aCompleteCorpseEntersFromTheCursor(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            var player = D4CCorpseTestPlayers.silent(helper, "d4c-all-cursor", new Vec3(1.5D, 2.0D, 1.5D));
+            PowerClass.STAND.attachGet(player).setStand(D4CAddon.D4C.get());
+            player.containerMenu.setCarried(D4CWholeCorpseGameTests.issued(helper, registry, player));
+            helper.assertTrue(D4CCorpseEvents.absorbAllSilently(player), "the complete corpse was refused");
+            wholeBody(helper, registry, player);
+            helper.assertTrue(registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get()).isEmpty()
+                            && D4CSaintCorpseAwakeningService.receivedBefore(player, "complete_saint_corpse"),
+                    "the wrapper survived or the complete corpse was not recorded");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_body_all_partial")
+    public static void theEyeBundleAndSevenPartsJoinTheAbsorbedHeart(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            var player = D4CCorpseTestPlayers.silent(helper, "d4c-all-heart", new Vec3(1.5D, 2.0D, 1.5D));
+            PowerClass.STAND.attachGet(player).setStand(D4CAddon.D4C.get());
+            Item heart = D4CAddon.SAINT_CORPSE_HEART.get();
+            helper.assertTrue(D4CCorpseEvents.absorb(player, new ItemStack(heart)).isEmpty(), "setup: no heart in the body");
+            var original = registry.body(heart, player.getUUID());
+            int version = original.version();
+            ItemStack eyes = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
+            helper.assertTrue(registry.allocateFromExternal(eyes, player), "setup: no eye bundle");
+            player.getInventory().setItem(0, eyes);
+            int slot = 1;
+            for (Item part : D4CSaintCorpse.parts()) {
+                if (part != heart && !D4CSaintCorpse.isEye(part)) player.getInventory().setItem(slot++, new ItemStack(part));
+            }
+            helper.assertTrue(D4CCorpseEvents.absorbAllSilently(player), "the nine remaining parts were refused");
+            wholeBody(helper, registry, player);
+            helper.assertTrue(registry.instances(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get()).isEmpty()
+                            && registry.body(heart, player.getUUID()) == original && original.version() == version,
+                    "the eye bundle survived or the heart moved a second time");
+            long revision = registry.revision();
+            helper.assertTrue(D4CCorpseEvents.absorbAllSilently(player) && registry.revision() == revision,
+                    "the already whole body was refused or taken in again");
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_body_all_refused")
+    public static void aRefusedLastEyeLeavesAllTenPartsInPlace(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            try (var holder = new D4CRecordingServerPlayer(helper, "d4c-all-refuse",
+                    helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)))) {
+                ServerPlayer player = holder.player;
+                PowerClass.STAND.attachGet(player).setStand(D4CAddon.D4C.get());
+                Item left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
+                int slot = 0;
+                for (Item part : D4CSaintCorpse.parts()) {
+                    if (part != left) player.getInventory().setItem(slot++, new ItemStack(part));
+                }
+                ItemStack eye = new ItemStack(left);
+                helper.assertTrue(registry.allocateFromExternal(eye, player), "setup: no left eye");
+                player.getInventory().setItem(slot, eye);
+                player.containerMenu.setCarried(eye.copy());
+                refused(helper, holder, registry);
+                player.containerMenu.setCarried(ItemStack.EMPTY);
+                var donor = D4CCorpseTestPlayers.silent(helper, "d4c-all-donor", new Vec3(3.5D, 2.0D, 1.5D));
+                StandPower power = PowerClass.STAND.attachGet(donor);
+                power.setStand(D4CAddon.D4C.get());
+                helper.assertTrue(D4CCorpseAwakenings.seal(power, donor, eye), "setup: the eye did not seal a Stand");
+                refused(helper, holder, registry);
+            }
+        });
+        helper.succeed();
+    }
+
+    private static void refused(GameTestHelper helper, D4CRecordingServerPlayer holder, D4CCorpseRegistry registry) {
+        ServerPlayer player = holder.player;
+        var before = player.getInventory().items.stream().map(ItemStack::copy).toList();
+        var cursor = player.containerMenu.getCarried().copy();
+        long revision = registry.revision();
+        holder.clear();
+        helper.assertTrue(!D4CCorpseEvents.absorbAllSilently(player) && D4CSaintCorpse.absorbed(player).isEmpty()
+                        && registry.revision() == revision && ItemStack.matches(cursor, player.containerMenu.getCarried())
+                        && holder.payloads(AbsorbedCorpsePartsPayload.class).isEmpty(),
+                "a refused eye changed the body, registry or cursor");
+        for (int slot = 0; slot < before.size(); slot++) {
+            helper.assertTrue(ItemStack.matches(before.get(slot), player.getInventory().getItem(slot)),
+                    "a refused eye changed slot " + slot);
+        }
+        for (Item part : D4CSaintCorpse.parts()) {
+            helper.assertFalse(D4CSaintCorpseAwakeningService.receivedBefore(player, id(part).toString()),
+                    "a refused eye gave a receipt for " + part);
+        }
+        silent(helper, holder);
+    }
+
+    private static void silent(GameTestHelper helper, D4CRecordingServerPlayer holder) {
+        helper.assertTrue(holder.particles().isEmpty() && holder.count(ClientboundSoundPacket.class) == 0
+                        && holder.count(ClientboundSystemChatPacket.class) == 0,
+                "the absorption sent particles, a sound or a message");
+    }
+
+    private static void wholeBody(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {
+        helper.assertTrue(PowerClass.STAND.get(player).getStandInstance()
+                        .filter(stand -> D4CAddon.D4C.getId().equals(stand.getStandId())).isPresent(),
+                "a receipt replaced the holder's Stand");
+        helper.assertTrue(D4CSaintCorpse.absorbedAll(player) && player.containerMenu.getCarried().isEmpty()
+                        && player.getInventory().items.stream().noneMatch(D4CSaintCorpse::isCorpse)
+                        && D4CCorpseEvents.corpseReturns(player).isEmpty()
+                        && D4CSaintCorpse.absorbed(player).equals(player.getExistingDataOrNull(D4CSaintCorpse.HELD)),
+                "the ten parts did not move from their slots to the body");
+        for (Item part : D4CSaintCorpse.parts()) {
+            var entry = registry.body(part, player.getUUID());
+            helper.assertTrue(entry != null && entry.state() == State.ABSORBED
+                            && D4CSaintCorpseAwakeningService.receivedBefore(player, id(part).toString()),
+                    "missing body entry or receipt for " + part);
+        }
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_body_extract")
@@ -129,7 +271,16 @@ public final class D4CCorpseBodyGameTests {
                             && D4CSaintCorpse.absorbed(target).size() == 2,
                     "a part was pulled out of a Love Train user");
             target.removeEffect(D4CAddon.LOVE_TRAIN);
-            helper.assertTrue(D4CCorpseExtractAbility.extract(user, target), "the extraction failed");
+            // Extraction now credits its player. Allow that player-to-player hit in this mock server.
+            var server = helper.getLevel().getServer();
+            boolean pvp = server.isPvpAllowed();
+            try {
+                server.setPvpAllowed(true);
+                helper.assertTrue(D4CCorpseExtractAbility.extract(user, target), "the extraction failed");
+            }
+            finally {
+                server.setPvpAllowed(pvp);
+            }
             ItemStack taken = user.getInventory().getItem(0);
             helper.assertTrue(D4CSaintCorpse.absorbed(target).size() == 1 && D4CSaintCorpse.isPart(taken.getItem())
                             && registry.entry(taken.getItem()).state() == State.STACK
@@ -138,12 +289,40 @@ public final class D4CCorpseBodyGameTests {
                     "not exactly one real part moved: " + taken + ", left " + D4CSaintCorpse.absorbed(target));
             helper.assertTrue(target.getHealth() <= 20.0F - D4CConfig.extractDamage() + 0.01F,
                     "the extraction did no damage: " + target.getHealth());
+            helper.assertTrue(target.getLastDamageSource() != null && target.getLastDamageSource().getEntity() == user,
+                    "the extraction must credit the D4C user");
             // 6 blocks ahead: a long look ray sees him, the extraction's reach does not
             target.moveTo(user.getX() + 6.0D, target.getY(), user.getZ(), 0.0F, 0.0F);
             helper.assertTrue(D4CPhase2BService.findLookTarget(user, 16.0D, true) == target,
                     "Setup: a 16-block look ray does not see the player 6 blocks ahead: "
                             + D4CPhase2BService.findLookTarget(user, 16.0D, true));
             helper.assertTrue(D4CCorpseExtractAbility.findTarget(user) == null, "a target 6 blocks away was found");
+            user.discard();
+            target.discard();
+        });
+        helper.succeed();
+    }
+
+    // The extraction reaches 4 blocks at size 1; the user's body size scales it.
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_body_extract")
+    public static void d4cPullsAPartOutAsFarAsTheUsersBodySizeReaches(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            ServerPlayer user = D4CCorpseTestPlayers.silent(helper, "d4c-reach-user", new Vec3(1.5D, 2.0D, 1.5D));
+            ServerPlayer target = D4CCorpseTestPlayers.silent(helper, "d4c-reach-target", new Vec3(4.0D, 2.0D, 1.5D));
+            user.moveTo(user.getX(), user.getY(), user.getZ(), -90.0F, 0.0F);
+            user.setYHeadRot(-90.0F);
+            target.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
+            D4CCorpseEvents.scan(target);
+            D4CCorpseEvents.absorb(target, target.getInventory().getItem(0));
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                target.moveTo(user.getX() + 3.2D, user.getY(), user.getZ(), 0.0F, 0.0F);
+                boolean near = D4CCorpseExtractAbility.findTarget(user) == target;
+                target.moveTo(user.getX() + 5.5D, user.getY(), user.getZ(), 0.0F, 0.0F);
+                boolean far = D4CCorpseExtractAbility.findTarget(user) == target;
+                helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                        + " the extraction reached a player 3.2 blocks ahead: " + near + ", 5.5 blocks ahead: " + far);
+            }
             user.discard();
             target.discard();
         });
@@ -163,10 +342,14 @@ public final class D4CCorpseBodyGameTests {
         helper.assertTrue(remains != null && remains.parts().size() == 2, "the remains did not appear");
         helper.assertTrue(remains.interact(owner.player, InteractionHand.MAIN_HAND) == InteractionResult.PASS,
                 "the dead player could draw from his own remains");
+        var steered = EntityType.ZOMBIE.create(helper.getLevel());
+        steered.moveTo(drawer.position());
         int needed = D4CConfig.remainsDrawTicks();
         for (int tick = 0; tick <= needed; tick += 4) {
             int at = tick;
             helper.runAfterDelay(at + 1, () -> {
+                // a creature steered by the drawer holds use as well, and gets nothing
+                ServerSideLivingClick.rightClick(steered, drawer, new EntityHitResult(remains), InteractionHand.MAIN_HAND);
                 remains.interact(drawer, InteractionHand.MAIN_HAND);
                 if (at + 4 <= needed) {
                     helper.assertTrue(drawer.getInventory().isEmpty(),

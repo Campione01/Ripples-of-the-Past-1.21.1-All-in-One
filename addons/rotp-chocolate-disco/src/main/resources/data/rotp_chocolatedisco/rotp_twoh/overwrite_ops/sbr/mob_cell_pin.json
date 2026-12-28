@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "position",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["mob"],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 15,
+  "options": ["pin", "shots"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_chocolatedisco:cell_pin"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

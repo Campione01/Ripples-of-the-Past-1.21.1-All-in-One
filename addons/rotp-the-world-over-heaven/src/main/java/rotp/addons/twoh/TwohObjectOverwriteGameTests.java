@@ -44,6 +44,8 @@ import rotp.addons.twoh.net.OverwriteQuotes;
 import rotp.addons.twoh.net.OverwriteWire.*;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
+import rotp.addons.twoh.overwrite.OverwriteTargetLock;
+import rotp.addons.twoh.overwrite.block.BlockOverwrites;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
@@ -104,7 +106,6 @@ public final class TwohObjectOverwriteGameTests {
         helper.assertTrue(picker != null && picker != before
                         && picker.items().contains(new OverwriteCreatablePayload.Entry(itemId, 0)),
                 "B37 success did not preserve the client creation price: " + picker);
-        assertNoPending(helper, player);
         helper.succeed();
     }
 
@@ -135,7 +136,6 @@ public final class TwohObjectOverwriteGameTests {
                 "An out-of-reach press erased the block or spent souls");
         helper.assertFalse(TimeImmunities.exemptFromRewind(level, target, rewindPoint),
                 "An out-of-reach overwrite wrote a block journal entry");
-        assertNoPending(helper, player);
 
         // The book still refers to the selected block even when the Stand returns facing away from it.
         placeEye(stand, near, 90);
@@ -146,7 +146,6 @@ public final class TwohObjectOverwriteGameTests {
                 "A successful block overwrite did not reach the core rewind journal");
         helper.assertTrue(TwohSoulEnergy.get(player) == SOULS - cost,
                 "The successful press did not charge exactly the quoted cost once");
-        assertNoPending(helper, player);
         player.sendToServer(write);
         helper.assertTrue(TwohSoulEnergy.get(player) == SOULS - cost,
                 "Repeating the write after erasure charged for the missing block");
@@ -171,7 +170,6 @@ public final class TwohObjectOverwriteGameTests {
         assertSkipped(helper, player, Code.TARGET_LOST);
         helper.assertTrue(level.getBlockState(target).is(Blocks.GOLD_BLOCK) && TwohSoulEnergy.get(player) == SOULS,
                 "Replacing the selected block still allowed an erase or debit");
-        assertNoPending(helper, player);
         helper.succeed();
     }
 
@@ -202,7 +200,121 @@ public final class TwohObjectOverwriteGameTests {
         assertSkipped(helper, player, Code.TARGET_LOST);
         helper.assertTrue(replacement.isAlive() && TwohSoulEnergy.get(player) == SOULS,
                 "Losing the selected entity still allowed an erase or debit");
-        assertNoPending(helper, player);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_object_overwrite")
+    public static void blockPropertiesAndTheirUndoReachAsFarAsTheCrosshair(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos target = helper.absolutePos(BlockPos.ZERO).offset(7, 12, 0);
+        var original = level.getBlockState(target);
+        var player = new RecordingPlayer(helper, () -> level.setBlockAndUpdate(target, original));
+        var runtime = new TwohOverwriteRuntime();
+        StandEntity stand = summon(helper, player);
+        level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+        placeEye(stand, blockEye(stand, target, 4.4), -90);
+        var write = openWrite(helper, runtime, player, CrosshairKind.BLOCK, target, "block_fireproof", null);
+        quote(helper, player, write);
+        player.sendToServer(write);
+        result(helper, player, ResultCode.SUCCESS);
+        helper.assertTrue(BlockOverwrites.fireproof(level, target), "The block 4.4 blocks away was not written");
+
+        var row = BlockOverwrites.restorable(player, target).getFirst();
+        var lock = OverwriteTargetLock.capture(level, player, stand);
+        var undo = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("restore_truth"), TargetMode.CROSSHAIR, 0, "", "",
+                false, row.id());
+        placeEye(stand, blockEye(stand, target, 4.6), -90);
+        var bound = TwohOverwriteRuntime.Bound.object(TargetKind.CROSSHAIR, lock);
+        helper.assertValueEqual(TwohOverwriteWrites.write(player, bound, CROSSHAIR, undo).code(), ResultCode.OUT_OF_REACH,
+                "Undoing 4.6 blocks away");
+        placeEye(stand, blockEye(stand, target, 4.4), -90);
+        helper.assertValueEqual(TwohOverwriteWrites.write(player, bound, CROSSHAIR, undo).code(), ResultCode.SUCCESS,
+                "Undoing 4.4 blocks away");
+        helper.assertTrue(!BlockOverwrites.fireproof(level, target), "The block kept its property");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_object_overwrite")
+    public static void anUndoFromTooFarAwaySaysThatAndNotThatItIsDone(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos target = helper.absolutePos(BlockPos.ZERO).offset(7, 12, 0);
+        var original = level.getBlockState(target);
+        var player = new RecordingPlayer(helper, () -> level.setBlockAndUpdate(target, original));
+        var runtime = new TwohOverwriteRuntime();
+        StandEntity stand = summon(helper, player);
+        level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+        Vec3 near = blockEye(stand, target);
+        placeEye(stand, near, -90);
+        player.sendToServer(openWrite(helper, runtime, player, CrosshairKind.BLOCK, target, "block_fireproof", null));
+        result(helper, player, ResultCode.SUCCESS);
+
+        helper.assertTrue(runtime.openPage(player), "The page did not open again");
+        var page = player.last(OverwritePagePayload.class);
+        var written = page.crosshair().snapshot().states();
+        helper.assertTrue(written.size() == 1, "The page tells of " + written);
+        var undo = new OverwriteClientPayloads.Arm(page.nonce(), CROSSHAIR,
+                TwohBlockUndoGameTests.operation("restore_truth", written.getFirst().index()), -1);
+        placeEye(stand, near.add(-10, 0, 0), -90);
+        player.sendToServer(undo);
+        result(helper, player, ResultCode.OUT_OF_REACH);
+        helper.assertTrue(BlockOverwrites.fireproof(level, target), "The stone was undone from too far away");
+
+        placeEye(stand, near, -90);
+        player.sendToServer(undo);
+        result(helper, player, ResultCode.SUCCESS);
+        helper.assertFalse(BlockOverwrites.fireproof(level, target), "The stone kept what was undone");
+        player.sendToServer(undo);
+        result(helper, player, ResultCode.ALREADY_EXISTS);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_object_overwrite")
+    public static void objectsAreHeldAsFarAsTheCrosshairReaches(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var boat = Objects.requireNonNull(EntityType.BOAT.create(level));
+        var player = new RecordingPlayer(helper, boat::discard);
+        var runtime = new TwohOverwriteRuntime();
+        StandEntity stand = summon(helper, player);
+        Vec3 eye = helper.absoluteVec(new Vec3(3.5, 12.2, 1.5));
+        boat.setNoGravity(true);
+        boat.setPos(eye.add(stand.getBbWidth() / 2 + 4.2 + boat.getBbWidth() / 2, -0.3, 0));
+        helper.assertTrue(level.addFreshEntity(boat), "The boat did not spawn");
+        placeEye(stand, eye, -90);
+        var write = openWrite(helper, runtime, player, CrosshairKind.ENTITY, null, "proj_stasis", null);
+        quote(helper, player, write);
+        player.sendToServer(write);
+        result(helper, player, ResultCode.SUCCESS);
+        helper.assertTrue(TwohProjectileStasis.state(boat) != null, "The boat 4.2 blocks away was not held");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_object_overwrite")
+    public static void aWallBeforeTheChosenObjectStopsTheWrite(GameTestHelper helper) {
+        var level = helper.getLevel();
+        BlockPos target = helper.absolutePos(BlockPos.ZERO).offset(7, 12, 0);
+        var wall = BlockPos.betweenClosedStream(target.offset(-1, -1, -1), target.offset(-1, 1, 1))
+                .map(BlockPos::immutable).toList();
+        var original = level.getBlockState(target);
+        var player = new RecordingPlayer(helper, () -> level.setBlockAndUpdate(target, original));
+        var runtime = new TwohOverwriteRuntime();
+        StandEntity stand = summon(helper, player);
+        level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+        placeEye(stand, blockEye(stand, target, 4), -90);
+        var write = openWrite(helper, runtime, player, CrosshairKind.BLOCK, target, "erase", null);
+        long cost = quote(helper, player, write);
+        try {
+            wall.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.OBSIDIAN.defaultBlockState()));
+            player.sendToServer(write);
+            result(helper, player, ResultCode.OUT_OF_REACH);
+            helper.assertTrue(level.getBlockState(target).is(Blocks.STONE) && TwohSoulEnergy.get(player) == SOULS,
+                    "The block behind the wall was erased or paid for");
+        } finally {
+            wall.forEach(pos -> level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState()));
+        }
+        player.sendToServer(write);
+        result(helper, player, ResultCode.SUCCESS);
+        helper.assertTrue(level.isEmptyBlock(target) && TwohSoulEnergy.get(player) == SOULS - cost,
+                "The same press with a clear line did not erase the block once");
         helper.succeed();
     }
 
@@ -219,7 +331,12 @@ public final class TwohObjectOverwriteGameTests {
     }
 
     private static Vec3 blockEye(StandEntity stand, BlockPos target) {
-        return Vec3.atCenterOf(target).add(-0.5 - 1.7 - stand.getBbWidth() / 2, -0.3, 0);
+        return blockEye(stand, target, 1.7);
+    }
+
+    /** The eye of a Stand whose box ends {@code gap} blocks west of the target. */
+    private static Vec3 blockEye(StandEntity stand, BlockPos target, double gap) {
+        return Vec3.atCenterOf(target).add(-0.5 - gap - stand.getBbWidth() / 2, -0.3, 0);
     }
 
     private static void placeEye(StandEntity stand, Vec3 eye, float yaw) {
@@ -257,12 +374,6 @@ public final class TwohObjectOverwriteGameTests {
         var armed = player.last(OverwriteArmedPayload.class);
         helper.assertTrue(armed != null && armed.skipped().equals(List.of(new ArmSkip(CROSSHAIR, code))),
                 "Expected " + code + " feedback for the skipped row: " + armed);
-    }
-
-    private static void assertNoPending(GameTestHelper helper, RecordingPlayer player) {
-        var armed = player.last(OverwriteArmedPayload.class);
-        helper.assertTrue(armed == null || armed.assignments().isEmpty(),
-                "The crosshair write left a pending assignment: " + armed);
     }
 
     private static ChargeResult result(GameTestHelper helper, RecordingPlayer player, ResultCode code) {

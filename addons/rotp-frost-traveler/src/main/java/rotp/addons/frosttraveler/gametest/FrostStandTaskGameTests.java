@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
@@ -20,12 +21,17 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.level.GameType;
@@ -44,6 +50,9 @@ import rotp.addons.frosttraveler.FrostTravelerAddon;
 import rotp.addons.frosttraveler.ability.CreamOperations;
 import rotp.addons.frosttraveler.ability.CreamStandActionAbility;
 import rotp.addons.frosttraveler.ability.CreamStandActionAbility.Operation;
+import rotp.addons.frosttraveler.entity.HealSprayEntity;
+import rotp.addons.frosttraveler.entity.SprayBulletEntity;
+import rotp.addons.frosttraveler.item.CreamSprayerItem;
 import rotp.addons.frosttraveler.state.CreamStarterService;
 import rotp.addons.frosttraveler.state.CreamStarterState;
 import rotp.addons.frosttraveler.state.CreamStarterState.SprayMode;
@@ -73,7 +82,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
  * 1.16 registered give_cs, cs_heal, cs_switch, cs_item_fill, cs_entity_fill and cs_dsg_item as StandEntityActions
  * (InitStands.java:50-54, 57): FULL auto-summon, the IDLE pose and a Stand task. give_cs and cs_switch performed for
  * one tick (give_cs paying staminaCost(1), cs_switch with cooldown(10) and the CS_SHAKE Stand sound); cs_heal
- * (holdType(60), cooldown(20), staminaCostTick(10)) and the fills (holdType()) worked on every held tick;
+ * (holdType(60), cooldown(20)) and the fills (holdType()) worked on every held tick;
  * cs_dsg_item charged for holdToFire(15, false). Also DeformAction.checkTarget's no_cream, cs_def's hidden effects
  * and PutItemAction's ender eye used up without a stronghold.
  */
@@ -371,9 +380,9 @@ public final class FrostStandTaskGameTests {
             helper.assertTrue(!scene.power.isAbilityOnCooldown(name),
                     "1.16 cs_heal was holdOnly: no cooldown at the press");
             scene.tick(5);
-            helper.assertTrue(Math.abs(scene.player.getHealth() - 11.25F) < EPS && state.ammo() == ammo - 5
+            helper.assertTrue(Math.abs(scene.player.getHealth() - 11.25F) < EPS && state.ammo() == ammo - 25
                             && sprays.getAndSet(0) == 5,
-                    "1.16 Healing.standTickPerform healed 0.25, used one cream and sprayed on each of the 5 held"
+                    "Self-healing restores 0.25 HP and spends five cream on each of the 5 held"
                             + " ticks; health " + scene.player.getHealth() + ", ammo " + state.ammo()
                             + ", sprays " + sprays.get());
             scene.release();
@@ -385,13 +394,15 @@ public final class FrostStandTaskGameTests {
 
             // held on, it stops by itself after 60 ticks
             scene.player.setHealth(1.0F);
+            state.setAmmo(CreamStarterState.MAX_AMMO);
+            scene.power.setStamina(scene.power.getMaxStamina());
             ammo = state.ammo();
             action = scene.press(heal, InputMethod.HOLD);
             int ticks = 0;
             for (; ticks < 70 && scene.stand().getCurStandAction() == action; ticks++) {
                 scene.stand().getStandActionComponent().tick();
             }
-            helper.assertTrue(action.isOver() && state.ammo() == ammo - CreamOperations.SELF_HEAL_MAX_TICKS
+            helper.assertTrue(action.isOver() && ticks == 60 && state.ammo() == ammo - 300
                             && Math.abs(scene.player.getHealth() - 16.0F) < EPS
                             && scene.power.isAbilityOnCooldown(name),
                     "1.16 holdType(60): the held heal worked 60 ticks, then stopped with its cooldown; ammo used "
@@ -399,17 +410,16 @@ public final class FrostStandTaskGameTests {
             AbilityInput.keyRelease(KEY, scene.player);
             scene.power.setAbilityCooldown(name, 0);
 
-            // 5 stamina: no heal, the cream is still used, the bar drops to 0 and the hold goes on
+            // A shortage during a hold ends it before the next payment.
             scene.player.setHealth(10.0F);
-            scene.power.setStamina(5.0F);
             ammo = state.ammo();
             action = scene.press(heal, InputMethod.HOLD);
+            scene.power.setStamina(7.0F);
             scene.tick(1);
-            helper.assertTrue(scene.player.getHealth() == 10.0F && state.ammo() == ammo - 1
-                            && scene.power.getStamina() == 0.0F && !action.isOver(),
-                    "1.16 Healing healed only above 9 stamina and StandEntityTask paid staminaCostTick(10) anyway;"
-                            + " health " + scene.player.getHealth() + ", ammo used " + (ammo - state.ammo())
-                            + ", stamina " + scene.power.getStamina() + ", over " + action.isOver());
+            helper.assertTrue(scene.player.getHealth() == 10.0F && state.ammo() == ammo
+                            && scene.power.getStamina() == 7.0F && action.isOver()
+                            && scene.power.getAbilityCooldown(name) == 20,
+                    "Insufficient stamina must stop the heal with no payment or healing");
             scene.release();
             helper.succeed();
         }
@@ -422,7 +432,7 @@ public final class FrostStandTaskGameTests {
     public static void aHitOverTenStopsTheHeldHealWithItsCooldown(GameTestHelper helper) {
         try (Scene scene = new Scene(helper)) {
             CreamStandActionAbility heal = scene.ability(FrostTravelerAddon.CS_HEAL_NAME, Operation.HEAL);
-            scene.player.setHealth(20.0F);
+            scene.player.setHealth(18.0F);
             EntityActionInstance action = scene.press(heal, InputMethod.HOLD);
             scene.tick(1);
             scene.player.hurt(scene.player.damageSources().generic(), 10.0F);
@@ -841,14 +851,12 @@ public final class FrostStandTaskGameTests {
                 helper.assertTrue(deform.checkConditions(scene.power).isPositive(),
                         "a cow off the line of sight must not stop cs_deform");
 
-                // past the 3-block entity reach vanilla made the crosshair a miss
+                // The nearer bars are just inside three blocks. The farther ones were within the old 4.5 reach.
                 helper.getLevel().setBlockAndUpdate(near, Blocks.AIR.defaultBlockState());
                 helper.getLevel().setBlockAndUpdate(far, Blocks.IRON_BARS.defaultBlockState());
-                helper.assertTrue(deform.checkConditions(scene.power).isPositive(),
-                        "setup: cs_deform cannot go through the farther bars");
-                cow.moveTo(scene.at(5.1D, 12.5D, 1.5D));
-                helper.assertTrue(!deform.checkConditions(scene.power).isPositive(),
-                        "1.16's crosshair missed with a cow past the entity reach before the bars; cs_deform went on");
+                helper.assertTrue(!deform.checkConditions(scene.power).isPositive()
+                                && CreamOperations.aimedBlock(scene.player) == null,
+                        "Deform must refuse an unobstructed entrance beyond three blocks");
                 helper.getLevel().setBlockAndUpdate(far, Blocks.AIR.defaultBlockState());
 
                 // a creature that steps in during the charge ends it unfired
@@ -859,11 +867,20 @@ public final class FrostStandTaskGameTests {
                         "setup: cs_deform did not charge; got " + action.getPhase());
                 scene.tick(2);
                 cow.moveTo(scene.at(3.0D, 12.5D, 1.5D));
+                scene.turn(180.0F, 0.0F);
                 scene.tick(2);
                 helper.assertTrue(action.isOver() && scene.player.position().distanceToSqr(start) < 1.0E-6D,
-                        "1.16 tickHeldAction rechecked the crosshair target and stopped the held cs_deform; over "
+                        "A cow blocking the original entrance must cancel Deform even after a turn; over "
                                 + action.isOver() + ", user at " + scene.player.position());
                 scene.release();
+                cow.moveTo(scene.at(3.0D, 12.5D, 3.5D));
+                scene.turn(-90.0F, 0.0F);
+                action = scene.press(deform, InputMethod.HOLD);
+                Vec3 away = scene.at(1.0D, 12.0D, 1.5D);
+                scene.player.setPos(away);
+                scene.runToEnd(action);
+                helper.assertTrue(scene.player.position().distanceToSqr(away) < 1.0E-6D,
+                        "Stepping beyond three blocks from the pressed entrance must cancel Deform");
             }
             finally {
                 cow.discard();
@@ -898,6 +915,31 @@ public final class FrostStandTaskGameTests {
         }
     }
 
+    // The injection reaches 4.5 blocks from the eyes at size 1; the user's body size scales it.
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void injectionReachesByTheUsersBodySize(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            scene.turn(0.0F, -90.0F);
+            Cow cow = scene.addCow(scene.player.position().add(0.0D, 5.0D, 0.0D));
+            try {
+                for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                    scene.player.getAttribute(Attributes.SCALE).setBaseValue(size);
+                    Vec3 eyes = scene.player.getEyePosition();
+                    cow.setPos(eyes.add(0.0D, 3.6D, 0.0D));
+                    boolean near = CreamOperations.injectionTarget(scene.player) == cow;
+                    cow.setPos(eyes.add(0.0D, 6.0D, 0.0D));
+                    boolean far = CreamOperations.injectionTarget(scene.player) == cow;
+                    helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                            + " the injection reached a cow 3.6 blocks up: " + near + ", 6 blocks up: " + far);
+                }
+            }
+            finally {
+                cow.discard();
+            }
+            helper.succeed();
+        }
+    }
+
     // 1.16 FillingEntities took an OUTLINE ray: a short grass within 3 blocks was a block hit, which fills nothing;
     // only a ray that missed filled from the user.
     @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
@@ -918,6 +960,318 @@ public final class FrostStandTaskGameTests {
             }
             finally {
                 helper.getLevel().setBlockAndUpdate(grass, Blocks.AIR.defaultBlockState());
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void independentInfusionSlotCommitsOnePotionAfterTheWindup(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var slots = hotbarSlots(scene);
+            var mode = slots.get(1);
+            helper.assertTrue(slots.size() == 8 && FrostTravelerAddon.CS_SWITCH_NAME.equals(mode.get(null).get(InputMethod.CLICK))
+                            && mode.size() == 1 && mode.get(null).size() == 1
+                            && FrostTravelerAddon.CS_HEAL_NAME.equals(slots.get(2).get(null).get(InputMethod.HOLD))
+                            && !scene.power.getMoveset().abilities.containsKey("cs_auto_heal"),
+                    "Only the dedicated third slot heals. Switch Mode must have a single tap binding");
+            var infusion = slots.get(7).get(null).get(InputMethod.CLICK);
+            helper.assertTrue(FrostTravelerAddon.CS_PUT_EFFECT_NAME.equals(infusion),
+                    "Infuse Spray must be an unmodified click on slot eight");
+            CreamStandActionAbility load = scene.ability(infusion, Operation.PUT_EFFECT);
+            CreamStarterState state = CreamStarterService.state(scene.player);
+            ItemStack can = scene.player.getMainHandItem();
+            helper.assertTrue(!load.checkConditions(scene.power).isPositive(),
+                    "An empty other hand was accepted for a potion infusion");
+            ItemStack potion = new ItemStack(Items.POTION);
+            potion.set(DataComponents.POTION_CONTENTS, new PotionContents(Potions.SWIFTNESS));
+            scene.player.setItemInHand(InteractionHand.OFF_HAND, potion);
+            EntityActionInstance changed = scene.press(load, InputMethod.CLICK);
+            scene.tick(4);
+            helper.assertTrue(changed.getPhase() == ActionPhase.WINDUP && changed.getCurPhaseLength() == 10
+                            && state.infusion() == null && potion.getCount() == 1,
+                    "A potion was consumed before the ten-tick windup ended");
+            scene.player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STONE));
+            scene.tick(1);
+            helper.assertTrue(changed.isOver(), "Swapping out the potion must abort on the next windup tick");
+            scene.runToEnd(changed);
+            helper.assertTrue(state.infusion() == null && scene.player.getOffhandItem().is(Items.STONE)
+                            && scene.bottles().isEmpty(), "Changing to stone during windup spent or loaded it");
+            scene.player.setItemInHand(InteractionHand.OFF_HAND, can);
+            scene.player.setItemInHand(InteractionHand.MAIN_HAND, potion);
+            scene.runToEnd(scene.press(load, InputMethod.CLICK));
+            List<ItemEntity> bottles = scene.bottles();
+            try {
+                helper.assertTrue(state.infusion() != null && state.infusion().shots() == 60
+                                && state.infusion().equals(can.get(FrostTravelerAddon.SPRAY_INFUSION))
+                                && state.mode() == SprayMode.ATTACK && state.ammo() == CreamStarterState.DEFAULT_AMMO
+                                && potion.isEmpty() && scene.player.getInventory().countItem(Items.GLASS_BOTTLE) == 1
+                                && bottles.isEmpty(),
+                        "The off-hand sprayer must load exactly sixty doses, spend one potion and return one bottle");
+                var provider = helper.getLevel().registryAccess();
+                CreamStarterState restored = new CreamStarterState();
+                restored.deserializeNBT(provider, state.serializeNBT(provider));
+                helper.assertTrue(state.infusion().equals(restored.infusion())
+                                && state.infusion().equals(CreamStarterService.createOwnedSprayer(scene.player)
+                                        .get(FrostTravelerAddon.SPRAY_INFUSION)),
+                        "Recreating the owner or sprayer lost the infused potion or charges");
+            } finally {
+                bottles.forEach(ItemEntity::discard);
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void emptyTankKeepsPotionBeforeAndAfterWindup(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var state = CreamStarterService.state(scene.player);
+            var load = scene.ability(FrostTravelerAddon.CS_PUT_EFFECT_NAME, Operation.PUT_EFFECT);
+            ItemStack potion = new ItemStack(Items.POTION);
+            potion.set(DataComponents.POTION_CONTENTS, new PotionContents(Potions.POISON));
+            scene.player.setItemInHand(InteractionHand.OFF_HAND, potion);
+            var action = scene.press(load, InputMethod.CLICK);
+            scene.tick(3);
+            state.setAmmo(0);
+            scene.tick(1);
+            helper.assertTrue(action.isOver() && !CreamOperations.canBegin(scene.player, Operation.PUT_EFFECT)
+                            && "jojo.message.action_condition.no_meat".equals(key(load.checkConditions(scene.power))),
+                    "An empty tank must cancel the windup and refuse a new load with no_meat");
+            CreamOperations.loadPotion(scene.player);
+            helper.assertTrue(potion.getCount() == 1 && state.infusion() == null
+                            && scene.player.getInventory().countItem(Items.GLASS_BOTTLE) == 0 && scene.bottles().isEmpty(),
+                    "An empty tank spent a potion or produced a bottle");
+            scene.release();
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void infusionRequiresAnEffectiveDrinkablePotion(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var state = CreamStarterService.state(scene.player);
+            state.infuse(new PotionContents(Potions.HEALING));
+            var original = state.infusion();
+            for (var invalid : List.of(Items.POTION, Items.SPLASH_POTION, Items.LINGERING_POTION)) {
+                var bottle = new ItemStack(invalid);
+                scene.player.setItemInHand(InteractionHand.OFF_HAND, bottle);
+                for (var contents : invalid == Items.POTION ? List.of(Potions.WATER, Potions.AWKWARD,
+                        Potions.MUNDANE, Potions.THICK) : List.of(Potions.SWIFTNESS)) {
+                    bottle.set(DataComponents.POTION_CONTENTS, new PotionContents(contents));
+                    helper.assertTrue(!CreamOperations.canBegin(scene.player, Operation.PUT_EFFECT),
+                            "Invalid potion was accepted at press");
+                    CreamOperations.loadPotion(scene.player);
+                    helper.assertTrue(bottle.getCount() == 1 && state.infusion() == original
+                                    && scene.player.getInventory().countItem(Items.GLASS_BOTTLE) == 0
+                                    && scene.bottles().isEmpty(),
+                            "An invalid bottle replaced the current infusion or returned glass");
+                }
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void fullInventoryDropsOnlyTheReturnedBottle(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var inventory = scene.player.getInventory();
+            for (int slot = 1; slot < 36; slot++) {
+                inventory.setItem(slot, new ItemStack(Items.STONE, 64));
+            }
+            ItemStack potion = new ItemStack(Items.POTION);
+            potion.set(DataComponents.POTION_CONTENTS, new PotionContents(Potions.POISON));
+            scene.player.setItemInHand(InteractionHand.OFF_HAND, potion);
+            CreamOperations.loadPotion(scene.player);
+            var bottles = scene.bottles();
+            try {
+                helper.assertTrue(potion.isEmpty() && bottles.size() == 1 && bottles.getFirst().getItem().getCount() == 1
+                                && inventory.countItem(Items.GLASS_BOTTLE) == 0,
+                        "A full inventory must return exactly one bottle at the user's feet");
+            } finally {
+                bottles.forEach(ItemEntity::discard);
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void depletedFleshCannotRestoreOldMedicineOnRefill(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var state = CreamStarterService.state(scene.player);
+            state.setAmmo(52);
+            state.infuse(new PotionContents(Potions.POISON));
+            helper.assertTrue(state.infusion().shots() == 52, "Infusion exceeded its carrier");
+            helper.assertTrue(CreamOperations.createDisguiseItem(scene.player) && state.ammo() == 2
+                            && state.infusion().shots() == 2, "Making a mask left more doses than flesh");
+            state.consumeAmmo(2);
+            state.setAmmo(80);
+            helper.assertTrue(state.infusion() == null, "A refill restored exhausted medicine");
+            state.infuse(new PotionContents(Potions.SWIFTNESS));
+            state.setAmmo(0);
+            helper.assertTrue(state.infusion() == null, "Setting the tank to empty kept a dose");
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void missedInfusedShotSpendsOneUseAndCreativeKeepsDurability(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var state = CreamStarterService.state(scene.player);
+            state.setAmmo(3);
+            state.infuse(new PotionContents(Potions.POISON));
+            var miss = scene.fire(SprayBulletEntity.class);
+            miss.discard();
+            helper.assertTrue(state.ammo() == 2 && state.infusion().shots() == 2,
+                    "Emission must spend one dose, even on a miss and even when all flesh carries medicine");
+            state.setAmmo(10);
+            scene.player.getAbilities().instabuild = true;
+            var creative = scene.fire(SprayBulletEntity.class);
+            creative.discard();
+            helper.assertTrue(state.ammo() == 9 && state.infusion().shots() == 2,
+                    "Creative firing must retain durability while spending flesh");
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void beneficialSpraySpendsOnlyOnHealAndDilutesTheLastDose(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var state = CreamStarterService.state(scene.player);
+            state.setAmmo(1);
+            state.infuse(new PotionContents(Potions.SWIFTNESS)
+                    .withEffectAdded(new MobEffectInstance(MobEffects.HEAL, 1)));
+            state.setAmmo(10);
+            Cow cow = scene.addCow(scene.at(3.5D, 12, 1.5D));
+            try {
+                cow.setHealth(4.0F);
+                scene.sprayAt(cow, SprayBulletEntity.class);
+                helper.assertTrue(!cow.hasEffect(MobEffects.MOVEMENT_SPEED) && cow.getHealth() < 4.0F
+                                && state.infusion().shots() == 1 && state.ammo() == 9,
+                        "Attack spray spent or delivered beneficial medicine");
+                cow.setHealth(4.0F);
+                state.toggleMode();
+                scene.sprayAt(cow, HealSprayEntity.class);
+                var speed = cow.getEffect(MobEffects.MOVEMENT_SPEED);
+                helper.assertTrue(speed != null && speed.getDuration() == 450 && cow.getHealth() == 5.5F,
+                        "The last dose must give 3600/8 ticks and 0.5 base plus 1 instant HP");
+                helper.assertTrue(state.ammo() == 8 && state.infusion() == null
+                                && scene.player.getMainHandItem().get(FrostTravelerAddon.SPRAY_INFUSION) == null,
+                        "The last dose must leave the tank and the synchronized can");
+            } finally {
+                cow.discard();
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void mixedSprayUsesAttackOnlyAndFloorsShortEffects(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var state = CreamStarterService.state(scene.player);
+            state.infuse(new PotionContents(Potions.SWIFTNESS)
+                    .withEffectAdded(new MobEffectInstance(MobEffects.POISON, 40)));
+            state.toggleMode();
+            Cow cow = scene.addCow(scene.at(3.5D, 12, 1.5D));
+            try {
+                cow.setHealth(4.0F);
+                scene.sprayAt(cow, HealSprayEntity.class);
+                helper.assertTrue(cow.getHealth() == 4.5F && !cow.hasEffect(MobEffects.POISON)
+                                && !cow.hasEffect(MobEffects.MOVEMENT_SPEED) && state.infusion().shots() == 60,
+                        "Healing mode must not carry or spend a mixed dose");
+                state.toggleMode();
+                scene.sprayAt(cow, SprayBulletEntity.class);
+                var poison = cow.getEffect(MobEffects.POISON);
+                helper.assertTrue(poison != null && poison.getDuration() == 20 && cow.hasEffect(MobEffects.MOVEMENT_SPEED)
+                                && state.infusion().shots() == 59 && state.infusion().equals(
+                                        scene.player.getMainHandItem().get(FrostTravelerAddon.SPRAY_INFUSION)),
+                        "Attack must deliver the mixed dose, floor its duration and spend one use");
+            } finally {
+                cow.discard();
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void selfHealEndsOnFullHealthShortFleshOrShortStamina(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var heal = scene.ability(FrostTravelerAddon.CS_HEAL_NAME, Operation.HEAL);
+            var state = CreamStarterService.state(scene.player);
+            state.setAmmo(100);
+            state.infuse(new PotionContents(Potions.SWIFTNESS));
+            scene.power.setStamina(8.0F);
+            scene.player.setHealth(10.0F);
+            var held = scene.press(heal, InputMethod.HOLD);
+            scene.tick(1);
+            helper.assertTrue(held.isOver() && scene.player.getHealth() == 10.25F && state.ammo() == 95
+                            && scene.power.getStamina() == 0 && scene.power.getAbilityCooldown(heal.name()) == 20
+                            && state.infusion().shots() == 60 && !scene.player.hasEffect(MobEffects.MOVEMENT_SPEED),
+                    "The last paid graft must end immediately without using a dose");
+            scene.release();
+            scene.power.setAbilityCooldown(heal.name(), 0);
+            helper.assertTrue(!heal.checkConditions(scene.power).isPositive(), "Zero stamina allowed a new graft");
+            scene.power.setStamina(40);
+            scene.player.setHealth(scene.player.getMaxHealth() - 0.25F);
+            held = scene.press(heal, InputMethod.HOLD);
+            scene.tick(1);
+            helper.assertTrue(held.isOver() && scene.player.getHealth() == scene.player.getMaxHealth()
+                            && scene.power.getStamina() == 32 && state.ammo() == 90, "Full health did not end the hold");
+            scene.release();
+            scene.power.setAbilityCooldown(heal.name(), 0);
+            helper.assertTrue(!heal.checkConditions(scene.power).isPositive(), "Full health allowed a new graft");
+            scene.player.setHealth(10);
+            state.setAmmo(9);
+            held = scene.press(heal, InputMethod.HOLD);
+            scene.tick(1);
+            helper.assertTrue(held.isOver() && state.ammo() == 4 && state.infusion().shots() == 4
+                            && scene.power.getStamina() == 24 && scene.player.getHealth() == 10.25F,
+                    "A graft must stop below five flesh and clamp the remaining medicine");
+            scene.release();
+            scene.power.setAbilityCooldown(heal.name(), 0);
+            helper.assertTrue("jojo.message.action_condition.no_meat".equals(key(heal.checkConditions(scene.power))),
+                    "Insufficient flesh must refuse a new graft");
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void deformRechecksGlassAndLandsInThePoseThatFits(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var deform = scene.ability(FrostTravelerAddon.CS_DEFORM_NAME, Operation.DEFORM);
+            BlockPos bars = scene.block(2, 13, 1);
+            BlockPos exit = bars.east();
+            ServerLevel level = helper.getLevel();
+            Vec3 start = scene.player.position();
+            scene.turn(-90.0F, 0.0F);
+            level.setBlockAndUpdate(bars, Blocks.IRON_BARS.defaultBlockState());
+            level.setBlockAndUpdate(exit.below(), Blocks.STONE.defaultBlockState());
+            try {
+                var entry = CreamOperations.deformSource(scene.player);
+                EntityActionInstance action = scene.press(deform, InputMethod.HOLD);
+                scene.tick(3);
+                level.setBlockAndUpdate(exit, Blocks.GLASS.defaultBlockState());
+                scene.runToEnd(action);
+                helper.assertTrue(scene.player.position().distanceToSqr(start) < EPS
+                                && !deform.checkConditions(scene.power).isPositive()
+                                && !CreamOperations.deform(scene.player, entry),
+                        "Glass filling the exit during the charge must prevent the teleport");
+                level.setBlockAndUpdate(exit, Blocks.STONE_SLAB.defaultBlockState());
+                level.setBlockAndUpdate(exit.above(2), Blocks.STONE.defaultBlockState());
+                scene.runToEnd(scene.press(deform, InputMethod.HOLD));
+                helper.assertTrue(scene.player.getPose() == Pose.CROUCHING && scene.player.position()
+                                .distanceToSqr(Vec3.atBottomCenterOf(exit).add(0, 0.5D, 0)) < EPS
+                                && level.noCollision(scene.player, scene.player.getBoundingBox().deflate(1.0E-7D)),
+                        "A slab with 1.5 blocks of headroom requires a crouching exit at the actual slab surface");
+                scene.player.setPos(start);
+                level.setBlockAndUpdate(exit, Blocks.AIR.defaultBlockState());
+                level.setBlockAndUpdate(exit.above(), Blocks.STONE.defaultBlockState());
+                helper.assertTrue(CreamOperations.deform(scene.player, entry) && scene.player.getPose() == Pose.SWIMMING
+                                && level.noCollision(scene.player, scene.player.getBoundingBox().deflate(1.0E-7D)),
+                        "A one-block opening requires a clear crawling pose");
+            } finally {
+                for (BlockPos pos : List.of(bars, exit.below(), exit, exit.above(), exit.above(2))) {
+                    level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+                }
             }
             helper.succeed();
         }
@@ -947,10 +1301,10 @@ public final class FrostStandTaskGameTests {
                 : null;
     }
 
-    private static final class Scene implements AutoCloseable {
+    static final class Scene implements AutoCloseable {
         private final GameTestHelper helper;
-        private final Player player;
-        private final StandPower power;
+        final Player player;
+        final StandPower power;
         private ConditionCheck lastCheck;
         private HeldInputEntry lastHeld;
 
@@ -958,11 +1312,14 @@ public final class FrostStandTaskGameTests {
             this(helper, false);
         }
 
-        private Scene(GameTestHelper helper, boolean serverPlayer) {
+        Scene(GameTestHelper helper, boolean serverPlayer) {
+            this(helper, serverPlayer ? FakePlayerFactory.get(helper.getLevel(),
+                    new GameProfile(UUID.randomUUID(), "FrostStandTaskServer")) : null);
+        }
+
+        Scene(GameTestHelper helper, FakePlayer fake) {
             this.helper = helper;
-            if (serverPlayer) {
-                FakePlayer fake = FakePlayerFactory.get(helper.getLevel(),
-                        new GameProfile(UUID.randomUUID(), "FrostStandTaskServer"));
+            if (fake != null) {
                 fake.setGameMode(GameType.SURVIVAL);
                 player = fake;
             }
@@ -998,6 +1355,35 @@ public final class FrostStandTaskGameTests {
             return power.getSummonedStandEntity();
         }
 
+        List<ItemEntity> bottles() {
+            return helper.getLevel().getEntitiesOfClass(ItemEntity.class, player.getBoundingBox().inflate(0.5D),
+                    entity -> entity.getItem().is(Items.GLASS_BOTTLE));
+        }
+
+        private <T extends rotp.core.customobjects.entity_projectile.ModdedProjectileEntity>
+                T fire(Class<T> type) {
+            ServerLevel level = helper.getLevel();
+            CreamSprayerItem item = FrostTravelerAddon.CREAM_STARTER_ITEM.get();
+            turn(-90.0F, 0.0F);
+            item.use(level, player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(player.isUsingItem(), "Could not start the real sprayer");
+            item.onUseTick(level, player, player.getMainHandItem(), CreamSprayerItem.USE_DURATION);
+            player.stopUsingItem();
+            List<T> shots = level.getEntitiesOfClass(type, player.getBoundingBox().inflate(1.0D),
+                    shot -> shot.getOwner() == player);
+            helper.assertTrue(shots.size() == 1, "Expected one " + type.getSimpleName() + " at the nozzle");
+            return shots.getFirst();
+        }
+
+        private <T extends rotp.core.customobjects.entity_projectile.ModdedProjectileEntity>
+                void sprayAt(Cow cow, Class<T> type) {
+            T shot = fire(type);
+            // Remove the item's random spread while preserving its actual spawn and damage path.
+            shot.setDeltaMovement(cow.getBoundingBox().getCenter().subtract(shot.position()));
+            shot.tick();
+            helper.assertTrue(shot.isRemoved(), "A direct spray did not hit the target");
+        }
+
         private Cow addCow(Vec3 pos) {
             Cow added = EntityType.COW.create(helper.getLevel());
             helper.assertTrue(added != null, "Could not create a cow");
@@ -1013,7 +1399,7 @@ public final class FrostStandTaskGameTests {
             return inArea(helper.absoluteVec(new Vec3(x, y, z)));
         }
 
-        private BlockPos block(int x, int y, int z) {
+        BlockPos block(int x, int y, int z) {
             BlockPos pos = helper.absolutePos(new BlockPos(x, y, z));
             inArea(Vec3.atCenterOf(pos));
             return pos;
@@ -1046,14 +1432,14 @@ public final class FrostStandTaskGameTests {
             return count;
         }
 
-        private CreamStandActionAbility ability(String name, Operation operation) {
+        CreamStandActionAbility ability(String name, Operation operation) {
             Ability ability = power.getAbility(name);
             helper.assertTrue(ability instanceof CreamStandActionAbility action && action.operation() == operation,
                     "1.16 " + name + " was a StandEntityAction; the moveset has " + ability);
             return (CreamStandActionAbility) ability;
         }
 
-        private void turn(float yaw, float pitch) {
+        void turn(float yaw, float pitch) {
             player.setYRot(yaw);
             player.yRotO = yaw;
             player.setYHeadRot(yaw);
@@ -1147,7 +1533,7 @@ public final class FrostStandTaskGameTests {
             LivingComponentAction.getComponent(stand()).setAction(null, player, SyncType.NO_SYNC);
         }
 
-        private EntityActionInstance press(CreamStandActionAbility ability, InputMethod input) {
+        EntityActionInstance press(CreamStandActionAbility ability, InputMethod input) {
             ConditionCheck check = ability.checkConditions(power);
             helper.assertTrue(check.isPositive(), "setup: " + ability.name() + " cannot be used here: "
                     + key(check));
@@ -1160,21 +1546,21 @@ public final class FrostStandTaskGameTests {
             return action;
         }
 
-        private void tick(int ticks) {
+        void tick(int ticks) {
             for (int tick = 0; tick < ticks; tick++) {
                 stand().getStandActionComponent().tick();
             }
         }
 
         // the release reaches the action now; the Stand clears a stopped action on its next tick
-        private void release() {
+        void release() {
             AbilityInput.keyRelease(KEY, player);
             if (stand().getCurStandAction() != null && stand().getCurStandAction().isOver()) {
                 stand().getStandActionComponent().tick();
             }
         }
 
-        private void runToEnd(EntityActionInstance action) {
+        void runToEnd(EntityActionInstance action) {
             for (int tick = 0; tick < 40 && stand().getCurStandAction() == action; tick++) {
                 stand().getStandActionComponent().tick();
             }

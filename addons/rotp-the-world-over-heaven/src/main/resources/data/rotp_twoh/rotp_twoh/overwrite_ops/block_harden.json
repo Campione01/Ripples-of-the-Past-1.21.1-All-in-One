@@ -8,7 +8,7 @@
     "block"
   ],
   "beneficial": true,
-  "base_cost": 3,
+  "base_cost": 80,
   "options": [
     "unbreakable"
   ],
@@ -19,9 +19,9 @@
     "cube2",
     "cube3"
   ],
-  "params": {},
+  "params": {"further_block_base_cost": 3},
   "voice": "release",
   "category": "block",
-  "realm_price": "none",
+  "realm_price": "bound",
   "batch": true
 }

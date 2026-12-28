@@ -64,7 +64,7 @@ public final class OverwriteScarcityGameTests {
                 """));
         try (var resources = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(older, newer))) {
             var table = OverwriteScarcity.build(resources, List.of(), helper.getLevel().registryAccess(),
-                    OverwriteTuning.DEFAULT, Set.of(), errors::add);
+                    OverwriteTuning.DEFAULT, Set.of(), reason -> errors.add(reason.get()));
             assertValue(helper, table.item(Items.DIAMOND), 40, Layer.OVERRIDE, "exact override before later tag");
             assertValue(helper, table.item(Items.EMERALD), 37, Layer.OVERRIDE, "later common gems tag");
             assertValue(helper, table.item(Items.IRON_INGOT), 16, Layer.OVERRIDE, "pack and same-pack file precedence");
@@ -157,7 +157,7 @@ public final class OverwriteScarcityGameTests {
             Collection<RecipeHolder<?>> recipes, Set<ResourceLocation> outside) {
         var errors = new ArrayList<String>();
         var result = OverwriteScarcity.build(resources, recipes, helper.getLevel().registryAccess(),
-                OverwriteTuning.DEFAULT, outside, errors::add);
+                OverwriteTuning.DEFAULT, outside, reason -> errors.add(reason.get()));
         helper.assertTrue(errors.isEmpty(), "O21 scarcity fixture could not load: " + errors);
         return result;
     }

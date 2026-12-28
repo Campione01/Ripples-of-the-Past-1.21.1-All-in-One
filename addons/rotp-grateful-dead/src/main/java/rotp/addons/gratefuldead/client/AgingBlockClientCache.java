@@ -71,7 +71,7 @@ public final class AgingBlockClientCache {
     }
 
     public static float getProgress(BlockPos position) {
-        if (position == null) {
+        if (position == null || ENTRIES.isEmpty()) {
             return 0.0F;
         }
         Entry entry = ENTRIES.get(position);
@@ -142,7 +142,7 @@ public final class AgingBlockClientCache {
     /** 0.1.13: the radius the aura has grown to, at least 1 for its visuals. */
     static double auraRadius(Player player) {
         return Math.max(
-                1.0D, AgingService.auraRadius(auraTicks(player)));
+                1.0D, AgingService.auraRadius(player, auraTicks(player)));
     }
 
     static boolean hasWarmActiveAura(Player player) {

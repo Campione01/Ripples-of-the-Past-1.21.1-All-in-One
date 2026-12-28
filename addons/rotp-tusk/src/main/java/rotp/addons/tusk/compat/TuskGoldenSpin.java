@@ -8,6 +8,7 @@ import java.util.WeakHashMap;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.horse.AbstractHorse;
@@ -104,7 +105,7 @@ public final class TuskGoldenSpin {
                     20, 0.4, 0.4, 0.4, 0.4);
             if (mountId != null && view.voicedMount == null) {
                 view.voicedMount = mountId;
-                level.playSound(null, user, TuskAddon.JOHNNY_GOLDEN_SPIN.get(), user.getSoundSource(), 1.0F, 1.0F);
+                level.playSound(null, user, TuskAddon.JOHNNY_GOLDEN_SPIN.get(), SoundSource.VOICE, 1.0F, 1.0F);
             }
         }
 

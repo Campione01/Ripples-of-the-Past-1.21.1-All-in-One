@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-diver-down`, mod id `rotp_dd`, version `1.1.2.1-port.32`.
+- Module: `rotp-diver-down`, mod id `rotp_dd`, version `1.1.2.1-port.33`.
 - Original 1.16.5 add-on: `RotP-怒海潜将-1.1.2.1.0.jar` (RotP Diver Down, mod id `rotp_dd`), by HK47bot, Agamatius (sounds), FriendlyCoop (suggestion author); declared license: GNU GPL v3.0; SHA-256 `A9C2171E9A953AC19AB929411B537C4FF241ED1C425F2A07B9B5E3D3F4F4F1C9`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-03); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -34,10 +34,10 @@ inventory/trade fallthrough while preserving the intended player-facing
 behavior.
 
 The active visual chain is `DiverDownNewRenderer` to `DiverDownNewModel` to
-`diver_down.png`. The 128x128 active texture was upgraded to a physical
-256x256 atlas with authored per-texel material, edge, and joint-island detail.
-It is not an interpolated or four-pixel replicated scale. The logical UV
-atlas remains 128x128, all 33 canonical cubes remain present, and the
+`diver_down.png`. The 256x256 physical atlas is the 1.16 128x128 texture with
+every texel drawn as a 2x2 block of its own colour (R775): its 18 colours are
+the 1.16 art's. It replaces an earlier per-texel material pass that had turned
+them into 600. The logical UV atlas remains 128x128, all 33 canonical cubes remain present, and the
 11-animation source is mapped to the current semantic humanoid hierarchy.
 
 Canonical binary resources retained in this module remain under

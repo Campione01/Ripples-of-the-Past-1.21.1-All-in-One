@@ -8,12 +8,14 @@ import net.minecraft.core.Holder;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.player.Player;
 import rotp.addons.softandwet.entity.PlunderBubbleEntity;
 import rotp.addons.softandwet.plunder.PlunderedState.Entry;
+import rotp.core.api.entity.TargetContacts;
 
 public final class PlunderDirectEffects {
     private static final int BLINDNESS = 1;
@@ -23,6 +25,13 @@ public final class PlunderDirectEffects {
     private PlunderDirectEffects() {}
 
     public static boolean start(LivingEntity target, PlunderBubbleEntity bubble, int duration) {
+        return start((Entity) target, bubble, duration);
+    }
+
+    public static boolean start(Entity contact, PlunderBubbleEntity bubble, int duration) {
+        if (!(TargetContacts.owner(contact) instanceof LivingEntity target)) {
+            return false;
+        }
         PlunderKind kind = bubble.getPlunderKind();
         PlunderedState state = PlunderedState.get(target);
         long now = target.level().getGameTime();
@@ -47,7 +56,7 @@ public final class PlunderDirectEffects {
                     mob.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
                 }
             }
-            case MOISTURE -> target.hurt(target.damageSources().dryOut(), PLUNDER_DEHYDRATION_DAMAGE);
+            case MOISTURE -> contact.hurt(target.damageSources().dryOut(), PLUNDER_DEHYDRATION_DAMAGE);
             case OXYGEN -> target.setAirSupply(0);
             case HEAT -> target.setTicksFrozen(target.getTicksRequiredToFreeze());
             default -> {}

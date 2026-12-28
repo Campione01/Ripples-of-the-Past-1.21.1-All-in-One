@@ -47,7 +47,11 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.registries.RegisterEvent;
+import rotp.addons.twoh.net.OverwriteWire.ChargeResult;
+import rotp.addons.twoh.net.OverwriteWire.ResultCode;
+import rotp.addons.twoh.net.OverwriteWire.TargetKind;
 import rotp.addons.twoh.net.OverwriteWire.TargetMode;
+import rotp.addons.twoh.net.OverwriteWire.TargetRef;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
@@ -57,6 +61,7 @@ import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.type.StandType;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -100,16 +105,48 @@ public final class TwohValueOverwriteGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohValueOverwrite")
+    public static void helpForOneselfCostsWhatTheShippedDataSays(GameTestHelper helper) {
+        try (var holder = new FixturePlayer(helper)) {
+            giveHeart(holder);
+            holder.setHealth(1);
+            helper.assertValueEqual(price(holder, holder, "heal", "normal", 20), 10L, "19 missing health");
+            helper.assertValueEqual(price(holder, holder, "restore_full", "full", 0), 15L, "19 missing health and the rest");
+            var effects = Map.of("regeneration", 100L, "resistance", 150L, "strength", 100L, "speed", 40L,
+                    "fire_resistance", 60L, "water_breathing", 60L, "night_vision", 20L, "invisibility", 60L,
+                    "slow_falling", 60L, "haste", 40L);
+            effects.forEach((effect, souls) -> helper.assertValueEqual(
+                    price(holder, holder, "effect_beneficial", "minecraft:" + effect, 1), souls, effect));
+            if (TwohCorpseLimits.restrictionsEnabled()) {
+                TwohCorpsePartIdsGameTests.publishHeldParts(holder, TwohCorpsePartIdsGameTests.FULL_CORPSE);
+            }
+            // These start at zero, so a quarter of their own value is no measure.
+            helper.assertValueEqual(price(holder, holder, "attr/max_absorption", "", 20), 200L, "absorption +20");
+            helper.assertValueEqual(price(holder, holder, "attr/luck", "", 5), 250L, "luck +5");
+            helper.assertValueEqual(price(holder, holder, "attr/attack_knockback", "", 3), 150L, "attack knockback +3");
+            helper.assertValueEqual(price(holder, holder, "attr/oxygen_bonus", "", 3), 150L, "oxygen +3");
+            helper.assertValueEqual(price(holder, holder, "attr/scale", "", 100), 100L, "twice his size");
+            helper.assertValueEqual(price(holder, holder, "attr/scale", "", -50), 100L, "half his size");
+            helper.assertValueEqual(price(holder, holder, "individual_time", "", 0.5), 50L, "half his own time");
+            helper.assertValueEqual(price(holder, holder, "individual_time", "", 2), 200L, "twice his own time");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohValueOverwrite")
     public static void o62HealthWritesLandThroughHurtAndHeal(GameTestHelper helper) {
         try (var holder = new FixturePlayer(helper); var player = new FixturePlayer(helper)) {
             giveHeart(holder);
             var wither = Objects.requireNonNull(EntityType.WITHER.create(helper.getLevel()));
-            var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
-            helper.assertValueEqual(price(holder, player, "set_health", "", 1), 16L, "player health 20 to 1");
-            helper.assertValueEqual(price(holder, wither, "set_health", "", 1), 957L, "wither health 300 to 1");
-            helper.assertValueEqual(price(holder, zombie, "set_health", "", 0), 6L, "zombie health 20 to 0");
+            var zombie = TwohCreatureTestFixtures.spawnWithoutChanceStand(() -> helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2)));
+            helper.assertValueEqual(price(holder, player, "set_health", "", 1), 342L, "player health 20 to 1");
+            helper.assertValueEqual(price(holder, wither, "set_health", "", 1), 1_436L, "wither health 300 to 1");
+            helper.assertValueEqual(price(holder, zombie, "set_health", "", 0), 45L, "zombie health 20 to 0");
+            helper.assertValueEqual(price(holder, player, "set_fire", "", 5), 90L, "five seconds of fire take five points");
+            helper.assertValueEqual(price(holder, zombie, "set_fire", "", 5), 12L, "the same on a zombie");
+            helper.assertValueEqual(price(holder, player, "set_fire", "", 60), 360L, "a minute of fire takes no more than his life");
+            helper.assertValueEqual(price(holder, player, "set_freeze", "", 20), 90L, "twenty seconds of frost take five points");
             holder.setHealth(8);
-            helper.assertValueEqual(price(holder, holder, "set_health", "", 20), 3L, "holder health 8 to 20");
+            helper.assertValueEqual(price(holder, holder, "set_health", "", 20), 6L, "holder health 8 to 20");
             write(helper, holder, wither, "set_health", "", 1);
             helper.assertValueEqual(wither.getHealth(), 1F, "wither health with the full uncapped difference");
 
@@ -145,12 +182,56 @@ public final class TwohValueOverwriteGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "twohValueOverwrite", timeoutTicks = 140)
+    public static void ownHealthCanBeLoweredWithPvpOff(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var server = level.getServer();
+        var player = new TwohMockPlayer(helper);
+        NetworkRegistry.configureMockConnection(player.connection.getConnection());
+        player.setNoGravity(true);
+        level.addNewPlayer(player);
+        var other = new TwohMockPlayer(helper);
+        NetworkRegistry.configureMockConnection(other.connection.getConnection());
+        other.setNoGravity(true);
+        level.addNewPlayer(other);
+        var stand = TheWorldOverHeavenAddon.TWOH.get();
+        var power = PowerClass.STAND.attachGet(player);
+        power.setStand(stand);
+        helper.assertTrue(stand.summon(player, power), "Could not summon the Stand");
+        // ServerPlayer's separate login grace period expires naturally after 60 ticks.
+        helper.runAfterDelay(65, () -> {
+            boolean pvp = server.isPvpAllowed();
+            try {
+                server.setPvpAllowed(false);
+                player.setHealth(20);
+                TwohSoulEnergy.set(player, 1_000);
+                var result = lowerHealth(player, TargetKind.SELF, TargetMode.SELF, player);
+                helper.assertTrue(result.code() == ResultCode.SUCCESS && player.getHealth() == 12,
+                        "PvP off stopped a player from lowering his own health: " + result + ", " + player.getHealth());
+                helper.assertTrue(TwohSoulEnergy.get(player) < 1_000, "Lowering one's own health was free");
+                other.setHealth(20);
+                var refused = lowerHealth(player, TargetKind.CROSSHAIR, TargetMode.CROSSHAIR, other);
+                helper.assertTrue(refused.code() == ResultCode.PVP_OFF && other.getHealth() == 20,
+                        "PvP off no longer protects another player: " + refused);
+            }
+            finally {
+                server.setPvpAllowed(pvp);
+            }
+            helper.succeed();
+        });
+    }
+
+    private static ChargeResult lowerHealth(ServerPlayer author, TargetKind kind, TargetMode mode, ServerPlayer target) {
+        return TwohOverwriteWrites.write(author, new TwohOverwriteRuntime.Bound(kind, target.getUUID(), false),
+                new TargetRef(kind, -1), new TwohOverwriteOrder(id("set_health"), mode, 12, "", "", false, null));
+    }
+
     @GameTest(template = "empty", batch = "twohValueOverwrite")
     public static void o62ZeroHealthUsesAttributedDeathAndNaturalSaves(GameTestHelper helper) {
         try (var holder = new FixturePlayer(helper)) {
             PowerClass.STAND.attachGet(holder).setStand(StandType.fromId(TheWorldOverHeavenAddon.STAND_ID));
             giveHeart(holder);
-            var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 2));
+            var zombie = TwohCreatureTestFixtures.spawnWithoutChanceStand(() -> helper.spawn(EntityType.ZOMBIE, new BlockPos(1, 1, 2)));
             // Undead mobs reject Regeneration, including the effect granted by a totem.
             var totem = helper.spawn(EntityType.COW, new BlockPos(2, 1, 2));
             var undying = helper.spawn(EntityType.COW, new BlockPos(3, 1, 2));
@@ -218,6 +299,7 @@ public final class TwohValueOverwriteGameTests {
         try {
             NetworkRegistry.configureMockConnection(transport);
             players.placeNewPlayer(transport, target, cookie);
+            TwohTestIsolation.of(helper).guard(target);
             target.setGameMode(GameType.SURVIVAL);
             target.setPos(helper.absoluteVec(Vec3.atBottomCenterOf(pos)));
             target.setRespawnPosition(level.dimension(), helper.absolutePos(pos), 0, true, false);
@@ -251,7 +333,7 @@ public final class TwohValueOverwriteGameTests {
 
     @GameTest(template = "empty", batch = "twohValueOverwrite")
     public static void o62AttributeWritesUseRegistryAndNativeRange(GameTestHelper helper) {
-        var cow = helper.spawn(EntityType.COW, new BlockPos(1, 1, 2));
+        var cow = TwohCreatureTestFixtures.spawnWithoutChanceStand(() -> helper.spawn(EntityType.COW, new BlockPos(1, 1, 2)));
         var zero = helper.spawn(EntityType.COW, new BlockPos(2, 1, 2));
         var negative = helper.spawn(EntityType.COW, new BlockPos(3, 1, 2));
         for (var target : new LivingEntity[] {cow, zero, negative}) {
@@ -278,8 +360,8 @@ public final class TwohValueOverwriteGameTests {
             var decoded = TwohOverwriteOrder.fromWire(source.wire(-1), null);
             helper.assertTrue(attrSet.options().getFirst().equals(MAX_HEALTH) && source.equals(decoded),
                     "The synced option indices cannot select the registered fixture attribute");
-            helper.assertValueEqual(price(holder, cow, "attr_set", MAX_HEALTH, 15), 36L,
-                    "increasing max health by 50 percent applies beneficial mass");
+            helper.assertValueEqual(price(holder, cow, "attr_set", MAX_HEALTH, 15), 71L,
+                    "increasing max health by 50 percent costs 50, twice that as it helps, for the body of a cow");
             write(helper, holder, cow, "attr_set", MAX_HEALTH, 7.5);
             write(helper, holder, cow, "attr_set", decoded.option(), decoded.magnitude());
             helper.assertValueEqual(instance.getValue(), 9.0, "absolute attribute with additive and multiplicative modifiers");
@@ -341,9 +423,9 @@ public final class TwohValueOverwriteGameTests {
 
             Objects.requireNonNull(holder.getAttribute(Attributes.MAX_ABSORPTION)).setBaseValue(6);
             write(helper, holder, holder, "attr_set", MAX_ABSORPTION, 10);
-            pricedWrite(helper, holder, holder, "set_absorption", 20, 4);
+            pricedWrite(helper, holder, holder, "set_absorption", 20, 5);
             helper.assertValueEqual(holder.getAbsorptionAmount(), 10F, "absorption clamped at its native attribute");
-            pricedWrite(helper, holder, holder, "set_absorption", 0, 4);
+            pricedWrite(helper, holder, holder, "set_absorption", 0, 5);
             helper.assertValueEqual(holder.getAbsorptionAmount(), 0F, "absorption setter");
             helper.assertTrue(OverwriteStates.restore(holder, OverwriteStates.records(holder).getFirst().id()),
                     "Could not restore the max absorption state");
@@ -368,7 +450,8 @@ public final class TwohValueOverwriteGameTests {
             }
 
             var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
-            pricedWrite(helper, holder, zombie, "set_fire", 2.5, 2);
+            // 45 for the whole life of a zombie: 2.5 of its 20 points, or a quarter of that in the cold
+            pricedWrite(helper, holder, zombie, "set_fire", 2.5, 6);
             helper.assertValueEqual(zombie.getRemainingFireTicks(), 50, "remaining fire ticks");
             pricedWrite(helper, holder, zombie, "set_fire", 0, 2);
             helper.assertValueEqual(zombie.getRemainingFireTicks(), 0, "clear fire");

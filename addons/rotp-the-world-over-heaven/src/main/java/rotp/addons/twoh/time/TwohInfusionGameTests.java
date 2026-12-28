@@ -46,6 +46,7 @@ import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
@@ -76,6 +77,7 @@ public final class TwohInfusionGameTests {
         var channel = new EmbeddedChannel(connection);
         NetworkRegistry.configureMockConnection(connection);
         players.placeNewPlayer(connection, author, cookie);
+        TwohTestIsolation.of(helper).guard(author);
         author.setGameMode(GameType.SURVIVAL);
         author.setPos(helper.absoluteVec(new Vec3(0.5, 1, 0.5)));
         author.setNoGravity(true);
@@ -137,6 +139,7 @@ public final class TwohInfusionGameTests {
             }
         });
 
+        grantParts(author, 20, "heart");
         write(helper, author, target);
         helper.runAfterDelay(19, () -> {
             helper.assertValueEqual(target.getHealth(), 20F, "no infusion damage before the first full second");
@@ -181,6 +184,31 @@ public final class TwohInfusionGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = BATCH, timeoutTicks = 830)
+    public static void infusionTakesFortySecondsWithoutTheHeart(GameTestHelper helper) {
+        if (!TwohCorpseLimits.restrictionsEnabled()) {
+            helper.succeed();
+            return;
+        }
+        var author = new TwohMockPlayer(helper);
+        PowerClass.STAND.attachGet(author).setStand(TheWorldOverHeavenAddon.TWOH.get());
+        var target = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(3, 1, 3));
+        target.setNoGravity(true);
+        Objects.requireNonNull(target.getAttribute(Attributes.MAX_HEALTH)).setBaseValue(20);
+        target.setHealth(20);
+        write(helper, author, target);
+        // The time was written with the infusion: a part gained later does not hurry it.
+        grantParts(author, 20, "heart");
+        helper.runAfterDelay(21, () -> helper.assertValueEqual(target.getHealth(), 19.5F,
+                "A fortieth of the maximum health in the first second"));
+        helper.runAfterDelay(401, () -> helper.assertValueEqual(target.getHealth(), 10F, "Half of it after twenty seconds"));
+        helper.runAfterDelay(781, () -> helper.assertValueEqual(target.getHealth(), 0.5F, "Alive before the last second"));
+        helper.runAfterDelay(802, () -> {
+            helper.assertTrue(target.isDeadOrDying(), "Forty seconds did not dissolve the target: " + target.getHealth());
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = BATCH)
     public static void b44RestoreAndManualSelfZeroingPermitHealing(GameTestHelper helper) {
         var author = new TwohMockPlayer(helper);
@@ -207,6 +235,7 @@ public final class TwohInfusionGameTests {
         // The production listener requires a Stand user as well as the exemption provider.
         PowerClass.STAND.attachGet(zeroer).setStand(TheWorldOverHeavenAddon.TWOH.get());
         ZeroingFixture.ZEROERS.add(zeroer.getUUID());
+        TwohMockPlayer.holdParts(zeroer, 1);
         try {
             var region = bystander.getBoundingBox().inflate(4);
             ZeroingEvent.post(zeroer, helper.getLevel(), region, true);

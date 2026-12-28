@@ -19,7 +19,7 @@ public final class GratefulDeadConfig {
         ModConfigSpec.Builder common = new ModConfigSpec.Builder();
         common.push("Stand Settings");
         AGING_SPEED_MULTIPLIER = common
-                .comment("Global multiplier applied to The Grateful Dead aging speed. 1.0 = default. Does not bypass the aging-rate window.")
+                .comment("Global multiplier for The Grateful Dead's aging speed. Does not bypass the aging-rate window.")
                 .translation("rotp_nextalbum.options.agingSpeedMultiplier")
                 .defineInRange("agingSpeedMultiplier", DEFAULT_AGING_SPEED_MULTIPLIER, 0.0D, 10.0D);
         common.pop();

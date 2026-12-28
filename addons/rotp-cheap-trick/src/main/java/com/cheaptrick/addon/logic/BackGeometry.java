@@ -10,7 +10,7 @@ final class BackGeometry {
     private static final double CROUCH_DROP = 0.30;
 
     @Nullable
-    static Vec3 standingBackHit(Vec3 feet, float bodyYaw, boolean crouching, Vec3 eye, Vec3 look,
+    static Vec3 standingBackHit(Vec3 feet, double scale, float bodyYaw, boolean crouching, Vec3 eye, Vec3 look,
             double maxDistance, double halfAngle, double areaWidth, double areaHeight, double tolerance) {
         double yaw = Math.toRadians(bodyYaw);
         Vec3 forward = new Vec3(-Math.sin(yaw), 0, Math.cos(yaw));
@@ -27,9 +27,9 @@ final class BackGeometry {
             return null;
         }
         double drop = crouching ? CROUCH_DROP : 0;
-        double halfWidth = areaWidth / 2;
-        AABB back = new AABB(-halfWidth, BODY_BOTTOM - drop, -0.225,
-                halfWidth, Math.min(BODY_BOTTOM + areaHeight, BODY_TOP) - drop, -0.075).inflate(tolerance);
+        double halfWidth = areaWidth * scale / 2;
+        AABB back = new AABB(-halfWidth, BODY_BOTTOM * scale - drop, -0.225 * scale,
+                halfWidth, Math.min(BODY_BOTTOM + areaHeight, BODY_TOP) * scale - drop, -0.075 * scale).inflate(tolerance);
         double distance = closestHit(back, localEye, localLook, maxDistance);
         return Double.isNaN(distance) ? null : eye.add(look.normalize().scale(distance));
     }

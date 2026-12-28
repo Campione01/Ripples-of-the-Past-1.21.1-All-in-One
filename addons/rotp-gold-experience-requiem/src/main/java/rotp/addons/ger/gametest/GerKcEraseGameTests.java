@@ -28,7 +28,7 @@ import rotp.core.powersystem.standpower.type.StandType;
  * what Requiem listens to in each tick it runs, and ends by what Requiem's press asks of it. A King Crimson user's erase
  * within four chunks of a holder takes his Requiem to him and gives it his control, once, and when it ends the control goes
  * back; one beyond four chunks does nothing until its eraser comes within them; a press of Return to Zero ends the erases
- * within four chunks of Requiem and leaves the others. Each test has its own batch: an erase and a mark reach other scenes.
+ * within four chunks of Requiem and leaves the others. Each test has its own batch: an erase and a zero reach other scenes.
  */
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -38,8 +38,6 @@ public final class GerKcEraseGameTests {
     private static final int HOLD_TICKS = 8;
     private static final int PATIENCE_TICKS = 12;
     private static final int RESOLVE_LEVEL = 4;
-    // a mark wide enough to hold an eraser who is beyond Requiem's reach
-    private static final int WIDE_MARK_CHUNKS = 6;
     private static final int WITHIN_CHUNKS = 4;
     private static final int BEYOND_CHUNKS = 6;
 
@@ -328,7 +326,7 @@ public final class GerKcEraseGameTests {
     }
 
     /**
-     * Two erases run, begun after the holder's mark of six chunks, both in the marked area: one of an eraser four chunks
+     * Two erases run, begun after the holder's first use, both in the chunks that go back: one of an eraser four chunks
      * east of Requiem, which stands at its holder, and one of an eraser six chunks west of it. A press of Return to Zero
      * ends the first and leaves the second.
      */
@@ -340,6 +338,7 @@ public final class GerKcEraseGameTests {
             private Actor holder;
             private Actor within;
             private Actor beyond;
+            private GerRtzUses uses;
             private int stage;
             private int waited;
 
@@ -359,15 +358,17 @@ public final class GerKcEraseGameTests {
                         int stand = holder.stand().chunkPosition().x;
                         scene.premise(within.user().chunkPosition().x - stand == WITHIN_CHUNKS
                                         && stand - beyond.user().chunkPosition().x == BEYOND_CHUNKS,
-                                "the erasers stand four and six chunks from Requiem, inside the marked area");
-                        scene.premise(GerRtzRewindService.setMark(scene.level, holder.user(), WIDE_MARK_CHUNKS)
-                                        == GerRtzRewindService.Result.SUCCESS,
-                                "the mark is set");
+                                "the erasers stand four and six chunks from Requiem, inside the chunks that go back");
+                        uses = new GerRtzUses(scene, holder);
                         stage = 1;
                     }
                     case 1 -> {
+                        if (!uses.begun() || !uses.mayZero()) {
+                            break;
+                        }
                         scene.premise(Kc.begin(within.user()) && Kc.begin(beyond.user()),
-                                "both erases begin after the mark");
+                                "both erases begin after the first use");
+                        GerRtzTimeStatesGameTests.releaseReturnToZero(holder);
                         helper.assertTrue(GerRtzTimeStatesGameTests.pressReturnToZero(scene, holder),
                                 scene.id + ": the press of Return to Zero was not taken: "
                                         + GerRtzTimeStatesGameTests.keyAnswer(scene, holder,
@@ -376,11 +377,13 @@ public final class GerKcEraseGameTests {
                     }
                     case 2 -> {
                         // the press is performed in the Stand's own tick
-                        if (GerRtzRewindService.hasMark(holder.user())) {
+                        if (GerRtzRewindService.isRunning(holder.user())) {
                             helper.assertTrue(++waited < PATIENCE_TICKS,
                                     scene.id + ": the press did not go off: " + GerRtzRewindService.lastRefusalForTests());
                             break;
                         }
+                        helper.assertTrue(GerRtzRewindService.lastRefusalForTests().isEmpty(),
+                                scene.id + ": the press zeroed nothing: " + GerRtzRewindService.lastRefusalForTests());
                         helper.assertTrue(!Kc.erasing(within.user()),
                                 scene.id + ": the erase four chunks from Requiem went on after the press");
                         helper.assertTrue(Kc.erasing(beyond.user()),

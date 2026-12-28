@@ -1,16 +1,20 @@
 package rotp.addons.gratefuldead.gametest;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -19,6 +23,7 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
@@ -28,13 +33,17 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.gratefuldead.GratefulDeadAddon;
 import rotp.addons.gratefuldead.state.BlockAgingData;
 import rotp.addons.gratefuldead.state.ItemAgingState;
 import rotp.addons.gratefuldead.state.LivingAgingState;
+import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
 
 /**
@@ -181,6 +190,77 @@ public final class GratefulDeadNullificationGameTests {
             discard(player);
         }
         helper.succeed();
+    }
+
+    // The owner, R775: aging takes no Stand from its user while they have the whole Saint's Corpse, on their own client too,
+    // which judges the refusal by the synced state; it does again once a part is gone.
+    @GameTest(template = "empty", templateNamespace = GratefulDeadAddon.MOD_ID, batch = BATCH + "_whole_corpse",
+            timeoutTicks = 40)
+    public static void agingLocksNoStandOfWhoeverHasTheWholeCorpse(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer user = user(helper, "gd-whole-corpse", helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)));
+        try {
+            answerForTheCorpse();
+            StandPower power = StandPower.get(user);
+            Ability punch = power.getAbility(GratefulDeadAddon.PUNCH);
+            helper.assertTrue(punch != null && AbilityRefusals.refusal(punch, power) == null,
+                    "Setup: the user has no punch, or it is refused before any aging");
+            LivingAgingState state = LivingAgingState.get(user);
+            state.age(user, UUID.randomUUID(), 0L, 1.0F, false);
+            state.tickServer(level, user);
+            helper.assertTrue(AbilityRefusals.refusal(punch, power) != null, "Setup: the aging does not lock the Stand");
+
+            WITH_THE_WHOLE_CORPSE.add(user.getUUID());
+            state.tickServer(level, user);
+            helper.assertTrue(AbilityRefusals.refusal(punch, power) == null,
+                    "The aging locks the Stand of one who has the whole corpse");
+            helper.assertTrue(!asSynced(level, state).cannotUseStand(user),
+                    "The user's own client still takes the Stand for locked");
+
+            WITH_THE_WHOLE_CORPSE.remove(user.getUUID());
+            state.tickServer(level, user);
+            helper.assertTrue(AbilityRefusals.refusal(punch, power) != null && asSynced(level, state).cannotUseStand(user),
+                    "The lock did not come back when the corpse was whole no longer");
+        }
+        finally {
+            WITH_THE_WHOLE_CORPSE.clear();
+            discard(user);
+        }
+        helper.succeed();
+    }
+
+    private static LivingAgingState asSynced(ServerLevel level, LivingAgingState state) {
+        RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess(),
+                ConnectionType.NEOFORGE);
+        try {
+            LivingAgingState.STREAM_CODEC.encode(buffer, state);
+            return LivingAgingState.STREAM_CODEC.decode(buffer);
+        }
+        finally {
+            buffer.release();
+        }
+    }
+
+    private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    private static boolean answersForTheCorpse;
+
+    // D4C, whose the corpse is, is not in this module's test server, and there can be only one to answer.
+    private static void answerForTheCorpse() {
+        if (answersForTheCorpse) {
+            return;
+        }
+        answersForTheCorpse = true;
+        SaintCorpseHolders.register(GratefulDeadAddon.id("gametest_corpse"), new SaintCorpseHolders.Corpse() {
+            @Override
+            public boolean isWholeWith(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.contains(body.getUUID());
+            }
+
+            @Override
+            public boolean dropOnePart(LivingEntity body) {
+                return false;
+            }
+        });
     }
 
     private static boolean hasAura(ServerPlayer user) {

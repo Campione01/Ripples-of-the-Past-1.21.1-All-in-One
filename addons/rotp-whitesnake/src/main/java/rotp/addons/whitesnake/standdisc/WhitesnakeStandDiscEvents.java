@@ -1,9 +1,7 @@
 package rotp.addons.whitesnake.standdisc;
 
 import rotp.addons.whitesnake.WhitesnakeAddon;
-import rotp.addons.whitesnake.disc.StandDiscAuthorityData;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.InteractionResult;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -15,21 +13,19 @@ import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 public final class WhitesnakeStandDiscEvents {
     private WhitesnakeStandDiscEvents() {}
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    // the core's disc item then takes the Stand in, whoever holds the disc
+    @SubscribeEvent
     public static void onRightClickItem(
             PlayerInteractEvent.RightClickItem event) {
-        if (StandDiscAuthorityData.get(
-                event.getItemStack()).isEmpty()) {
-            return;
-        }
+        StandDiscService.releaseOldReserve(
+                event.getEntity().getServer(), event.getItemStack());
+    }
 
-        event.setCanceled(true);
-        event.setCancellationResult(InteractionResult.FAIL);
-        if (event.getLevel().isClientSide()) {
-            event.getEntity().displayClientMessage(
-                    Component.translatable(
-                            "rotp_whitesnake.stand_disc.bound_use"),
-                    true);
+    @SubscribeEvent
+    public static void onLoggedIn(
+            PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            StandDiscService.settleOldLoss(player);
         }
     }
 

@@ -198,7 +198,7 @@ public final class BlackHoleAbilityGameTests {
         helper.assertTrue(schemes.get("keybinds").groups.values().stream().allMatch(group -> group.hotbars.isEmpty()),
                 "The keybinds scheme must hold no hotbar");
         var merged = type.makeDefaultControlSchemeTemplate();
-        // owner decision 10: Black Hole left Dark Energy's Variation + hold (Dark Tornado's long press) for Heaven Peerless
+        // Dark Tornado is held longer on Dark Energy's Variation, so Black Hole is held on Heaven Peerless's
         java.util.Map.of("hotbar", schemes.get("hotbar"), "merged", merged).forEach((name, scheme) -> {
             var slots = scheme.groups.values().stream().flatMap(group -> group.hotbars.stream())
                     .flatMap(hotbar -> hotbar.slots.stream()).toList();
@@ -233,6 +233,11 @@ public final class BlackHoleAbilityGameTests {
             TwohConfig.OVERWRITE_BLOCKED_DIMENSIONS.set(List.of(player.level().dimension().location().toString()));
             helper.assertValueEqual(player.ability.checkConditions(player.power).getWarning(),
                     ConditionCheck.message("black_hole_blocked_here"), "Blocked-dimension condition");
+            var here = player.level().dimension().location();
+            helper.assertValueEqual(here.getNamespace(), "minecraft", "The test level's namespace");
+            TwohConfig.OVERWRITE_BLOCKED_DIMENSIONS.set(List.of(here.getPath()));
+            helper.assertValueEqual(player.ability.checkConditions(player.power).getWarning(),
+                    ConditionCheck.message("black_hole_blocked_here"), "Blocked-dimension condition by the short id");
             helper.assertTrue(player.packets("REFUSED").isEmpty(), "Core action conditions emitted release refusals");
         }
         finally {

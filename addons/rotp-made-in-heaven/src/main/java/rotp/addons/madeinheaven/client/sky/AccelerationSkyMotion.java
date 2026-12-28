@@ -12,18 +12,42 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
  * The accelerating sky's motion (DESIGN B.1 S0) on the core's sky motion: the clouds race up to forty times vanilla's
- * speed as the acceleration grows, and the stars leave short fading trails along the sky's turn (AccelerationSkyRules).
- * The clouds keep where they raced to once the acceleration ends, so they never jump back; that offset goes only where
- * nobody sees it, with a new level or under a sky drawn in place of vanilla's (the cinematic's). The core draws none
- * of it under a shader pack or a replaced sky.
+ * speed as the acceleration grows, and where the core draws vanilla's sky (this module's own sky cannot) the stars
+ * leave short fading trails along the sky's turn at the day's real rate (AccelerationSkyRules). The clouds keep where
+ * they raced to once the acceleration ends, so they never jump back; that offset goes only where nobody sees it, with a
+ * new level or under a sky drawn in place of vanilla's (the cinematic's). The core draws none of it under a shader
+ * pack or a replaced sky.
  */
 @OnlyIn(Dist.CLIENT)
 public final class AccelerationSkyMotion {
+    private static final ClientSkyMotion MOTION = new ClientSkyMotion() {
+        @Override
+        public double cloudTimeOffsetTicks(float partialTick) {
+            ClientLevel current = level;
+            if (current == null) {
+                return cloudTicks;
+            }
+            double now = AccelerationSkyRules.gameTime(current.getGameTime(), partialTick);
+            if (!Double.isNaN(frameAt)) {
+                cloudTicks = AccelerationSkyRules.cloudTicks(cloudTicks, AccelerationSkyRules.cloudSpeed(strength),
+                        now - frameAt);
+            }
+            frameAt = now;
+            return cloudTicks;
+        }
+
+        @Override
+        public float starTrailDegrees(float partialTick) {
+            return AccelerationSkyRules.starTrailDegrees((float) SkyClock.rate(), strength);
+        }
+    };
     private static double cloudTicks;
     private static double frameAt = Double.NaN;
+    private static float strength;
     @Nullable private static ClientLevel level;
 
     private AccelerationSkyMotion() {}
@@ -32,7 +56,20 @@ public final class AccelerationSkyMotion {
     public static void register() {
         ClientSkyMotions.register(MadeInHeavenAddon.id("acceleration_sky"), AccelerationSky.PRIORITY,
                 query -> motion(query.level()));
-        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> level = null);
+        NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> forget());
+        NeoForge.EVENT_BUS.addListener(LevelEvent.Unload.class, event -> {
+            if (event.getLevel() == level) {
+                forget();
+            }
+        });
+    }
+
+    /** The level is gone (logout, or another level replaced it): nothing of it is kept. */
+    static void forget() {
+        level = null;
+        cloudTicks = 0.0D;
+        frameAt = Double.NaN;
+        strength = 0.0F;
     }
 
     @Nullable
@@ -42,26 +79,10 @@ public final class AccelerationSkyMotion {
             cloudTicks = 0.0D;
             frameAt = Double.NaN;
         }
-        float strength = AccelerationSky.strength(current);
+        strength = AccelerationSky.strength(current);
         if (strength <= 0.0F && cloudTicks == 0.0D) {
             return null;
         }
-        return new ClientSkyMotion() {
-            @Override
-            public double cloudTimeOffsetTicks(float partialTick) {
-                double now = current.getGameTime() + partialTick;
-                if (!Double.isNaN(frameAt)) {
-                    cloudTicks = AccelerationSkyRules.cloudTicks(cloudTicks, AccelerationSkyRules.cloudSpeed(strength),
-                            now - frameAt);
-                }
-                frameAt = now;
-                return cloudTicks;
-            }
-
-            @Override
-            public float starTrailDegrees(float partialTick) {
-                return AccelerationSkyRules.starTrailDegrees(AccelerationSky.speed(), strength);
-            }
-        };
+        return MOTION;
     }
 }

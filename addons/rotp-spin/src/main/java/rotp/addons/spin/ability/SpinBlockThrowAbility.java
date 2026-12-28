@@ -16,6 +16,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
+import rotp.addons.spin.cholla.ChollaBlockEntity;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.entity.SpinBlock;
 import rotp.addons.spin.entity.SpunBlockEntity;
@@ -59,18 +60,13 @@ public final class SpinBlockThrowAbility extends SpinActionAbility {
         }
         Level level = player.level();
         BlockPos pos = target.getBlockPos();
-        if (level.isOutsideBuildHeight(pos) || !level.hasChunkAt(pos) || !canRip(level, pos, level.getBlockState(pos))) {
+        if (level.isOutsideBuildHeight(pos) || !level.hasChunkAt(pos) || !SpinBlock.canSpin(level, pos, level.getBlockState(pos))) {
             return null;
         }
         Vec3 eye = player.getEyePosition();
         Vec3 end = eye.add(player.getLookAngle().scale(SpinConfig.BLOCK_SPIN_REACH.get()));
         BlockHitResult hit = level.clip(new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
         return hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(pos) ? hit : null;
-    }
-
-    private static boolean canRip(Level level, BlockPos pos, BlockState state) {
-        return SpinBlock.canSpin(state.isAir(), state.getDestroySpeed(level, pos), state.getFluidState().isEmpty(),
-                state.hasBlockEntity() || level.getBlockEntity(pos) != null);
     }
 
     public static final class ThrowAction extends EntityActionInstance {
@@ -107,12 +103,17 @@ public final class SpinBlockThrowAbility extends SpinActionAbility {
             if (!server.addFreshEntity(projectile)) {
                 return;
             }
-            if (server.getBlockState(pos) != state || !canRip(server, pos, state) || !spend(player, cost)
-                    || !server.removeBlock(pos, false)) {
+            if (server.getBlockState(pos) != state || !SpinBlock.canSpin(server, pos, state)) {
                 projectile.discard();
                 return;
             }
-            projectile.commitPayload(true);
+            // Spawn hooks can change the stock without changing the visible barbs stage.
+            int needles = server.getBlockEntity(pos) instanceof ChollaBlockEntity plant ? plant.needles() : 0;
+            if (!spend(player, cost) || !server.removeBlock(pos, false)) {
+                projectile.discard();
+                return;
+            }
+            projectile.commitPayload(true, needles);
             throwAbility.beginCooldown(player, SpinConfig.BLOCK_SPIN_COOLDOWN_TICKS.get());
             playBlockThrow(server, player);
         }

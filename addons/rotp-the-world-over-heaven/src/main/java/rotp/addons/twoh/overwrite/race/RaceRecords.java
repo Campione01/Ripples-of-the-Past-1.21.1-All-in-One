@@ -19,10 +19,6 @@ final class RaceRecords {
         return data.hasUUID("Author") ? Optional.of(data.copy()) : Optional.empty();
     }
 
-    static boolean active(LivingEntity target, Operation operation) {
-        return root(target).getCompound(KEY).getCompound(operation.id().toString()).hasUUID("Author");
-    }
-
     static void put(LivingEntity target, Operation operation, UUID author, CompoundTag record) {
         CompoundTag data = root(target).getCompound(KEY);
         record.putUUID("Author", author);

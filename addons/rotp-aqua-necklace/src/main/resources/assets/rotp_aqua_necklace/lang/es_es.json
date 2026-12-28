@@ -13,6 +13,5 @@
   "rotp_aqua_necklace.ability.host_crush": "Golpe fuerte",
   "rotp_aqua_necklace.ability.brain_attack": "Ataque al cerebro",
   "rotp_aqua_necklace.ability.fluid_guard": "Bloquear",
-  "rotp_aqua_necklace.message.entered": "Aqua Necklace entro en %1$s.",
-  "rotp_aqua_necklace.message.left": "Aqua Necklace salio de su huesped."
+  "rotp_aqua_necklace.ability.manual_control": "Control manual"
 }

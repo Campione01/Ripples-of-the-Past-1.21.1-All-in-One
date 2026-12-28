@@ -26,7 +26,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
@@ -110,7 +109,11 @@ public final class ScaryInfections {
     static void onHit(LivingEntity target, DamageSource source) {
         if (!(target.level() instanceof ServerLevel level)) return;
         ServerPlayer owner = armedUser(source);
-        if (owner == null || !ScaryMonstersService.isEligibleVirusTarget(owner.getUUID(), target) || !virusReaches(target)) {
+        if (owner != null) infect(level, owner, target);
+    }
+
+    static void infect(ServerLevel level, ServerPlayer owner, LivingEntity target) {
+        if (!ScaryMonstersService.isEligibleVirusTarget(owner.getUUID(), target) || !virusReaches(target)) {
             return;
         }
         if (!target.isAlive() && !(target instanceof ServerPlayer && target.isDeadOrDying() && !target.isRemoved())) return;
@@ -205,9 +208,9 @@ public final class ScaryInfections {
             LEFT_EYE.getPath(), RIGHT_EYE.getPath(), "saint_corpse_head", "saint_corpse_left_arm",
             "saint_corpse_right_arm", "saint_corpse_legs", "saint_corpse_thorax", "saint_corpse_spine");
 
-    /** D4C's player attachment of absorbed parts (a Set of part ids), read without a dependency on D4C. */
     private static final ResourceLocation ABSORBED_CORPSE =
             ResourceLocation.fromNamespaceAndPath("rotp_d4c", "absorbed_saint_corpse");
+    private static final ResourceLocation HELD_CORPSE = ABSORBED_CORPSE.withPath("held_saint_corpse");
 
     /** A Saint's Corpse item by D4C's optional tag or its known item IDs. */
     public static boolean isCorpsePart(ItemStack stack) {
@@ -216,7 +219,7 @@ public final class ScaryInfections {
     }
 
     /**
-     * Counts distinct parts carried, worn or absorbed. A held bundle contributes both eyes, and a held complete corpse
+     * Counts distinct parts carried or absorbed. A held bundle contributes both eyes, and a held complete corpse
      * contributes all ten. The absorbed attachment contains individual part IDs.
      */
     public static int distinctCorpseParts(Collection<ResourceLocation> held, Collection<?> absorbed) {
@@ -266,8 +269,30 @@ public final class ScaryInfections {
             ItemStack stack = inventory.getItem(slot);
             if (isCorpsePart(stack)) held.add(BuiltInRegistries.ITEM.getKey(stack.getItem()));
         }
-        if (ModList.get().isLoaded("curios")) held.addAll(ScaryCorpseCurios.worn(player));
+        // A published part can leave between scans. Never add an unverified pickup to a published set.
+        AttachmentType<?> type = NeoForgeRegistries.ATTACHMENT_TYPES.get(HELD_CORPSE);
+        if (type != null && player.getExistingDataOrNull(type) instanceof Set<?> published) {
+            ItemStack cursor = player.containerMenu.getCarried();
+            if (!cursor.isEmpty()) {
+                ResourceLocation id = BuiltInRegistries.ITEM.getKey(cursor.getItem());
+                if (isIndividualCorpsePart(id)) held.add(id);
+            }
+            published = stillHeld(published, held, absorbedCorpse(player));
+            return playerDuration(distinctCorpseParts(List.of(), published));
+        }
         return playerDuration(distinctCorpseParts(held, absorbedCorpse(player)));
+    }
+
+    private static Set<?> stillHeld(Set<?> published, List<ResourceLocation> held, Collection<?> absorbed) {
+        if (held.contains(COMPLETE_CORPSE)) return published;
+        Set<Object> current = new HashSet<>(absorbed);
+        current.addAll(held);
+        if (held.contains(EYE_BUNDLE)) {
+            current.add(LEFT_EYE);
+            current.add(RIGHT_EYE);
+        }
+        current.retainAll(published);
+        return current;
     }
 
     static void tick(MinecraftServer server) {

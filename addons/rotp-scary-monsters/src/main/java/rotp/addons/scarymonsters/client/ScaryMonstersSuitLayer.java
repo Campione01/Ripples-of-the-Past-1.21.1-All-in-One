@@ -4,6 +4,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import rotp.core.api.client.render.WornPose;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc;
 import rotp.core.client.entityanim.barrage.BarrageSwings;
@@ -70,7 +71,8 @@ public final class ScaryMonstersSuitLayer
         this.slim = slim;
     }
 
-    record Look(ResourceLocation texture, float alpha) {}
+    /** The suit drawn and how opaque; the block and dragon textures also cover the head. */
+    record Look(ResourceLocation texture, float alpha, boolean coversHead) {}
 
     /** The donor's condition set; {@code advanceCharge} counts the dragon fade-in only from third-person frames. */
     static Look resolve(LivingEntity entity, boolean slim, boolean advanceCharge) {
@@ -113,7 +115,7 @@ public final class ScaryMonstersSuitLayer
         ResourceLocation texture = dragonTexture
                 ? (slim ? DRAGON_SLIM : DRAGON)
                 : blocking ? (slim ? BLOCK_SLIM : BLOCK) : (slim ? SUIT_SLIM : SUIT);
-        return new Look(texture, alpha);
+        return new Look(texture, alpha, dragonTexture || blocking);
     }
 
     private static MultiBufferSource withAlpha(MultiBufferSource buffer, float alpha) {
@@ -140,9 +142,7 @@ public final class ScaryMonstersSuitLayer
             return;
         }
         PlayerModel<AbstractClientPlayer> parent = getParentModel();
-        suitModel.prepareMobModel(player, limbSwing, limbSwingAmount, partialTick);
-        parent.copyPropertiesTo(suitModel);
-        suitModel.setupAnim(player, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
+        WornPose.copy(parent, suitModel);
         suitModel.setAllVisible(true);
         suitModel.leftArm.visible = parent.leftArm.visible;
         suitModel.rightArm.visible = parent.rightArm.visible;

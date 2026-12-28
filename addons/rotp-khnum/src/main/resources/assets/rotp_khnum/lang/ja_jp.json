@@ -1,0 +1,21 @@
+{
+  "rotp_khnum.ability.khnum_disguise": "生物変装",
+  "rotp_khnum.ability.khnum_disguise_disable": "生物変装を解除",
+  "rotp_khnum.ability.khnum_disguise_player": "プレイヤー変装",
+  "rotp_khnum.ability.khnum_disguise_player_disable": "プレイヤー変装を解除",
+  "entity.rotp_khnum.khnum_controller": "クヌム神",
+  "stand.rotp_khnum.khnum": "クヌム神",
+  "rotp_khnum.disguise.search": "検索",
+  "rotp_khnum.configuration.title": "クヌム神",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml": "共通設定",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml.title": "クヌム神 共通設定",
+  "rotp_khnum.configuration.disguise": "偽装",
+  "rotp_khnum.configuration.minimumEntityHeight": "変装可能な生物の最小高さ",
+  "rotp_khnum.configuration.maximumEntityHeight": "変装可能な生物の最大高さ",
+  "rotp_khnum.configuration.minimumEntityWidth": "変装可能な生物の最小幅",
+  "rotp_khnum.configuration.maximumEntityWidth": "変装可能な生物の最大幅",
+  "rotp_khnum.configuration.entityBlacklist": "生物ブラックリスト",
+  "rotp_khnum.disguise.name": "プレイヤー名",
+  "rotp_khnum.disguise.name.invalid": "無効なプレイヤー名",
+  "rotp_khnum.disguise.apply": "適用"
+}

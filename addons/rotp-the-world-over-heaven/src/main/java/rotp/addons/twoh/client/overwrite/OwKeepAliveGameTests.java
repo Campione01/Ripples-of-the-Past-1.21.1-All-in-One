@@ -2,6 +2,8 @@ package rotp.addons.twoh.client.overwrite;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -11,7 +13,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.overwrite.page.PageKeepAlive;
 import rotp.addons.twoh.client.overwrite.race.RaceModel;
+import rotp.addons.twoh.net.OverwriteWire.HoldDomain;
+import rotp.addons.twoh.net.OverwriteWire.HoldKey;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
+import rotp.addons.twoh.overwrite.conversion.FormAnswers;
 import rotp.addons.twoh.overwrite.position.PositionInput;
 
 /**
@@ -87,6 +92,147 @@ public final class OwKeepAliveGameTests {
         }
     }
 
+    @GameTest(template = "empty", batch = "twoh_client_keep_alive")
+    public static void aClosedPageSendsNoQuoteAfterItsClose(GameTestHelper helper) {
+        Rig rig = new Rig();
+        try {
+            rig.open();
+            var key = new OwQuotes.Key(OwCodes.TargetKind.DEAD, 0, 0, 0, -1, -1);
+            OwQuotes.quotable(key::equals);
+            OwQuotes.answer(rig.nonce, key, rig.tick);
+            OwRequests.pageClose(rig.nonce);
+            helper.assertTrue(rig.closes.equals(List.of(rig.nonce)), "The page close did not reach the wire exactly once");
+            helper.assertTrue(rig.quotes.isEmpty(), "Closing the page sent a pending quote for " + rig.quotes);
+
+            var next = new SessionNonce(7L, 10L);
+            OwQuotes.session(next);
+            OwQuotes.answer(next, key, rig.tick);
+            OwRequests.pageClose(rig.nonce);
+            helper.assertTrue(rig.quotes.equals(List.of(next)), "A stale close lost the new page's pending quote");
+        } finally {
+            OwQuotes.quotable(key -> key.target() == OwCodes.TargetKind.STAND);
+            rig.close();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_page_answers")
+    public static void aClosedPageWritesNothingThatHadNotLeft(GameTestHelper helper) {
+        Rig rig = new Rig();
+        try {
+            rig.open();
+            for (int i = 0; i < 14; i++) {
+                rig.click();
+            }
+            OwRequests.pageClose(rig.nonce);
+            rig.step(60);
+            helper.assertTrue(rig.clicksSent() == 10 && rig.closes.equals(List.of(rig.nonce)),
+                    "After the page closed " + (rig.clicksSent() - 10) + " more writes left");
+        } finally {
+            rig.close();
+        }
+        helper.succeed();
+    }
+
+    /** One press on more marks than a request takes: it is written whole or, before it has begun, not at all. */
+    @GameTest(template = "empty", batch = "twoh_page_answers")
+    public static void aBatchThatHasBegunIsSentWhole(GameTestHelper helper) {
+        Rig rig = new Rig();
+        try {
+            rig.open();
+            for (int i = 0; i < 9; i++) {
+                rig.click();
+            }
+            var rows = IntStream.range(0, 33).boxed().toList();
+            int answers = OwRequests.inscribeRows(rig.nonce, rows, 0, 0, 0, false, 45, Map.of(3, 7L, 32, 5L));
+            helper.assertTrue(rig.batches.size() == 1, "The window let out more than ten requests: " + rig.batches);
+            OwRequests.pageClose(rig.nonce);
+            rig.step(60);
+            helper.assertTrue(answers == 2 && rig.batches.equals(List.of(rows.subList(0, 32), List.of(32))),
+                    "The page waits for " + answers + " answers to " + rig.batches);
+            helper.assertValueEqual(rig.prices, List.of(Map.of(3, 7L), Map.of(32, 5L)), "The prices each request names");
+            helper.assertValueEqual(rig.holds, List.of(45, 45), "The time each request names");
+        } finally {
+            rig.close();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_client_keep_alive")
+    public static void aRenewedPageKeepsWhatItShowsUntilItIsAskedAgain(GameTestHelper helper) {
+        Rig rig = new Rig();
+        try {
+            rig.open();
+            var key = new OwQuotes.Key(OwCodes.TargetKind.SELF, -1, 3, 1, 0, -1);
+            OwQuotes.quotable(key::equals);
+            OwQuotes.answer(rig.nonce, key, rig.tick);
+            OwRequests.drain();
+            OwQuotes.accept(rig.nonce, rig.lastQuote, List.of(key), List.of(OwCodes.StateCode.OK), List.of(12L), rig.tick);
+            rig.step(5);
+            var next = new SessionNonce(7L, 11L);
+            OwQuotes.renewed(next, rig.tick);
+            var kept = OwQuotes.answer(next, key, rig.tick);
+            helper.assertTrue(kept != null && kept.souls() == 12, "The renewed page lost its prices: " + kept);
+            helper.assertTrue(OwQuotes.answer(rig.nonce, key, rig.tick) == null, "The session before still answers");
+            rig.tick += OwQuotes.REFRESH_TICKS;
+            OwQuotes.answer(next, key, rig.tick);
+            OwRequests.drain();
+            helper.assertTrue(rig.quotes.equals(List.of(rig.nonce, next)), "The renewed page did not ask again: " + rig.quotes);
+        } finally {
+            OwQuotes.quotable(key -> key.target() == OwCodes.TargetKind.STAND);
+            rig.close();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_client_holds")
+    public static void queuedHoldsKeepTheConfirmedSeconds(GameTestHelper helper) {
+        Rig rig = new Rig();
+        try {
+            rig.open();
+            for (int i = 0; i < 10; i++) rig.click();
+            var key = new HoldKey(HoldDomain.OPERATION, TheWorldOverHeavenAddon.id("fist_erase"));
+            OwRequests.setHold(rig.nonce, key, 7);
+            OwRequests.inscribe(rig.nonce, OwCodes.TargetKind.SELF, -1, 4, 0, -1, false, -1, 0, 7, -1);
+            OwRequests.pin(rig.nonce, OwCodes.TargetKind.SELF, -1, 4, 0, 0, -1, false, 2, 11);
+            var rule = new WorldModel.Order(1, 0, WorldModel.Scope.REALM, WorldModel.Form.HELD, 0);
+            OwRequests.inscribeWorld(rig.nonce, rule.withHoldSeconds(19), -1);
+            OwRequests.pinWorld(rig.nonce, rule.withHoldSeconds(23), 4);
+            OwRequests.pin(rig.nonce, OwCodes.TargetKind.SELF, -1, 4, 0, 0, -1, false, 5, 0);
+            helper.assertTrue(rig.holds.isEmpty(), "A timed edit bypassed the request window");
+            rig.step(20);
+            helper.assertTrue(rig.holds.equals(List.of(7, 7, 11, 19, 23, 0)),
+                    "Delayed hold requests lost their own selections: " + rig.holds);
+        } finally {
+            rig.close();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_client_holds")
+    public static void aPinKeepsHimAndHisHandsAndLeavesTheRestToTheCrosshair(GameTestHelper helper) {
+        Rig rig = new Rig();
+        try {
+            rig.open();
+            OwRequests.pin(rig.nonce, OwCodes.TargetKind.HELD, 0, 4, 0, 0, -1, false, 1, 0);
+            OwRequests.pin(rig.nonce, OwCodes.TargetKind.HELD, 1, 4, 0, 0, -1, false, 2, 0);
+            OwRequests.pin(rig.nonce, OwCodes.TargetKind.SELF, -1, 4, 0, 0, -1, false, 3, 0);
+            OwRequests.pin(rig.nonce, OwCodes.TargetKind.MARK, 6, 4, 0, 0, -1, false, 4, 0);
+            OwRequests.pin(rig.nonce, OwCodes.TargetKind.DEAD, 2, 4, 0, 0, -1, false, 5, 0);
+            rig.step(20);
+            helper.assertTrue(rig.pins.equals(List.of(new Aim(OwCodes.TargetKind.HELD, 0),
+                            new Aim(OwCodes.TargetKind.HELD, 1), new Aim(OwCodes.TargetKind.SELF, -1),
+                            new Aim(OwCodes.TargetKind.NONE, -1), new Aim(OwCodes.TargetKind.NONE, -1))),
+                    "The pins act on " + rig.pins);
+        } finally {
+            rig.close();
+        }
+        helper.succeed();
+    }
+
+    /** Whom a pinned slot acts on, as the wire is told. */
+    private record Aim(OwCodes.TargetKind target, int row) {}
+
     /** One open page and the client around it; every request that leaves is noted with the game tick it left on. */
     private static final class Rig implements OwQuotes.Wire {
         final SessionNonce nonce = new SessionNonce(7L, 9L);
@@ -95,6 +241,13 @@ public final class OwKeepAliveGameTests {
         /** The ticks of every request the server counts as the page's: its opening, its clicks, its quotes. */
         final List<Long> renewals = new ArrayList<>();
         final List<Long> keepAlives = new ArrayList<>();
+        final List<SessionNonce> closes = new ArrayList<>();
+        final List<SessionNonce> quotes = new ArrayList<>();
+        final List<Integer> holds = new ArrayList<>();
+        final List<Aim> pins = new ArrayList<>();
+        final List<List<Integer>> batches = new ArrayList<>();
+        final List<Map<Integer, Long>> prices = new ArrayList<>();
+        int lastQuote;
         private final List<Long> clicks = new ArrayList<>();
 
         Rig() {
@@ -118,6 +271,9 @@ public final class OwKeepAliveGameTests {
             }
             if (requestId == OwQuotes.KEEP_ALIVE_ID) {
                 keepAlives.add(tick);
+            } else {
+                quotes.add(session);
+                lastQuote = requestId;
             }
             return List.copyOf(keys);
         }
@@ -130,7 +286,8 @@ public final class OwKeepAliveGameTests {
         }
 
         void click() {
-            OwRequests.inscribeForm(nonce, OwCodes.TargetKind.CROSSHAIR_FRONT, -1, 0, 0, OwCodes.FormKind.ITEM, 1, 1);
+            OwRequests.inscribeForm(nonce, OwCodes.TargetKind.CROSSHAIR_FRONT, -1, 0, 0, OwCodes.FormKind.ITEM, 1, 1,
+                    FormAnswers.NONE, false, -1);
         }
 
         int clicksSent() {
@@ -167,8 +324,29 @@ public final class OwKeepAliveGameTests {
         /** The page's rows send form inscriptions; the other requests of the interface do not matter here. */
         private final class RecordingSender implements OwRequests.Sender {
             @Override
+            public void setHold(SessionNonce session, HoldKey key, int holdSeconds) {
+                if (nonce.equals(session) && key.domain() == HoldDomain.OPERATION
+                        && key.id().equals(TheWorldOverHeavenAddon.id("fist_erase"))) holds.add(holdSeconds);
+            }
+
+            @Override
+            public void arm(SessionNonce session, OwCodes.TargetKind target, int row, int opIndex, double magnitude,
+                    int shape, int option, boolean permanent, int recordIndex, int presetSlot, int holdSeconds,
+                    long shownSouls) {
+                holds.add(holdSeconds);
+            }
+
+            @Override
+            public void pin(SessionNonce session, OwCodes.TargetKind target, int row, int opIndex, double magnitude,
+                    int shape, int option, boolean permanent, int slot, int holdSeconds) {
+                holds.add(holdSeconds);
+                pins.add(new Aim(target, row));
+            }
+
+            @Override
             public void armForm(SessionNonce session, OwCodes.TargetKind target, int row, int opIndex, int shape,
-                    OwCodes.FormKind kind, int registryIndex, int count) {
+                    OwCodes.FormKind kind, int registryIndex, int count, FormAnswers answers, boolean permanent,
+                    long shownSouls) {
                 if (nonce.equals(session)) {
                     renewals.add(tick);
                     clicks.add(tick);
@@ -181,7 +359,11 @@ public final class OwKeepAliveGameTests {
 
             @Override
             public void armRows(SessionNonce session, List<Integer> rows, int opIndex, double magnitude, int option,
-                    boolean permanent) {}
+                    boolean permanent, int holdSeconds, Map<Integer, Long> shownSouls) {
+                batches.add(rows);
+                holds.add(holdSeconds);
+                prices.add(shownSouls);
+            }
 
             @Override
             public void forget(SessionNonce session, OwCodes.TargetKind target, int row) {}
@@ -199,17 +381,16 @@ public final class OwKeepAliveGameTests {
             public void endProcess(long id) {}
 
             @Override
-            public void pageClose(SessionNonce session) {}
+            public void pageClose(SessionNonce session) {
+                closes.add(session);
+            }
 
             @Override
-            public void prefs(boolean autoOvertime, boolean autoRealmOvertime, boolean realmPermanent) {}
+            public void prefs(boolean autoOvertime, boolean autoRealmOvertime) {}
 
             @Override
             public void armPosition(SessionNonce session, OwCodes.TargetKind target, int row, int opIndex, double magnitude,
-                    int option, PositionInput position, int secondRow, int presetSlot) {}
-
-            @Override
-            public void pin(SessionNonce session, int opIndex, double magnitude, int option, int slot, boolean onSelf) {}
+                    int option, PositionInput position, int secondRow, int presetSlot, long shownSouls) {}
 
             @Override
             public void pinPosition(SessionNonce session, int opIndex, double magnitude, int option, PositionInput position,
@@ -217,10 +398,12 @@ public final class OwKeepAliveGameTests {
 
             @Override
             public void armItemEdit(SessionNonce session, OwCodes.TargetKind target, int row, int opIndex,
-                    OwRequests.ItemEdit edit) {}
+                    OwRequests.ItemEdit edit, boolean permanent, long shownTotal) {}
 
             @Override
-            public void armWorld(SessionNonce session, WorldModel.Order order, int presetSlot) {}
+            public void armWorld(SessionNonce session, WorldModel.Order order, int presetSlot, long shownSouls) {
+                holds.add(order.holdSeconds());
+            }
 
             @Override
             public void endZone(SessionNonce session, long zoneId) {}
@@ -230,7 +413,7 @@ public final class OwKeepAliveGameTests {
 
             @Override
             public void race(SessionNonce session, OwCodes.TargetKind target, int row, RaceModel.Action action,
-                    RaceModel.Edit edit, ResourceLocation archive) {}
+                    RaceModel.Edit edit, ResourceLocation archive, long shownSouls) {}
         }
     }
 }

@@ -1,0 +1,12 @@
+{
+  "entity.rotp_wou.car_projectile": "Auto",
+  "rotp_wou.ability.punch": "Schlag",
+  "rotp_wou.ability.heavy_punch": "Schwerer Schlag",
+  "rotp_wou.ability.heavy_charged": "Geladener schwerer Schlag",
+  "rotp_wou.ability.guard": "Blocken",
+  "rotp_wou.ability.calamity_passive": "Unheil: Passiv",
+  "rotp_wou.ability.calamity_active": "Unheil: Aktiv",
+  "rotp_wou.ability.calamity_car_attack": "Auto-Angriff?!",
+  "rotp_wou.ability.lightning_strike": "Blitzschlag",
+  "rotp_wou.ability.explosion": "Explodieren"
+}

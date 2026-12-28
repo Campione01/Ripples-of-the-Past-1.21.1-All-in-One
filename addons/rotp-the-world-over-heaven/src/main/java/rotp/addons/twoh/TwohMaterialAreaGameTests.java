@@ -21,6 +21,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteTargetLock.Resolution;
+import rotp.addons.twoh.overwrite.undo.WriteRun;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -47,7 +48,7 @@ public final class TwohMaterialAreaGameTests {
             var air = new Resolution(Code.OK, 1, front, level.getBlockState(front), null);
             var plan = TwohItemForms.prepareCreation(actor, air, Items.STICK, 1);
             helper.assertTrue(plan.code() == Code.OK && plan.plan() != null, "Empty front creation refused: " + plan.code());
-            var result = plan.plan().commit(actor, air);
+            var result = plan.plan().commit(actor, air, new WriteRun(actor, TheWorldOverHeavenAddon.id("form"), null));
             created = result.output();
             helper.assertTrue(result.code() == Code.OK && created != null && created.getItem().is(Items.STICK)
                             && created.getItem().getCount() == 1 && created.blockPosition().equals(front)

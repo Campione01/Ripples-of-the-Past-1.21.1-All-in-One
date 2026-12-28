@@ -33,7 +33,7 @@ public final class GerHealingControlsGameTests {
         helper.assertTrue(slots.stream().noneMatch(slot -> slot.values().stream()
                         .anyMatch(methods -> methods.containsValue("healing_item"))),
                 "GER still has a separate Create Body Part slot");
-        helper.assertTrue(slots.size() == 11, "GER must have eleven special slots with Gene Extraction");
+        helper.assertTrue(slots.size() == 12, "GER must have twelve special slots with Eject the Arrow");
         var healSlot = slots.stream().filter(slot -> "heal".equals(slot.get(null).get(InputMethod.CLICK)))
                 .findFirst().orElseThrow();
         String variation = healSlot.getOrDefault(InputKey.Modifier.SHIFT, Map.of()).get(InputMethod.CLICK);
@@ -77,8 +77,9 @@ public final class GerHealingControlsGameTests {
         List<String> savedOrder = saved.groups.get(group.name).hotbars.getFirst().order;
         List<String> order = ControlSchemeSettings.mergeOrder(templateOrder, savedOrder);
         helper.assertTrue(order.equals(List.of("mark_item", "choose_lifeform", "create_lifeform", "bone_meal",
-                        "life_detector", "heal", "ger_undie_punch", "ger_life_shot", "ger_return_to_zero", "ger_disabler", "gene_extract")),
-                "Old controls must drop Create Body Part, keep the surviving order, and append Gene Extraction: " + order);
+                        "life_detector", "heal", "ger_undie_punch", "ger_life_shot", "ger_return_to_zero", "ger_disabler",
+                        "gene_extract", "ger_eject_arrow")),
+                "Old controls must drop Create Body Part, keep the surviving order, and append Gene Extraction and Eject the Arrow: " + order);
 
         boolean[] selectable = new boolean[order.size()];
         Arrays.fill(selectable, true);

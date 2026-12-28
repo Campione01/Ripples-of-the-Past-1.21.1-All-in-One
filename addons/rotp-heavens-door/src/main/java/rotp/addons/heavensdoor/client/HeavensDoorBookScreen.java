@@ -103,7 +103,7 @@ public final class HeavensDoorBookScreen extends Screen {
                 target != null
                         ? minecraft.player.distanceToSqr(target)
                         : Double.POSITIVE_INFINITY,
-                BookStateRules.ACTION_RANGE)) {
+                BookStateRules.actionRange(minecraft.player))) {
             onClose();
         }
     }

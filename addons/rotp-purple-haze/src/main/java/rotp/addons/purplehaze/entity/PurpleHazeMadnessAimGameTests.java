@@ -3,12 +3,15 @@ package rotp.addons.purplehaze.entity;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -17,8 +20,12 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -26,9 +33,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -36,6 +45,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.purplehaze.PurpleHazeAddon;
+import rotp.addons.purplehaze.particle.PurpleHazeVirusParticleOptions;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -86,13 +96,98 @@ public final class PurpleHazeMadnessAimGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "ph_mad_follow", timeoutTicks = WAIT_TICKS + OWN_TICKS)
+    public static void madnessFollowsOnlyWithoutATarget(GameTestHelper helper) {
+        whenTicking(helper, () -> {
+            Scene scene = new Scene(helper);
+            try {
+                scene.summon(false);
+                scene.stand.tick();
+                helper.assertTrue(scene.power.getResolveLevel() == 0 && scene.stand.isMad(),
+                        "Fixture: Resolve zero did not trigger automatic madness");
+                scene.owner.moveTo(scene.origin.x + 6, scene.origin.y, scene.origin.z, 73.0F, 0.0F);
+                helper.runAfterDelay(40, () -> {
+                    try {
+                        scene.checkFollowing();
+                    } finally {
+                        scene.close();
+                    }
+                    helper.succeed();
+                });
+            } catch (Throwable error) {
+                scene.close();
+                throw error;
+            }
+        });
+    }
+
+    @GameTest(template = "empty", batch = "ph_mad_control", timeoutTicks = WAIT_TICKS + OWN_TICKS)
+    public static void madnessExplainsRefusedControl(GameTestHelper helper) {
+        withStand(helper, scene -> {
+            scene.stand.setMadness(true, true);
+            scene.checkRefusal(scene.stand::onUnsummonUserInput, "unsummon");
+            scene.checkRefusal(() -> scene.stand.setManuallyControlled(true), "manual control");
+        });
+    }
+
+    @GameTest(template = "empty", batch = "ph_cloud_particles", timeoutTicks = WAIT_TICKS + OWN_TICKS)
+    // R775: as in 1.16 each client adds the cloud's particles itself; the server sends none (it sent 16 a tick)
+    public static void theServerSendsTheCloudNoParticlePackets(GameTestHelper helper) {
+        withStand(helper, scene -> {
+            PurpleHazeCloudEntity cloud = PurpleHazeCloudEntity.spawn(scene.level, scene.owner, scene.stand,
+                    scene.origin.add(3, 0, 0), PurpleHazeCloudEntity.DEFAULT_SPREAD_SPEED);
+            try {
+                cloud.tick();
+                scene.checkParticles(0, scene.stand.getId());
+            } finally {
+                cloud.discard();
+            }
+        });
+    }
+
+    @GameTest(template = "empty", batch = "ph_aura_particles", timeoutTicks = WAIT_TICKS + OWN_TICKS)
+    public static void standAuraPairsVirusWithBreath(GameTestHelper helper) {
+        withStand(helper, scene -> {
+            scene.stand.setCanFollowUser(false);
+            scene.stand.setPos(scene.origin.add(3, 0, 0));
+            scene.stand.setAuraActive(true);
+            scene.stand.tick();
+            helper.assertTrue(scene.stand.hasAura(), "Fixture: the Stand lost its aura");
+            scene.checkParticles(1, scene.stand.getId());
+        });
+    }
+
+    @GameTest(template = "empty", batch = "ph_recalled_particles", timeoutTicks = WAIT_TICKS + OWN_TICKS)
+    public static void recalledAuraPairsVirusWithBreath(GameTestHelper helper) {
+        withStand(helper, scene -> {
+            scene.stand.setAuraActive(true);
+            scene.power.getPowerType().forceUnsummon(scene.owner, scene.power);
+            helper.assertTrue(scene.owner.hasData(PurpleHazeAddon.RECALLED_AURA), "Fixture: no recalled aura");
+            PurpleHazeEntity.tickRecalledAura(scene.owner);
+            scene.checkParticles(1, -1);
+        });
+    }
+
+    private static void withStand(GameTestHelper helper, Consumer<Scene> test) {
+        whenTicking(helper, () -> {
+            Scene scene = new Scene(helper);
+            try {
+                scene.summon(true);
+                test.accept(scene);
+            } finally {
+                scene.close();
+            }
+            helper.succeed();
+        });
+    }
+
     private static final class Scene {
         final GameTestHelper helper;
         final ServerLevel level;
         final Vec3 origin;
         final List<BlockPos> placed = new ArrayList<>();
         final List<BlockState> previous = new ArrayList<>();
-        ServerPlayer owner;
+        RecordingPlayer owner;
         StandPower power;
         PurpleHazeEntity stand;
         Cow cow;
@@ -102,6 +197,98 @@ public final class PurpleHazeMadnessAimGameTests {
             this.helper = helper;
             level = helper.getLevel();
             origin = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        }
+
+        void summon(boolean progressed) {
+            owner = mockPlayer();
+            owner.setNoGravity(true);
+            power = StandPower.get(owner);
+            helper.assertTrue(power != null, "Fixture: no Stand power");
+            power.setStand(PurpleHazeAddon.PURPLE_HAZE.get());
+            if (progressed) {
+                power.skipProgression();
+            } else {
+                power.setResolveLevel(0);
+            }
+            power.setStamina(power.getMaxStamina());
+            helper.assertTrue(PurpleHazeAddon.PURPLE_HAZE.get().summon(owner, power), "Could not summon Purple Haze");
+            stand = (PurpleHazeEntity) power.getSummonedStandEntity();
+            stand.summonLockTicks = 0;
+            stand.gradualSummonWeaknessTicks = 0;
+            owner.particles.clear();
+        }
+
+        void checkFollowing() {
+            helper.assertTrue(stand.isMad() && stand.getMadTargetUuid() == null,
+                    "Fixture: Purple Haze must be mad with no target");
+            helper.assertTrue(stand.isFollowingUser(), "Idle madness kept Purple Haze from following its user");
+            Vec3 offset = stand.offsetFromUser.getPosition(owner);
+            helper.assertTrue(stand.position().distanceTo(offset) < 0.5D,
+                    "Purple Haze missed the idle offset " + offset + " at " + stand.position());
+            helper.assertTrue(Math.abs(Mth.wrapDegrees(stand.getYRot() - owner.getYRot())) < 1.0F,
+                    "Idle madness lost the user's yaw");
+            Husk hostile = EntityType.HUSK.create(level);
+            helper.assertTrue(hostile != null, "Fixture: could not create a husk");
+            try {
+                hostile.setNoAi(true);
+                hostile.setNoGravity(true);
+                hostile.setPos(owner.position().add(2, 0, 0));
+                helper.assertTrue(level.addFreshEntity(hostile), "Fixture: could not spawn the husk");
+                stand.tick();
+                helper.assertTrue(hostile.getUUID().equals(stand.getMadTargetUuid()),
+                        "Fixture: the husk was not acquired");
+                helper.assertFalse(stand.isFollowingUser(), "Purple Haze kept following while chasing the husk");
+            } finally {
+                hostile.discard();
+            }
+            stand.tick();
+            helper.assertTrue(stand.getMadTargetUuid() == null && stand.isBeingRetracted(),
+                    "Losing its madness target should start one return");
+        }
+
+        void checkRefusal(Runnable input, String label) {
+            owner.actionBars.clear();
+            input.run();
+            helper.assertTrue(stand.isAlive() && power.getSummonedStandEntity() == stand
+                            && !stand.isUnsummoning() && !stand.isManuallyControlled(),
+                    "Madness accepted " + label);
+            helper.assertTrue(owner.actionBars.size() == 1
+                            && owner.actionBars.getFirst().getContents() instanceof TranslatableContents message
+                            && "jojo.message.action_condition.cant_control_stand".equals(message.getKey()),
+                    "Missing madness actionbar for " + label + ": " + owner.actionBars);
+        }
+
+        void checkParticles(int expected, int controllerId) {
+            List<Vec3> virus = new ArrayList<>();
+            List<Vec3> breath = new ArrayList<>();
+            for (ClientboundLevelParticlesPacket sent : owner.particles) {
+                if (!(sent.getParticle() instanceof PurpleHazeVirusParticleOptions)) {
+                    continue;
+                }
+                // Exercise the registered wire codec as well as what the server queued for the owner.
+                RegistryFriendlyByteBuf bytes = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+                ClientboundLevelParticlesPacket packet;
+                try {
+                    ClientboundLevelParticlesPacket.STREAM_CODEC.encode(bytes, sent);
+                    packet = ClientboundLevelParticlesPacket.STREAM_CODEC.decode(bytes);
+                } finally {
+                    bytes.release();
+                }
+                PurpleHazeVirusParticleOptions options = (PurpleHazeVirusParticleOptions) packet.getParticle();
+                helper.assertTrue(options.ownerUuid().equals(owner.getUUID()) && options.controllerId() == controllerId,
+                        "The particle lost its owner or controller on the wire");
+                var id = BuiltInRegistries.PARTICLE_TYPE.getKey(options.getType());
+                helper.assertTrue(PurpleHazeAddon.id("purple_haze_virus").equals(id)
+                                || PurpleHazeAddon.id("purple_haze_breath").equals(id),
+                        "Unexpected Purple Haze particle " + id);
+                List<Vec3> positions = PurpleHazeAddon.id("purple_haze_virus").equals(id) ? virus : breath;
+                for (int i = 0; i < packet.getCount(); i++) {
+                    positions.add(new Vec3(packet.getX(), packet.getY(), packet.getZ()));
+                }
+            }
+            helper.assertTrue(virus.size() == expected && breath.size() == expected,
+                    "Expected " + expected + " virus and breath particles, got " + virus.size() + " and " + breath.size());
+            helper.assertTrue(virus.equals(breath), "Virus and dragon breath started apart");
         }
 
         void run() {
@@ -229,10 +416,10 @@ public final class PurpleHazeMadnessAimGameTests {
             });
         }
 
-        ServerPlayer mockPlayer() {
+        RecordingPlayer mockPlayer() {
             MinecraftServer server = level.getServer();
             GameProfile profile = new GameProfile(UUID.randomUUID(), "purple-haze-gametest");
-            ServerPlayer player = new ServerPlayer(server, level, profile, ClientInformation.createDefault());
+            RecordingPlayer player = new RecordingPlayer(server, level, profile);
             Connection connection = new Connection(PacketFlow.SERVERBOUND);
             new EmbeddedChannel(connection);
             new SilentServerPacketListener(server, connection, player,
@@ -257,6 +444,7 @@ public final class PurpleHazeMadnessAimGameTests {
                 cow.discard();
             }
             if (owner != null) {
+                PurpleHazeEntity.endRecalledAura(owner);
                 owner.discard();
             }
             for (int i = placed.size() - 1; i >= 0; i--) {
@@ -271,7 +459,7 @@ public final class PurpleHazeMadnessAimGameTests {
         ServerLevel level = helper.getLevel();
         BlockPos origin = helper.absolutePos(BlockPos.ZERO);
         ChunkPos from = new ChunkPos(origin.offset(-2, 0, -2));
-        ChunkPos to = new ChunkPos(origin.offset(5, 0, 5));
+        ChunkPos to = new ChunkPos(origin.offset(10, 0, 5));
         List<ChunkPos> chunks = new ArrayList<>();
         for (int x = from.x; x <= to.x; x++) {
             for (int z = from.z; z <= to.z; z++) {
@@ -328,6 +516,22 @@ public final class PurpleHazeMadnessAimGameTests {
         helper.runAfterDelay(1, () -> await(helper, chunks, waitedTicks + 1, startNanos, body));
     }
 
+    private static final class RecordingPlayer extends ServerPlayer {
+        final List<Component> actionBars = new ArrayList<>();
+        final List<ClientboundLevelParticlesPacket> particles = new ArrayList<>();
+
+        RecordingPlayer(MinecraftServer server, ServerLevel level, GameProfile profile) {
+            super(server, level, profile, ClientInformation.createDefault());
+        }
+
+        @Override
+        public void displayClientMessage(Component message, boolean actionBar) {
+            if (actionBar) {
+                actionBars.add(message);
+            }
+        }
+    }
+
     private static final class SilentServerPacketListener extends ServerGamePacketListenerImpl {
         private SilentServerPacketListener(MinecraftServer server, Connection connection, ServerPlayer player,
                 CommonListenerCookie cookie) {
@@ -335,9 +539,15 @@ public final class PurpleHazeMadnessAimGameTests {
         }
 
         @Override
-        public void send(Packet<?> packet) {}
+        public void send(Packet<?> packet) {
+            if (packet instanceof ClientboundLevelParticlesPacket particles) {
+                ((RecordingPlayer) player).particles.add(particles);
+            }
+        }
 
         @Override
-        public void send(Packet<?> packet, PacketSendListener sendListener) {}
+        public void send(Packet<?> packet, PacketSendListener sendListener) {
+            send(packet);
+        }
     }
 }

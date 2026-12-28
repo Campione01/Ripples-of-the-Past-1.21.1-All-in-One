@@ -1,5 +1,7 @@
 package rotp.addons.twoh;
 
+import java.util.List;
+import java.util.Set;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -31,7 +33,7 @@ public final class TwohCorpseMainGameTests {
             TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.set(120);
             helper.assertValueEqual(OverwriteMarks.capacity(holder), 32, "A45 base mark capacity");
             helper.assertValueEqual(OverwriteStates.perTargetLimit(holder), 8, "A45 base write capacity");
-            helper.assertValueEqual(TwohOverwriteRuntime.scaledChargeTicks(holder, 60), 60, "A45 base charge");
+            helper.assertValueEqual(TwohOverwriteCharges.scaledChargeTicks(holder, 60), 60, "A45 base charge");
             if (!CorpsePower.hasD4cPublication()) {
                 helper.succeed();
                 return;
@@ -41,7 +43,7 @@ public final class TwohCorpseMainGameTests {
             helper.assertValueEqual(CorpsePower.parts(holder), 10, "A45 fixture did not acquire the whole corpse");
             helper.assertValueEqual(OverwriteMarks.capacity(holder), 112, "A45 mark capacity ignored the corpse");
             helper.assertValueEqual(OverwriteStates.perTargetLimit(holder), 18, "A45 write capacity ignored the corpse");
-            helper.assertValueEqual(TwohOverwriteRuntime.scaledChargeTicks(holder, 60), 24, "A45 charge time ignored the corpse");
+            helper.assertValueEqual(TwohOverwriteCharges.scaledChargeTicks(holder, 60), 24, "A45 charge time ignored the corpse");
             long before = TwohSoulEnergy.get(holder);
             var tick = new PlayerTickEvent.Post(holder);
             for (int elapsed = 1; elapsed < 600; elapsed++) {
@@ -56,6 +58,41 @@ public final class TwohCorpseMainGameTests {
             TwohConfig.MAX_ENTITY_MARKS.set(baseMarks);
             TwohConfig.MAX_OVERWRITES_PER_TARGET.set(baseWrites);
             TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.set(baseInterval);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohCorpseMain")
+    public static void everyPartUpToTheSixthShortensThePassiveSoulInterval(GameTestHelper helper) {
+        if (!CorpsePower.hasD4cPublication()) {
+            helper.succeed();
+            return;
+        }
+        var holder = new TwohMockPlayer(helper);
+        PowerClass.STAND.attachGet(holder).setStand(TheWorldOverHeavenAddon.TWOH.get());
+        boolean empowerment = TwohConfig.value(TwohConfig.CORPSE_EMPOWERMENT);
+        double scale = TwohConfig.value(TwohConfig.CORPSE_POWER_SCALE);
+        int seconds = TwohConfig.value(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS);
+        try {
+            TwohConfig.CORPSE_EMPOWERMENT.set(true);
+            TwohConfig.CORPSE_POWER_SCALE.set(TwohConfig.CORPSE_POWER_SCALE.getDefault());
+            TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.set(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.getDefault());
+            var corpse = List.copyOf(TwohCorpsePartIdsGameTests.FULL_CORPSE);
+            int[] expected = {200, 173, 147, 120, 93, 67, 50, 50};
+            for (int parts = 0; parts < expected.length; parts++) {
+                TwohCorpsePartIdsGameTests.publishHeldParts(holder, Set.copyOf(corpse.subList(0, parts)));
+                long before = TwohSoulEnergy.get(holder);
+                int ticks = 0;
+                while (TwohSoulEnergy.get(holder) == before && ticks < 400) {
+                    TwohSoulEnergy.onPlayerTick(new PlayerTickEvent.Post(holder));
+                    ticks++;
+                }
+                helper.assertValueEqual(ticks, expected[parts], "Ticks for one soul with " + parts + " parts");
+            }
+        } finally {
+            TwohConfig.CORPSE_EMPOWERMENT.set(empowerment);
+            TwohConfig.CORPSE_POWER_SCALE.set(scale);
+            TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.set(seconds);
         }
         helper.succeed();
     }

@@ -227,24 +227,25 @@ public final class MihDiscStandsGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = "mih_disc_skip", timeoutTicks = 200)
-    public static void herDiscStandsSkipHerOwnDuplicateBoundAndBannedDiscs(GameTestHelper helper) {
+    public static void herDiscStandsSkipHerOwnDuplicateAndBannedDiscs(GameTestHelper helper) {
         Recorder owner = recorder(helper, "mih-skip-owner", OWNER_AT);
         ModConfigSpec.ConfigValue<List<? extends String>> banned = bannedStands();
         List<? extends String> bannedBefore = banned.get();
         banned.set(List.of(SILVER_CHARIOT.toString()));
         EntityMaid maid = maid(helper, owner, MAID_AT, true);
         give(maid, WHITESNAKE);
-        discs(maid, WHITESNAKE, STAR_PLATINUM, STAR_PLATINUM);
-        ItemStack bound = StandDiscItem.withStand(new StandInstance(stand(MAGICIANS_RED)));
-        bound.set(WhitesnakeAddon.STAND_DISC_AUTHORITY.get(),
+        discs(maid, WHITESNAKE, STAR_PLATINUM, STAR_PLATINUM, SILVER_CHARIOT);
+        // one an older version bound to somebody is a disc like the others
+        ItemStack taken = StandDiscItem.withStand(new StandInstance(stand(MAGICIANS_RED)));
+        taken.set(WhitesnakeAddon.STAND_DISC_AUTHORITY.get(),
                 new StandDiscAuthorityData(UUID.randomUUID(), UUID.randomUUID(), MAGICIANS_RED, "someone"));
-        DiscBackpack.add(maid, bound, null);
-        discs(maid, SILVER_CHARIOT, HIEROPHANT_GREEN, CRAZY_DIAMOND);
+        DiscBackpack.add(maid, taken, null);
+        discs(maid, HIEROPHANT_GREEN, CRAZY_DIAMOND);
         cyclePage(owner, maid, 24);
         helper.startSequence().thenIdle(AFTER_SHOW).thenExecute(() -> banned.set(bannedBefore));
         checkFrom(helper, AFTER_SHOW + 1, () -> helper.assertTrue(
-                describe(maid).equals(held(2, STAR_PLATINUM, HIEROPHANT_GREEN)),
-                "Skipping her own Stand, a second Star Platinum, a bound disc and a banned one, she holds "
+                describe(maid).equals(held(2, STAR_PLATINUM, MAGICIANS_RED)),
+                "Skipping her own Stand, a second Star Platinum and a banned disc, she holds "
                         + describe(maid)), () -> disconnect(owner));
     }
 

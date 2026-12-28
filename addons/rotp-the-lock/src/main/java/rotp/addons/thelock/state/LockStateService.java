@@ -42,8 +42,7 @@ public final class LockStateService {
                 || !TheLockAddon.isTheLockUser(owner)
                 || owner.level() != target.level()
                 || owner.distanceToSqr(target)
-                        > LockRules.OWNER_RANGE
-                                * LockRules.OWNER_RANGE
+                        > LockRules.ownerRangeSq(owner)
                 || (controller != null
                         && (!controller.isAlive()
                                 || controller.level() != target.level()))) {
@@ -313,8 +312,7 @@ public final class LockStateService {
                 && owner.isAlive()
                 && owner.level() == target.level()
                 && owner.distanceToSqr(target)
-                        <= LockRules.OWNER_RANGE
-                                * LockRules.OWNER_RANGE
+                        <= LockRules.ownerRangeSq(owner)
                 ? owner
                 : null;
     }

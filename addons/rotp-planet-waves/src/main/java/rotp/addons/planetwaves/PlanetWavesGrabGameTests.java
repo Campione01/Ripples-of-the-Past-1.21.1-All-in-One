@@ -8,11 +8,13 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffects;
@@ -68,6 +70,98 @@ public final class PlanetWavesGrabGameTests {
     private static final short OTHER_KEY = 126;
 
     private PlanetWavesGrabGameTests() {}
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void grabKeepsTheSyncedDragonPartAndPaysOnce(GameTestHelper helper) {
+        for (boolean standAim : new boolean[] { true, false }) {
+            try (Scene scene = new Scene(helper, standAim ? "PwPartStand" : "PwPartUser",
+                    new Vec3(1.5D, 2.0D, 19.5D), new Vec3(0, 10, 0))) {
+                var level = helper.getLevel();
+                var dragon = EntityType.ENDER_DRAGON.create(level);
+                helper.assertTrue(dragon != null, "Dragon fixture failed");
+                scene.extras.add(dragon);
+                dragon.setPos(scene.owner.position().add(0, 0, 12));
+                helper.assertTrue(level.addFreshEntity(dragon), "Dragon could not join the level");
+                for (var part : dragon.getSubEntities()) {
+                    part.setPos(dragon.position());
+                }
+                var tail = dragon.getSubEntities()[3];
+                tail.setPos(scene.owner.position().add(3, 0, 0));
+                helper.assertTrue(level.getEntity(tail.getId()) == null && level.getPartEntities().contains(tail),
+                        "Only the part lookup may resolve the tail");
+                // The look ray misses. Only one of the two synced aims carries the part id.
+                scene.owner.setXRot(-90.0F);
+                scene.pressAt(ActionTarget.EMPTY);
+                if (standAim) {
+                    LivingComponentAction.getComponent(scene.stand).entityAim.setTargetFromClient(wireTarget(tail), level);
+                }
+                else {
+                    LivingComponentAction.getComponent(scene.owner).setUserAimFromClient(wireTarget(tail));
+                }
+                scene.power.setStamina(scene.power.getMaxStamina());
+                float before = scene.power.getStamina();
+                float cost = scene.power.getStaminaCostShare(PlanetWavesGrabAbility.STAMINA_COST);
+                helper.assertTrue(!scene.power.isStaminaInfinite() && cost > 0 && before > cost,
+                        "The grab needs a finite stamina bar with room to pay");
+                BufferingState press = scene.press("planet_waves_grab", InputMethod.HOLD, KEY);
+                EntityActionInstance grab = scene.stand.getCurStandAction();
+                helper.assertTrue(press.isActionSuccess && grab != null && scene.isHeldByKey(KEY),
+                        "Grab refused the dragon tail id from the " + (standAim ? "Stand" : "user"));
+                helper.assertTrue(grab.standRotationTarget != null
+                                && grab.standRotationTarget.copy().resolveEntityId(level).getEntity() == tail
+                                && grab.getTaskTarget(level).getEntity() == tail
+                                && grab.getTaskTarget(level).getMainEntity() == dragon,
+                        "Grab lost its tail contact in the rotation or task target");
+                grab.setPhaseStart(ActionPhase.PERFORM);
+                grab._tickAction();
+                helper.assertTrue(scene.power.getStamina() == before - cost,
+                        "A successful grab should cost " + cost + ", spent " + (before - scene.power.getStamina()));
+                tail.setPos(tail.position().add(0, 0, 1));
+                grab._tickAction();
+                Vec3 expected = tail.position().add(dragon.getLookAngle().scale(PlanetWavesGrabAbility.STAND_OFFSET));
+                helper.assertTrue(grab.getPhase() == ActionPhase.PERFORM && grab.getTaskTarget(level).getEntity() == tail
+                                && scene.stand.position().distanceTo(expected) < 1.0E-4D
+                                && scene.power.getStamina() == before - cost,
+                        "The held grab must follow the moving tail without charging again");
+                grab.setTargetsFromServer(null, wireTarget(tail), grab.aimAs, wireTarget(tail));
+                helper.assertTrue(grab.standRotationTarget != null && grab.standRotationTarget.getEntity() == tail
+                                && grab.getTaskTarget(level).getEntity() == tail
+                                && LivingComponentAction.getAimTarget(scene.owner).isEmpty(level)
+                                && LivingComponentAction.getAimTarget(scene.stand).isEmpty(level),
+                        "Synced grab targets must keep the part without changing ordinary aim");
+            }
+        }
+        helper.succeed();
+    }
+
+    private static ActionTarget wireTarget(Entity entity) {
+        FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buffer, new ActionTarget(entity));
+            return ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.decode(buffer);
+        }
+        finally {
+            buffer.release();
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80)
+    public static void grabDoesNotChargeForATargetLostBeforePerform(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "PwGrabLost", new Vec3(4.5D, 2.0D, 1.5D))) {
+            scene.power.setStamina(scene.power.getMaxStamina());
+            float before = scene.power.getStamina();
+            EntityActionInstance grab = scene.start();
+            helper.assertTrue(!scene.power.isStaminaInfinite() && before > 0
+                            && grab.getTaskTarget(helper.getLevel()).getEntity() == scene.cow,
+                    "Expected a held cow and a finite stamina bar before perform");
+            scene.cow.discard();
+            grab.setPhaseStart(ActionPhase.PERFORM);
+            grab._tickAction();
+            helper.assertTrue(grab.getPhase() != ActionPhase.PERFORM && scene.power.getStamina() == before,
+                    "A grab that lost its target before perform spent " + (before - scene.power.getStamina()));
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", timeoutTicks = 80)
     public static void grabHoldsItsTargetTurnsToTheFeetAndLetsGoWhenTheTaskDropsIt(GameTestHelper helper) {

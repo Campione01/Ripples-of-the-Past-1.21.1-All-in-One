@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 
 import rotp.addons.weatherreport.WeatherReportAddon;
@@ -14,7 +15,6 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -236,6 +236,7 @@ public final class WeatherReportFugaProjectileEntity
                 CLOUD_POISON_DURATION_TICKS));
         LivingEntity owner = getOwner();
         if (owner != null) {
+            cloud.setRadius(cloud.getRadius() * StandUserSize.moveSizeScale(owner));
             cloud.setOwner(owner);
         }
         CompoundTag data = cloud.getPersistentData();
@@ -285,7 +286,7 @@ public final class WeatherReportFugaProjectileEntity
                 getY(),
                 getZ(),
                 WeatherReportAddon.WEATHER_REPORT_FUGU_SPLASH.get(),
-                SoundSource.WEATHER,
+                getSoundSource(),
                 SPLASH_VOLUME,
                 SPLASH_PITCH);
 

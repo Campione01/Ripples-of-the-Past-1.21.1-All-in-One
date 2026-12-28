@@ -18,7 +18,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
@@ -40,11 +39,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 public final class KingCrimsonEraseOutsideView {
     /** Ids of the afterimages of moving things: this client's own, below the shifted players' images. */
     private static final int IMAGE_ID_BASE = -0x30000000;
-    private static final List<AABB> SOURCES = new ArrayList<>();
-    private static final KingCrimsonEraseOutsideRules.Budget BUDGET = new KingCrimsonEraseOutsideRules.Budget();
-    private static boolean active;
-    @Nullable
-    private static ParticleOptions creating;
+    private static final KingCrimsonEraseOutsideDoor DOOR = new KingCrimsonEraseOutsideDoor();
 
     private KingCrimsonEraseOutsideView() {}
 
@@ -53,17 +48,15 @@ public final class KingCrimsonEraseOutsideView {
         Minecraft minecraft = Minecraft.getInstance();
         ClientLevel level = minecraft.level;
         LocalPlayer player = minecraft.player;
-        creating = null;
+        DOOR.creating(null);
         if (level == null || player == null || !KingCrimsonTemporalClientState.localTimeErase()) {
             // The afterimages go by themselves when their erase is over.
             clear();
             return;
         }
-        active = true;
-        BUDGET.refill();
-        SOURCES.clear();
         double radius = KingCrimsonPhase5Spec.TIME_ERASE_AFTERIMAGE_RADIUS;
         int moving = 0;
+        List<AABB> sources = new ArrayList<>();
         List<Entity> unseen = new ArrayList<>();
         for (Entity entity : level.entitiesForRendering()) {
             if (entity instanceof KingCrimsonAfterimageEntity image) {
@@ -76,13 +69,14 @@ public final class KingCrimsonEraseOutsideView {
                 continue;
             }
             if (KingCrimsonEraseOutsideRules.isEffectSource(entity, player)) {
-                SOURCES.add(entity.getBoundingBox().inflate(KingCrimsonEraseOutsideRules.PARTICLE_REACH));
+                sources.add(entity.getBoundingBox().inflate(KingCrimsonEraseOutsideRules.PARTICLE_REACH));
             }
             if (KingCrimsonEraseOutsideRules.isShownMoving(entity, player)
                     && !(level.getEntity(IMAGE_ID_BASE - entity.getId()) instanceof KingCrimsonAfterimageEntity)) {
                 unseen.add(entity);
             }
         }
+        DOOR.open(sources);
         for (Entity entity : unseen) {
             if (moving >= KingCrimsonEraseOutsideRules.MAX_MOVING) {
                 break;
@@ -93,14 +87,13 @@ public final class KingCrimsonEraseOutsideView {
     }
 
     static void clear() {
-        active = false;
-        creating = null;
-        SOURCES.clear();
+        DOOR.close();
+        DOOR.creating(null);
     }
 
-    /** The kind of particle the client is making now, or null when it is done making it. */
+    /** The kind of particle this thread is making now, or null when it is done making it. */
     public static void creating(@Nullable ParticleOptions kind) {
-        creating = kind;
+        DOOR.creating(kind);
     }
 
     /**
@@ -108,23 +101,19 @@ public final class KingCrimsonEraseOutsideView {
      * one, those by something of the outside world, within the tick's allowance, and they turn the afterimages' red.
      */
     public static boolean admits(Particle particle) {
-        if (!active) {
+        if (!DOOR.isOpen()) {
             return true;
         }
-        ParticleOptions kind = creating;
+        ParticleOptions kind = DOOR.creating();
         if (kind != null && kind.getType() == ModParticles.BLOOD.get()) {
             return true;
         }
-        if (!BUDGET.hasLeft()) {
+        if (!DOOR.hasLeft()) {
             return false;
         }
-        Vec3 at = particle.getPos();
-        for (AABB source : SOURCES) {
-            if (source.contains(at)) {
-                BUDGET.take();
-                particle.setColor(0.5F, 0.0F, 0.0F);
-                return true;
-            }
+        if (DOOR.letsIn(particle.getPos())) {
+            particle.setColor(0.5F, 0.0F, 0.0F);
+            return true;
         }
         return false;
     }

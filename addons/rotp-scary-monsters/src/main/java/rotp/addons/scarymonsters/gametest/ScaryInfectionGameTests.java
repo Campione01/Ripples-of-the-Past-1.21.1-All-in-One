@@ -365,10 +365,7 @@ public final class ScaryInfectionGameTests {
             if (item.isPresent()) {
                 var stack = new net.minecraft.world.item.ItemStack(item.get());
                 target.getInventory().setItem(0, stack);
-                var curios = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(target).orElseThrow();
-                curios.setEquippedCurio("saint_corpse", 0, stack.copy());
-                helper.assertTrue(curios.findFirstCurio(item.get()).isPresent(), "Fixture could not equip the Corpse part");
-                // the same part carried and worn is one part
+                target.getInventory().setItem(3, stack.copy());
                 duration = 3600;
             }
             var complete = BuiltInRegistries.ITEM.getOptional(completeCorpse);

@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "group": "combat",
+  "handler": "heal",
+  "params": {
+    "harm": "rotp_twoh:no_fire_damage"
+  },
+  "scopes": ["area", "realm", "dimension"],
+  "forms": ["inscribed", "held"],
+  "wave": 3
+}

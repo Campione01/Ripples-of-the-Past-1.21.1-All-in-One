@@ -73,6 +73,7 @@ import rotp.addons.kingcrimson.network.EpitaphSessionPayload;
 import rotp.addons.kingcrimson.network.EpitaphShortcutPayload;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalStateService;
 import rotp.core.api.entity.MobAiPause;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -214,9 +215,11 @@ public final class EpitaphSession {
         this.userWalkedFromPress = !manga && fate != null && !fate.exempts(user) && !exemptFromSoloReplay(user);
         boolean inWindow = mode == EpitaphMode.MULTI_WINDOW;
         List<Entity> roots = new ArrayList<>(targets);
-        roots.removeIf(EpitaphProtectedItems::protectsDrop);
+        roots.removeIf(target -> TargetContacts.owner(target) != target || EpitaphProtectedItems.protectsItself(target));
         if (manga || mode == EpitaphMode.SOLO_SLOW) {
             roots.removeIf(TimeImmunities::exemptFromSlow);
+        } else if (fate == null) {
+            roots.removeIf(target -> EpitaphTargeting.isExempt(target, user));
         }
         // The roots of a vision of fate are whole already: the user and his group are among them.
         if (fate == null && !user.isPassenger()) {
@@ -371,7 +374,7 @@ public final class EpitaphSession {
     // The window opens (EPITAPH-ARCH 3.5): everybody who will be walked or carried is kept as he is now, and from here
     // to the pull-back what he does to the world is written down. Nobody is bound; the bodies wait at tick 0.
     private void openWindow(List<Entity> made) {
-        window = WindowJournal.open(level, user.getScoreboardName(), (gone, why) -> voidPart(gone));
+        window = WindowJournal.open(user, (gone, why) -> voidPart(gone));
         for (Entity real : made) {
             EntityTrack track = record.track(real.getId());
             if (track != null && !unwalked.contains(track.owner()) && !unwalked.contains(track.key())) {
@@ -698,7 +701,7 @@ public final class EpitaphSession {
 
     /** A body that first appears during replay may have its own immunity by the time it enters the level. */
     public void bindNewBody(Entity body, @Nullable EntityTrack track, int tick) {
-        if (exemptFromSoloReplay(body) || EpitaphProtectedItems.protectsDrop(body)) {
+        if (exemptFromSoloReplay(body) || EpitaphProtectedItems.protectsItself(body)) {
             unwalked.add(ActorKey.of(body));
             registerFree(body);
         } else if (track != null) {
@@ -813,7 +816,8 @@ public final class EpitaphSession {
         };
         if (mode == EpitaphMode.SOLO_SLOW && (unwalked.contains(actor) || exemptFromSoloReplay(bodyOf(actor))
                 || exemptFromSoloReplay(bodyOf(on))
-                || op instanceof RecordedOp.Mount mount && exemptFromSoloReplay(bodyOf(mount.vehicle())))) {
+                || op instanceof RecordedOp.Mount mount && exemptFromSoloReplay(bodyOf(mount.vehicle()))
+                || op instanceof RecordedOp.ItemMoves things && things.owners().anyMatch(key -> exemptFromSoloReplay(bodyOf(key))))) {
             return true;
         }
         if (unwalked.isEmpty()) {
@@ -830,7 +834,7 @@ public final class EpitaphSession {
                 && !(ownThing && leftEarly.contains(owner) && bodyOf(actor) != null && !unwalked.contains(actor))) {
             return true;
         }
-        if (unwalked.contains(on)) {
+        if (unwalked.contains(on) || op instanceof RecordedOp.ItemMoves things && things.owners().anyMatch(unwalked::contains)) {
             return true;
         }
         // nor on his Stand: what is done to it is passed on to him
@@ -1300,6 +1304,7 @@ public final class EpitaphSession {
             SandboxDriver.finish(room);
             roomDone = true;
         }
+        journal.letExemptGo();
         for (WindowJournal.Participant participant : journal.participants()) {
             // A prediction of his own that another player of the window runs is undone with the rest.
             EpitaphSession own = !participant.isHole() && participant.entity() instanceof ServerPlayer human && human != user
@@ -1316,7 +1321,7 @@ public final class EpitaphSession {
         for (WindowJournal.Participant participant : journal.participants()) {
             Entity real = participant.entity();
             EntityTrack track = record.track(real.getId());
-            if (participant.isHole() || track == null || EpitaphProtectedItems.protectsDrop(real)
+            if (participant.isHole() || track == null || EpitaphProtectedItems.protectsItself(real)
                     || unwalked.contains(track.owner()) || unwalked.contains(track.key())) {
                 continue;
             }

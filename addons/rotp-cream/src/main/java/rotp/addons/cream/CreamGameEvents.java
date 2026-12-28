@@ -360,7 +360,7 @@ public final class CreamGameEvents {
         }
     }
 
-    private static boolean isInteractionRestricted(Player player) {
+    static boolean isInteractionRestricted(Player player) {
         return CreamEntity.isInVoidState(player)
                 || player.hasEffect(CreamAddon.VOIDED)
                 || player.hasEffect(CreamAddon.INSIDE_CREAM);

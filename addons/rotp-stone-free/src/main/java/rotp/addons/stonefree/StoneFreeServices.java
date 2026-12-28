@@ -1,6 +1,7 @@
 package rotp.addons.stonefree;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -16,19 +17,19 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.addons.stonefree.entity.StoneFreeStandEntity;
 import rotp.addons.stonefree.entity.StoneFreeStringEntity;
 import rotp.addons.stonefree.state.StoneFreeState;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
 public final class StoneFreeServices {
-    private static final Set<ResourceLocation> INVERSION_EFFECTS =
-            Set.of(
-                    ResourceLocation.fromNamespaceAndPath(
-                            "rotp_cm", "cm_inversion"),
-                    ResourceLocation.fromNamespaceAndPath(
-                            "rotp_cm", "arms_inversion"));
+    private static final TagKey<MobEffect> MOBIUS_COUNTERS =
+            TagKey.create(Registries.MOB_EFFECT, StoneFreeAddon.id("mobius_counters"));
     private static final Set<ResourceLocation> OPTIONAL_WOUNDS =
             Set.of(
                     ResourceLocation.fromNamespaceAndPath(
@@ -119,25 +120,33 @@ public final class StoneFreeServices {
     }
 
     public static int inversionLevel(LivingEntity entity) {
-        for (MobEffectInstance instance
-                : entity.getActiveEffects()) {
-            ResourceLocation id = effectId(instance);
-            if (id != null && INVERSION_EFFECTS.contains(id)) {
-                return instance.getAmplifier() + 1;
+        return inversionLevel(entity.getActiveEffects(), effect -> effect.is(MOBIUS_COUNTERS));
+    }
+
+    // The highest level, as 1.16 AddonInteractionUtil.getInvestedEntity took it: both C-Moons' inversions can be on one
+    // user, in any order.
+    static int inversionLevel(Collection<MobEffectInstance> effects, Predicate<Holder<MobEffect>> counted) {
+        int level = 0;
+        for (MobEffectInstance instance : effects) {
+            if (counted.test(instance.getEffect())) {
+                level = Math.max(level, instance.getAmplifier() + 1);
             }
         }
-        return 0;
+        return level;
     }
 
     public static void removeInversion(LivingEntity entity) {
-        List<MobEffectInstance> copy =
-                List.copyOf(entity.getActiveEffects());
-        for (MobEffectInstance instance : copy) {
-            ResourceLocation id = effectId(instance);
-            if (id != null && INVERSION_EFFECTS.contains(id)) {
-                entity.removeEffect(instance.getEffect());
+        tryRemoveInversions(entity);
+    }
+
+    public static boolean tryRemoveInversions(LivingEntity entity) {
+        boolean removed = false;
+        for (MobEffectInstance instance : List.copyOf(entity.getActiveEffects())) {
+            if (instance.getEffect().is(MOBIUS_COUNTERS)) {
+                removed |= entity.removeEffect(instance.getEffect());
             }
         }
+        return removed;
     }
 
     public static int woundLevel(LivingEntity entity) {

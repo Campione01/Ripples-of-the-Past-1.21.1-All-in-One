@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["area"],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 15,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_chocolatedisco:hazard"
+  },
+  "voice": "negate",
+  "category": "world",
+  "realm_price": "none"
+}

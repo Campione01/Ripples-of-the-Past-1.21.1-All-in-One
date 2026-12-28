@@ -16,8 +16,8 @@ import top.theillusivec4.curios.api.type.ISlotType;
 
 /**
  * The words of the attribute editor from the game's own registries: an attribute's name and its value in its own
- * format, a mod's name, a Curios slot's name and icon as Curios gives them. An id this client does not know reads as
- * itself.
+ * format, a mod's name, a Curios slot's name and icon as Curios gives them. An id this client does not know reads in
+ * words.
  */
 public final class AttrText {
     private AttrText() {}
@@ -29,7 +29,8 @@ public final class AttrText {
 
     public static Component name(ResourceLocation id) {
         Attribute a = attribute(id);
-        return a != null ? Component.translatable(a.getDescriptionId()) : Component.literal(id.toString());
+        return a != null ? Component.translatableWithFallback(a.getDescriptionId(), OwText.words(id.toString()))
+                : Component.literal(OwText.words(id.toString()));
     }
 
     /** A value as the attribute writes it itself (NeoForge's toValueComponent: its unit, its percent, on or off). */
@@ -39,25 +40,15 @@ public final class AttrText {
                 : Component.literal(OwText.oneDecimal(value));
     }
 
-    public static Component range(ResourceLocation id, double min, double max) {
-        return Component.translatable("gui.rotp_twoh.cap.range", value(id, min), value(id, max));
-    }
-
-    /** A percent range: "-25%～+25%". */
-    public static Component percentRange(double min, double max) {
-        return Component.translatable("gui.rotp_twoh.cap.range", CorpseCaps.number("percent", min),
-                CorpseCaps.number("percent", max, min < 0 && max > 0));
-    }
-
-    /** A mod's name in the mod list, or its namespace. */
+    /** A mod's name in the mod list, or its namespace in words. */
     public static String mod(String namespace) {
         return ModList.get().getModContainerById(namespace).map(c -> c.getModInfo().getDisplayName())
-                .orElse(namespace);
+                .orElseGet(() -> OwText.words(namespace));
     }
 
     /** A Curios slot kind's name, Curios' own translation (curios.identifier.&lt;id&gt;). */
     public static Component slotName(String id) {
-        return Component.translatableWithFallback("curios.identifier." + id, id);
+        return Component.translatableWithFallback("curios.identifier." + id, OwText.words(id));
     }
 
     /** A Curios slot kind's icon on the block atlas, drawn at 16 x 16; nothing without Curios. */

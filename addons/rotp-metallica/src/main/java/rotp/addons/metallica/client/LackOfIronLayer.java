@@ -1,12 +1,16 @@
 package rotp.addons.metallica.client;
 
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.client.render.SkinOverlays;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
-import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.util.functions.ClientUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -23,6 +27,7 @@ import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.PngInfo;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -31,6 +36,8 @@ public final class LackOfIronLayer<
         T extends LivingEntity,
         M extends EntityModel<T>> extends RenderLayer<T, M>
         implements FirstPersonModelLayer {
+    private static final Map<ResourceLocation, Optional<String>> CANVASES = new HashMap<>();
+
     public LackOfIronLayer(RenderLayerParent<T, M> parent) {
         super(parent);
     }
@@ -60,14 +67,15 @@ public final class LackOfIronLayer<
             return;
         }
 
-        ResourceLocation texture =
-                texture(getParentModel(), entity);
+        String canvas = CANVASES.computeIfAbsent(getTextureLocation(entity), LackOfIronLayer::readCanvas)
+                .orElse(getParentModel() instanceof HumanoidModel<?> ? "t64x64" : "t64x32");
+        ResourceLocation texture = texture(canvas, entity);
         MultiBufferSource alphaBuffer =
                 AlphaMultiBufferSource.wrap(
                         buffer,
                         alpha);
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucent(texture));
+                SkinOverlays.stand(texture));
         getParentModel().renderToBuffer(
                 poseStack,
                 vertices,
@@ -103,10 +111,10 @@ public final class LackOfIronLayer<
                 AlphaMultiBufferSource.wrap(buffer, alpha),
                 light,
                 entity,
-                entityRenderer,
                 model,
-                texture(model, entity),
-                partialTick);
+                SkinOverlays.translucent(texture("t64x64", entity)),
+                partialTick,
+                0xFFFFFFFF);
     }
 
     private static float visualAlpha(
@@ -136,11 +144,28 @@ public final class LackOfIronLayer<
         return visualContext.effectiveAlpha();
     }
 
-    private static ResourceLocation texture(
-            EntityModel<?> model, LivingEntity entity) {
-        String canvas = model instanceof HumanoidModel<?>
-                ? "t64x64"
-                : "t64x32";
+    static void clearTextureCache() {
+        CANVASES.clear();
+    }
+
+    private static Optional<String> readCanvas(ResourceLocation location) {
+        // Downloaded skins and other dynamic textures may have no resource.
+        var resource = Minecraft.getInstance().getResourceManager().getResource(location);
+        if (resource.isEmpty()) {
+            return Optional.empty();
+        }
+        try (var stream = resource.get().open()) {
+            PngInfo png = PngInfo.fromStream(stream);
+            if (png.width() > 0 && png.height() > 0) {
+                return Optional.of(LackOfIronCanvas.canvasFor(png.width(), png.height()));
+            }
+        } catch (IOException ignored) {
+            // A missing or malformed header uses the same model fallback.
+        }
+        return Optional.empty();
+    }
+
+    private static ResourceLocation texture(String canvas, LivingEntity entity) {
         boolean lowLight =
                 entity.level().getMaxLocalRawBrightness(
                         entity.blockPosition()) < 8;

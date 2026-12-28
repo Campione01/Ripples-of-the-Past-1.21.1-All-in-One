@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -22,16 +21,12 @@ import rotp.core.init.ModItems;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.SimpleTagKey.LoadedTag;
 import rotp.core.init.power.ModStands;
-import rotp.core.mechanics.standarrow.StandVirusActualEffect;
 import rotp.core.powersystem.PowerClass;
-import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.InteractionHand;
@@ -50,43 +45,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class TwohAwakeningGameTests {
     private static final String REFUSAL = "message.rotp_twoh.awakening_refused";
-    private static final String SHADOW_NOTICE = "message.rotp_twoh.awakening.shadow";
-    private static final String SHADOW_ID = "rotp_shadowtheworld:shadowtheworld";
-    private static final String PENDING_SHADOW = "rotp_twoh:pending_shadow_awakening";
 
     private TwohAwakeningGameTests() {}
-
-    /** Needs no Shadow add-on: the core keeps a saved Stand id whose type is not loaded. */
-    @GameTest(template = "empty")
-    public static void shadowNoticeWaitsForTheArrowsActualGrant(GameTestHelper helper) {
-        var player = new RefusalPlayer(helper);
-        var power = PowerClass.STAND.attachGet(player);
-        try {
-            var saved = new CompoundTag();
-            saved.putString("stand_type", SHADOW_ID);
-            power.setStandInstance(Optional.of(StandInstance.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow()));
-            helper.assertTrue(power.getStandInstance().filter(stand -> SHADOW_ID.equals(stand.getStandId().toString())).isPresent(),
-                    "The fixture could not hold the Shadow Stand id");
-
-            player.getPersistentData().putInt(PENDING_SHADOW, 0);
-            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
-            helper.assertTrue(player.messages.isEmpty() && !player.getPersistentData().contains(PENDING_SHADOW),
-                    "A roll the Arrow never granted must end the wait without a notice: " + player.messages);
-
-            player.getPersistentData().putInt(PENDING_SHADOW, 0);
-            StandVirusActualEffect.onStandGivenByArrow(player);
-            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
-            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
-            helper.assertTrue(player.messages.equals(List.of(SHADOW_NOTICE)),
-                    "The Arrow's actual Shadow grant must show one action-bar line: " + player.messages);
-        }
-        finally {
-            power.setStandInstance(Optional.empty());
-            StandVirusActualEffect.resetStandsGotFromArrow(player);
-            player.discard();
-        }
-        helper.succeed();
-    }
 
     @GameTest(template = "empty")
     public static void diaryArrowRefusesItsBannedStand(GameTestHelper helper) {
@@ -112,7 +72,7 @@ public final class TwohAwakeningGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void actualWorldRollReportsOnlyGrantedShadow(GameTestHelper helper) {
+    public static void actualWorldRollAwakensShadowInItsPlace(GameTestHelper helper) {
         if (!ModList.get().isLoaded("rotp_shadowtheworld")) {
             helper.succeed();
             return;
@@ -140,16 +100,11 @@ public final class TwohAwakeningGameTests {
             assertRefusedArrow(helper, player);
 
             bans.set(List.of());
-            player.messages.clear();
             player.getAbilities().instabuild = true;
             ItemStack arrow = player.getMainHandItem();
             helper.assertTrue(arrow.getItem().use(helper.getLevel(), player, InteractionHand.MAIN_HAND).getResult()
                     .consumesAction() && PowerClass.STAND.attachGet(player).getPowerType() == TwohAwakening.diaryStand(),
                     "The allowed actual World roll did not awaken Shadow");
-            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
-            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
-            helper.assertTrue(player.messages.stream().filter(SHADOW_NOTICE::equals).count() == 1,
-                    "The actual Shadow grant did not show one action-bar line: " + player.messages);
         }
         finally {
             StandArrowPoolOverrides.exclude(ModStands.CORE_ARROW_EXCLUSIONS, world);

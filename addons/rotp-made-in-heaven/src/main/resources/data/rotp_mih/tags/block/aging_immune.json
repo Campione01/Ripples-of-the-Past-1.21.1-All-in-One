@@ -1,0 +1,30 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:bedrock",
+    "minecraft:nether_portal",
+    "minecraft:end_portal",
+    "minecraft:end_gateway",
+    "minecraft:end_portal_frame",
+    "minecraft:command_block",
+    "minecraft:chain_command_block",
+    "minecraft:repeating_command_block",
+    "minecraft:structure_block",
+    "minecraft:structure_void",
+    "minecraft:jigsaw",
+    "jojo_ripples:mr_president_gem",
+    "jojo_ripples:coco_jumbo_shell",
+    "jojo_ripples:slumbering_pillarman",
+    "jojo_ripples:meteorite_core",
+    { "id": "rotp_twoh:over_heaven_floor", "required": false },
+    { "id": "rotp_d4c:parallel_world_portal", "required": false },
+    { "id": "rotp_d4c:nether_portal", "required": false },
+    { "id": "rotp_d4c:end_portal", "required": false },
+    { "id": "rotp_d4c:overworld_portal", "required": false },
+    { "id": "rotp_d4c:atum_portal", "required": false },
+    { "id": "rotp_d4c:deep_dark_portal", "required": false },
+    { "id": "rotp_d4c:lost_city_portal", "required": false },
+    { "id": "rotp_d4c:skylight_forest_portal", "required": false },
+    { "id": "rotp_d4c:twilight_forest_portal", "required": false }
+  ]
+}

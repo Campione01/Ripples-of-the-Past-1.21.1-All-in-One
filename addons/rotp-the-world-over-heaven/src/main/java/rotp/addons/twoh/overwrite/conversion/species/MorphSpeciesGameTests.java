@@ -96,7 +96,8 @@ public final class MorphSpeciesGameTests {
     public static void speciesReportRetainsAllEightyFourIds(GameTestHelper helper) {
         var level = helper.getLevel();
         int announced = MorphSpeciesReport.report(level.getServer().createCommandSourceStack());
-        helper.assertTrue(announced == 84 && !MorphSpecies.resolve(level, EntityType.GIANT).allowed()
+        helper.assertTrue(announced == 84 && MorphSpecies.resolve(level, EntityType.GIANT).allowed()
+                && MorphSpecies.resolve(level, EntityType.ENDER_DRAGON).trait("flight").isPresent()
                 && MorphSpecies.resolve(level, EntityType.ARMOR_STAND).refusal().equals("object_vessel"),
                 "A61_AUDIT_LOST_SPECIES_OR_EXCLUSIONS");
         helper.succeed();

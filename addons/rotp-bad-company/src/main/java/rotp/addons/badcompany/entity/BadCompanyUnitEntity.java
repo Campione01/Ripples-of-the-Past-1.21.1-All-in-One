@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.functions.DamageUtil;
@@ -128,6 +129,11 @@ public abstract class BadCompanyUnitEntity
         }
     }
 
+    @Nullable
+    public final UUID ownerId() {
+        return entityData.get(OWNER_UUID).orElse(null);
+    }
+
     @Override
     public final boolean isOwnedBy(UUID ownerUuid) {
         return ownerUuid != null
@@ -166,7 +172,8 @@ public abstract class BadCompanyUnitEntity
     protected abstract boolean performRangedAttack(
             ServerLevel level,
             LivingEntity owner,
-            LivingEntity target);
+            LivingEntity target,
+            Vec3 direction);
 
     protected double navigationSpeed() {
         return 0.6D;
@@ -258,22 +265,47 @@ public abstract class BadCompanyUnitEntity
                     owner,
                     coordinator);
         }
-        if (combatTarget != null
-                && hasLineOfSight(combatTarget)
+        Entity contact = combatTarget != null && combatTarget.isMultipartEntity()
+                ? nearestContact(combatTarget) : combatTarget;
+        if (contact != null
+                && hasLineOfSight(contact)
                 && distanceToSqr(combatTarget)
                         <= combatRange() * combatRange()) {
             getLookControl().setLookAt(
-                    combatTarget, 30.0F, 30.0F);
+                    contact, 30.0F, 30.0F);
             if (attackCooldown <= 0
                     && performRangedAttack(
                             (ServerLevel) level(),
                             owner,
-                            combatTarget)) {
+                            combatTarget,
+                            contact.getBoundingBox().getCenter().subtract(getEyePosition()))) {
                 attackCooldown =
                         attackIntervalAfterShot(combatTarget);
                 markShooting(4);
             }
         }
+    }
+
+    // Orders track the body. Each unit aims at a fresh contact as the parts move.
+    @Nullable
+    private Entity nearestContact(LivingEntity target) {
+        Entity nearest = null;
+        double distance = Double.POSITIVE_INFINITY;
+        var parts = target.getParts();
+        if (parts != null) {
+            for (var part : parts) {
+                if (part == null || part.isRemoved() || !part.isAlive() || !part.isPickable()
+                        || part.level() != level() || TargetContacts.owner(part) != target) {
+                    continue;
+                }
+                double candidate = part.getBoundingBox().distanceToSqr(position());
+                if (candidate < distance) {
+                    nearest = part;
+                    distance = candidate;
+                }
+            }
+        }
+        return nearest == null && target.isPickable() ? target : nearest;
     }
 
     private void moveForOrder(

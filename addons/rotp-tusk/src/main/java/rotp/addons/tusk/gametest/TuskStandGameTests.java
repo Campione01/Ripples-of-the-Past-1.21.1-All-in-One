@@ -296,7 +296,7 @@ public final class TuskStandGameTests {
                 var respawned = TuskAddon.state(fixture.owner);
                 helper.assertTrue(respawned.getAct() == 2, "Respawn lost the saved ACT3");
                 int[] retained = respawned.toNBT().getIntArray("NailCooldowns");
-                helper.assertTrue(retained.length == 10 && retained[0] > 0 && retained[0] <= 100,
+                helper.assertTrue(retained.length == 20 && retained[0] > 0 && retained[0] <= 100,
                         "Respawn lost the slot 0 cooldown: " + (retained.length == 0 ? "<missing>" : retained[0]));
                 helper.succeed();
             });

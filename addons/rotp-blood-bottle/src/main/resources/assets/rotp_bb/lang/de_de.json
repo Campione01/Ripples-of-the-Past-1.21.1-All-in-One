@@ -1,0 +1,16 @@
+{
+  "item.rotp_bb.blood_bottle": "Blutflasche",
+  "rotp_bb.ability.vampirism_blood_refill": "Blut auffüllen",
+  "jojo_ripples.ability.vampirism_blood_refill": "Blut auffüllen",
+  "action.jojo.vampirism_blood_refill": "Blut auffüllen",
+  "jojo.message.action_condition.no_volume": "Du hast keinen Behälter für dein Blut",
+  "jojo.config.bottleDrinkPenalty": "Flaschen-Ressourcenstrafe",
+  "jojo.config.fillBottleMultiplier": "Flaschen-Wertfaktor",
+  "jojo.config.maxBottleHungerValue": "Max. Ressource zum Trinken (%)",
+  "rotp_bb.configuration.title": "Blutflasche-Einstellungen",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml": "Allgemeine Einstellungen",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml.title": "Blutflasche: Allgemeine Konfiguration",
+  "rotp_bb.configuration.Blood Bottle Configuration": "Blutflasche",
+  "jojo.config.bottleDrinkPenalty.tooltip": "Prozentualer Unterschied zwischen Auffüllkosten und Ressourcenwert der Blutflasche.",
+  "jojo.config.fillBottleMultiplier.tooltip": "Gespeicherter Blutwert in Prozent."
+}

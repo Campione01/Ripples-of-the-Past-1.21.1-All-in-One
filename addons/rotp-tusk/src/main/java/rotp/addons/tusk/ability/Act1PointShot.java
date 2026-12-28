@@ -1,6 +1,5 @@
 package rotp.addons.tusk.ability;
 
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
@@ -10,6 +9,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.entity.TuskEntity;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -29,10 +29,6 @@ public final class Act1PointShot {
         Vec3 right = Vec3.directionFromRotation(0.0F, user.getYRot() + 90.0F);
         Vec3 up = right.cross(forward).normalize();
         return user.getEyePosition().add(right.scale(finger.x)).add(up.scale(finger.y)).add(forward.scale(-finger.z));
-    }
-
-    public static Vec3 muzzle(LivingEntity user) {
-        return muzzle(user, user.getMainArm());
     }
 
     public static Vec3 muzzle(LivingEntity user, HumanoidArm arm) {
@@ -63,18 +59,10 @@ public final class Act1PointShot {
             return limit;
         }
 
-        Vec3 hit = limit;
-        double nearest = eye.distanceToSqr(limit);
-        for (Entity target : user.level().getEntities(user, new AABB(eye, limit).inflate(1.0),
-                entity -> entity.isPickable() && !entity.isSpectator() && !entity.isPassengerOfSameVehicle(user)
-                        && (!(entity instanceof StandEntity stand) || stand.getUser() != user))) {
-            Vec3 intersection = target.getBoundingBox().clip(eye, limit).orElse(null);
-            if (intersection != null && eye.distanceToSqr(intersection) < nearest) {
-                nearest = eye.distanceToSqr(intersection);
-                hit = intersection;
-            }
-        }
-        return hit;
+        return TargetContacts.projectileRay(user.level(), user, eye, limit, new AABB(eye, limit).inflate(1.0), 0.0,
+                (contact, body) -> contact.isPickable() && !body.isSpectator() && !body.isPassengerOfSameVehicle(user)
+                        && (!(body instanceof StandEntity stand) || stand.getUser() != user))
+                .map(hit -> hit.hitPoint()).orElse(limit);
     }
 
     public static Vec3 direction(LivingEntity user, Vec3 muzzle) {

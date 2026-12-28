@@ -1,0 +1,16 @@
+{
+  "type": "rotp_sbr_extras:number_plate",
+  "category": "misc",
+  "pattern": [
+    " P ",
+    "WWW"
+  ],
+  "key": {
+    "P": { "item": "minecraft:paper" },
+    "W": { "tag": "minecraft:wool_carpets" }
+  },
+  "result": {
+    "id": "rotp_sbr_extras:number_plate",
+    "count": 1
+  }
+}

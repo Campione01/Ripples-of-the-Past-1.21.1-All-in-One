@@ -3,13 +3,19 @@ package rotp.addons.d4c.api;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.d4c.D4CCorpseSlots;
 import rotp.addons.d4c.D4CLoveTrainManga;
+import rotp.addons.d4c.network.ExtractCompanionCorpsePartPayload;
+import rotp.addons.d4c.network.OpenCompanionCorpsePayload;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
@@ -67,6 +73,17 @@ public final class D4CLoveTrainVessel {
 
     private D4CLoveTrainVessel() {}
 
+    /** An owned companion can manage its parts even without Ticket to Ride. Both sides use the same channel check. */
+    public static boolean supportsCorpsePanel(Predicate<CustomPacketPayload.Type<?>> hasChannel) {
+        return hasChannel.test(OpenCompanionCorpsePayload.TYPE)
+                && hasChannel.test(ExtractCompanionCorpsePartPayload.TYPE);
+    }
+
+    /** The panel rechecks proximity, ownership, time stop and active transport on the server. */
+    public static boolean openCorpsePanel(ServerPlayer owner, LivingEntity companion) {
+        return D4CCorpseSlots.openCompanion(owner, companion);
+    }
+
     /** Manga mode is on: the D4C config's {@code loveTrain.mangaMode} and Ticket to Ride loaded. Both sides. */
     public static boolean mangaMode() {
         return D4CLoveTrainManga.active();
@@ -80,7 +97,7 @@ public final class D4CLoveTrainVessel {
         return D4CLoveTrainManga.canServe(vessel, d4cUser);
     }
 
-    /** The entity's type needs {@link #setAllowed} before it serves (the Maid in Heaven command). */
+    /** The entity's type needs {@link #setAllowed} before it serves (on the corpse panel, or on Maid in Heaven's). */
     public static boolean requiresAllow(LivingEntity vessel) {
         return D4CLoveTrainManga.requiresAllow(vessel);
     }

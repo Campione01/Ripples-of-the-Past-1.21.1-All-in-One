@@ -223,7 +223,7 @@ public final class FlightChunkLandingGameTests {
             Connection connection = new Connection(PacketFlow.SERVERBOUND);
             new EmbeddedChannel(connection);
             // Silent like the other test players here: the connection negotiated no mod payloads, so the one Curios
-            // sends on join once a slot exists (D4C's saint_corpse) would be refused.
+            // sends on join once a slot exists would be refused.
             new ServerGamePacketListenerImpl(level.getServer(), connection, player,
                     CommonListenerCookie.createInitial(profile, false)) {
                 @Override public void send(Packet<?> packet) {}

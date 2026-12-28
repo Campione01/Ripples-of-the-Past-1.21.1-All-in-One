@@ -11,7 +11,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
-import rotp.addons.softandwet.SoftAndWetTuning;
 import rotp.addons.softandwet.client.film.FilmBubbles;
 import rotp.addons.softandwet.client.film.FilmPass;
 import rotp.addons.softandwet.entity.EncasementBubbleEntity;
@@ -54,7 +53,7 @@ public final class EncasementBubbleRenderer extends EntityRenderer<EncasementBub
             size = (Math.max(occupant.getBbWidth() * 1.25F, occupant.getBbHeight()) + 0.25F) / 0.98F;
         } else {
             centre = own.add(0, bubble.getBbHeight() / 2, 0);
-            size = SoftAndWetTuning.ENCASE_PLACED_SIZE / 0.98F;
+            size = bubble.getBbHeight() / 0.98F;
         }
         if (FilmPass.active()) {
             FilmBubbles.encasement(bubble, centre, size * 0.98F, light, occupant != null && occupant.isAlive(),

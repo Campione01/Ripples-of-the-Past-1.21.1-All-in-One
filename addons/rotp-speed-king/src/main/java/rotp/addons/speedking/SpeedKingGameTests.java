@@ -27,7 +27,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -36,6 +38,8 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.WallTorchBlock;
@@ -43,12 +47,26 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.event.EventHooks;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.anubis.api.AnubisServices;
+import rotp.addons.anubis.api.EndReason;
+import rotp.addons.anubis.dwelling.Dwellings;
+import rotp.addons.anubis.grip.Grips;
+import rotp.addons.anubis.grip.Wielders;
+import rotp.addons.anubis.ledger.Arrival;
+import rotp.addons.anubis.ledger.SpiritLedger;
+import rotp.addons.anubis.strike.Stroke;
 import rotp.addons.speedking.entity.SpeedKingEntity;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementTags;
+import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModGamerules;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.addons.speedking.entity.SpeedKingPickaxeEntity;
@@ -69,9 +87,11 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandStatFormulas;
+import rotp.core.subsystems.history.journal.SavedDataJournal;
 import rotp.core.subsystems.target.ActionTarget;
 
 /**
@@ -87,6 +107,159 @@ public final class SpeedKingGameTests {
     private static final short KEY = 125;
 
     private SpeedKingGameTests() {}
+
+    @GameTest(template = "empty", timeoutTicks = 40, batch = "speedking_anubis")
+    public static void onlySpeedKingBurnsWithTheLentSword(GameTestHelper helper) {
+        SwordScene.play(helper);
+        helper.succeed();
+    }
+
+    private static final class SwordScene {
+        static void play(GameTestHelper helper) {
+            ServerLevel level = helper.getLevel();
+            var chunks = new ChunkTickets(helper).hold(helper.absoluteVec(Vec3.ZERO),
+                    helper.absoluteVec(new Vec3(5, 2, 5)));
+            // The spirit refuses a FakePlayer. Its sword can be held by a creature and lent to its Stand.
+            var holder = helper.spawn(EntityType.VINDICATOR, new Vec3(2, 2, 2));
+            var power = PowerClass.STAND.attachGet(holder);
+            var type = SpeedKingAddon.SPEED_KING.get();
+            var storage = (SavedDataJournal.Storage) level.getServer().overworld().getDataStorage();
+            var cache = storage.jojo_ripples$historyCache();
+            var previous = SpiritLedger.get(level.getServer());
+            var targets = new ArrayList<Cow>();
+            try {
+                cache.put(SpiritLedger.FILE, null);
+                helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).status()
+                        == StandPowerTransitions.Status.APPLIED && type.summon(holder, power), "Speed King did not summon");
+                var stand = SpeedKingService.activeStand(holder);
+                helper.assertTrue(stand != null, "Speed King is absent");
+                stand.summonLockTicks = 0;
+                stand.gradualSummonWeaknessTicks = 0;
+                stand.moveTo(holder.getX(), holder.getY(), holder.getZ(), 0, 0);
+                stand.setYHeadRot(0);
+                holder.setYRot(0);
+                holder.setYHeadRot(0);
+                holder.setXRot(0);
+                ItemStack sword = Dwellings.bring(level, holder.blockPosition(), Arrival.Way.HAND);
+                holder.setItemInHand(InteractionHand.MAIN_HAND, sword);
+                helper.assertTrue(Grips.lend(holder, sword).done() && Wielders.of(stand) != null,
+                        "The Stand could not borrow the sword");
+                for (int i = 0; i < 3; i++) {
+                    Cow cow = helper.spawn(EntityType.COW, new Vec3(2, 2.25, 4));
+                    targets.add(cow);
+                    cow.getAttribute(Attributes.MAX_HEALTH).setBaseValue(40);
+                    cow.setHealth(40);
+                }
+                Cow hot = targets.get(0);
+                Cow protectedCow = targets.get(1);
+                Cow plain = targets.get(2);
+                protectedCow.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 200));
+                var cut = AnubisServices.strikes().slash(Wielders.of(stand), Stroke.FLURRY.shape(),
+                        (who, target) -> target == hot || target == protectedCow);
+                var fire = hot.getLastDamageSource();
+                helper.assertTrue(cut.cut().containsAll(List.of(hot, protectedCow)) && protectedCow.getHealth() < 40
+                                && Math.abs(protectedCow.getHealth() - hot.getHealth() - 2) < 1.0E-4F
+                                && hot.getRemainingFireTicks() == 100 && !protectedCow.isOnFire()
+                                && plain.getHealth() == 40 && !plain.isOnFire()
+                                && fire != null && fire.is(ModDamageTypes.STAND_FIRE)
+                                && fire.getDirectEntity() == stand && fire.getEntity() == holder,
+                        "The lent blade must add one Heat Injection pulse only where fire can hurt");
+                Grips.endLoan(holder, EndReason.TAKEN_BACK);
+                var own = AnubisServices.strikes().slash(Wielders.of(holder), Stroke.FLURRY.shape(),
+                        (who, target) -> target == plain);
+                helper.assertTrue(own.cut().contains(plain) && plain.getHealth() < 40 && !plain.isOnFire()
+                                && !plain.getLastDamageSource().is(DamageTypeTags.IS_FIRE),
+                        "The same blade in the holder's own hand must cut without burning");
+            } finally {
+                Grips.release(holder, EndReason.SHEATHED);
+                holder.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                cache.put(SpiritLedger.FILE, previous);
+                if (power.isSummoned()) type.forceUnsummon(holder, power);
+                targets.forEach(Cow::discard);
+                holder.discard();
+                chunks.release();
+            }
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void heatInjectionIsFireWithoutBlastOrProjectile(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "SkAuraHeat")) {
+            scene.stand.setPos(helper.absoluteVec(new Vec3(3.0D, 2.0D, 3.0D)));
+            Cow cow = helper.spawn(EntityType.COW, new Vec3(2.0D, 2.0D, 3.0D));
+            scene.extra = cow;
+            var blaze = helper.spawn(EntityType.BLAZE, new Vec3(4.0D, 2.0D, 3.0D));
+            try {
+                helper.assertTrue(helper.getLevel().getEntity(blaze.getId()) == blaze
+                                && scene.stand.distanceToSqr(blaze) < 4.0D,
+                        "Setup needs a live blaze inside the two-block heat radius");
+                float health = cow.getHealth();
+                float fireproof = blaze.getHealth();
+                SpeedKingService.heatInjectionTick(scene.owner, 0);
+                var hit = cow.getLastDamageSource();
+                helper.assertTrue(cow.getHealth() < health && hit != null && hit.getEntity() == scene.owner
+                                && hit.getDirectEntity() == scene.stand && cow.getLastHurtByMob() == scene.owner,
+                        "The aura must hit its target with the Stand and credit the user");
+                helper.assertTrue(hit.is(DamageTypeTags.IS_FIRE) && hit.is(ElementTags.damage(Element.FIRE))
+                                && !hit.is(DamageTypeTags.IS_EXPLOSION) && !hit.is(DamageTypeTags.IS_PROJECTILE)
+                                && hit.is(DamageTypeTags.BYPASSES_ENCHANTMENTS),
+                        "Heat Injection must retain Stand fire and protection policy without a blast or projectile");
+                helper.assertTrue(blaze.getHealth() == fireproof, "Heat Injection damaged a fire-immune blaze");
+            } finally {
+                blaze.discard();
+            }
+        }
+        helper.succeed();
+    }
+
+    // The pulse starts 2 blocks wide each way at size 1; the user's body size scales it.
+    @GameTest(template = "empty", timeoutTicks = 40, batch = "speedking_heat_size")
+    public static void heatInjectionReachesByTheUsersBodySize(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "SkHeatSize")) {
+            scene.stand.setPos(helper.absoluteVec(new Vec3(3.0D, 2.0D, 3.0D)));
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                scene.owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                Cow near = helper.spawn(EntityType.COW, new Vec3(5.0D, 2.0D, 3.0D));
+                Cow far = helper.spawn(EntityType.COW, new Vec3(-0.2D, 2.0D, 3.0D));
+                SpeedKingService.heatInjectionTick(scene.owner, 0);
+                boolean nearHurt = near.getHealth() < near.getMaxHealth();
+                boolean farHurt = far.getHealth() < far.getMaxHealth();
+                near.discard();
+                far.discard();
+                helper.assertTrue(nearHurt == (size >= 1.0D) && farHurt == (size > 1.0D), "At size " + size
+                        + " the heat hurt a cow 2 blocks away: " + nearHurt + ", 3.2 blocks away: " + farHurt);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 80, batch = "speedking_thermal_contact")
+    public static void heatInjectionLightsOnlyInsideItsPulse(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "SkHeatPulse")) {
+            scene.stand.setPos(helper.absoluteVec(new Vec3(2.5D, 2.0D, 3.5D)));
+            BlockPos near = scene.stand.blockPosition().east();
+            BlockPos far = near.east(3);
+            var level = helper.getLevel();
+            var lit = net.minecraft.world.level.block.state.properties.BlockStateProperties.LIT;
+            var off = Blocks.CAMPFIRE.defaultBlockState().setValue(lit, false);
+            var beforeNear = level.getBlockState(near);
+            var beforeFar = level.getBlockState(far);
+            try {
+                level.setBlockAndUpdate(near, off);
+                level.setBlockAndUpdate(far, off);
+                SpeedKingService.heatInjectionTick(scene.owner, 1);
+                helper.assertTrue(level.getBlockState(near) == off, "Heat fired outside the five-tick pulse");
+                SpeedKingService.heatInjectionTick(scene.owner, 5);
+                helper.assertTrue(level.getBlockState(near).getValue(lit) && level.getBlockState(far) == off,
+                        "Only the campfire inside the ignition pulse should be lit");
+            }
+            finally {
+                level.setBlockAndUpdate(near, beforeNear);
+                level.setBlockAndUpdate(far, beforeFar);
+            }
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", timeoutTicks = 80)
     public static void heatTrapTurnsTheStandToThePressedBlock(GameTestHelper helper) {
@@ -259,6 +432,7 @@ public final class SpeedKingGameTests {
             double speed = scene.stand.getAttackSpeed();
             helper.assertTrue(Math.abs(damage / 8 - 1.0D) > 0.1D && Math.abs(speed / 8 - 1.0D) > 0.1D,
                     "Setup: the Stand's stats must differ from 8, damage " + damage + ", speed " + speed);
+            scene.stand.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BREAD, 3));
             EntityActionInstance throwing = scene.start("example_stand_throw_pickaxe");
             throwing.setPhaseStart(ActionPhase.PERFORM);
             throwing._tickAction();
@@ -273,9 +447,15 @@ public final class SpeedKingGameTests {
                 helper.assertTrue(Math.abs(pickaxe.getSpeedFactor() - speed / 8) < 1.0E-4D,
                         "1.16 addProjectile scaled the pickaxe's speed by the Stand's attack speed / 8 = " + speed / 8
                                 + ", it has " + pickaxe.getSpeedFactor());
+                SpeedKingEvents.onDimensionChange(
+                        new PlayerEvent.PlayerChangedDimensionEvent(scene.owner, Level.OVERWORLD, Level.NETHER));
+                ItemStack given = scene.stand.getMainHandItem();
+                helper.assertTrue(given.is(Items.BREAD) && given.getCount() == 3,
+                        "The throw or the user's journey took what the Stand was given to hold; it holds " + given);
             }
             finally {
                 shot.forEach(SpeedKingPickaxeEntity::discard);
+                scene.stand.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             }
             helper.succeed();
         }
@@ -300,10 +480,17 @@ public final class SpeedKingGameTests {
         try (Scene scene = new Scene(helper, "SkPickaxeArms")) {
             EntityActionInstance throwing = scene.hold("example_stand_throw_pickaxe");
             helper.assertTrue(!throwing.isOver(), "Setup: the pickaxe hold is over before the arms are lost");
+            helper.assertTrue(scene.stand.getMainHandItem().is(Items.DIAMOND_PICKAXE)
+                            && StandHeldItemLocks.isLocked(scene.stand, InteractionHand.MAIN_HAND),
+                    "The hold shows no pickaxe, or one the user could take out of the hand");
             scene.power.getStandInstance().orElseThrow().removePart(StandPart.ARMS);
             throwing._tickAction();
             helper.assertTrue(throwing.isOver(),
                     "1.16 partsRequired(ARMS) ended the pickaxe hold once the arms were gone; phase " + throwing.getPhase());
+            LivingComponentAction.getComponent(scene.stand).tick(); // clears the ended action
+            helper.assertTrue(scene.stand.getMainHandItem().isEmpty()
+                            && !StandHeldItemLocks.isLocked(scene.stand, InteractionHand.MAIN_HAND),
+                    "The ended hold left its pickaxe in the hand");
             helper.assertTrue(helper.getLevel().getEntitiesOfClass(SpeedKingPickaxeEntity.class,
                             scene.stand.getBoundingBox().inflate(6.0D)).isEmpty(),
                     "The ended hold still threw the pickaxe");

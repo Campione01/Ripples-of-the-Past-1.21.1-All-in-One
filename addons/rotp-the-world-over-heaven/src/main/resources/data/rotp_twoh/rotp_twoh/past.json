@@ -1,0 +1,70 @@
+{
+  "log": {
+    "entries": 24,
+    "entries_long": 48,
+    "largest_share": 0.25,
+    "keep_ticks": 168000,
+    "body_max_bytes": 65536,
+    "weight_max_bytes": 262144,
+    "blast_max_blocks": 4096,
+    "least_healing_points": 2,
+    "least_move_blocks": 8
+  },
+  "join": {
+    "fight_gap_ticks": 300,
+    "fight_span_ticks": 1200,
+    "lasting_gap_ticks": 60,
+    "act_max_blocks": 256,
+    "batch_gap_ticks": 200,
+    "batch_max_blocks": 48,
+    "chase_gap_ticks": 1200
+  },
+  "age": {
+    "fresh_ticks": 1200,
+    "recent_ticks": 6000,
+    "recent_factor": 1.5,
+    "old_factor": 2
+  },
+  "reach": {
+    "kin_blocks": 32,
+    "foe_blocks": 16,
+    "seat_blocks": 16,
+    "undo_blocks": 48
+  },
+  "prices": {
+    "wounds": {
+      "whole_health_souls": 10,
+      "least_souls": 3,
+      "effect_souls": 12,
+      "benefit_share": 0.5
+    },
+    "ties": {
+      "owner_souls": 75,
+      "grudge_souls": 10,
+      "small_souls": 8,
+      "trade_souls": 40
+    },
+    "shapes": {
+      "former_souls": 40,
+      "age_souls": 15,
+      "cage_souls": 8
+    },
+    "world": {
+      "fall_souls": 8,
+      "move_souls": 20,
+      "crossing_factor": 2,
+      "thing_souls": 5,
+      "block_souls": 2,
+      "blast_souls": 60
+    }
+  },
+  "laced_ticks": 1200,
+  "stand_ways": {
+    "jojo_ripples:stand_disc": "disc",
+    "rotp_tempdisc:temporary_disc": "disc",
+    "geraddon:evolution": "evolved",
+    "rotp_twoh:dio_diary": "ascended",
+    "rotp_twoh:master_switch": "same_stand",
+    "rotp_twoh:restore_truth": "same_stand"
+  }
+}

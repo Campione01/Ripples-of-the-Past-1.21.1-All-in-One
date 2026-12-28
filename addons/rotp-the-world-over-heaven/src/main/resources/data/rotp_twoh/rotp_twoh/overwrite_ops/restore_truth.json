@@ -9,11 +9,11 @@
     "living",
     "dead"
   , "stand"],
-  "beneficial": false,
+  "beneficial": true,
   "base_cost": 0,
   "options": [],
   "shapes": [],
   "params": {},
-  "voice": "negate",
+  "voice": "none",
   "category": "living"
 }

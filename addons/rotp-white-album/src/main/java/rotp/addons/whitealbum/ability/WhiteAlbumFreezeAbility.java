@@ -1,5 +1,6 @@
 package rotp.addons.whitealbum.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -100,8 +101,9 @@ public final class WhiteAlbumFreezeAbility
                         WhiteAlbumAddon.WA_FREEZE,
                         1.0F,
                         1.0F);
-                user.playSound(
-                        WhiteAlbumAddon.USER_FREEZE.get(),
+                StandUtil.playStandEntitySound(
+                        controller,
+                        WhiteAlbumAddon.USER_FREEZE,
                         1.0F,
                         1.0F);
                 soundPlayed = true;
@@ -153,15 +155,15 @@ public final class WhiteAlbumFreezeAbility
                 ServerLevel level,
                 LivingEntity user,
                 WhiteAlbumControllerEntity controller) {
+            double radius = WhiteAlbumSpec.FREEZE_RADIUS * StandUserSize.moveSizeScale(user);
             for (LivingEntity target :
                     level.getEntitiesOfClass(
                             LivingEntity.class,
-                            user.getBoundingBox().inflate(
-                                    WhiteAlbumSpec.FREEZE_RADIUS),
+                            user.getBoundingBox().inflate(radius),
                             target -> target.isAlive()
                                     && !target.isRemoved())) {
                 float distance = target.distanceTo(controller);
-                if (distance >= WhiteAlbumSpec.FREEZE_RADIUS
+                if (distance >= radius
                         || target == user
                         || target == controller) {
                     continue;
@@ -183,8 +185,7 @@ public final class WhiteAlbumFreezeAbility
                             standTarget.getUser();
                     if (targetUser != null
                             && targetUser.distanceTo(controller)
-                                    > WhiteAlbumSpec
-                                            .FREEZE_RADIUS) {
+                                    > radius) {
                         DamageUtil.dealColdDamage(
                                 targetUser,
                                 damage,

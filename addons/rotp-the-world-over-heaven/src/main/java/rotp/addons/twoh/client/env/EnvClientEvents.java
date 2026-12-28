@@ -18,7 +18,7 @@ import rotp.addons.twoh.client.canonfx.FxDraw;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.realm.HeavenRealm;
 import rotp.addons.twoh.client.realm.HeavenRealmState;
-import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.api.client.render.WorldRenderBuffers;
 
 /**
  * Wires the environment rules' client picture (ADDENDUM-52 section 3): the rules and the camera's switch each tick, the
@@ -73,8 +73,8 @@ public final class EnvClientEvents {
     public static void stage(RenderLevelStageEvent event) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
-        if (level == null || event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || !EnvClient.on()
-                || ClientRenderCompatibility.isIrisShadowPass() || RealFx.draws(RealFx.Item.ENV)) {
+        if (level == null || !EnvClient.on()
+                || !WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES) || RealFx.draws(RealFx.Item.ENV)) {
             return;
         }
         PoseStack.Pose pose = event.getPoseStack() == null ? new PoseStack().last() : event.getPoseStack().last();

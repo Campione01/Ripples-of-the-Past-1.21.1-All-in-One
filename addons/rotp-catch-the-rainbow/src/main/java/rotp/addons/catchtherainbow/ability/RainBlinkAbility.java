@@ -2,6 +2,7 @@ package rotp.addons.catchtherainbow.ability;
 
 import java.util.Optional;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -145,7 +146,7 @@ public final class RainBlinkAbility extends StandEntityAbility {
                             : MIN_DISTANCE
                                     + BONUS_DISTANCE * ratio;
             Vec3 destination = destination(
-                    level(), user, distance);
+                    level(), user, distance * StandUserSize.stand(user).rangeScale());
             if (destination != null
                     && isSafe(level(), user, destination)) {
                 user.teleportTo(

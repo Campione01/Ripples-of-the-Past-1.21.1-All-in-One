@@ -2,6 +2,7 @@ package rotp.addons.ultimate_lifeform.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.IProjectileEvasion;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.util.functions.DamageUtil;
@@ -21,10 +22,13 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,6 +47,8 @@ public final class UltimateScaleProjectileEntity extends Projectile
             SynchedEntityData.defineId(UltimateScaleProjectileEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> LIFE_TICKS =
             SynchedEntityData.defineId(UltimateScaleProjectileEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> SIZE_SCALE =
+            SynchedEntityData.defineId(UltimateScaleProjectileEntity.class, EntityDataSerializers.FLOAT);
 
     // 1.16 UltimateLifeformScaleProjectileEntity: getBaseDamage, ticksLifespan, getMaxHardnessBreakable
     public static final float DONOR_DAMAGE = 5.0F;
@@ -69,6 +75,25 @@ public final class UltimateScaleProjectileEntity extends Projectile
         builder.define(DAMAGE, DONOR_DAMAGE);
         builder.define(HAMON, false);
         builder.define(LIFE_TICKS, DONOR_LIFE_TICKS);
+        builder.define(SIZE_SCALE, 1.0F);
+    }
+
+    /** Scale of the model and of the collision box, kept from the launch. */
+    public float getSizeScale() {
+        return entityData.get(SIZE_SCALE);
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        return super.getDimensions(pose).scale(getSizeScale());
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (SIZE_SCALE.equals(key)) {
+            refreshDimensions();
+        }
     }
 
     public void initialize(LivingEntity owner, float damage, boolean hamon, float speed, float inaccuracy) {
@@ -79,8 +104,10 @@ public final class UltimateScaleProjectileEntity extends Projectile
             LivingEntity owner, float damage, boolean hamon, float speed, float inaccuracy, int lifeTicks) {
         elapsedLifeTicks = 0;
         setOwner(owner);
-        setPos(owner.getEyePosition().add(0.0D, -0.3D, 0.0D));
-        entityData.set(DAMAGE, Math.max(damage, 0.0F));
+        StandUserSize.Snapshot size = StandUserSize.power(owner);
+        entityData.set(SIZE_SCALE, size.projectileScale());
+        setPos(owner.getEyePosition().add(0.0D, -0.3D * size.visualScale(), 0.0D));
+        entityData.set(DAMAGE, Math.max(damage * size.statScale(), 0.0F));
         entityData.set(HAMON, hamon);
         entityData.set(LIFE_TICKS, Math.max(lifeTicks, 1));
         Vec3 aim = Vec3.directionFromRotation(owner.getXRot(), owner.getYRot());
@@ -135,7 +162,17 @@ public final class UltimateScaleProjectileEntity extends Projectile
     }
 
     private void checkHit() {
-        HitResult hit = ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity);
+        // ProjectileUtil.getHitResultOnMoveVector, whose margin around a target is a fixed 0.3
+        Vec3 start = position();
+        Vec3 motion = getDeltaMovement();
+        HitResult hit = level().clip(new ClipContext(
+                start, start.add(motion), ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+        Vec3 end = hit.getType() != HitResult.Type.MISS ? hit.getLocation() : start.add(motion);
+        EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(level(), this, start, end,
+                getBoundingBox().expandTowards(motion).inflate(1.0D), this::canHitEntity, 0.3F * getSizeScale());
+        if (entityHit != null) {
+            hit = entityHit;
+        }
         if (hit.getType() != HitResult.Type.MISS && !EventHooks.onProjectileImpact(this, hit)) {
             hitTargetOrDeflectSelf(hit);
         }
@@ -275,6 +312,7 @@ public final class UltimateScaleProjectileEntity extends Projectile
         tag.putBoolean("Hamon", entityData.get(HAMON));
         tag.putInt("LifeTicks", getLifeTicks());
         tag.putBoolean("IsDeflected", deflected);
+        tag.putFloat("SizeScale", getSizeScale());
     }
 
     @Override
@@ -286,6 +324,7 @@ public final class UltimateScaleProjectileEntity extends Projectile
         entityData.set(HAMON, tag.getBoolean("Hamon"));
         entityData.set(LIFE_TICKS, Math.max(tag.getInt("LifeTicks"), 1));
         deflected = tag.getBoolean("IsDeflected");
+        entityData.set(SIZE_SCALE, tag.contains("SizeScale", Tag.TAG_FLOAT) ? tag.getFloat("SizeScale") : 1.0F);
         lastOwnMotion = null;
         knownOwner = null;
         // The former ThrowableItemProjectile saved Item and used vanilla launch angles.

@@ -76,6 +76,7 @@ public final class CatchUpService {
                     MadeInHeavenServerConfig.universe().catchUpAllDimensions());
             state.recordStart(data.t0());
             state.advance(curve.worldPhase(data.curveTick()));
+            state.setClockRate(curve.step(data.curveTick()));
             TimeAccelerationService.playLoopSounds(owner.serverLevel(), owner);
             TimeAccelerationService.syncAll(server, state);
         }
@@ -90,6 +91,9 @@ public final class CatchUpService {
         // 1.16 onAccelerate: nothing advances while the owner stands in stopped time.
         TimeStopState ownerTimeStop = owner.serverLevel().getData(ModDataAttachmentTypes.TIME_STOP);
         if (ownerTimeStop.isTimeStopped(owner)) {
+            if (state.setClockRate(0L)) {
+                TimeAccelerationService.syncAll(server, state);
+            }
             TimeAccelerationService.setCatchUpDayTime(server, state, data.curveStart() + curve.position(tick));
             return;
         }
@@ -99,6 +103,7 @@ public final class CatchUpService {
         TimeAccelerationService.setCatchUpDayTime(server, state, data.curveStart() + curve.position(next));
         int nextPhase = curve.worldPhase(next);
         state.advance(nextPhase == 0 ? phase : nextPhase);
+        state.aging.tick(server, state, curve.step(tick));
         govern(server, data, state);
         TimeAccelerationService.tickAcceleratedWeather(overworld, state, phase);
         TimeAccelerationService.ownerTick(owner, phase);
@@ -106,7 +111,7 @@ public final class CatchUpService {
             UniverseResetService.complete(server, data);
             return;
         }
-        if (state.phase() != phase) {
+        if (state.setClockRate(curve.step(next)) || state.phase() != phase) {
             TimeAccelerationService.syncAll(server, state);
         }
     }

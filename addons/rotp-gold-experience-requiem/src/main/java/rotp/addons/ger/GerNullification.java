@@ -12,7 +12,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
  * Gold Experience Requiem's rows of the Disabler table (R773), on the core's Stand nullification that a Disabler posts:
  * what another user's Requiem keeps up in the box ends, the caster's own stays.
  * <ul>
- * <li>GR2, time: another user's Return to Zero mark whose region meets the box ends; he keeps the ability.</li>
+ * <li>GR2, time: another user's running Return to Zero whose chunks meet the box goes out; he keeps the ability.</li>
  * <li>GR1: another Requiem's Disabler block on a creature in range ends; the press then holds the box itself.</li>
  * <li>GR3: another user's death loop lets its victim go, standing if the victim was in a loop death.</li>
  * <li>GR4: the lockdowns other users' Return to Zero left on creatures in range end, on the caster too.</li>
@@ -26,7 +26,7 @@ public final class GerNullification {
     @SubscribeEvent
     public static void onTime(StandNullificationEvent.Time event) {
         GerRtzRewindService.dropMarksMeeting(
-                event.getLevel(), event.getRegion(), event.getCaster().getUUID());
+                event.getLevel(), event.getRegion(), event::isCaster);
     }
 
     @SubscribeEvent
@@ -43,7 +43,7 @@ public final class GerNullification {
             if (state.undieActive() && !event.isCaster(state.undieCaster())) {
                 GoldExperienceRequiemGameEvents.leaveUndieLoop(living, state);
             }
-            state.clearReturnToZeroDisablesExcept(event.getCaster().getUUID());
+            state.clearReturnToZeroDisablesExcept(event::isCaster);
         }
     }
 }

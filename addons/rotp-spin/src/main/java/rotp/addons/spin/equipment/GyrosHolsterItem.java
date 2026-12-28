@@ -35,15 +35,19 @@ public final class GyrosHolsterItem extends Item {
         ItemStack holster = player.getItemInHand(hand);
         if (!level.isClientSide()) {
             boolean changed = StandManualInput.isShiftHeld(player) ? unload(player, holster) : load(player, holster);
-            if (changed) {
-                level.playSound(null, player, SoundEvents.ARMOR_EQUIP_LEATHER.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
-            }
-            player.displayClientMessage(ballCountText(holster), true);
+            showContents(player, holster, changed);
         }
         return InteractionResultHolder.sidedSuccess(holster, level.isClientSide());
     }
 
-    private static boolean load(Player player, ItemStack holster) {
+    static void showContents(Player player, ItemStack holster, boolean changed) {
+        if (changed) {
+            player.level().playSound(null, player, SoundEvents.ARMOR_EQUIP_LEATHER.value(), SoundSource.PLAYERS, 1.0F, 1.0F);
+        }
+        player.displayClientMessage(ballCountText(holster), true);
+    }
+
+    static boolean load(Player player, ItemStack holster) {
         boolean changed = false;
         Inventory inventory = player.getInventory();
         for (int i = 0; i < inventory.getContainerSize() && hasSpace(holster); i++) {

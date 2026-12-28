@@ -29,7 +29,7 @@ import rotp.core.powersystem.standpower.StandPower;
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class KingCrimsonCarriedOverGameTests {
-    private static final List<String> LANGUAGES = List.of("en_us", "zh_cn", "ru_ru", "uk_ua");
+    private static final List<String> LANGUAGES = List.of("en_us", "zh_cn", "zh_tw", "ru_ru", "uk_ua");
     // What a save of before R772.1 holds; the id is the one thing of the old Epitaph that is left.
     private static final String OLD_STATE = "rotp_kingcrimson:epitaph_state";
 

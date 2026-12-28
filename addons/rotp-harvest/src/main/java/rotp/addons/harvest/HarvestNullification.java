@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 
 import rotp.addons.harvest.entity.HarvestMemberEntity;
 import rotp.addons.harvest.entity.HarvestStandEntity;
@@ -32,9 +31,8 @@ public final class HarvestNullification {
             return;
         }
         ServerLevel level = event.getLevel();
-        UUID caster = event.getCaster().getUUID();
         List<HarvestMemberEntity> members = level.getEntitiesOfClass(HarvestMemberEntity.class, event.getRegion(),
-                member -> member.isAlive() && !member.isOwnedBy(caster));
+                member -> member.isAlive() && !event.isCaster(member.ownerId()));
         Set<HarvestStandEntity> swarms = new LinkedHashSet<>();
         for (HarvestMemberEntity member : members) {
             member.releaseCarriedItem();
@@ -42,7 +40,7 @@ public final class HarvestNullification {
             if (coordinator == null) {
                 member.discard();
             }
-            else if (!coordinator.isOwnedBy(caster)) {
+            else if (!event.isCaster(coordinator.ownerId())) {
                 swarms.add(coordinator);
             }
         }

@@ -36,6 +36,7 @@ import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.OverwriteTargetLock.Resolution;
+import rotp.addons.twoh.overwrite.undo.WriteRun;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -108,6 +109,7 @@ public final class StandProofGameTests {
     public static void a49ObjectErasePreservesProtectedArrowAndThrownStack(GameTestHelper helper) {
         withProtectedItem(item -> {
             var player = caster(helper, new ArrayList<>());
+            var run = new WriteRun(player, TheWorldOverHeavenAddon.id("erase"), null);
             var level = helper.getLevel();
             var protectedArrow = new Arrow(level, player, new ItemStack(item), null);
             var protectedSnowball = new Snowball(level, player);
@@ -118,13 +120,13 @@ public final class StandProofGameTests {
                 var target = new Resolution(Code.OK, 0, null, null, entity);
                 helper.assertValueEqual(ObjectErasure.quote(player, target).code(), Code.SPECIAL,
                         "A49 embedded protected projectile payload was offered for erasure");
-                helper.assertTrue(!ObjectErasure.apply(player, target) && entity.isAlive(),
+                helper.assertTrue(!ObjectErasure.apply(player, target, run) && entity.isAlive(),
                         "A49 object erasure destroyed a protected projectile payload");
             }
             var ordinary = new Resolution(Code.OK, 0, null, null, ordinaryArrow);
             helper.assertValueEqual(ObjectErasure.quote(player, ordinary).code(), Code.OK,
                     "A49 refused an ordinary projectile");
-            helper.assertTrue(ObjectErasure.apply(player, ordinary) && ordinaryArrow.isRemoved(),
+            helper.assertTrue(ObjectErasure.apply(player, ordinary, run) && ordinaryArrow.isRemoved(),
                     "A49 could not erase an ordinary projectile");
         });
         helper.succeed();
@@ -134,6 +136,7 @@ public final class StandProofGameTests {
     public static void a49EraseCannotDiscardProtectedEquipment(GameTestHelper helper) {
         withProtectedItem(item -> {
             var player = caster(helper, new ArrayList<>());
+            TwohSoulEnergy.grantAscension(player);
             var carrier = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
             var control = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, new BlockPos(3, 1, 2));
             carrier.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(item));
@@ -142,7 +145,7 @@ public final class StandProofGameTests {
             helper.assertTrue(OverwriteMarks.contact(player, carrier), "Erase fixture could not mark its carrier");
             var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("erase"), TargetMode.CROSSHAIR,
                     0, "", "", false, null);
-            var quote = TwohOverwriteRuntime.check(player,
+            var quote = TwohOverwriteChecks.check(player,
                     new TwohOverwriteRuntime.Bound(TargetKind.MARK, carrier.getUUID(), false), order);
             helper.assertTrue(quote.code() == Code.SPECIAL && quote.cost() == 0,
                     "Protected equipment must be refused before payment: " + quote);
@@ -177,7 +180,7 @@ public final class StandProofGameTests {
         var state = TwohOverwriteRuntime.state(player);
         var page = state.session.open(player, state);
         TwohSoulEnergy.set(player, 5_000);
-        TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), target, operation, -1));
+        TwohOverwriteWrites.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), target, operation, -1));
         helper.assertTrue(TwohSoulEnergy.get(player) == 5_000, "A protected request spent souls");
     }
 

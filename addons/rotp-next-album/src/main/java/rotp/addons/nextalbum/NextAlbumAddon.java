@@ -5,6 +5,7 @@ import rotp.core.api.healing.CrazyDiamondRestoreExtension;
 import rotp.core.api.healing.CrazyDiamondRestoreExtensions;
 import rotp.core.api.healing.LivingRestoreContext;
 import rotp.core.api.healing.RestoreAugmentation;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.impl.stands.crazydiamond.CrazyDHealAbility;
 import rotp.core.api.stand.StandStaminaModifiers;
@@ -273,6 +274,8 @@ public final class NextAlbumAddon {
     private static void registerResolveDownedHooks() {
         AbilityRefusals.register(NextAlbumIds.id("resolve_downed"),
                 (ability, context, user) -> ResolveDowned.refuse(ability, user));
+        LivingHandUseBlockers.registerItemUse(NextAlbumIds.id("resolve_downed"),
+                (entity, hand) -> ResolveDowned.isDowned(entity));
         CrazyDiamondRestoreExtensions.register(
                 NextAlbumIds.id("resolve_downed"),
                 new CrazyDiamondRestoreExtension() {

@@ -2,19 +2,32 @@ package rotp.addons.kingcrimson.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -25,6 +38,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -35,6 +49,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
 import rotp.addons.kingcrimson.KingCrimsonEpitaphForesightSpec;
 import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
@@ -282,6 +297,77 @@ final class KingCrimsonEpitaphFixture {
     <T extends Event> void listen(Class<T> type, Consumer<T> listener) {
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, type, listener);
         base.onClose(() -> NeoForge.EVENT_BUS.unregister(listener));
+    }
+
+    /**
+     * Asked before the press: tells later whether the end state of a track has come to this body. An effect on it runs on in
+     * the room, while the held body itself lives none of these ticks.
+     */
+    BooleanSupplier endStateReaches(LivingEntity body) {
+        int lasts = 2400;
+        helper.assertTrue(body.addEffect(new MobEffectInstance(MobEffects.GLOWING, lasts)), "Setup: a creature took no effect");
+        int[] lived = new int[1];
+        listen(EntityTickEvent.Post.class, event -> {
+            if (event.getEntity() == body) {
+                lived[0]++;
+            }
+        });
+        return () -> body.getEffect(MobEffects.GLOWING) instanceof MobEffectInstance left && left.getDuration() < lasts - lived[0];
+    }
+
+    /**
+     * A sword of the Anubis add-on that no spirit lives in, known by its name: a thing like any other, but out of a hand it is no
+     * item on the ground.
+     */
+    ItemStack antiqueSword(String name) {
+        ItemStack sword = new ItemStack(BuiltInRegistries.ITEM.get(ResourceLocation.parse("rotp_anubis:antique_sword")));
+        helper.assertTrue(!sword.isEmpty(), "Setup: the Anubis add-on is not in the test server");
+        sword.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+        return sword;
+    }
+
+    /** Lets such a sword fall there; what lies there then. */
+    Entity layDown(ItemStack sword, double x, double z) {
+        Vec3 at = spot(x, 2.0D, z);
+        level.addFreshEntity(new ItemEntity(level, at.x, at.y, at.z, sword, 0.0D, 0.0D, 0.0D));
+        List<Entity> lying = looseSwords();
+        helper.assertTrue(lying.size() == 1, "Setup: " + lying.size() + " swords lie there for one that fell");
+        base.onClose(() -> looseSwords().forEach(Entity::discard));
+        return lying.getFirst();
+    }
+
+    /** What the client of this player sends with the drop key, and then with the use button at what lies there. */
+    void throwAwayAndTakeUp(ServerPlayer player, Entity lying) {
+        List<String> held = names(Stream.of(player.getMainHandItem()));
+        List<String> taken = List.of(lying.getName().getString());
+        player.connection.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.DROP_ITEM,
+                BlockPos.ZERO, Direction.DOWN));
+        player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(lying, false, InteractionHand.MAIN_HAND));
+        helper.assertTrue(lying.isRemoved() && names(Stream.of(player.getMainHandItem())).equals(taken)
+                && looseNames().equals(held), "Setup: the player did not throw away " + held + " and take up " + taken
+                        + ": they hold " + player.getMainHandItem() + ", and there lie " + looseNames());
+    }
+
+    /** Whether the player has just these things, and just these swords lie about, by their names. */
+    void swordsAre(ServerPlayer player, List<String> carried, List<String> lying) {
+        Inventory inventory = player.getInventory();
+        List<String> has = names(IntStream.range(0, inventory.getContainerSize()).mapToObj(inventory::getItem));
+        rule(has.equals(carried) && looseNames().equals(lying), "the player has " + has + " and there lie " + looseNames()
+                + ", not " + carried + " and " + lying);
+    }
+
+    private List<String> looseNames() {
+        return looseSwords().stream().map(sword -> sword.getName().getString()).sorted().toList();
+    }
+
+    private static List<String> names(Stream<ItemStack> stacks) {
+        return stacks.filter(stack -> !stack.isEmpty()).map(stack -> stack.getHoverName().getString()).toList();
+    }
+
+    private List<Entity> looseSwords() {
+        EntityType<?> loose = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse("rotp_anubis:loose_blade"));
+        return level.getEntities((Entity) null, user.getBoundingBox().inflate(48.0D),
+                entity -> entity.getType() == loose && entity.isAlive());
     }
 
     /** A prediction of exactly these entities, whoever they are after. */

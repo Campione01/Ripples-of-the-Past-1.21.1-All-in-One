@@ -1,0 +1,178 @@
+{
+  "ambientocclusion": false,
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "rotp_spin:block/cholla_cactus",
+    "stem": "rotp_spin:block/cholla_cactus"
+  },
+  "elements": [
+    {
+      "name": "West tip spines",
+      "from": [
+        0.29,
+        4.52,
+        8.3
+      ],
+      "to": [
+        7.29,
+        11.52,
+        8.3
+      ],
+      "rotation": {
+        "origin": [
+          3.79,
+          5.52,
+          8.3
+        ],
+        "axis": "x",
+        "angle": 22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            0,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            9,
+            7,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "West tip cross",
+      "from": [
+        3.79,
+        4.52,
+        4.8
+      ],
+      "to": [
+        3.79,
+        11.52,
+        11.8
+      ],
+      "rotation": {
+        "origin": [
+          3.79,
+          5.52,
+          8.3
+        ],
+        "axis": "x",
+        "angle": 22.5
+      },
+      "faces": {
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            14,
+            9,
+            7,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            14,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "South tip spines",
+      "from": [
+        6.7,
+        5.45,
+        11.64
+      ],
+      "to": [
+        10.7,
+        9.45,
+        11.64
+      ],
+      "rotation": {
+        "origin": [
+          8.7,
+          5.45,
+          11.64
+        ],
+        "axis": "z",
+        "angle": 22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "name": "South tip cross",
+      "from": [
+        8.7,
+        5.45,
+        9.64
+      ],
+      "to": [
+        8.7,
+        9.45,
+        13.64
+      ],
+      "rotation": {
+        "origin": [
+          8.7,
+          5.45,
+          11.64
+        ],
+        "axis": "z",
+        "angle": 22.5
+      },
+      "faces": {
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        }
+      }
+    }
+  ]
+}

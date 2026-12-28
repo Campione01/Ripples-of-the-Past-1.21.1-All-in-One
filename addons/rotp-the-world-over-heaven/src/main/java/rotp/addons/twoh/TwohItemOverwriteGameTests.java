@@ -31,7 +31,7 @@ public final class TwohItemOverwriteGameTests {
         var grant = new GrantChoice(List.of(new EffectChoice(ResourceLocation.withDefaultNamespace("speed"), 1)),
                 200, false);
 
-        var prepared = TwohItemOverwrite.prepare(player, target, null, definition, 0, "", grant);
+        var prepared = TwohItemOverwrite.prepare(player, target, null, definition, 0, "", grant, null);
         helper.assertTrue(prepared.code() == Code.NOT_EDIBLE && prepared.cost() == 0
                 && prepared.need() == null && prepared.plan() == null,
                 "Held projectile meal should report NOT_EDIBLE without a quote or replacement");

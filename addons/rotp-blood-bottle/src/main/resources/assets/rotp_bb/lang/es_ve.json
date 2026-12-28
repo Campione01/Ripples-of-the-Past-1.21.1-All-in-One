@@ -12,6 +12,5 @@
   "rotp_bb.configuration.section.jojo.bb.a.common.toml.title": "Configuración común de Botella de Sangre",
   "rotp_bb.configuration.Blood Bottle Configuration": "Botella de Sangre",
   "jojo.config.bottleDrinkPenalty.tooltip": "Diferencia porcentual entre el costo de rellenar y el valor de recurso de la botella de sangre.",
-  "jojo.config.fillBottleMultiplier.tooltip": "Valor de sangre almacenado, como porcentaje.",
-  "jojo.config.maxBottleHungerValue.tooltip": "Porcentaje máximo del recurso activo con el que se puede beber una botella de sangre."
+  "jojo.config.fillBottleMultiplier.tooltip": "Valor de sangre almacenado, como porcentaje."
 }

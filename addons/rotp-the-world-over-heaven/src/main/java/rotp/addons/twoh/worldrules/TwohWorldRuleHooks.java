@@ -1,6 +1,7 @@
 package rotp.addons.twoh.worldrules;
 
 import static rotp.addons.twoh.worldrules.WorldRuleDefinition.Denial.*;
+import static rotp.core.api.entity.LivingRevivalKind.LETHAL_DAMAGE_RESCUE;
 
 import java.util.function.Predicate;
 
@@ -10,7 +11,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -50,6 +50,7 @@ import net.neoforged.neoforge.event.level.block.CropGrowEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Denial;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
+import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.entity.StandLinkDamageSource;
 
@@ -189,20 +190,20 @@ public final class TwohWorldRuleHooks {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onMonsterTick(EntityTickEvent.Pre event) {
-        if (event.getEntity() instanceof Mob monster && monster.level() instanceof ServerLevel level && isMonster(monster)) {
-            clearExistingPlayerTargets(level, monster);
+        if (event.getEntity() instanceof Mob monster && monster.level() instanceof ServerLevel && isMonster(monster)) {
+            clearExistingPlayerTargets(monster);
         }
     }
 
-    private static void clearExistingPlayerTargets(ServerLevel level, Mob monster) {
+    private static void clearExistingPlayerTargets(Mob monster) {
         var brain = monster.getBrain();
         var attackTarget = brain.getMemoryInternal(MemoryModuleType.ATTACK_TARGET);
-        BlockPos pos = monster.blockPosition();
+        // Both ends, as on acquisition: a chase begun outside ends once the player stands in the area.
         if (attackTarget != null && attackTarget.orElse(null) instanceof Player target
-                && deniesMonsterTargetAt(level, pos, monster, target)) {
+                && deniesMonsterTarget(monster, target)) {
             brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
         }
-        if (monster.getTarget() instanceof Player target && deniesMonsterTargetAt(level, pos, monster, target)) {
+        if (monster.getTarget() instanceof Player target && deniesMonsterTarget(monster, target)) {
             monster.setTarget(null);
             // Ranged goals can keep their previous target while navigation is still active.
             monster.getNavigation().stop();
@@ -237,7 +238,7 @@ public final class TwohWorldRuleHooks {
                 ? level.getEntities(EntityTypeTest.forClass(Mob.class), covered)
                 : level.getEntitiesOfClass(Mob.class, monsterTargetColumnBounds(column), covered);
         for (Mob monster : monsters) {
-            clearExistingPlayerTargets(level, monster);
+            clearExistingPlayerTargets(monster);
         }
     }
 
@@ -293,13 +294,28 @@ public final class TwohWorldRuleHooks {
 
     @SubscribeEvent
     public static void onDamage(LivingIncomingDamageEvent event) {
+        if (LivingRevivalBlockers.isBlocked(event.getEntity(), LETHAL_DAMAGE_RESCUE)) {
+            return;
+        }
         if (deniesDamage(event.getEntity(), event.getSource())) {
             event.setCanceled(true);
         }
     }
 
+    /**
+     * Whether a rule turns this harm into healing. Of the rules about one harm the narrowest holds, then the one written
+     * last; one that heals leaves no harm for sanctuary or peace to refuse. Server side.
+     */
+    public static boolean healsDamage(LivingEntity victim, DamageSource source) {
+        if (source instanceof StandLinkDamageSource link) {
+            source = link.actualSource;
+        }
+        return source != null && victim.level() instanceof ServerLevel level
+                && HealingRules.hold(level, victim, damageActor(source), source);
+    }
+
     public static boolean deniesDamage(LivingEntity victim, DamageSource source) {
-        if (!(victim.level() instanceof ServerLevel level)) {
+        if (!(victim.level() instanceof ServerLevel level) || healsDamage(victim, source)) {
             return false;
         }
         // Stand links forward player health loss with a dedicated type. Zone rules use the original attack.
@@ -311,11 +327,8 @@ public final class TwohWorldRuleHooks {
         }
         BlockPos pos = victim.blockPosition();
         Entity attacker = damageActor(source);
-        if (source.is(DamageTypeTags.IS_EXPLOSION)
-                && TwohWorldRules.denies(level, pos, EXPLOSION_ENTITY_DAMAGE, attacker, victim, null)) {
-            return true;
-        }
-        if (TwohWorldRules.denies(level, pos, DAMAGE_TYPE, attacker, victim, source)) {
+        if (TwohWorldRules.denies(level, pos, EXPLOSION_ENTITY_DAMAGE, attacker, victim, source)
+                || TwohWorldRules.denies(level, pos, DAMAGE_TYPE, attacker, victim, source)) {
             return true;
         }
         if (!(victim instanceof Player)) {

@@ -1,0 +1,203 @@
+{
+  "textures": {
+    "skin": "rotp_sbr_extras:item/revolver",
+    "particle": "rotp_sbr_extras:item/revolver_sprite"
+  },
+  "display": {
+    "firstperson_righthand": {
+      "rotation": [-3, 10, 0],
+      "translation": [-2.621, 0.34, -0.95],
+      "scale": [0.89, 0.89, 0.89]
+    },
+    "firstperson_lefthand": {
+      "rotation": [-3, 10, 0],
+      "translation": [-2.621, 0.34, -0.95],
+      "scale": [0.89, 0.89, 0.89]
+    },
+    "thirdperson_righthand": {
+      "rotation": [0, 0, 0],
+      "translation": [0, -0.72, 0.56],
+      "scale": [0.96, 0.96, 0.96]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [0, 0, 0],
+      "translation": [0, -0.72, 0.56],
+      "scale": [0.96, 0.96, 0.96]
+    },
+    "fixed": {
+      "rotation": [0, -90, 0],
+      "translation": [-4.8488, 0, 0],
+      "scale": [0.88, 0.88, 0.88]
+    },
+    "ground": {
+      "rotation": [0, -90, 0],
+      "translation": [-3.6366, 2, 0],
+      "scale": [0.66, 0.66, 0.66]
+    },
+    "head": {
+      "rotation": [0, -90, 0],
+      "translation": [-4.8488, 9, 0],
+      "scale": [0.88, 0.88, 0.88]
+    }
+  },
+  "elements": [
+    {
+      "name": "Oak grip",
+      "from": [7.025, 5.15, 6.69],
+      "to": [8.975, 9.08, 9.16],
+      "rotation": {
+        "angle": -22.5,
+        "axis": "x",
+        "origin": [8, 8.2, 8]
+      },
+      "faces": {
+        "east": {"uv": [7.25, 1.5, 6, 3.5], "texture": "#skin"},
+        "west": {"uv": [6, 1.5, 7.25, 3.5], "texture": "#skin"},
+        "up": {"uv": [9.75, 4, 10.75, 5.25], "texture": "#skin"},
+        "down": {"uv": [6.25, 4.75, 7.25, 6], "texture": "#skin"},
+        "north": {"uv": [7.75, 1.5, 8.75, 3.5], "texture": "#skin"},
+        "south": {"uv": [7.75, 1.5, 8.75, 3.5], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Iron frame",
+      "from": [7.09, 8.82, 5.75],
+      "to": [8.91, 11.31, 9],
+      "faces": {
+        "east": {"uv": [1.75, 1.75, 0.25, 3], "texture": "#skin"},
+        "west": {"uv": [0.25, 1.75, 1.75, 3], "texture": "#skin"},
+        "up": {"uv": [2.25, 1.75, 3.25, 3.25], "texture": "#skin"},
+        "down": {"uv": [14.75, 3.25, 15.75, 4.75], "texture": "#skin"},
+        "south": {"uv": [14.25, 5.25, 15.25, 6.5], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Top edge",
+      "from": [7.4, 11.31, 2.15],
+      "to": [8.6, 11.7, 8.45],
+      "faces": {
+        "east": {"uv": [3.5, 0.25, 0.25, 0.5], "texture": "#skin"},
+        "west": {"uv": [0.25, 0.25, 3.5, 0.5], "texture": "#skin"},
+        "up": {"uv": [4, 0.25, 4.5, 3.5], "texture": "#skin"},
+        "down": {"uv": [5, 0.25, 5.5, 3.5], "texture": "#skin"},
+        "north": {"uv": [12, 5.75, 12.5, 6], "texture": "#skin"},
+        "south": {"uv": [12, 5.75, 12.5, 6], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Spur",
+      "from": [7.65, 10.9, 8.25],
+      "to": [8.35, 12.19, 9.1],
+      "rotation": {
+        "angle": -22.5,
+        "axis": "x",
+        "origin": [8, 11.12, 8.68]
+      },
+      "faces": {
+        "east": {"uv": [11.75, 4, 11.25, 4.75], "texture": "#skin"},
+        "west": {"uv": [11.25, 4, 11.75, 4.75], "texture": "#skin"},
+        "up": {"uv": [1.5, 5.5, 1.75, 6], "texture": "#skin"},
+        "down": {"uv": [13, 5.75, 13.25, 6.25], "texture": "#skin"},
+        "north": {"uv": [11.25, 5.25, 11.5, 6], "texture": "#skin"},
+        "south": {"uv": [11.25, 5.25, 11.5, 6], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Drum",
+      "from": [6.535, 8.61, 2.5],
+      "to": [9.465, 11.5, 5.75],
+      "faces": {
+        "east": {"uv": [1.75, 3.5, 0.25, 5], "texture": "#skin"},
+        "west": {"uv": [0.25, 3.5, 1.75, 5], "texture": "#skin"},
+        "up": {"uv": [12.25, 3.75, 13.75, 5.25], "texture": "#skin"},
+        "down": {"uv": [2.25, 4, 3.75, 5.5], "texture": "#skin"},
+        "north": {"uv": [4.25, 4, 5.75, 5.5], "texture": "#skin"},
+        "south": {"uv": [4.25, 4, 5.75, 5.5], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Lower edge",
+      "from": [7.26, 8.24, 2.2],
+      "to": [8.74, 8.61, 6.88],
+      "faces": {
+        "east": {"uv": [2.5, 1, 0.25, 1.25], "texture": "#skin"},
+        "west": {"uv": [0.25, 1, 2.5, 1.25], "texture": "#skin"},
+        "up": {"uv": [12.25, 1, 13, 3.25], "texture": "#skin"},
+        "down": {"uv": [13.5, 1, 14.25, 3.25], "texture": "#skin"},
+        "north": {"uv": [0.25, 5.5, 1, 5.75], "texture": "#skin"},
+        "south": {"uv": [0.25, 5.5, 1, 5.75], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Upper length",
+      "from": [7.325, 10.15, -4.18],
+      "to": [8.675, 11.46, 2.5],
+      "faces": {
+        "east": {"uv": [9.25, 0.25, 6, 1], "texture": "#skin"},
+        "west": {"uv": [6, 0.25, 9.25, 1], "texture": "#skin"},
+        "up": {"uv": [9.75, 0.25, 10.5, 3.5], "texture": "#skin"},
+        "down": {"uv": [11, 0.25, 11.75, 3.5], "texture": "#skin"},
+        "north": {"uv": [9.75, 5.75, 10.5, 6.5], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Lower length",
+      "from": [7.57, 9.61, -2.55],
+      "to": [8.43, 10.15, 2.5],
+      "faces": {
+        "east": {"uv": [14.75, 0.25, 12.25, 0.5], "texture": "#skin"},
+        "west": {"uv": [12.25, 0.25, 14.75, 0.5], "texture": "#skin"},
+        "down": {"uv": [15.25, 0.25, 15.75, 2.75], "texture": "#skin"},
+        "north": {"uv": [2.25, 6, 2.75, 6.25], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Front step",
+      "from": [7.76, 11.46, -3.89],
+      "to": [8.24, 11.98, -3.26],
+      "faces": {
+        "east": {"uv": [4.5, 6, 4.25, 6.25], "texture": "#skin"},
+        "west": {"uv": [4.25, 6, 4.5, 6.25], "texture": "#skin"},
+        "up": {"uv": [4.25, 6, 4.5, 6.25], "texture": "#skin"},
+        "north": {"uv": [4.25, 6, 4.5, 6.25], "texture": "#skin"},
+        "south": {"uv": [4.25, 6, 4.5, 6.25], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Loop",
+      "from": [7.675, 6.95, 4.56],
+      "to": [8.325, 7.4, 7.55],
+      "faces": {
+        "east": {"uv": [7.75, 4, 6.25, 4.25], "texture": "#skin"},
+        "west": {"uv": [6.25, 4, 7.75, 4.25], "texture": "#skin"},
+        "up": {"uv": [8.25, 4, 8.5, 5.5], "texture": "#skin"},
+        "down": {"uv": [9, 4, 9.25, 5.5], "texture": "#skin"},
+        "north": {"uv": [4.25, 6, 4.5, 6.25], "texture": "#skin"},
+        "south": {"uv": [4.25, 6, 4.5, 6.25], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Loop tip",
+      "from": [7.675, 7.4, 4.56],
+      "to": [8.325, 8.24, 4.97],
+      "faces": {
+        "east": {"uv": [1.75, 5.5, 1.5, 6], "texture": "#skin"},
+        "west": {"uv": [1.5, 5.5, 1.75, 6], "texture": "#skin"},
+        "north": {"uv": [1.5, 5.5, 1.75, 6], "texture": "#skin"},
+        "south": {"uv": [1.5, 5.5, 1.75, 6], "texture": "#skin"}
+      }
+    },
+    {
+      "name": "Grip join",
+      "from": [7.44, 7.4, 6.86],
+      "to": [8.56, 9, 7.44],
+      "faces": {
+        "east": {"uv": [11.5, 5.25, 11.25, 6], "texture": "#skin"},
+        "west": {"uv": [11.25, 5.25, 11.5, 6], "texture": "#skin"},
+        "down": {"uv": [3.25, 6, 3.75, 6.25], "texture": "#skin"},
+        "north": {"uv": [11.25, 4, 11.75, 4.75], "texture": "#skin"},
+        "south": {"uv": [11.25, 4, 11.75, 4.75], "texture": "#skin"}
+      }
+    }
+  ]
+}

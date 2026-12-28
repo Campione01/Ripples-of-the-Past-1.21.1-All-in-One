@@ -2,6 +2,7 @@ package rotp.addons.spicegirl.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -14,6 +15,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.DamageUtil;
 
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
@@ -23,7 +25,7 @@ import net.minecraft.world.level.Level;
 final class SpiceGirlTargeting {
     private SpiceGirlTargeting() {}
 
-    record Pressed(@Nullable LivingEntity target, ConditionCheck check) {}
+    record Pressed(@Nullable ActionTarget target, ConditionCheck check) {}
 
     // 1.16 SpiceGirlBounce (TargetRequirement ENTITY) through
     // PowerBaseImpl.checkTarget: the press took the crosshair target the
@@ -53,7 +55,7 @@ final class SpiceGirlTargeting {
     }
 
     @Nullable
-    static LivingEntity findLookTarget(
+    static ActionTarget findLookTarget(
             EntityActionType ability,
             LivingEntity user,
             @Nullable StandEntity stand,
@@ -64,7 +66,7 @@ final class SpiceGirlTargeting {
     // the target the action holds, by the press's rules, as 1.16's task
     // kept it (StandEntityTask.keepTarget)
     @Nullable
-    static LivingEntity takenTarget(
+    static ActionTarget takenTarget(
             LivingEntity user,
             @Nullable StandEntity stand,
             ActionTarget target,
@@ -97,8 +99,9 @@ final class SpiceGirlTargeting {
         }
         if (!ActionTargetRange.isEntityWithinRange(
                 stand != null ? stand : user,
-                entity,
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                target.getEntity(),
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                        * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return new Pressed(
                     null, ConditionCheck.createNegative("target_too_far"));
         }
@@ -108,7 +111,7 @@ final class SpiceGirlTargeting {
                 && (stand != null
                         ? stand.canAttack(living)
                         : userMayAttack(user, living))
-                ? new Pressed(living, ConditionCheck.POSITIVE)
+                ? new Pressed(target, ConditionCheck.POSITIVE)
                 : new Pressed(null, ConditionCheck.NEGATIVE);
     }
 
@@ -134,18 +137,17 @@ final class SpiceGirlTargeting {
             LivingEntity user, StandEntity stand, Level level) {
         if (level.isClientSide()) {
             return user == ClientProxy.getClientPlayer()
-                    ? ClientsideAim.standAim.getTarget()
-                            .resolveEntityId(level)
+                    ? ClientsideAim.standAim.standAttackTarget(stand)
                     : ActionTarget.EMPTY;
         }
-        ActionTarget userAim = aimOf(user, level);
+        ActionTarget userAim = aimOf(user);
         if (!userAim.isEmpty(level)) {
             return userAim.getType() != ActionTarget.TargetType.ENTITY
                             || userAim.getEntity() != stand
                     ? userAim
                     : ActionTarget.EMPTY;
         }
-        return aimOf(stand, level);
+        return aimOf(stand);
     }
 
     // with the power inactive, EntityStandType.clientHitResult sent the
@@ -153,18 +155,17 @@ final class SpiceGirlTargeting {
     private static ActionTarget userPick(LivingEntity user, Level level) {
         if (level.isClientSide()) {
             return user == ClientProxy.getClientPlayer()
-                    ? ClientsideAim.playerAim.getTarget()
-                            .resolveEntityId(level)
+                    ? ClientsideAim.playerAim.standAttackTarget(user)
                     : ActionTarget.EMPTY;
         }
-        return aimOf(user, level);
+        return aimOf(user);
     }
 
-    private static ActionTarget aimOf(LivingEntity aiming, Level level) {
+    private static ActionTarget aimOf(LivingEntity aiming) {
         var aim = LivingComponentAction.getAim(aiming);
         if (aim == null || aim.getTarget() == null) {
             return ActionTarget.EMPTY;
         }
-        return aim.getTarget().resolveEntityId(level);
+        return aim.standAttackTarget(aiming);
     }
 }

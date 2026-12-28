@@ -2,6 +2,7 @@ package rotp.addons.survivor.util;
 
 import rotp.addons.survivor.SurvivorConfig;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -45,7 +46,16 @@ public final class WetHelper {
         Level level = entity.level();
 
         for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
-            BlockState state = level.getBlockState(pos);
+            BlockState state;
+            if (level instanceof ServerLevel server) {
+                var chunk = server.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+                if (chunk == null) {
+                    continue;
+                }
+                state = chunk.getBlockState(pos);
+            } else {
+                state = level.getBlockState(pos);
+            }
             if (state.getFluidState().is(FluidTags.WATER)) {
                 return true;
             }
@@ -58,10 +68,14 @@ public final class WetHelper {
             }
         }
 
-        return level.isRainingAt(entity.blockPosition());
+        return isInRain(entity);
     }
 
     public static boolean isInRain(LivingEntity entity) {
-        return entity.level().isRainingAt(entity.blockPosition());
+        Level level = entity.level();
+        BlockPos pos = entity.blockPosition();
+        return (!(level instanceof ServerLevel server)
+                || server.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null)
+                && level.isRainingAt(pos);
     }
 }

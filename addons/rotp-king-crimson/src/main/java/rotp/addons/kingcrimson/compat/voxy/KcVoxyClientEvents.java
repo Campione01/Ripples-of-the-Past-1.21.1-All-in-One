@@ -35,8 +35,10 @@ final class KcVoxyClientEvents {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
-        if (KcVoxyStatus.usable() && !KcVoxyShaderPatch.hasParser() && Minecraft.getInstance().player != null) {
-            KcVoxyFar.bindShaderParser();
+        if (KcVoxyStatus.usable() && !KcVoxyShaderPatch.approved() && Minecraft.getInstance().player != null) {
+            if (!KcVoxyShaderPatch.hasParser()) {
+                KcVoxyFar.bindShaderParser();
+            }
             KcVoxyShaderPatch.verify();
         }
     }

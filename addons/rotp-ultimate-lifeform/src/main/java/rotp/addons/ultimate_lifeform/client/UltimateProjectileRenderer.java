@@ -108,7 +108,8 @@ public final class UltimateProjectileRenderer
                     entity.position(), entity.getBeamEnd());
         }
         return extendedGeometry != null
-                && frustum.isVisible(extendedGeometry.inflate(0.5D));
+                && frustum.isVisible(extendedGeometry.inflate(
+                        0.5D * entity.getSizeScale()));
     }
 
     @Override
@@ -138,7 +139,7 @@ public final class UltimateProjectileRenderer
                     poseStack,
                     counted,
                     LASER_END,
-                    0.35F,
+                    0.35F * entity.getSizeScale(),
                     0x00F000F0);
             recordGuardian(entity, partialTick, capture);
         }
@@ -182,6 +183,7 @@ public final class UltimateProjectileRenderer
         VertexConsumer vertices = buffer.getBuffer(
                 RenderType.entityCutoutNoCull(
                         getTextureLocation(entity)));
+        float size = entity.getSizeScale();
         Vec3 previous = ownerOrigin;
         Vec3 tipDirection = chain;
         for (int segment = 0; segment < 8; segment++) {
@@ -189,17 +191,18 @@ public final class UltimateProjectileRenderer
             double articulation = Math.sin(
                     progress * Math.PI * 2.0D
                             + (entity.tickCount + partialTick) * 0.18D)
-                    * 0.08D * Math.sin(progress * Math.PI);
+                    * 0.08D * size * Math.sin(progress * Math.PI);
             Vec3 current = ownerOrigin.add(chain.scale(progress))
                     .add(bendAxis.scale(articulation))
                     .add(0.0D,
-                            -Math.sin(progress * Math.PI) * 0.12D,
+                            -Math.sin(progress * Math.PI) * 0.12D * size,
                             0.0D);
             tipDirection = current.subtract(previous);
             renderOrientedSegment(
                     previous.subtract(renderOrigin),
                     current.subtract(renderOrigin),
                     entity.isTentacleRight(),
+                    size,
                     poseStack,
                     vertices,
                     packedLight);
@@ -209,6 +212,7 @@ public final class UltimateProjectileRenderer
                 endpoint.subtract(renderOrigin),
                 tipDirection,
                 entity.isTentacleRight(),
+                size,
                 poseStack,
                 vertices,
                 packedLight);
@@ -218,6 +222,7 @@ public final class UltimateProjectileRenderer
             Vec3 from,
             Vec3 to,
             boolean right,
+            float size,
             PoseStack poseStack,
             VertexConsumer vertices,
             int packedLight) {
@@ -240,10 +245,10 @@ public final class UltimateProjectileRenderer
         if (!right) {
             poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F));
         }
-        float renderedLength = length + 2.0F / 16.0F;
+        float renderedLength = length + 2.0F / 16.0F * size;
         poseStack.scale(
-                1.0F,
-                1.0F,
+                size,
+                size,
                 renderedLength / (10.0F / 16.0F));
         PoseStack.Pose pose = poseStack.last();
         TENTACLE_BODY.compile(
@@ -259,6 +264,7 @@ public final class UltimateProjectileRenderer
             Vec3 endpoint,
             Vec3 direction,
             boolean right,
+            float size,
             PoseStack poseStack,
             VertexConsumer vertices,
             int packedLight) {
@@ -279,6 +285,7 @@ public final class UltimateProjectileRenderer
         if (!right) {
             poseStack.mulPose(Axis.ZP.rotationDegrees(180.0F));
         }
+        poseStack.scale(size, size, size);
         PoseStack.Pose pose = poseStack.last();
         TENTACLE_TIP_BASE.compile(
                 pose,
@@ -321,16 +328,19 @@ public final class UltimateProjectileRenderer
         int green = 32 + (int) (colorProgressSquared * 191.0F);
         int blue = 128 - (int) (colorProgressSquared * 64.0F);
         int color = 0xFF000000 | red << 16 | green << 8 | blue;
+        float size = entity.getSizeScale();
+        double radius = 0.2D * size;
+        double capRadius = 0.282D * size;
         float scroll = -1.0F + age / 20.0F;
-        float maxV = scroll + (float) length * 2.5F;
+        float maxV = scroll + (float) length * 2.5F / size;
         VertexConsumer vertices = buffer.getBuffer(
                 RenderType.entityCutoutNoCull(GUARDIAN_BEAM));
         PoseStack.Pose pose = poseStack.last();
         beamRibbon(
                 pose,
                 vertices,
-                radialOffset(side, up, spin + Mth.PI, 0.2D),
-                radialOffset(side, up, spin, 0.2D),
+                radialOffset(side, up, spin + Mth.PI, radius),
+                radialOffset(side, up, spin, radius),
                 beam,
                 scroll,
                 maxV,
@@ -338,12 +348,12 @@ public final class UltimateProjectileRenderer
         beamRibbon(
                 pose,
                 vertices,
-                radialOffset(side, up, spin + Mth.HALF_PI, 0.2D),
+                radialOffset(side, up, spin + Mth.HALF_PI, radius),
                 radialOffset(
                         side,
                         up,
                         spin + Mth.PI + Mth.HALF_PI,
-                        0.2D),
+                        radius),
                 beam,
                 scroll,
                 maxV,
@@ -353,19 +363,20 @@ public final class UltimateProjectileRenderer
                 vertices,
                 beam,
                 radialOffset(
-                        side, up, spin + Mth.PI * 0.75F, 0.282D),
+                        side, up, spin + Mth.PI * 0.75F, capRadius),
                 radialOffset(
-                        side, up, spin + Mth.PI * 0.25F, 0.282D),
+                        side, up, spin + Mth.PI * 0.25F, capRadius),
                 radialOffset(
-                        side, up, spin + Mth.PI * 1.75F, 0.282D),
+                        side, up, spin + Mth.PI * 1.75F, capRadius),
                 radialOffset(
-                        side, up, spin + Mth.PI * 1.25F, 0.282D),
+                        side, up, spin + Mth.PI * 1.25F, capRadius),
                 color);
 
         poseStack.pushPose();
         poseStack.translate(beam.x, beam.y, beam.z);
         poseStack.mulPose(entityRenderDispatcher.cameraOrientation());
-        poseStack.scale(0.35F, 0.35F, 0.35F);
+        float endpointSize = 0.35F * size;
+        poseStack.scale(endpointSize, endpointSize, endpointSize);
         PoseStack.Pose endpointPose = poseStack.last();
         VertexConsumer endpointVertices = buffer.getBuffer(
                 RenderType.entityCutoutNoCull(LASER_END));

@@ -20,8 +20,6 @@ public final class RacePricing {
     private RacePricing() {}
 
     static double base(Operation operation, Map<Field, Double> before, Map<Field, Double> after) {
-        if (operation == Operation.SUNLIGHT) return 250;
-        if (operation == Operation.HAMON_HALF) return 320;
         return after.entrySet().stream().mapToDouble(entry -> {
             Field field = entry.getKey();
             double difference = Math.abs(entry.getValue() - before.get(field));

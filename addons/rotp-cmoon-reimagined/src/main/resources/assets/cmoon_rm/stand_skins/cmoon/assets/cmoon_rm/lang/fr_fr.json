@@ -1,0 +1,13 @@
+{
+  "cmoon_rm.ability.punch": "Coup inversif",
+  "cmoon_rm.ability.barrage": "Rafale de coups inversifs",
+  "cmoon_rm.ability.heavy_punch": "Coup puissant",
+  "cmoon_rm.ability.heavy_charged": "Coup puissant chargé",
+  "cmoon_rm.ability.guard": "Garde",
+  "cmoon_rm.ability.gravity_change": "Changer le sens de la gravité",
+  "effect.cmoon_rm.arms_inversion": "Inversion des bras",
+  "cmoon_rm.subtitle.summon": "C-Moon se manifeste",
+  "cmoon_rm.subtitle.unsummon": "C-Moon se retire",
+  "cmoon_rm.subtitle.barrage": "C-Moon attaque",
+  "cmoon_rm.subtitle.gravity_shift": "La gravité bascule"
+}

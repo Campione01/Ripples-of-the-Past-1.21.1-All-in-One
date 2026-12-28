@@ -15,6 +15,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -24,11 +25,14 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.api.client.render.WorldRenderBuffers;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.client.TuskSceneIndex;
 import rotp.addons.tusk.client.fx.PixelFx;
+import rotp.addons.tusk.client.fx.ShaderPacks;
 import rotp.addons.tusk.client.fx.TuskRenderTypes;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.util.ExecutionCombatTiming;
@@ -40,8 +44,10 @@ import rotp.addons.tusk.util.ExecutionCombatTiming;
  */
 @EventBusSubscriber(modid = TuskAddon.MOD_ID, value = Dist.CLIENT)
 public final class ExecutionBurstBubble {
+    private static final ResourceLocation WHITE = ResourceLocation.withDefaultNamespace("textures/misc/white.png");
     private static final int BANDS = 16;
     private static final float BURST_TICKS = 9.0F;
+    private static final float FLASH_VIEW_SCALE = 0.99975586F;
     private static final Vector3f ORIGIN = new Vector3f();
     private static final Map<UUID, Shell> SHELLS = new HashMap<>();
     // scratch reused every frame: the stands seen, the shells drawn, and their lit cells (x, y, band)
@@ -139,13 +145,17 @@ public final class ExecutionBurstBubble {
             shell.last = cells;
             DRAWN.add(shell);
         }
-        if (DRAWN.isEmpty()) {
+        if (DRAWN.isEmpty() || ClientRenderCompatibility.isIrisShadowPass()) {
             return;
         }
         PoseStack stack = event.getPoseStack();
-        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
-        draw(stack, camera, buffers, TuskRenderTypes.FLAT, true);
-        draw(stack, camera, buffers, TuskRenderTypes.GLOW, false);
+        var shared = mc.renderBuffers().bufferSource();
+        var buffers = WorldRenderBuffers.ordered(shared);
+        // With Iris alone the rim draws immediately, so a queued fill would cover it at the late composite.
+        RenderType fill = buffers != shared && !ShaderPacks.inUse()
+                ? RenderType.entityTranslucentEmissive(WHITE, false) : TuskRenderTypes.flat();
+        draw(stack, camera, buffers, fill, true);
+        draw(stack, camera, buffers, TuskRenderTypes.glow(), false);
     }
 
     private static void keep(float x, float y, int band) {
@@ -190,6 +200,11 @@ public final class ExecutionBurstBubble {
         for (Shell shell : DRAWN) {
             Vec3 at = shell.center.subtract(camera.getPosition());
             stack.pushPose();
+            // The firework flash writes depth at this center. Apply vanilla's view offset about the eye
+            // so both layers sit in front of the flash without shifting their projected outline.
+            if (shell.burst >= 0.0) {
+                stack.scale(FLASH_VIEW_SCALE, FLASH_VIEW_SCALE, FLASH_VIEW_SCALE);
+            }
             stack.translate(at.x, at.y, at.z);
             stack.mulPose(camera.rotation());
             Matrix4f pose = stack.last().pose();

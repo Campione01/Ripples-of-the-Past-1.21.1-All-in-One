@@ -6,6 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.event.RipplesAbilityKeyPressEvent;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.Power;
@@ -91,7 +92,7 @@ public final class StickyFingersZipperAbility extends Ability {
         }
         Vec3 start = user.getEyePosition();
         Vec3 end = start.add(user.getViewVector(1.0F).scale(
-                StickyFingersPhase1Spec.ZIPPER_RANGE));
+                StickyFingersPhase1Spec.ZIPPER_RANGE * StandUserSize.stand(user).reachScale()));
         BlockHitResult hit = ZipperInGround.clip(
                 user.level(), user, new ClipContext(
                         start,
@@ -203,7 +204,7 @@ public final class StickyFingersZipperAbility extends Ability {
         }
         Vec3 start = user.getEyePosition();
         Vec3 end = start.add(user.getViewVector(1.0F).scale(
-                StickyFingersPhase1Spec.ZIPPER_RANGE));
+                StickyFingersPhase1Spec.ZIPPER_RANGE * StandUserSize.stand(user).reachScale()));
         BlockHitResult hit = ZipperInGround.clip(
                 level, user, new ClipContext(
                         start,
@@ -220,7 +221,7 @@ public final class StickyFingersZipperAbility extends Ability {
             ServerLevel serverLevel, LivingEntity user) {
         Vec3 start = user.getEyePosition();
         Vec3 end = start.add(user.getViewVector(1.0F).scale(
-                StickyFingersPhase1Spec.ZIPPER_RANGE));
+                StickyFingersPhase1Spec.ZIPPER_RANGE * StandUserSize.stand(user).reachScale()));
         // skips the open zipper the user stands in (1.16 in-ground zipping)
         BlockHitResult hitResult = ZipperInGround.clip(
                 serverLevel, user, new ClipContext(

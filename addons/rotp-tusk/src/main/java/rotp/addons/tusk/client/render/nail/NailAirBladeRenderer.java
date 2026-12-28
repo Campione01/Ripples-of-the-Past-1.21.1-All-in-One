@@ -53,7 +53,7 @@ public final class NailAirBladeRenderer extends EntityRenderer<NailAirBladeEntit
                 new Vector3f((float) motion.x, (float) motion.y, (float) motion.z).normalize()));
         stack.mulPose(Axis.ZP.rotationDegrees(blade.getId() * 137.5F));
         stack.scale(blade.visualScale(), blade.visualScale(), blade.visualScale());
-        wave(stack, buffers.getBuffer(TuskRenderTypes.GLOW), fade);
+        wave(stack, buffers.getBuffer(TuskRenderTypes.glow()), fade);
         stack.popPose();
         super.render(blade, yaw, partial, stack, buffers, light);
     }

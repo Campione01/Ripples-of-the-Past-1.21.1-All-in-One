@@ -83,7 +83,7 @@ public final class FingerSweepRenderer
         float partialTick = context.partialTick();
         ActionPhase phase = action.getPhase();
         float phaseTicks = action.getAnimPhaseTick(partialTick);
-        float length = (float) FingerSweepAbility.RANGE
+        float length = (float) FingerSweepAbility.range(stand)
                 * FingerSweepAbility.fingerReach(phase, phaseTicks);
         float alpha = StandVisualContext.world(
                         stand, stand.modelAlpha.lerp(partialTick))

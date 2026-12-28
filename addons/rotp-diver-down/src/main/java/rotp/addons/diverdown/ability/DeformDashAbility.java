@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.mechanics.KnockbackCollisionImpact;
@@ -221,7 +222,7 @@ public final class DeformDashAbility extends StandEntityAbility {
             float performTicks = Math.max(
                     phasesLength.getFloat(ActionPhase.PERFORM), 1.0F);
             dashStep =
-                    dashForward.scale(DASH_DISTANCE / performTicks);
+                    dashForward.scale(DASH_DISTANCE * StandUserSize.of(stand).reachScale() / performTicks);
             // 1.16 StandEntityHeavyAttack.standPerform: punch(task.getTarget()) as the perform began, and the dash's
             // task held no target (checkStandTarget NEGATIVE), so the strike aimed again
             dashTarget = !level().isClientSide()
@@ -379,7 +380,7 @@ public final class DeformDashAbility extends StandEntityAbility {
                             && stand.canAttackEntity(candidate);
                     boolean hurt = standEntityAttack(
                             stand,
-                            candidate,
+                            target.getEntity(),
                             damageSource,
                             DAMAGE);
                     // 1.16 StandEntityPunch.knockbackTarget: a non-living target admitted to the hit is set moving away
@@ -423,7 +424,8 @@ public final class DeformDashAbility extends StandEntityAbility {
             if (impact != null) {
                 impact.onPunchSetKnockbackImpact(knockedBack.getDeltaMovement(), stand)
                         .withImpactExplosion(
-                                Math.max(StandEntityHeavyPunchAbility.calcExplosionRadius(stand) - 0.5F, 0),
+                                StandStatFormulas.getHeavyImpactBlastRadius(
+                                        stand, StandEntityHeavyPunchAbility.calcExplosionRadius(stand)),
                                 null,
                                 0);
             }

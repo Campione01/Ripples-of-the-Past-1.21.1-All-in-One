@@ -4,6 +4,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 
@@ -21,6 +22,7 @@ import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.Connection;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
@@ -34,6 +36,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -56,6 +59,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.util.objects_mc.ContainerSlotInput;
 
 /** Evidence pass 2 row NEW-BNRWK-2: X on Plant Bomb with the crosshair on a cow, through the client's input packet. */
 @GameTestHolder(BnrwkAddon.MOD_ID)
@@ -110,6 +114,43 @@ public final class BnrwkInputPacketGameTests {
                             + ", stamina spent " + (power.getMaxStamina() - power.getStamina()) + ", action after the press " + pressed[0]);
             pins.forEach(ClockBombEntity::discard);
             cow.discard();
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 40)
+    public static void itemBombKeyOverAnInventoryItemArmsThatItem(GameTestHelper helper) {
+        ServerPlayer user = mockPlayer(helper, "BnrwkInventory");
+        user.setGameMode(GameType.SURVIVAL);
+        user.setNoGravity(true);
+        StandPower power = PowerClass.STAND.attachGet(user);
+        helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(BnrwkAddon.STAND.get())).applied(),
+                "Could not grant the Stand");
+        power.setResolveLevel(Move.ITEM_BOMB.resolve);
+        BnrwkGameTests.UNLOCKS.forceUnlock(power, Move.ITEM_BOMB.id);
+        helper.assertTrue(BnrwkAddon.STAND.get().summon(user, power), "Could not summon the Stand");
+        power.setStamina(power.getMaxStamina());
+        Inventory inventory = user.getInventory();
+        inventory.setItem(inventory.selected, new ItemStack(Items.DIRT));
+        inventory.setItem(21, new ItemStack(Items.STICK));
+        helper.runAfterDelay(5, () -> {
+            Ability slotAbility = power.getAbility(Move.ITEM_BOMB.id);
+            Ability inventoryBomb = power.getAbility(InventoryItemBombAbility.ID);
+            AbilityConditionCheck onServer = resolve(power, slotAbility);
+            helper.assertTrue(onServer != null && onServer.ability == slotAbility, "The server changed the Item Bomb slot itself");
+            float before = power.getStamina();
+            long generation = user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).latestInputGeneration(KEY) + 1;
+            var menu = user.containerMenu;
+            handle(helper, user, ClAbilityInputPacket.keyPress(KEY, generation, user, slotAbility, inventoryBomb,
+                    AbilityInput.InputEventType.PRESS_CLICK, 0), extra -> InventoryItemBombAbility.writeSelection(
+                            extra, new ContainerSlotInput(menu.containerId, 21), menu.getStateId()));
+            ListTag pins = ArmedItems.getPins(inventory.getItem(21));
+            helper.assertTrue(inventory.getItem(21).is(Items.STICK) && pins != null && pins.size() == 1
+                    && !ArmedItems.isArmed(user.getMainHandItem()), "The key armed the wrong item: " + inventory.getItem(21));
+            helper.assertTrue(Math.abs(before - Move.ITEM_BOMB.stamina - power.getStamina()) < 0.01F,
+                    "The key took " + (before - power.getStamina()) + " stamina");
+            helper.assertTrue(power.getAbilityCooldown(InventoryItemBombAbility.ID) == Move.ITEM_BOMB.cooldown
+                    && power.getAbilityCooldown(Move.ITEM_BOMB.id) == 0, "The cooldown went to the wrong move");
             helper.succeed();
         });
     }
@@ -208,6 +249,12 @@ public final class BnrwkInputPacketGameTests {
 
     // the press through the packet's codec and the server's handler, as lane BTD's BitesTheDustSafetyGameTests does
     private static void handle(GameTestHelper helper, ServerPlayer player, ClAbilityInputPacket sent) {
+        handle(helper, player, sent, extra -> {});
+    }
+
+    // the extra input stands last in the packet; what a client's screen would write there comes from extraInput
+    private static void handle(GameTestHelper helper, ServerPlayer player, ClAbilityInputPacket sent,
+            Consumer<FriendlyByteBuf> extraInput) {
         Field typeField;
         Object registeredType;
         try {
@@ -222,6 +269,7 @@ public final class BnrwkInputPacketGameTests {
         try {
             ClAbilityInputPacket.Handler handler = new ClAbilityInputPacket.Handler(JojoMod.resLoc("clkey"));
             handler.encode(sent, buf);
+            extraInput.accept(buf);
             handler.handle(handler.decode(buf), payloadContext(player));
         }
         finally {
@@ -245,7 +293,7 @@ public final class BnrwkInputPacketGameTests {
                 });
     }
 
-    private static ServerPlayer mockPlayer(GameTestHelper helper, String name) {
+    static ServerPlayer mockPlayer(GameTestHelper helper, String name) {
         GameProfile profile = new GameProfile(UUID.randomUUID(), name);
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
         ServerPlayer player = new ServerPlayer(helper.getLevel().getServer(), helper.getLevel(), profile,

@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,9 +19,12 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.item.LivingHandUseBlockers;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
@@ -55,6 +59,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.SectionPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
@@ -77,6 +82,7 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -85,10 +91,13 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
@@ -242,6 +251,158 @@ public final class CreamMeleeGameTests {
         });
     }
 
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 120,
+            batch = "cream_chomp_part")
+    public static void chompBitesTheSyncedDragonHeadOnce(GameTestHelper helper) {
+        chompDragonHead(helper, false, false);
+        helper.succeed();
+    }
+
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 120,
+            batch = "cream_chomp_part_user")
+    public static void chompBitesTheUsersSyncedDragonHeadWithoutStandAim(GameTestHelper helper) {
+        chompDragonHead(helper, true, false);
+        helper.succeed();
+    }
+
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 120,
+            batch = "cream_chomp_part_lost")
+    public static void chompLosesTheDragonHeadBeforeTheBiteWithoutPaying(GameTestHelper helper) {
+        chompDragonHead(helper, false, true);
+        helper.succeed();
+    }
+
+    private static ActionTarget decodedChompAim(Entity entity) {
+        FriendlyByteBuf wire = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(wire, new ActionTarget(entity));
+            return ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.decode(wire);
+        }
+        finally {
+            wire.release();
+        }
+    }
+
+    private static void chompDragonHead(GameTestHelper helper, boolean userAim, boolean loseHead) {
+        TestContext context = prepareCream(helper, "bite-head");
+        ServerLevel level = helper.getLevel();
+        ChompDragon dragon = new ChompDragon(level);
+        short key = 247;
+        try {
+            context.target().discard();
+            context.owner().setGameMode(GameType.SURVIVAL);
+            context.stand().gradualSummonWeaknessTicks = 0;
+            dragon.setPos(context.owner().position().add(0, 0, 10));
+            context.chunks().force(dragon.position());
+            helper.assertTrue(level.addFreshEntity(dragon), "Could not add the dragon");
+            for (EnderDragonPart part : dragon.getSubEntities()) {
+                part.setPos(dragon.position());
+            }
+            dragon.head.setPos(context.owner().getEyePosition().add(0, -0.5, 3));
+            context.owner().setXRot(0.0F);
+            context.stand().setXRot(0.0F);
+            helper.assertTrue(level.getEntity(dragon.head.getId()) == null
+                            && level.getPartEntities().contains(dragon.head),
+                    "Expected a live dragon head outside ordinary id lookup");
+
+            var userSlot = LivingComponentAction.getComponent(context.owner());
+            var standSlot = LivingComponentAction.getComponent(context.stand());
+            ActionTarget received = decodedChompAim(dragon.head);
+            userSlot.setUserAimFromClient(userAim ? received : ActionTarget.EMPTY);
+            standSlot.entityAim.setTargetFromClient(userAim ? ActionTarget.EMPTY : received, level);
+            if (loseHead) {
+                context.power().setStamina(53.0F);
+            }
+
+            float health = dragon.getHealth();
+            float stamina = context.power().getStamina();
+            Ability ability = requireAbility(helper, context, CreamAddon.CREAM_CHOMP_NAME);
+            EntityActionInstance action = press(helper, context, ability, ability, InputMethod.HOLD, key);
+            Entity pressed = action.getTaskTarget(level).getEntity();
+            boolean moved = false;
+            boolean performed = false;
+            float paidWhenArmed = -1.0F;
+            float gained = 0.0F;
+            // Tick the real Stand action without dragon flight or stamina regeneration moving the baselines.
+            for (int tick = 0; tick < 100 && !action.isOver(); tick++) {
+                context.stand().tickCount++;
+                standSlot.tick();
+                if (action.getPhase() == ActionPhase.PERFORM) {
+                    performed = true;
+                    if (paidWhenArmed < 0.0F && Boolean.TRUE.equals(privateField(action, "armed"))) {
+                        paidWhenArmed = stamina - context.power().getStamina();
+                    }
+                    if (loseHead && !moved && action.getPhaseTick() >= 5) {
+                        // A refund must preserve regeneration and return only what the short bar paid.
+                        gained = 7.0F;
+                        context.power().setStamina(context.power().getStamina() + gained);
+                        dragon.head.setPos(dragon.position());
+                        moved = true;
+                    }
+                }
+            }
+            float paid = stamina + gained - context.power().getStamina();
+            float loss = health - dragon.getHealth();
+            String observed = "pressed=" + pressed + ", performed=" + performed
+                    + ", head hits=" + dragon.headHits + ", other hits=" + dragon.otherHits
+                    + ", health loss=" + loss + ", paid when armed=" + paidWhenArmed + ", net paid=" + paid;
+            helper.assertTrue(performed && action.isOver() && pressed == dragon.head
+                            && dragon.otherHits == 0, "Chomp lost the synced contact: " + observed);
+            helper.assertTrue(Math.abs(paidWhenArmed - Math.min(stamina, CreamSpec.CHOMP_STAMINA)) < 0.01F,
+                    "Chomp did not pay when it armed the head: " + observed);
+            if (loseHead) {
+                helper.assertTrue(moved && dragon.headHits == 0 && loss == 0 && paid == 0
+                                && !context.power().isAbilityOnCooldown(ability.name()),
+                        "Chomp charged or hit after losing the head: " + observed);
+            }
+            else {
+                helper.assertTrue(dragon.headHits == 1 && loss > 0
+                                && Math.abs(paid - CreamSpec.CHOMP_STAMINA) < 0.01F,
+                        "Expected one head bite with one stamina payment: " + observed);
+            }
+        }
+        finally {
+            AbilityInput.keyRelease(key, context.owner());
+            dragon.discard();
+            cleanup(context, "Cream dragon Chomp GameTest done");
+        }
+    }
+
+    private static final class ChompDragon extends EnderDragon {
+        private int headHits;
+        private int otherHits;
+
+        ChompDragon(ServerLevel level) {
+            super(EntityType.ENDER_DRAGON, level);
+        }
+
+        @Override
+        public boolean hurt(EnderDragonPart part, DamageSource source, float damage) {
+            if (part == head) {
+                headHits++;
+            }
+            else {
+                otherHits++;
+            }
+            return super.hurt(part, source, damage);
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float damage) {
+            otherHits++;
+            return super.hurt(source, damage);
+        }
+    }
+
     // 1.16 CreamChomp hurt its target directly (hurt(GENERIC, 20)), so the
     // server's Stand damage multiplier never scaled the bite. Its own batch
     // keeps the changed multiplier away from the other melee tests.
@@ -326,8 +487,7 @@ public final class CreamMeleeGameTests {
         });
     }
 
-    // 1.16 CreamChomp had no stamina condition: StandEntityTask paid
-    // staminaCost(340) after standPerform and ignored the result.
+    // As in 1.16, Chomp can start on an empty bar. A short bar drains to zero when the target is armed.
     @GameTest(
             templateNamespace = TEMPLATE_NAMESPACE,
             template = "empty",
@@ -791,6 +951,40 @@ public final class CreamMeleeGameTests {
         }
         finally {
             cleanup(context, "Cream refused Chomp GameTest done");
+        }
+        helper.succeed();
+    }
+
+    // Chomp bites within 4 blocks at size 1; the user's body size scales it.
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 100)
+    public static void chompReachesByTheUsersBodySize(GameTestHelper helper) {
+        TestContext context = prepareCream(helper, "chomp-size");
+        try {
+            Ability chomp = requireChompAbility(helper, context);
+            Vec3 ownerPos = context.owner().position();
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                context.owner().getAttribute(Attributes.SCALE).setBaseValue(size);
+                context.target().setPos(ownerPos.add(0.0D, 0.0D, 3.2D));
+                synchronizeAim(context);
+                assertChompCheck(helper, chomp, context,
+                        size < 1.0D ? "no_target_chomp" : null,
+                        "a cow 3.2 blocks from its user of size " + size);
+                if (size < 1.0D) {
+                    // This user's crosshair ends at 3 blocks, before the farther cow.
+                    continue;
+                }
+                context.target().setPos(ownerPos.add(0.0D, 0.0D, 4.4D));
+                synchronizeAim(context);
+                assertChompCheck(helper, chomp, context,
+                        size > 1.0D ? null : "no_target_chomp",
+                        "a cow 4.4 blocks from its user of size " + size);
+            }
+        }
+        finally {
+            cleanup(context, "Cream sized Chomp GameTest done");
         }
         helper.succeed();
     }
@@ -1460,10 +1654,17 @@ public final class CreamMeleeGameTests {
     public static void chompBiteSoundsWhateverItsHitDidAsIn116(
             GameTestHelper helper) {
         TestContext context = prepareCream(helper, "chomp-bite-sound");
+        context.stand().gradualSummonWeaknessTicks = 0;
         placeTarget(context, true);
         context.owner().setGameMode(GameType.SURVIVAL);
         Ability chomp = requireChompAbility(helper, context);
         context.power().setAbilityCooldown(chomp.name(), 0, 0);
+        float initialStamina = context.power().getStamina();
+        float initialHealth = context.target().getHealth();
+        var standSlot = LivingComponentAction.getComponent(context.stand());
+        ActionTarget received = decodedChompAim(context.target());
+        LivingComponentAction.getComponent(context.owner()).setUserAimFromClient(received);
+        standSlot.entityAim.setTargetFromClient(received, helper.getLevel());
         List<String> bites = new ArrayList<>();
         int[] refused = {0};
         Consumer<LivingIncomingDamageEvent> shield = event -> {
@@ -1482,39 +1683,42 @@ public final class CreamMeleeGameTests {
         };
         NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, LivingIncomingDamageEvent.class, shield);
         NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, PlayLevelSoundEvent.AtPosition.class, sounds);
-        EntityActionInstance action = press(
-                helper, context, chomp, chomp, InputMethod.HOLD, (short) 233);
-        float initialHealth = context.target().getHealth();
-        boolean[] released = {false};
-        boolean[] finished = {false};
-        int[] checks = {0};
-        Runnable close = () -> {
+        try {
+            EntityActionInstance action = press(
+                    helper, context, chomp, chomp, InputMethod.HOLD, (short) 233);
+            float paidWhenArmed = -1.0F;
+            // Tick only the Stand action so regeneration cannot mask the cost or a refund.
+            for (int tick = 0; tick < 100 && !action.isOver(); tick++) {
+                context.stand().tickCount++;
+                standSlot.tick();
+                if (paidWhenArmed < 0.0F && Boolean.TRUE.equals(privateField(action, "armed"))) {
+                    paidWhenArmed = initialStamina - context.power().getStamina();
+                }
+                else if (paidWhenArmed < 0.0F) {
+                    helper.assertTrue(context.power().getStamina() == initialStamina,
+                            "Chomp spent stamina before arming the target");
+                }
+            }
+            float paid = initialStamina - context.power().getStamina();
+            int cooldown = context.power().getAbilityCooldown(chomp.name());
+            helper.assertTrue(action.isOver() && refused[0] == 1 && context.target().getHealth() == initialHealth,
+                    "fixture: the bite was not refused exactly once (refused " + refused[0] + ", health "
+                            + initialHealth + " -> " + context.target().getHealth() + ")");
+            helper.assertTrue(Math.abs(paidWhenArmed - CreamSpec.CHOMP_STAMINA) < 0.01F
+                            && paid == paidWhenArmed && cooldown == CreamConfig.CHOMP_COOLDOWN.get(),
+                    "Refused Chomp must keep the cost and cooldown: paid when armed=" + paidWhenArmed
+                            + ", net paid=" + paid + ", cooldown=" + cooldown);
+            helper.assertTrue(bites.size() == 1 && bites.get(0).endsWith(" true 0.000"),
+                    "1.16 played cream_chomp once, a world sound at the Stand with its sound source, whatever the "
+                            + "hurt returned; the port played " + bites);
+        }
+        finally {
             NeoForge.EVENT_BUS.unregister(shield);
             NeoForge.EVENT_BUS.unregister(sounds);
             AbilityInput.keyRelease((short) 233, context.owner());
             cleanup(context, "Cream Chomp bite sound GameTest done");
-        };
-        helper.succeedWhen(() -> {
-            if (!finished[0]) {
-                synchronizeAim(context);
-                if (!released[0] && action.getPhase() != null
-                        && action.getPhase() != ActionPhase.BUTTON_CHARGE) {
-                    AbilityInput.keyRelease((short) 233, context.owner());
-                    released[0] = true;
-                }
-                if (!Boolean.TRUE.equals(privateField(action, "chomped")) && ++checks[0] < 140) {
-                    helper.assertTrue(false, "Chomp has not bitten yet");
-                }
-                finished[0] = true;
-                close.run();
-            }
-            helper.assertTrue(refused[0] > 0 && context.target().getHealth() == initialHealth,
-                    "fixture: the bite was not refused (refused " + refused[0] + ", health "
-                            + initialHealth + " -> " + context.target().getHealth() + ")");
-            helper.assertTrue(bites.size() == 1 && bites.get(0).endsWith(" true 0.000"),
-                    "1.16 played cream_chomp once, a world sound at the Stand with its sound source, whatever the "
-                            + "hurt returned; the port played " + bites);
-        });
+        }
+        helper.succeed();
     }
 
     // 1.16 InitStands :72, :78, :79 gave cream_chop, cream_eat_item and cream_eat_item_stack no builder cooldown;
@@ -1699,7 +1903,7 @@ public final class CreamMeleeGameTests {
     // 1.16 StandEntityTask.tick ran keepTarget on every server tick of the task, the windup after the fired charge
     // too: a target that failed CreamChomp.checkTarget (a living entity within 4 blocks of the USER) was set to EMPTY
     // for good, so CreamChomp.standPerform stunned nothing and standTickPerform moved and bit nothing (no cooldown);
-    // StandEntityTask still paid the 340 stamina. Here the cow steps to 4.6 blocks from the user, 3.1 from Cream.
+    // Here the cow steps to 4.6 blocks from the user, 3.1 from Cream. A lost target must cost no stamina.
     // The perform itself still ran its 20 ticks with nothing to bite (StandEntityTask.tick moved on only as the ticks
     // ran out), Cream held in the pose and any other Stand action able to cut it.
     @GameTest(
@@ -1809,9 +2013,8 @@ public final class CreamMeleeGameTests {
                     "1.16 dropped the Chomp's target once it was more than 4 blocks from the user, so nothing was"
                             + " stunned or bitten and no cooldown set: over " + over[0] + ", stunned " + stunned[0]
                             + ", bitten for " + dealt[0] + ", cooldown " + cooldown[0] + seen);
-            helper.assertTrue(Math.abs(paid[0] - CreamSpec.CHOMP_STAMINA) < 10.0F,
-                    "1.16 still paid the " + CreamSpec.CHOMP_STAMINA + " stamina as the perform began, the port paid "
-                            + paid[0] + seen);
+            helper.assertTrue(paid[0] == 0.0F,
+                    "Chomp paid " + paid[0] + " stamina for a target lost during windup" + seen);
             helper.assertTrue(performTicks[0] == CreamSpec.CHOMP_PERFORM_TICKS && !recovery[0] && cutByAPunch[0],
                     "1.16 still held Cream in the 20-tick perform with nothing to bite, any other Stand action able"
                             + " to cut it, and ended it after those ticks: perform ticks " + performTicks[0]
@@ -1840,6 +2043,8 @@ public final class CreamMeleeGameTests {
         EntityActionInstance action = press(
                 helper, context, chomp, chomp, InputMethod.HOLD, (short) 243);
         float initialHealth = context.target().getHealth();
+        float initialStamina = context.power().getStamina();
+        float[] paid = {-1.0F};
         boolean[] armedSeen = {false};
         boolean[] pushed = {false};
         boolean[] over = {false};
@@ -1867,6 +2072,7 @@ public final class CreamMeleeGameTests {
             if (action.isOver() || context.stand().getCurStandAction() != action) {
                 over[0] = true;
                 cooldown[0] = context.power().isAbilityOnCooldown(chomp.name());
+                paid[0] = initialStamina - context.power().getStamina();
                 chomped[0] = Boolean.TRUE.equals(privateField(action, "chomped"));
             }
         };
@@ -1897,6 +2103,7 @@ public final class CreamMeleeGameTests {
                 close.run();
             }
             String seen = " (phases " + trace + ")";
+            helper.assertTrue(paid[0] > 0.0F, "Chomp refunded an ordinary armed target: paid " + paid[0]);
             helper.assertTrue(armedSeen[0] && pushed[0],
                     "setup: the Chomp did not stun the cow and reach its fifth perform tick: armed " + armedSeen[0]
                             + ", pushed " + pushed[0] + seen);
@@ -3078,6 +3285,17 @@ public final class CreamMeleeGameTests {
                 if (context.power().getStamina() != stamina) {
                     violations.add(name + " paid stamina for the protected offhand");
                 }
+                ItemStack box = new ItemStack(Items.SHULKER_BOX);
+                box.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(part))));
+                context.owner().setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.APPLE));
+                EntityActionInstance swapped = installDirect(helper, context, eating);
+                context.owner().setItemInHand(InteractionHand.OFF_HAND, box);
+                swapped.actionPerformStart();
+                clearAction(context.stand());
+                if (context.owner().getOffhandItem() != box || box.isEmpty()
+                        || eating.checkSpecificConditions(context.power()).isPositive()) {
+                    violations.add(name + " ate or accepted a box containing the protected part");
+                }
             }
             helper.assertTrue(violations.isEmpty(), String.join("; ", violations));
         }
@@ -3404,6 +3622,108 @@ public final class CreamMeleeGameTests {
         });
     }
 
+    // The owner, R775: the void is an attack, so it costs a Stand user with the whole Saint's Corpse one part. Whoever it let
+    // go so lives through the same dash; with nine parts the next one takes them.
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 80,
+            batch = "cream_whole_corpse")
+    public static void aDashCostsWhoeverHasTheWholeCorpseOnePart(
+            GameTestHelper helper) {
+        TestContext context = prepareCream(helper, "whole-corpse");
+        context.owner().setGameMode(GameType.SURVIVAL);
+        CreamEntity cream = (CreamEntity) context.stand();
+        Cow holder = context.target();
+        PowerClass.STAND.attachGet(holder).setStand(CreamAddon.CREAM.get());
+        holder.setPos(context.owner().position().add(0.5D, 0.0D, 0.0D));
+        answerForTheCorpse();
+        WITH_THE_WHOLE_CORPSE.add(holder.getUUID());
+        cream.beginVoidMode(CreamEntity.VoidMode.DASH);
+        helper.runAfterDelay(CreamSpec.VOID_DASH_TICKS + 3, () -> {
+            helper.assertTrue(!cream.isInVoidState(), "Fixture: the dash still runs");
+            helper.assertTrue(holder.isAlive() && holder.getHealth() == holder.getMaxHealth(),
+                    "The dash took whoever has the whole corpse: health " + holder.getHealth());
+            helper.assertTrue(!WITH_THE_WHOLE_CORPSE.contains(holder.getUUID()), "The dash cost no part");
+            cream.beginVoidMode(CreamEntity.VoidMode.DASH);
+            helper.runAfterDelay(3, () -> {
+                helper.assertTrue(!holder.isAlive(), "The next dash spared whoever has nine parts");
+                cleanup(context, "Cream whole corpse GameTest done");
+                helper.succeed();
+            });
+        });
+    }
+
+    // The ball stays on whoever the corpse saved: that is one blow, on them and on their Stand beside them. Once it has let
+    // go of them, the next time it reaches them is another, and with nine parts it kills.
+    @GameTest(
+            templateNamespace = TEMPLATE_NAMESPACE,
+            template = "empty",
+            timeoutTicks = 80,
+            batch = "cream_whole_corpse_ball")
+    public static void aBallCostsWhoeverHasTheWholeCorpseOnePartUntilItLetsGoOfThem(
+            GameTestHelper helper) {
+        TestContext context = prepareCream(helper, "whole-corpse-ball");
+        context.owner().setGameMode(GameType.SURVIVAL);
+        CreamEntity cream = (CreamEntity) context.stand();
+        Cow holder = context.target();
+        Vec3 inReach = context.owner().position().add(0.5D, 0.0D, 0.0D);
+        holder.setPos(inReach);
+        StandPower holderPower = PowerClass.STAND.attachGet(holder);
+        holderPower.setStand(CreamAddon.CREAM.get());
+        holderPower.skipProgression();
+        helper.assertTrue(CreamAddon.CREAM.get().summon(holder, holderPower), "Fixture: the holder's Stand did not come out");
+        StandEntity holderStand = holderPower.getSummonedStandEntity();
+        holderStand.setPos(inReach);
+        answerForTheCorpse();
+        WITH_THE_WHOLE_CORPSE.add(holder.getUUID());
+        cream.beginVoidMode(CreamEntity.VoidMode.BALL);
+        helper.runAfterDelay(6, () -> {
+            helper.assertTrue(cream.getVoidMode() == CreamEntity.VoidMode.BALL
+                            && holderStand.distanceTo(holder) < 1.5F,
+                    "Fixture: the ball is over, or the holder's Stand is not beside them: " + holderStand.position());
+            helper.assertTrue(holder.isAlive() && holder.getHealth() == holder.getMaxHealth(),
+                    "The ball that stays on whoever has the whole corpse took them: health " + holder.getHealth());
+            helper.assertTrue(!WITH_THE_WHOLE_CORPSE.contains(holder.getUUID()), "The ball cost no part");
+            Vec3 outOfReach = inReach.add(0.0D, 8.0D, 0.0D);
+            holder.setPos(outOfReach);
+            holderStand.setPos(outOfReach);
+            helper.runAfterDelay(3, () -> {
+                helper.assertTrue(holder.isAlive(), "The ball took them out of its reach");
+                holder.setPos(inReach);
+                holderStand.setPos(inReach);
+                helper.runAfterDelay(3, () -> {
+                    helper.assertTrue(cream.getVoidMode() == CreamEntity.VoidMode.BALL, "Fixture: the ball is over");
+                    helper.assertTrue(!holder.isAlive(), "The ball that came back spared whoever has nine parts");
+                    cleanup(context, "Cream whole corpse ball GameTest done");
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    private static boolean answersForTheCorpse;
+
+    // D4C, whose the corpse is, is not in this module's test server, and there can be only one to answer.
+    private static void answerForTheCorpse() {
+        if (answersForTheCorpse) {
+            return;
+        }
+        answersForTheCorpse = true;
+        SaintCorpseHolders.register(CreamAddon.id("gametest_corpse"), new SaintCorpseHolders.Corpse() {
+            @Override
+            public boolean isWholeWith(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.contains(body.getUUID());
+            }
+
+            @Override
+            public boolean dropOnePart(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.remove(body.getUUID());
+            }
+        });
+    }
+
     private static final ResourceLocation DISABLER = ResourceLocation.fromNamespaceAndPath("geraddon", "disabler");
     // high over the level: a creature let go there must be handed to the core to land
     private static final double NULLIFY_HEIGHT = 40.0D;
@@ -3448,6 +3768,10 @@ public final class CreamMeleeGameTests {
             }
             helper.assertTrue(recalled.owner().hasData(CreamAddon.RECALLED_VOID),
                     "Fixture: the void of the recall did not go on with Cream away");
+            for (InteractionHand hand : InteractionHand.values()) {
+                helper.assertTrue(!LivingHandUseBlockers.canUseHand(other.owner(), hand),
+                        "A gun can be fired from the void with the " + hand);
+            }
 
             StandNullificationEvent.post(caster.owner(), centre, 2.0D, DISABLER);
 
@@ -3457,6 +3781,8 @@ public final class CreamMeleeGameTests {
             helper.assertTrue(!other.owner().hasEffect(CreamAddon.VOIDED)
                             && !other.owner().hasEffect(CreamAddon.TRUE_BLINDNESS),
                     "The other user kept the effects of the void");
+            helper.assertTrue(LivingHandUseBlockers.canUseHand(other.owner(), InteractionHand.MAIN_HAND),
+                    "The other user can fire no gun after the void");
             helper.assertTrue(other.power().isAbilityOnCooldown(CreamAddon.CREAM_VOID_BALL_NAME),
                     "The void's end by its own path sets its cooldown as its running out does");
             helper.assertTrue(otherCream.getCurStandAction() == null,

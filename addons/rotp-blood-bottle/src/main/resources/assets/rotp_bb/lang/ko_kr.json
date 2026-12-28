@@ -1,0 +1,16 @@
+{
+  "item.rotp_bb.blood_bottle": "혈액 병",
+  "rotp_bb.ability.vampirism_blood_refill": "혈액 보충",
+  "jojo_ripples.ability.vampirism_blood_refill": "혈액 보충",
+  "action.jojo.vampirism_blood_refill": "혈액 보충",
+  "jojo.message.action_condition.no_volume": "피를 담을 용기가 없습니다",
+  "jojo.config.bottleDrinkPenalty": "혈액 병 자원 페널티",
+  "jojo.config.fillBottleMultiplier": "혈액 병 용량 배율",
+  "jojo.config.maxBottleHungerValue": "음용 가능 최대 자원 (%)",
+  "rotp_bb.configuration.title": "혈액 병 설정",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml": "공통 설정",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml.title": "혈액 병 공통 설정",
+  "rotp_bb.configuration.Blood Bottle Configuration": "혈액 병",
+  "jojo.config.bottleDrinkPenalty.tooltip": "재충전 비용과 혈액 병이 지닌 자원량 간의 백분율 차이입니다.",
+  "jojo.config.fillBottleMultiplier.tooltip": "혈액 병에 저장되는 혈액량의 백분율입니다."
+}

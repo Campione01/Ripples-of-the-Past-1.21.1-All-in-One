@@ -16,6 +16,7 @@ public final class TwohHistoryPreservationGameTests {
     public static void a48WholeWorldHistoryKeepsTheOverwriteJournal(GameTestHelper helper) {
         helper.assertTrue(HistoryPreservation.isWorldDataKept(TwohRewindJournal.DATA_NAME),
                 "A48 whole-world history is not preserving the overwrite journal");
+        helper.assertTrue(HistoryPreservation.isWorldDataKept("rotp_twoh_created_creatures"), "Who made which creature goes back with the world");
         helper.succeed();
     }
 }

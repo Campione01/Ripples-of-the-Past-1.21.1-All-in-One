@@ -1,4 +1,11 @@
 {
   "stand.rotp_mandom.mandom": "『男人領域』",
+  "rotp_mandom.stand_skins.purple": "男人領域（紫）",
+  "rotp_mandom.stand_skins.gray": "男人領域（灰）",
+  "rotp_mandom.stand_skins.acid": "男人領域（酸綠）",
+  "rotp_mandom.stand_skins.shadow": "男人領域（暗影）",
+  "rotp_mandom.subtitle.summon": "林可呼喊",
+  "rotp_mandom.subtitle.stand_summon": "男人領域顯現",
+  "rotp_mandom.subtitle.stand_unsummon": "男人領域消散",
   "entity.rotp_mandom.mandom": "男人領域"
 }

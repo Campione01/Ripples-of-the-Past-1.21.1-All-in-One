@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-king-crimson`, mod id `rotp_kingcrimson`, version `1.0.3-port.34`.
+- Module: `rotp-king-crimson`, mod id `rotp_kingcrimson`, version `1.0.3-port.35`.
 - Original 1.16.5 add-on: `RotP-绯红之王-1.0.3.jar` (RotP 绯红之王, mod id `rotp_kingcrimson`), by HelloThere, DeezQuartz, StandoByte; declared license: GNU GPL v3.0; SHA-256 `72528112AC68750B0499414626AFEBDF5695F4C554F185FDFE19B5845B60E2F0`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -190,12 +190,12 @@ streamed tracks under `sounds/ost/king_crimson_1.ogg` through
 No legacy reflection or donor mixin is copied. The addon's own gameplay mixins
 touch no render state. Two date from round 69: they end Time Erase when a
 Stand punch or barrage reaches its perform phase and keep the caster's own
-Time Erase decoy's Stand out of the caster's pick. R772.1 adds five for the
+Time Erase decoy's Stand out of the caster's pick. R772.1 adds four for the
 rebuilt Time Erase: `TimeEraseReachEntityMixin`, `TimeEraseReachLivingMixin`
 and `TimeEraseReachPlayerMixin` (what the world asks of an entity is answered
 for an erasing user as for nobody there), `TimeEraseShiftLerpMixin` (on the
-erasing user's client another player's entity is put on his shifted image)
-and `LivingLastHurtAccessor` (the passive reads the last hit taken). One more
+erasing user's client another player's entity is put on his shifted image);
+the passive reads the last hit taken through Epitaph's `LivingStateAccessor`. One more
 runs on the client alone, `TimeEraseOutsideParticleMixin`: it decides which
 particles the erasing user's particle engine lets in. The addon performs no
 framebuffer takeover or global render cancellation, and it copies no static
@@ -330,3 +330,19 @@ Merged from the separate RotP King Crimson Voxy add-on (`rotp_kingcrimson_voxy` 
 behaviour. Own code for this port, with no donor in 1.16.5 and no code copied from Voxy, Sodium or Iris. It patches
 Voxy's shader text at load time, at anchors it checks first, and does nothing unless Voxy, Sodium and Iris are all
 installed. The `src/stubs` source set holds empty compile-time stand-ins for two Sodium types and is not packaged.
+
+### The skinj texture at 4096x4096 (R775)
+
+`assets/rotp_kingcrimson/stand_skins/skinj/assets/rotp_kingcrimson/textures/entity/kingcrimson.png` ships at the
+author's 4096x4096, byte for byte as the 1.16 jar has it. The body is pixel art enlarged 16 times, but the face is the
+author's hand-drawn fine-line face, which any integer reduction breaks (at 512 it falls to a few black blocks, at 1024
+to dots). skinj is an optional skin, not the default, and the game loads an entity texture only when it is used, so the
+size costs only the players who pick this skin.
+
+### Time Erase bar (R775)
+
+By the owner's decision of 2026-12-16 the erasing user sees his Time Erase's seconds over a red bar in the experience
+bar's place, drawn as the Time Stop countdown add-on draws its bar: the vanilla experience bar sprites, tinted. It is
+own code. Its look follows the Time Erase bar of Roundabout by Hydraheads
+(https://github.com/Hydraheads/RoundaboutMod), as a design reference only (the red bar, the pale pink number in a
+black outline): no Roundabout code or asset is used.

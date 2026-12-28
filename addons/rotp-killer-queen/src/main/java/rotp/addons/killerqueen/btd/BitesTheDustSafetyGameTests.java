@@ -3,6 +3,7 @@ package rotp.addons.killerqueen.btd;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -17,8 +18,17 @@ import org.apache.logging.log4j.core.config.Property;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.api.fate.FateKinds;
 import rotp.core.api.history.ChainSession;
+import rotp.core.api.history.HistoryCloseReason;
+import rotp.core.api.history.HistoryParticipant;
+import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
+import rotp.core.api.history.RewindRequest;
+import rotp.core.api.history.WholeWorldRequest;
+import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.history.WorldHistory;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.WorldEffects;
@@ -31,8 +41,13 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.network.c2s.ClNoParamsPacket;
+import rotp.core.powersystem.ability.condition.AvailableAbilities;
+import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
+import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.init.ModItems;
 import rotp.core.mechanics.standarrow.StandArrowEntity;
@@ -61,14 +76,19 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.Connection;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundMoveVehiclePacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.server.level.ChunkTrackingView;
 import rotp.addons.killerqueen.network.BtdCrackSnapshotPayload;
@@ -90,17 +110,22 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -111,6 +136,7 @@ import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -302,6 +328,45 @@ public final class BitesTheDustSafetyGameTests {
                 armed -> BitesTheDustService.sessionOf(armed.owner()).close());
     }
 
+    @GameTest(template = "empty", batch = "btdMarkBudget", timeoutTicks = 40)
+    public static void aBudgetClosedMarkTellsItsOwnerOnce(GameTestHelper helper) {
+        Armed armed = armForAwayTest(helper, "kq-budget");
+        ServerPlayer owner = armed.owner();
+        ServerPlayer witness = makeCompatibleMockPlayer(helper, "kq-witness");
+        HistorySession session = BitesTheDustService.sessionOf(owner);
+        List<HostTicket> tickets = hostTickets(owner.getServer(), owner.getUUID());
+        List<BitesTheDustService.EndCause> ends = watchEndCauses(helper, owner);
+        onTestFinished(helper, () -> HistorySettings.setMemoryCapForTest(null));
+        helper.runAfterDelay(3, () -> {
+            helper.assertTrue(session != null && session.state() == HistorySession.State.OPEN,
+                    "fixture: the lodged mark never opened");
+            HistorySettings.setMemoryCapForTest(1L);
+            setFixtureBlock(helper, helper.absolutePos(new BlockPos(1, 1, 4)), Blocks.EMERALD_BLOCK.defaultBlockState());
+        });
+        helper.runAfterDelay(8, () -> {
+            HistorySettings.setMemoryCapForTest(null);
+            helper.assertTrue(session.closeReason() == HistoryCloseReason.BUDGET,
+                    "fixture: expected budget closure, got " + session.closeReason());
+            assertReleasedHostTicket(helper, owner, tickets, ends, BitesTheDustService.EndCause.SESSION_CLOSED);
+            helper.assertTrue(!KillerQueenAddon.state(owner).hasBitesTheDustMarker()
+                            && !KillerQueenAddon.state(owner).hasBitesTheDustVictim(),
+                    "A budget closure left the time mark or host behind");
+            helper.assertTrue(BitesTheDustService.markTime(owner), "fixture: could not mark again");
+            HistorySession next = BitesTheDustService.sessionOf(owner);
+            WorldHistory.barrier(owner.getServer(), KillerQueenAddon.id("test_mark_interrupted"));
+            helper.assertTrue(next != null && next.closeReason() == HistoryCloseReason.BARRIER,
+                    "fixture: the barrier did not interrupt the new mark");
+        });
+        helper.runAfterDelay(13, () -> {
+            List<String> messages = historyMessages(owner);
+            helper.assertTrue(messages.equals(List.of("rotp_zkq.bites_the_dust.mark_closed_budget",
+                            "rotp_zkq.bites_the_dust.mark_closed")) && historyMessages(witness).isEmpty()
+                            && !KillerQueenAddon.state(owner).hasBitesTheDustMarker(),
+                    "Each lost mark must tell only its owner why, once: " + messages);
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "btdAwayStandLost", timeoutTicks = 40)
     public static void losingKillerQueenReleasesTheLodgeTicket(GameTestHelper helper) {
         verifyHostTicketRelease(helper, "away-stand-lost", BitesTheDustService.EndCause.STAND_LOST,
@@ -346,7 +411,7 @@ public final class BitesTheDustSafetyGameTests {
         Vec3 markPlace = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
         owner.teleportTo(markPlace.x, markPlace.y, markPlace.z);
         int[] rewinds = countRewinds(helper, owner);
-        ServerPlayer exempt = makeCompatibleMockPlayer(helper, "kq-lodge-exempt");
+        ServerPlayer exempt = freshKillerQueen(helper, "kq-lodge-exempt");
         Vec3 exemptPlace = markPlace.add(6.0D, 0.0D, 0.0D);
         exempt.teleportTo(exemptPlace.x, exemptPlace.y, exemptPlace.z);
         Cow removed = helper.spawnWithNoFreeWill(EntityType.COW, 4, 2, 4);
@@ -360,7 +425,9 @@ public final class BitesTheDustSafetyGameTests {
         });
         BlockPos keptBlock = helper.absolutePos(new BlockPos(2, 1, 4));
         setFixtureBlock(helper, keptBlock, Blocks.STONE.defaultBlockState());
-        RewindProbe probe = watchRewindImmunity(helper, owner, exempt, removedId, keptBlock);
+        Cow free = helper.spawnWithNoFreeWill(EntityType.COW, 1, 2, 4);
+        RewindProbe probe = watchRewindImmunity(helper, owner, Set.of(exempt.getUUID(), free.getUUID()), removedId,
+                keptBlock);
         helper.assertTrue(BitesTheDustService.markTime(owner), "The mark was refused.");
         Cow host = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 1);
         helper.runAfterDelay(2, () -> {
@@ -378,9 +445,17 @@ public final class BitesTheDustSafetyGameTests {
             helper.assertTrue(BitesTheDustService.startLodge(owner, host)
                             && BitesTheDustService.phase(owner) == BitesTheDustService.Phase.LODGING,
                     "The lodge did not start.");
+            helper.runAfterDelay(BitesTheDustService.LODGE_TICKS + 5, () -> {
+                helper.assertTrue(BitesTheDustService.phase(owner) == BitesTheDustService.Phase.HOLD_LODGE,
+                        "fixture: not in the hold before the rewind: " + BitesTheDustService.phase(owner));
+                assertHeld(helper, owner, host, true);
+                assertHeld(helper, exempt, free, false);
+            });
             helper.runAfterDelay(LODGE_DONE, () -> {
                 ServerPlayer back = owner.getServer().getPlayerList().getPlayer(owner.getUUID());
                 StandPower backPower = StandPower.get(back);
+                assertHeld(helper, back, (Cow) helper.getLevel().getEntity(host.getUUID()), true);
+                assertHeld(helper, exempt, free, false);
                 helper.assertTrue(BitesTheDustService.phase(back) == BitesTheDustService.Phase.LODGED
                                 && host.getUUID().equals(BitesTheDustService.hostOf(back))
                                 && KillerQueenAddon.state(back).hasBitesTheDustVictim()
@@ -421,6 +496,7 @@ public final class BitesTheDustSafetyGameTests {
                     helper.assertTrue(!BitesTheDustService.startLodge(back, host),
                             "A second lodge came without a new mark.");
                     host.discard();
+                    free.discard();
                     disconnect(back, "BTD lodge test complete");
                     helper.succeed();
                 });
@@ -741,6 +817,23 @@ public final class BitesTheDustSafetyGameTests {
         UUID ownerUuid = owner.getUUID();
         // in Survival: a Creative player never sets it off for a reason of his own
         holdHealth(owner, 20.0D);
+        float health = owner.getHealth();
+        // The only mob in this scene before the guard appears is the passive host. Keep melee
+        // from stray vanilla monsters out of the health measurement, never a blow from the guard.
+        listen(helper, EventPriority.HIGHEST, LivingIncomingDamageEvent.class, event -> {
+            if (event.getEntity() != owner) {
+                return;
+            }
+            DamageSource source = event.getSource();
+            LOGGER.warn("BTD owner safety: {} damage from {}, direct {}, causing {}, tick {}",
+                    event.getAmount(), source, source.getDirectEntity(), source.getEntity(), helper.getTick());
+            if (source.is(net.minecraft.world.damagesource.DamageTypes.MOB_ATTACK)
+                    && source.getDirectEntity() instanceof Monster attacker && source.getEntity() == attacker
+                    && attacker.getTarget() == owner
+                    && EntityType.getKey(attacker.getType()).getNamespace().equals("minecraft")) {
+                event.setCanceled(true);
+            }
+        });
         // the host drops to the floor first, as in the stay test
         helper.runAfterDelay(10, () -> {
             Cow host = armed.host();
@@ -767,7 +860,6 @@ public final class BitesTheDustSafetyGameTests {
                 }
                 helper.assertTrue(BitesTheDustService.pendingAgeForTests(server, ownerUuid) < 0,
                         "The user's own attacks set it off.");
-                float health = owner.getHealth();
                 helper.runAfterDelay(30, () -> {
                     // his health and the guard's pose both show a blow on him
                     KillerQueenGuardEntity out = BitesTheDustService.guardOf(owner);
@@ -2166,6 +2258,31 @@ public final class BitesTheDustSafetyGameTests {
         helper.succeed();
     }
 
+    // The blast's 8 blocks are those of a user of size 1; the user's body size scales them.
+    @GameTest(template = "empty", batch = "btdTargetsSize", timeoutTicks = 20)
+    public static void theBlastReachesByTheUsersBodySize(GameTestHelper helper) {
+        ServerPlayer owner = freshKillerQueen(helper, "kq-targets-size");
+        Cow host = helper.spawnWithNoFreeWill(EntityType.COW, 2, 2, 2);
+        Vec3 centre = host.position();
+        Zombie near = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 2, 2, 2);
+        near.setPos(centre.add(0.0D, 6.5D, 0.0D));
+        Zombie far = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 2, 2, 2);
+        far.setPos(centre.add(0.0D, 11.0D, 0.0D));
+        for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+            owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+            List<LivingEntity> targets =
+                    BitesTheDustService.targets(helper.getLevel(), centre, host, owner.getUUID());
+            helper.assertTrue(targets.contains(near) == (size >= 1.0D) && targets.contains(far) == (size > 1.0D),
+                    "At size " + size + " the blast took the zombie 6.5 blocks away: " + targets.contains(near)
+                            + ", 11 blocks away: " + targets.contains(far));
+        }
+        for (LivingEntity entity : List.of(host, near, far)) {
+            entity.discard();
+        }
+        disconnect(owner, "BTD size test");
+        helper.succeed();
+    }
+
     // tests 7, 8, 12 (G7: the lodge's blast takes its trigger alone; a surviving trigger's rewind is in the stay landing
     // and hold tests): a detonation rewinds to the lodge node; a killed player is
     // held (invisible, half a heart) and is alive at the landing; the binding and the loop count go over the rewind
@@ -2273,6 +2390,233 @@ public final class BitesTheDustSafetyGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "btdDelayedRefusal", timeoutTicks = 180)
+    public static void aDelayedPressReportsWhyItCouldNotRewind(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerPlayer owner = freshKillerQueen(helper, "kq-press-cap");
+        owner.setGameMode(GameType.SURVIVAL);
+        StandPower power = StandPower.get(owner);
+        Vec3 place = helper.absoluteVec(new Vec3(1.5D, 2.0D, 3.5D));
+        owner.teleportTo(place.x, place.y, place.z);
+        owner.setShiftKeyDown(true);
+        BitesTheDustAwakening.unlockFromStandArrowUse(owner, ModItems.STAND_ARROW.toStack());
+        owner.setShiftKeyDown(false);
+        Cow host = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 3);
+        onTestFinished(helper, host::discard);
+        net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<Integer> limit = HistorySettings.SPEC
+                .getValues().get(List.of("Whole-world rewind", "maxEntitiesAtMark"));
+        int previous = limit.get();
+        onTestFinished(helper, () -> {
+            limit.set(previous);
+            HistorySettings.setChainCapForTest(null);
+            BitesTheDustService.openChain(server);
+        });
+        limit.set(1);
+        BitesTheDustService.openChain(server, 20, 10);
+        helper.runAfterDelay(3, () -> {
+            helper.assertTrue(KillerQueenAddon.KILLER_QUEEN.get().summon(owner, power), "fixture: no summon");
+            // too many entities for any checkpoint: no landing at all
+            assertRefusedReset(helper, owner, host, "entity_limit", false);
+            limit.set(previous);
+            BitesTheDustService.openChain(server, 20, 10);
+        });
+        helper.runAfterDelay(35, () -> {
+            // The chain still has a landing, but there is no room to transfer it to a whole-world session.
+            HistorySettings.setMemoryCapForTest(0L);
+            try {
+                assertRefusedReset(helper, owner, host, "history_budget", true);
+            } finally {
+                HistorySettings.setMemoryCapForTest(null);
+            }
+        });
+        helper.runAfterDelay(40, () -> {
+            net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<Integer> sessions = HistorySettings.SPEC
+                    .getValues().get(List.of("Whole-world rewind", "maxSessions"));
+            int previousSessions = sessions.get();
+            sessions.set(1);
+            try {
+                var occupied = WorldHistory.openWholeWorld(server,
+                        WholeWorldRequest.of(KillerQueenAddon.id("press_test"), null));
+                helper.assertTrue(occupied.opened(), "fixture: could not occupy the session: " + occupied.refusal());
+                try {
+                    assertRefusedReset(helper, owner, host, "commit_failed", true);
+                } finally {
+                    occupied.session().close();
+                }
+            } finally {
+                sessions.set(previousSessions);
+            }
+        });
+        // the stamina the press paid, then the bar just before the refused rewind
+        float[] stamina = new float[2];
+        helper.runAfterDelay(45, () -> {
+            helper.assertTrue(BitesTheDustService.chain(server).canRewind(), "fixture: the press needs a landing");
+            fireReset(helper, owner, host);
+            stamina[0] = power.getMaxStamina() - power.getStamina();
+            helper.assertTrue(BitesTheDustService.isHeldStill(server) && historyMessages(owner).isEmpty()
+                            && stamina[0] > 0.0F && power.isAbilityOnCooldown(KillerQueenAddon.RESET_DAY_NAME),
+                    "The admitted press did not start its flight, pay stamina and take its cooldown.");
+            HistorySettings.setChainCapForTest(1L);
+        });
+        helper.runAfterDelay(45 + BitesTheDustService.PRESS_REWIND_TICKS - 2, () -> {
+            stamina[1] = power.getStamina();
+            // what regeneration may add up to the last check must not pass for the refund
+            float regen = (BitesTheDustService.AFTER_LANDING_PROTECTION_TICKS + 5) * power.getStaminaTickGain();
+            helper.assertTrue(historyMessages(owner).isEmpty()
+                            && power.isAbilityOnCooldown(KillerQueenAddon.RESET_DAY_NAME)
+                            && regen < Math.min(power.getMaxStamina() - stamina[1], stamina[0] / 2.0F),
+                    "The press lost its cost or reported a refusal before the rewind: stamina " + stamina[1] + "/"
+                            + power.getMaxStamina() + ", paid " + stamina[0] + ", regeneration " + regen);
+        });
+        helper.runAfterDelay(45 + BitesTheDustService.PRESS_REWIND_TICKS
+                + BitesTheDustService.AFTER_LANDING_PROTECTION_TICKS + 3, () -> {
+            List<String> messages = historyMessages(owner);
+            helper.assertTrue(messages.equals(List.of("jojo.message.action_condition.killer_queen_btd_history_budget"))
+                            && power.getStamina() >= Math.min(power.getMaxStamina(), stamina[1] + stamina[0] / 2.0F)
+                            && !power.isAbilityOnCooldown(KillerQueenAddon.RESET_DAY_NAME)
+                            && !BitesTheDustService.isHeldStill(server) && BitesTheDustService.phase(owner) == null
+                            && !KillerQueenAddon.state(owner).hasBitesTheDustMarker()
+                            && hostTickets(server, owner.getUUID()).isEmpty(),
+                    "Losing the landing must report the budget and undo the press cost: " + messages
+                            + ", stamina " + power.getStamina() + "/" + power.getMaxStamina()
+                            + ", cooldown " + power.getAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME));
+            helper.succeed();
+        });
+    }
+
+    // The refund takes back the press's own cooldown only: one set again during the flight is not the press's to clear.
+    @GameTest(template = "empty", batch = "btdDelayedRefusalCooldownSetAgain", timeoutTicks = 180)
+    public static void aDelayedRefusalKeepsACooldownSetAgainDuringTheFlight(GameTestHelper helper) {
+        int again = 600;
+        delayedBudgetRefusal(helper, "kq-press-again", power -> {}, power -> helper.assertTrue(
+                power.isAbilityOnCooldown(KillerQueenAddon.RESET_DAY_NAME), "The admitted press did not take its cooldown."),
+                power -> power.restoreAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME, again), again);
+    }
+
+    // In the no-cooldown mode the press sets no cooldown, so its refusal clears none: one already running stays, as an
+    // earlier press leaves it and the mode lets the next press through it.
+    @GameTest(template = "empty", batch = "btdDelayedRefusalNoCooldown", timeoutTicks = 180)
+    public static void aDelayedRefusalInTheNoCooldownModeClearsNoCooldown(GameTestHelper helper) {
+        int earlier = 900;
+        delayedBudgetRefusal(helper, "kq-press-free", power -> {
+            power.getUser().getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).noStandAbilityCooldown = true;
+            power.restoreAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME, earlier);
+        }, power -> helper.assertTrue(power.getAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME) == earlier,
+                "The press set a cooldown in the no-cooldown mode: "
+                        + power.getAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME)), power -> {}, earlier);
+    }
+
+    /**
+     * A press admitted at fire whose rewind the budget refuses: the chain loses its landing during the flight. The
+     * refusal must report the budget, give the stamina back and leave the reset's cooldown running, at most
+     * {@code cooldownAtMost}.
+     */
+    private static void delayedBudgetRefusal(GameTestHelper helper, String name, Consumer<StandPower> beforePress,
+            Consumer<StandPower> afterPress, Consumer<StandPower> inFlight, int cooldownAtMost) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerPlayer owner = freshKillerQueen(helper, name);
+        owner.setGameMode(GameType.SURVIVAL);
+        StandPower power = StandPower.get(owner);
+        Vec3 place = helper.absoluteVec(new Vec3(1.5D, 2.0D, 3.5D));
+        owner.teleportTo(place.x, place.y, place.z);
+        owner.setShiftKeyDown(true);
+        BitesTheDustAwakening.unlockFromStandArrowUse(owner, ModItems.STAND_ARROW.toStack());
+        owner.setShiftKeyDown(false);
+        Cow host = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 3);
+        onTestFinished(helper, () -> {
+            host.discard();
+            HistorySettings.setChainCapForTest(null);
+            BitesTheDustService.openChain(server);
+        });
+        BitesTheDustService.openChain(server, 20, 10);
+        int fire = 35;
+        helper.runAfterDelay(3, () -> helper.assertTrue(KillerQueenAddon.KILLER_QUEEN.get().summon(owner, power),
+                "fixture: no summon"));
+        // the stamina the press paid, then the bar just before the refused rewind
+        float[] stamina = new float[2];
+        helper.runAfterDelay(fire, () -> {
+            helper.assertTrue(BitesTheDustService.chain(server).canRewind(), "fixture: the press needs a landing");
+            beforePress.accept(power);
+            fireReset(helper, owner, host);
+            stamina[0] = power.getMaxStamina() - power.getStamina();
+            helper.assertTrue(BitesTheDustService.isHeldStill(server) && historyMessages(owner).isEmpty()
+                    && stamina[0] > 0.0F, "The admitted press did not start its flight and pay stamina.");
+            afterPress.accept(power);
+            HistorySettings.setChainCapForTest(1L);
+        });
+        helper.runAfterDelay(fire + 10, () -> inFlight.accept(power));
+        helper.runAfterDelay(fire + BitesTheDustService.PRESS_REWIND_TICKS - 2, () -> {
+            stamina[1] = power.getStamina();
+            float regen = (BitesTheDustService.AFTER_LANDING_PROTECTION_TICKS + 5) * power.getStaminaTickGain();
+            helper.assertTrue(historyMessages(owner).isEmpty()
+                            && regen < Math.min(power.getMaxStamina() - stamina[1], stamina[0] / 2.0F),
+                    "The press lost its cost or reported a refusal before the rewind: stamina " + stamina[1] + "/"
+                            + power.getMaxStamina() + ", paid " + stamina[0] + ", regeneration " + regen);
+        });
+        helper.runAfterDelay(fire + BitesTheDustService.PRESS_REWIND_TICKS
+                + BitesTheDustService.AFTER_LANDING_PROTECTION_TICKS + 3, () -> {
+            List<String> messages = historyMessages(owner);
+            int cooldown = power.getAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME);
+            helper.assertTrue(messages.equals(List.of("jojo.message.action_condition.killer_queen_btd_history_budget"))
+                            && power.getStamina() >= Math.min(power.getMaxStamina(), stamina[1] + stamina[0] / 2.0F)
+                            && !BitesTheDustService.isHeldStill(server) && BitesTheDustService.phase(owner) == null,
+                    "Losing the landing must report the budget and give the stamina back: " + messages + ", stamina "
+                            + power.getStamina() + "/" + power.getMaxStamina());
+            helper.assertTrue(cooldown > 0 && cooldown <= cooldownAtMost,
+                    "The refusal must leave a cooldown that was not the press's own: " + cooldown);
+            helper.succeed();
+        });
+    }
+
+    private static void assertRefusedReset(GameTestHelper helper, ServerPlayer owner, Cow host, String reason,
+            boolean landing) {
+        StandPower power = StandPower.get(owner);
+        ChainSession chain = BitesTheDustService.chain(owner.getServer());
+        helper.assertTrue(chain != null && chain.canRewind() == landing,
+                "fixture: the " + reason + " press needs canRewind " + landing);
+        fireReset(helper, owner, host);
+        List<String> messages = historyMessages(owner);
+        helper.assertTrue(messages.equals(List.of("jojo.message.action_condition.killer_queen_btd_" + reason))
+                        && !BitesTheDustService.isHeldStill(owner.getServer())
+                        && power.getStamina() == power.getMaxStamina()
+                        && !power.isAbilityOnCooldown(KillerQueenAddon.RESET_DAY_NAME),
+                "A press refused at fire must cost nothing and report " + reason + " immediately: " + messages
+                        + ", stamina " + power.getStamina() + "/" + power.getMaxStamina()
+                        + ", cooldown " + power.getAbilityCooldown(KillerQueenAddon.RESET_DAY_NAME));
+    }
+
+    private static void fireReset(GameTestHelper helper, ServerPlayer owner, Cow host) {
+        StandPower power = StandPower.get(owner);
+        StandEntity stand = power.getSummonedStandEntity();
+        helper.assertTrue(stand != null && !power.isStaminaInfinite(),
+                "fixture: the press needs a Stand and a finite stamina bar");
+        stand.getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(host);
+        owner.setHealth(owner.getMaxHealth() * 0.2F);
+        power.setStamina(power.getMaxStamina());
+        historyMessages(owner);
+        AvailableAbilities moves = new AvailableAbilities();
+        moves.update(power, power.getMoveset());
+        var reset = moves.getContextVariationContainer(KillerQueenAddon.RESET_DAY_NAME);
+        helper.assertTrue(reset != null && AbilityInput.withConditionCheck(reset, owner, InputMethod.HOLD),
+                "fixture: reset was unavailable: " + historyMessages(owner));
+        short key = 143;
+        BufferingState press = BufferingState.clickOnly();
+        AbilityInput.keyPress(key, reset.ability, owner, null, InputMethod.HOLD, 0, press, reset.ability.getAbilityId());
+        try {
+            var action = stand.getCurStandAction();
+            helper.assertTrue(press.isActionSuccess && action != null && action.ability == reset.ability,
+                    "fixture: the Stand did not start the reset");
+            boolean charging = false;
+            for (int tick = 0; tick < BitesTheDustService.PRESS_TICKS + 5 && !action.isOver(); tick++) {
+                charging |= action.getPhase() == ActionPhase.BUTTON_CHARGE;
+                action._tickAction();
+            }
+            helper.assertTrue(charging && action.isOver(), "fixture: the reset did not finish charging and firing");
+        } finally {
+            AbilityInput.keyRelease(key, owner);
+        }
+    }
+
     // test 3 (phase B): method 2 rewinds on the chain, the grabbed cow is the host after it, and the press's settled
     // blast hurts nobody at the press and comes at its moment; a 40-tick chain stands in for the 6,000 ticks
     @GameTest(template = "empty", batch = "btdPressChain", timeoutTicks = 400)
@@ -2311,13 +2655,38 @@ public final class BitesTheDustSafetyGameTests {
         Cow host = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 3);
         Husk husk = helper.spawnWithNoFreeWill(EntityType.HUSK, 4, 2, 4);
         float huskHealth = husk.getHealth();
+        // a boss that lets nobody in yet: the settled blast must not kill what the blast itself could not have killed
+        WitherBoss charging = helper.spawnWithNoFreeWill(EntityType.WITHER, 6, 2, 2);
+        charging.makeInvulnerable();
+        // while he charges he would heal every ten ticks, and at the end blow up the test
+        charging.setNoAi(true);
+        onTestFinished(helper, () -> {
+            Entity left = helper.getLevel().getEntity(charging.getUUID());
+            if (left != null) {
+                left.discard();
+            }
+        });
         // G7: a player the press takes cracks and bursts at once, unhurt; the harm comes at its moment
         ServerPlayer caught = makeCompatibleMockPlayer(helper, "kq-press-chain-caught");
         holdHealth(caught, 200.0D);
         caught.teleportTo(husk.getX() + 1.0D, husk.getY(), husk.getZ());
-        helper.runAfterDelay(80, () -> {
+        // the press takes one more, whom a rule of the core's TimeImmunities keeps out of the rewind
+        ServerPlayer spared = makeCompatibleMockPlayer(helper, "kq-press-chain-spared");
+        holdHealth(spared, 200.0D);
+        spared.teleportTo(husk.getX(), husk.getY(), husk.getZ() + 1.0D);
+        onTestFinished(helper, () -> HistorySettings.setChainCapForTest(null));
+        helper.runAfterDelay(74, () -> {
             ChainSession chain = BitesTheDustService.chain(server);
-            helper.assertTrue(chain != null && chain.canRewind(), "fixture: the chain has no checkpoint old enough");
+            helper.assertTrue(chain != null && chain.canRewind() && chain.checkpoints() == 3,
+                    "fixture: expected one landing and two newer checkpoints before thinning");
+            HistorySettings.setChainCapForTest(chain.usage().bytes() - 1L);
+        });
+        helper.runAfterDelay(76, () -> {
+            HistorySettings.setChainCapForTest(null);
+            ChainSession chain = BitesTheDustService.chain(server);
+            helper.assertTrue(chain != null && chain.canRewind() && chain.checkpoints() == 2,
+                    "Thinning must keep a landing and a future checkpoint, got "
+                            + (chain == null ? "no chain" : chain.checkpoints() + ", age " + chain.landingAge()));
             int age = chain.landingAge();
             StandPower power = StandPower.get(owner);
             power.setStamina(power.getMaxStamina());
@@ -2360,7 +2729,8 @@ public final class BitesTheDustSafetyGameTests {
                 exempt[0] = helper.spawnWithNoFreeWill(EntityType.COW, 12, 2, 1);
                 exempt[0].setNoGravity(true);
                 onTestFinished(helper, exempt[0]::discard);
-                probe[0] = watchRewindImmunity(helper, owner, exempt[0], null, keptBlock);
+                probe[0] = watchRewindImmunity(helper, owner, Set.of(exempt[0].getUUID(), spared.getUUID()), null,
+                        keptBlock);
                 probe[0].changedAt = helper.getLevel().getGameTime();
                 helper.getLevel().setBlockAndUpdate(keptBlock, Blocks.GOLD_BLOCK.defaultBlockState());
             });
@@ -2375,10 +2745,15 @@ public final class BitesTheDustSafetyGameTests {
                 helper.assertTrue(exempt[0] != null && helper.getLevel().getEntity(exempt[0].getUUID()) == exempt[0],
                         "The chain rewind removed an exempt entity created after the checkpoint.");
                 probe[0].assertLanding(helper, exempt[0]);
+                helper.assertTrue(server.getPlayerList().getPlayer(spared.getUUID()) == spared
+                                && probe[0].landing.isExcluded(spared),
+                        "fixture: the press's rewind did not leave the player a rule spares");
+                payloads(spared);
                 ServerPlayer landedPlayer = server.getPlayerList().getPlayer(caught.getUUID());
                 helper.assertTrue(landedPlayer != null && BitesTheDustService.isHeldStill(server),
                         "Fixture: method 2 did not land the player inside the protection window");
                 assertNativeWalk(helper, landedPlayer, false);
+                assertNativeWalk(helper, spared, true);
                 helper.assertTrue(helper.getLevel().getEntity(husk.getUUID()) instanceof LivingEntity before
                                 && before.isAlive() && before.getHealth() == huskHealth,
                         "The press's blast came before its moment.");
@@ -2386,6 +2761,15 @@ public final class BitesTheDustSafetyGameTests {
                     helper.assertTrue(!(helper.getLevel().getEntity(husk.getUUID()) instanceof LivingEntity later)
                                     || !later.isAlive() || later.getHealth() < huskHealth,
                             "The press's settled blast did not come at its moment.");
+                    Entity boss = helper.getLevel().getEntity(charging.getUUID());
+                    helper.assertTrue(boss instanceof WitherBoss wither && wither.isAlive() && wither.getHealth() == 1.0F,
+                            "The press's settled blast did not leave the charging Wither its last health: "
+                                    + (boss instanceof WitherBoss wither ? wither.getHealth() + " health" : boss));
+                    helper.assertTrue(spared.getHealth() == spared.getMaxHealth()
+                                    && payloads(spared).stream().noneMatch(payload -> payload
+                                            instanceof rotp.addons.killerqueen.network.BtdCrackPayload sent
+                                            && sent.entityId() == spared.getId() && sent.ticks() > 0),
+                            "The press's settled blast came to one a rule spares: " + spared.getHealth());
                     BitesTheDustService.end(back, BitesTheDustService.EndCause.RECALL);
                     if (helper.getLevel().getEntity(husk.getUUID()) != null) {
                         helper.getLevel().getEntity(husk.getUUID()).discard();
@@ -2394,6 +2778,7 @@ public final class BitesTheDustSafetyGameTests {
                         helper.getLevel().getEntity(host.getUUID()).discard();
                     }
                     disconnect(server.getPlayerList().getPlayer(caught.getUUID()), "BTD press chain test");
+                    disconnect(spared, "BTD press chain test");
                     disconnect(back, "BTD press chain test");
                     helper.succeed();
                 });
@@ -2454,6 +2839,176 @@ public final class BitesTheDustSafetyGameTests {
                 helper.succeed();
             });
         });
+    }
+
+    // whom a rule of the core's TimeImmunities keeps out of the rewind is out of the fate after it too, and what the
+    // landing sets right for those who died in the loop and are back is not for them; one whom the blast killed is dead
+    @GameTest(template = "empty", batch = "btdSparedByARule", timeoutTicks = 260)
+    public static void whomARuleSparesStaysOutOfTheFateToo(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerPlayer trigger = makeCompatibleMockPlayer(helper, "kq-spared-trigger");
+        ServerPlayer first = makeCompatibleMockPlayer(helper, "kq-spared");
+        UUID sparedUuid = first.getUUID();
+        holdHealth(trigger, 20.0D);
+        holdHealth(first, 20.0D);
+        Armed armed = arm(helper, "kq-spared-owner");
+        Vec3 host = armed.host().position();
+        trigger.teleportTo(host.x + 3.0D, host.y, host.z);
+        first.teleportTo(host.x + 12.0D, host.y, host.z);
+        first.getInventory().add(new ItemStack(Items.DIAMOND, 5));
+        RewindProbe probe =
+                watchRewindImmunity(helper, armed.owner(), Set.of(trigger.getUUID(), sparedUuid), null, null);
+        helper.runAfterDelay(2, () -> {
+            probe.changedAt = helper.getLevel().getGameTime();
+            BitesTheDustService.triggerForTests(armed.owner(), trigger);
+        });
+        helper.runAfterDelay(10, () -> {
+            first.hurt(helper.getLevel().damageSources().genericKill(), Float.MAX_VALUE);
+            helper.assertTrue(first.isDeadOrDying() && !first.getInventory().contains(new ItemStack(Items.DIAMOND)),
+                    "fixture: the one to be spared did not die and drop what they had");
+        });
+        helper.runAfterDelay(14, () -> {
+            ServerPlayer again = server.getPlayerList().respawn(first, false, Entity.RemovalReason.KILLED);
+            again.connection.player = again;
+            holdHealth(again, 20.0D);
+            again.setGameMode(GameType.ADVENTURE);
+            again.teleportTo(host.x + 20.0D, host.y, host.z);
+        });
+        // an injury in this loop, which a fate would bring again after the rewind
+        helper.runAfterDelay(30, () -> {
+            ServerPlayer again = server.getPlayerList().getPlayer(sparedUuid);
+            again.invulnerableTime = 0;
+            again.hurt(helper.getLevel().damageSources().generic(), 6.0F);
+        });
+        helper.runAfterDelay(2 + BitesTheDustService.TRIGGER_DELAY_TICKS + 4, () -> {
+            assertNativeWalk(helper, armed.owner(), false);
+            assertNativeWalk(helper, server.getPlayerList().getPlayer(sparedUuid), true);
+        });
+        helper.runAfterDelay(2 + DETONATION_DONE, () -> {
+            ServerPlayer owner = server.getPlayerList().getPlayer(armed.owner().getUUID());
+            ServerPlayer kept = server.getPlayerList().getPlayer(sparedUuid);
+            helper.assertTrue(owner != null && BitesTheDustService.loops(owner) == 1 && probe.landing != null
+                            && kept != null && probe.landing.isExcluded(kept) && kept.getX() > host.x + 19.0D
+                            && kept.getHealth() < 15.0F,
+                    "fixture: the world did not rewind around the one a rule spares: " + kept);
+            helper.assertTrue(kept.gameMode.getGameModeForPlayer() == GameType.ADVENTURE,
+                    "The landing's game mode was given to one the rewind left as they were.");
+            helper.assertTrue(kept.getInventory().countItem(Items.DIAMOND) == 5,
+                    "What fell from them as they died in the loop is with them "
+                            + kept.getInventory().countItem(Items.DIAMOND) + " times, not five.");
+            ServerPlayer struck = server.getPlayerList().getPlayer(trigger.getUUID());
+            helper.assertTrue(struck == trigger && struck.isDeadOrDying(),
+                    "The blast killed one a rule spares, and neither rewind nor fate reaches them, but they live.");
+            kept.setHealth(kept.getMaxHealth());
+            helper.runAfterDelay(40, () -> {
+                helper.assertTrue(kept.getHealth() == kept.getMaxHealth(),
+                        "The fate brought the injury of one a rule spares again: " + kept.getHealth());
+                BitesTheDustService.end(owner, BitesTheDustService.EndCause.RECALL);
+                disconnect(kept, "BTD spared test");
+                disconnect(struck, "BTD spared test");
+                disconnect(owner, "BTD spared test");
+                armed.host().discard();
+                helper.succeed();
+            });
+        });
+    }
+
+    // R775 review row 1: whether a host came after the checkpoint is a question about the world, not about the object. A
+    // creature loaded again since the mark is a new object (tickCount 0) that was there at it; one that joined since was
+    // not, also loaded again; a player never is, the history restores one it marked and leaves the rest.
+    @GameTest(template = "empty", batch = "btdBornAfter", timeoutTicks = 100)
+    public static void aCreatureLoadedAgainSinceTheMarkWasThereAtIt(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerLevel level = helper.getLevel();
+        ServerPlayer owner = freshKillerQueen(helper, "kq-born-owner");
+        owner.setShiftKeyDown(true);
+        BitesTheDustAwakening.unlockFromStandArrowUse(owner, ModItems.STAND_ARROW.toStack());
+        owner.setShiftKeyDown(false);
+        helper.assertTrue(BitesTheDustAwakening.isUnlocked(owner), "fixture: Bites the Dust is not unlocked");
+        Cow early = helper.spawnWithNoFreeWill(EntityType.COW, 1, 2, 1);
+        Cow[] since = new Cow[1];
+        long[] joined = new long[1];
+        helper.runAfterDelay(25, () -> {
+            ChainSession chain = BitesTheDustService.chain(server);
+            helper.assertTrue(chain != null && chain.running(), "fixture: the chain does not run for an unlocked owner");
+            joined[0] = server.overworld().getGameTime();
+            since[0] = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 3);
+            helper.assertTrue(since[0].getPersistentData().getLong(BitesTheDustService.BORN_TAG) == joined[0],
+                    "A creature that joined while the chain runs does not carry the time it came");
+        });
+        helper.runAfterDelay(45, () -> {
+            long now = server.overworld().getGameTime();
+            long mark = joined[0] - 1L;
+            long age = now - mark;
+            Cow earlyAgain = loadedAgain(level, early);
+            Cow sinceAgain = loadedAgain(level, since[0]);
+            helper.assertTrue(earlyAgain.tickCount < age && sinceAgain.tickCount < age, "fixture: no new objects");
+            helper.assertTrue(!BitesTheDustService.bornAfter(earlyAgain, mark, age),
+                    "A creature loaded again since the mark counts as come after it");
+            helper.assertTrue(BitesTheDustService.bornAfter(sinceAgain, mark, age)
+                            && BitesTheDustService.bornAfter(since[0], mark, age),
+                    "A creature that joined after the mark counts as there at it");
+            helper.assertTrue(!BitesTheDustService.bornAfter(sinceAgain, joined[0], now - joined[0]),
+                    "A creature there at a later mark counts as come after it");
+            Cow stored = EntityType.COW.create(level);
+            BitesTheDustService.creatureJoined(level, stored, true);
+            ServerPlayer player = makeCompatibleMockPlayer(helper, "kq-born-player");
+            helper.assertTrue(!stored.getPersistentData().contains(BitesTheDustService.BORN_TAG)
+                            && !player.getPersistentData().contains(BitesTheDustService.BORN_TAG)
+                            && !BitesTheDustService.bornAfter(player, mark, age),
+                    "A creature from disk or a player was given a time of coming");
+            helper.succeed();
+        });
+    }
+
+    // a chunk that loads again makes a new object of what it stored
+    private static Cow loadedAgain(ServerLevel level, Cow cow) {
+        Cow again = EntityType.COW.create(level);
+        again.load(cow.saveWithoutId(new CompoundTag()));
+        return again;
+    }
+
+    // R775 review N1: an erase counts in the tick it was heard, and the rewind and its fate run at that tick's end, after
+    // every level and player; heard only in the tick before, it has ended
+    @GameTest(template = "empty", batch = "btdEraseTick", timeoutTicks = 20)
+    public static void anEraseHeardOnlyInTheTickBeforeHasEnded(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerPlayer eraser = makeCompatibleMockPlayer(helper, "kq-erase-tick");
+        TimeEraseRunningEvent.post(eraser, 1);
+        helper.assertTrue(BitesTheDustService.erasers(server).contains(eraser.getUUID()),
+                "fixture: the erase was not heard");
+        helper.runAfterDelay(1, () -> {
+            helper.assertTrue(!BitesTheDustService.erasers(server).contains(eraser.getUUID()),
+                    "An erase heard only in the tick before still keeps its eraser out of a rewind");
+            helper.succeed();
+        });
+    }
+
+    // R775 review N2: a player killed in the loop whom the rewind left as he is (erasing, escaped) was not put back, so
+    // the landing's game mode and the removal of what his death dropped are not his; the one it put back gets both
+    @GameTest(template = "empty", batch = "btdLoopDeadLeft", timeoutTicks = 20)
+    public static void aLoopDeathTheRewindLeftKeepsItsModeAndDrops(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerLevel level = helper.getLevel();
+        ServerPlayer left = makeCompatibleMockPlayer(helper, "kq-loop-dead-left");
+        ServerPlayer back = makeCompatibleMockPlayer(helper, "kq-loop-dead-back");
+        left.setGameMode(GameType.CREATIVE);
+        back.setGameMode(GameType.CREATIVE);
+        Vec3 place = Vec3.atCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
+        ItemEntity leftDrop = new ItemEntity(level, place.x, place.y, place.z, new ItemStack(Items.DIAMOND));
+        ItemEntity backDrop = new ItemEntity(level, place.x, place.y, place.z, new ItemStack(Items.EMERALD));
+        level.addFreshEntity(leftDrop);
+        level.addFreshEntity(backDrop);
+        BitesTheDustService.bringBackTheLoopsDead(server, Set.of(left.getUUID(), back.getUUID()),
+                java.util.Map.of(left.getUUID(), GameType.SURVIVAL, back.getUUID(), GameType.SURVIVAL),
+                java.util.Map.of(left.getUUID(), Set.of(leftDrop.getUUID()), back.getUUID(), Set.of(backDrop.getUUID())),
+                Set.of(left.getUUID()));
+        boolean leftKept = left.gameMode.getGameModeForPlayer() == GameType.CREATIVE && !leftDrop.isRemoved();
+        boolean backPut = back.gameMode.getGameModeForPlayer() == GameType.SURVIVAL && backDrop.isRemoved();
+        leftDrop.discard();
+        helper.assertTrue(backPut, "fixture: the player the rewind put back did not get his landing back");
+        helper.assertTrue(leftKept, "The player the rewind left as he is lost his game mode or what his death dropped");
+        helper.succeed();
     }
 
     // row 38: another player's erase running from before the blows through the blast changes nothing for the others: the
@@ -2835,6 +3390,8 @@ public final class BitesTheDustSafetyGameTests {
             helper.assertTrue(bystander.getHealth() == bystander.getMaxHealth() && use.isCanceled(),
                     "A player took harm or acted during the hold: health " + bystander.getHealth() + ", use "
                             + !use.isCanceled());
+            helper.assertTrue(!LivingHandUseBlockers.canUseHand(bystander, InteractionHand.MAIN_HAND),
+                    "A gun with a packet of its own fires during the hold");
         });
         int landed = detonated + BitesTheDustService.DETONATION_HOLD_TICKS + 4;
         helper.runAfterDelay(landed, () -> {
@@ -2875,6 +3432,8 @@ public final class BitesTheDustSafetyGameTests {
                                 + current.gameMode.getGameModeForPlayer() + ", invulnerable " + current.isInvulnerable()
                                 + ", spawn protection " + spawnProtection(current) + ", removed " + current.isRemoved());
                 assertNativeWalk(helper, current, true);
+                helper.assertTrue(LivingHandUseBlockers.canUseHand(current, InteractionHand.MAIN_HAND),
+                        "No gun fires after the hold");
                 BitesTheDustService.end(owner, BitesTheDustService.EndCause.RECALL);
                 disconnect(current, "BTD hold test");
                 disconnect(server.getPlayerList().getPlayer(trigger.getUUID()), "BTD hold test");
@@ -2920,6 +3479,21 @@ public final class BitesTheDustSafetyGameTests {
         acknowledgeNativeTeleport(player);
     }
 
+    /** Whether a hold takes what the player does, step, hand and ability, and the creature's thinking. */
+    private static void assertHeld(GameTestHelper helper, ServerPlayer player, Cow cow, boolean held) {
+        assertNativeWalk(helper, player, !held);
+        var use = new PlayerInteractEvent.RightClickItem(player, InteractionHand.MAIN_HAND);
+        NeoForge.EVENT_BUS.post(use);
+        StandPower power = StandPower.get(player);
+        boolean hand = LivingHandUseBlockers.canUseHand(player, InteractionHand.MAIN_HAND);
+        boolean refused = AbilityRefusals.refusal(power.getAbility("punch"), power) != null;
+        helper.assertTrue(use.isCanceled() == held && hand != held && refused == held
+                        && MobAiPause.isPaused(cow) == held,
+                player.getGameProfile().getName() + " should be " + (held ? "held" : "free") + ": use taken "
+                        + !use.isCanceled() + ", hand free " + hand + ", ability refused " + refused
+                        + ", the cow beside paused " + MobAiPause.isPaused(cow));
+    }
+
     private static void assertNativeBoatMove(GameTestHelper helper, ServerPlayer player, boolean allowed) {
         Vec3 playerStart = player.position();
         Boat boat = EntityType.BOAT.create(player.serverLevel());
@@ -2953,6 +3527,269 @@ public final class BitesTheDustSafetyGameTests {
             player.teleportTo(playerStart.x, playerStart.y, playerStart.z);
             acknowledgeNativeTeleport(player);
         }
+    }
+
+    @GameTest(template = "empty", batch = "btdPressHostMembership", timeoutTicks = 360)
+    public static void anUnrelatedEraserDoesNotSpareThePressHostOnTheNextLoop(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BitesTheDustService.openChain(server, 40, 20);
+        onTestFinished(helper, () -> BitesTheDustService.openChain(server));
+        ServerPlayer owner = freshKillerQueen(helper, "kq-press-owner");
+        Cow host = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 3);
+        UUID hostId = host.getUUID();
+        float markedHealth = host.getHealth();
+        owner.teleportTo(host.getX() - 2.0D, host.getY(), host.getZ());
+        owner.setShiftKeyDown(true);
+        BitesTheDustAwakening.unlockFromStandArrowUse(owner, ModItems.STAND_ARROW.toStack());
+        owner.setShiftKeyDown(false);
+        helper.assertTrue(BitesTheDustAwakening.isUnlocked(owner), "fixture: Bites the Dust is locked");
+        ServerPlayer eraser = makeCompatibleMockPlayer(helper, "kq-press-erase");
+        eraser.teleportTo(host.getX() + 12.0D, host.getY(), host.getZ());
+        boolean[] erasing = {false};
+        helper.onEachTick(() -> {
+            if (erasing[0]) {
+                TimeEraseRunningEvent.post(eraser, 1);
+            }
+        });
+        List<RewindAppliedEvent> landings = new ArrayList<>();
+        listen(helper, RewindAppliedEvent.class, event -> {
+            if (event.getLevel() == level && event.getRewinder() != null
+                    && owner.getUUID().equals(event.getRewinder().getUUID())) {
+                landings.add(event);
+            }
+        });
+        onTestFinished(helper, () -> {
+            ServerPlayer current = server.getPlayerList().getPlayer(owner.getUUID());
+            if (current != null) {
+                BitesTheDustService.end(current, BitesTheDustService.EndCause.RECALL);
+            }
+            Entity cow = level.getEntity(hostId);
+            if (cow != null) {
+                cow.discard();
+            }
+        });
+        helper.runAfterDelay(80, () -> {
+            ChainSession chain = BitesTheDustService.chain(server);
+            helper.assertTrue(chain != null && chain.canRewind() && host.tickCount >= chain.landingAge(),
+                    "fixture: the host must predate the press checkpoint");
+            StandPower power = StandPower.get(owner);
+            power.setStamina(power.getMaxStamina());
+            helper.assertTrue(KillerQueenAddon.KILLER_QUEEN.get().summon(owner, power), "fixture: no summon");
+            power.getSummonedStandEntity().getData(ModDataAttachmentTypes.LIVING_GRAB.get()).setGrabTarget(host);
+            owner.setHealth(owner.getMaxHealth() * 0.2F);
+            var result = BitesTheDustService.resetDay(owner);
+            helper.assertTrue(result == BitesTheDustService.ResetResult.SUCCESS, "fixture: press refused: " + result);
+            // Wound the cow after the newest eligible checkpoint. Its first restoration proves it was sampled.
+            helper.runAfterDelay(BitesTheDustService.PRESS_REWIND_TICKS - 5, () -> {
+                host.setHealth(markedHealth / 2.0F);
+                erasing[0] = true;
+            });
+            helper.runAfterDelay(BitesTheDustService.PRESS_REWIND_TICKS + 4, () -> erasing[0] = false);
+            helper.runAfterDelay(BitesTheDustService.PRESS_REWIND_TICKS
+                    + BitesTheDustService.AFTER_LANDING_PROTECTION_TICKS + 4, () -> {
+                ServerPlayer back = server.getPlayerList().getPlayer(owner.getUUID());
+                Entity restored = level.getEntity(hostId);
+                helper.assertTrue(back != null && hostId.equals(BitesTheDustService.hostOf(back))
+                                && restored instanceof Cow cow && cow.getHealth() == markedHealth
+                                && landings.size() == 1 && landings.getFirst().isExcluded(eraser)
+                                && !landings.getFirst().isExcluded(cow) && BitesTheDustService.erasers(server).isEmpty(),
+                        "fixture: press must restore the cow, spare the unrelated eraser and let the erase expire");
+                Cow cow = (Cow) restored;
+                ServerPlayer trigger = makeCompatibleMockPlayer(helper, "kq-press-hit");
+                holdHealth(trigger, 200.0D);
+                trigger.teleportTo(cow.getX() + 3.0D, cow.getY(), cow.getZ());
+                startCountdownWithHits(helper, new Armed(helper, back, cow), trigger);
+                cow.setHealth(markedHealth / 2.0F);
+                helper.runAfterDelay(DETONATION_DONE, () -> {
+                    ServerPlayer landed = server.getPlayerList().getPlayer(owner.getUUID());
+                    helper.assertTrue(landed != null && BitesTheDustService.loops(landed) == 1
+                                    && landings.size() == 2 && landings.getLast().getRewindPoint()
+                                            == landings.getFirst().getRewindPoint(),
+                            "fixture: the next detonation did not return to the same checkpoint");
+                    LivingEntity current = BitesTheDustService.findLiving(server, hostId);
+                    boolean excluded = landings.getLast().isExcluded(cow);
+                    helper.assertTrue(!excluded && current != null && current.getHealth() == markedHealth,
+                            "An unrelated erase at the press spared the host on the next loop: excluded=" + excluded
+                                    + ", health=" + (current != null ? current.getHealth() : "missing")
+                                    + ", checkpoint health=" + markedHealth);
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    // a loop leaves the world's clock behind the game time by its length: a creature that came after the checkpoint and
+    // before the loop's mark still came after the checkpoint, or the press would take its own host away
+    @GameTest(template = "empty", batch = "btdPressAfterALoop", timeoutTicks = 500)
+    public static void aPressAfterALoopKeepsAHostYoungerThanItsCheckpoint(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        BitesTheDustService.openChain(server, 120, 60);
+        onTestFinished(helper, () -> BitesTheDustService.openChain(server));
+        ServerPlayer owner = freshKillerQueen(helper, "kq-press-after-loop");
+        owner.setShiftKeyDown(true);
+        BitesTheDustAwakening.unlockFromStandArrowUse(owner, ModItems.STAND_ARROW.toStack());
+        owner.setShiftKeyDown(false);
+        helper.assertTrue(BitesTheDustAwakening.isUnlocked(owner), "fixture: Bites the Dust is locked");
+        Cow bomb = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 1);
+        owner.teleportTo(bomb.getX() - 2.0D, bomb.getY(), bomb.getZ());
+        ServerPlayer trigger = makeCompatibleMockPlayer(helper, "kq-press-after-loop-hit");
+        holdHealth(trigger, 200.0D);
+        trigger.teleportTo(bomb.getX() + 3.0D, bomb.getY(), bomb.getZ());
+        Cow[] grabbed = new Cow[1];
+        onTestFinished(helper, () -> {
+            ServerPlayer current = server.getPlayerList().getPlayer(owner.getUUID());
+            if (current != null) {
+                BitesTheDustService.end(current, BitesTheDustService.EndCause.RECALL);
+            }
+            bomb.discard();
+            if (grabbed[0] != null) {
+                grabbed[0].discard();
+            }
+        });
+        helper.startSequence()
+                .thenExecuteAfter(15, () -> grabbed[0] = helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 4))
+                .thenExecuteAfter(15, () -> helper.assertTrue(BitesTheDustService.armBitesTheDust(owner,
+                                bomb.getUUID(), level.getGameTime(), level.dimension().location()),
+                        "fixture: the bomb could not be armed"))
+                .thenExecuteAfter(2, () -> BitesTheDustService.triggerForTests(owner, trigger))
+                .thenExecuteAfter(DETONATION_DONE, () -> {
+                    helper.assertTrue(BitesTheDustService.loops(owner) == 1, "fixture: the bomb brought no loop");
+                    BitesTheDustService.end(owner, BitesTheDustService.EndCause.RECALL);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(BitesTheDustService.chain(server).canRewind(),
+                        "fixture: no checkpoint is old enough for the press"))
+                .thenExecute(() -> {
+                    ChainSession chain = BitesTheDustService.chain(server);
+                    long born = grabbed[0].getPersistentData().getLong(BitesTheDustService.BORN_TAG);
+                    helper.assertTrue(level.getEntity(grabbed[0].getUUID()) == grabbed[0]
+                                    && chain.landingGameTime() < born
+                                    && level.getGameTime() - chain.landingAge() > born,
+                            "fixture: the loop must lie between the checkpoint and the press: " + born + ", "
+                                    + chain.landingGameTime() + ", " + chain.landingAge());
+                    StandPower power = StandPower.get(owner);
+                    power.setStamina(power.getMaxStamina());
+                    helper.assertTrue(KillerQueenAddon.KILLER_QUEEN.get().summon(owner, power), "fixture: no summon");
+                    power.getSummonedStandEntity().getData(ModDataAttachmentTypes.LIVING_GRAB.get())
+                            .setGrabTarget(grabbed[0]);
+                    owner.setHealth(owner.getMaxHealth() * 0.2F);
+                    var result = BitesTheDustService.resetDay(owner);
+                    helper.assertTrue(result == BitesTheDustService.ResetResult.SUCCESS, "fixture: refused: " + result);
+                })
+                .thenExecuteAfter(BitesTheDustService.PRESS_REWIND_TICKS + 4, () -> helper.assertTrue(
+                        level.getEntity(grabbed[0].getUUID()) == grabbed[0]
+                                && BitesTheDustService.phase(owner) == BitesTheDustService.Phase.LODGED
+                                && grabbed[0].getUUID().equals(BitesTheDustService.hostOf(owner)),
+                        "The press took its host away: " + grabbed[0] + ", phase " + BitesTheDustService.phase(owner)))
+                .thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "btdForeignRewindScope", timeoutTicks = 60)
+    public static void aForeignRewindOnlyEndsPendingTriggersItReaches(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerLevel nether = level.getServer().getLevel(Level.NETHER);
+        helper.assertTrue(nether != null && nether != level, "fixture: no second level for the foreign rewind");
+        Armed armed = new Armed(helper, freshKillerQueen(helper, "kq-scope-owner"),
+                helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 1));
+        onTestFinished(helper, armed::end);
+        armed.owner().teleportTo(armed.host().getX() - 2.0D, armed.host().getY(), armed.host().getZ());
+        ServerPlayer trigger = makeCompatibleMockPlayer(helper, "kq-scope-hit");
+        holdHealth(trigger, 200.0D);
+        trigger.teleportTo(armed.host().getX() + 3.0D, armed.host().getY(), armed.host().getZ());
+        AABB near = armed.host().getBoundingBox().inflate(12.0D);
+        Set<UUID> subjects = Set.of(armed.owner().getUUID(), armed.host().getUUID(), trigger.getUUID());
+        ResourceLocation mandom = ResourceLocation.fromNamespaceAndPath("rotp_mandom", "time_rewind");
+        ResourceLocation requiem = ResourceLocation.fromNamespaceAndPath("geraddon", "return_to_zero");
+        record Rewind(String scope, ServerLevel world, AABB area, Set<UUID> excluded, Set<UUID> spared) {}
+        List<String> cancelled = new ArrayList<>();
+        var sequence = helper.startSequence();
+        // Start a fresh, sampled run for each event so the first erroneous cancellation cannot mask the others.
+        for (Rewind rewind : List.of(
+                new Rewind("outside region", level, near.move(256.0D, 0.0D, 0.0D), Set.of(), Set.of()),
+                new Rewind("other level", nether, near, Set.of(), Set.of()),
+                new Rewind("excluded", level, near, subjects, Set.of()),
+                new Rewind("spared time users", level, near, Set.of(), subjects))) {
+            sequence.thenExecute(() -> helper.assertTrue(BitesTheDustService.armBitesTheDust(
+                            armed.owner(), armed.host().getUUID(), level.getGameTime(), level.dimension().location()),
+                    "fixture: could not arm a fresh run for " + rewind.scope()));
+            sequence.thenExecuteAfter(3, () -> {
+                HistorySession session = BitesTheDustService.sessionOf(armed.owner());
+                helper.assertTrue(session != null && session.state() == HistorySession.State.OPEN
+                                && session.markGameTime() < level.getGameTime(),
+                        "fixture: the mark did not precede the pending trigger for " + rewind.scope());
+                startCountdownWithHits(helper, armed, trigger);
+                RewindAppliedEvent.post(null, rewind.world(), session.markGameTime(), rewind.area(),
+                        rewind.spared().isEmpty() ? mandom : requiem, rewind.excluded(), rewind.spared());
+                if (!trigger.getUUID().equals(BitesTheDustService.pendingTriggerForTests(
+                        level.getServer(), armed.owner().getUUID()))) {
+                    cancelled.add(rewind.scope());
+                }
+                BitesTheDustService.end(armed.owner(), BitesTheDustService.EndCause.RECALL);
+            });
+        }
+        sequence.thenExecute(() -> helper.assertTrue(cancelled.isEmpty(),
+                "A foreign rewind cancelled unrelated pending triggers: " + cancelled)).thenSucceed();
+    }
+
+    // Both users have marked the time before a Return to Zero begins. One has lodged before it too, the other since: the
+    // zero takes back the second lodge, which ends with its run, and leaves the first alone.
+    @GameTest(template = "empty", batch = "btdReturnToZeroLodge", timeoutTicks = 60)
+    public static void aReturnToZeroEndsTheLodgeItUndoesAndNoOther(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        PlayerList players = level.getServer().getPlayerList();
+        ResourceLocation toZero = ResourceLocation.fromNamespaceAndPath("geraddon", "return_to_zero");
+        Armed before = arm(helper, "kq-zero-before");
+        onTestFinished(helper, before::end);
+        Armed since = new Armed(helper, freshKillerQueen(helper, "kq-zero-since"),
+                helper.spawnWithNoFreeWill(EntityType.COW, 3, 2, 3));
+        onTestFinished(helper, since::end);
+        since.owner().teleportTo(since.host().getX() - 2.0D, since.host().getY(), since.host().getZ());
+        helper.assertTrue(BitesTheDustService.markTime(since.owner()), "fixture: the time could not be marked");
+        ServerPlayer requiem = makeCompatibleMockPlayer(helper, "kq-zero-user");
+        requiem.teleportTo(since.owner().getX(), since.owner().getY(), since.owner().getZ() - 1.0D);
+        UUID[] whoStays = {requiem.getUUID(), before.host().getUUID(), since.host().getUUID()};
+        WholeWorldSession[] zero = new WholeWorldSession[1];
+        List<String> rewound = new ArrayList<>();
+        helper.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    var opened = WorldHistory.openWholeWorld(level.getServer(), WholeWorldRequest.of(toZero, requiem.getUUID(),
+                            new WholeWorldRequest.Square(level.dimension(), new ChunkPos(since.host().blockPosition()), 1)));
+                    helper.assertTrue(opened.opened(), "fixture: the zero was refused: " + opened.refusal());
+                    zero[0] = opened.session();
+                    onTestFinished(helper, zero[0]::close);
+                })
+                .thenExecuteAfter(2, () -> {
+                    helper.assertTrue(BitesTheDustService.armBitesTheDust(since.owner(), since.host().getUUID(),
+                                    level.getGameTime(), level.dimension().location())
+                                    && BitesTheDustService.hasLodgedHost(since.owner())
+                                    && KillerQueenAddon.state(since.owner()).hasBitesTheDustVictim(),
+                            "fixture: the second user could not lodge");
+                    WorldHistory.runAtSafePoint(level.getServer(), () -> {
+                        var rewind = zero[0].prepareRewind(
+                                RewindRequest.by(requiem.getUUID()).respectingTimeImmunities().leaving(whoStays));
+                        if (rewind.ready() && rewind.run()) {
+                            RewindAppliedEvent.post(requiem, level, zero[0].markGameTime(),
+                                    since.host().getBoundingBox().inflate(16.0D), toZero, Set.of(whoStays));
+                        }
+                        rewound.add(rewind.status().toString());
+                    });
+                })
+                .thenExecuteAfter(4, () -> {
+                    ServerPlayer undone = players.getPlayer(since.owner().getUUID());
+                    ServerPlayer kept = players.getPlayer(before.owner().getUUID());
+                    helper.assertTrue(undone != null && undone != since.owner() && kept != null && kept != before.owner(),
+                            "fixture: the zero did not take both users back: " + rewound);
+                    helper.assertTrue(BitesTheDustService.phase(undone) == null && !BitesTheDustService.isLodged(undone)
+                                    && !KillerQueenAddon.state(undone).hasBitesTheDustVictim()
+                                    && !KillerQueenAddon.state(undone).hasBitesTheDustMarker(),
+                            "The lodge the zero undid goes on: phase " + BitesTheDustService.phase(undone));
+                    helper.assertTrue(BitesTheDustService.phase(kept) == BitesTheDustService.Phase.LODGED
+                                    && before.host().getUUID().equals(BitesTheDustService.hostOf(kept))
+                                    && KillerQueenAddon.state(kept).hasBitesTheDustVictim(),
+                            "The zero ended a lodge from before it: phase " + BitesTheDustService.phase(kept));
+                })
+                .thenSucceed();
     }
 
     // test 10: Return to Zero (a summoned Requiem's defuse), the Disabler near the host, and the user's death end
@@ -3439,6 +4276,255 @@ public final class BitesTheDustSafetyGameTests {
         });
     }
 
+    // R775 highway row 2: the revival respawns the dead as the game does, which uses a charge of a respawn anchor; the
+    // rewind takes that death back, so the charge comes back with it
+    @GameTest(template = "empty", batch = "btdReviveAnchor", timeoutTicks = 400)
+    public static void aLoopDeathsRevivalLeavesHisRespawnAnchorCharged(GameTestHelper helper) {
+        MinecraftServer server = helper.getLevel().getServer();
+        ServerPlayer trigger = makeCompatibleMockPlayer(helper, "kq-anchor-trigger");
+        ServerPlayer victim = makeCompatibleMockPlayer(helper, "kq-anchor-victim");
+        holdHealth(trigger, 20.0D);
+        holdHealth(victim, 20.0D);
+        BlockPos anchor = netherAnchor(helper, victim);
+        Armed armed = arm(helper, "kq-anchor-owner");
+        UUID ownerUuid = armed.owner().getUUID();
+        trigger.teleportTo(armed.host().getX() + 3.0D, armed.host().getY(), armed.host().getZ());
+        Vec3 landingPlace = armed.host().position().add(-4.0D, 0.0D, 0.0D);
+        victim.teleportTo(landingPlace.x, landingPlace.y, landingPlace.z);
+        Zombie killer = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 6, 2, 4);
+        onTestFinished(helper, killer::discard);
+        int[] rewinds = countRewinds(helper, armed.owner());
+        helper.runAfterDelay(4, () -> {
+            victim.invulnerableTime = 0;
+            victim.hurt(helper.getLevel().damageSources().mobAttack(killer), 1000.0F);
+            helper.assertTrue(victim.isDeadOrDying(), "fixture: the victim was not killed");
+            BitesTheDustService.triggerForTests(armed.owner(), trigger);
+        });
+        helper.runAfterDelay(4 + DETONATION_DONE, () -> {
+            ServerPlayer back = server.getPlayerList().getPlayer(victim.getUUID());
+            BlockState state = server.getLevel(Level.NETHER).getBlockState(anchor);
+            try {
+                helper.assertTrue(rewinds[0] > 0 && back != null && back.isAlive() && back.level() == helper.getLevel(),
+                        "fixture: the loop did not bring the victim back: rewinds " + rewinds[0] + ", "
+                                + (back != null ? back.level().dimension() + ", health " + back.getHealth() : "offline"));
+                helper.assertTrue(state.is(Blocks.RESPAWN_ANCHOR) && state.getValue(RespawnAnchorBlock.CHARGE) == 2,
+                        "The revival used a charge of his respawn anchor that the rewind did not give back: " + state);
+            }
+            finally {
+                BitesTheDustService.end(server.getPlayerList().getPlayer(ownerUuid), BitesTheDustService.EndCause.RECALL);
+                disconnect(server.getPlayerList().getPlayer(victim.getUUID()), "BTD anchor test");
+                disconnect(server.getPlayerList().getPlayer(trigger.getUUID()), "BTD anchor test");
+                disconnect(server.getPlayerList().getPlayer(ownerUuid), "BTD anchor test");
+                armed.host().discard();
+            }
+            helper.succeed();
+        });
+    }
+
+    // a charged respawn anchor in the Nether with room to stand up beside it, the player's respawn point
+    private static BlockPos netherAnchor(GameTestHelper helper, ServerPlayer player) {
+        ServerLevel nether = helper.getLevel().getServer().getLevel(Level.NETHER);
+        BlockPos origin = helper.absolutePos(BlockPos.ZERO);
+        ChunkPos chunk = new ChunkPos(new BlockPos(origin.getX() / 8, 0, origin.getZ() / 8));
+        BlockPos anchor = new BlockPos(chunk.getMiddleBlockX(), 100, chunk.getMiddleBlockZ());
+        nether.setChunkForced(chunk.x, chunk.z, true);
+        onTestFinished(helper, () -> nether.setChunkForced(chunk.x, chunk.z, false));
+        for (BlockPos pos : BlockPos.betweenClosed(anchor.offset(-2, -1, -2), anchor.offset(2, 2, 2))) {
+            nether.setBlockAndUpdate(pos, pos.getY() < anchor.getY()
+                    ? Blocks.OBSIDIAN.defaultBlockState() : Blocks.AIR.defaultBlockState());
+        }
+        nether.setBlockAndUpdate(anchor, Blocks.RESPAWN_ANCHOR.defaultBlockState().setValue(RespawnAnchorBlock.CHARGE, 2));
+        player.setRespawnPosition(Level.NETHER, anchor, 0.0F, false, false);
+        helper.assertTrue(RespawnAnchorBlock.findStandUpPosition(EntityType.PLAYER, nether, anchor).isPresent(),
+                "fixture: no room to stand up beside the anchor");
+        return anchor;
+    }
+
+    @GameTest(template = "empty", batch = "btdRefusedRewindDeath", timeoutTicks = 180)
+    public static void aRefusedRewindLeavesTheLoopsDeadAndTheirDropsAlone(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        ServerPlayer victim = makeCompatibleMockPlayer(helper, "kq-refused-dead");
+        ServerPlayer trigger = makeCompatibleMockPlayer(helper, "kq-refused-hit");
+        holdHealth(victim, 20.0D);
+        holdHealth(trigger, 200.0D);
+        victim.getInventory().add(new ItemStack(Items.DIAMOND, 5));
+        Armed armed = armForAwayTest(helper, "kq-refused-owner");
+        trigger.teleportTo(armed.host().getX() + 3.0D, armed.host().getY(), armed.host().getZ());
+        victim.teleportTo(armed.host().getX(), armed.host().getY(), armed.host().getZ() + 3.0D);
+        Zombie killer = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 6, 2, 4);
+        onTestFinished(helper, killer::discard);
+        onTestFinished(helper, () -> disconnect(server.getPlayerList().getPlayer(victim.getUUID()), "BTD refused rewind"));
+        int[] rewinds = countRewinds(helper, armed.owner());
+        List<BitesTheDustService.EndCause> ends = watchEndCauses(helper, armed.owner());
+        helper.runAfterDelay(4, () -> {
+            BitesTheDustService.Run run = BitesTheDustService.run(armed.owner());
+            helper.assertTrue(run != null && run.session.state() == HistorySession.State.OPEN,
+                    "fixture: the mark was not sampled");
+            victim.invulnerableTime = 0;
+            victim.hurt(level.damageSources().mobAttack(killer), 1000.0F);
+            List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, victim.getBoundingBox().inflate(4.0D),
+                    item -> item.getItem().is(Items.DIAMOND) && item.getItem().getCount() == 5);
+            helper.assertTrue(victim.isDeadOrDying() && run.diedInLoop.contains(victim.getUUID()) && drops.size() == 1,
+                    "fixture: no real loop death with a single diamond stack");
+            ItemEntity drop = drops.getFirst();
+            onTestFinished(helper, drop::discard);
+            drop.setPickUpDelay(Short.MAX_VALUE);
+            drop.setNoGravity(true);
+            drop.setDeltaMovement(Vec3.ZERO);
+            helper.assertTrue(run.loopDrops.getOrDefault(victim.getUUID(), Set.of()).contains(drop.getUUID()),
+                    "fixture: the run did not record the death drop");
+            startCountdownWithHits(helper, armed, trigger);
+            // The normal-priority tick queues a rewind. Invalidate only this mark before history's LOWEST safe point.
+            boolean[] sawHold = {false};
+            boolean[] refused = {false};
+            listen(helper, EventPriority.LOW, ServerTickEvent.Post.class, tick -> {
+                if (tick.getServer() != server || BitesTheDustService.run(armed.owner()) != run) {
+                    return;
+                }
+                if (run.phase == BitesTheDustService.Phase.HOLD_DETONATION) {
+                    sawHold[0] = true;
+                } else if (sawHold[0] && run.phase == BitesTheDustService.Phase.LODGED
+                        && run.session.state() == HistorySession.State.OPEN && run.loops == 0) {
+                    refused[0] = server.getPlayerList().getPlayer(victim.getUUID()) == victim
+                            && victim.isDeadOrDying() && !victim.hasDisconnected() && !drop.isRemoved();
+                    run.session.close();
+                }
+            });
+            helper.runAfterDelay(DETONATION_DONE, () -> {
+                helper.assertTrue(refused[0] && rewinds[0] == 0
+                                && ends.equals(List.of(BitesTheDustService.EndCause.REWIND_FAILED)),
+                        "fixture: the queued rewind was not refused with the victim still dead: ends=" + ends
+                                + ", rewind events=" + rewinds[0]);
+                ServerPlayer current = server.getPlayerList().getPlayer(victim.getUUID());
+                boolean intact = level.getEntity(drop.getUUID()) == drop && drop.getItem().getCount() == 5;
+                helper.assertTrue(current == victim && current.isDeadOrDying() && intact && firstRespawnSent(current) == null
+                                && current.getInventory().countItem(Items.DIAMOND) == 0,
+                        "A refused rewind changed a real death: health="
+                                + (current != null ? current.getHealth() : "offline") + ", original drop intact=" + intact);
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "btdRolledBackRewindDeath", timeoutTicks = 180)
+    public static void aFailedApplyUndoesTheLoopsRespawnAndLeavesTheOriginalDrop(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MinecraftServer server = level.getServer();
+        ServerPlayer victim = makeCompatibleMockPlayer(helper, "kq-undo-dead");
+        ServerPlayer trigger = makeCompatibleMockPlayer(helper, "kq-undo-hit");
+        holdHealth(victim, 20.0D);
+        holdHealth(trigger, 200.0D);
+        victim.getInventory().add(new ItemStack(Items.DIAMOND, 5));
+        Armed armed = armForAwayTest(helper, "kq-undo-owner");
+        trigger.teleportTo(armed.host().getX() + 3.0D, armed.host().getY(), armed.host().getZ());
+        victim.teleportTo(armed.host().getX(), armed.host().getY(), armed.host().getZ() + 3.0D);
+        Zombie killer = helper.spawnWithNoFreeWill(EntityType.ZOMBIE, 6, 2, 4);
+        onTestFinished(helper, killer::discard);
+        onTestFinished(helper, () -> disconnect(server.getPlayerList().getPlayer(victim.getUUID()), "BTD rollback"));
+        int[] rewinds = countRewinds(helper, armed.owner());
+        List<BitesTheDustService.EndCause> ends = watchEndCauses(helper, armed.owner());
+        // R775 highway row 15: with death messages off the restored death screen shows none, as the death did
+        GameRules.BooleanValue deathMessages = level.getGameRules().getRule(GameRules.RULE_SHOWDEATHMESSAGES);
+        boolean deathMessagesBefore = deathMessages.get();
+        deathMessages.set(false, server);
+        onTestFinished(helper, () -> deathMessages.set(deathMessagesBefore, server));
+        helper.runAfterDelay(4, () -> {
+            BitesTheDustService.Run run = BitesTheDustService.run(armed.owner());
+            helper.assertTrue(run != null && run.session.state() == HistorySession.State.OPEN,
+                    "fixture: the mark was not sampled");
+            victim.getFoodData().setFoodLevel(9);
+            victim.invulnerableTime = 0;
+            victim.hurt(level.damageSources().mobAttack(killer), 1000.0F);
+            List<ItemEntity> drops = level.getEntitiesOfClass(ItemEntity.class, victim.getBoundingBox().inflate(4.0D),
+                    item -> item.getItem().is(Items.DIAMOND) && item.getItem().getCount() == 5);
+            helper.assertTrue(victim.isDeadOrDying() && run.diedInLoop.contains(victim.getUUID()) && drops.size() == 1,
+                    "fixture: no real loop death with a single diamond stack");
+            ItemEntity drop = drops.getFirst();
+            onTestFinished(helper, drop::discard);
+            drop.setPickUpDelay(Short.MAX_VALUE);
+            drop.setNoGravity(true);
+            drop.setDeltaMovement(Vec3.ZERO);
+            // A post-death inventory change distinguishes the corpse from both the mark and an empty fresh player.
+            victim.getInventory().add(new ItemStack(Items.EMERALD, 2));
+            List<ServerPlayer> revived = new ArrayList<>();
+            // The removed ServerPlayer shares the connection that vanilla uses to teleport on respawn.
+            Vec3[] beforePosition = {victim.position()};
+            listen(helper, EventPriority.LOW, ServerTickEvent.Post.class, tick -> {
+                if (tick.getServer() == server && server.getPlayerList().getPlayer(victim.getUUID()) == victim) {
+                    beforePosition[0] = victim.position();
+                }
+            });
+            ResourceLocation fault = KillerQueenAddon.id("test_btd_undo_" + victim.getUUID());
+            HistoryParticipants.register(new HistoryParticipant() {
+                @Override
+                public ResourceLocation id() {
+                    return fault;
+                }
+
+                @Override
+                public Runnable restore(MinecraftServer applying, HistorySession session, CompoundTag marked,
+                        RewindRequest request) {
+                    if (applying != server || session != run.session) {
+                        return null;
+                    }
+                    ServerPlayer fresh = server.getPlayerList().getPlayer(victim.getUUID());
+                    if (WorldHistory.isApplying(server) && fresh != null && fresh != victim && fresh.isAlive()
+                            && fresh.connection.player == fresh && !drop.isRemoved()) {
+                        revived.add(fresh);
+                    }
+                    throw new IllegalStateException("BTD fixture: fail after respawn, before history reloads players");
+                }
+            });
+            onTestFinished(helper, () -> HistoryParticipants.unregister(fault));
+            startCountdownWithHits(helper, armed, trigger);
+            helper.runAfterDelay(DETONATION_DONE, () -> {
+                helper.assertTrue(revived.size() == 1 && rewinds[0] == 0 && run.loops == 0
+                                && ends.equals(List.of(BitesTheDustService.EndCause.REWIND_FAILED)),
+                        "The participant did not interrupt a real revival: revived=" + revived.size()
+                                + ", rewinds=" + rewinds[0] + ", ends=" + ends);
+                ServerPlayer current = server.getPlayerList().getPlayer(victim.getUUID());
+                helper.assertTrue(current != null && current.connection.player == current && !current.hasDisconnected()
+                                && current.isDeadOrDying() && current.getHealth() == 0.0F && current.serverLevel() == level
+                                && current.position().distanceTo(beforePosition[0]) < 0.5D
+                                && current.getFoodData().getFoodLevel() == 9
+                                && current.getInventory().countItem(Items.EMERALD) == 2
+                                && current.getInventory().countItem(Items.DIAMOND) == 0
+                                && level.getEntity(drop.getUUID()) == drop && drop.getItem().getCount() == 5
+                                && diamondsNear(helper, drop.position()) == 5,
+                        "Interrupted rewind did not restore the original death: " + (current == null ? "offline"
+                                : "connected=" + !current.hasDisconnected() + ", bound=" + (current.connection.player == current)
+                                + ", health=" + current.getHealth() + ", level=" + current.serverLevel().dimension()
+                                + ", displacement=" + current.position().distanceTo(beforePosition[0])
+                                + ", food=" + current.getFoodData().getFoodLevel()
+                                + ", emeralds=" + current.getInventory().countItem(Items.EMERALD)
+                                + ", diamonds=" + current.getInventory().countItem(Items.DIAMOND)
+                                + ", original drop=" + (level.getEntity(drop.getUUID()) == drop)
+                                + ", loose diamonds=" + diamondsNear(helper, drop.position())));
+                EmbeddedChannel channel = (EmbeddedChannel) current.connection.getConnection().channel();
+                channel.flush();
+                boolean respawned = false;
+                boolean deathShown = false;
+                Component deathMessage = null;
+                Object packet;
+                while ((packet = channel.readOutbound()) != null) {
+                    if (packet instanceof ClientboundRespawnPacket respawn) {
+                        respawned = !respawn.shouldKeep(ClientboundRespawnPacket.KEEP_ENTITY_DATA);
+                        deathShown = false;
+                    } else if (respawned && packet instanceof ClientboundPlayerCombatKillPacket kill
+                            && kill.playerId() == current.getId()) {
+                        deathShown = true;
+                        deathMessage = kill.message();
+                    }
+                }
+                helper.assertTrue(deathShown, "The client was left alive after the failed rewind");
+                helper.assertTrue(CommonComponents.EMPTY.equals(deathMessage),
+                        "With death messages off the restored death screen showed: " + deathMessage);
+                helper.succeed();
+            });
+        });
+    }
+
     @GameTest(template = "empty", batch = "btdStandProofLoopDrops", timeoutTicks = 400)
     public static void standProofDeathDropSurvivesTheBtdLoopsCleanup(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -3810,6 +4896,64 @@ public final class BitesTheDustSafetyGameTests {
             helper.assertTrue(logged.size() == 1 && logged.getFirst().contains(victim.getGameProfile().getName()),
                     "The server's log did not say the death event's hold was used: " + logged);
             endAfterTheLanding(helper, server, armed, ownerUuid, victim.getUUID());
+        });
+    }
+
+    // The run ends while the blast's death is held, no rewind comes and the death is due. A Stand brings it about, so it
+    // costs whoever has the whole Saint's Corpse one part (R775).
+    @GameTest(template = "empty", batch = "btdHeldWholeCorpse", timeoutTicks = 300)
+    public static void aHeldDeathThatFallsDueCostsWhoeverHasTheWholeCorpseOnePart(GameTestHelper helper) {
+        if (net.neoforged.fml.ModList.get().isLoaded("rotp_d4c")) {
+            // the corpse is D4C's own there, and there can be only one to answer for it
+            helper.succeed();
+            return;
+        }
+        MinecraftServer server = helper.getLevel().getServer();
+        Armed armed = arm(helper, "kq-held-corpse-owner");
+        ServerPlayer holder = makeCompatibleMockPlayer(helper, "kq-held-corpse");
+        holdHealth(holder, 20.0D);
+        setKillerQueen(helper, holder, "holder of the corpse");
+        holder.teleportTo(armed.host().getX() + 3.0D, armed.host().getY(), armed.host().getZ());
+        answerForTheCorpse();
+        WITH_THE_WHOLE_CORPSE.add(holder.getUUID());
+        onTestFinished(helper, WITH_THE_WHOLE_CORPSE::clear);
+        helper.runAfterDelay(2, () -> BitesTheDustService.triggerForTests(armed.owner(), holder));
+        helper.runAfterDelay(2 + BitesTheDustService.TRIGGER_DELAY_TICKS + 2, () -> {
+            helper.assertTrue(BitesTheDustService.isHeldDead(holder) && WITH_THE_WHOLE_CORPSE.contains(holder.getUUID()),
+                    "fixture: the blast did not hold the holder's death, or it cost a part already: health "
+                            + holder.getHealth());
+            BitesTheDustService.end(armed.owner(), BitesTheDustService.EndCause.RECALL);
+            helper.assertTrue(holder.isAlive() && !BitesTheDustService.isHeldDead(holder) && !holder.isInvisible()
+                            && !holder.isInvulnerable(),
+                    "The death that fell due took whoever has the whole corpse: health " + holder.getHealth() + ", held "
+                            + BitesTheDustService.isHeldDead(holder) + ", invisible " + holder.isInvisible());
+            helper.assertTrue(!WITH_THE_WHOLE_CORPSE.contains(holder.getUUID()), "The death that fell due cost no part");
+            armed.host().discard();
+            disconnect(holder, "BTD whole corpse test");
+            disconnect(armed.owner(), "BTD whole corpse test");
+            helper.succeedWhen(() -> helper.assertTrue(!BitesTheDustService.isHeldStill(server),
+                    "The detonation's hold is still on."));
+        });
+    }
+
+    private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    private static boolean answersForTheCorpse;
+
+    private static void answerForTheCorpse() {
+        if (answersForTheCorpse) {
+            return;
+        }
+        answersForTheCorpse = true;
+        SaintCorpseHolders.register(KillerQueenAddon.id("gametest_corpse"), new SaintCorpseHolders.Corpse() {
+            @Override
+            public boolean isWholeWith(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.contains(body.getUUID());
+            }
+
+            @Override
+            public boolean dropOnePart(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.remove(body.getUUID());
+            }
         });
     }
 
@@ -4472,6 +5616,26 @@ public final class BitesTheDustSafetyGameTests {
             }
         }
         return found;
+    }
+
+    private static List<String> historyMessages(ServerPlayer player) {
+        List<String> keys = new ArrayList<>();
+        if (player.connection.getConnection().channel() instanceof EmbeddedChannel embedded) {
+            embedded.flush();
+            Object message;
+            while ((message = embedded.readOutbound()) != null) {
+                Component text = message instanceof net.minecraft.network.protocol.game.ClientboundSystemChatPacket chat
+                        ? chat.content()
+                        : message instanceof net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket bar
+                                ? bar.text() : null;
+                if (text != null && text.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents key
+                        && (key.getKey().startsWith("rotp_zkq.bites_the_dust.mark_closed")
+                                || key.getKey().startsWith("jojo.message.action_condition.killer_queen_btd_"))) {
+                    keys.add(key.getKey());
+                }
+            }
+        }
+        return keys;
     }
 
     // the camera moves and chat lines the server sent the mock player's client since the last call

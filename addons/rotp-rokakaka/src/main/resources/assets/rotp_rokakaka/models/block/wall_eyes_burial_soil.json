@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "rotp_rokakaka:block/wall_eyes_burial_soil",
+    "side": "rotp_rokakaka:block/wall_eyes_soil",
+    "bottom": "rotp_rokakaka:block/wall_eyes_soil",
+    "particle": "rotp_rokakaka:block/wall_eyes_soil"
+  }
+}

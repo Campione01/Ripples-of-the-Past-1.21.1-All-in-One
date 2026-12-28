@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_sw:charged_bomb",
+      "required": false
+    },
+    {
+      "id": "rotp_sw:explosive_bubble",
+      "required": false
+    },
+    {
+      "id": "rotp_sw:item_bubble",
+      "required": false
+    }
+  ]
+}

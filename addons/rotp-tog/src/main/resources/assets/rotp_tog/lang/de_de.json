@@ -1,0 +1,19 @@
+{
+  "entity.rotp_tog.tower_of_gray": "Tower of Gray",
+  "stand.rotp_tog.tower_of_gray": "Tower of Gray",
+  "action.rotp_tog.dash": "Turmnadel",
+  "action.rotp_tog.fly": "Fliegen",
+  "action.rotp_tog.quick_reposition": "Schnellpositionierung",
+  "action.rotp_tog.needle_pursuit": "Nadeljagd",
+  "action.rotp_tog.gray_stinger": "Grauer Stachel",
+  "action.rotp_tog.gray_swarm": "Grauer Schwarm",
+  "action.rotp_tog.dodge": "Ausweichen",
+  "rotp_tog.ability.dash": "Turmnadel",
+  "rotp_tog.ability.fly": "Fliegen",
+  "rotp_tog.ability.quick_reposition": "Schnellpositionierung",
+  "rotp_tog.ability.needle_pursuit": "Nadeljagd",
+  "rotp_tog.ability.gray_stinger": "Grauer Stachel",
+  "rotp_tog.ability.gray_swarm": "Grauer Schwarm",
+  "rotp_tog.ability.dodge": "Ausweichen",
+  "rotp_tog.ability.manual_control": "Manuelle Steuerung"
+}

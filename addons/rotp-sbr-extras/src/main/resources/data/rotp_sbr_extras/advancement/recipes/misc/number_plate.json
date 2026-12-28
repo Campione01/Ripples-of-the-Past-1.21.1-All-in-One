@@ -1,0 +1,25 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_saddle": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          { "items": "minecraft:saddle" }
+        ]
+      }
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {
+        "recipe": "rotp_sbr_extras:number_plate"
+      }
+    }
+  },
+  "requirements": [
+    ["has_the_recipe", "has_saddle"]
+  ],
+  "rewards": {
+    "recipes": ["rotp_sbr_extras:number_plate"]
+  }
+}

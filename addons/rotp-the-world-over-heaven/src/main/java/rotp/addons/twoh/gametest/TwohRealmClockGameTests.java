@@ -22,7 +22,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.net.RealmFxPayload;
-import rotp.addons.twoh.net.TwohOvertimePayload;
+import rotp.addons.twoh.net.SoulEnergyPayload;
 import rotp.addons.twoh.realm.RealmArrivalFixtures;
 import rotp.addons.twoh.realm.RealmService;
 import rotp.core.api.time.EntityTimeRates;
@@ -79,7 +79,7 @@ public final class TwohRealmClockGameTests {
         player.setData((AttachmentType<Set<ResourceLocation>>) type, parts);
     }
 
-    private record Payment(long tick, TwohOvertimePayload payload) {}
+    private record Payment(long tick, long souls) {}
 
     private static final class BillingFixture implements GameTestListener {
         private final GameTestHelper helper;
@@ -106,9 +106,8 @@ public final class TwohRealmClockGameTests {
                     if (custom.payload() instanceof RealmFxPayload cue) {
                         if (cue.stage() == RealmFxPayload.Phase.SESSION) advertised.add(cue.nominalSeconds());
                         if (cue.stage() == RealmFxPayload.Phase.OVERTIME) overtimeCues.add(tick);
-                    } else if (custom.payload() instanceof TwohOvertimePayload overtime
-                            && overtime.kind() == TwohOvertimePayload.Kind.REALM && overtime.active()) {
-                        payments.add(new Payment(tick, overtime));
+                    } else if (custom.payload() instanceof SoulEnergyPayload souls && souls.delta() < 0) {
+                        payments.add(new Payment(tick, -souls.delta()));
                     }
                 }
             });
@@ -138,6 +137,8 @@ public final class TwohRealmClockGameTests {
                 TwohConfig.CORPSE_POWER_SCALE.set(scale);
                 TwohConfig.CORPSE_EMPOWERMENT.set(empowerment);
             }
+            // what the opening itself takes is no payment for the stay
+            payments.clear();
             helper.assertValueEqual(advertised, List.of(freeSeconds), "G6-D9 advertised free seconds");
             UUID casterId = caster.getUUID();
             field = TimeFlowFields.add(server, new TimeFlowFields.Field(TheWorldOverHeavenAddon.id("g6d9_clock_fixture"),
@@ -159,11 +160,8 @@ public final class TwohRealmClockGameTests {
             for (int second = 0; second < OVERTIME_COSTS.size(); second++) {
                 Payment bill = payments.get(second);
                 helper.assertValueEqual(bill.tick(), firstBill + 20L * second, "G6-D9 renewal server tick " + second);
-                helper.assertValueEqual(bill.payload().secondsInOvertime(), second + 1, "G6-D9 paid second");
-                helper.assertValueEqual(bill.payload().costPerSecond(),
-                        TwohSoulEnergy.scaledCost(OVERTIME_COSTS.get(second)), "G6-D9 overtime fee " + second);
-                helper.assertValueEqual(bill.payload().secondsToDoubling(), 5 - second % 5,
-                        "G6-D9 seconds until the next price step");
+                helper.assertValueEqual(bill.souls(), TwohSoulEnergy.scaledCost(OVERTIME_COSTS.get(second)),
+                        "G6-D9 overtime fee " + second);
             }
             LogUtils.getLogger().info("G6-D9 held_parts={} free_ticks={} first_charge_tick={} next_charge_tick={}",
                     heldParts, firstBill - openedAt, payments.get(0).tick(), payments.get(1).tick());

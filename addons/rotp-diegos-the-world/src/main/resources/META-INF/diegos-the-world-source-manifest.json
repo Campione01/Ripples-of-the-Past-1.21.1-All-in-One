@@ -2,7 +2,7 @@
   "schema": 2,
   "module": "rotp-diegos-the-world",
   "mod_id": "rotp_theworld",
-  "version": "1.2.1-mc1.21.1-phase14",
+  "version": "1.2.1-mc1.21.1-phase15",
   "donor_artifact": {
     "file": "RotP-The-World-Alternative-Universe-1.2.1.jar",
     "bytes": 1244424,
@@ -28,20 +28,21 @@
     "block_entity_types": 1,
     "mob_effects": 1,
     "damage_types": 1,
-    "sound_events": 32
+    "sound_events": 31
   },
   "donor_binary_closure": {
-    "ogg_equal": "43/43",
+    "ogg_equal": "42/43",
+    "ogg_mono": "the_world_muda_muda_muda_4.ogg",
     "png_equal": "39/39",
     "skin_path_normalization": "skinA/B/C to skin_a/b/c",
     "nearest_neighbor_scaling": false
   },
   "h1": {
-    "geometry_sha256": "B686F9DA4350FD0F2781DCFEBB48A3BBB9F87147588E4E2210023EA78AC17222",
-    "animation_sha256": "79B981C53490F28C9B44DEDB65FE1F9DE0AAE556FD5C63E9F19A0FFFD5D0A3AF",
-    "bones": 74,
-    "cubes": 82,
-    "clips": 28
+    "geometry_sha256": "28871A67DA6CE9CEF467E5F1873375A5B590042DBFE050C64397D2FDEB05F18A",
+    "animation_sha256": "E217F5D45046A7BEAFA838981D7374F7CC77A7FF8A94670C2C29C8541EC381DB",
+    "bones": 32,
+    "cubes": 88,
+    "clips": 31
   },
   "source_blocked_audio": [
     "rotp_theworld:the_world_muda",

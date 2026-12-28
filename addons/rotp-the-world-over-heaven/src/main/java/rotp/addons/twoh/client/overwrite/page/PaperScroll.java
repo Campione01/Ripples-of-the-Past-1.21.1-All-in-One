@@ -136,6 +136,15 @@ public final class PaperScroll {
         return true;
     }
 
+    /**
+     * A press anywhere, for a list whose bar is drawn at {@code barX}: on that bar it is a {@link #press}, with a pixel to
+     * spare at either side. Returns false beside the bar and when the list does not scroll.
+     */
+    public boolean pressBar(double mouseX, double mouseY, int barX, int rowHeight) {
+        return mouseX >= barX - 1 && mouseX < barX + BAR_W + 1 && mouseY >= top && mouseY < top + height
+                && press(mouseY, rowHeight);
+    }
+
     /** Dragging: the thumb follows the pointer, kept where it was grabbed. */
     public void drag(double mouseY) {
         if (grab < 0) {

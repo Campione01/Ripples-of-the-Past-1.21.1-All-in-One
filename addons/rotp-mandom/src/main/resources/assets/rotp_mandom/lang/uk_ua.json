@@ -3,8 +3,24 @@
   "stand.rotp_mandom.mandom": "Mandom",
 
   "action.rotp_mandom.time_rewind": "Відмотка Часу",
+  "rotp_mandom.hud_layout.element.rewind_watch": "Годинник відмотки",
 
   "tooltip.rotp_mandom.ringo_clock": "Тільки %s секунд. Ні секундою більше, ні секундою менше. Рівно %s секунд.",
+  "message.rotp_mandom.rewind.history_not_ready": "Минуло замало часу",
+  "message.rotp_mandom.rewind.wrong_dimension": "Не в тому самому вимірі",
+  "message.rotp_mandom.rewind.unloaded_target": "Надто далеко",
+  "message.rotp_mandom.rewind.unsafe_history": "Забагато змін",
+  "message.rotp_mandom.rewind.commit_failed": "Відмотка не вдалася",
+  "rotp_mandom.stand_skins.purple": "Mandom (фіолетовий)",
+  "rotp_mandom.stand_skins.gray": "Mandom (сірий)",
+  "rotp_mandom.stand_skins.acid": "Mandom (кислотний)",
+  "rotp_mandom.stand_skins.shadow": "Mandom (тіньовий)",
+  "rotp_mandom.subtitle.summon": "Рінго кличе",
+  "rotp_mandom.subtitle.stand_summon": "Mandom з'являється",
+  "rotp_mandom.subtitle.stand_unsummon": "Mandom зникає",
+  "rotp_mandom.ability.time_rewind": "Відмотка Часу",
   "item.rotp_mandom.ringo_clock.reference_quote": "Світ справжніх чоловіків.",
-  "item.rotp_mandom.ringo_clock": "Годинник Рінго"
+  "item.rotp_mandom.ringo_clock": "Годинник Рінго",
+  "rotp_mandom.configuration.outpostClockChance": "Годинник Рінго в аванпостах розбійників (%)",
+  "rotp_mandom.configuration.outpostClockChance.tooltip": "Шанс на скриню."
 }

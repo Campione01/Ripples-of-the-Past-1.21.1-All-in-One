@@ -99,6 +99,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.history.HistorySettings;
 import rotp.core.subsystems.target.ActionTarget;
 
 /**
@@ -242,10 +243,50 @@ public final class KillerQueenHeldRecheckGameTests {
         }
     }
 
-    /**
-     * Method 2 (DESIGN 3.3) fires from the Stand's task after its 24-tick hold. The quarter-day chain is not in this
-     * core pin yet, so the fire is refused with no_checkpoint: nothing paid, no cooldown, the day unchanged.
-     */
+    @GameTest(template = "empty", batch = "kqMarkRefusals", timeoutTicks = 40)
+    public static void markRefusalsTellTheOwnerWhyAndCostNothing(GameTestHelper helper) {
+        List<String> wrong = new ArrayList<>();
+        try {
+            HistorySettings.setMemoryCapForTest(0L);
+            refusedMark(helper, "history_budget", wrong);
+        } finally {
+            HistorySettings.setMemoryCapForTest(null);
+        }
+        net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<Integer> limit = HistorySettings.SPEC
+                .getValues().get(List.of("Whole-world rewind", "maxEntitiesAtMark"));
+        int previous = limit.get();
+        try {
+            limit.set(1);
+            refusedMark(helper, "entity_limit", wrong);
+        } finally {
+            limit.set(previous);
+        }
+        helper.assertTrue(wrong.isEmpty(), "A refused time mark needs its own reason and costs nothing: " + wrong);
+        helper.succeed();
+    }
+
+    private static void refusedMark(GameTestHelper helper, String reason, List<String> wrong) {
+        try (Scene scene = new Scene(helper, "kq-mark-refused")) {
+            scene.unlock(KillerQueenAddon.TIME_MARK_NAME);
+            scene.state.setBitesTheDustAwakened(true);
+            scene.owner.messages.clear();
+            float stamina = scene.power.getStamina();
+            BufferingState press = scene.press(KillerQueenAddon.TIME_MARK_NAME, InputMethod.CLICK, (short) 173);
+            EntityActionInstance action = LivingComponentAction.getCurEntityAction(scene.owner, PowerClass.STAND);
+            for (int tick = 0; tick < 5 && action != null && !action.isOver(); tick++) {
+                action._tickAction();
+            }
+            helper.assertTrue(press.isActionSuccess, "fixture: time_mark did not start: " + scene.owner.keys());
+            if (!scene.owner.keys().equals(List.of("jojo.message.action_condition.killer_queen_btd_" + reason))
+                    || scene.power.getStamina() != stamina || scene.state.hasBitesTheDustMarker()
+                    || BitesTheDustService.sessionOf(scene.owner) != null) {
+                wrong.add(reason + " got " + scene.owner.keys() + ", stamina " + stamina + " -> "
+                        + scene.power.getStamina() + ", marker " + scene.state.hasBitesTheDustMarker());
+            }
+        }
+    }
+
+    // Method 2 fires from the Stand's task while the quarter-day chain is still warming up.
     @GameTest(template = "empty", batch = "kqResetStandFires", timeoutTicks = 120)
     public static void resetFiresFromTheStandsTask(GameTestHelper helper) {
         try (Scene scene = new Scene(helper, "kq-reset-fires")) {
@@ -1823,10 +1864,8 @@ public final class KillerQueenHeldRecheckGameTests {
         helper.succeed();
     }
 
-    // 1.16 SelectHayato :65 (020): TextFormatting.DARK_PURPLE and its own text, untranslated
-    private static final String STAND_LINE_116 = "\u00a75\u00a75<Voidzyy> \u4f60\u4e2a\u795e\u4eba,\u66ff\u8eab\u4f7f"
-            + "\u8005\u4e0d\u80fd\u6807\u8bb0,\u5c31\u6807\u8bb0\u66ff\u8eab?\u7ed9"
-            + "\u4f60\u9a73\u56de\u4e86[\u25cb\uff65\uff40\u0414\u00b4\uff65 \u25cb]";
+    // 1.16 SelectHayato :65 (020) sent a DARK_PURPLE line of its own; the port says it through this key
+    private static final String STAND_LINE_KEY = "message.rotp_kq.btd.stand_target";
 
     // shift + the time_mark slot aimed at this entity with the time marked: put_dust offered, its real press refused
     // with this condition message (or, for a Stand, 1.16's chat line alone), the mark kept
@@ -1856,7 +1895,8 @@ public final class KillerQueenHeldRecheckGameTests {
         List<String> chat = new ArrayList<>();
         scene.owner.chat.forEach(line -> chat.add(line.getString()));
         boolean told = standLine
-                ? chat.equals(List.of(STAND_LINE_116)) && scene.owner.messages.size() == 1
+                ? scene.owner.chat.size() == 1 && scene.owner.chat.get(0).getContents() instanceof TranslatableContents text
+                        && STAND_LINE_KEY.equals(text.getKey()) && scene.owner.messages.size() == 1
                 : scene.owner.keys().equals(List.of(message)) && chat.isEmpty();
         if (!slot.equals(KillerQueenAddon.PUT_DUST_NAME) || state.isActionSuccess || !told
                 || !scene.state.hasBitesTheDustMarker() || scene.state.hasBitesTheDustVictim()) {

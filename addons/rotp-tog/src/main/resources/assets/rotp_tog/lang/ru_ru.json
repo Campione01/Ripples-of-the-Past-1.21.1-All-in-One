@@ -1,0 +1,19 @@
+{
+  "entity.rotp_tog.tower_of_gray": "Tower of Gray",
+  "stand.rotp_tog.tower_of_gray": "Tower of Gray",
+  "action.rotp_tog.dash": "Игла башни",
+  "action.rotp_tog.fly": "Полёт",
+  "action.rotp_tog.quick_reposition": "Быстрая смена позиции",
+  "action.rotp_tog.needle_pursuit": "Преследование иглой",
+  "action.rotp_tog.gray_stinger": "Серое жало",
+  "action.rotp_tog.gray_swarm": "Серый рой",
+  "action.rotp_tog.dodge": "Уклонение",
+  "rotp_tog.ability.dash": "Игла башни",
+  "rotp_tog.ability.fly": "Полёт",
+  "rotp_tog.ability.quick_reposition": "Быстрая смена позиции",
+  "rotp_tog.ability.needle_pursuit": "Преследование иглой",
+  "rotp_tog.ability.gray_stinger": "Серое жало",
+  "rotp_tog.ability.gray_swarm": "Серый рой",
+  "rotp_tog.ability.dodge": "Уклонение",
+  "rotp_tog.ability.manual_control": "Ручное управление"
+}

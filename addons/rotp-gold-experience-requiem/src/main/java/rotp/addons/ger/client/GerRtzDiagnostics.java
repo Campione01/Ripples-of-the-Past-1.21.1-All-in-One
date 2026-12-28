@@ -181,6 +181,10 @@ public final class GerRtzDiagnostics {
         ghostAfterRenderState = after;
     }
 
+    static synchronized long presentationSequence() {
+        return presentationSequence;
+    }
+
     public static synchronized Snapshot snapshot() {
         boolean trackedLoopSoundPresent = trackedLoopSound != null;
         boolean trackedLoopSoundActive = trackedLoopSoundPresent

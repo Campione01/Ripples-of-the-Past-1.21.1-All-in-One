@@ -5,6 +5,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -331,9 +332,9 @@ public final class GerLivingState
         returnToZeroDisables.remove(owner);
     }
 
-    /** Every lockdown but the kept owner's ends. */
-    public void clearReturnToZeroDisablesExcept(@Nullable UUID kept) {
-        returnToZeroDisables.keySet().removeIf(owner -> !owner.equals(kept));
+    /** Every lockdown but those of the kept owners ends. */
+    public void clearReturnToZeroDisablesExcept(Predicate<UUID> kept) {
+        returnToZeroDisables.keySet().removeIf(owner -> !kept.test(owner));
     }
 
     public void copyFrom(GerLivingState other) {

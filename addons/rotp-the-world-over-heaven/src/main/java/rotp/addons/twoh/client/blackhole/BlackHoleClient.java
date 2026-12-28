@@ -31,6 +31,7 @@ import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.blackhole.BlackHoleEntity;
 import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.api.client.render.WorldRenderBuffers;
 import rotp.core.api.client.render.LivingEntityRenderLayerExtensions;
 import rotp.core.client.cosmos.CosmosCompositeHooks;
 
@@ -119,15 +120,14 @@ public final class BlackHoleClient {
             if (stage == RenderLevelStageEvent.Stage.AFTER_SKY) {
                 BlackHoleCast.setInLevel(true);
             } else if (stage == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
-                // the torn-up blocks are opaque world: drawn before the lens copies its depth
-                BlackHoleDebrisClient.render(level, mc.renderBuffers().bufferSource(), event.getPoseStack(),
-                        event.getCamera(), partial);
+                // the torn-up blocks are opaque world: drawn before the lens copies its depth, with Iris's batching source too
+                BlackHoleDebrisClient.render(level, WorldRenderBuffers.ordered(mc.renderBuffers().bufferSource()),
+                        event.getPoseStack(), event.getCamera(), partial);
                 BlackHolePass.afterOpaque();
-            } else if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
-                if (BlackHoleState.any()) {
-                    PoseStack.Pose pose = event.getPoseStack() == null ? new PoseStack().last() : event.getPoseStack().last();
-                    BlackHoleInfall.render(level, mc.renderBuffers().bufferSource(), pose, event.getCamera(), partial);
-                }
+            }
+            if (BlackHoleState.any() && WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
+                PoseStack.Pose pose = event.getPoseStack() == null ? new PoseStack().last() : event.getPoseStack().last();
+                BlackHoleInfall.render(level, mc.renderBuffers().bufferSource(), pose, event.getCamera(), partial);
             }
         }
 

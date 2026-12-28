@@ -7,41 +7,42 @@ import java.util.Map;
 import java.util.Set;
 
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraft.world.item.crafting.ShapedRecipe;
-import net.minecraft.world.item.crafting.ShapelessRecipe;
-import net.minecraft.world.item.crafting.StonecutterRecipe;
+import net.neoforged.neoforge.common.Tags;
+import rotp.addons.twoh.overwrite.ScarcityRecipe;
 
-/** The vanilla outputs a stack can be unpacked into without another consumed material. */
+/** The outputs a stack can be unpacked into without another consumed material. */
 final class VanillaUnpacking {
     private VanillaUnpacking() {}
 
-    static Map<Item, Map<Item, Integer>> build(MinecraftServer server) {
+    record Metals(Set<Item> ingots, Set<Item> nuggets) {
+        static Metals read() {
+            var ingots = new HashSet<Item>();
+            var nuggets = new HashSet<Item>();
+            BuiltInRegistries.ITEM.getTagOrEmpty(Tags.Items.INGOTS).forEach(holder -> ingots.add(holder.value()));
+            BuiltInRegistries.ITEM.getTagOrEmpty(Tags.Items.NUGGETS).forEach(holder -> nuggets.add(holder.value()));
+            return new Metals(ingots, nuggets);
+        }
+    }
+
+    static Map<Item, Map<Item, Integer>> build(List<ScarcityRecipe> recipes, Metals metals) {
         var direct = new HashMap<Item, Map<Item, Integer>>();
-        for (var holder : server.getRecipeManager().getRecipes()) {
-            if (!holder.id().getNamespace().equals("minecraft")) continue;
-            var recipe = holder.value();
-            if (!(recipe instanceof ShapedRecipe || recipe instanceof ShapelessRecipe || recipe instanceof StonecutterRecipe)) {
-                continue;
-            }
-            var output = recipe.getResultItem(server.registryAccess());
-            if (output.getCount() < 2 || !vanilla(output.getItem())) continue;
-            var slots = recipe.getIngredients().stream().filter(slot -> !slot.isEmpty()).toList();
+        for (var recipe : recipes) {
+            if (!recipe.ordinary() || recipe.count() < 2) continue;
+            var output = recipe.output();
+            var slots = recipe.slots();
             if (slots.size() == 1) {
-                for (var stack : slots.getFirst().getItems()) {
-                    Item input = stack.getItem();
-                    if (input != output.getItem() && vanilla(input) && (input instanceof BlockItem
-                            || input == Items.IRON_INGOT && output.is(Items.IRON_NUGGET)
-                            || input == Items.GOLD_INGOT && output.is(Items.GOLD_NUGGET))) {
-                        add(direct, input, output.getItem(), output.getCount());
+                for (var id : slots.getFirst().items()) {
+                    Item input = BuiltInRegistries.ITEM.get(id);
+                    if (input != output && (input instanceof BlockItem
+                            || metals.ingots().contains(input) && metals.nuggets().contains(output))) {
+                        add(direct, input, output, recipe.count());
                     }
                 }
-            } else if (output.is(Items.HONEY_BOTTLE) && honeyUnpacking(slots, output.getCount())) {
-                add(direct, Items.HONEY_BLOCK, Items.HONEY_BOTTLE, output.getCount());
+            } else if (output == Items.HONEY_BOTTLE && honeyUnpacking(slots, recipe.count())) {
+                add(direct, Items.HONEY_BLOCK, Items.HONEY_BOTTLE, recipe.count());
             }
         }
 
@@ -55,20 +56,15 @@ final class VanillaUnpacking {
         return Map.copyOf(resolved);
     }
 
-    private static boolean vanilla(Item item) {
-        return BuiltInRegistries.ITEM.getKey(item).getNamespace().equals("minecraft");
-    }
-
-    private static boolean honeyUnpacking(List<Ingredient> slots, int count) {
+    private static boolean honeyUnpacking(List<ScarcityRecipe.Slot> slots, int count) {
         // The reverse recipe returns exactly the empty bottles used to unpack one honey block.
         if (count != 4 || slots.size() != count + 1) return false;
         long bottles = slots.stream().filter(slot -> only(slot, Items.GLASS_BOTTLE)).count();
         return bottles == count && slots.stream().anyMatch(slot -> only(slot, Items.HONEY_BLOCK));
     }
 
-    private static boolean only(Ingredient ingredient, Item item) {
-        var stacks = ingredient.getItems();
-        return stacks.length == 1 && stacks[0].is(item);
+    private static boolean only(ScarcityRecipe.Slot slot, Item item) {
+        return slot.single() && slot.items().equals(List.of(BuiltInRegistries.ITEM.getKey(item)));
     }
 
     private static void add(Map<Item, Map<Item, Integer>> direct, Item input, Item output, int count) {

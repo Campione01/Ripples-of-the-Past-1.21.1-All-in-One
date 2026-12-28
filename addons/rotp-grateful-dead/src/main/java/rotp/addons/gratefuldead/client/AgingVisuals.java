@@ -9,6 +9,9 @@ public final class AgingVisuals {
     private AgingVisuals() {}
 
     public static float blockCurve(float progress) {
+        if (progress <= 0.0F) {
+            return 0.0F;
+        }
         return (float) Math.pow(
                 clamp(progress),
                 1.85D);

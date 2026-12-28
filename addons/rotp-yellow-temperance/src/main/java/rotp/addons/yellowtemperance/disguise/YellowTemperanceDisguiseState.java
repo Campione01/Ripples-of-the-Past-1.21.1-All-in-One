@@ -8,7 +8,7 @@ import javax.annotation.Nullable;
 import io.netty.buffer.ByteBuf;
 
 import rotp.addons.yellowtemperance.YellowTemperanceAddon;
-import net.minecraft.core.UUIDUtil;
+import com.mojang.authlib.GameProfile;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -27,8 +27,9 @@ import net.neoforged.neoforge.attachment.IAttachmentHolder;
 public record YellowTemperanceDisguiseState(
         DisguiseMode mode,
         Optional<ResourceLocation> disguiseId,
-        Optional<UUID> playerId,
-        String playerName,
+        Optional<GameProfile> profile,
+        String typedName,
+        boolean searchHelper,
         Optional<ResourceLocation> besideStand,
         boolean doll,
         boolean protection,
@@ -40,6 +41,7 @@ public record YellowTemperanceDisguiseState(
                     Optional.empty(),
                     Optional.empty(),
                     "",
+                    true,
                     Optional.empty(),
                     false,
                     false,
@@ -51,9 +53,9 @@ public record YellowTemperanceDisguiseState(
     private static final StreamCodec<
             ByteBuf, Optional<ResourceLocation>> OPTIONAL_ID =
             ByteBufCodecs.optional(ResourceLocation.STREAM_CODEC);
-    private static final StreamCodec<ByteBuf, Optional<UUID>>
-            OPTIONAL_UUID =
-            ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC);
+    private static final StreamCodec<ByteBuf, Optional<GameProfile>>
+            OPTIONAL_PROFILE =
+            ByteBufCodecs.optional(ByteBufCodecs.GAME_PROFILE);
 
     public static final StreamCodec<
             RegistryFriendlyByteBuf, YellowTemperanceDisguiseState>
@@ -61,8 +63,9 @@ public record YellowTemperanceDisguiseState(
                     (buffer, state) -> {
                         buffer.writeByte(state.mode().id());
                         OPTIONAL_ID.encode(buffer, state.disguiseId());
-                        OPTIONAL_UUID.encode(buffer, state.playerId());
-                        buffer.writeUtf(state.playerName());
+                        OPTIONAL_PROFILE.encode(buffer, state.profile());
+                        buffer.writeUtf(state.typedName());
+                        buffer.writeBoolean(state.searchHelper());
                         OPTIONAL_ID.encode(buffer, state.besideStand());
                         buffer.writeBoolean(state.doll());
                         buffer.writeBoolean(state.protection());
@@ -70,8 +73,9 @@ public record YellowTemperanceDisguiseState(
                     buffer -> new YellowTemperanceDisguiseState(
                             DisguiseMode.byId(buffer.readByte()),
                             OPTIONAL_ID.decode(buffer),
-                            OPTIONAL_UUID.decode(buffer),
+                            OPTIONAL_PROFILE.decode(buffer),
                             buffer.readUtf(),
+                            buffer.readBoolean(),
                             OPTIONAL_ID.decode(buffer),
                             buffer.readBoolean(),
                             buffer.readBoolean(),
@@ -145,6 +149,20 @@ public record YellowTemperanceDisguiseState(
         }
     }
 
+    public Optional<UUID> playerId() {
+        return profile.map(GameProfile::getId);
+    }
+
+    public String playerName() {
+        return searchHelper ? profile.map(GameProfile::getName).filter(name -> !name.isBlank()).orElse(typedName)
+                : typedName;
+    }
+
+    public YellowTemperanceDisguiseState withPlayer(GameProfile target, String typed, boolean enabled) {
+        return new YellowTemperanceDisguiseState(DisguiseMode.PLAYER, Optional.empty(), Optional.of(target),
+                typed, enabled, besideStand, doll, protection, changedTick, besideShownTick);
+    }
+
     public boolean isEmpty() {
         return mode == DisguiseMode.NONE
                 && besideStand.isEmpty()
@@ -169,8 +187,9 @@ public record YellowTemperanceDisguiseState(
         return new YellowTemperanceDisguiseState(
                 newMode,
                 newDisguiseId,
-                newPlayerId,
+                newPlayerId.map(id -> new GameProfile(id, newPlayerName)),
                 newPlayerName,
+                true,
                 besideStand,
                 doll,
                 protection,
@@ -183,8 +202,9 @@ public record YellowTemperanceDisguiseState(
         return new YellowTemperanceDisguiseState(
                 mode,
                 disguiseId,
-                playerId,
-                playerName,
+                profile,
+                typedName,
+                searchHelper,
                 newBesideStand,
                 doll,
                 protection,
@@ -196,8 +216,9 @@ public record YellowTemperanceDisguiseState(
         return new YellowTemperanceDisguiseState(
                 mode,
                 disguiseId,
-                playerId,
-                playerName,
+                profile,
+                typedName,
+                searchHelper,
                 besideStand,
                 newDoll,
                 protection,
@@ -210,8 +231,9 @@ public record YellowTemperanceDisguiseState(
         return new YellowTemperanceDisguiseState(
                 mode,
                 disguiseId,
-                playerId,
-                playerName,
+                profile,
+                typedName,
+                searchHelper,
                 besideStand,
                 doll,
                 newProtection,
@@ -237,8 +259,9 @@ public record YellowTemperanceDisguiseState(
         return new YellowTemperanceDisguiseState(
                 mode,
                 disguiseId,
-                playerId,
-                playerName,
+                profile,
+                typedName,
+                searchHelper,
                 besideStand,
                 doll,
                 protection,
@@ -249,6 +272,6 @@ public record YellowTemperanceDisguiseState(
     private boolean sameUserLook(YellowTemperanceDisguiseState other) {
         return mode == other.mode
                 && disguiseId.equals(other.disguiseId)
-                && playerId.equals(other.playerId);
+                && playerId().equals(other.playerId());
     }
 }

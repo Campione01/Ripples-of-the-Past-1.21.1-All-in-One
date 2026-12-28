@@ -9,7 +9,7 @@ version="${mod_version}"
 displayName="${mod_name}"
 logoFile="darkbluemoon.png"
 logoBlur=true
-authors="Grasshopper, Day_GeE"
+authors="蚂蚱 (HC_Maza), Day_GeE"
 credits="Grasshopper (Author), Day_GeE (Modeler) | Support: https://ifdian.net/a/mazaNB666"
 description='''${mod_description}
 

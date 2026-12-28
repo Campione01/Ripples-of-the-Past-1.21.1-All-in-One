@@ -1,5 +1,9 @@
 package rotp.addons.echoes.state;
 
+import java.util.Locale;
+
+import javax.annotation.Nullable;
+
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -29,6 +33,7 @@ public final class EchoesAct0Awakening {
     private static final float FAIL_BONUS_MAX = 0.50F;
     public static final long GUARANTEE_TICKS = 10L * 60L * 20L;
     private static final int RESOLVE_EFFECT_TICKS = 2400;
+    private static final String PROBABILITY_KEY = "rotp_echoes.message.echo_prob_";
 
     private EchoesAct0Awakening() {}
 
@@ -65,48 +70,112 @@ public final class EchoesAct0Awakening {
         if (baseChance <= 0.0F) {
             return;
         }
-        int fails = state.act0FailCount();
-        float bonus = Math.min(fails * FAIL_BONUS_PER_FAIL, FAIL_BONUS_MAX);
-        if (player.getRandom().nextFloat() < Math.min(baseChance + bonus, 1.0F)) {
+        if (player.getRandom().nextFloat() < Math.min(baseChance + failBonus(state), 1.0F)) {
             awaken(player, power);
         }
         else {
-            state.setAct0FailCount(fails + 1);
+            state.setAct0FailCount(state.act0FailCount() + 1);
         }
     }
 
     // master calculateChance: by health band, spread over the band's points of health, by the number of enemies
     static float chance(float health, boolean fullHealth, int enemyCount) {
         int hp = Mth.ceil(health);
-        boolean fewEnemies = enemyCount >= 1 && enemyCount <= 3;
-        boolean manyEnemies = enemyCount >= 4;
-        if (hp >= 1 && hp <= 3) {
-            if (fewEnemies) {
-                return splitChance(0.45F, 3, hp, 1, 3);
-            }
-            return manyEnemies ? splitChance(0.55F, 3, hp, 1, 3) : 0.0F;
-        }
-        if (hp >= 4 && hp <= 10) {
-            if (fewEnemies) {
-                return splitChance(0.20F, 7, hp, 4, 10);
-            }
-            return manyEnemies ? splitChance(0.30F, 7, hp, 4, 10) : 0.0F;
-        }
-        if (hp >= 11 && hp <= 20) {
-            if (fullHealth && manyEnemies) {
-                return splitChance(0.40F, 10, hp, 11, 20);
-            }
-            return fewEnemies ? splitChance(0.05F, 10, hp, 11, 20) : 0.0F;
-        }
-        return 0.0F;
+        Tier tier = Tier.of(hp, fullHealth, enemyCount);
+        return tier != null ? tier.chance(hp) : 0.0F;
     }
 
-    private static float splitChance(float totalChance, int totalParts, int hp, int minHp, int maxHp) {
-        if (hp < minHp || hp > maxHp) {
-            return 0.0F;
+    private enum Tier {
+        HP_1_3_FEW("tier_1_3_few", 0.45F, 3, 3),
+        HP_1_3_MANY("tier_1_3_many", 0.55F, 3, 3),
+        HP_4_10_FEW("tier_4_10_few", 0.20F, 7, 10),
+        HP_4_10_MANY("tier_4_10_many", 0.30F, 7, 10),
+        HP_11_20_FULL_MANY("tier_11_20_full_many", 0.40F, 10, 20),
+        HP_11_20_FEW("tier_11_20_few", 0.05F, 10, 20);
+
+        private final String key;
+        private final float totalChance;
+        private final int totalParts;
+        private final int maxHp;
+
+        Tier(String key, float totalChance, int totalParts, int maxHp) {
+            this.key = key;
+            this.totalChance = totalChance;
+            this.totalParts = totalParts;
+            this.maxHp = maxHp;
         }
-        int parts = Mth.clamp(maxHp - hp + 1, 1, totalParts);
-        return totalChance * parts / totalParts;
+
+        @Nullable
+        private static Tier of(int hp, boolean fullHealth, int enemyCount) {
+            boolean fewEnemies = enemyCount >= 1 && enemyCount <= 3;
+            boolean manyEnemies = enemyCount >= 4;
+            if (hp >= 1 && hp <= 3) {
+                return fewEnemies ? HP_1_3_FEW : manyEnemies ? HP_1_3_MANY : null;
+            }
+            if (hp >= 4 && hp <= 10) {
+                return fewEnemies ? HP_4_10_FEW : manyEnemies ? HP_4_10_MANY : null;
+            }
+            if (hp >= 11 && hp <= 20) {
+                return fullHealth && manyEnemies ? HP_11_20_FULL_MANY : fewEnemies ? HP_11_20_FEW : null;
+            }
+            return null;
+        }
+
+        private int parts(int hp) {
+            return Mth.clamp(maxHp - hp + 1, 1, totalParts);
+        }
+
+        private float chance(int hp) {
+            return totalChance * parts(hp) / totalParts;
+        }
+    }
+
+    /**
+     * master sendProbabilityInfo and sendCurrentTierDetail: the user's chance to hatch, line by line in the chat. The
+     * parts shown are the ones the chance is reckoned with; the master's lines counted every band from 20 health down.
+     */
+    public static void sendProbabilityInfo(ServerPlayer player) {
+        EchoesUserState state = RotpEchoes.userState(player);
+        float health = player.getHealth();
+        boolean fullHealth = health >= player.getMaxHealth();
+        int enemyCount = countNearbyEnemies(player);
+        float baseChance = chance(health, fullHealth, enemyCount);
+        float bonus = failBonus(state);
+        sendLine(player, "health", health, player.getMaxHealth());
+        sendLine(player, "full_health", fullHealth ? "true" : "false");
+        sendLine(player, "enemies", enemyCount);
+        sendLine(player, "fail_count", state.act0FailCount());
+        sendLine(player, "fail_bonus", percent(bonus));
+        sendLine(player, "base", percent(baseChance));
+        sendLine(player, "current", percent(Math.min(baseChance + bonus, 1.0F)));
+        // the master has no cooldown any more and writes this number himself
+        sendLine(player, "cooldown", "0.00");
+        if (state.act0Since() != Long.MIN_VALUE) {
+            long elapsedTicks = player.level().getGameTime() - state.act0Since();
+            sendLine(player, "guarantee", Math.max(0L, (GUARANTEE_TICKS - elapsedTicks) / 20L));
+        }
+        int hp = Mth.ceil(health);
+        Tier tier = Tier.of(hp, fullHealth, enemyCount);
+        if (tier == null) {
+            sendLine(player, "no_tier");
+            return;
+        }
+        sendLine(player, "current_tier", Component.translatable(PROBABILITY_KEY + tier.key));
+        sendLine(player, "tier_total", percent(tier.totalChance), tier.totalParts);
+        sendLine(player, "tier_parts", tier.parts(hp), tier.totalParts);
+        sendLine(player, "tier_actual", percent(tier.chance(hp)));
+    }
+
+    private static void sendLine(ServerPlayer player, String line, Object... values) {
+        player.displayClientMessage(Component.translatable(PROBABILITY_KEY + line, values), false);
+    }
+
+    private static String percent(float share) {
+        return String.format(Locale.ROOT, "%.2f", share * 100.0F);
+    }
+
+    private static float failBonus(EchoesUserState state) {
+        return Math.min(state.act0FailCount() * FAIL_BONUS_PER_FAIL, FAIL_BONUS_MAX);
     }
 
     private static int countNearbyEnemies(ServerPlayer player) {

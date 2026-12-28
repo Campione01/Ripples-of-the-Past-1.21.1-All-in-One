@@ -22,15 +22,15 @@ abstract class MihArrowHitMixin {
     @Inject(method = "onHitEntity", at = @At("HEAD"), cancellable = true)
     private void mih$awakenBeforeDamage(EntityHitResult hit, CallbackInfo callback) {
         StandArrowEntity arrow = (StandArrowEntity) (Object) this;
-        if (arrow.level() instanceof ServerLevel level && arrow.getOwner() instanceof LivingEntity user) {
+        if (arrow.level() instanceof ServerLevel level) {
+            LivingEntity user = arrow.getOwner() instanceof LivingEntity living ? living : null;
             if (!MihAwakening.tryArrow(user, hit.getEntity())) {
                 TlmCompat.explainArrowRefusal(user, hit.getEntity());
                 return;
             }
-            // Preserve the two wear points and return motion of a surviving hit, without fire or damage.
             loyaltyLogic.onEntityHit();
             wearArrow(level, user);
-            if (!arrow.isRemoved()) {
+            if (hit.getEntity().isAlive() && !arrow.isRemoved()) {
                 wearArrow(level, user);
             }
             arrow.deflect(ProjectileDeflection.REVERSE, hit.getEntity(), user, false);

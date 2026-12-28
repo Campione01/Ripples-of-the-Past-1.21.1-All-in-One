@@ -58,7 +58,8 @@
       "functions": [
         {
           "function": "rotp_d4c:issue_corpse_part",
-          "base_chance": 0.09
+          "base_chance": 0.09,
+          "setting": "rotp_d4c:chest_corpse_parts"
         }
       ]
     }

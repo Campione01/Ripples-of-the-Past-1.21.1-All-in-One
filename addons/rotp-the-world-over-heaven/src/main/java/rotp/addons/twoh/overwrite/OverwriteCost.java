@@ -2,6 +2,7 @@ package rotp.addons.twoh.overwrite;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import java.util.Objects;
 
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.RealmPrice;
@@ -10,6 +11,13 @@ import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.RealmPrice;
 public final class OverwriteCost {
     public static final OverwriteCost DEFAULT = new OverwriteCost(OverwriteTuning.DEFAULT);
     public static final double DEFAULT_ITEM_CREATION_UNIT = 0.05;
+    private static final long SHORT_TICKS = 60 * 20;
+    private static final long MIDDLE_TICKS = 300 * 20;
+    private static final long LASTING_TICKS = 3600 * 20;
+    /** Up to this scarcity an item costs its plain price; above it the price rises with the root. */
+    private static final double ORDINARY_SCARCITY = 8;
+    /** For every further block of an area that only looks different. That can do nothing. */
+    private static final double FURTHER_LOOK_SOULS = 1;
 
     private final OverwriteTuning tuning;
 
@@ -17,7 +25,8 @@ public final class OverwriteCost {
         this.tuning = Objects.requireNonNull(tuning);
     }
 
-    public enum LivingKind { BOSS, STAND_USER, PLAYER, HUMANOID, MONSTER, OTHER }
+    /** {@code SELF}: the writer himself, whatever else he is. */
+    public enum LivingKind { BOSS, STAND_USER, PLAYER, HUMANOID, MONSTER, OTHER, SELF }
 
     public enum ItemRarity { COMMON, UNCOMMON, RARE, EPIC }
 
@@ -51,6 +60,15 @@ public final class OverwriteCost {
         public Price plus(Price other) {
             return new Price(rawSouls + other.rawSouls, positiveBase || other.positiveBase);
         }
+
+        public Price times(double factor) {
+            return new Price(factor == 0 ? 0 : rawSouls * factor, positiveBase);
+        }
+    }
+
+    /** A share, from 0 to 1, of a price in souls; rounded up, as every price is. */
+    public static long share(long souls, double share) {
+        return share == 1 ? souls : new Price(souls, souls > 0).times(share).souls();
     }
 
     /** The two parts of a form change, with any realm discount already applied to creation. */
@@ -80,10 +98,20 @@ public final class OverwriteCost {
             case PLAYER -> living.player();
             case HUMANOID -> living.humanoid();
             case MONSTER -> living.monster();
-            case OTHER -> living.other();
+            case OTHER, SELF -> living.other();
         };
         double mass = Math.clamp(Math.sqrt(maxHealth / living.massReference()), living.massMin(), living.massMax());
-        return kindFactor * mass;
+        // What he does to his own body is no attack: a big one does not cost him more.
+        return kindFactor * (kind == LivingKind.SELF && !beneficial ? Math.min(1, mass) : mass);
+    }
+
+    /**
+     * The part of its price until restored that a write costs when it lasts {@code ticks}; 0 lasts until restored, and an
+     * hour is as good as that. On others a minute can already decide a fight, so at least half is paid.
+     */
+    public static double timeFactor(long ticks, boolean onOthers) {
+        double factor = ticks <= 0 || ticks >= LASTING_TICKS ? 1 : ticks <= SHORT_TICKS ? 0.25 : ticks <= MIDDLE_TICKS ? 0.5 : 0.75;
+        return onOthers ? Math.max(0.5, factor) : factor;
     }
 
     public static double magnitudeFactor(double magnitude, double reference, double exponent) {
@@ -123,28 +151,41 @@ public final class OverwriteCost {
         return scaled(baseCost, magnitudeFactor * targetFactor * units * shapeFactor, realmFactor, costMultiplier);
     }
 
+    /** A grant may span several linked subjects. Only a per-subject grant uses every mass separately. */
+    public Price external(double base, double magnitude, double factor, int units, double primaryFactor,
+            List<Double> subjectFactors, double realmFactor, double multiplier) {
+        if (base == 0) return Price.FREE;
+        double scale = magnitude * factor;
+        if (units == 1 || units != subjectFactors.size()) {
+            return price(base, scale, primaryFactor, units, false, realmFactor, multiplier);
+        }
+        Price total = Price.FREE;
+        for (double subjectFactor : subjectFactors) {
+            total = total.plus(price(base, scale, subjectFactor, 1, false, realmFactor, multiplier));
+        }
+        return total;
+    }
+
     /** Sums prices for distinct assignments, which each have their own final ceiling. */
     public static long sumAssignmentSouls(long subtotal, long assignmentSouls) {
         return subtotal + Math.min(assignmentSouls, Long.MAX_VALUE - subtotal);
-    }
-
-    public int requiredTicks(long souls) {
-        return chargeTicks(souls, tuning.charge());
     }
 
     public int overHeavenRequiredTicks() {
         return tuning.overHeavenChargeTicks();
     }
 
+    /** A point of health costs the same in every body, as it does when it is written as a value. */
     public Price heal(double basePerHealth, double chosenAmount, double health, double maxHealth,
-            double targetFactor, double realmFactor, double multiplier) {
-        return scaled(basePerHealth, healAmount(chosenAmount, health, maxHealth) * targetFactor, realmFactor, multiplier);
+            double realmFactor, double multiplier) {
+        return scaled(basePerHealth, healAmount(chosenAmount, health, maxHealth), realmFactor, multiplier);
     }
 
     public Price restoreFull(double basePerHealth, double chosenAmount, double health, double maxHealth,
             double targetFactor, double realmFactor, double multiplier) {
-        double baseCost = basePerHealth * healAmount(chosenAmount, health, maxHealth) + tuning.vital().restoreFullExtra();
-        return scaled(baseCost, targetFactor, realmFactor, multiplier);
+        double baseCost = basePerHealth * healAmount(chosenAmount, health, maxHealth)
+                + tuning.vital().restoreFullExtra() * targetFactor;
+        return scaled(baseCost, 1, realmFactor, multiplier);
     }
 
     public static double healAmount(double chosenAmount, double health, double maxHealth) {
@@ -152,23 +193,41 @@ public final class OverwriteCost {
     }
 
     public Price eraseLiving(LivingKind kind, double health, double maxHealth, double multiplier) {
-        return eraseLiving(kind, health, maxHealth, 1, 1, multiplier);
+        // Two lives, each rounded up. Floating-point scaling preserves Price's saturation.
+        long life = lifePrice(kind, health, maxHealth, multiplier).souls();
+        return new Price(Math.max(120, 2.0 * life), true);
+    }
+
+    /** One life at the health it has now, unrounded: every way to take it costs this. */
+    public Price lifePrice(LivingKind kind, double health, double maxHealth, double multiplier) {
+        var erase = tuning.erase();
+        double healthFactor = erase.healthBase() + erase.healthScale() * (health / maxHealth);
+        double base = switch (kind) {
+            case BOSS, STAND_USER, PLAYER, SELF -> erase.livingBase();
+            case HUMANOID, MONSTER, OTHER -> erase.ordinaryLivingBase();
+        };
+        return scaled(base, livingFactor(kind, maxHealth, false) * healthFactor, 1, multiplier);
     }
 
     public Price infuseLiving(LivingKind kind, double health, double maxHealth, double realmFactor, double multiplier) {
-        return eraseLiving(kind, health, maxHealth, 0.5, realmFactor, multiplier);
+        return lifePrice(kind, health, maxHealth, multiplier).times(realmFactor);
     }
 
-    private Price eraseLiving(LivingKind kind, double health, double maxHealth, double fraction, double realmFactor,
-            double multiplier) {
-        var erase = tuning.erase();
-        double healthFraction = health / maxHealth;
-        double healthFactor = erase.healthBase() + erase.healthScale() * healthFraction;
-        double base = switch (kind) {
-            case BOSS, STAND_USER, PLAYER -> erase.livingBase();
-            default -> erase.ordinaryLivingBase();
-        };
-        return scaled(base, livingFactor(kind, maxHealth, false) * healthFactor * fraction, realmFactor, multiplier);
+    /** What {@code points} of health are worth of the whole life, at most all of it. */
+    public Price harmLiving(LivingKind kind, double points, double maxHealth, double realmFactor, double multiplier) {
+        return lifePrice(kind, maxHealth, maxHealth, multiplier).times(Math.min(1, points / maxHealth) * realmFactor);
+    }
+
+    /**
+     * Sending another being away: never more than erasing it would cost. {@code falls}: into the air, which takes its
+     * life as well, and a life has no Heaven's price.
+     */
+    public Price banishLiving(double base, double distanceFactor, LivingKind kind, double health, double maxHealth,
+            boolean falls, double realmFactor, double multiplier) {
+        Price way = price(base, distanceFactor, livingFactor(kind, maxHealth, false), 1, false, 1, multiplier);
+        double most = eraseLiving(kind, health, maxHealth, multiplier).rawSouls();
+        Price sent = new Price(Math.min(way.rawSouls(), most), way.positiveBase()).times(realmFactor);
+        return falls ? sent.plus(lifePrice(kind, health, maxHealth, multiplier)) : sent;
     }
 
     public Price eraseBlock(double destroySpeed, int units, boolean multiBlock, double multiplier) {
@@ -220,14 +279,16 @@ public final class OverwriteCost {
             case RARE -> 4;
             case EPIC -> throw new IllegalArgumentException("Epic items cannot be created");
         };
+        double rising = Math.max(1, Math.sqrt(scarcity / ORDINARY_SCARCITY));
         BigDecimal marginal = BigDecimal.valueOf(unit).multiply(BigDecimal.valueOf(scarcity))
+                .multiply(BigDecimal.valueOf(rising))
                 .multiply(BigDecimal.valueOf((long) rarityFactor * count))
                 .multiply(BigDecimal.valueOf(63L + 2L * before + count))
                 .divide(BigDecimal.valueOf(64), 0, rounding);
         return Math.max(1, marginal.min(BigDecimal.valueOf(Long.MAX_VALUE)).longValueExact());
     }
 
-    /** Pass an erase quote using the form multiplier for a living source, and {@link Price#FREE} otherwise. */
+    /** Pass what giving up its body costs for living sources and {@link Price#FREE} otherwise. */
     public FormPrice form(FormKind source, FormKind result, double scarcity, int units, double resultLivingFactor,
             boolean multiBlock, Price sourceErase, double realmFactor, double multiplier) {
         double resultFactor = result == FormKind.LIFE ? Math.max(tuning.form().minResultFactor(), resultLivingFactor) : 1;
@@ -237,9 +298,29 @@ public final class OverwriteCost {
         return new FormPrice(source == FormKind.LIFE ? sourceErase : Price.FREE, creation);
     }
 
+    /**
+     * Another picture and nothing else. It costs the same whatever it shows, for a look can do nothing.
+     *
+     * @param targetFactor of the being that gets it; 1 for a thing
+     * @param time         the share of the price until it is undone, see {@link #timeFactor}
+     */
+    public Price look(double targetFactor, double time, double realmFactor, double multiplier) {
+        return scaled(tuning.form().base(), targetFactor * time, realmFactor, multiplier);
+    }
+
+    /**
+     * {@link #look} for all the blocks of an area at once.
+     *
+     * @param blocks at least 1; a door, a bed or a double chest is one
+     */
+    public Price looks(int blocks, double time, double multiplier) {
+        return scaled(tuning.form().base() + FURTHER_LOOK_SOULS * (blocks - 1), time, 1, multiplier);
+    }
+
+    /** A life costs the same whether it is given back or taken. */
     public Price revive(LivingKind kind, double snapshotMaxHealth, boolean ownFollower, double multiplier) {
         LivingKind pricedKind = ownFollower && kind != LivingKind.BOSS ? LivingKind.OTHER : kind;
-        return scaled(tuning.vital().reviveBase(), livingFactor(pricedKind, snapshotMaxHealth, false), 1, multiplier);
+        return lifePrice(pricedKind, snapshotMaxHealth, snapshotMaxHealth, multiplier);
     }
 
     public Price restoreTruth(long originalSouls) {
@@ -299,6 +380,7 @@ public final class OverwriteCost {
         if (unbreakablePrice < 0 || extra < 0 || originalMax <= 0 || maxFactor < 1) {
             throw new IllegalArgumentException("Invalid extra durability price input");
         }
+        if (extra == 0) return 0;
         double ratio = (double) extra / originalMax;
         return new Price(unbreakablePrice * 0.8 * ratio / maxFactor, true).souls();
     }
@@ -375,10 +457,6 @@ public final class OverwriteCost {
 
     public Price worldRealm(double base, double realmFactor, double multiplier) {
         return scaled(base, 1, realmFactor, multiplier);
-    }
-
-    public int worldRequiredTicks(long souls, boolean realmScope) {
-        return realmScope ? tuning.world().realmChargeTicks() : chargeTicks(souls, tuning.worldCharge());
     }
 
     public double oreScarcity(double expectedPerChunk) {
@@ -468,30 +546,23 @@ public final class OverwriteCost {
         return Math.round(floor * Math.max(1, strength) * standFactor);
     }
 
-    public long creditedIncome(long base, boolean overwriteKill, boolean reducedSource, boolean realmBound,
-            double multiplier) {
+    public long creditedIncome(long base, boolean overwriteKill, boolean realmBound, double multiplier) {
         if (realmBound || base == 0 || multiplier == 0) return 0;
-        if (!overwriteKill && !reducedSource && multiplier == 1) return base;
+        if (!overwriteKill && multiplier == 1) return base;
         var income = tuning.income();
         BigDecimal credited = BigDecimal.valueOf(base);
-        if (overwriteKill) credited = scaleIncome(credited, income.overwriteFactor(), RoundingMode.HALF_UP);
-        if (reducedSource) credited = scaleIncome(credited, income.reducedFactor(), RoundingMode.FLOOR);
-        if (multiplier != 1) credited = scaleIncome(credited, multiplier, RoundingMode.HALF_UP);
+        if (overwriteKill) credited = scaleIncome(credited, income.overwriteFactor());
+        if (multiplier != 1) credited = scaleIncome(credited, multiplier);
         return credited.min(BigDecimal.valueOf(Long.MAX_VALUE)).longValueExact();
     }
 
-    private static BigDecimal scaleIncome(BigDecimal amount, double factor, RoundingMode rounding) {
-        return amount.multiply(BigDecimal.valueOf(factor)).setScale(0, rounding);
+    private static BigDecimal scaleIncome(BigDecimal amount, double factor) {
+        return amount.multiply(BigDecimal.valueOf(factor)).setScale(0, RoundingMode.HALF_UP);
     }
 
     private static Price scaled(double base, double factor, double realmFactor, double multiplier) {
         if (base == 0) return Price.FREE;
         double raw = factor == 0 || realmFactor == 0 || multiplier == 0 ? 0 : base * factor * realmFactor * multiplier;
         return new Price(raw, base > 0);
-    }
-
-    private static int chargeTicks(long souls, OverwriteTuning.Charge charge) {
-        long ticks = Math.round(charge.baseTicks() + charge.sqrtFactor() * Math.sqrt(souls));
-        return Math.clamp(ticks, charge.minTicks(), charge.maxTicks());
     }
 }

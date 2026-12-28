@@ -39,9 +39,18 @@ public final class EmperorFireRules {
 
     public static float shotDamage(
             boolean burst, boolean resolve) {
+        return shotDamage(burst, resolve, RESOLVE_BURST_DAMAGE);
+    }
+
+    public static float shotDamage(
+            boolean burst, boolean resolve, double basePower) {
         if (!burst) {
             return NORMAL_DAMAGE;
         }
-        return resolve ? RESOLVE_BURST_DAMAGE : BURST_DAMAGE;
+        return (float) (resolve ? basePower : basePower / 2.0D);
+    }
+
+    public static float shotSpeed(double baseAttackSpeed) {
+        return (float) (baseAttackSpeed / 6.0D);
     }
 }

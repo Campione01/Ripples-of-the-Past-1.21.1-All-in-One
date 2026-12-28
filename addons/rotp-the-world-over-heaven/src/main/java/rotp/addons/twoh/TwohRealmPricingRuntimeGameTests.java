@@ -1,5 +1,6 @@
 package rotp.addons.twoh;
 
+import java.io.IOException;
 import java.util.List;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -26,7 +27,8 @@ public final class TwohRealmPricingRuntimeGameTests {
     private TwohRealmPricingRuntimeGameTests() {}
 
     @GameTest(template = "empty", batch = "twoh_realm_overwrite_pricing")
-    public static void realmPriceChargesForBlindnessAndTheBoundEffectLeavesWithTheSession(GameTestHelper helper) {
+    public static void realmPriceChargesForBlindnessAndTheBoundEffectLeavesWithTheSession(GameTestHelper helper) throws IOException {
+        TwohRealmGameTests.heavenLevel(helper.getLevel());
         var owner = new TwohMockPlayer(helper);
         var target = new TwohMockPlayer(helper);
         NetworkRegistry.configureMockConnection(owner.connection.getConnection());
@@ -51,13 +53,13 @@ public final class TwohRealmPricingRuntimeGameTests {
             var permanent = new TwohOverwriteOrder(id, TargetMode.CROSSHAIR, 1, "", "minecraft:blindness", true, null);
             long startSouls = 2_000;
             TwohSoulEnergy.set(owner, startSouls);
-            var priced = TwohOverwriteRuntime.check(owner, binding, temporary);
-            var full = TwohOverwriteRuntime.check(owner, binding, permanent);
+            var priced = TwohOverwriteChecks.check(owner, binding, temporary);
+            var full = TwohOverwriteChecks.check(owner, binding, permanent);
             helper.assertTrue(priced.code() == Code.OK && full.code() == Code.OK,
                     "The pricing fixture refused a blindness quote: " + priced + " / " + full);
             helper.assertTrue(priced.cost() == 8 && full.cost() == 80,
                     "Blindness did not quote 8 temporary and 80 permanent: " + priced + " / " + full);
-            var result = TwohOverwriteRuntime.write(owner, binding, new TargetRef(TargetKind.CROSSHAIR, -1), temporary);
+            var result = TwohOverwriteWrites.write(owner, binding, new TargetRef(TargetKind.CROSSHAIR, -1), temporary);
             helper.assertValueEqual(result.code(), ResultCode.SUCCESS, "The immediate realm blindness write");
             var state = OverwriteStates.records(target).stream().filter(record -> record.operation().equals(id)).findFirst();
             helper.assertTrue(TwohSoulEnergy.get(owner) == startSouls - priced.cost() && target.hasEffect(MobEffects.BLINDNESS)

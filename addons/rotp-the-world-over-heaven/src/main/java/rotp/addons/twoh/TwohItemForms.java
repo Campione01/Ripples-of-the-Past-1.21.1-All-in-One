@@ -3,16 +3,17 @@ package rotp.addons.twoh;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
@@ -20,14 +21,20 @@ import rotp.addons.twoh.ItemCreation.Refusal;
 import rotp.addons.twoh.api.EraseProbe;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteTargetLock.Resolution;
+import rotp.addons.twoh.overwrite.conversion.ConversionResult;
+import rotp.addons.twoh.overwrite.conversion.ConversionService;
+import rotp.addons.twoh.overwrite.conversion.ConversionService.RecordView;
+import rotp.addons.twoh.overwrite.conversion.FormAnswers;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.FormTarget;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
-import rotp.core.api.history.SilentBlocks;
+import rotp.addons.twoh.overwrite.undo.WriteRun;
 
 /** Single-source FORM operations with an item result. The caller owns charging and accounting. */
 final class TwohItemForms {
     private static final ResourceLocation FORM = TheWorldOverHeavenAddon.id("form");
+    /** How far off its wall what hung there drops, in blocks; as when the game drops it. */
+    private static final double OFF_THE_WALL_BLOCKS = 0.15;
 
     private TwohItemForms() {}
 
@@ -39,14 +46,30 @@ final class TwohItemForms {
         if (code != Code.OK) {
             return new Preparation(code, null, null);
         }
-        ItemEntity sourceItem = target.entity() instanceof ItemEntity item ? item : null;
-        int count = sourceItem == null ? 1
-                : Math.min(sourceItem.getItem().getCount(), output.getDefaultInstance().getMaxStackSize());
+        int count = target.entity() instanceof ItemEntity drop
+                ? Math.min(drop.getItem().getCount(), output.getDefaultInstance().getMaxStackSize()) : 1;
         Refusal refusal = changeRefusal(actor, output, count);
         if (refusal != null) {
             return new Preparation(refusalCode(refusal), refusal, null);
         }
-        return new Preparation(Code.OK, null, new Plan(actor, target, sourceItem, output, count, false));
+        var being = ObjectErasure.being(actor.serverLevel(), target).map(RecordView::id).orElse(null);
+        if (being != null) {
+            code = TwohLivingForms.code(ConversionService.reshapeRefusal(actor, being, form(output), origin(target)));
+            if (code != Code.OK) {
+                return new Preparation(code, null, null);
+            }
+        }
+        return new Preparation(Code.OK, null, new Plan(actor, target, output, count, false, being));
+    }
+
+    private static ConversionResult form(Item item) {
+        return new ConversionResult(ConversionResult.Kind.ITEM, BuiltInRegistries.ITEM.getKey(item));
+    }
+
+    private static Vec3 origin(Resolution target) {
+        var thing = target.entity();
+        if (thing == null) return Vec3.atCenterOf(target.position());
+        return thing instanceof HangingEntity hung ? hung.position().relative(hung.getDirection(), OFF_THE_WALL_BLOCKS) : thing.position();
     }
 
     static Preparation prepareCreation(ServerPlayer actor, Resolution target, Item output, int requested) {
@@ -59,17 +82,18 @@ final class TwohItemForms {
         if (refusal != null) {
             return new Preparation(refusalCode(refusal), refusal, null);
         }
-        return new Preparation(Code.OK, null, new Plan(actor, target, null, output, count, true));
+        return new Preparation(Code.OK, null, new Plan(actor, target, output, count, true, null));
     }
 
-    private static int creationCount(ServerPlayer actor, Item item, int requested) {
+    /** How many of these his parts of the Corpse let him make at once, at most {@code requested}. */
+    static int creationCount(ServerPlayer actor, Item item, int requested) {
         int stackCount = Math.max(0, Math.min(requested, item.getDefaultInstance().getMaxStackSize()));
         var params = TwohCorpseLimits.formParams(FormTarget.EMPTY, FormTarget.ITEM, false, 0.0, stackCount);
         var decision = TwohCorpseLimits.check(actor, FORM, params);
         return decision.status() == TwohCorpseLimits.Status.DENY ? 0 : decision.params().targetCount();
     }
 
-    private static @Nullable Refusal creationRefusal(ServerPlayer actor, Item item, int count) {
+    static @Nullable Refusal creationRefusal(ServerPlayer actor, Item item, int count) {
         Refusal refusal = ItemCreation.releaseRefusal(actor, item, count);
         if (refusal != null) {
             return refusal;
@@ -103,24 +127,28 @@ final class TwohItemForms {
         private final UUID author;
         private final @Nullable BlockPos block;
         private final @Nullable BlockState state;
-        private final @Nullable UUID itemId;
+        /** The thing it is made of; null for a block or for nothing. */
+        private final @Nullable UUID thing;
+        /** What that is, if it is a drop. */
         private final ItemStack original;
         private final Item item;
         private final int count;
         private final boolean creation;
+        /** The newest overwrite of the being that the block or the thing is. */
+        private final @Nullable UUID being;
         private boolean attempted;
 
-        private Plan(ServerPlayer actor, Resolution target, @Nullable ItemEntity sourceItem, Item item, int count,
-                boolean creation) {
+        private Plan(ServerPlayer actor, Resolution target, Item item, int count, boolean creation, @Nullable UUID being) {
             dimension = actor.serverLevel().dimension();
             author = actor.getUUID();
             block = target.position() != null ? target.position().immutable() : null;
             state = target.state();
-            itemId = sourceItem != null ? sourceItem.getUUID() : null;
-            original = sourceItem != null ? sourceItem.getItem().copy() : ItemStack.EMPTY;
+            thing = target.entity() != null ? target.entity().getUUID() : null;
+            original = target.entity() instanceof ItemEntity drop ? drop.getItem().copy() : ItemStack.EMPTY;
             this.item = item;
             this.count = count;
             this.creation = creation;
+            this.being = being;
         }
 
         Item item() {
@@ -131,12 +159,8 @@ final class TwohItemForms {
             return count;
         }
 
-        boolean createsItem() {
-            return creation;
-        }
-
         /** Commit once, on the server thread, with the caller's freshly revalidated lock resolution. */
-        Commit commit(ServerPlayer actor, Resolution target) {
+        Commit commit(ServerPlayer actor, Resolution target, WriteRun run) {
             ServerLevel level = actor.serverLevel();
             if (attempted || !author.equals(actor.getUUID()) || !dimension.equals(level.dimension())) {
                 return rejected(Code.TARGET_LOST);
@@ -156,9 +180,15 @@ final class TwohItemForms {
                 }
             }
 
-            ItemEntity sourceItem = target.entity() instanceof ItemEntity source ? source : null;
-            Vec3 origin = sourceItem != null ? sourceItem.position() : Vec3.atCenterOf(block);
-            var stack = new ItemStack(item, count);
+            Vec3 origin = origin(target);
+            if (being != null) {
+                var outcome = ConversionService.reshape(actor, being, form(item), FormAnswers.NONE.withSeconds(run.seconds()), origin,
+                        run.realm());
+                return new Commit(TwohLivingForms.code(outcome.code()), null, (ItemEntity) outcome.representation());
+            }
+            var source = target.entity();
+            var stood = source == null ? null : source.position();
+            var stack = run.timed(item.getDefaultInstance().copyWithCount(count));
             var drop = new ItemEntity(level, origin.x, origin.y, origin.z, stack.copy());
             // The join event may veto or change the source. Keep the new item inert until the source is consumed.
             drop.setNeverPickUp();
@@ -173,19 +203,19 @@ final class TwohItemForms {
                 if (refusal != null) {
                     return refusal;
                 }
-                if (sourceItem != null) {
-                    if (!origin.equals(sourceItem.position())) {
+                if (source != null) {
+                    if (!source.position().equals(stood)) {
                         return rejected(Code.TARGET_LOST);
                     }
                     // A fresh entity does not inherit the source's revive/death-drop or other persistent metadata.
-                    sourceItem.discard();
-                    if (!sourceItem.isRemoved()) {
+                    if (!run.take(source)) {
                         return rejected(Code.PROTECTED);
                     }
                 }
-                else if (!creation && !SilentBlocks.set(level, block, Blocks.AIR.defaultBlockState())) {
+                else if (!creation && !run.erase(block)) {
                     return rejected(Code.TARGET_LOST);
                 }
+                run.made(drop);
                 committed = true;
                 drop.setDefaultPickUpDelay();
                 return new Commit(Code.OK, null, drop);
@@ -204,10 +234,10 @@ final class TwohItemForms {
             if (code != Code.OK) {
                 return rejected(code);
             }
-            boolean sameSource = itemId != null
-                    ? target.entity() instanceof ItemEntity source && itemId.equals(source.getUUID())
-                        && ItemStack.matches(original, source.getItem())
-                    : target.entity() == null && block.equals(target.position()) && state == target.state();
+            var source = target.entity();
+            boolean sameSource = thing == null ? source == null && block.equals(target.position()) && state == target.state()
+                    : source != null && thing.equals(source.getUUID())
+                        && ItemStack.matches(original, source instanceof ItemEntity drop ? drop.getItem() : ItemStack.EMPTY);
             if (!sameSource) {
                 return rejected(Code.TARGET_LOST);
             }
@@ -242,11 +272,7 @@ final class TwohItemForms {
         }
         ServerLevel level = actor.serverLevel();
         if (target.entity() != null) {
-            if (!(target.entity() instanceof ItemEntity source)) {
-                return Code.WRONG_TARGET;
-            }
-            if (!source.isAlive() || source.level() != level
-                    || level.getEntity(source.getUUID()) != source || source.getItem().isEmpty()) {
+            if (!ObjectErasure.isThere(level, target.entity())) {
                 return Code.TARGET_LOST;
             }
         }
@@ -262,7 +288,7 @@ final class TwohItemForms {
             }
         }
         // Reuse the single-object source gate, including block items, inventories, and sided capabilities.
-        return ObjectErasure.quote(actor, target).code();
+        return ObjectErasure.gate(actor, target);
     }
 
     private static Code refusalCode(Refusal refusal) {

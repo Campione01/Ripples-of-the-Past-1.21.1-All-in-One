@@ -71,7 +71,7 @@ public final class KingCrimsonNullification {
         List<Holder<MobEffect>> wounds = List.of(KingCrimsonAddon.BLEEDING, KingCrimsonAddon.GAPING_WOUND,
                 KingCrimsonAddon.MANGLED_BODY, KingCrimsonAddon.HALF_BLINDNESS_LEFT, KingCrimsonAddon.HALF_BLINDNESS_RIGHT);
         for (LivingEntity living : event.getLevel().getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                living -> living.isAlive() && !event.isCastersOwn(living))) {
+                living -> living.isAlive() && (living == event.getTarget() || !event.isCastersOwn(living)))) {
             for (Holder<MobEffect> wound : wounds) {
                 living.removeEffect(wound);
             }

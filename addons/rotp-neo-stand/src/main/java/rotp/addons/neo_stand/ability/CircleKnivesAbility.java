@@ -2,6 +2,9 @@ package rotp.addons.neo_stand.ability;
 
 import java.util.Comparator;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.ability.AbilityId;
@@ -63,19 +66,20 @@ public final class CircleKnivesAbility
                 return;
             }
 
-            LivingEntity target = nearestConeTarget(user);
+            StandUserSize.Snapshot size = StandUserSize.stand(user);
+            Entity target = nearestConeTarget(user, 15.0D * size.rangeScale());
             Vec3 targetPoint = target != null
                     ? target.position().add(
                             0.0D,
                             target.getBbHeight() * 0.5D,
                             0.0D)
                     : user.position().add(
-                            user.getLookAngle().scale(10.0D));
+                            user.getLookAngle().scale(10.0D * size.rangeScale()));
             RandomSource random = serverLevel.getRandom();
             for (int index = 0; index < KNIFE_COUNT; index++) {
                 Vec3 spawn = targetPoint.add(
                         randomSphereOffset(
-                                random, SPHERE_RADIUS));
+                                random, SPHERE_RADIUS * size.moveSizeScale()));
                 DelayedKnife knife = new DelayedKnife(
                         serverLevel,
                         user,
@@ -90,24 +94,24 @@ public final class CircleKnivesAbility
                     ability, StandPower.get(user), STAMINA_COST, false);
         }
 
-        private LivingEntity nearestConeTarget(
-                LivingEntity user) {
+        private Entity nearestConeTarget(
+                LivingEntity user, double range) {
             Vec3 look = user.getLookAngle().normalize();
-            AABB search = user.getBoundingBox().inflate(15.0D);
+            AABB search = user.getBoundingBox().inflate(range);
             double minimumDot =
                     Math.cos(Math.toRadians(12.5D));
-            return level().getEntitiesOfClass(
-                            LivingEntity.class,
-                            search,
-                            candidate -> candidate != user
-                                    && candidate.isAlive()
-                                    && !candidate.isAlliedTo(user)
-                                    && candidate.position()
+            return TargetContacts.partContacts(level(), search, user.position(),
+                            (contact, owner) -> owner instanceof LivingEntity living && living != user
+                                    && living.isAlive()
+                                    && !living.isAlliedTo(user)
+                                    && (contact == owner || contact.isPickable())
+                                    && contact.position()
                                             .subtract(user.position())
                                             .normalize()
                                             .dot(look)
                                             >= minimumDot)
                     .stream()
+                    .map(TargetContact::contact)
                     .min(Comparator.comparingDouble(
                             user::distanceToSqr))
                     .orElse(null);

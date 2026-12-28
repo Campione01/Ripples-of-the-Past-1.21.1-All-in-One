@@ -9,6 +9,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.ModParticles;
@@ -53,10 +55,15 @@ import net.neoforged.neoforge.entity.IEntityWithComplexSpawn;
 
 public final class UltimateAreaEffectEntity extends Entity
         implements IEntityWithComplexSpawn {
-    private static final int WAVE_TICKS = 15;
+    public static final int WAVE_TICKS = 15;
     private static final int WAVE_INTERVAL = 4;
     private static final double WAVE_WIDTH = 2.0D;
+    // how far the wave stands out of the block it was sent into
+    private static final double WAVE_OVERHANG = 0.5D;
     private static final int CACTUS_EXPLOSION_RANGE = 4;
+    // 1.16 CustomParticles.createUltimateHamonSparkParticles: blocks, and blocks per tick, of a gaussian
+    private static final double SPARK_SCATTER = 0.05D;
+    private static final double SPARK_SPEED = 0.25D;
     private static final EntityDataAccessor<Boolean> CACTUS_EXPLOSION =
             SynchedEntityData.defineId(
                     UltimateAreaEffectEntity.class,
@@ -66,6 +73,8 @@ public final class UltimateAreaEffectEntity extends Entity
     private int ownerNetworkId = -1;
     private float damage;
     private float radius = 0.25F;
+    private float moveScale = 1.0F;
+    private float chargeStrength = 1.0F;
     private int lifeTicks = 1;
     private boolean hamon = true;
     @Nullable private Direction.Axis axis;
@@ -101,14 +110,13 @@ public final class UltimateAreaEffectEntity extends Entity
         this.targetedBlockPos = blockPos.immutable();
         this.targetedFace = face;
         this.axis = face.getAxis();
-        this.damage = Math.max(damage, 0.0F);
-        this.radius = Math.max(radius, 0.25F);
+        StandUserSize.Snapshot size = StandUserSize.power(owner);
+        this.damage = Math.max(damage * size.statScale(), 0.0F);
+        this.radius = Math.max(radius * size.moveSizeScale(), 0.25F);
+        this.moveScale = size.moveSizeScale();
         this.wavesToAdd = Math.max(waves, 0);
         this.lifeTicks = this.wavesToAdd * WAVE_INTERVAL + WAVE_TICKS;
-        setPos(
-                blockPos.getX() + 0.5D,
-                blockPos.getY() + getBbHeight() * 0.75D,
-                blockPos.getZ() + 0.5D);
+        setPos(Vec3.atCenterOf(blockPos));
         setBoundingBox(makeWaveHitBox(this.radius));
     }
 
@@ -120,8 +128,9 @@ public final class UltimateAreaEffectEntity extends Entity
             double speed) {
         elapsedLifeTicks = 0;
         setOwner(owner);
-        this.damage = Math.max(damage, 0.0F);
-        this.radius = Math.max(radius, 0.25F);
+        StandUserSize.Snapshot size = StandUserSize.power(owner);
+        this.damage = Math.max(damage * size.statScale(), 0.0F);
+        this.radius = Math.max(radius * size.moveSizeScale(), 0.25F);
         this.lifeTicks = Math.max(duration, 1);
         this.hamon = true;
         setPos(owner.getEyePosition().add(0.0D, -this.radius, 0.0D));
@@ -140,9 +149,14 @@ public final class UltimateAreaEffectEntity extends Entity
         elapsedLifeTicks = 0;
         setOwner(owner);
         setChargedBlock(blockPos);
-        // 1.16 UltimateHamonBlockChargeEntity.setCharge: the add-on's own charge
+        // 1.16 UltimateHamonBlockChargeEntity.setCharge: the add-on's own charge.
+        // It can outlast the user, so it keeps the size and the strength it
+        // was given.
+        StandUserSize.Snapshot size = StandUserSize.power(owner);
+        moveScale = size.moveSizeScale();
+        chargeStrength = size.statScale();
         blockCharge = new UltimateHamonCharge(
-                tickDamage,
+                tickDamage * chargeStrength,
                 chargeTicks,
                 owner,
                 energySpent);
@@ -256,17 +270,16 @@ public final class UltimateAreaEffectEntity extends Entity
         // 1.16 checkHit: the living entities in water inside the projectile
         // box that DamagingEntity.canHitEntity let through (anyone without an
         // owner; else not the owner, and those the owner can attack)
-        for (LivingEntity target : level().getEntitiesOfClass(
-                LivingEntity.class,
-                getBoundingBox(),
-                target -> target.isAlive()
+        for (var hit : TargetContacts.partContacts(level(), getBoundingBox(), position(),
+                (contact, body) -> body instanceof LivingEntity target && target.isAlive()
                         && !target.isSpectator()
                         && target.isInWaterOrBubble()
                         && (owner == null
                                 || target != owner
                                         && owner.canAttack(target)))) {
+            LivingEntity target = (LivingEntity) hit.owner();
             if (UltimateHamonCharge.dealUltimateHamonDamage(
-                    target, currentDamage, this, owner)) {
+                    hit.contact(), currentDamage, this, owner)) {
                 DamageUtil.knockback3d(
                         target,
                         radius * 0.1F,
@@ -290,15 +303,17 @@ public final class UltimateAreaEffectEntity extends Entity
             return;
         }
         if (level().isClientSide()) {
+            HamonSparksLoopSound.playSparkSound(
+                    this, Vec3.atCenterOf(chargedBlockPos), 1.0F, true);
             emitTrackedParticle(
                     UltimateLifeformAddon.RAINBOW_SPARK.get(),
                     UltimateLifeformAddon.id("rainbow_spark"),
-                    getRandomX(0.5D),
-                    getRandomY(),
-                    getRandomZ(0.5D),
-                    0.0D,
-                    0.01D,
-                    0.0D);
+                    getRandomX(0.5D) + random.nextGaussian() * SPARK_SCATTER,
+                    getRandomY() + random.nextGaussian() * SPARK_SCATTER,
+                    getRandomZ(0.5D) + random.nextGaussian() * SPARK_SCATTER,
+                    random.nextGaussian() * SPARK_SPEED,
+                    random.nextGaussian() * SPARK_SPEED,
+                    random.nextGaussian() * SPARK_SPEED);
             return;
         }
         blockCharge.tick(
@@ -317,19 +332,23 @@ public final class UltimateAreaEffectEntity extends Entity
         if (axis == null) {
             return hitBox;
         }
+        // The aimed block stays as large as it is: a narrower wave would end
+        // inside it, so only what stands out of the block follows the user.
+        double halfWidth = WAVE_WIDTH * 0.5D
+                - WAVE_OVERHANG * (1.0D - moveScale);
         return switch (axis) {
             case X -> hitBox.inflate(
-                    WAVE_WIDTH * 0.5D,
+                    halfWidth,
                     currentRadius,
                     currentRadius);
             case Y -> hitBox.inflate(
                     currentRadius,
-                    WAVE_WIDTH * 0.5D,
+                    halfWidth,
                     currentRadius);
             case Z -> hitBox.inflate(
                     currentRadius,
                     currentRadius,
-                    WAVE_WIDTH * 0.5D);
+                    halfWidth);
         };
     }
 
@@ -354,7 +373,7 @@ public final class UltimateAreaEffectEntity extends Entity
             };
             Vec3 motion = radial.scale(radius / WAVE_TICKS);
             emitTrackedParticle(
-                    UltimateLifeformAddon.RAINBOW_SENDO.get(),
+                    new SendoRingOptions(axis),
                     UltimateLifeformAddon.id("rainbow_sendo"),
                     center.x,
                     center.y,
@@ -481,14 +500,19 @@ public final class UltimateAreaEffectEntity extends Entity
 
     private void doCactusExplosion() {
         Vec3 center = Vec3.atCenterOf(chargedBlockPos);
-        for (Entity entity : level().getEntities(
-                this,
-                new AABB(chargedBlockPos).inflate(
-                        CACTUS_EXPLOSION_RANGE))) {
+        // the falloff is measured in shares of the reach
+        float reachSqr = moveScale * moveScale;
+        for (var hit : TargetContacts.partContacts(level(),
+                new AABB(chargedBlockPos).inflate(CACTUS_EXPLOSION_RANGE * moveScale),
+                center, (contact, body) -> body != this && !body.isSpectator()
+                        && (float) contact.distanceToSqr(center) / reachSqr
+                                < 3.0F * CACTUS_EXPLOSION_RANGE * CACTUS_EXPLOSION_RANGE)) {
+            Entity entity = hit.contact();
             float explosionDamage = 0.2F * (3.0F
                     * CACTUS_EXPLOSION_RANGE
                     * CACTUS_EXPLOSION_RANGE
-                    - (float) entity.distanceToSqr(center));
+                    - (float) entity.distanceToSqr(center) / reachSqr)
+                    * chargeStrength;
             if (explosionDamage > 0.0F) {
                 entity.hurt(level().damageSources().cactus(), explosionDamage);
             }
@@ -523,9 +547,9 @@ public final class UltimateAreaEffectEntity extends Entity
         for (int index = 0; index < 12; index++) {
             level().addParticle(
                     net.minecraft.core.particles.ParticleTypes.SPLASH,
-                    getRandomX(1.0D),
+                    getRandomX(moveScale),
                     getY(0.5D),
-                    getRandomZ(1.0D),
+                    getRandomZ(moveScale),
                     0.0D,
                     0.0D,
                     0.0D);
@@ -535,7 +559,8 @@ public final class UltimateAreaEffectEntity extends Entity
                 getX(),
                 getY(0.5D),
                 getZ(),
-                1.0D,
+                // the particle reads its size from here, as 2 - size
+                2.0D - moveScale,
                 0.0D,
                 0.0D);
         level().playLocalSound(
@@ -676,6 +701,12 @@ public final class UltimateAreaEffectEntity extends Entity
         ownerNetworkId = tag.getInt("OwnerId");
         damage = Math.max(tag.getFloat("Damage"), 0.0F);
         radius = Math.max(tag.getFloat("Radius"), 0.25F);
+        moveScale = tag.contains("MoveScale", Tag.TAG_FLOAT)
+                ? tag.getFloat("MoveScale")
+                : 1.0F;
+        chargeStrength = tag.contains("ChargeStrength", Tag.TAG_FLOAT)
+                ? tag.getFloat("ChargeStrength")
+                : 1.0F;
         lifeTicks = Math.max(tag.getInt("LifeTicks"), 1);
         hamon = tag.getBoolean("Hamon");
         axis = readEnum(tag, "Axis", Direction.Axis.class);
@@ -734,6 +765,8 @@ public final class UltimateAreaEffectEntity extends Entity
         tag.putInt("OwnerId", ownerNetworkId);
         tag.putFloat("Damage", damage);
         tag.putFloat("Radius", radius);
+        tag.putFloat("MoveScale", moveScale);
+        tag.putFloat("ChargeStrength", chargeStrength);
         tag.putInt("LifeTicks", lifeTicks);
         tag.putBoolean("Hamon", hamon);
         writeEnum(tag, "Axis", axis);
@@ -781,6 +814,7 @@ public final class UltimateAreaEffectEntity extends Entity
         buffer.writeVarInt(ownerNetworkId);
         buffer.writeFloat(damage);
         buffer.writeFloat(radius);
+        buffer.writeFloat(moveScale);
         buffer.writeVarInt(lifeTicks);
         buffer.writeBoolean(hamon);
         writeOptionalEnum(buffer, axis);
@@ -814,6 +848,7 @@ public final class UltimateAreaEffectEntity extends Entity
         ownerNetworkId = buffer.readVarInt();
         damage = buffer.readFloat();
         radius = buffer.readFloat();
+        moveScale = buffer.readFloat();
         lifeTicks = buffer.readVarInt();
         hamon = buffer.readBoolean();
         axis = readOptionalEnum(buffer, Direction.Axis.class);
@@ -935,13 +970,10 @@ public final class UltimateAreaEffectEntity extends Entity
             AABB hitBox = makeWaveHitBox(
                     radius * (age + 1.0D) / WAVE_TICKS);
             LivingEntity owner = getOwner();
-            for (LivingEntity target : level().getEntitiesOfClass(
-                    LivingEntity.class,
-                    hitBox,
-                    target -> target.isAlive()
-                            && target != owner
-                            && EntitySelector.NO_CREATIVE_OR_SPECTATOR
-                                    .test(target))) {
+            for (var hit : TargetContacts.partContacts(level(), hitBox, position(),
+                    (contact, body) -> body instanceof LivingEntity && body.isAlive()
+                            && body != owner && EntitySelector.NO_CREATIVE_OR_SPECTATOR.test(body))) {
+                LivingEntity target = (LivingEntity) hit.owner();
                 if (!hitEntities.add(target.getUUID())) {
                     continue;
                 }
@@ -949,7 +981,7 @@ public final class UltimateAreaEffectEntity extends Entity
                 // DamageUtil.HAMON source, which names no entity, then the
                 // burn whether or not the hit landed
                 DamageUtil.hurtThroughInvulTicks(
-                        target,
+                        hit.contact(),
                         UltimateHamonCharge.plainHamonSource(level()),
                         damage);
                 UltimateHamonSpreadEffect.stackUltimateHamonBurn(target, 1);

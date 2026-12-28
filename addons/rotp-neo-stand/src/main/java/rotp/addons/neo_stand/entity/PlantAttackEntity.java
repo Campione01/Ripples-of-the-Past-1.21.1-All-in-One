@@ -1,5 +1,8 @@
 package rotp.addons.neo_stand.entity;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -115,7 +118,7 @@ public final class PlantAttackEntity extends Entity {
         Entity owner = ((ServerLevel) level()).getEntity(ownerUuid);
         entityData.set(OWNER_ID, owner != null ? owner.getId() : -1);
 
-        pinAndDamageEntities();
+        pinAndDamageEntities(owner instanceof StandEntity stand ? stand.getUser() : owner);
         int life = entityData.get(LIFETIME);
         entityData.set(LIFETIME, life - 1);
         if (life <= 0) {
@@ -124,7 +127,7 @@ public final class PlantAttackEntity extends Entity {
         }
     }
 
-    private void pinAndDamageEntities() {
+    private void pinAndDamageEntities(Entity owner) {
         Vec3 forward = getForward();
         Vec3 up = new Vec3(0.0D, 1.0D, 0.0D);
         Vec3 side = forward.cross(up);
@@ -136,10 +139,10 @@ public final class PlantAttackEntity extends Entity {
         Vec3 vertical = side.cross(forward).normalize();
 
         double halfWidth = getWidth() * 0.5D;
-        double verticalHalfWidth = 1.5D;
+        double verticalHalfWidth = 1.5D * getWidth() / DEFAULT_WIDTH;
         double length = getLength();
         double horizontalInflation =
-                Math.max(length + halfWidth, 3.0D);
+                Math.max(length + Math.max(halfWidth, verticalHalfWidth), 3.0D);
         double verticalInflation = Math.max(
                 verticalHalfWidth,
                 Math.abs(forward.y) * length
@@ -172,12 +175,12 @@ public final class PlantAttackEntity extends Entity {
             target.fallDistance = 0.0F;
             int targetId = target.getId();
             if (hitEntities.add(targetId)) {
-                target.hurt(damageSources().magic(), 10.0F);
+                Elements.hurtAs(target, DamageTypes.MAGIC, 10.0F, owner, this);
                 lastDamageTick.put(targetId, tickCount);
             } else if (tickCount
                     - lastDamageTick.getOrDefault(targetId, 0)
                     >= 20) {
-                target.hurt(damageSources().magic(), 1.0F);
+                Elements.hurtAs(target, DamageTypes.MAGIC, 1.0F, owner, this);
                 lastDamageTick.put(targetId, tickCount);
             }
         }

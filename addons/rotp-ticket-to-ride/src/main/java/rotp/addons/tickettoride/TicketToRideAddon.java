@@ -32,6 +32,7 @@ import rotp.addons.tickettoride.network.TearsWoundStateSyncPayload;
 import rotp.addons.tickettoride.stand.TicketToRideStandType;
 import rotp.addons.tickettoride.state.LoveTrainState;
 import rotp.addons.tickettoride.state.TearsWoundState;
+import rotp.addons.tickettoride.state.TraceEnchantService;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.SimpleParticleType;
@@ -341,6 +342,7 @@ public final class TicketToRideAddon {
         SOUND_EVENTS.register(modEventBus);
         DATA_COMPONENT_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
+        TraceEnchantService.register();
         modEventBus.addListener(
                 TicketToRideAddon::registerPayloads);
         modEventBus.addListener(

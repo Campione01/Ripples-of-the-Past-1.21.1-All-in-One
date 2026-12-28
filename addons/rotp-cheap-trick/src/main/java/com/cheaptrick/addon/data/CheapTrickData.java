@@ -1,8 +1,6 @@
 package com.cheaptrick.addon.data;
 
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nullable;
@@ -19,10 +17,10 @@ public final class CheapTrickData extends SavedData {
     public static final String NAME = "cheaptrickaddon_carrier";
     private static final Factory<CheapTrickData> FACTORY = new Factory<>(CheapTrickData::new, CheapTrickData::load);
     private final Set<UUID> revokedMirrors = new HashSet<>();
-    private final Map<UUID, Long> graceUntil = new HashMap<>();
     private UUID carrier;
     private String carrierName = "";
     private long transfers;
+    private long graceUntil;
     private long lastResolution = Long.MIN_VALUE;
     private boolean resolving;
 
@@ -51,9 +49,22 @@ public final class CheapTrickData extends SavedData {
         return id.equals(carrier);
     }
 
+    /** The carrier's protection deadline. The host's own copy is not saved, so a reloaded host takes it from here. */
+    public long getGraceUntil() {
+        return graceUntil;
+    }
+
+    public void setGraceUntil(long until) {
+        if (graceUntil != until) {
+            graceUntil = until;
+            setDirty();
+        }
+    }
+
     public void setCarrier(@Nullable UUID id, String name, boolean countTransfer) {
         carrier = id;
         carrierName = id == null ? "" : name;
+        graceUntil = 0L;
         revokedMirrors.remove(id);
         if (countTransfer) {
             transfers++;
@@ -77,23 +88,6 @@ public final class CheapTrickData extends SavedData {
         }
     }
 
-    public boolean isInGrace(UUID player, long now) {
-        return now < graceUntil.getOrDefault(player, Long.MIN_VALUE);
-    }
-
-    public void setGrace(UUID player, long until, long now) {
-        graceUntil.values().removeIf(expiry -> expiry <= now);
-        if (until > now) {
-            graceUntil.put(player, until);
-        } else {
-            graceUntil.remove(player);
-        }
-    }
-
-    public boolean isResolving() {
-        return resolving;
-    }
-
     public boolean beginResolution(long now) {
         if (resolving || lastResolution == now) {
             return false;
@@ -112,6 +106,7 @@ public final class CheapTrickData extends SavedData {
         data.carrier = tag.hasUUID("Carrier") ? tag.getUUID("Carrier") : null;
         data.carrierName = data.carrier == null ? "" : tag.getString("CarrierName");
         data.transfers = tag.getLong("Transfers");
+        data.graceUntil = data.carrier == null ? 0L : tag.getLong("GraceUntil");
         for (Tag entry : tag.getList("RevokedMirrors", Tag.TAG_INT_ARRAY)) {
             if (entry instanceof IntArrayTag array && array.size() == 4) {
                 data.revokedMirrors.add(NbtUtils.loadUUID(array));
@@ -128,6 +123,9 @@ public final class CheapTrickData extends SavedData {
         }
         tag.putString("CarrierName", carrierName);
         tag.putLong("Transfers", transfers);
+        if (carrier != null && graceUntil != 0L) {
+            tag.putLong("GraceUntil", graceUntil);
+        }
         if (!revokedMirrors.isEmpty()) {
             ListTag entries = new ListTag();
             revokedMirrors.stream().sorted().map(NbtUtils::createUUID).forEach(entries::add);

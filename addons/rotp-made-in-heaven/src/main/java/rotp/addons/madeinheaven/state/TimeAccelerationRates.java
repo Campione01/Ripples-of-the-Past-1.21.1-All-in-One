@@ -22,6 +22,20 @@ public final class TimeAccelerationRates {
     public static final ResourceLocation OWNER =
             MadeInHeavenAddon.id("time_acceleration");
 
+    // Total day ticks per server tick, including vanilla's daylight step. Nonintegral
+    // days at the top keep daylight-sensitive AI sampling different times of day.
+    private static final int[] DAY_RATES = {
+            257, 310, 375, 453, 547, 660, 797, 963, 1162, 1404, 1695,
+            2047, 2472, 2985, 3605, 4354, 5258, 6349, 7668, 9259, 11182,
+            13503, 16307, 19692, 23781, 28718, 34681, 41881, 50576, 61077, 73757
+    };
+
+    static final int TOP_PHASE = DAY_RATES.length;
+
+    public static int dayTicksPerTick(int phase) {
+        return DAY_RATES[Math.clamp(phase, 1, DAY_RATES.length) - 1];
+    }
+
     private TimeAccelerationRates() {}
 
     public static void register() {

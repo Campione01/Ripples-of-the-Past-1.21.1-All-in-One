@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.core.JojoRegistries;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.item.KnifeItem;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
@@ -20,6 +21,7 @@ import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.sound.OstSoundList;
 
+import rotp.addons.metallica.ability.AnubisBond;
 import rotp.addons.metallica.ability.MetallicaHealAbility;
 import rotp.addons.metallica.ability.MetallicaInvisibilityAbility;
 import rotp.addons.metallica.ability.MetallicaKnifeThrowAbility;
@@ -40,7 +42,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -50,6 +54,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @Mod(MetallicaAddon.MOD_ID)
 public final class MetallicaAddon {
     public static final String MOD_ID = "rotp_metallica";
+    public static final boolean HAS_ANUBIS = ModList.get().isLoaded("rotp_anubis");
     private static final int REQUIRED_CORE_ABI = 1;
 
     public static final String SINGLE_SCALPEL_NAME =
@@ -236,6 +241,11 @@ public final class MetallicaAddon {
         ATTACHMENT_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         MOB_EFFECTS.register(modEventBus);
+        modEventBus.addListener(FMLCommonSetupEvent.class, event ->
+                event.enqueueWork(() -> ModStatusEffects.TRACKED_EFFECTS.add(LACK_OF_IRON)));
+        if (HAS_ANUBIS) {
+            modEventBus.addListener(AnubisBond::setup);
+        }
         ITEMS.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);

@@ -1,0 +1,15 @@
+{
+  "rotp_zemperor.ability.target.gun": "Просто пушка, надеюсь, вы довольны",
+  "rotp_zemperor.ability.emp_d_target": "Предыдущая (%s)",
+  "rotp_zemperor.ability.guide_emp": "Управляемый выстрел",
+  "rotp_zemperor.ability.guide_barrage_emp": "Управляемая очередь",
+  "rotp_zemperor.ability.emp_mode": "На управляемый огонь",
+  "rotp_zemperor.ability.emp_mode.normal": "На обычный огонь",
+  "rotp_zemperor.ability.target.none": "Цель: нет",
+  "rotp_zemperor.ability.target.hostile": "Цель: враждебные мобы",
+  "rotp_zemperor.ability.target.players_and_stands": "Цель: игроки и Стенды",
+  "rotp_zemperor.ability.target.any_living": "Цель: случайная",
+  "rotp_zemperor.ability.stand_target": "Задать цель",
+  "rotp_zemperor.ability.no_stand_target": "Удалить выбранную цель",
+  "rotp_zemperor.ability.give_emp": "Призвать Emperor"
+}

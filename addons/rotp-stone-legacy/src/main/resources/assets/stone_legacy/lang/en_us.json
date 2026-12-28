@@ -16,5 +16,13 @@
   "stone_legacy.ability.vampirism_recall": "Recall",
   "stone_legacy.ability.vampirism_wait_order": "Wait Order",
   "death.attack.stone_legacy.asphyxia": "%1$s was petrified",
-  "commands.jojozombie.entity.failed": "No living entities were selected"
+  "commands.jojozombie.entity.failed": "No living creatures were selected",
+  "stone_legacy.configuration.mineshaftFruitChance": "Stone Fruit in mineshafts (%)",
+  "stone_legacy.configuration.mineshaftFruitChance.tooltip": "Chance per chest.",
+  "stone_legacy.configuration.desertPyramidFruitChance": "Stone Fruit in desert pyramids (%)",
+  "stone_legacy.configuration.desertPyramidFruitChance.tooltip": "Chance per chest.",
+  "stone_legacy.configuration.jungleTempleFruitChance": "Stone Fruit in jungle temples (%)",
+  "stone_legacy.configuration.jungleTempleFruitChance.tooltip": "Chance per chest.",
+  "stone_legacy.configuration.dungeonFruitChance": "Stone Fruit in dungeons (%)",
+  "stone_legacy.configuration.dungeonFruitChance.tooltip": "Chance per chest."
 }

@@ -35,6 +35,22 @@ public final class TimeAccelerationState {
     // Rule G3: the day time the acceleration has set; no rewind sets it back.
     private boolean ownsDayTime;
     private long dayTime;
+    // Explicit for a stopped clock, the saved catch-up curve and client snapshots.
+    private long clockOverride = -1L;
+    final WorldAging aging = new WorldAging();
+
+    public long dayTicksPerTick() {
+        if (!active) {
+            return 1L;
+        }
+        return clockOverride >= 0L ? clockOverride : TimeAccelerationRates.dayTicksPerTick(phase);
+    }
+
+    public boolean setClockRate(long rate) {
+        long previous = dayTicksPerTick();
+        clockOverride = rate;
+        return previous != dayTicksPerTick();
+    }
     // T0: the day time the climb started at, which a new universe catches up with.
     private long startDayTime;
     // The catch-up's governed multiplier of random ticks, block entities and non-living entities; 0: not governed.
@@ -108,7 +124,7 @@ public final class TimeAccelerationState {
         }
         float progress = ClimbTimeFlow.progress(tickCounter);
         return new ClimbSnapshot(occurrenceId, progress, active ? worldTickMultiplier() : 1.0F,
-                active ? 1.0F + TimeAccelerationService.DAY_TIME_STEP * phase / 2.0F : 1.0F,
+                dayTicksPerTick(),
                 thinkingActive, thinkingActive ? ClimbTimeFlow.thoughtRate(progress) : 1.0F);
     }
 
@@ -159,6 +175,8 @@ public final class TimeAccelerationState {
         multiplierLimit = 0;
         weatherReleased = false;
         deadDuringClimb.clear();
+        clockOverride = -1L;
+        aging.reset();
     }
 
     void beginMergedClimb(UUID owner) {
@@ -180,6 +198,7 @@ public final class TimeAccelerationState {
 
     void pause(int serverTick) {
         active = false;
+        clockOverride = -1L;
         ownsDayTime = false;
         pausedAtServerTick = serverTick;
     }
@@ -282,6 +301,8 @@ public final class TimeAccelerationState {
         multiplierLimit = 0;
         weatherReleased = false;
         deadDuringClimb.clear();
+        clockOverride = -1L;
+        aging.reset();
     }
 
     /** The session as a whole-world history mark keeps it (AccelerationHistory); an empty tag for none. */

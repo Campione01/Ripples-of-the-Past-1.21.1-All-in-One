@@ -13,6 +13,7 @@ import rotp.addons.spin.SpinAddon;
 import rotp.addons.spin.compat.SpinLoveTrain;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.item.SteelBallItem;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -65,7 +66,7 @@ public final class BallBreakerSenescence extends StandEntityAbility {
             }
             double scale = BallBreakerAging.senescenceScale(chipped);
             float damage = (float) (SpinConfig.BALL_BREAKER_TOUCH_DAMAGE.get() * scale);
-            double range = SpinConfig.BALL_BREAKER_TOUCH_RANGE.get();
+            double range = SpinConfig.BALL_BREAKER_TOUCH_RANGE.get() * StandUserSize.moveSizeScale(user);
             DamageSource source = DamageUtil.make(stand.level(), TOUCH_DAMAGE, stand);
             Set<LivingEntity> aged = new HashSet<>();
             for (LivingEntity victim : stand.level().getEntitiesOfClass(LivingEntity.class,

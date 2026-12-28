@@ -1,0 +1,11 @@
+{
+  "entity.rotp_mandom.mandom": "맨덤",
+  "stand.rotp_mandom.mandom": "맨덤",
+  "rotp_mandom.stand_skins.purple": "맨덤 퍼플",
+  "rotp_mandom.stand_skins.gray": "맨덤 그레이",
+  "rotp_mandom.stand_skins.acid": "맨덤 애시드",
+  "rotp_mandom.stand_skins.shadow": "맨덤 섀도우",
+  "rotp_mandom.subtitle.summon": "링고가 외침",
+  "rotp_mandom.subtitle.stand_summon": "맨덤 나타남",
+  "rotp_mandom.subtitle.stand_unsummon": "맨덤 사라짐"
+}

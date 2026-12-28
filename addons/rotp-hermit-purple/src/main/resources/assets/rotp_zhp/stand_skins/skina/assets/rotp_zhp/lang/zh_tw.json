@@ -1,3 +1,27 @@
 {
-  "rotp_zhp.ability.hp_breath": "波紋呼吸"
+  "entity.rotp_zhp.hermito_purple": "熱情",
+  "stand.rotp_zhp.hermito_purple": "『熱情』",
+  "action.rotp_zhp.hp_vine_attack": "藤蔓攻擊",
+  "action.rotp_zhp.hp_vine_shift": "藤蔓纏繞攻擊",
+  "action.rotp_zhp.hp_doxx": "位置念寫",
+  "action.rotp_zhp.hp_breath": "波紋呼吸",
+  "action.rotp_zhp.hp_block": "纏繞護體",
+  "action.rotp_zhp.hp_vine": "藤蔓穿梭",
+  "action.rotp_zhp.hp_vine_entity": "抓取實體",
+  "rotp_zhp.subtitle.hp_summon": "釋放『熱情』",
+  "rotp_zhp.subtitle.hp_user": "『熱情』",
+  "rotp_zhp.subtitle.hp_grapple": "『熱情』藤蔓聲",
+  "rotp_zhp.subtitle.hp_throw": "『熱情』射出藤蔓",
+  "rotp_zhp.subtitle.hp_grp_ent": "『熱情』命中實體",
+  "rotp_zhp.subtitle.hp_ora": "藤蔓攻擊",
+  "jojo.message.action_condition.no_hamon": "你需要學習波紋",
+  "jojo.message.action_condition.no_map": "你的副手需要一張空地圖",
+  "filled_map.divination": "位置念寫：",
+  "rotp_zhp.ability.hp_vine_attack": "藤蔓攻擊",
+  "rotp_zhp.ability.hp_vine_shift": "藤蔓纏繞攻擊",
+  "rotp_zhp.ability.hp_doxx": "位置念寫",
+  "rotp_zhp.ability.hp_breath": "波紋呼吸",
+  "rotp_zhp.ability.hp_block": "纏繞護體",
+  "rotp_zhp.ability.hp_vine": "藤蔓穿梭",
+  "rotp_zhp.ability.hp_vine_entity": "抓取實體"
 }

@@ -1,0 +1,22 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.client.overwrite.placed.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "HiddenSmokeMixin",
+    "HiddenWorkMixin",
+    "LitRegionMixin",
+    "LookChunkMixin",
+    "LookCracksMixin",
+    "LookEntityMixin",
+    "LookLightMixin",
+    "LookPiecesMixin",
+    "LookRegionMixin",
+    "LookSparksMixin",
+    "LookTextureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

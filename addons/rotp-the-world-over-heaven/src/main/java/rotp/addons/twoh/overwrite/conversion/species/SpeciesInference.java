@@ -12,13 +12,13 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.WaterAnimal;
-import net.minecraft.world.entity.monster.AbstractSkeleton;
 import net.minecraft.world.entity.monster.Enemy;
-import net.minecraft.world.entity.monster.Husk;
+import net.minecraft.world.entity.monster.Phantom;
 import net.minecraft.world.entity.monster.Spider;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
 import net.minecraft.world.entity.npc.AbstractVillager;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphTraits;
+import rotp.addons.twoh.overwrite.race.RaceVanillaWeaknesses;
 
 final class SpeciesInference {
     static final TagKey<EntityType<?>> PIGLINS = tag("rotp_twoh:overwrite/morph_piglin_family");
@@ -53,7 +53,7 @@ final class SpeciesInference {
         if (type.is(tag("minecraft:raiders")) || type.is(tag("minecraft:illager_friends"))) {
             allies.add("#minecraft:raiders");
         }
-        if (type.is(PIGLINS)) allies.add("#rotp_twoh:overwrite/morph_piglin_family");
+        if (type.is(PIGLINS) || sample instanceof AbstractPiglin) allies.add("#rotp_twoh:overwrite/morph_piglin_family");
         if (type.is(tag("minecraft:wither_friends"))) allies.add("#minecraft:wither_friends");
         if (type.is(tag("minecraft:aquatic")) || sample instanceof WaterAnimal) {
             put(traits, "aquatic");
@@ -63,8 +63,7 @@ final class SpeciesInference {
             if (sample instanceof WaterAnimal) put(weaknesses, "dries_out");
         }
         if (sample instanceof Spider) put(traits, "climb_walls");
-        if ((sample instanceof Zombie || sample instanceof AbstractSkeleton) && !(sample instanceof Husk)
-                && !type.fireImmune() || type.is(tag("walkers:burns_in_daylight"))) {
+        if (sample != null && !(sample instanceof Phantom) && RaceVanillaWeaknesses.burnsInDaylight(sample) || type.is(tag("walkers:burns_in_daylight"))) {
             put(weaknesses, "sun_burn");
         }
         if (sample != null && sample.isSensitiveToWater()) put(weaknesses, "water_damage");

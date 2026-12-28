@@ -40,6 +40,7 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.fx.TwohFxParticles;
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class TwohErosion {
@@ -205,7 +206,8 @@ public final class TwohErosion {
         LivingEntity author = authorInServer(level, link.eroder());
         float amount = (float) (victim.getMaxHealth() * tuning.damagePercent(link.parts()) / 100.0);
         if (amount > 0 && TwohTrueDamage.permitsVictim(victim, link.eroder(), author, link.scoreboardName())) {
-            victim.hurt(TwohTrueDamage.erosion(level, link.eroder(), link.scoreboardName(), author, amount), amount);
+            LimitBreakingHits.hurt(victim,
+                    TwohTrueDamage.erosion(level, link.eroder(), link.scoreboardName(), author, amount), amount);
         }
     }
 
@@ -274,6 +276,16 @@ public final class TwohErosion {
     private static boolean hasPublishedParts(ServerPlayer player, ResourceLocation id) {
         var attachment = NeoForgeRegistries.ATTACHMENT_TYPES.get(id);
         return attachment != null && player.getExistingDataOrNull(attachment) instanceof Set<?> parts && !parts.isEmpty();
+    }
+
+    /** Whether a death of the victim now gives its soul to its eroder, as {@link #finishDeath} records it. */
+    static boolean plundersSoul(LivingEntity victim) {
+        return victim.level() instanceof ServerLevel level && plundersSoul(victim, level.getGameTime());
+    }
+
+    static boolean plundersSoul(LivingEntity victim, long gameTime) {
+        var link = linkOf(victim);
+        return link != null && !link.credited() && link.until() >= gameTime;
     }
 
     static boolean finishDeath(LivingDeathEvent event, boolean mayCredit) {

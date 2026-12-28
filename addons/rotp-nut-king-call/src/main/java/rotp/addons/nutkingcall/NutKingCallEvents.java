@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.nutkingcall.block.NutKingCallNailBlock;
@@ -13,6 +14,7 @@ import rotp.addons.nutkingcall.state.NailState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -60,12 +62,16 @@ public final class NutKingCallEvents {
         UUID ownerUUID = state.getPinOwnerUUID();
         if (ownerUUID != null) {
             LivingEntity owner = findEntityByUUID(entity.level(), ownerUUID);
-            if (owner == null || !owner.isAlive() || owner.distanceToSqr(entity) > UNPIN_DISTANCE_SQ) {
+            if (owner == null || !owner.isAlive() || owner.distanceToSqr(entity)
+                    > UNPIN_DISTANCE_SQ * Mth.square(StandUserSize.stand(owner).rangeScale())) {
                 farAway = true;
             }
         }
         if (timeout || farAway) {
-            NutKingCallAttachedNailEntity.unpin(entity.level(), entity, true);
+            BlockPos pin = state.getPinPos();
+            boolean destroy = pin != null && entity.level().getChunkSource().getChunkNow(
+                    pin.getX() >> 4, pin.getZ() >> 4) != null;
+            NutKingCallAttachedNailEntity.unpin(entity.level(), entity, destroy);
         }
     }
 
@@ -103,7 +109,10 @@ public final class NutKingCallEvents {
         if (state == null || !state.isWallClimbing()) {
             return;
         }
-        if (!NutKingCallNailBlock.isClimbable(player.level(), state.getClimbStartPos())) {
+        BlockPos anchor = state.getClimbStartPos();
+        if (player.level() instanceof ServerLevel level
+                && level.getChunkSource().getChunkNow(anchor.getX() >> 4, anchor.getZ() >> 4) == null) return;
+        if (!NutKingCallNailBlock.isClimbable(player.level(), anchor)) {
             state.setWallClimbing(false);
             return;
         }

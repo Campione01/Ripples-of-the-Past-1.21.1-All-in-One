@@ -8,6 +8,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -82,6 +83,40 @@ public final class StoneFreeOwnerTimeGameTests {
             user.discard();
         }
         helper.succeed();
+    }
+
+    // The user's sweep goes 7.5 blocks out and the pick's spike 9 at size 1; the user's body size scales both.
+    @GameTest(template = "empty", templateNamespace = "rotp_sf_barrier_review", timeoutTicks = 60)
+    public static void bodyStringsFlyAsFarAsTheUsersBodySizeReaches(GameTestHelper helper) {
+        Vec3 origin = helper.absoluteVec(new Vec3(1.5D, 40.0D, 1.5D));
+        Cow user = spawnCow(helper, origin);
+        StandPower power = PowerClass.STAND.attachGet(user);
+        try {
+            power.setStand(StoneFreeAddon.STONE_FREE.get());
+            power.getStandInstance().orElseThrow().addPart(StandPart.ARMS);
+            helper.assertTrue(StoneFreeAddon.STONE_FREE.get().summon(user, power), "Could not summon Stone Free");
+            StoneFreeStandEntity stand = StoneFreeServices.controller(user);
+            helper.assertTrue(stand != null, "Stone Free has no controller");
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                double reach = Math.pow(size, 0.75D);
+                assertFarthest(helper, fly(helper, user, stand, Kind.USER_SWEEP, null), 7.5D * reach, "sweep", size);
+                assertFarthest(helper, fly(helper, user, stand, Kind.USER_SPIKE, null), 9.0D * reach, "spike", size);
+            }
+        }
+        finally {
+            if (power.isSummoned()) {
+                power.getPowerType().forceUnsummon(user, power);
+            }
+            user.discard();
+        }
+        helper.succeed();
+    }
+
+    private static void assertFarthest(GameTestHelper helper, Flight flight, double expected, String what, double size) {
+        double farthest = flight.tips.stream().mapToDouble(Vec3::length).max().orElse(0.0D);
+        helper.assertTrue(Math.abs(farthest - expected) < 0.01D,
+                "At size " + size + " the " + what + " went " + farthest + " blocks out instead of " + expected);
     }
 
     private static void registerRates() {

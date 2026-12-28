@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 
 import rotp.core.api.playerpower.PlayerPowerTransitions;
+import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -149,7 +150,19 @@ public final class ZombieOrdersEvents {
                 || event.getEntity().level().isClientSide()) {
             return;
         }
-        Player original = event.getOriginal();
+        restoreConversion(event.getOriginal(), event.getEntity());
+    }
+
+    @SubscribeEvent
+    static void onStandHarm(StandNullificationEvent.Others event) {
+        if (event.sparesHelp() && event.getTarget() instanceof Player player
+                && player.hasData(ZombieOrdersAddon.CONVERSION_STATE)
+                && !event.isProtectedOwner(ZombieOwnership.ownerUuid(player).orElse(null))) {
+            restoreConversion(player, player);
+        }
+    }
+
+    private static void restoreConversion(Player original, Player restored) {
         var conversion =
                 ZombieOrdersAddon.conversion(original);
         if (!conversion.isConverted()) {
@@ -159,7 +172,7 @@ public final class ZombieOrdersEvents {
                 .getOptional(original)
                 .orElse(null);
         PlayerPower target = PlayerPower
-                .getOptional(event.getEntity())
+                .getOptional(restored)
                 .orElse(null);
         if (conversion.convertedFromNoPower()) {
             if (source != null && target != null
@@ -168,7 +181,7 @@ public final class ZombieOrdersEvents {
                 target.setPowerType(null);
             }
             ZombieOwnership.removeFromOwnerRoster(original);
-            endConversion(original, event.getEntity());
+            endConversion(original, restored);
             return;
         }
         if (source == null || target == null) {
@@ -184,10 +197,10 @@ public final class ZombieOrdersEvents {
                 target, source, snapshot)) {
             ZombiePowerEnergy.setCurrent(
                     target,
-                    event.getEntity(),
+                    restored,
                     deathTimeZombieEnergy);
             ZombieOwnership.removeFromOwnerRoster(original);
-            endConversion(original, event.getEntity());
+            endConversion(original, restored);
         }
     }
 
@@ -199,10 +212,12 @@ public final class ZombieOrdersEvents {
         var conversion = ZombieOrdersAddon.conversion(original);
         UUID owner = conversion.ownerUuid().orElse(null);
         conversion.clear();
-        var kept = ZombieOrdersAddon.conversion(respawned);
-        kept.clear();
-        if (owner != null) {
-            kept.setOwnerUuid(owner);
+        if (respawned != original) {
+            var kept = ZombieOrdersAddon.conversion(respawned);
+            kept.clear();
+            if (owner != null) {
+                kept.setOwnerUuid(owner);
+            }
         }
     }
 

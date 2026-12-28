@@ -61,26 +61,22 @@ public final class MihPageRules {
 
     /**
      * Why Use is off for this row, as a lang key, or null when it is on: first what the server says of her (her Stand
-     * and her job, the menu's data), then he must have no Stand of his own, and the disc must not be bound to another
-     * player.
+     * and her job, the menu's data), then he must have no Stand of his own.
      */
     @Nullable
-    public static String useRefusal(@Nullable String maidRefusal, boolean ownerHasStand, boolean boundElsewhere) {
+    public static String useRefusal(@Nullable String maidRefusal, boolean ownerHasStand) {
         if (maidRefusal != null) {
             return maidRefusal;
         }
         if (ownerHasStand) {
             return MOD + "backpack.swap.extract_first";
         }
-        if (boundElsewhere) {
-            return MOD + "backpack.bound";
-        }
         return null;
     }
 
     /** A line of the action bar the page shows in itself while it is open, since the page covers the action bar. */
     public static boolean showsOnPage(String key) {
-        return key.startsWith(MOD + "refuse.");
+        return key.startsWith(MOD + "refuse.") || key.startsWith("message.rotp_d4c.corpse.companion.");
     }
 
     /** The panel's line above its buttons: the server's answer to Extract or Return, else a refusal from the action bar. */

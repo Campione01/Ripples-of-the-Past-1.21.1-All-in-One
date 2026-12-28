@@ -45,7 +45,7 @@ final class TwohWorldRuleConnections {
             public void closed(MinecraftServer server, UUID session) {
                 TwohTimeFlow.endRealm(server, session).forEach(owner -> {
                     var player = server.getPlayerList().getPlayer(owner);
-                    if (player != null) TwohOverwriteRuntime.syncTimeFlow(player);
+                    if (player != null) TwohOverwriteSession.syncTimeFlow(player);
                 });
                 TwohWorldRules.endRealm(server, session);
             }

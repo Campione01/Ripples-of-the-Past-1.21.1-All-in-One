@@ -8,7 +8,9 @@ import javax.annotation.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.logging.LogUtils;
 
+import org.slf4j.Logger;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.renderer.OutlineBufferSource;
@@ -22,6 +24,7 @@ import net.minecraft.util.FastColor;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.core.util.mod.LogOnce;
 import rotp.addons.kingcrimson.epitaph.PhantomNearCamera;
 import rotp.addons.kingcrimson.epitaph.api.FateVisions;
 
@@ -33,6 +36,7 @@ import rotp.addons.kingcrimson.epitaph.api.FateVisions;
  */
 @OnlyIn(Dist.CLIENT)
 public final class PhantomLook {
+    private static final Logger LOGGER = LogUtils.getLogger();
     /** Epitaph: a bright pink-white copy with a magenta rim, unlike the dark crimson afterimage at a glance. */
     public static final PhantomLook EPITAPH_FUTURE = new PhantomLook(1.0F, 0.80F, 0.93F, 0.88F, 0.8F, 1.0F, 0.22F, 0.75F, 0.5F, 1.06F);
     /** A vision of fate (FateVisions.Look.GOLD): Epitaph's copy in gold, with an amber rim. */
@@ -201,6 +205,8 @@ public final class PhantomLook {
             return renderer.getTextureLocation(entity);
         }
         catch (RuntimeException noTexture) {
+            LogOnce.debug(LOGGER, renderer.getClass(), "Renderer {} gave no texture for a phantom",
+                    renderer.getClass().getName(), noTexture);
             return null;
         }
     }

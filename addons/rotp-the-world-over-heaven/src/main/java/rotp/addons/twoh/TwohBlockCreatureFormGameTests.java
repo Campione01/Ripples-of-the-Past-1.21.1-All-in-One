@@ -98,13 +98,7 @@ public final class TwohBlockCreatureFormGameTests {
         scene.level.setBlockAndUpdate(scene.target, scene.grass);
         aim(stand, scene.target);
 
-        var runtime = new TwohOverwriteRuntime();
-        helper.assertTrue(runtime.openPage(player), "H1-D23 could not open the Truth Page");
-        var page = last(payloads, OverwritePagePayload.class);
-        helper.assertTrue(page != null && page.crosshair() != null && page.crosshair().present()
-                        && page.crosshair().kind() == CrosshairKind.BLOCK && scene.target.equals(page.crosshair().position()),
-                "H1-D23 the Truth Page did not lock the looked-at grass block");
-
+        var page = openOnTheBlock(helper, player, payloads, scene);
         int formIndex = OverwriteDefinitions.current().indexOf(TheWorldOverHeavenAddon.id("form"));
         helper.assertTrue(formIndex >= 0, "H1-D23 FORM is missing from the live catalogue");
         var result = new ResultRef(FormKind.ENTITY, BuiltInRegistries.ENTITY_TYPE.getId(EntityType.PIG), 1);
@@ -118,7 +112,7 @@ public final class TwohBlockCreatureFormGameTests {
                 new Operation(formIndex, TargetMode.CROSSHAIR_FRONT, 0, -1, -1, false, result, -1));
         helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), front, 2).status(),
                 Code.FORM_FORBIDDEN, "H1-D23 an unlocked but unsupported empty-to-creature form");
-        checkDroppedSource(helper, scene, player, Code.FORM_FORBIDDEN);
+        checkDroppedSource(helper, scene, player, Code.OK);
         var lock = OverwriteTargetLock.capture(scene.level, player, stand);
         helper.assertTrue(lock != null && scene.target.equals(lock.selection().position()), "Could not lock the grass block");
         var bound = TwohOverwriteRuntime.Bound.object(TargetKind.CROSSHAIR, lock);
@@ -127,7 +121,7 @@ public final class TwohBlockCreatureFormGameTests {
             publishAbsorbedParts(helper, player, Set.of(), 40);
             helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), selection, 3).status(),
                     Code.CORPSE_SPINE_AND_THREE_REQUIRED, "A starter cannot turn a block into a creature");
-            helper.assertValueEqual(TwohOverwriteRuntime.write(player, bound, CROSSHAIR, order).code(),
+            helper.assertValueEqual(TwohOverwriteWrites.write(player, bound, CROSSHAIR, order).code(),
                     ResultCode.CORPSE_SPINE_AND_THREE_REQUIRED, "The same corpse gate must also refuse a direct write");
             checkDroppedSource(helper, scene, player, Code.CORPSE_SPINE_AND_THREE_REQUIRED);
             publishAbsorbedParts(helper, player, PARTIAL_PARTS, 60);
@@ -135,8 +129,8 @@ public final class TwohBlockCreatureFormGameTests {
             helper.assertTrue(partialQuote.status() == Code.OK && partialQuote.souls() == fullQuote.souls(),
                     "Spine and three parts must quote the normal price for a block-to-creature form: " + partialQuote);
             helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), front, 5).status(),
-                    Code.CORPSE_ALL_NINE_REQUIRED, "H1-D23 an empty-to-creature form below ten");
-            checkDroppedSource(helper, scene, player, Code.FORM_FORBIDDEN);
+                    Code.FORM_FORBIDDEN, "H1-D23 no part brings a creature out of empty space, so none is asked for");
+            checkDroppedSource(helper, scene, player, Code.OK);
         }
         scene.assertUnchanged(player, "quotes and rejected write");
 
@@ -150,7 +144,7 @@ public final class TwohBlockCreatureFormGameTests {
         };
         NeoForge.EVENT_BUS.addListener(veto);
         try {
-            helper.assertValueEqual(TwohOverwriteRuntime.write(player, bound, CROSSHAIR, order).code(),
+            helper.assertValueEqual(TwohOverwriteWrites.write(player, bound, CROSSHAIR, order).code(),
                     ResultCode.REFUSED, "The native spawn listener must veto the block-to-creature write");
         } finally {
             NeoForge.EVENT_BUS.unregister(veto);
@@ -158,7 +152,7 @@ public final class TwohBlockCreatureFormGameTests {
         helper.assertValueEqual(vetoed.size(), 1, "H1-D23 native pig spawn attempts before veto");
         scene.assertUnchanged(player, "vetoed pig spawn");
 
-        var write = TwohOverwriteRuntime.write(player, bound, CROSSHAIR, order);
+        var write = TwohOverwriteWrites.write(player, bound, CROSSHAIR, order);
         helper.assertTrue(write.code() == ResultCode.SUCCESS && scene.target.equals(write.target().position()),
                 "The immediate write must apply to the quoted block: " + write);
         var output = scene.outputs();
@@ -175,10 +169,13 @@ public final class TwohBlockCreatureFormGameTests {
         TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR.set(1);
         try {
             scene.level.setBlockAndUpdate(scene.target, scene.grass);
-            helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), selection, 6).status(),
+            // the page went on with the pig; beside the block it is not in his way
+            pig.setPos(pig.position().add(0, 0, 1.5));
+            var again = openOnTheBlock(helper, player, payloads, scene);
+            helper.assertValueEqual(quote(helper, player, payloads, again.nonce(), selection, 6).status(),
                     Code.LIMIT_REACHED, "H1-D23 a live created pig occupies the only slot");
             pig.discard();
-            helper.assertValueEqual(quote(helper, player, payloads, page.nonce(), selection, 7).status(),
+            helper.assertValueEqual(quote(helper, player, payloads, again.nonce(), selection, 7).status(),
                     Code.OK, "H1-D23 removing the created pig frees the slot");
         } finally {
             TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR.set(savedLimit);
@@ -211,10 +208,11 @@ public final class TwohBlockCreatureFormGameTests {
             TwohSoulEnergy.set(player, SOULS);
             var origin = player.blockPosition();
             temporary = castRealmBlockForm(helper, player, stand, origin.offset(5, 1, 0), false);
-            long remaining = TwohSoulEnergy.get(player);
+            long price = SOULS - TwohSoulEnergy.get(player);
             permanent = castRealmBlockForm(helper, player, stand, origin.offset(5, 1, 5), true);
-            helper.assertValueEqual(remaining - TwohSoulEnergy.get(player), SOULS - remaining,
-                    "Temporary and permanent block forms in the realm must use the same price");
+            long full = SOULS - price - TwohSoulEnergy.get(player);
+            helper.assertTrue(price > 0 && price >= (full - 1) / 10.0 && price < full / 10.0 + 1,
+                    "The creature that ends with the arena costs " + price + " instead of a tenth of " + full);
             helper.assertTrue(TwohSoulEnergy.realmBinding(temporary).filter(realm::equals).isPresent(),
                     "The block FORM did not bind the temporary creature to the active arena");
             helper.assertTrue(TwohSoulEnergy.realmBinding(permanent).isEmpty(),
@@ -251,7 +249,7 @@ public final class TwohBlockCreatureFormGameTests {
             var result = new TwohOverwriteOrder.ResultSelection(FormKind.ENTITY, EntityType.getKey(EntityType.PIG), 1);
             var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("form"), TargetMode.CROSSHAIR,
                     0, "", "", permanent, null, result);
-            var quote = TwohOverwriteRuntime.check(player, bound, order);
+            var quote = TwohOverwriteChecks.check(player, bound, order);
             helper.assertTrue(quote.code() == Code.OK && quote.cost() > 0, "Missing realm block form quote: " + quote);
             long before = TwohSoulEnergy.get(player);
             var pigs = new ArrayList<Pig>();
@@ -262,7 +260,7 @@ public final class TwohBlockCreatureFormGameTests {
             };
             NeoForge.EVENT_BUS.addListener(observe);
             try {
-                var write = TwohOverwriteRuntime.write(player, bound, CROSSHAIR, order);
+                var write = TwohOverwriteWrites.write(player, bound, CROSSHAIR, order);
                 helper.assertTrue(write.code() == ResultCode.SUCCESS && target.equals(write.target().position()),
                         "The realm block FORM did not write immediately: " + write);
             } finally {
@@ -291,8 +289,8 @@ public final class TwohBlockCreatureFormGameTests {
             var result = new TwohOverwriteOrder.ResultSelection(FormKind.ENTITY, EntityType.getKey(EntityType.PIG), 1);
             var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("form"), TargetMode.CROSSHAIR,
                     0, "", "", false, null, result);
-            helper.assertValueEqual(TwohOverwriteRuntime.check(player, bound, order).code(),
-                    expected, "H1-D23 dropped item to creature refusal");
+            helper.assertValueEqual(TwohOverwriteChecks.check(player, bound, order).code(),
+                    expected, "H1-D23 the answer to a dropped item that shall be a creature");
         } finally {
             dropped.discard();
         }
@@ -309,6 +307,16 @@ public final class TwohBlockCreatureFormGameTests {
         NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
         helper.assertValueEqual(CorpsePower.partIds(player), parts, "H1-D23 exact D4C published parts");
         helper.assertValueEqual(CorpsePower.absorbedParts(player), parts.size(), "H1-D23 exact D4C absorbed part count");
+    }
+
+    private static OverwritePagePayload openOnTheBlock(GameTestHelper helper, TwohMockPlayer player,
+            List<CustomPacketPayload> payloads, Scene scene) {
+        helper.assertTrue(new TwohOverwriteRuntime().openPage(player), "H1-D23 could not open the Truth Page");
+        var page = last(payloads, OverwritePagePayload.class);
+        helper.assertTrue(page != null && page.crosshair() != null && page.crosshair().present()
+                        && page.crosshair().kind() == CrosshairKind.BLOCK && scene.target.equals(page.crosshair().position()),
+                "H1-D23 the Truth Page did not lock the looked-at grass block");
+        return page;
     }
 
     private static OverwriteQuotes.Quote quote(GameTestHelper helper, TwohMockPlayer player,

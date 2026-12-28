@@ -336,7 +336,9 @@ public final class StoneFreeActionOffsetGameTests {
     /**
      * Owner T2: pressed at a mob on its user's look past what the windup slide reaches (6.2 blocks; base reach 5,
      * reach out to 6.25), the string punch flies out in front of it as the core heavy punch does, follows its user
-     * through the strike instead of moving by itself, and strikes weaker past the base reach.
+     * through the strike instead of moving by itself, and strikes weaker past the base reach. Owner 12-17 melee rule:
+     * Stone Free's full-strength range is short of its user's reach, so it keeps 85% up to the base reach and falls to
+     * a quarter at 6.25.
      */
     @GameTest(template = "empty", templateNamespace = "rotp_sf_barrier_review",
             timeoutTicks = 100 + GameTestChunkTickets.WAIT_TICKS)
@@ -417,9 +419,9 @@ public final class StoneFreeActionOffsetGameTests {
             punch.setPhase(ActionPhase.PERFORM, 0);
             float factor = StandMeleeReach.strikeFactor(stand, cow);
             helper.assertTrue(stand.isFollowingUser() && StandMeleeReach.reachable(stand, cow)
-                            && factor > 0.5F && factor < 0.6F,
+                            && factor > 0.45F && factor < 0.53F,
                     "A string punch that flew out to a cow 5.75 blocks from its user's eyes did not strike it"
-                            + " at about 0.55 of its strength (base reach 5, margin 1.25): following "
+                            + " at about 0.49 of its strength (85% to the base reach 5, a quarter at 6.25): following "
                             + stand.isFollowingUser() + ", reachable " + StandMeleeReach.reachable(stand, cow)
                             + ", factor " + factor);
             stop(user, stand);

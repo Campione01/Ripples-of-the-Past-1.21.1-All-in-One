@@ -15,6 +15,7 @@ import org.slf4j.Logger;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
@@ -23,6 +24,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.client.canonfx.CanonFxConfig;
 import rotp.addons.twoh.client.env.EnvHeaven;
+import rotp.addons.twoh.client.fx.AscensionFx;
+import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
 import rotp.core.client.cosmos.CosmosFinalPaint;
 import rotp.core.client.cosmos.CosmosShellDepth;
 
@@ -129,7 +132,7 @@ final class HeavenRealmPaint {
                             session.arenaRadius());
                     Vec3 caster = throne(level, session, partial);
                     s.safeGetUniform("Clock").set((float) (caster.x - origin.x), (float) (caster.z - origin.z),
-                            frame.clockRemaining(), 0.9F);
+                            frame.clockRemaining(), 0.9F * AscensionFx.feetRing(session.casterId(), partial));
                 } else {
                     s.safeGetUniform("Arena").set(0.0F, 0.0F, 0.0F);
                     s.safeGetUniform("Clock").set(0.0F, 0.0F, 0.0F, 0.0F);
@@ -174,10 +177,14 @@ final class HeavenRealmPaint {
         s.safeGetUniform("EnvFar").set(v.far());
     }
 
-    /** The throne ring stands under the caster; while he is out of sight, at the arena's centre. */
+    /**
+     * The throne ring stands under the caster. While he is out of sight it is at the arena's centre, and for everybody else
+     * also while he is seen as a thing: it would tell which one he is.
+     */
     private static Vec3 throne(ClientLevel level, HeavenRealmState.Session session, float partial) {
         var caster = level.getEntity(session.casterId());
-        return caster != null ? caster.getPosition(partial) : new Vec3(session.arenaX(), session.floorY(), session.arenaZ());
+        boolean shown = caster != null && (caster == Minecraft.getInstance().player || !LookRenderer.isSeenAsThing(caster));
+        return shown ? caster.getPosition(partial) : new Vec3(session.arenaX(), session.floorY(), session.arenaZ());
     }
 
     private static void uploadData() {

@@ -59,6 +59,10 @@ public final class SpeedKingAbility extends StandEntityAbility {
             this.resolveLevel = resolveLevel;
         }
 
+        public float staminaCost() {
+            return stamina;
+        }
+
         boolean hasChargePhase() {
             return this == THROW_PICKAXE || this == HEAT_TRAP
                     || this == HEAT_COOK;

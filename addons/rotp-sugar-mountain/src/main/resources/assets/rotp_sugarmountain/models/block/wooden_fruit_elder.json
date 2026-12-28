@@ -1,0 +1,258 @@
+{
+  "textures": {
+    "particle": "minecraft:block/spruce_log",
+    "carving": "rotp_sugarmountain:block/wooden_fruit_elder"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "west": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "east"
+        },
+        "up": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "up"
+        },
+        "down": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "down"
+        },
+        "north": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#carving",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        2,
+        3,
+        16
+      ],
+      "to": [
+        14,
+        14,
+        18
+      ],
+      "faces": {
+        "south": {
+          "texture": "#carving",
+          "uv": [
+            2,
+            2,
+            14,
+            13
+          ]
+        },
+        "west": {
+          "texture": "#carving",
+          "uv": [
+            2,
+            2,
+            4,
+            13
+          ]
+        },
+        "east": {
+          "texture": "#carving",
+          "uv": [
+            12,
+            2,
+            14,
+            13
+          ]
+        },
+        "up": {
+          "texture": "#carving",
+          "uv": [
+            2,
+            2,
+            14,
+            4
+          ]
+        },
+        "down": {
+          "texture": "#carving",
+          "uv": [
+            2,
+            11,
+            14,
+            13
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        6,
+        18
+      ],
+      "to": [
+        9,
+        10,
+        20
+      ],
+      "faces": {
+        "south": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            6,
+            9,
+            10
+          ]
+        },
+        "west": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            6,
+            9,
+            10
+          ]
+        },
+        "east": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            6,
+            9,
+            10
+          ]
+        },
+        "up": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            6,
+            9,
+            8
+          ]
+        },
+        "down": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            8,
+            9,
+            10
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        5,
+        1,
+        16
+      ],
+      "to": [
+        11,
+        3,
+        17
+      ],
+      "faces": {
+        "south": {
+          "texture": "#carving",
+          "uv": [
+            5,
+            13,
+            11,
+            15
+          ]
+        },
+        "west": {
+          "texture": "#carving",
+          "uv": [
+            5,
+            13,
+            6,
+            15
+          ]
+        },
+        "east": {
+          "texture": "#carving",
+          "uv": [
+            10,
+            13,
+            11,
+            15
+          ]
+        },
+        "up": {
+          "texture": "#carving",
+          "uv": [
+            5,
+            13,
+            11,
+            14
+          ]
+        },
+        "down": {
+          "texture": "#carving",
+          "uv": [
+            5,
+            14,
+            11,
+            15
+          ]
+        }
+      }
+    }
+  ]
+}

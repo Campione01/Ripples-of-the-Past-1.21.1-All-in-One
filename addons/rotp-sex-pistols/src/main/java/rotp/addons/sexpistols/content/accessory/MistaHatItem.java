@@ -23,10 +23,12 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
+import net.neoforged.fml.loading.FMLEnvironment;
 
 public final class MistaHatItem extends ArmorItem {
     public static final int MAX_STORED_AMMO = 256;
     private static final int AMMO_BAR_COLOR = 0x7088FF;
+    private static final int SUIT_COLOR = 0xE75D2F;
 
     public MistaHatItem(Properties properties) {
         super(
@@ -72,6 +74,25 @@ public final class MistaHatItem extends ArmorItem {
         return isMistaHat(stack) || isMistaShoes(stack);
     }
 
+    // This hat and rotp-next-album's cloth, pants and shoes, told by id (no class link).
+    private static int suitPieces(@Nullable LivingEntity wearer) {
+        if (wearer == null) {
+            return 0;
+        }
+        int pieces = 0;
+        for (ItemStack worn : wearer.getArmorSlots()) {
+            ResourceLocation id =
+                    BuiltInRegistries.ITEM.getKey(worn.getItem());
+            if (isMistaHat(worn)
+                    || id.getNamespace().equals(
+                                    MISTA_SUIT_BOOTS_ID.getNamespace())
+                            && id.getPath().startsWith("mista_suit_")) {
+                pieces++;
+            }
+        }
+        return pieces;
+    }
+
     public static boolean isAmmoItem(ItemStack stack) {
         return stack != null
                 && stack.is(SexPistolsItems.REVOLVER_AMMO.get());
@@ -87,6 +108,15 @@ public final class MistaHatItem extends ArmorItem {
                         0),
                 0,
                 MAX_STORED_AMMO);
+    }
+
+    /** 0.1.13's row with the rounds in the hat or the shoes, of 256. */
+    public static Component ammoCount(ItemStack stack) {
+        return Component.translatable(
+                        "item.rotp_sex_pistols.mista_suit_hat.ammo",
+                        storedAmmo(stack),
+                        MAX_STORED_AMMO)
+                .withStyle(ChatFormatting.BLUE);
     }
 
     public static int remainingCapacity(ItemStack stack) {
@@ -234,37 +264,44 @@ public final class MistaHatItem extends ArmorItem {
             Item.TooltipContext context,
             List<Component> tooltip,
             TooltipFlag flag) {
+        LivingEntity viewer = FMLEnvironment.dist.isClient()
+                ? ClientViewer.player()
+                : null;
         tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.mista_suit_hat.ammo",
-                        storedAmmo(stack),
-                        MAX_STORED_AMMO)
-                .withStyle(ChatFormatting.GRAY));
+                "item.rotp_sex_pistols.suit.effect.line",
+                Component.translatable(
+                                "item.rotp_sex_pistols.suit.effect.narrow_escape")
+                        .withColor(SUIT_COLOR),
+                Component.literal(String.valueOf(suitPieces(viewer)))
+                        .withColor(SUIT_COLOR),
+                Component.literal("4").withColor(SUIT_COLOR),
+                Component.translatable(
+                        "item.rotp_sex_pistols.suit.effect.narrow_escape.desc")));
         tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.mista_suit_hat.transfer")
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.mista_suit_hat.extract")
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.mista_suit_hat.capacity")
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.mista_suit_hat.supply")
-                .withStyle(ChatFormatting.DARK_GRAY));
+                "item.rotp_sex_pistols.suit.effect.line.simple",
+                Component.translatable(
+                                "item.rotp_sex_pistols.suit.effect.bullet_storage")
+                        .withColor(SUIT_COLOR),
+                Component.translatable(
+                        "item.rotp_sex_pistols.suit.effect.bullet_storage.desc")));
         tooltip.add(Component.translatable(
                 "item.rotp_sex_pistols.suit.effect.line.simple",
                 Component.translatable(
                                 "item.rotp_sex_pistols.suit.effect.speedloader")
-                        .withColor(0xE75D2F),
+                        .withColor(SUIT_COLOR),
                 Component.translatable(
                         "item.rotp_sex_pistols.suit.effect.speedloader.desc")));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.mista_suit_hat.protection")
-                .withStyle(ChatFormatting.GRAY));
+        tooltip.add(ammoCount(stack));
         tooltip.add(Component.translatable(
                         "item.rotp_sex_pistols.mista_suit_hat.reference_quote")
                 .withStyle(
                         ChatFormatting.GRAY,
                         ChatFormatting.ITALIC));
+    }
+
+    private static final class ClientViewer {
+        private static LivingEntity player() {
+            return net.minecraft.client.Minecraft.getInstance().player;
+        }
     }
 }

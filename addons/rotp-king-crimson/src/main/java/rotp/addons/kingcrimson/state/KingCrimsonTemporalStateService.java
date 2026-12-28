@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 
 import com.mojang.logging.LogUtils;
 import rotp.core.api.stand.StandAbilityFatigue;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.temporal.TemporalSuspension;
 import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
@@ -42,6 +43,7 @@ import rotp.addons.kingcrimson.state.KingCrimsonTemporalState.Mode;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.sounds.SoundEvent;
@@ -198,7 +200,8 @@ public final class KingCrimsonTemporalStateService {
                 hiddenStand,
                 lengthTicks + 2);
         if (!swift) {
-            player.playNotifySound(KingCrimsonAddon.TIME_ERASE_START.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+            player.connection.send(new ClientboundSoundEntityPacket(
+                    KingCrimsonAddon.TIME_ERASE_START, SoundSource.PLAYERS, player, 1.0F, 1.0F, player.getRandom().nextLong()));
         }
         KingCrimsonAddon.syncTemporalState(player);
         if (!swift) {
@@ -648,8 +651,10 @@ public final class KingCrimsonTemporalStateService {
         }
         KingCrimsonTemporalState state = KingCrimsonAddon.temporalState(player);
         StandPower power = StandPower.get(player);
-        if (state.hasPendingErasePress() && power != null
-                && power.getAbility(KingCrimsonTimeEraseAbility.NAME) instanceof KingCrimsonTimeEraseAbility erase
+        // The moveset's own lookup: Power.getAbility logs a WARN for a Stand without the erase, so after a Stand change
+        // every push between two presses logged one.
+        if (state.hasPendingErasePress(player.level().getGameTime()) && power != null
+                && power.getMoveset().getAbility(KingCrimsonTimeEraseAbility.NAME) instanceof KingCrimsonTimeEraseAbility erase
                 && breaks.test(erase.getWindupBreak())) {
             state.forgetErasePresses();
         }
@@ -1019,8 +1024,8 @@ public final class KingCrimsonTemporalStateService {
         long rewindPoint = event.getRewindPoint();
         AABB region = event.getRegion();
         for (ServerPlayer player : List.copyOf(event.getLevel().players())) {
-            if (!event.isExcluded(player) && player.hasData(KingCrimsonAddon.TEMPORAL_STATE)
-                    && region.intersects(player.getBoundingBox())) {
+            if (!event.isExcluded(player) && !event.sparesTimeAbilityOf(player)
+                    && player.hasData(KingCrimsonAddon.TEMPORAL_STATE) && region.intersects(player.getBoundingBox())) {
                 KingCrimsonTemporalState state =
                         KingCrimsonAddon.temporalState(player);
                 if (state.mode() == Mode.TIME_ERASE && state.startedAt() > rewindPoint) {
@@ -1057,7 +1062,8 @@ public final class KingCrimsonTemporalStateService {
                         input != null ? input.left : 0.0F,
                         input != null ? input.forward : 0.0F,
                         player.getLookAngle()),
-                KingCrimsonPhase5Spec.TIME_SKIP_MAX_DISTANCE);
+                KingCrimsonPhase5Spec.TIME_SKIP_MAX_DISTANCE
+                        * StandUserSize.stand(player).rangeScale());
     }
 
     static Vec3 timeSkipDirection(

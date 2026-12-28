@@ -47,6 +47,7 @@
     "sounds": ["rotp_zwa:stand/wa_gw_sm_01"]
   },
   "us_gw_usu": {
+    "subtitle": "rotp_zwa.subtitle.user_gw_usu",
     "sounds": ["rotp_zwa:user/ghaccio_gw_usm_01"]
   },
   "wa_gw_usu": {
@@ -66,6 +67,7 @@
     "sounds": ["rotp_zwa:stand/wa_unfreeze"]
   },
   "us_unfreeze": {
+    "subtitle": "rotp_zwa.subtitle.user_unfreeze",
     "sounds": [
       "rotp_zwa:user/ghaccio_freeze_01",
       "rotp_zwa:user/ghaccio_freeze_02"
@@ -76,6 +78,7 @@
     "sounds": ["rotp_zwa:stand/wa_freeze"]
   },
   "us_freeze": {
+    "subtitle": "rotp_zwa.subtitle.user_freeze",
     "sounds": [
       "rotp_zwa:user/ghaccio_unfreeze_01",
       "rotp_zwa:user/ghaccio_unfreeze_02"
@@ -86,6 +89,7 @@
     "sounds": ["rotp_zwa:stand/wa_walker"]
   },
   "wa_ora": {
+    "subtitle": "rotp_zwa.subtitle.wa_ora",
     "sounds": [
       "rotp_zwa:user/ghaccio_ora_01",
       "rotp_zwa:user/ghaccio_ora_02",

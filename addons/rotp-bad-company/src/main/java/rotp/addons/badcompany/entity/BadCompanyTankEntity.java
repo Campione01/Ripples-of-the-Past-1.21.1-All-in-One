@@ -64,7 +64,8 @@ public final class BadCompanyTankEntity
     protected boolean performRangedAttack(
             ServerLevel level,
             LivingEntity owner,
-            LivingEntity target) {
+            LivingEntity target,
+            Vec3 direction) {
         if (owner.distanceToSqr(target) <= 36.0D) {
             return false;
         }
@@ -78,9 +79,6 @@ public final class BadCompanyTankEntity
         missile.bindClosure(
                 owner.getUUID(), coordinator.getUUID());
         missile.bindLifecycleProducer(owner);
-        Vec3 direction = target.getBoundingBox()
-                .getCenter()
-                .subtract(getEyePosition());
         missile.setPos(getX(), getEyeY(), getZ());
         missile.shoot(
                 direction.x,

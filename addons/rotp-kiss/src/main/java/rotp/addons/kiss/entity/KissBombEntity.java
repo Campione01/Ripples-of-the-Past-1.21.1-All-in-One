@@ -1,8 +1,12 @@
 package rotp.addons.kiss.entity;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Elements;
+import rotp.core.api.interplay.Element;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.kiss.service.KissService;
@@ -153,14 +157,13 @@ public final class KissBombEntity extends Entity {
         ServerPlayer owner = ownerUuid != null
                 ? level.getServer().getPlayerList().getPlayer(ownerUuid)
                 : null;
-        AABB damageArea = getBoundingBox().inflate(DAMAGE_RADIUS);
-        for (LivingEntity living : level.getEntitiesOfClass(
-                LivingEntity.class,
-                damageArea,
-                target -> target.isAlive()
+        float size = StandUserSize.stand(owner).moveSizeScale();
+        AABB damageArea = getBoundingBox().inflate(DAMAGE_RADIUS * size);
+        for (var hit : TargetContacts.partContacts(level, damageArea, position(),
+                (contact, target) -> target instanceof LivingEntity && target.isAlive()
                         && target != owner
                         && !(target instanceof StandEntity))) {
-            living.hurt(level.damageSources().magic(), DAMAGE);
+            Elements.hurt(hit.contact(), Element.EXPLOSION, DAMAGE, owner, this);
         }
         KissService.removeMatchingStickers(
                 level,
@@ -168,7 +171,7 @@ public final class KissBombEntity extends Entity {
                 getTargetUuid(),
                 isBlockTarget() ? getTargetBlock() : null);
         level.explode(this, getX(), getY(), getZ(),
-                1.0F, Level.ExplosionInteraction.NONE);
+                size, Level.ExplosionInteraction.NONE);
         discard();
     }
 

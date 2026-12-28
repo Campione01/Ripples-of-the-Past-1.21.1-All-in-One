@@ -4,11 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -150,15 +147,6 @@ final class KcVoxyHostHooks {
     private record Hook(String branch, String kind, @SerializedName("class") String owner, String method, String desc,
             List<Anchor> anchors, List<Member> members, List<String> supertypes) {
         private Problem problem(String modId, ClassFiles files) {
-            if (kind.equals("resource")) {
-                byte[] bytes = files.read(modId, method);
-                if (bytes == null) {
-                    return new Problem(branch, owner, method, "", "resource missing");
-                }
-                String actual = sha256(bytes);
-                return actual.equals(desc) ? null
-                        : new Problem(branch, owner, method, "", "sha256 " + actual + " != " + desc);
-            }
             ClassNode target = files.get(modId, owner);
             if (target == null) {
                 return missing("class " + owner);
@@ -274,14 +262,6 @@ final class KcVoxyHostHooks {
             }
         }
         return null;
-    }
-
-    private static String sha256(byte[] bytes) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("SHA-256 is unavailable", failure);
-        }
     }
 
     private static final class ClassFiles {

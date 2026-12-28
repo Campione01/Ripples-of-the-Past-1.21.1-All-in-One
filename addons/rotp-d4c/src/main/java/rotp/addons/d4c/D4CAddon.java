@@ -4,6 +4,8 @@ import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
+import rotp.core.api.loot.LootChanceSettings;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.stand.StandSummonCommandBlockers;
 import rotp.core.config.editor.ConfigChoices;
@@ -152,6 +154,7 @@ public final class D4CAddon {
                     SAINT_CORPSE_XRAY_NAME,
                     key -> new AbilityType<>(
                             key, D4CSaintCorpseXrayAbility::new));
+    // Retain the registered type for legacy configurations.
     public static final DeferredHolder<
             AbilityType<?>, AbilityType<D4CCorpseFinderAbility>>
             CORPSE_FINDER = ABILITY_TYPES.register(
@@ -419,6 +422,9 @@ public final class D4CAddon {
                     () -> new SaintCorpseReplicaItem(
                             new Item.Properties().stacksTo(1)));
 
+    static final DeferredHolder<Item, DesertRumorMapItem> DESERT_RUMOR_MAP = ITEMS.register(
+            "desert_rumor_map", () -> new DesertRumorMapItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
+
     public static final DeferredRegister<LootItemFunctionType<?>>
             LOOT_FUNCTIONS = DeferredRegister.create(
                     Registries.LOOT_FUNCTION_TYPE, MOD_ID);
@@ -609,6 +615,12 @@ public final class D4CAddon {
                     "RotP D4C requires the core's Stand nullification "
                             + "event (stand_nullification_v1).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_LOOT_CHANCE_SETTINGS_V1)) {
+            throw new IllegalStateException(
+                    "RotP D4C requires the core's loot chance settings "
+                            + "(loot_chance_settings_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
@@ -625,11 +637,15 @@ public final class D4CAddon {
         STRUCTURE_PLACEMENTS.register(modEventBus);
         STRUCTURE_PIECES.register(modEventBus);
         HistoryPreservation.keepWorldData("rotp_d4c_saint_corpse");
-        HistoryPreservation.keepPlayerAttachments("rotp_d4c:absorbed_saint_corpse");
+        HistoryPreservation.keepPlayerAttachments(D4CSaintCorpse.ABSORBED_ID.toString(),
+                D4CSaintCorpse.CORPSE_RETURNS_ID.toString());
+        HistoryPreservation.keepEntityAttachments(D4CSaintCorpse.ABSORBED_ID.toString());
         D4CSaintCorpse.ATTACHMENT_TYPES.register(modEventBus);
         D4CSaintCorpse.COMPONENTS.register(modEventBus);
         D4CDimensionUnlocks.ATTACHMENT_TYPES.register(modEventBus);
         modContainer.registerConfig(ModConfig.Type.COMMON, D4CConfig.SPEC);
+        LootChanceSettings.register(id("chest_corpse_parts"), D4CConfig.CORPSE_CHEST_PART_CHANCE, 1);
+        LootChanceSettings.register(id("desert_pyramid_palm_map"), D4CConfig.PALM_RUMOR_MAP_CHANCE, 1);
         modEventBus.addListener(ModConfigEvent.Loading.class, D4CConfig::validateRecoveryConfig);
         modEventBus.addListener(ModConfigEvent.Reloading.class, D4CConfig::validateRecoveryConfig);
         // one tick box per dimension of the running world on the Stands page
@@ -638,6 +654,8 @@ public final class D4CAddon {
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(this::addCreativeTabContents);
         modEventBus.addListener(D4CPayloads::register);
+        LivingHandUseBlockers.registerItemUse(id("parallel_item"),
+                (entity, hand) -> D4CParallelItemService.isParallel(entity.getItemInHand(hand)));
     }
 
     public static ResourceLocation id(String path) {
@@ -770,19 +788,14 @@ public final class D4CAddon {
             D4CWorldEffects.register();
             D4CStandTransitionVetoes.register();
             D4CCorpseService.registerStaminaModifiers();
-            D4CCuriosAdapter.registerSaintCorpseItems(
-                    SAINT_CORPSE_EARS.get(),
-                    SAINT_CORPSE_LEFT_EYE.get(),
-                    SAINT_CORPSE_RIGHT_EYE.get(),
-                    SAINT_CORPSE_HEAD.get(),
-                    SAINT_CORPSE_HEART.get(),
-                    SAINT_CORPSE_LEFT_ARM.get(),
-                    SAINT_CORPSE_RIGHT_ARM.get(),
-                    SAINT_CORPSE_LEGS.get(),
-                    SAINT_CORPSE_THORAX.get(),
-                    SAINT_CORPSE_SPINE.get(),
-                    SAINT_CORPSE_EYE_BUNDLE.get(),
-                    COMPLETE_SAINT_CORPSE.get());
+            if (RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1)) {
+                D4CWholeCorpse.register();
+                D4CZeroing.register();
+            }
+            if (net.neoforged.fml.ModList.get().isLoaded(D4CMaidBaubles.MOD_ID)) D4CMaidBackup.register();
+            if (RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_OVERWRITE_PROVIDERS_V1)) {
+                D4CCustodyOverwrite.register();
+            }
         });
         // The Annihilation mark is laid on its target, behind walls too.
         StandSkillWalls.markThroughWalls(D4C.getId(), ANNIHILATION_MARK_NAME);
@@ -799,6 +812,7 @@ public final class D4CAddon {
             event.accept(SAINT_CORPSE_EARS.get());
             event.accept(SAINT_CORPSE_LEFT_EYE.get());
             event.accept(SAINT_CORPSE_RIGHT_EYE.get());
+            event.accept(SAINT_CORPSE_EYE_BUNDLE.get());
             event.accept(SAINT_CORPSE_HEAD.get());
             event.accept(SAINT_CORPSE_LEFT_ARM.get());
             event.accept(SAINT_CORPSE_RIGHT_ARM.get());
@@ -806,6 +820,7 @@ public final class D4CAddon {
             event.accept(SAINT_CORPSE_THORAX.get());
             event.accept(SAINT_CORPSE_SPINE.get());
             event.accept(COMPLETE_SAINT_CORPSE.get());
+            event.accept(DESERT_RUMOR_MAP.get());
         }
     }
 
@@ -897,7 +912,6 @@ public final class D4CAddon {
                         PULL_IN_PARALLEL_WORLD_TRAVEL)
                 .addAbility("summon_kick", SUMMON_KICK)
                 .addAbility("d4c_item_throw", D4C_ITEM_THROW)
-                .addAbility(CORPSE_FINDER_NAME, CORPSE_FINDER)
                 .addAbility(CORPSE_EXTRACT_NAME, CORPSE_EXTRACT)
                 .makeControlScheme("hotbar")
                     .bind("d4c_punch", InputMethod.CLICK, InputKey.LMB)
@@ -983,10 +997,6 @@ public final class D4CAddon {
                     .addToHotbar("summon_kick", 0, InputMethod.CLICK)
                     .addToHotbar("d4c_item_throw", 0, InputMethod.CLICK)
                     .addToHotbar(
-                            CORPSE_FINDER_NAME,
-                            0,
-                            InputMethod.CLICK)
-                    .addToHotbar(
                             CORPSE_EXTRACT_NAME,
                             0,
                             InputMethod.HOLD)
@@ -1058,7 +1068,6 @@ public final class D4CAddon {
                 "pullin_parallel_world_travel",
                 "summon_kick",
                 "d4c_item_throw",
-                CORPSE_FINDER_NAME,
                 CORPSE_EXTRACT_NAME}) {
             moveset.addSkill(
                     StandUnlockableSkill.startingAbility(ability));

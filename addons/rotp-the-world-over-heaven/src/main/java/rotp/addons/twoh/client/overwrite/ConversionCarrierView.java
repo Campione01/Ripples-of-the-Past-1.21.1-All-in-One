@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
@@ -30,12 +31,23 @@ public final class ConversionCarrierView {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void renderCarrier(RenderPlayerEvent.Pre event) {
-        if (holder == null || !holder.equals(event.getEntity().getUUID())) return;
+        if (hides(event.getEntity())) event.setCanceled(true);
+    }
+
+    /** Whether the player of this client looks out of a thing this player carries, whose body would be all around his eyes. */
+    public static boolean hides(Player player) {
+        if (holder == null || !holder.equals(player.getUUID())) return false;
         Minecraft minecraft = Minecraft.getInstance();
-        if (subject != null && minecraft.player == subject && minecraft.getCameraEntity() == subject
-                && minecraft.options.getCameraType().isFirstPerson() && PlayerVessels.isBound(subject)) {
-            event.setCanceled(true);
-        }
+        return subject != null && minecraft.player == subject && minecraft.getCameraEntity() == subject
+                && minecraft.options.getCameraType().isFirstPerson() && PlayerVessels.isBound(subject);
+    }
+
+    /**
+     * Whether this is the player of this client, held in a thing that is seen in the world in his place. The game would draw
+     * his head there as well, as every spectator sees his own. One who rides in what he is held in is not in a thing of ours.
+     */
+    public static boolean isInThing(Entity entity) {
+        return entity == Minecraft.getInstance().player && PlayerVessels.isBound(entity) && !entity.isPassenger();
     }
 
     /** A respawn or a change of dimension makes a new local player: the old one must not stay held here. */

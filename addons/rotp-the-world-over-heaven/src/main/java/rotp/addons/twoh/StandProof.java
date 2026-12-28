@@ -1,5 +1,7 @@
 package rotp.addons.twoh;
 
+import java.util.Set;
+
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.resources.ResourceLocation;
@@ -16,10 +18,10 @@ import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.ItemSupplier;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.ItemStackLinkedSet;
 import net.minecraft.world.item.component.ChargedProjectiles;
-import net.minecraft.world.item.component.ItemContainerContents;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import org.jetbrains.annotations.Nullable;
 
 /** Item protection common to destructive TWOH actions. */
 public final class StandProof {
@@ -29,15 +31,24 @@ public final class StandProof {
     private StandProof() {}
 
     public static boolean protects(ItemStack stack) {
+        return protects(stack, null);
+    }
+
+    /** @param asked the boxes looked into already, since one that shows a store elsewhere can lie in itself; null before the first */
+    private static boolean protects(ItemStack stack, @Nullable Set<ItemStack> asked) {
         if (stack.isEmpty()) {
             return false;
         }
         if (stack.is(ITEMS)) {
             return true;
         }
-        return containsProtected(stack.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).nonEmptyItems())
-                || containsProtected(stack.getOrDefault(DataComponents.BUNDLE_CONTENTS, BundleContents.EMPTY).items())
-                || containsProtected(stack.getOrDefault(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY).getItems());
+        var held = StackContents.of(stack);
+        held.addAll(stack.getOrDefault(DataComponents.CHARGED_PROJECTILES, ChargedProjectiles.EMPTY).getItems());
+        if (held.isEmpty()) {
+            return false;
+        }
+        var boxes = asked == null ? ItemStackLinkedSet.createTypeAndComponentsSet() : asked;
+        return boxes.add(stack) && held.stream().anyMatch(one -> protects(one, boxes));
     }
 
     public static boolean carriesProtected(Entity entity) {

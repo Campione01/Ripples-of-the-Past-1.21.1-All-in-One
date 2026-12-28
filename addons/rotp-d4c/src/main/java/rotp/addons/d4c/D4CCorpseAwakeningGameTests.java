@@ -3,6 +3,7 @@ package rotp.addons.d4c;
 import java.util.Set;
 
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
 import rotp.core.powersystem.PowerClass;
@@ -111,7 +112,7 @@ public final class D4CCorpseAwakeningGameTests {
             StandWrittenOnDisc sealed = left.get(D4CSaintCorpse.SEALED_STAND.get());
             helper.assertTrue(sealed != null && D4CAddon.D4C.getId().equals(sealed.getInstance().getStandId()),
                     "the near creature's Stand was not sealed in an eye: " + sealed);
-            Zombie second = standZombie(helper, carrier, 3.0D, STAR_PLATINUM);
+            Zombie second = standZombie(helper, carrier, 3.0D, ModStands.CRAZY_DIAMOND.getId());
             second.kill();
             helper.assertTrue(sealed.equals(left.get(D4CSaintCorpse.SEALED_STAND.get()))
                             && !right.has(D4CSaintCorpse.SEALED_STAND.get()),

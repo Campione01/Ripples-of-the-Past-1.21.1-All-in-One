@@ -1,0 +1,7 @@
+{
+  "type": "rotp_anubis:buried_ruin",
+  "biomes": "#rotp_anubis:has_structure/buried_ruin",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

@@ -15,21 +15,32 @@ import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
+import rotp.addons.ger.state.GerRtzKingCrimson;
 import rotp.addons.ger.state.GerRtzRewindService;
+import rotp.addons.ger.state.GerZeroingRules;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
+/**
+ * One skill, two uses: the first notes the chunks round its user and stays lit, the second returns them to zero. Held with
+ * the variation key while it is lit, it goes out without a trace.
+ */
 public final class GerReturnToZeroAbility
         extends StandEntityAbility {
+    /** Chunks on each side of the user's chunk at the first use. */
+    public static final int CHUNK_RADIUS = 6;
+    /** How long it stays lit if nothing ends it before. */
+    public static final int DURATION_TICKS = 6_000;
     public static final int COOLDOWN_TICKS = 160;
+    /** Asked at the first use, taken at the second. */
     public static final float STAMINA_COST = 200.0F;
 
     public GerReturnToZeroAbility(
@@ -46,8 +57,32 @@ public final class GerReturnToZeroAbility
         return false;
     }
 
+    /** Lit for this player, as this side knows it. */
+    private static boolean isLit(Player player) {
+        return player instanceof ServerPlayer serverPlayer
+                ? GerRtzRewindService.isRunning(serverPlayer)
+                : GoldExperienceRequiemAddon.playerState(player).returnToZeroEndsAt() > 0L;
+    }
+
+    @Override
+    public boolean cl_runsWithStandRecalled(LivingEntity user) {
+        return user instanceof Player player && isLit(player);
+    }
+
+    @Override
+    public float cl_timeLeftShare(LivingEntity user, float partialTick) {
+        if (!(user instanceof Player player) || !isLit(player)) {
+            return 0;
+        }
+        long endsAt = GoldExperienceRequiemAddon.playerState(player).returnToZeroEndsAt();
+        return (endsAt - player.level().getGameTime() - partialTick) / DURATION_TICKS;
+    }
+
     @Override
     public ConditionCheck checkConditions(Power<?> context) {
+        if (context != null && context.getUser() != null && GerZeroingRules.blocked(context.getUser().level())) {
+            return ConditionCheck.NEGATIVE;
+        }
         // These presses end an existing effect without scheduling a rewind action.
         if (context instanceof StandPower power && power.getUser() instanceof Player player
                 && player.isAlive() && power.canUsePower(this) && canInterrupt(player)) {
@@ -61,7 +96,7 @@ public final class GerReturnToZeroAbility
         boolean hasPresentation = player instanceof ServerPlayer serverPlayer
                 ? GerRtzRewindService.hasActivePresentation(serverPlayer)
                 : GoldExperienceRequiemAddon.playerState(player).returnToZeroPresentationActive();
-        return hasPresentation || GerRtzRewindService.canBreakEpitaphPrediction(player);
+        return hasPresentation || GerRtzKingCrimson.canBreakEpitaphPrediction(player);
     }
 
     @Override
@@ -72,20 +107,11 @@ public final class GerReturnToZeroAbility
                 || !(context instanceof StandPower power)) {
             return base;
         }
-        LivingEntity user = power.getUser();
-        if (!(user instanceof Player player)) {
-            return ConditionCheck.createNegative(
-                    "ger_rtz_no_mark");
-        }
-        boolean hasMark = GoldExperienceRequiemAddon
-                .playerState(player)
-                .returnToZeroMarkAvailable();
-        if (!hasMark) {
-            return ConditionCheck.createNegative(
-                    "ger_rtz_no_mark");
+        if (!(power.getUser() instanceof Player player)) {
+            return ConditionCheck.NEGATIVE;
         }
         // 1.16 ReturnToZero.checkSpecificConditions, which Resolve does not lift.
-        return power.usesStamina() && power.getStamina() < STAMINA_COST
+        return !isLit(player) && power.usesStamina() && power.getStamina() < STAMINA_COST
                 ? ConditionCheck.createNegative("no_stamina")
                 : ConditionCheck.POSITIVE;
     }
@@ -101,6 +127,16 @@ public final class GerReturnToZeroAbility
         return true;
     }
 
+    // ---- the press
+
+    @Override
+    public void writeExtraInput(FriendlyByteBuf buf, LivingEntity user, boolean isClientPlayer) {
+        if (isClientPlayer) {
+            buf.writeBoolean(StandManualInput.isShiftHeld(user));
+            buf.writeBoolean(user instanceof Player player && isLit(player));
+        }
+    }
+
     @Override
     public HeldInput onKeyPress(
             Level level,
@@ -109,6 +145,10 @@ public final class GerReturnToZeroAbility
             InputMethod inputMethod,
             float clickHoldResolveTime,
             BufferingState bufferingState) {
+        // The slot may have been checked before a dimension change in this tick.
+        if (user.level() != level || GerZeroingRules.blocked(level)) {
+            return null;
+        }
         if (user instanceof ServerPlayer player && canInterrupt(player)) {
             StandPower power = StandPower.get(player);
             if (power == null || !player.isAlive() || !power.canUsePower(this)
@@ -116,12 +156,29 @@ public final class GerReturnToZeroAbility
                 return null;
             }
             // A press which breaks Epitaph does nothing else, even during a presentation.
-            if (GerRtzRewindService.breaksEpitaphPrediction(player)
+            if (GerRtzKingCrimson.breaksEpitaphPrediction(player)
                     || GerRtzRewindService.forceClosePresentation(player)) {
                 return null;
             }
             if (!super.checkConditions(power).isPositive()) {
                 return null;
+            }
+        }
+        boolean lit = user instanceof ServerPlayer player && isLit(player);
+        if (user instanceof ServerPlayer player) {
+            // who sends nothing has not said what they saw: a creature's press, a test's
+            boolean told = extraClientInput != null && extraClientInput.isReadable(2);
+            boolean variationKey = told && extraClientInput.readBoolean();
+            // A press that comes late, or waited for the Stand, does what its user meant or nothing.
+            if (told && extraClientInput.readBoolean() != lit
+                    || lit && GerRtzRewindService.justBegun(player)) {
+                return null;
+            }
+            // The variation report precedes the click. Neither it nor the click's own bit can authorize a rewind.
+            if (variationKey || Boolean.TRUE.equals(StandManualInput.getServerVariationKey(player))) {
+                if (!lit) return null;
+                GerRtzRewindService.holdToCancel(player);
+                return CancelHold.INSTANCE;
             }
         }
         HeldInput initiated = super.onKeyPress(
@@ -131,11 +188,13 @@ public final class GerReturnToZeroAbility
                 inputMethod,
                 clickHoldResolveTime,
                 bufferingState);
-        if (initiated instanceof ReturnToZeroAction action
-                && action.getPerformer() != null
-                && cannotWaitForItsTick(user, action.getPerformer())) {
-            performAtOnce(action);
-            return null;
+        if (initiated instanceof ReturnToZeroAction action) {
+            action.zeroes = lit;
+            if (action.getPerformer() != null
+                    && cannotWaitForItsTick(user, action.getPerformer())) {
+                performAtOnce(action);
+                return null;
+            }
         }
         return initiated;
     }
@@ -151,7 +210,7 @@ public final class GerReturnToZeroAbility
                         .returnToZeroDisabled();
     }
 
-    private static boolean performAtOnce(ReturnToZeroAction action) {
+    private static void performAtOnce(ReturnToZeroAction action) {
         LivingComponentAction actionComponent =
                 LivingComponentAction.getComponent(
                         action.getPerformer());
@@ -159,8 +218,6 @@ public final class GerReturnToZeroAbility
             action.setPhase(ActionPhase.PERFORM, 0);
             action.syncPhaseChanges();
             action.actionPerformStart();
-            return action.result
-                    == GerRtzRewindService.Result.SUCCESS;
         }
         finally {
             if (actionComponent.getAction() == action) {
@@ -170,9 +227,27 @@ public final class GerReturnToZeroAbility
         }
     }
 
+    /** Only a completed hold ends the mark. A release or interruption just stops counting. */
+    private enum CancelHold implements HeldInput {
+        INSTANCE;
+
+        @Override
+        public void onKeyRelease(LivingEntity user) {
+            if (user instanceof ServerPlayer player) {
+                GerRtzRewindService.letGoOfCancel(player);
+            }
+        }
+
+        @Override
+        public void onKeyReleaseBlocked(LivingEntity user) {
+            onKeyRelease(user);
+        }
+    }
+
     public static final class ReturnToZeroAction
             extends EntityActionInstance {
-        private GerRtzRewindService.Result result;
+        /** Which of the two uses the press was: by the time of the action it does that one or nothing. */
+        private boolean zeroes;
 
         public ReturnToZeroAction(EntityActionType ability) {
             super(ability);
@@ -184,33 +259,20 @@ public final class GerReturnToZeroAbility
                 return;
             }
             LivingEntity user = getPowerUser();
-            if (!(user instanceof ServerPlayer player)) {
+            if (!(user instanceof ServerPlayer player) || player.level() != serverLevel
+                    || GerZeroingRules.blocked(serverLevel)) {
                 return;
             }
-            // EPITAPH-ARCH 3.7: before the mark and the stamina are looked at.
-            if (GerRtzRewindService.breaksEpitaphPrediction(player)) {
-                result = GerRtzRewindService.Result.PREDICTION_BROKEN;
+            // EPITAPH-ARCH 3.7: before anything else is looked at.
+            if (GerRtzKingCrimson.breaksEpitaphPrediction(player)
+                    || GerRtzRewindService.forceClosePresentation(player)) {
                 return;
             }
-            StandPower power = StandPower.get(player);
-            result = GerRtzRewindService.rewind(
-                    serverLevel,
-                    player,
-                    getPerformer(),
-                    power,
-                    STAMINA_COST);
-            if (result == GerRtzRewindService.Result.FORCE_CLOSED) {
-                return;
+            if (!zeroes) {
+                GerRtzRewindService.begin(serverLevel, player);
             }
-            if (result != GerRtzRewindService.Result.SUCCESS) {
-                player.displayClientMessage(
-                        Component.translatable(
-                                result.translationKey()),
-                        true);
-                return;
-            }
-            if (ability instanceof GerReturnToZeroAbility rtz) {
-                rtz.setCooldownOnUse(power);
+            else if (ability instanceof GerReturnToZeroAbility rtz) {
+                GerRtzRewindService.zero(serverLevel, player, rtz);
             }
         }
     }

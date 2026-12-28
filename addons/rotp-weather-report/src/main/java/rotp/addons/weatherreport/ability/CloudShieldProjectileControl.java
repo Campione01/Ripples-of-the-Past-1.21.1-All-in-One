@@ -2,6 +2,7 @@ package rotp.addons.weatherreport.ability;
 
 import java.util.List;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -29,7 +30,7 @@ public final class CloudShieldProjectileControl {
         projectilesAround(
                 level,
                 user,
-                HELD_SHIELD_RANGE,
+                StandUserSize.moveSizeScale(user) * HELD_SHIELD_RANGE,
                 true).forEach(projectile ->
                         redirect(level, projectile, redirected));
     }
@@ -40,7 +41,9 @@ public final class CloudShieldProjectileControl {
         projectilesAround(
                 level,
                 protectedEntity,
-                GRANTED_SHIELD_RANGE,
+                // The clouds are worn: they are as large as the body they surround, not as their maker.
+                StandUserSize.of(protectedEntity).moveSizeScale()
+                        * GRANTED_SHIELD_RANGE,
                 false).forEach(projectile -> {
                     Vec3 velocity = projectile.getDeltaMovement();
                     redirect(

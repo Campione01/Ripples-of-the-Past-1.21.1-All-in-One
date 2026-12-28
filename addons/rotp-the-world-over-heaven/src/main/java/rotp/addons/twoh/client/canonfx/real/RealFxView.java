@@ -23,6 +23,17 @@ public record RealFxView(int width, int height, Matrix4f viewProj, Matrix4f invV
         return 2.0F / (p11 * height);
     }
 
+    /**
+     * The camera-relative point that is seen there and lies so many blocks ahead.
+     *
+     * @param x from the middle of the frame to the right, in halves of its width; {@code y}: up, in halves of its height
+     */
+    public Vector3f through(float x, float y, float ahead) {
+        Vector4f far = invViewProj.transform(new Vector4f(x, y, 0.5F, 1.0F));
+        Vector3f way = new Vector3f(far.x, far.y, far.z).div(far.w);
+        return way.mul(ahead / way.dot(fwd));
+    }
+
     /** A camera-relative point in frame pixels (GL: y up) and its view depth; null behind the camera. */
     @Nullable
     public float[] project(float x, float y, float z) {
@@ -53,18 +64,27 @@ public record RealFxView(int width, int height, Matrix4f viewProj, Matrix4f invV
         return new float[] {p[0] - rp, p[1] - rp, p[0] + rp, p[1] + rp};
     }
 
-    /** The frame rectangle of a camera-relative box; the whole frame when a corner is behind the camera. */
+    /**
+     * The frame rectangle of a camera-relative box; the whole frame when only some of its corners are behind the camera, null
+     * when all of them are.
+     */
+    @Nullable
     public float[] boxRect(float x0, float y0, float z0, float x1, float y1, float z1) {
         float[] out = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+        int behind = 0;
         for (int i = 0; i < 8; i++) {
             float[] p = project((i & 1) == 0 ? x0 : x1, (i & 2) == 0 ? y0 : y1, (i & 4) == 0 ? z0 : z1);
             if (p == null) {
-                return new float[] {0, 0, width, height};
+                behind++;
+                continue;
             }
             out[0] = Math.min(out[0], p[0]);
             out[1] = Math.min(out[1], p[1]);
             out[2] = Math.max(out[2], p[0]);
             out[3] = Math.max(out[3], p[1]);
+        }
+        if (behind > 0) {
+            return behind == 8 ? null : new float[] {0, 0, width, height};
         }
         out[0] -= 2;
         out[1] -= 2;

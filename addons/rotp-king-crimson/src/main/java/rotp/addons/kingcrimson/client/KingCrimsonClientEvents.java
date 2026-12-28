@@ -12,6 +12,12 @@ import rotp.core.api.client.render.ObserverWorldRenderPolicies;
 import rotp.core.api.client.render.ObserverWorldRenderPolicyProvider.Pass;
 import rotp.core.api.client.time.ClientEntityClockRates;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudRef;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.HudStack;
+import rotp.core.client.ui.hud_layout.HudTier;
 import rotp.core.powersystem.standpower.StandUtil;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
@@ -29,6 +35,7 @@ import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPackRoute;
 import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterDiagnostics;
 import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterUniverse;
 import rotp.addons.kingcrimson.entity.KingCrimsonTimeEraseDecoyEntity;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.world.entity.LivingEntity;
@@ -143,6 +150,34 @@ public final class KingCrimsonClientEvents {
                 new KingCrimsonTemporalOverlay());
         event.registerAboveAll(KingCrimsonAddon.id("epitaph_notice"), new EpitaphNotice());
         event.registerAbove(VanillaGuiLayers.CROSSHAIR, KingCrimsonAddon.id("epitaph_countdown"), new EpitaphClipCountdown());
+        HudLayout.register(HudSpec.builder(EpitaphNotice.NOTICE, KingCrimsonAddon.MOD_ID)
+                .anchor(HudAnchor.TOP_CENTRE).stack(HudStack.TOP_CENTRE, HudTier.TRANSIENT).tags("any")
+                .box(frame -> EpitaphNotice.box(frame.width(), frame.textWidth(EpitaphNotice.TEXT)))
+                .visible(EpitaphNotice::shown)
+                .preview((graphics, frame, box) -> EpitaphNotice.draw(graphics))
+                .build());
+        HudLayout.register(HudSpec.builder(EpitaphClipCountdown.COUNTDOWN, KingCrimsonAddon.MOD_ID)
+                .anchor(HudAnchor.below(HudRef.CROSSHAIR)).stack(HudStack.CROSSHAIR_BELOW, HudTier.TRANSIENT)
+                .tags("stand:king_crimson")
+                .box(frame -> EpitaphClipCountdown.defaultBox(frame.width(), frame.height()))
+                .visible(EpitaphClipCountdown::shown).relevant(KingCrimsonClientEvents::kingCrimsonUser)
+                .preview((graphics, frame, box) -> EpitaphClipCountdown.preview(graphics))
+                .build());
+        // R775 owner: the eraser sees his Time Erase's seconds where the experience bar was. XP slot 4: over the Time
+        // Stop countdown add-on's 5, under the core's soul timer (2) and Next Album's Resolve (3).
+        event.registerAbove(VanillaGuiLayers.EXPERIENCE_BAR, KingCrimsonAddon.id("time_erase_bar"),
+                new KingCrimsonTimeEraseBar());
+        HudLayout.register(HudSpec.builder(KingCrimsonTimeEraseBar.ID, KingCrimsonAddon.MOD_ID)
+                .anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(4).box(KingCrimsonTimeEraseBar::box)
+                .tags("stand:king_crimson")
+                .visible(KingCrimsonTimeEraseBar::shown).relevant(KingCrimsonClientEvents::kingCrimsonUser)
+                .preview((graphics, frame, box) -> KingCrimsonTimeEraseBar.preview(graphics))
+                .build());
+    }
+
+    private static boolean kingCrimsonUser() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.player != null && KingCrimsonAddon.isKingCrimsonUser(minecraft.player);
     }
 
     @SubscribeEvent

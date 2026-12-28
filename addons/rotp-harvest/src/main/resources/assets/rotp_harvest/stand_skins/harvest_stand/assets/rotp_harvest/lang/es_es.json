@@ -1,0 +1,22 @@
+{
+  "rotp_harvest.ability.set_target": "Seleccionar objetivo",
+  "rotp_harvest.ability.set_target.additional": "Fijar objetivo: %s",
+  "rotp_harvest.ability.forget_target": "Olvidar objetivo",
+  "rotp_harvest.ability.go_to_this_place": "Ir a este sitio",
+  "rotp_harvest.ability.go_to_this_place.additional": "Ir a %s",
+  "rotp_harvest.ability.stay_with": "Quedarse con",
+  "rotp_harvest.ability.search": "¡Buscar!",
+  "rotp_harvest.ability.be_closer": "Acercarse",
+  "rotp_harvest.ability.be_closer.not": "Romper \"Acercarse\"",
+  "rotp_harvest.ability.give_a_potion": "Dar poción",
+  "rotp_harvest.ability.remove_a_potion": "Quitar poción",
+  "rotp_harvest.ability.carry_up": "Alzar",
+  "rotp_harvest.ability.control_harvest": "¿Qué ven?",
+  "message.rotp_harvest.harvesting": "Pulsa %s para salir",
+  "rotp_harvest.stand_skins.rabbit": "Harvest conejo",
+  "rotp_harvest.stand_skins.purple": "Harvest morado",
+  "rotp_harvest.stand_skins.blue": "Harvest azul",
+  "rotp_harvest.stand_skins.red": "Harvest rojo",
+  "rotp_harvest.subtitle.hv_step": "Pasos de Harvest",
+  "rotp_harvest.ability.stay_with.additional": "Quedarse con %s"
+}

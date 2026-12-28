@@ -20,7 +20,17 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
@@ -60,6 +70,32 @@ public final class TowerOfGrayGameTests {
             PowerSkillUnlocks.register(TowerOfGrayAddon.id("gametest"));
 
     private TowerOfGrayGameTests() {}
+
+    @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, batch = "gray_aim", timeoutTicks = 40)
+    public static void aimedDashesIgnoreMobTouchingUserFromBehind(GameTestHelper helper) {
+        checkDashAim(new Scene(helper, 68), Move.DASH, 1.8);
+        checkDashAim(new Scene(helper, 92), Move.GRAY_STINGER, 3.2);
+        helper.succeed();
+    }
+
+    private static void checkDashAim(Scene scene, Move move, double speed) {
+        Cow behind = scene.cow(0, 0, -0.7);
+        Cow ahead = scene.cow(0.6, 0, 4);
+        Vec3 eye = scene.user.getEyePosition();
+        Vec3 end = eye.add(scene.user.getLookAngle().scale(20));
+        AABB rearBox = behind.getBoundingBox();
+        scene.check(rearBox.intersects(scene.user.getBoundingBox()) && rearBox.maxZ < eye.z
+                && rearBox.inflate(0.3).contains(eye) && rearBox.inflate(0.3).clip(eye, end).isEmpty(),
+                "The rear cow must touch the user and surround the ray origin only after padding");
+        scene.check(ahead.getBoundingBox().inflate(0.3).clip(eye, end).isPresent(),
+                "The forward cow must present an entry face to the eye ray");
+        Vec3 expected = ahead.getBoundingBox().getCenter().subtract(scene.stand.position()).normalize().scale(speed);
+        scene.press(move);
+        Vec3 launch = scene.stand.getDeltaMovement();
+        scene.check(launch.distanceTo(expected) < 0.005,
+                move.id + " must aim at the forward cow despite rear contact, expected " + expected + ", got " + launch);
+        scene.release();
+    }
 
     @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, timeoutTicks = 60)
     public static void dashAndRepositionBothHit(GameTestHelper helper) {
@@ -112,6 +148,21 @@ public final class TowerOfGrayGameTests {
         });
     }
 
+    // The beetle flies 1.8 blocks a tick for a user of size 1; the Stand speed of the user's body size scales it.
+    @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, timeoutTicks = 40)
+    public static void flightSpeedFollowsTheUsersBodySize(GameTestHelper helper) {
+        double[] sizes = {0.5, 1, 2};
+        for (int i = 0; i < sizes.length; i++) {
+            Scene scene = new Scene(helper, 200 + 12 * i);
+            scene.user.getAttribute(Attributes.SCALE).setBaseValue(sizes[i]);
+            scene.press(Move.FLY);
+            scene.near(1.8 * Math.pow(sizes[i], 0.35), scene.stand.getDeltaMovement().length(),
+                    "Fly speed at size " + sizes[i]);
+            scene.release();
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, timeoutTicks = 40)
     public static void stingerUsesItsDonorDamageAndTwoSpeeds(GameTestHelper helper) {
         Scene scene = new Scene(helper, 56);
@@ -161,6 +212,84 @@ public final class TowerOfGrayGameTests {
                 helper.succeed();
             });
         });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, batch = "gray_multipart", timeoutTicks = 60)
+    public static void needlePursuitPaysForLiveContactEvenOnRefusal(GameTestHelper helper) {
+        Scene hit = new Scene(helper, 48);
+        Scene lost = new Scene(helper, 88);
+        Scene late = new Scene(helper, 128);
+        Scene refused = new Scene(helper, 168);
+        float refusedStamina = refused.power.getStamina();
+        EntityActionInstance blocked = refused.pressOnHead();
+        refused.dragon.refuse = true;
+        float stamina = hit.power.getStamina();
+        float lostStamina = lost.power.getStamina();
+        float lateStamina = late.power.getStamina();
+        EntityActionInstance attack = hit.pressOnHead();
+        EntityActionInstance cancelled = lost.pressOnHead();
+        EntityActionInstance released = late.pressOnHead();
+        float health = hit.dragon.getHealth();
+        helper.runAfterDelay(25, () -> {
+            hit.check(attack.getPhaseTick() >= 20 && cancelled.getPhaseTick() >= 20 && released.getPhaseTick() >= 20
+                    && blocked.getPhaseTick() >= 20, "All four Pursuits must reach an armed hold");
+            hit.near(health, hit.dragon.getHealth(), "Homing must not damage the head before release");
+            hit.near(stamina, hit.power.getStamina(), "Homing must not spend stamina");
+            hit.release();
+            hit.check(attack.getPhase() == ActionPhase.PERFORM, "Pursuit refused the synced head on release");
+
+            // A newly aimed living target cannot stand in for the head that the beetle lost.
+            lost.dragon.discard();
+            Cow substitute = lost.cow(4, 0, 1);
+            lost.aim(substitute);
+            lost.release();
+            lost.check(cancelled.isOver() && lost.power.getAbilityCooldown(Move.NEEDLE_PURSUIT.id) == 0,
+                    "Pursuit fired after its pressed contact disappeared");
+
+            late.release();
+            late.check(released.getPhase() == ActionPhase.PERFORM, "The late loss must follow a valid release");
+            late.dragon.discard();
+            refused.release();
+            refused.check(blocked.getPhase() == ActionPhase.PERFORM, "The refused blow must enter perform");
+            refused.near(refusedStamina, refused.power.getStamina(), "Release precedes the first perform tick");
+            refused.dragon.head.setPos(refused.stand.position().add(0, 0, 5));
+            helper.runAfterDelay(1, () -> {
+                refused.check(refused.dragon.lastHit == null, "The first perform tick must still be in flight");
+                refused.near(refusedStamina - 30, refused.power.getStamina(), "Pursuit pays at perform start");
+            });
+            helper.runAfterDelay(4, () -> {
+                refused.check(refused.dragon.lastHit == refused.dragon.head, "Refusal fixture did not reach the head");
+                refused.near(refused.dragon.getMaxHealth(), refused.dragon.getHealth(), "The head refused the blow");
+                refused.near(refusedStamina - 30, refused.power.getStamina(), "A refused Pursuit pays exactly once");
+                hit.check(hit.dragon.lastHit == hit.dragon.head && hit.dragon.getHealth() < health,
+                        "Needle Pursuit did not damage the actual head");
+                hit.near(stamina - 30, hit.power.getStamina(), "One Pursuit payment for the head");
+                lost.near(lostStamina, lost.power.getStamina(), "A lost head must not cost stamina");
+                lost.near(substitute.getMaxHealth(), substitute.getHealth(), "Pursuit switched targets");
+                late.near(lateStamina, late.power.getStamina(), "Contact was lost before the first perform tick");
+                helper.succeed();
+            });
+        });
+    }
+
+    private static final class PursuitDragon extends EnderDragon {
+        EnderDragonPart lastHit;
+        boolean refuse;
+
+        PursuitDragon(ServerLevel level) {
+            super(EntityType.ENDER_DRAGON, level);
+        }
+
+        @Override
+        public void aiStep() {
+            // Keep the placed parts still while the Stand follows them on real world ticks.
+        }
+
+        @Override
+        public boolean hurt(EnderDragonPart part, DamageSource source, float amount) {
+            lastHit = part;
+            return !refuse && super.hurt(part, source, amount);
+        }
     }
 
     @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, timeoutTicks = 75)
@@ -412,6 +541,37 @@ public final class TowerOfGrayGameTests {
         });
     }
 
+    @GameTest(template = "empty", templateNamespace = TowerOfGrayAddon.MOD_ID, timeoutTicks = 50)
+    public static void swarmRetaliationTracksTheUser(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 164);
+        Zombie zombie = EntityType.ZOMBIE.create(scene.level);
+        scene.check(zombie != null, "Could not create the retaliation target");
+        scene.retaliationTarget = zombie;
+        zombie.setNoGravity(true);
+        zombie.setPersistenceRequired();
+        zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
+        zombie.moveTo(scene.origin.x, scene.origin.y, scene.origin.z + 2, 0, 0);
+        zombie.goalSelector.removeAllGoals(goal -> true);
+        zombie.targetSelector.removeAllGoals(goal -> !(goal instanceof HurtByTargetGoal));
+        scene.check(scene.level.addFreshEntity(zombie), "Could not add the retaliation target");
+        helper.runAfterDelay(3, () -> {
+            scene.check(zombie.tickCount > 0 && zombie.isAlive() && zombie.getTarget() == null
+                    && zombie.getLastHurtByMob() == null, "The zombie must start out neutral");
+            float before = zombie.getHealth();
+            scene.press(Move.GRAY_SWARM);
+            scene.release();
+            var hit = zombie.getLastDamageSource();
+            scene.near(before - 4, zombie.getHealth(), "Swarm damage against the armored zombie");
+            scene.check(hit != null && hit.is(DamageTypes.GENERIC) && hit.getDirectEntity() == scene.stand
+                    && hit.getEntity() == scene.user && zombie.getLastHurtByMob() == scene.user,
+                    "Swarm must identify the Stand body as direct and its user as attacker");
+            helper.runAfterDelay(8, () -> {
+                scene.check(zombie.getTarget() == scene.user, "The zombie did not retaliate against the Stand user");
+                helper.succeed();
+            });
+        });
+    }
+
     private static final class Scene implements GameTestListener {
         final GameTestHelper helper;
         final ServerLevel level;
@@ -420,6 +580,8 @@ public final class TowerOfGrayGameTests {
         final StandPower power;
         final TowerOfGrayEntity stand;
         final List<Cow> cows = new ArrayList<>();
+        Zombie retaliationTarget;
+        PursuitDragon dragon;
         boolean closed;
 
         Scene(GameTestHelper helper, int height) {
@@ -469,6 +631,31 @@ public final class TowerOfGrayGameTests {
             cows.add(cow);
             check(level.addFreshEntity(cow), "Could not add target");
             return cow;
+        }
+
+        EntityActionInstance pressOnHead() {
+            dragon = new PursuitDragon(level);
+            dragon.setPos(origin.add(0, 12, 0));
+            check(level.addFreshEntity(dragon), "Could not add the dragon");
+            for (EnderDragonPart part : dragon.getSubEntities()) {
+                part.setPos(dragon.position());
+            }
+            dragon.head.setPos(origin.add(4, 0, 0));
+            var slot = LivingComponentAction.getComponent(user);
+            RegistryFriendlyByteBuf buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+            try {
+                ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buffer, new ActionTarget(dragon.head));
+                slot.setUserAimFromClient(ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.decode(buffer));
+            }
+            finally {
+                buffer.release();
+            }
+            check(slot.entityAim.isClientEntityMissing() && level.getPartEntities().contains(dragon.head),
+                    "The head must only resolve through the live part registry");
+            EntityActionInstance action = press(Move.NEEDLE_PURSUIT);
+            check(action.getTaskTarget(level).getEntity() == dragon.head && stand.getDeltaMovement().x > 1.7,
+                    "Pursuit lost the off-axis head received from the user");
+            return action;
         }
 
         void aim(Cow cow) {
@@ -569,6 +756,8 @@ public final class TowerOfGrayGameTests {
                 TowerOfGrayAddon.STAND.get().forceUnsummon(user, power);
             }
             cows.forEach(Cow::discard);
+            if (retaliationTarget != null) retaliationTarget.discard();
+            if (dragon != null) dragon.discard();
             user.discard();
         }
 

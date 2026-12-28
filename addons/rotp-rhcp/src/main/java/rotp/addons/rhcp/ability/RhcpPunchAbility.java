@@ -269,7 +269,7 @@ public final class RhcpPunchAbility extends StandEntityPunchAbility
             else {
                 ((DamageSourceModified) source).jojo_ripples$modifyKnockback(stand.guardCounter(), 1);
             }
-            boolean hurt = standEntityAttack(stand, living, source, damage);
+            boolean hurt = standEntityAttack(stand, target.getEntity(), source, damage);
             stand.addFinisherMeter(0.1F);
             // 1.16 IPunch.playImpactSound: a living target sounds only if hit.
             impactSoundDue = hurt;

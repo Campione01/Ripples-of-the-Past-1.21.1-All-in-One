@@ -1,5 +1,6 @@
 package rotp.addons.hermitpurple.client;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.entities.SimpleEntityRenderer;
 import rotp.core.client.entityrender.stand.StandVisualContext;
@@ -120,6 +121,7 @@ public final class HermitVineRenderer<
                 entity instanceof HermitBarrierVineEntity
                         ? HermitPurpleSpec.BARRIER_RANGE
                         : HermitPurpleSpec.HELD_VINE_RANGE;
+        maxLength *= StandUserSize.stand(entity.getOwner()).rangeScale();
         if (extent.lengthSqr() > maxLength * maxLength) {
             extent = extent.normalize().scale(maxLength);
         }

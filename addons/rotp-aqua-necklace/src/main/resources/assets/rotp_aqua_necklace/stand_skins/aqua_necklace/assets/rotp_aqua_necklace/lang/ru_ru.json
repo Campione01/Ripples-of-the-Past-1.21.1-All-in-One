@@ -1,0 +1,14 @@
+{
+  "rotp_aqua_necklace.ability.change_to_liquid": "Стать жидкостью",
+  "rotp_aqua_necklace.ability.change_to_liquid.undo": "Вернуться в норму",
+  "rotp_aqua_necklace.ability.change_to_gaseous": "Стать паром",
+  "rotp_aqua_necklace.ability.change_to_gaseous.undo": "Вернуться в норму",
+  "rotp_aqua_necklace.ability.enter_entity": "Войти в существо",
+  "rotp_aqua_necklace.ability.leave_entity": "Покинуть существо",
+  "rotp_aqua_necklace.ability.drown_host": "Проникнуть в лёгкие",
+  "rotp_aqua_necklace.ability.host_pressure": "Внутреннее давление",
+  "rotp_aqua_necklace.ability.host_pressure.out": "Удар",
+  "rotp_aqua_necklace.ability.host_crush": "Тяжёлый удар",
+  "rotp_aqua_necklace.ability.brain_attack": "Атака мозга",
+  "rotp_aqua_necklace.ability.fluid_guard": "Жидкая защита"
+}

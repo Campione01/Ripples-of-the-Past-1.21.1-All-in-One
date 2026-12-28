@@ -18,6 +18,6 @@
   "params": {},
   "voice": "release",
   "category": "block",
-  "realm_price": "none",
+  "realm_price": "bound",
   "batch": true
 }

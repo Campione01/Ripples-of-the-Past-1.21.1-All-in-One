@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "occupied=false": {
+      "model": "minecraft:block/spruce_wood"
+    },
+    "occupied=true,carving=0": {
+      "model": "rotp_sugarmountain:block/wooden_fruit"
+    },
+    "occupied=true,carving=1": {
+      "model": "rotp_sugarmountain:block/wooden_fruit_elder"
+    },
+    "occupied=true,carving=2": {
+      "model": "rotp_sugarmountain:block/wooden_fruit_child"
+    }
+  }
+}

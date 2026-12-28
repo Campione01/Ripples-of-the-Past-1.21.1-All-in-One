@@ -1,20 +1,27 @@
 package rotp.addons.d4c.network;
 
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.d4c.D4CAddon;
+import rotp.addons.d4c.D4CCorpseFinderService;
 import rotp.addons.d4c.D4CCorpseLight;
+import rotp.addons.d4c.D4CCorpseSlots;
 import rotp.addons.d4c.D4CPhase2BService;
+import rotp.addons.d4c.D4CSaintCorpse;
+import rotp.addons.d4c.api.D4CLoveTrainVessel;
 import rotp.addons.d4c.client.D4CCorpsePartsClient;
+import rotp.addons.d4c.client.D4CCustodyClient;
 import rotp.addons.d4c.client.D4CMummificationClient;
 import rotp.addons.d4c.travel.D4CDimensionTravelService;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
@@ -29,6 +36,8 @@ public final class D4CPayloads {
             clientDevilPalmMarkerHandler = payload -> {};
     private static Consumer<OpenMinionAiSelectorPayload>
             clientMinionAiSelectorHandler = payload -> {};
+    private static Consumer<OpenCompanionCorpsePayload> clientCompanionCorpseHandler = payload -> {};
+    private static Runnable clientOwnCorpseHandler = () -> {};
 
     private D4CPayloads() {}
 
@@ -99,6 +108,49 @@ public final class D4CPayloads {
                 AbsorbedCorpsePartsPayload.TYPE,
                 AbsorbedCorpsePartsPayload.STREAM_CODEC,
                 D4CPayloads::handleAbsorbedCorpseParts);
+        registrar.playToServer(OpenCorpsePanelRequestPayload.TYPE, OpenCorpsePanelRequestPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        D4CCorpseSlots.requestPanel(player, payload.targetId());
+                    }
+                });
+        registrar.playToClient(OpenOwnCorpsePayload.TYPE, OpenOwnCorpsePayload.STREAM_CODEC,
+                (payload, context) -> clientOwnCorpseHandler.run());
+        registrar.playToServer(ExtractCorpsePartPayload.TYPE, ExtractCorpsePartPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        D4CCorpseSlots.extractToInventory(player, payload.partId());
+                    }
+                });
+        registrar.playToClient(OpenCompanionCorpsePayload.TYPE, OpenCompanionCorpsePayload.STREAM_CODEC,
+                (payload, context) -> clientCompanionCorpseHandler.accept(payload));
+        registrar.playToServer(AbsorbCompanionCorpsePayload.TYPE, AbsorbCompanionCorpsePayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer owner) {
+                        D4CCorpseSlots.absorbCompanion(owner, payload.petId(), payload.slot(), payload.itemId());
+                    }
+                });
+        registrar.playToServer(ExtractCompanionCorpsePartPayload.TYPE, ExtractCompanionCorpsePartPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer owner) {
+                        D4CCorpseSlots.extractCompanion(owner, payload.petId(), payload.partId());
+                    }
+                });
+        registrar.playToServer(AllowCompanionVesselPayload.TYPE, AllowCompanionVesselPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer owner) {
+                        D4CCorpseSlots.allowVessel(owner, payload.petId(), payload.allowed());
+                    }
+                });
+        registrar.playToClient(CustodyViewPayload.TYPE, CustodyViewPayload.STREAM_CODEC, (payload, context) -> {
+            if (context.player().level().isClientSide()) D4CCustodyClient.accept(context.player(), payload);
+        });
+        registrar.playToServer(CorpseFinderRequestPayload.TYPE, CorpseFinderRequestPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        D4CCorpseFinderService.requestGuidance(player);
+                    }
+                });
         if (D4CCorpseLight.available()) {
             registrar.playToServer(CorpseLightUsePayload.TYPE, CorpseLightUsePayload.STREAM_CODEC, (payload, context) -> {
                 if (context.player() instanceof ServerPlayer player) D4CCorpseLight.trigger(player);
@@ -110,6 +162,43 @@ public final class D4CPayloads {
         if (context.player().level().isClientSide()) {
             D4CCorpsePartsClient.apply(context.player(), payload.mask());
         }
+    }
+
+    public static boolean openOwnCorpse(ServerPlayer player) {
+        if (!canReceive(player, OpenOwnCorpsePayload.TYPE)) return false;
+        PacketDistributor.sendToPlayer(player, OpenOwnCorpsePayload.INSTANCE);
+        return true;
+    }
+
+    public static boolean canOpenCompanionCorpse(ServerPlayer owner) {
+        return D4CLoveTrainVessel.supportsCorpsePanel(type -> canReceive(owner, type));
+    }
+
+    public static boolean openCompanionCorpse(ServerPlayer owner, LivingEntity companion) {
+        return sendCompanionCorpse(owner, companion, false);
+    }
+
+    public static boolean refreshCompanionCorpse(ServerPlayer owner, LivingEntity companion) {
+        return sendCompanionCorpse(owner, companion, true);
+    }
+
+    private static boolean sendCompanionCorpse(ServerPlayer owner, LivingEntity companion, boolean refresh) {
+        if (!canOpenCompanionCorpse(owner)) {
+            return false;
+        }
+        Optional<Boolean> vesselAllowed = D4CLoveTrainVessel.mangaMode() && D4CLoveTrainVessel.requiresAllow(companion)
+                ? Optional.of(D4CLoveTrainVessel.isAllowed(companion)) : Optional.empty();
+        PacketDistributor.sendToPlayer(owner, new OpenCompanionCorpsePayload(companion.getId(), companion.getUUID(),
+                companion.getDisplayName(), D4CSaintCorpse.absorbedMask(companion), vesselAllowed, refresh));
+        return true;
+    }
+
+    public static void installClientCompanionCorpseHandler(Consumer<OpenCompanionCorpsePayload> handler) {
+        clientCompanionCorpseHandler = Objects.requireNonNull(handler);
+    }
+
+    public static void installClientOwnCorpseHandler(Runnable handler) {
+        clientOwnCorpseHandler = Objects.requireNonNull(handler);
     }
 
     public static void installClientMinionAiSelectorHandler(

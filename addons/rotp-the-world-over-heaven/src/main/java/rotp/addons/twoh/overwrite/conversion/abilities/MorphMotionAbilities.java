@@ -12,14 +12,15 @@ final class MorphMotionAbilities {
 
     static boolean ram(MorphAbilityContext context, MorphAbilitySpec spec) {
         double range = spec.number("range", 3.0);
-        LivingEntity target = context.target(range);
+        var target = context.attackTarget(range, false);
         if (target == null) return false;
 
         int runup = spec.integer("runup", 0);
         if (runup > 0) {
             context.after(runup, () -> {
-                if (context.target(range) == target) {
-                    strike(context, target, spec, true);
+                var current = context.attackTarget(range, false);
+                if (current != null && current.owner() == target.owner()) {
+                    strike(context, current, spec, true);
                 }
             });
         } else {
@@ -28,11 +29,12 @@ final class MorphMotionAbilities {
         return true;
     }
 
-    private static void strike(MorphAbilityContext context, LivingEntity target, MorphAbilitySpec spec, boolean goat) {
+    private static void strike(MorphAbilityContext context, MorphAbilityContext.AttackTarget hit, MorphAbilitySpec spec, boolean goat) {
         ServerPlayer caster = context.player();
+        LivingEntity target = hit.owner();
         double defaultDamage = goat ? 2.0 : caster.getAttributeValue(Attributes.ATTACK_DAMAGE);
         float damage = (float) spec.number("damage", defaultDamage);
-        if (damage <= 0 || !target.hurt(caster.damageSources().playerAttack(caster), damage)) return;
+        if (damage <= 0 || !hit.contact().hurt(caster.damageSources().playerAttack(caster), damage)) return;
 
         if (goat) {
             double knockback = spec.number("knockback", 2.5);

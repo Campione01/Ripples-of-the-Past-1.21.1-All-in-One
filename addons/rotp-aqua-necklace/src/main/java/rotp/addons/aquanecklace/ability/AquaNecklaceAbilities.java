@@ -2,6 +2,7 @@ package rotp.addons.aquanecklace.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -30,6 +31,7 @@ import rotp.addons.aquanecklace.entity.AquaNecklaceEntity;
 import rotp.addons.aquanecklace.entity.AquaNecklaceEntity.MaterialState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
@@ -389,7 +391,8 @@ public final class AquaNecklaceAbilities {
             if (!ActionTargetRange.isEntityWithinRange(
                     stand != null ? stand : user,
                     entity,
-                    ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                    ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                            * Mth.square(StandUserSize.stand(user).reachScale()))) {
                 return ConditionCheck.createNegative("target_too_far");
             }
             if (!(entity instanceof LivingEntity target)
@@ -482,12 +485,8 @@ public final class AquaNecklaceAbilities {
                 leave.setCooldownOnUse(power);
             }
 
-            if (target != null && stand.attachTo(target)) {
-                owner.displayClientMessage(
-                        Component.translatable(
-                                "rotp_aqua_necklace.message.entered",
-                                target.getDisplayName()),
-                        false);
+            if (target != null) {
+                stand.attachTo(target);
             }
             // 1.16 StandEntityTask paid the cost after the perform and
             // ignored the result: a short bar only drops to 0.
@@ -563,10 +562,6 @@ public final class AquaNecklaceAbilities {
                 if (enter != null) {
                     enter.setCooldownOnUse(power);
                 }
-                owner.displayClientMessage(
-                        Component.translatable(
-                                "rotp_aqua_necklace.message.left"),
-                        false);
             }
         }
     }

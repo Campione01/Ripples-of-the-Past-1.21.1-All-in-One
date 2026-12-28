@@ -1,6 +1,7 @@
 package rotp.addons.echoes;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.leap.LeapAccessPolicies;
 import rotp.core.api.timestop.TimeStopViewProviders;
 import rotp.core.powersystem.standpower.StandPower;
@@ -16,6 +17,8 @@ import rotp.addons.echoes.init.EchoesStands;
 import rotp.addons.echoes.network.EchoesOnomatopoeiaPayloads;
 import rotp.addons.echoes.network.EchoesSelectActPayload;
 import rotp.addons.echoes.network.EchoesSoundPayloads;
+import rotp.addons.echoes.state.EchoesDisc;
+import rotp.addons.echoes.state.EchoesDiscLoot;
 import rotp.addons.echoes.state.EchoesFreezeState;
 import rotp.addons.echoes.state.EchoesGravityService;
 import rotp.addons.echoes.state.EchoesUserState;
@@ -52,6 +55,7 @@ public final class RotpEchoes {
 
         LeapAccessPolicies.register(id("gravity_leap_access"), query -> query.user() != null
                 && EchoesGravityService.keptFromLeaping(query.user()));
+        LivingHandUseBlockers.registerItemUse(id("frozen_hands"), (entity, hand) -> EchoesGravityService.isHandFrozen(entity));
         EchoesAbilities.ABILITY_TYPES.register(modEventBus);
         EchoesAttachments.ATTACHMENT_TYPES.register(modEventBus);
         EchoesBlocks.BLOCKS.register(modEventBus);
@@ -62,6 +66,8 @@ public final class RotpEchoes {
         EchoesSounds.SOUNDS.register(modEventBus);
         EchoesStands.STANDS.register(modEventBus);
         TimeStopViewProviders.register(EchoesStands.ECHOES_ACT3.getId(), player -> true);
+        EchoesDiscLoot.register(modEventBus);
+        modEventBus.addListener(EchoesDisc::creativeTab);
         modEventBus.addListener(RotpEchoes::registerAttributes);
         modEventBus.addListener(EchoesSelectActPayload::register);
         modEventBus.addListener(EchoesOnomatopoeiaPayloads::register);

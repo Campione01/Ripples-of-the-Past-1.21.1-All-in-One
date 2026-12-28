@@ -2,7 +2,15 @@ package rotp.addons.wonderofu;
 
 import java.util.HashSet;
 import java.util.Set;
+import java.util.UUID;
 
+import rotp.core.api.interplay.InterplayCue;
+import rotp.core.api.interplay.InterplayRules;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.stand.HitAnswerExemptions;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
@@ -13,11 +21,19 @@ import rotp.addons.wonderofu.entity.CalamityHazardAuthority;
 import rotp.addons.wonderofu.entity.CarCalamityEntity;
 import rotp.addons.wonderofu.entity.CarCalamityEntity.CarRemovalReason;
 import rotp.addons.wonderofu.entity.WonderOfUStandEntity;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.EntityHitResult;
@@ -33,11 +49,16 @@ import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 @EventBusSubscriber(modid = WonderOfUAddon.MOD_ID)
 public final class WonderOfUGameEvents {
+    private static final ResourceLocation BEYOND_TAG =
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "interplay/beyond_calamity");
+    private static final TagKey<DamageType> BEYOND_DAMAGE = TagKey.create(Registries.DAMAGE_TYPE, BEYOND_TAG);
+    private static final TagKey<EntityType<?>> BEYOND_ENTITY = TagKey.create(Registries.ENTITY_TYPE, BEYOND_TAG);
     private static final float INCOMING_DAMAGE_MULTIPLIER = 0.2F;
     private static final int EFFECT_DURATION_TICKS = 100;
     private static final double ACTIVE_RADIUS = 6.0D;
@@ -82,6 +103,26 @@ public final class WonderOfUGameEvents {
                 carCalamityStand(victim);
         LivingEntity carAttacker = resolveCarAttacker(
                 event.getSource());
+        WonderOfUStandEntity stand = passiveStand(victim);
+        DamageSource source = event.getSource();
+        Entity direct = source.getDirectEntity();
+        // Go Beyond is an Entity that calls hurt directly. It never fires ProjectileImpactEvent.
+        if ((source.is(BEYOND_DAMAGE) || direct != null && direct.getType().is(BEYOND_ENTITY))
+                && (stand != null || carStand != null && carAttacker != null || activeCalamityStand(victim) != null)) {
+            LivingEntity owner = resolveLivingAttacker(source);
+            Entity origin = direct != null ? direct : source.getEntity();
+            Entity participant = owner != null ? owner : origin != null ? origin : victim;
+            if (InterplayRules.trigger(WonderOfUAddon.BEYOND_CALAMITY, null,
+                    origin != null ? origin : victim, victim, victim.blockPosition(),
+                    () -> InterplayCue.send(WonderOfUAddon.BEYOND_CALAMITY, victim, participant))) {
+                return;
+            }
+        }
+
+        if (HitAnswerExemptions.isExempt(victim, source)) {
+            return;
+        }
+
         if (carStand != null
                 && carAttacker != null
                 && carStand.interceptAttackWithCar(carAttacker)) {
@@ -89,7 +130,6 @@ public final class WonderOfUGameEvents {
             return;
         }
 
-        WonderOfUStandEntity stand = passiveStand(victim);
         if (stand == null) {
             return;
         }
@@ -181,7 +221,14 @@ public final class WonderOfUGameEvents {
         }
 
         LivingEntity owner = resolveLiving(projectile.getOwner());
-        if (owner != null && !canAffect(user, owner, stand)) {
+        if (owner != null && !canAffect(user, owner, stand)
+                || HitAnswerExemptions.isExempt(user, owner, projectile)) {
+            return;
+        }
+        // Wait for an actual hit before sending the cue. Some projectiles never deal damage.
+        if (projectile.getType().is(BEYOND_ENTITY)
+                && InterplayRules.trigger(WonderOfUAddon.BEYOND_CALAMITY, null,
+                        projectile, user, user.blockPosition(), () -> {})) {
             return;
         }
         projectile.discard();
@@ -218,7 +265,7 @@ public final class WonderOfUGameEvents {
                 user, stand);
         for (Player target : user.level().getEntitiesOfClass(
                 Player.class,
-                user.getBoundingBox().inflate(ACTIVE_RADIUS),
+                user.getBoundingBox().inflate(ACTIVE_RADIUS * StandUserSize.moveSizeScale(user)),
                 target -> canAffect(user, target, stand))) {
             if (target.isInvulnerableTo(calamitySource)
                     || !target.hurt(
@@ -241,12 +288,25 @@ public final class WonderOfUGameEvents {
     }
 
     @SubscribeEvent
+    public static void onCalamityHazardDetonate(ExplosionEvent.Detonate event) {
+        Entity hazard = event.getExplosion().getDirectSourceEntity();
+        if ((hazard instanceof PrimedTnt || hazard instanceof Creeper)
+                && event.getLevel() instanceof ServerLevel level) {
+            UUID ownerId = CalamityHazardAuthority.ownerOf(hazard);
+            if (ownerId != null && level.getEntity(ownerId) instanceof LivingEntity owner) {
+                StandBlockBreaking.attribute(event.getExplosion(), owner);
+            }
+        }
+    }
+
+    @SubscribeEvent
     public static void onEntityJoin(EntityJoinLevelEvent event) {
         Entity entity = event.getEntity();
         if (!event.getLevel().isClientSide()
                 && CalamityHazardAuthority.isBound(entity)
                 && !CalamityHazardAuthority.isAuthorized(entity)) {
             entity.discard();
+            event.setCanceled(true);
         }
     }
 
@@ -257,6 +317,8 @@ public final class WonderOfUGameEvents {
                 && CalamityHazardAuthority.isBound(entity)
                 && !CalamityHazardAuthority.isAuthorized(entity)) {
             entity.discard();
+            // a primed TNT's own tick would still go off on its last fuse tick
+            event.setCanceled(true);
         }
     }
 
@@ -432,6 +494,12 @@ public final class WonderOfUGameEvents {
                 && (player.isCreative() || player.isSpectator())) {
             return false;
         }
+        // Only asks: the calamity around its user meets the same being every tick.
+        if (PowerEffectImmunity.test(new PowerEffectImmunity.Query(target, user, PowerClass.STAND,
+                WonderOfUAddon.id("calamity_active"), PowerEffectImmunity.Kind.STATE,
+                PowerEffectImmunity.Intent.HARMFUL, false, null)) != PowerEffectImmunity.Verdict.PASS) {
+            return false;
+        }
 
         PlayerTeam userTeam = user.getTeam();
         PlayerTeam targetTeam = target.getTeam();
@@ -452,7 +520,7 @@ public final class WonderOfUGameEvents {
         for (LivingEntity nearby :
                 user.level().getEntitiesOfClass(
                         LivingEntity.class,
-                        user.getBoundingBox().inflate(ACTIVE_RADIUS))) {
+                        user.getBoundingBox().inflate(ACTIVE_RADIUS * StandUserSize.moveSizeScale(user)))) {
             LivingEntity relationTarget = resolveLiving(nearby);
             if (!canAffect(user, relationTarget, stand)
                     || !affected.add(nearby.getId())) {

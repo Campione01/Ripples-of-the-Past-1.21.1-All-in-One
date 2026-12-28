@@ -24,11 +24,11 @@ public final class SpiceGirlNullification {
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
                 target -> target.hasData(SpiceGirlAddon.ELASTIC_TARGET) && elasticByAnother(event, target))) {
             // the bounce let the creature fall unhurt; it loses that protection with the elasticity
-            if (SpiceGirlElasticService.clearTarget(target)) {
+            if (!event.sparesHelp() && SpiceGirlElasticService.clearTarget(target)) {
                 event.protectLanding(target);
             }
         }
-        SpiceGirlSoftAreaService.removeAreasOfOthers(level, event.getRegion(), event.getCaster().getUUID());
+        SpiceGirlSoftAreaService.removeAreasOfOthers(level, event.getRegion(), event::isCaster);
     }
 
     private static boolean elasticByAnother(StandNullificationEvent event, LivingEntity target) {

@@ -2,7 +2,8 @@ package rotp.addons.twoh;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.EventHooks;
@@ -14,8 +15,13 @@ public final class TwohBlockPlaceProbe {
 
     private TwohBlockPlaceProbe() {}
 
-    static boolean allows(ServerPlayer actor, BlockPos pos, BlockState result, Direction face) {
-        var level = actor.serverLevel();
+    /**
+     * Whether nobody who guards this place objects to the actor's putting that block there; nothing is put there. Server side.
+     *
+     * @param face the side of the block beside it that it would be put against
+     */
+    public static boolean allows(LivingEntity actor, BlockPos pos, BlockState result, Direction face) {
+        var level = (ServerLevel) actor.level();
         var snapshot = BlockSnapshot.create(level.dimension(), level, pos);
         Placement previous = ACTIVE.get();
         ACTIVE.set(new Placement(snapshot, result, previous));

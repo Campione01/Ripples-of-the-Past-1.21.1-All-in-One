@@ -14,6 +14,12 @@ import com.mojang.logging.LogUtils;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.block.Blocks;
+import rotp.addons.yellowtemperance.effect.ErosionService;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.subsystems.target.ActionTarget;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
@@ -550,6 +556,89 @@ public final class YellowTemperanceDisguiseGameTests {
         }
     }
 
+    @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_punch_block",
+            timeoutTicks = 70)
+    public static void punchLeavesStoneIntact(GameTestHelper helper) {
+        scene(helper, s -> {
+            BlockPos pos = BlockPos.containing(s.player.getEyePosition().add(0, 0, 1.5));
+            var previous = s.level.getBlockState(pos);
+            s.level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
+            s.pressAttack(helper, new ActionTarget(pos, Direction.NORTH), InputMethod.CLICK);
+            helper.runAfterDelay(20, () -> {
+                try {
+                    helper.assertTrue(s.level.getBlockState(pos).is(Blocks.STONE), "Punch broke the stone");
+                }
+                finally {
+                    s.level.setBlockAndUpdate(pos, previous);
+                    s.close();
+                }
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_absorb_rate",
+            timeoutTicks = 90)
+    public static void absorptionRespectsHurtTimeAndCreditsUser(GameTestHelper helper) {
+        scene(helper, s -> {
+            Zombie zombie = EntityType.ZOMBIE.create(s.level);
+            zombie.setBaby(false);
+            zombie.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD,
+                    new net.minecraft.world.item.ItemStack(Blocks.CARVED_PUMPKIN));
+            zombie.setHealth(20);
+            s.player.getFoodData().setFoodLevel(10);
+            s.player.getFoodData().setSaturation(0);
+            s.attackMob(helper, zombie, InputMethod.HOLD);
+            helper.runAfterDelay(40, () -> {
+                try {
+                    float damage = 20 - zombie.getHealth();
+                    helper.assertTrue(damage > 0 && damage <= 2.5F, "Absorption over 40 ticks dealt " + damage);
+                    helper.assertTrue(zombie.getLastHurtByMob() == s.player, "Absorption lost its attacker");
+                    helper.assertTrue(s.player.getFoodData().getFoodLevel() == 11
+                                    && s.player.getFoodData().getSaturationLevel() == 0,
+                            "Three landed hits must feed once without saturation");
+                    var erosion = zombie.getEffect(YellowTemperanceAddon.EROSION);
+                    helper.assertTrue(erosion != null && !erosion.isVisible() && erosion.showIcon(),
+                            "Absorption erosion shows only its icon");
+                }
+                finally {
+                    zombie.discard();
+                    s.close();
+                }
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_punch_erosion",
+            timeoutTicks = 70)
+    public static void punchErosionStaysHiddenOnUpgrade(GameTestHelper helper) {
+        scene(helper, s -> {
+            Mob cow = EntityType.COW.create(s.level);
+            s.attackMob(helper, cow, InputMethod.CLICK);
+            helper.runAfterDelay(20, () -> {
+                try {
+                    var effect = cow.getEffect(YellowTemperanceAddon.EROSION);
+                    helper.assertTrue(effect != null, "Punch did not erode the cow");
+                    helper.assertTrue(!effect.isVisible() && !effect.showIcon(), "Punch erosion must be hidden");
+                    int amplifier = effect.getAmplifier();
+                    for (int i = 0; i < 200 && effect.getAmplifier() == amplifier; ++i) {
+                        effect.tick(cow, () -> {});
+                        ErosionService.tick(cow);
+                    }
+                    var upgraded = cow.getEffect(YellowTemperanceAddon.EROSION);
+                    helper.assertTrue(upgraded.getAmplifier() > amplifier && !upgraded.isVisible()
+                            && !upgraded.showIcon(), "Upgrade must preserve hidden erosion");
+                }
+                finally {
+                    cow.discard();
+                    s.close();
+                }
+                helper.succeed();
+            });
+        });
+    }
+
     private static void scene(GameTestHelper helper, Consumer<Scene> body) {
         ServerLevel level = helper.getLevel();
         FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "YTDisguise"));
@@ -593,6 +682,39 @@ public final class YellowTemperanceDisguiseGameTests {
     }
 
     private record Scene(ServerLevel level, FakePlayer player, StandPower power, YellowTemperanceControllerEntity controller) {
+        void close() {
+            if (power.hasPower() && power.isSummoned()) {
+                power.getPowerType().forceUnsummon(player, power);
+            }
+            if (!player.isRemoved()) {
+                level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            }
+        }
+
+        void attackMob(GameTestHelper helper, Mob target, InputMethod method) {
+            target.moveTo(player.getX(), player.getY(), player.getZ() + 2, 0, 0);
+            target.setNoAi(true);
+            target.setNoGravity(true);
+            target.setPersistenceRequired();
+            helper.assertTrue(level.addFreshEntity(target), "Fixture: target was not added");
+            assertTicks(helper, target);
+            pressAttack(helper, new ActionTarget(target), method);
+        }
+
+        void pressAttack(GameTestHelper helper, ActionTarget target, InputMethod method) {
+            Vec3 look = target.getCenterPos().subtract(player.getEyePosition());
+            player.setYRot((float) Math.toDegrees(Math.atan2(-look.x, look.z)));
+            player.setYHeadRot(player.getYRot());
+            player.setXRot((float) -Math.toDegrees(Math.atan2(look.y, look.horizontalDistance())));
+            LivingComponentAction.getComponent(player).entityAim.setTarget(target);
+            LivingComponentAction.getComponent(controller).entityAim.setTarget(target);
+            var ability = power.getAbility(method == InputMethod.CLICK
+                    ? YellowTemperanceAddon.PUNCH_NAME : YellowTemperanceAddon.ABSORPTION_NAME);
+            BufferingState input = BufferingState.clickOnly();
+            ability.onKeyPress(level, player, null, method, 0, input);
+            helper.assertTrue(input.isActionSuccess, "Fixture: refused " + ability);
+        }
+
         void choose(DisguiseMode opened, DisguiseMode chosen, String selection) {
             controller.beginSelection(opened);
             DisguiseSelectionPayload.select(player, chosen.id(), selection);
@@ -635,12 +757,7 @@ public final class YellowTemperanceDisguiseGameTests {
                     then.run();
                 }
                 finally {
-                    if (power.hasPower() && power.isSummoned()) {
-                        power.getPowerType().forceUnsummon(player, power);
-                    }
-                    if (!player.isRemoved()) {
-                        level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
-                    }
+                    close();
                 }
             });
         }

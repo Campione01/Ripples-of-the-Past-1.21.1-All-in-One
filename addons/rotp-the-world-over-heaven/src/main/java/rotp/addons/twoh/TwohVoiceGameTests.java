@@ -73,13 +73,14 @@ public final class TwohVoiceGameTests {
     @GameTest(template = "empty")
     public static void allContractVoiceEventsAreRegistered(GameTestHelper helper) {
         Set<String> expected = new HashSet<>(Set.of("over_heaven", "over_heaven_sp", "over_heaven_success",
-                "over_heaven_success_sp", "overwrite_charge", "overwrite_ready", "overwrite_release", "erase_charge",
-                "erase_release", "erase_release_sp", "negate", "revive", "no_souls", "countered", "hit_by_overwrite",
+                "over_heaven_success_sp", "overwrite_charge", "overwrite_release",
+                "erase_release", "erase_release_sp", "execution_disappear", "negate", "revive", "no_souls",
+                "countered", "hit_by_overwrite",
                 "rush", "takedown", "takedown_sp", "blink", "lightning", "dark_energy", "grab", "knives", "realm",
                 "aura_armor", "hurt", "hurt_heavy", "guard_break", "status", "low_health", "defeat", "defeat_sp", "time_stop_intruder",
                 "time_stop_intruder_sp", "kill", "kill_sp", "rampage", "sp_engage", "sp_low", "ascension_hold",
                 "ascension", "ascension_phrases", "ascension_laugh", "diary_intro", "diary_one_left", "diary_complete", "diary_locked",
-                "realm_close", "realm_collapse", "world_rule", "world_rule_ritual", "heaven_peerless"));
+                "realm_close", "realm_collapse", "heaven_peerless"));
         for (int i = 1; i <= 10; i++) {
             expected.add("diary_note_" + i);
         }

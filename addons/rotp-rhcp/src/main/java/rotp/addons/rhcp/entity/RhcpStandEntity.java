@@ -1,5 +1,10 @@
 package rotp.addons.rhcp.entity;
 
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementTags;
+import rotp.core.api.interplay.Elements;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.interplay.InterplayConfig;
 import rotp.core.init.ModEntityAttributes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.util.functions.DamageUtil;
@@ -18,6 +23,7 @@ import rotp.core.subsystems.target.HitResultUtil;
 import java.util.EnumSet;
 import java.util.Locale;
 
+import rotp.addons.anubis.strike.MoveView;
 import rotp.addons.rhcp.RhcpAddon;
 import rotp.addons.rhcp.RhcpConductorTravel;
 import rotp.addons.rhcp.RhcpService;
@@ -53,6 +59,7 @@ import net.minecraft.world.item.Tiers;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.fluids.FluidType;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -156,6 +163,21 @@ public final class RhcpStandEntity extends StandEntity {
         // shoulder and arms-only both 0.5 up, turned with the view yaw. The
         // 0.5 is also the default y of task offsets without their own.
         Y_OFFSET = 0.5D;
+        offsetFromUser = new StandOffsetFromUser(this, offsetFromUser.idleOffset, offsetFromUser.idleRotations) {
+            private boolean directReturn;
+
+            @Override
+            public float getLerpAmount() {
+                // The final return step and idle reset can share a tick. Interpolating again would replay the previous step.
+                float usual = super.getLerpAmount();
+                if (getCurStandAction() != null && !getCurStandAction().isOver()) {
+                    directReturn = ModList.get().isLoaded("rotp_anubis") && Anubis.travelling(RhcpStandEntity.this);
+                } else if (isIdle() && usual == 1) {
+                    directReturn = false;
+                }
+                return directReturn ? 1 : usual;
+            }
+        };
         offsetFromUser.idleOffset = new Vec3(-0.75D, Y_OFFSET, -0.75D);
         offsetFromUser.idleRotations = StandOffsetFromUser.Rotations.HEAD;
         offsetFromUser.armsOnlyIdleOffset = new Vec3(0.0D, 0.5D, 0.15D);
@@ -408,7 +430,8 @@ public final class RhcpStandEntity extends StandEntity {
             setInvisible(false);
         }
 
-        if (isInWaterOrRain()) {
+        if (isInWaterOrRain() || (InterplayConfig.enabled("rhcp_water_field")
+                && Interplay.fieldAt(level(), blockPosition(), Element.WATER))) {
             RhcpService.consume(
                     player,
                     isInWater() ? 80.0F : 5.0F,
@@ -451,8 +474,8 @@ public final class RhcpStandEntity extends StandEntity {
         // Resolve 4 that is the conductor block's own signal.
         int resolve = power != null ? power.getResolveLevel() : 0;
         BlockPos standPos = blockPosition();
-        boolean inConductorBlock =
-                RhcpService.isConductor(level().getBlockState(standPos));
+        var chunk = level().getChunkSource().getChunkNow(standPos.getX() >> 4, standPos.getZ() >> 4);
+        boolean inConductorBlock = chunk != null && RhcpService.isConductor(chunk.getBlockState(standPos));
         if ((resolve >= 4 || inConductorBlock)
                 && mode != RhcpAbility.Mode.RECHARGE) {
             RhcpService.energyCharge(player, this,
@@ -563,7 +586,7 @@ public final class RhcpStandEntity extends StandEntity {
             if (wetExhaustionRemoval) {
                 wetExhaustionRemoval = false;
                 if (player.isAlive()) {
-                    DamageUtil.hurtThroughInvulTicks(player, player.damageSources().generic(), 2.0F);
+                    DamageUtil.hurtThroughInvulTicks(player, Elements.source(player, DamageTypes.GENERIC, null, null), 2.0F);
                     player.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 40));
                 }
             }
@@ -621,6 +644,8 @@ public final class RhcpStandEntity extends StandEntity {
     // potency level. -1: not taken in. 1.16's campfire hurt with IN_FIRE;
     // 1.21's has its own type.
     static float absorbedEnergy(DamageSource source, int potency) {
+        boolean taggedElectric = source.is(DamageTypeTags.IS_LIGHTNING)
+                || source.is(ElementTags.damage(Element.ELECTRIC));
         float base = -1.0F;
         if (source.is(DamageTypes.LIGHTNING_BOLT)) {
             base = 300.0F;
@@ -636,7 +661,9 @@ public final class RhcpStandEntity extends StandEntity {
         if (direct instanceof LightningBolt) {
             base = 250.0F + potency * 30.0F;
         }
-        if (containsAny(source.getMsgId(), ABSORB_DAMAGE_KEYWORDS)) {
+        // Tags admit new sources. Beta2's name overrides still decide the award for existing categories.
+        if ((taggedElectric && base < 0.0F)
+                || containsAny(source.getMsgId(), ABSORB_DAMAGE_KEYWORDS)) {
             base = 100.0F + potency * 15.0F;
         }
         if (direct != null && containsAny(
@@ -827,6 +854,12 @@ public final class RhcpStandEntity extends StandEntity {
                 && mode != RhcpAbility.Mode.ENTER_CONDUCTOR
                 && mode != RhcpAbility.Mode.ELECTRIC_DASH
                 && !(user != null && RhcpAddon.state(user).inConductor());
+    }
+
+    private static final class Anubis {
+        static boolean travelling(RhcpStandEntity stand) {
+            return MoveView.usesDrawOffsets(stand);
+        }
     }
 
     @Override

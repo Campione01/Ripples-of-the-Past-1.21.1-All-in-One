@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_zcs:cs_rotten",
+      "required": false
+    }
+  ]
+}

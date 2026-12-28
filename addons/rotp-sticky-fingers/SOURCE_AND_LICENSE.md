@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-sticky-fingers`, mod id `rotp_stfn`, version `1.0.2-port.32`.
+- Module: `rotp-sticky-fingers`, mod id `rotp_stfn`, version `1.0.2-port.33`.
 - Original 1.16.5 add-on: `RotP-钢链手指-1.0.1.jar` (RotP Sticky Fingers, mod id `rotp_stfn`), by HK47bot, StandoByte, DikiyTechies, TheDoGGyS, Weever; declared license: GNU GPL v3.0; SHA-256 `FBF5BB6C46C1F885BDD5D742E0772DA5522EF3875ECE9D90E6D5D0E4D26F97CF`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -51,12 +51,36 @@ server restart. Unloaded chunks keep a persistent pending close and restore
 on the first safe server tick after reload. The open and close transitions
 retain the canonical `bruno_unzip` and `bruno_zip` voice events.
 
-Only full-collision, non-fluid, non-protected blocks are accepted by default.
-Signs, hanging signs, banners, and skulls are the complete decorative
-BlockEntity allowlist; container and modded BlockEntities are rejected. The
-mutation suppresses drops and neighbor cascades, never accepts a
-client-selected position, and does not use a core mixin or global mutable
-map.
+Only non-liquid, non-protected blocks are accepted by default, on a sturdy
+side, as in the donor: a stair on its whole back, a slab on its whole face.
+Leaves have no such side and take no zipper; those that an earlier version
+zipped still come back whole. Unlike the donor, a block without a BlockEntity
+is not asked for a free cell in front of that side, so a user can zip onward
+from inside an opening. Doors and extended pistons take none, for their other
+half would break, nor do trapdoors, which in the donor could still be opened
+and lost their zipper then. Unlike in the donor, a block without a BlockEntity
+takes none either when a class that is not the game's says what happens as it
+is removed, for that would not come back with the block.
+Until it opens, a zipper has the shape of the
+block it replaced. A waterlogged block keeps its water under the zipper,
+closed and open, and the water runs on past the block and never out of the
+opening, as in the donor; unlike there, no bucket takes it until the zipper
+is gone.
+What stands beside the block is not told of the zipper, for the donor left
+the block standing; it looks again when the block is back.
+A block with a BlockEntity, containers and those of other mods included,
+takes a zipper where the donor allows one: on a sturdy side with a free cell
+in front of it. Signs, hanging signs, banners, and skulls have no such side
+and take none, as in the donor; one that an earlier version zipped still
+comes back whole. A block with a BlockEntity is refused when the core cannot
+give back everything in it or when it stands in two places. Its work
+rests while it is zipped, its contents are in the lease, and they come out of
+it once: into the block when the zipper closes, onto the ground when
+something destroys the zipper. A block that is back already, by a rewind or
+in an older save, keeps what is in it. The mutation suppresses drops and
+neighbor cascades, never accepts a client-selected position, and does not use
+a core mixin or global mutable map. As in the donor, water is free space and
+lava is not.
 
 Since R764 (owner decision of 2026-10-07, registry D-rotp-sticky-fingers-10)
 an open zipper is the donor's hollow, not an empty cell. The zipper block
@@ -84,8 +108,7 @@ without making a linked pair gets a second single zipper on the block below
 (when the cell under the exit is free, else on the block above when that
 cell is free), which gives a two-high exit. A zipper block is never
 walkable for mob pathfinding, open or closed, as the donor's wall block
-behind a zipper is not. The replace-and-restore lease and the rule for
-which blocks can take a zipper are unchanged.
+behind a zipper is not. The replace-and-restore lease is unchanged.
 
 Zip Wounds preserves the canonical 1200-tick duration, 250 stamina, 100-tick
 cooldown, two-health healing pulse every 50 ticks, bleeding removal, and
@@ -248,7 +271,8 @@ rules, and donor call chains are locked in
 Detached entities use only their module renderer. Every active Stand-visible
 secondary renderer resolves `StandVisualContext.world`, wraps its buffer with
 `AlphaMultiBufferSource`, and uses a core Stand translucent render type without
-mutating global render state.
+mutating global render state. A detached body part is no Stand: it is drawn in
+vanilla's `entityCutoutNoCull` at full opacity, with the Stand out or not.
 
 ### Legacy resource retention
 

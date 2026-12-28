@@ -16,6 +16,8 @@ import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 public final class TwohRaycast {
+    public static final int POSITION_RANGE = 128;
+
     private TwohRaycast() {}
 
     /** View of the blocks that can be sampled without loading or generating a chunk. */
@@ -27,10 +29,14 @@ public final class TwohRaycast {
     public static @Nullable EntityHitResult clipEntities(Level level, Entity viewer, Vec3 from, Vec3 to,
             Predicate<Entity> filter, double inflation) {
         AABB search = new AABB(from, to).inflate(Math.max(1.0, inflation));
+        return clipEntities(level.getEntities(viewer, search, filter), from, to, inflation);
+    }
+
+    static @Nullable EntityHitResult clipEntities(Iterable<Entity> candidates, Vec3 from, Vec3 to, double inflation) {
         Entity closest = null;
         Vec3 closestPoint = null;
         double closestDistance = Double.POSITIVE_INFINITY;
-        for (Entity entity : level.getEntities(viewer, search, filter)) {
+        for (Entity entity : candidates) {
             AABB bounds = entity.getBoundingBox().inflate(inflation);
             Vec3 point = bounds.contains(from) ? from : bounds.clip(from, to).orElse(null);
             if (point == null) {

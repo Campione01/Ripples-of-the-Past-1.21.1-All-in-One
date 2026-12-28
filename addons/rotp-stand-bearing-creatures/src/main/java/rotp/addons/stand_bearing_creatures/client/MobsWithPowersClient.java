@@ -12,5 +12,11 @@ public final class MobsWithPowersClient {
     public MobsWithPowersClient(ModContainer modContainer) {
         modContainer.registerExtensionPoint(
                 IConfigScreenFactory.class, ConfigurationScreen::new);
+        try {
+            MobStandChanceScreen.register();
+        }
+        catch (LinkageError olderCore) {
+            // a core without the setting editor API keeps its list editor for standTierOverrides
+        }
     }
 }

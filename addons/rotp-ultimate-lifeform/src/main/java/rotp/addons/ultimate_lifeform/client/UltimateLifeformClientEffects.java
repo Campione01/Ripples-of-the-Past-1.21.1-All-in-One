@@ -45,9 +45,9 @@ public final class UltimateLifeformClientEffects {
     }
 
     // 1.16 CustomParticles.createUltimateHamonSparkParticles with an entity to follow: every particle at the one
-    // point given, moving with the entity from there
+    // point given, moving with the entity from there; and its createParticlesEmitter from the entity's body
     public static void sparksFollowing(
-            int entityId, double x, double y, double z, int count) {
+            int entityId, double x, double y, double z, int count, int emitterTicks, float fxScale) {
         ClientLevel level = Minecraft.getInstance().level;
         Entity entity = level != null ? level.getEntity(entityId) : null;
         if (entity == null) {
@@ -70,6 +70,10 @@ public final class UltimateLifeformClientEffects {
                     at,
                     false,
                     false);
+        }
+        if (emitterTicks > 0) {
+            CustomParticlesHelper.createParticlesEmitter(
+                    entity, new UltimateParticle.ScaledSpark(fxScale), emitterTicks);
         }
     }
 }

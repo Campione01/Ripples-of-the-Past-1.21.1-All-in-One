@@ -1,5 +1,6 @@
 package rotp.addons.thelock.client;
 
+import rotp.core.api.client.render.BodyJoints;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
@@ -69,6 +70,7 @@ public final class TheLockLayerRenderer<
         float translateY;
         if (getParentModel()
                 instanceof HumanoidModel<?> humanoid) {
+            BodyJoints.toChest(humanoid, poseStack);
             humanoid.body.translateAndRotate(poseStack);
             translateY = 0.0F;
         } else if (entity instanceof Ghast) {

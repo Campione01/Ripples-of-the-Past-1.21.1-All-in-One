@@ -26,9 +26,13 @@ import rotp.addons.novemberrain.ability.HeavyRainAbility;
 import rotp.addons.novemberrain.ability.LightRainAbility;
 import rotp.addons.novemberrain.ability.PrecisionDropAbility;
 import rotp.addons.novemberrain.ability.RainBarrierAbility;
+import rotp.addons.novemberrain.ability.RainCommandAbility;
 import rotp.addons.novemberrain.ability.RainShieldAbility;
+import rotp.addons.novemberrain.ability.RainThreadAbility;
 import rotp.addons.novemberrain.effect.CutEyelidEffect;
 import rotp.addons.novemberrain.entity.RainDropEntity;
+import net.minecraft.core.particles.ParticleType;
+import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
@@ -36,7 +40,9 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -51,7 +57,10 @@ public final class NovemberRainAddon {
     public static final String RAIN_BARRIER_NAME = "rain_barrier";
     public static final String DESTROY_ITEM_NAME = "destroy_item";
     public static final String BARRAGE_RAIN_NAME = "barrage_rain";
+    public static final String RAIN_AT_SPOT_NAME = "rain_at_spot";
+    public static final String FOLLOW_RAIN_NAME = "follow_rain";
     public static final String PRECISION_DROP_NAME = "precision_drop";
+    public static final String RAIN_THREAD_NAME = "rain_thread";
 
     public static final DeferredRegister<AbilityType<?>> ABILITY_TYPES =
             DeferredRegister.create(JojoRegistries.ABILITY_TYPES_REG, MOD_ID);
@@ -63,6 +72,8 @@ public final class NovemberRainAddon {
             DeferredRegister.create(Registries.SOUND_EVENT, MOD_ID);
     public static final DeferredRegister<StandType> STAND_TYPES =
             DeferredRegister.create(JojoRegistries.DEFAULT_STANDS_REG, MOD_ID);
+    public static final DeferredRegister<ParticleType<?>> PARTICLE_TYPES =
+            DeferredRegister.create(Registries.PARTICLE_TYPE, MOD_ID);
 
     public static final DeferredHolder<AbilityType<?>, AbilityType<LightRainAbility>>
             LIGHT_RAIN = ability(LIGHT_RAIN_NAME, LightRainAbility::new);
@@ -78,6 +89,13 @@ public final class NovemberRainAddon {
             BARRAGE_RAIN = ability(BARRAGE_RAIN_NAME, BarrageRainAbility::new);
     public static final DeferredHolder<AbilityType<?>, AbilityType<PrecisionDropAbility>>
             PRECISION_DROP = ability(PRECISION_DROP_NAME, PrecisionDropAbility::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<RainThreadAbility>>
+            RAIN_THREAD = ability(RAIN_THREAD_NAME, RainThreadAbility::new);
+
+    public static final DeferredHolder<AbilityType<?>, AbilityType<RainCommandAbility>>
+            RAIN_AT_SPOT = ability(RAIN_AT_SPOT_NAME, (type, id) -> new RainCommandAbility(type, id, false));
+    public static final DeferredHolder<AbilityType<?>, AbilityType<RainCommandAbility>>
+            FOLLOW_RAIN = ability(FOLLOW_RAIN_NAME, (type, id) -> new RainCommandAbility(type, id, true));
 
     public static final DeferredHolder<EntityType<?>, EntityType<NovemberRainStandEntity>>
             NOVEMBER_RAIN_ENTITY = ENTITY_TYPES.register(
@@ -104,13 +122,17 @@ public final class NovemberRainAddon {
     public static final DeferredHolder<MobEffect, CutEyelidEffect> CUT_EYELID =
             MOB_EFFECTS.register("cut_eyelid", CutEyelidEffect::new);
 
+    /** Precision Drop's column: the server tells every client where it falls; the client draws it as zone rain. */
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> RAIN_COLUMN =
+            PARTICLE_TYPES.register("rain_column", () -> new SimpleParticleType(true));
+
     public static final DeferredHolder<SoundEvent, SoundEvent> NOVEMBER_RAIN_SUMMON =
             SOUND_EVENTS.register("november_rain_summon", SoundEvent::createVariableRangeEvent);
 
     public static final DeferredHolder<StandType, EntityStandType> NOVEMBER_RAIN =
             STAND_TYPES.register("november_rain", NovemberRainAddon::createStand);
 
-    public NovemberRainAddon(IEventBus modEventBus) {
+    public NovemberRainAddon(IEventBus modEventBus, ModContainer modContainer) {
         if (!RotpAddonApi.supportsAbi(REQUIRED_CORE_ABI)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi.FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)
@@ -130,6 +152,10 @@ public final class NovemberRainAddon {
         MOB_EFFECTS.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
+        PARTICLE_TYPES.register(modEventBus);
+        if (FMLEnvironment.dist.isClient()) {
+            rotp.addons.novemberrain.client.NovemberRainClientConfig.register(modContainer);
+        }
     }
 
     public static ResourceLocation id(String path) {
@@ -143,13 +169,18 @@ public final class NovemberRainAddon {
 
     private static EntityStandType createStand(ResourceLocation id) {
         MovesetBuilder moveset = new MovesetBuilder()
+                .addManualControl()
+                .addSkill(StandUnlockableSkill.startingAbility("manual_control"))
                 .addAbility(LIGHT_RAIN_NAME, LIGHT_RAIN)
                 .addAbility(HEAVY_RAIN_NAME, HEAVY_RAIN)
                 .addAbility(RAIN_SHIELD_NAME, RAIN_SHIELD)
                 .addAbility(RAIN_BARRIER_NAME, RAIN_BARRIER)
                 .addAbility(DESTROY_ITEM_NAME, DESTROY_ITEM)
                 .addAbility(BARRAGE_RAIN_NAME, BARRAGE_RAIN)
-                .addAbility(PRECISION_DROP_NAME, PRECISION_DROP);
+                .addAbility(PRECISION_DROP_NAME, PRECISION_DROP)
+                .addAbility(RAIN_AT_SPOT_NAME, RAIN_AT_SPOT)
+                .addAbility(FOLLOW_RAIN_NAME, FOLLOW_RAIN)
+                .addAbility(RAIN_THREAD_NAME, RAIN_THREAD);
         // 1.0.4 remake InitStands: LMB hotbar (light_rain, barrage_rain), RMB hotbar (rain_shield, destroy_item),
         // heavy_rain and rain_barrier the Shift variations of light_rain and rain_shield, precision_drop on no
         // hotbar. Core standard: each hotbar's first action on its mouse button, the rest and the Shift variations
@@ -163,30 +194,36 @@ public final class NovemberRainAddon {
                 .addToHotbar(DESTROY_ITEM_NAME, 0, InputMethod.HOLD)
                 .addToHotbar(RAIN_BARRIER_NAME, 0, InputMethod.HOLD)
                 .addToHotbar(PRECISION_DROP_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(RAIN_AT_SPOT_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(FOLLOW_RAIN_NAME, 0, InputMethod.CLICK)
                 .finalizeControlScheme();
         moveset.makeControlScheme("keybinds")
                 .bind(LIGHT_RAIN_NAME, InputMethod.HOLD, InputKey.LMB)
                 .bind(RAIN_SHIELD_NAME, InputMethod.HOLD, InputKey.RMB)
                 .finalizeControlScheme();
-        // every remake action is unlocked from the start; the Resolve levels gate them in the abilities
+        // every remake action is unlocked from the start; the Resolve levels gate them in the abilities. The rain
+        // thread takes light_rain's key while the crosshair rests on a block it reaches (LightRainAbility).
         for (String ability : List.of(LIGHT_RAIN_NAME, HEAVY_RAIN_NAME, RAIN_SHIELD_NAME, RAIN_BARRIER_NAME,
-                DESTROY_ITEM_NAME, BARRAGE_RAIN_NAME, PRECISION_DROP_NAME)) {
+                DESTROY_ITEM_NAME, BARRAGE_RAIN_NAME, PRECISION_DROP_NAME, RAIN_AT_SPOT_NAME, FOLLOW_RAIN_NAME,
+                RAIN_THREAD_NAME)) {
             moveset.addSkill(StandUnlockableSkill.startingAbility(ability));
         }
 
+        // The attached and manually positioned forms share full drop weight (TJL ch. 7, 11).
+        // CLOSE_RANGE_DIRECT mandates strength decay, so the two forms own their movement policy.
         return new EntityStandType(
                 new StandStats.Builder()
                         .power(1.7)
                         .speed(9.0)
-                        .range(9.0, 9.0)
+                        .range(3.0, 5.0)
                         .durability(14.0)
                         .precision(13.6)
                         .build(),
                 moveset,
                 NOVEMBER_RAIN_ENTITY.get(),
                 id)
-                .standControlType(StandControlType.PHENOMENON)
-                .manualControl(false)
+                .standControlType(StandControlType.HYBRID_FORM)
+                .manualControl(true)
                 .distanceStrengthDecay(false)
                 .standDimensions(0.7F, 2.1F)
                 .summonSound(() -> NOVEMBER_RAIN_SUMMON);

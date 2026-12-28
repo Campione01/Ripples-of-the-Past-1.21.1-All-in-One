@@ -1,4 +1,8 @@
 {
   "stand.rotp_tl.the_lock": "『心鎖』",
+  "item.rotp_tl.the_lock": "心鎖",
+  "rotp_tl.ability.the_lock_set_lock": "施加心鎖",
+  "rotp_tl.ability.the_lock_remove_lock": "解除心鎖",
+  "rotp_tl.ability.the_lock_check_target": "檢查目標",
   "entity.rotp_tl.the_lock": "心鎖"
 }

@@ -1,0 +1,16 @@
+{
+  "item.rotp_bb.blood_bottle": "Fiole de sang",
+  "rotp_bb.ability.vampirism_blood_refill": "Recharge de sang",
+  "jojo_ripples.ability.vampirism_blood_refill": "Recharge de sang",
+  "action.jojo.vampirism_blood_refill": "Recharge de sang",
+  "jojo.message.action_condition.no_volume": "Vous n'avez aucun récipient pour stocker votre sang",
+  "jojo.config.bottleDrinkPenalty": "Pénalité de fiole",
+  "jojo.config.fillBottleMultiplier": "Multiplicateur de fiole",
+  "jojo.config.maxBottleHungerValue": "Ressource max à boire (%)",
+  "rotp_bb.configuration.title": "Config Fiole de sang",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml": "Paramètres communs",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml.title": "Configuration commune Fiole de sang",
+  "rotp_bb.configuration.Blood Bottle Configuration": "Fiole de sang",
+  "jojo.config.bottleDrinkPenalty.tooltip": "Écart en pourcentage entre le coût de recharge et la valeur de la fiole de sang.",
+  "jojo.config.fillBottleMultiplier.tooltip": "Valeur du sang stocké en pourcentage."
+}

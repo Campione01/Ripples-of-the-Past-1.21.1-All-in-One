@@ -25,6 +25,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.OverwriteStates.StateRecord;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.core.api.stand.StandSlots;
@@ -152,12 +153,14 @@ public final class LivingCorpseLimitsGameTests {
             helper.assertValueEqual(OverwriteStates.records(target.player).getFirst().expiresGameTime(), 0L,
                     "The right eye makes the Stand prohibition permanent");
             write(helper, caster.player, target.player, "will_forbid", "attack", 0, Set.of(part("right_eye")));
-            state = OverwriteStates.records(target.player).getFirst();
+            state = OverwriteStates.records(target.player).getLast();
             helper.assertValueEqual(state.expiresGameTime() - state.createdGameTime(), 1200L,
                     "The right eye leaves the ordinary prohibition at 60 seconds");
             write(helper, caster.player, target.player, "will_forbid", "attack", 0, Set.of(part("head")));
-            helper.assertValueEqual(OverwriteStates.records(target.player).getFirst().expiresGameTime(), 0L,
+            helper.assertValueEqual(OverwriteStates.records(target.player).getLast().expiresGameTime(), 0L,
                     "The head makes the ordinary prohibition permanent");
+            helper.assertValueEqual(OverwriteStates.records(target.player).stream().map(OverwriteStates.StateRecord::option).toList(),
+                    List.of("stand", "attack"), "What he is forbidden");
             helper.succeed();
         } finally {
             server.setPvpAllowed(pvp);
@@ -206,6 +209,7 @@ public final class LivingCorpseLimitsGameTests {
             channel = new EmbeddedChannel(connection);
             NetworkRegistry.configureMockConnection(connection);
             level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+            TwohTestIsolation.of(helper).guard(player);
             player.setGameMode(GameType.SURVIVAL);
             player.setPos(helper.absoluteVec(new Vec3(offset + 0.5, 1, 0.5)));
         }

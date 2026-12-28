@@ -210,11 +210,8 @@ public final class ScaryCostGameTests {
                 ScaryMakeDinosaurGameTests.aim(f, medium.getBoundingBox().getCenter());
                 h.assertTrue(MakeDinosaurChannel.start(f.owner), "fixture: no channel on the medium cow");
                 var status = MakeDinosaurChannel.status(f.owner);
-                // A-HUD: the line goes to the action bar as the server builds it
-                var line = net.minecraft.network.chat.Component.translatable("scary_monsters.make_dinosaur.channel_line",
-                        net.minecraft.network.chat.Component.translatable(CostClass.LIVING_MEDIUM.translationKey()), 30, 0, 3);
-                h.assertTrue(status.equals(new rotp.addons.scarymonsters.network.ChannelPayload(20, line)),
-                        "The channel's line is not its class, cost and count against the cap: " + status);
+                h.assertTrue(status.equals(new rotp.addons.scarymonsters.network.ChannelPayload(20)),
+                        "The channel's bar has not the length of a medium creature's channel: " + status);
                 buffer.clear();
                 rotp.addons.scarymonsters.network.ChannelPayload.STREAM_CODEC.encode(buffer, status);
                 h.assertTrue(rotp.addons.scarymonsters.network.ChannelPayload.STREAM_CODEC.decode(buffer).equals(status)

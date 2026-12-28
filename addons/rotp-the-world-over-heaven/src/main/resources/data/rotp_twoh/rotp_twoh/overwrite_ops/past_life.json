@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["self", "player", "mob"],
+  "beneficial": false,
+  "base_cost": 1,
+  "options": [
+    "origin.former",
+    "wound.heavier",
+    "wound.returned",
+    "healing.never",
+    "kill.alive"
+  ],
+  "params": {"external_handler": "rotp_twoh:past"},
+  "category": "living",
+  "realm_price": "none"
+}

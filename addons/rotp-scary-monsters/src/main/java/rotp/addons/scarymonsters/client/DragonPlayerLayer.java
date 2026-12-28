@@ -1,5 +1,6 @@
 package rotp.addons.scarymonsters.client;
 
+import rotp.core.api.client.render.SkinOverlays;
 import rotp.core.client.ClientGlobals;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -8,7 +9,6 @@ import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -30,6 +30,11 @@ public final class DragonPlayerLayer extends RenderLayer<
         this.slim = slim;
     }
 
+    /** Whether this viewer sees the player retextured as the dragon. */
+    static boolean draws(AbstractClientPlayer player) {
+        return ClientGlobals.canSeeStands && !player.isInvisible() && ScaryMonstersAddon.state(player).dragonForm();
+    }
+
     @Override
     public void render(
             PoseStack poseStack,
@@ -42,13 +47,11 @@ public final class DragonPlayerLayer extends RenderLayer<
             float ageInTicks,
             float netHeadYaw,
             float headPitch) {
-        if (!ClientGlobals.canSeeStands
-                || player.isInvisible()
-                || !ScaryMonstersAddon.state(player).dragonForm()) {
+        if (!draws(player)) {
             return;
         }
         VertexConsumer vertices = buffer.getBuffer(
-                RenderType.entityTranslucent(slim ? SLIM : NORMAL));
+                SkinOverlays.translucent(slim ? SLIM : NORMAL));
         getParentModel().renderToBuffer(
                 poseStack,
                 vertices,

@@ -2,6 +2,7 @@ package rotp.addons.kingcrimson.epitaph.record;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
@@ -109,17 +110,66 @@ public sealed interface RecordedOp {
         }
     }
 
-    /** An item a death dropped in the room: the stack, and the saved data of its phantom as it left the dying one. */
-    record Drop(ActorKey child, ItemStack stack, CompoundTag data) {}
+    /**
+     * An item a death dropped in the room: the stack, the saved data of its phantom as it left the dying one, and whether
+     * the dying one had it on it, or in its bag (its own), rather than leaving it as loot.
+     */
+    record Drop(ActorKey child, ItemStack stack, CompoundTag data, boolean own) {
+        public Drop(ActorKey child, ItemStack stack, CompoundTag data) {
+            this(child, stack, data, false);
+        }
+    }
 
-    record Death(ActorKey actor, ActorKey victim, DamageSource source, List<Drop> drops, int experience) implements RecordedOp {}
+    /** A death, with what it dropped and what the phantom had on it and in its bag as it died (null when not known). */
+    record Death(ActorKey actor, ActorKey victim, DamageSource source, List<Drop> drops, int experience,
+            @Nullable List<ItemStack> carried) implements RecordedOp {
+        public Death(ActorKey actor, ActorKey victim, DamageSource source, List<Drop> drops, int experience) {
+            this(actor, victim, source, drops, experience, null);
+        }
+    }
 
     record Effect(ActorKey actor, ActorKey victim, MobEffectInstance effect) implements RecordedOp {}
 
     record EffectRemoved(ActorKey actor, ActorKey victim, Holder<MobEffect> effect) implements RecordedOp {}
 
-    /** A slot of the equipment of the actor changed; taken names the items of the room it took from the ground for it. */
-    record Equip(ActorKey actor, EquipmentSlot slot, ItemStack stack, List<ActorKey> taken) implements RecordedOp {}
+    /**
+     * What changed its place in the tick of the actor: picked up, put on, put into a bag, laid down, used up. For real it
+     * is the things themselves that are moved, all of them or none. The spawn of an item it lays down and the removal of
+     * one it takes up are among the ops of the same tick, and are left to it.
+     */
+    record ItemMoves(ActorKey actor, List<ItemMove> moves) implements RecordedOp {
+        /** Whose hands, armour places and bags it touches: the actor's, and those of others. */
+        public Stream<ActorKey> owners() {
+            return moves.stream().flatMap(move -> Stream.of(move.from(), move.to())).map(ItemPlace::who)
+                    .filter(who -> !who.isNone());
+        }
+    }
+
+    /** So many of one thing, as the phantoms had it, from one place to another. */
+    record ItemMove(ItemPlace from, ItemPlace to, ItemStack stack) {}
+
+    /** Where a thing is. */
+    sealed interface ItemPlace {
+        /** Whose hand, armour place or bag it is, nobody for any other place. */
+        default ActorKey who() {
+            return ActorKey.NONE;
+        }
+
+        /** What somebody holds or wears. */
+        record Worn(ActorKey who, EquipmentSlot slot) implements ItemPlace {}
+
+        /** The bag of a creature or the chest of a vehicle, wherever in it. */
+        record Stored(ActorKey who) implements ItemPlace {}
+
+        /** An item on the ground. */
+        record Lying(ActorKey item) implements ItemPlace {}
+
+        /** The ground, for an item that is only now laid down: its spawn is an op of the same tick. */
+        record Laid(ActorKey item) implements ItemPlace {}
+
+        /** Used up, or made out of nothing. */
+        enum Nowhere implements ItemPlace { NOWHERE }
+    }
 
     /** The actor mounted a vehicle, or left its seat when vehicle is nobody. */
     record Mount(ActorKey actor, ActorKey vehicle) implements RecordedOp {}

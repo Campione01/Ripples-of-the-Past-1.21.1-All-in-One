@@ -14010,9 +14010,10 @@
 			"loop": "hold_on_last_frame",
 			"animation_length": 1.6,
 			"timeline": {
-				"0.0": "phase = WINDUP;",
-				"0.7": "phase = PERFORM;",
-				"0.75": "phase = RECOVERY;"
+				"0.0": "phase = BUTTON_CHARGE;",
+				"0.6": "phase = WINDUP;",
+				"0.6001": "phase = PERFORM;",
+				"0.7": "phase = RECOVERY;"
 			},
 			"bones": {
 				"body_rot": {

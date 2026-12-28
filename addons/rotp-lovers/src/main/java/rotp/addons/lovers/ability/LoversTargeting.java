@@ -2,6 +2,7 @@ package rotp.addons.lovers.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -14,6 +15,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.util.functions.DamageUtil;
 
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
@@ -96,7 +98,8 @@ final class LoversTargeting {
         if (!ActionTargetRange.isEntityWithinRange(
                 stand != null ? stand : user,
                 entity,
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                        * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return new Pressed(
                     null, ConditionCheck.createNegative("target_too_far"));
         }

@@ -2,6 +2,7 @@ package rotp.addons.twoh.overwrite;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import javax.annotation.Nullable;
 
@@ -36,17 +37,27 @@ import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteStates.StateRecord;
+import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Requirement;
+import rotp.core.api.entity.BossLikeEntities;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /** The Saint's Corpse writes use D4C's current custody and the ordinary overwrite ledger. */
 public final class CorpseInterventions {
     private static final ResourceLocation SIGHT = TheWorldOverHeavenAddon.id("corpse_visibility");
     private static final ResourceLocation PULL = TheWorldOverHeavenAddon.id("corpse_resonance_pull");
     private static final ResourceLocation REARRANGE = TheWorldOverHeavenAddon.id("corpse_rearrangement");
+    public static final ResourceLocation HANDOVER = TheWorldOverHeavenAddon.id("corpse_erosion_handover");
+    private static final ResourceLocation SUPPRESS = TheWorldOverHeavenAddon.id("corpse_passive_suppression");
+    private static final ResourceLocation UNSLOT = TheWorldOverHeavenAddon.id("corpse_force_unslot");
+    private static final ResourceLocation SPINE = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_spine");
     private static final String PULL_COOLDOWN = "rotp_twoh:corpse_resonance_until";
     private static final String PULL_OWNER = "rotp_twoh:corpse_resonance_record";
     private static final String CARRIED_COMPONENTS = "carried_components";
     private static final int SIGHT_TICKS = 20 * 60;
     private static final int PULL_COOLDOWN_TICKS = 20 * 30;
+    private static final int SUPPRESS_TICKS = 20 * 15;
+    private static final int SUPPRESS_COOLDOWN_TICKS = 20 * 45;
+    private static final int UNSLOT_COOLDOWN_TICKS = 20 * 60;
     private static final int PULL_TICKS = 20 * 3;
     private static final double SIGHT_RADIUS = 64;
     private static final double PULL_RADIUS = 32;
@@ -59,31 +70,58 @@ public final class CorpseInterventions {
         gameBus.addListener(CorpseInterventions::onPlayerTick);
     }
 
-    public record Quote(Code code, long cost) {}
+    public record Quote(Code code, long cost, String selected) {
+        public Quote(Code code, long cost) { this(code, cost, ""); }
+    }
 
     public static boolean supported(ResourceLocation id) {
-        // D4C exposes no reversible NPC corpse transfer or NPC passive lifecycle.
-        return isSelfWrite(id) && CorpseCustody.get() != null;
+        var custody = CorpseCustody.get();
+        return custody != null && (isSelfWrite(id) || isNpcWrite(id) && custody.npc != null);
     }
 
     public static boolean visible(ResourceLocation id, @Nullable LivingEntity target, boolean self) {
-        return self && target instanceof ServerPlayer && supported(id);
+        return supported(id) && (self ? isSelfWrite(id) && target instanceof ServerPlayer
+                : isNpcWrite(id) && target != null && npcTarget(target));
     }
 
     private static boolean isSelfWrite(ResourceLocation id) {
         return SIGHT.equals(id) || PULL.equals(id) || REARRANGE.equals(id);
     }
 
+    private static boolean isNpcWrite(ResourceLocation id) {
+        return HANDOVER.equals(id) || SUPPRESS.equals(id) || UNSLOT.equals(id);
+    }
+
+    private static boolean npcTarget(LivingEntity target) {
+        return !(target instanceof Player) && !(target instanceof StandEntity) && !BossLikeEntities.is(target);
+    }
+
+    /** The parts a write takes of a writer who holds {@code held}; null for one that is measured against its target. */
+    public static @Nullable Requirement requirement(ResourceLocation id, Set<ResourceLocation> held) {
+        if (HANDOVER.equals(id) || PULL.equals(id)) return new Requirement(CorpsePower.RIGHT_EYE, 6, false);
+        if (REARRANGE.equals(id)) return new Requirement(null, 0, true);
+        return UNSLOT.equals(id) ? new Requirement(held.contains(CorpsePower.LEFT_EYE) ? CorpsePower.LEFT_EYE : SPINE, 3, false)
+                : null;
+    }
+
+    private static boolean carries(Set<ResourceLocation> held, ResourceLocation id) {
+        var needed = requirement(id, held);
+        return needed != null && held.size() >= needed.minimumParts() && held.contains(needed.part());
+    }
+
+    private static LivingEntity ledgerTarget(ServerPlayer writer, LivingEntity target, ResourceLocation id) {
+        return HANDOVER.equals(id) && target.isDeadOrDying() ? writer : target;
+    }
+
     public static Quote quote(ServerPlayer writer, LivingEntity target, ResourceLocation id, String option) {
-        if (target instanceof Player && (target != writer || !isSelfWrite(id))) {
+        if (!writer.isAlive() || target.level() != writer.level() || target.isRemoved()
+                || (isSelfWrite(id) ? target != writer : !npcTarget(target))
+                || !target.isAlive() && !HANDOVER.equals(id)) {
             return new Quote(Code.WRONG_TARGET, 0);
         }
         var custody = CorpseCustody.get();
-        if (!isSelfWrite(id) || custody == null) {
+        if (custody == null || !supported(id)) {
             return new Quote(Code.DISABLED, 0);
-        }
-        if (target != writer || !writer.isAlive()) {
-            return new Quote(Code.WRONG_TARGET, 0);
         }
         var definition = OverwriteDefinitions.current().operation(id);
         if (definition == null || !definition.enabled() || definition.handler() != Handler.CORPSE_INTERVENTION) {
@@ -92,22 +130,33 @@ public final class CorpseInterventions {
         if (!definition.acceptsParameters(definition.defaultMagnitude(), option, "")) {
             return new Quote(Code.WRONG_TARGET, 0);
         }
-        String selected = definition.resolvedOption(option);
-        if (!OverwriteStates.canWrite(writer, writer, id, Handler.CORPSE_INTERVENTION, selected)) {
-            return new Quote(Code.LIMIT_REACHED, 0);
-        }
         var level = writer.serverLevel();
-        if (PULL.equals(id)) {
-            if (cooldown(writer) > OverwriteStates.gameTime(level)) {
-                return new Quote(Code.ALREADY_EXISTS, 0);
-            }
-            var registry = custody.registry(level);
-            var parts = custody.heldParts(writer, registry);
-            if (parts.size() < 6 || !parts.contains(CorpsePower.RIGHT_EYE)) {
+        if (cooldownTicks(id) > 0 && writer.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG)
+                .getLong(cooldownKey(id)) > OverwriteStates.gameTime(level)) {
+            return new Quote(Code.ALREADY_EXISTS, 0);
+        }
+        String selected = definition.resolvedOption(option);
+        // The target comes first: the writer's parts are no reason where there is nothing to take.
+        if (isNpcWrite(id)) {
+            if (custody.npc == null) return new Quote(Code.DISABLED, 0);
+            if (CorpseMiracles.repels(target)) return new Quote(Code.PROTECTED, 0);
+            Code status = custody.npc.preview(writer, target, id);
+            if (status != Code.OK) return new Quote(status, 0);
+            var parts = custody.heldParts(writer, custody.registry(level));
+            if (SUPPRESS.equals(id) ? parts.size() <= custody.countParts(target) : !carries(parts, id)) {
                 return new Quote(Code.CORPSE_PART_REQUIRED, 0);
             }
+            if (!SUPPRESS.equals(id)) {
+                selected = custody.npc.part(writer, target, id);
+                if (selected.isEmpty()) return new Quote(Code.TARGET_LOST, 0);
+            }
+        } else if (PULL.equals(id)) {
+            var registry = custody.registry(level);
             if (nearbyDrops(writer, custody, registry, PULL_RADIUS).isEmpty()) {
                 return new Quote(Code.TARGET_LOST, 0);
+            }
+            if (!carries(custody.heldParts(writer, registry), id)) {
+                return new Quote(Code.CORPSE_PART_REQUIRED, 0);
             }
         } else if (REARRANGE.equals(id)) {
             ResourceLocation part = ResourceLocation.tryParse(selected);
@@ -127,7 +176,10 @@ public final class CorpseInterventions {
                 return new Quote(Code.NO_PERMISSION, 0);
             }
         }
-        return new Quote(Code.OK, Math.round(definition.baseCost()));
+        if (!OverwriteStates.canWrite(writer, ledgerTarget(writer, target, id), id, Handler.CORPSE_INTERVENTION, selected)) {
+            return new Quote(Code.LIMIT_REACHED, 0);
+        }
+        return new Quote(Code.OK, Math.round(definition.baseCost()), selected);
     }
 
     public static boolean apply(ServerPlayer writer, LivingEntity target, ResourceLocation id, String option, long paid) {
@@ -137,26 +189,45 @@ public final class CorpseInterventions {
         }
         var custody = CorpseCustody.get();
         if (custody == null) return false;
-        String selected = OverwriteDefinitions.current().operation(id).resolvedOption(option);
-        long duration = SIGHT.equals(id) ? SIGHT_TICKS : 0;
-        boolean applied = OverwriteStates.writeCorpse(writer, id, selected, paid, duration, record -> {
+        long duration = SIGHT.equals(id) ? SIGHT_TICKS : SUPPRESS.equals(id) ? SUPPRESS_TICKS : 0;
+        boolean applied = OverwriteStates.writeCorpse(writer, ledgerTarget(writer, target, id), id, check.selected(),
+                paid, duration, record -> {
+            if (isNpcWrite(id)) {
+                var npc = custody.npc;
+                if (npc == null) return null;
+                if (HANDOVER.equals(id)) return npc.transfer(writer, target);
+                if (UNSLOT.equals(id)) return npc.unslot(writer, target);
+                return npc.suppress(writer, target, record.id(), record.expiresGameTime());
+            }
             if (SIGHT.equals(id)) return new CompoundTag();
             var registry = custody.registry(writer.serverLevel());
-            if (PULL.equals(id)) return startPull(writer, custody, registry, record);
-            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(selected));
+            if (PULL.equals(id)) return startPull(writer, custody, registry, record.id());
+            Item item = BuiltInRegistries.ITEM.get(ResourceLocation.parse(check.selected()));
             Rearrangement planned = pickSlot(writer, custody, registry, item);
             return planned == null ? null : movePart(writer, custody, registry, item, planned);
         });
-        if (applied && PULL.equals(id)) {
+        int cooldown = cooldownTicks(id);
+        if (applied && cooldown > 0) {
             var persisted = writer.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-            persisted.putLong(PULL_COOLDOWN, OverwriteStates.gameTime(writer.serverLevel()) + PULL_COOLDOWN_TICKS);
+            persisted.putLong(cooldownKey(id), OverwriteStates.gameTime(writer.serverLevel()) + cooldown);
             writer.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
         }
         return applied;
     }
 
-    static boolean revert(ServerPlayer writer, StateRecord record) {
-        if (!writer.getUUID().equals(record.author())) return false;
+    static boolean revert(@Nullable ServerPlayer actor, LivingEntity target, StateRecord record) {
+        if (!target.getUUID().equals(record.target()) || actor != null && !actor.getUUID().equals(record.author())) {
+            return false;
+        }
+        if (isNpcWrite(record.operation())) {
+            var custody = CorpseCustody.get();
+            if (custody == null || custody.npc == null || record.corpseData() == null) return false;
+            // A defeated holder's receipt lives on the writer. A live handover needs the writer's explicit undo.
+            if (target instanceof ServerPlayer owner && owner.getUUID().equals(record.author())) actor = owner;
+            if (HANDOVER.equals(record.operation()) && actor == null) return false;
+            return custody.npc.restore(actor, target, record.corpseData());
+        }
+        if (!(target instanceof ServerPlayer writer) || !writer.getUUID().equals(record.author())) return false;
         if (SIGHT.equals(record.operation())) return true;
         var custody = CorpseCustody.get();
         if (custody == null || record.corpseData() == null || !writer.isAlive()) return false;
@@ -188,8 +259,14 @@ public final class CorpseInterventions {
         }
     }
 
-    private static long cooldown(ServerPlayer writer) {
-        return writer.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getLong(PULL_COOLDOWN);
+    private static int cooldownTicks(ResourceLocation id) {
+        if (PULL.equals(id)) return PULL_COOLDOWN_TICKS;
+        if (SUPPRESS.equals(id)) return SUPPRESS_COOLDOWN_TICKS;
+        return UNSLOT.equals(id) ? UNSLOT_COOLDOWN_TICKS : 0;
+    }
+
+    private static String cooldownKey(ResourceLocation id) {
+        return PULL.equals(id) ? PULL_COOLDOWN : id + "_until";
     }
 
     private static void onPlayerTick(PlayerTickEvent.Post event) {

@@ -5,30 +5,32 @@ import javax.annotation.Nullable;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformAcceptance.ClientReceipt;
 import rotp.addons.ultimate_lifeform.client.UltimateLifeformDownstreamSubmissions.RegisteredSubmission;
+import rotp.addons.ultimate_lifeform.entity.SendoRingOptions;
 import rotp.addons.ultimate_lifeform.entity.UltimateAreaEffectEntity;
 import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence;
 import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence.DownstreamPointTicket;
 import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence.EmissionBatch;
 import rotp.addons.ultimate_lifeform.entity.UltimateParticleEmissionEvidence.PendingAttempt;
+import rotp.core.impl.powers.hamon.client.particle.HamonAuraParticle;
+import rotp.core.impl.powers.hamon.client.particle.HamonSparkParticle;
+import rotp.core.impl.powers.pillarman.client.particles.LightGlintParticle;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleProvider;
-import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.SpriteSet;
-import net.minecraft.client.particle.TextureSheetParticle;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 
-public final class UltimateParticle
-        extends TextureSheetParticle {
-    private final SpriteSet sprites;
-    private final ClientReceipt receipt;
+/** The add-on's own particles, each drawn as 1.16 ClientInit registered it, and each records that it was drawn. */
+public final class UltimateParticle {
+    private UltimateParticle() {}
 
-    private UltimateParticle(
+    static Particle create(
+            ClientReceipt receipt,
             ClientLevel level,
             double x,
             double y,
@@ -36,52 +38,75 @@ public final class UltimateParticle
             double xd,
             double yd,
             double zd,
-            SpriteSet sprites,
-            ClientReceipt receipt) {
-        super(level, x, y, z, xd, yd, zd);
-        this.sprites = sprites;
-        this.receipt = receipt;
-        this.friction = 0.92F;
-        this.gravity = 0.0F;
-        this.lifetime = 14 + random.nextInt(10);
-        this.quadSize = 0.08F + random.nextFloat() * 0.08F;
-        this.hasPhysics = false;
-        setSpriteFromAge(sprites);
+            SpriteSet sprites) {
+        return switch (receipt) {
+            case RAINBOW_SPARK_PARTICLE -> new Spark(level, x, y, z, xd, yd, zd, sprites);
+            case HAMON_BREATH_PARTICLE -> new Glint(level, x, y, z, xd, yd, zd, sprites);
+            default -> new Aura(level, x, y, z, xd, yd, zd, sprites);
+        };
     }
 
-    @Override
-    public void tick() {
-        super.tick();
-        if (!removed) {
-            setSpriteFromAge(sprites);
-            alpha = Math.max(
-                    0.0F,
-                    1.0F - (float) age / lifetime);
-        }
-    }
-
-    @Override
-    public int getLightColor(float partialTick) {
-        return 0xF000F0;
-    }
-
-    @Override
-    public ParticleRenderType getRenderType() {
-        return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
-    }
-
-    @Override
-    public void render(
-            VertexConsumer vertices,
-            Camera camera,
-            float partialTick) {
-        super.render(vertices, camera, partialTick);
+    private static void recordDrawn(ClientReceipt receipt, double x, double y, double z) {
         UltimateLifeformClientAcceptance.recordGlobalVisual(
                 receipt,
                 receipt.name().toLowerCase(java.util.Locale.ROOT),
                 x,
                 y,
                 z);
+    }
+
+    // 1.16 UltimateHamonSparkParticle, the core's Hamon spark with the rainbow's sprites
+    private static final class Spark extends HamonSparkParticle {
+        private Spark(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, SpriteSet sprites) {
+            super(level, x, y, z, xd, yd, zd);
+            pickSprite(sprites);
+            setColor(1.0F, 1.0F, 1.0F);
+        }
+
+        @Override
+        public void render(VertexConsumer vertices, Camera camera, float partialTick) {
+            super.render(vertices, camera, partialTick);
+            recordDrawn(ClientReceipt.RAINBOW_SPARK_PARTICLE, x, y, z);
+        }
+    }
+
+    private static final class Glint extends LightGlintParticle {
+        private Glint(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, SpriteSet sprites) {
+            super(level, x, y, z, xd, yd, zd, sprites);
+        }
+
+        @Override
+        public void render(VertexConsumer vertices, Camera camera, float partialTick) {
+            super.render(vertices, camera, partialTick);
+            recordDrawn(ClientReceipt.HAMON_BREATH_PARTICLE, x, y, z);
+        }
+    }
+
+    private static final class Aura extends HamonAuraParticle {
+        private Aura(ClientLevel level, double x, double y, double z, double xd, double yd, double zd, SpriteSet sprites) {
+            super(level, x, y, z, xd, yd, zd, sprites);
+        }
+
+        @Override
+        public void render(VertexConsumer vertices, Camera camera, float partialTick) {
+            super.render(vertices, camera, partialTick);
+            recordDrawn(ClientReceipt.HAMON_AURA_PARTICLE, x, y, z);
+        }
+    }
+
+    /** Rainbow sparks of another size, for an emitter this client runs; the registered type finds their provider. */
+    static final class ScaledSpark extends SimpleParticleType {
+        private final float scale;
+
+        ScaledSpark(float scale) {
+            super(UltimateLifeformAddon.RAINBOW_SPARK.get().getOverrideLimiter());
+            this.scale = scale;
+        }
+
+        @Override
+        public SimpleParticleType getType() {
+            return UltimateLifeformAddon.RAINBOW_SPARK.get();
+        }
     }
 
     @Nullable
@@ -198,30 +223,46 @@ public final class UltimateParticle
                 double xd,
                 double yd,
                 double zd) {
-            ClientReceipt receipt = type
-                            == UltimateLifeformAddon
-                                    .HAMON_BREATH_AURA_RAINBOW.get()
-                    ? ClientReceipt.HAMON_BREATH_PARTICLE
-                    : type == UltimateLifeformAddon.RAINBOW_SENDO.get()
-                            ? ClientReceipt.RAINBOW_SENDO_PARTICLE
-                            : type == UltimateLifeformAddon
-                                    .RAINBOW_SPARK.get()
-                                    ? ClientReceipt
-                                            .RAINBOW_SPARK_PARTICLE
-                                    : ClientReceipt
-                                            .HAMON_AURA_PARTICLE;
-            UltimateParticle particle = new UltimateParticle(
-                    level,
-                    x,
-                    y,
-                    z,
-                    xd,
-                    yd,
-                    zd,
-                    sprites,
-                    receipt);
+            Particle particle;
+            if (type.getType() == UltimateLifeformAddon.RAINBOW_SENDO.get()) {
+                particle = new UltimateSendoParticle(
+                        level,
+                        x,
+                        y,
+                        z,
+                        xd,
+                        yd,
+                        zd,
+                        sprites,
+                        type instanceof SendoRingOptions ring
+                                ? ring.axis()
+                                : null);
+            }
+            else {
+                ClientReceipt receipt = type
+                                == UltimateLifeformAddon
+                                        .HAMON_BREATH_AURA_RAINBOW.get()
+                        ? ClientReceipt.HAMON_BREATH_PARTICLE
+                        : type.getType() == UltimateLifeformAddon
+                                .RAINBOW_SPARK.get()
+                                ? ClientReceipt.RAINBOW_SPARK_PARTICLE
+                                : ClientReceipt.HAMON_AURA_PARTICLE;
+                particle = create(
+                        receipt,
+                        level,
+                        x,
+                        y,
+                        z,
+                        xd,
+                        yd,
+                        zd,
+                        sprites);
+                if (type instanceof ScaledSpark spark) {
+                    particle.scale(spark.scale);
+                }
+            }
             recordDownstreamSubmission(
-                    type,
+                    type.getType(),
                     level,
                     x,
                     y,

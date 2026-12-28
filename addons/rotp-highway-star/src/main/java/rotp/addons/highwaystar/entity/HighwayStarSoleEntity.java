@@ -1,5 +1,6 @@
 package rotp.addons.highwaystar.entity;
 
+import rotp.core.api.interplay.Elements;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -7,6 +8,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.DamageUtil;
@@ -74,7 +76,7 @@ public class HighwayStarSoleEntity extends TamableAnimal {
     private int breakCooldown = 0;
     private int stuckTicks = 0;
     private int pathModeTicks = 0;
-    private final Map<BlockPos, Integer> breakProgress = new HashMap<>();
+    private final Map<BlockPos, Double> breakProgress = new HashMap<>();
 
     public HighwayStarSoleEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
@@ -160,6 +162,10 @@ public class HighwayStarSoleEntity extends TamableAnimal {
         getNavigation().stop();
     }
 
+    public boolean isHunting(UUID target) {
+        return target.equals(attachedTarget);
+    }
+
     public void detach() {
         attachedTarget = null;
         chasing = false;
@@ -240,15 +246,8 @@ public class HighwayStarSoleEntity extends TamableAnimal {
         // A sole that chases or drains goes on through a recall (owner's rule of 2026-11-05); one with its work done is
         // idle again, also on its way back, and is the Stand's.
         if (attachedTarget == null && !chasing && !attached) {
-            boolean standInactive;
-            try {
-                StandPower power = StandPower.get(owner);
-                standInactive = power == null || !power.isSummoned();
-            }
-            catch (Exception e) {
-                standInactive = true;
-            }
-            if (standInactive) {
+            StandPower power = StandPower.get(owner);
+            if (power == null || !power.isSummoned()) {
                 discard();
                 return;
             }
@@ -413,8 +412,9 @@ public class HighwayStarSoleEntity extends TamableAnimal {
                 }
             }
         }
-        if (best != null) {
-            int hits = breakProgress.getOrDefault(best, 0) + 1;
+        LivingEntity owner = getOwner();
+        if (best != null && StandBlockBreaking.canBreak(level(), best, owner)) {
+            double hits = breakProgress.getOrDefault(best, 0.0D) + StandBlockBreaking.factor(owner);
             breakProgress.put(best, hits);
             breakCooldown = BREAK_COOLDOWN_TICKS;
             float progress = Math.min(1.0F, (float) hits / BREAK_HITS_TO_DESTROY) * 0.99F;
@@ -516,7 +516,7 @@ public class HighwayStarSoleEntity extends TamableAnimal {
     }
 
     private void drainTarget(LivingEntity target, LivingEntity owner) {
-        DamageSource magic = level().damageSources().magic();
+        DamageSource magic = Elements.source(target, DamageTypes.MAGIC, owner, this);
         if (target.isInvulnerableTo(magic) || target.isDeadOrDying()) {
             return;
         }

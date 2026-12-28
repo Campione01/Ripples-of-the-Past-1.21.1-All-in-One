@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "package": "com.cheaptrick.addon.mixin",
+  "plugin": "com.cheaptrick.addon.CheapTrickMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "StandPowerMixin",
+    "StandArrowMixin",
+    "StandAccess",
+    "StandTransitionsMixin",
+    "StandRemoverMixin",
+    "StandDiscMixin",
+    "StandCommandMixin",
+    "TemporaryDiscMixin",
+    "WhitesnakeDiscMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

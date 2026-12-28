@@ -2,11 +2,14 @@ package rotp.addons.sexpistols.network;
 
 import rotp.addons.sexpistols.SexPistolsIds;
 import rotp.addons.sexpistols.content.revolver.item.RevolverItem;
+import rotp.core.api.item.LivingHandUseBlockers;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
@@ -58,6 +61,11 @@ public record RevolverChamberControlPayload(int operation)
         if (!(stack.getItem() instanceof RevolverItem revolver)) {
             return;
         }
+        // Vanilla's right click is refused by events. A key of its own packet gets none.
+        if (!LivingHandUseBlockers.canUseHand(
+                player, InteractionHand.MAIN_HAND)) {
+            return;
+        }
         boolean open = RevolverItem.state(stack).reloadMode();
         switch (operation) {
             case TOGGLE_CYLINDER -> revolver.toggleReloadMode(
@@ -71,8 +79,13 @@ public record RevolverChamberControlPayload(int operation)
                             operation == SWITCH_FORWARD);
                 }
             }
-            case FIRE -> revolver.fire(
-                    player.serverLevel(), player, stack);
+            case FIRE -> {
+                // Vanilla asks this before each tick of an item in use. A jammed gun answers no.
+                if (EventHooks.onItemUseTick(player, stack, stack.getUseDuration(player)) > 0) {
+                    revolver.fire(
+                            player.serverLevel(), player, stack);
+                }
+            }
             case MELEE -> revolver.meleeAttack(
                     player.serverLevel(), player, stack);
             default -> {

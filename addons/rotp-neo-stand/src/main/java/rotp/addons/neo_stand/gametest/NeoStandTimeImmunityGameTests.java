@@ -25,6 +25,8 @@ import rotp.addons.neo_stand.ability.BulletTimeService;
 import rotp.core.api.stand.WorldEffects;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.TimeImmunities;
+import rotp.core.customobjects.entity_projectile.KnifeEntity;
+import rotp.core.init.ModItems;
 
 @GameTestHolder(NeoStandAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -80,6 +82,14 @@ public final class NeoStandTimeImmunityGameTests {
                     "Ordinary targets did not receive bullet time's movement");
 
             List<String> failures = new ArrayList<>();
+            for (Pig thrower : List.of(immune, ordinary)) {
+                KnifeEntity knife = new KnifeEntity(level, thrower, new ItemStack(ModItems.KNIFE.get()));
+                knife.setPos(center);
+                if (BulletTimeService.dilationFor(knife) != (thrower == immune ? 1.0F : BulletTimeService.DILATION_FACTOR)) {
+                    failures.add("wrong rate for the knife of the " + (thrower == immune ? "exempt" : "ordinary") + " thrower: "
+                            + BulletTimeService.dilationFor(knife));
+                }
+            }
             if (EntityTimeRates.rate(EntityTimeRates.Channel.BEING, immune) != 1.0F) {
                 failures.add("exempt being rate slowed");
             }

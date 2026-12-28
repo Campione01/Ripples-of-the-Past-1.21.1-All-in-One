@@ -1,8 +1,5 @@
 package rotp.addons.planetwaves.client;
 
-import rotp.core.client.ClientGlobals;
-import rotp.core.client.entityrender.stand.StandVisualContext;
-import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import rotp.addons.planetwaves.entity.MeteoriteEntity;
@@ -37,26 +34,6 @@ public final class MeteoriteRenderer
     }
 
     @Override
-    public boolean shouldRender(
-            MeteoriteEntity entity,
-            net.minecraft.client.renderer.culling.Frustum frustum,
-            double cameraX,
-            double cameraY,
-            double cameraZ) {
-        StandVisualContext visualContext =
-                visualContext(entity, 1.0F);
-        return ClientGlobals.canSeeStands
-                && visualContext != null
-                && visualContext.effectiveAlpha() > 0.0F
-                && super.shouldRender(
-                        entity,
-                        frustum,
-                        cameraX,
-                        cameraY,
-                        cameraZ);
-    }
-
-    @Override
     public void render(
             MeteoriteEntity entity,
             float entityYaw,
@@ -64,17 +41,6 @@ public final class MeteoriteRenderer
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight) {
-        StandVisualContext visualContext =
-                visualContext(entity, partialTick);
-        if (!ClientGlobals.canSeeStands
-                || visualContext == null
-                || visualContext.effectiveAlpha() <= 0.0F) {
-            return;
-        }
-        MultiBufferSource alphaBuffer =
-                AlphaMultiBufferSource.wrap(
-                        buffer,
-                        visualContext.effectiveAlpha());
         poseStack.pushPose();
         poseStack.translate(
                 0.0D, entity.getBbHeight() * 0.5D, 0.0D);
@@ -88,7 +54,7 @@ public final class MeteoriteRenderer
                 packedLight,
                 OverlayTexture.NO_OVERLAY,
                 poseStack,
-                alphaBuffer,
+                buffer,
                 entity.level(),
                 entity.getId());
         poseStack.popPose();
@@ -97,23 +63,7 @@ public final class MeteoriteRenderer
                 entityYaw,
                 partialTick,
                 poseStack,
-                alphaBuffer,
+                buffer,
                 packedLight);
-    }
-
-    private static StandVisualContext visualContext(
-            MeteoriteEntity meteor,
-            float partialTick) {
-        var controller = meteor.resolveController();
-        if (controller == null
-                || !controller.isAlive()
-                || controller.clientStuff == null) {
-            return null;
-        }
-        float lifecycleAlpha =
-                controller.clientStuff.getAlpha(
-                        controller, partialTick);
-        return StandVisualContext.world(
-                controller, lifecycleAlpha);
     }
 }

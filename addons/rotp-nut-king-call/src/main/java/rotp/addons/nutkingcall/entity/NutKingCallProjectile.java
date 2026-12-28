@@ -1,5 +1,6 @@
 package rotp.addons.nutkingcall.entity;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 
 import net.minecraft.core.BlockPos;
@@ -59,7 +60,7 @@ public abstract class NutKingCallProjectile extends ModdedProjectileEntity {
             discard();
             return;
         }
-        Entity hitEntity = hit.getEntity();
+        Entity hitEntity = TargetContacts.owner(hit.getEntity());
         if (!(hitEntity instanceof LivingEntity target)) {
             super.onHitEntity(hit);
             discard();

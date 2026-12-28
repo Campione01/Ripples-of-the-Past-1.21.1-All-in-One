@@ -2,6 +2,7 @@ package rotp.addons.ger;
 
 import rotp.core.api.control.CreeperFuseSuppressionProviders;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.stand.ManualControlBlocker;
 import rotp.core.api.stand.ManualControlBlockers;
@@ -12,12 +13,13 @@ import rotp.core.api.stand.ZeroingAbilities;
 import rotp.core.api.time.TimeEraseWitnesses;
 import rotp.core.api.time.TimeEraseWitnesses.Question;
 import rotp.core.api.timestop.TimeStopEntityMovementAuthorizers;
+import rotp.addons.ger.damage.GerDamageTypes;
 import rotp.addons.ger.damage.GerUnavoidableDamage;
 import rotp.addons.ger.entity.GerStandEntity;
 import rotp.addons.ger.evolution.GerEvolutionService;
 import rotp.addons.ger.state.GerDisabledAttacks;
 import rotp.addons.ger.state.GerInvasion;
-import rotp.addons.ger.state.GerRtzRewindService;
+import rotp.addons.ger.state.GerRtzKingCrimson;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 
@@ -79,7 +81,9 @@ public final class GoldExperienceRequiemModEvents {
         DefencePiercing.registerAttackerRule(
                 GoldExperienceRequiemAddon.id("requiem_holder_melee"),
                 GerUnavoidableDamage::holderMeleePierces);
+        // Only Requiem's own types already recovered capped amounts on players and peaceful creatures.
+        LimitBreakingHits.registerLegacyRecovery(source -> source.is(GerDamageTypes.REQUIEM));
         // King Crimson's Epitaph exemption and its answer to a creature's erase, when it is loaded.
-        GerRtzRewindService.registerKingCrimsonHooks();
+        GerRtzKingCrimson.registerKingCrimsonHooks();
     }
 }

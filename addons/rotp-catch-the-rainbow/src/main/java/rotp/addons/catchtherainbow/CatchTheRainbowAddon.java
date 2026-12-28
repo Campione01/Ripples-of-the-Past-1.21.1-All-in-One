@@ -10,7 +10,9 @@ import java.util.Map;
 import java.util.function.BiFunction;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.overwrite.OverwriteProviders;
 import rotp.core.core.JojoRegistries;
+import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.mechanics.resolve.ResolveCounter;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
@@ -21,17 +23,20 @@ import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.standpower.entity.StandControlType;
 import rotp.core.powersystem.standpower.type.StandType;
-import rotp.core.util.sound.OstSoundList;
 
 import rotp.addons.catchtherainbow.ability.FallingRainBladesAbility;
 import rotp.addons.catchtherainbow.ability.RainBladeAbility;
 import rotp.addons.catchtherainbow.ability.RainBlinkAbility;
+import rotp.addons.catchtherainbow.ability.RainControlAbility;
 import rotp.addons.catchtherainbow.ability.RainMergeAbility;
 import rotp.addons.catchtherainbow.ability.RainRedemptionAbility;
 import rotp.addons.catchtherainbow.ability.RainResumeAbility;
 import rotp.addons.catchtherainbow.ability.RainStopAbility;
 import rotp.addons.catchtherainbow.ability.TempHealthAbility;
 import rotp.addons.catchtherainbow.effect.RainMergeEffect;
+import rotp.addons.catchtherainbow.effect.RainOverwrite;
+import rotp.addons.catchtherainbow.effect.RainPrisonEffect;
+import rotp.addons.catchtherainbow.effect.RainShieldEffect;
 import rotp.addons.catchtherainbow.effect.RainRedemptionEffect;
 import rotp.addons.catchtherainbow.effect.RainRedemptionWeather;
 import rotp.addons.catchtherainbow.entity.CatchTheRainbowEntity;
@@ -55,6 +60,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -80,6 +86,9 @@ public final class CatchTheRainbowAddon {
             "catch_the_rainbow_temp_health";
     public static final String RAIN_REDEMPTION_NAME =
             "catch_the_rainbow_rain_redemption";
+    public static final String RAIN_SHIELD_NAME = "catch_the_rainbow_rain_shield";
+    public static final String RAIN_PRISON_NAME = "catch_the_rainbow_rain_prison";
+    public static final String RELEASE_PRISON_NAME = "catch_the_rainbow_release_prison";
 
     public static final double POWER = 9.0D;
     public static final double SPEED = 9.0D;
@@ -109,6 +118,12 @@ public final class CatchTheRainbowAddon {
             DeferredRegister.create(Registries.ITEM, MOD_ID);
     public static final DeferredRegister<MobEffect> MOB_EFFECTS =
             DeferredRegister.create(Registries.MOB_EFFECT, MOD_ID);
+    public static final DeferredRegister<EntityCustomEffectType<?>> STAND_EFFECTS =
+            DeferredRegister.create(JojoRegistries.STAND_EFFECTS_REG, MOD_ID);
+    public static final DeferredHolder<EntityCustomEffectType<?>, EntityCustomEffectType<RainShieldEffect>>
+            SHIELD = STAND_EFFECTS.register("rain_shield", key -> new EntityCustomEffectType<>(key, RainShieldEffect::new));
+    public static final DeferredHolder<EntityCustomEffectType<?>, EntityCustomEffectType<RainPrisonEffect>>
+            PRISON = STAND_EFFECTS.register("rain_prison", key -> new EntityCustomEffectType<>(key, RainPrisonEffect::new));
     public static final DeferredRegister<SoundEvent> SOUND_EVENTS =
             DeferredRegister.create(Registries.SOUND_EVENT, MOD_ID);
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENT_TYPES =
@@ -160,6 +175,12 @@ public final class CatchTheRainbowAddon {
             RAIN_REDEMPTION = ability(
                     RAIN_REDEMPTION_NAME,
                     RainRedemptionAbility::new);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<RainControlAbility>>
+            RAIN_SHIELD = ability(RAIN_SHIELD_NAME, RainControlAbility::shield);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<RainControlAbility>>
+            RAIN_PRISON = ability(RAIN_PRISON_NAME, RainControlAbility::prison);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<RainControlAbility>>
+            RELEASE_PRISON = ability(RELEASE_PRISON_NAME, RainControlAbility::release);
 
     public static final DeferredHolder<ArmorMaterial, ArmorMaterial>
             MASK_MATERIAL = ARMOR_MATERIALS.register(
@@ -256,10 +277,6 @@ public final class CatchTheRainbowAddon {
             REVOLVER_NO_AMMO = sound("revolver_no_ammo");
     public static final DeferredHolder<SoundEvent, SoundEvent>
             REVOLVER_RELOAD = sound("revolver_reload");
-    public static final OstSoundList CATCH_THE_RAINBOW_OST =
-            new OstSoundList(
-                    id("catch_the_rainbow_ost"),
-                    SOUND_EVENTS);
 
     public static final DeferredHolder<
             StandType, CatchTheRainbowStandType>
@@ -313,12 +330,21 @@ public final class CatchTheRainbowAddon {
             throw new IllegalStateException(
                     "RotP Catch the Rainbow requires the core's Stand nullification event (stand_nullification_v1).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1)) {
+            throw new IllegalStateException(
+                    "RotP Catch the Rainbow requires the core's Saint's Corpse holders (saint_corpse_holders_v1).");
+        }
 
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_OVERWRITE_PROVIDERS_V1)) {
+            throw new IllegalStateException("Catch the Rainbow requires overwrite_providers_v1");
+        }
+        modEventBus.addListener(CatchTheRainbowAddon::commonSetup);
         ABILITY_TYPES.register(modEventBus);
         ARMOR_MATERIALS.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         ITEMS.register(modEventBus);
         MOB_EFFECTS.register(modEventBus);
+        STAND_EFFECTS.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
@@ -342,6 +368,10 @@ public final class CatchTheRainbowAddon {
             event.accept(REVOLVER.get());
             event.accept(MASK_ITEM.get());
         }
+    }
+
+    private static void commonSetup(FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> OverwriteProviders.register(MOD_ID, RainOverwrite.HANDLER, new RainOverwrite()));
     }
 
     public static ResourceLocation id(String path) {
@@ -422,6 +452,9 @@ public final class CatchTheRainbowAddon {
                 .addAbility(TEMP_HEALTH_NAME, TEMP_HEALTH)
                 .addAbility(
                         RAIN_REDEMPTION_NAME, RAIN_REDEMPTION)
+                .addAbility(RAIN_SHIELD_NAME, RAIN_SHIELD)
+                .addAbility(RAIN_PRISON_NAME, RAIN_PRISON)
+                .addAbility(RELEASE_PRISON_NAME, RELEASE_PRISON)
                 .makeControlScheme("hotbar")
                     .bind(
                             RAIN_BLADE_NAME,
@@ -453,6 +486,10 @@ public final class CatchTheRainbowAddon {
                             RAIN_REDEMPTION_NAME,
                             0,
                             InputMethod.HOLD)
+                    .addToHotbar(RAIN_PRISON_NAME, 0, InputMethod.HOLD)
+                    // Tap the same unmodified slot to release. Holding it again refreshes the prison.
+                    .addHotbarSlotVariation(RELEASE_PRISON_NAME, RAIN_PRISON_NAME, null, InputMethod.CLICK)
+                    .addToHotbar(RAIN_SHIELD_NAME, 0, InputMethod.HOLD)
                 .finalizeControlScheme()
                 .makeControlScheme("keybinds")
                     .bind(
@@ -473,7 +510,11 @@ public final class CatchTheRainbowAddon {
                 .addSkill(StandUnlockableSkill.startingAbility(
                         TEMP_HEALTH_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
-                        RAIN_REDEMPTION_NAME));
+                        RAIN_REDEMPTION_NAME))
+                .addSkill(StandUnlockableSkill.unlockableAbility(RAIN_SHIELD_NAME, 125)
+                        .prerequisiteSkill(TEMP_HEALTH_NAME))
+                .addSkill(StandUnlockableSkill.unlockableAbility(RAIN_PRISON_NAME, 150)
+                        .prerequisiteSkill(RAIN_BLADE_NAME).withAbility(RELEASE_PRISON_NAME));
 
         return new CatchTheRainbowStandType(
                 new StandStats.Builder()

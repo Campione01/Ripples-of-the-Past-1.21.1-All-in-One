@@ -15,6 +15,8 @@ import rotp.addons.tusk.ability.TuskAdvanceBarrageAbility;
 import rotp.addons.tusk.compat.TuskGoldenSpin;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.Act4AutoTargets;
+import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.StandPower;
@@ -186,9 +188,10 @@ final class TuskAdvanceController {
     private LivingEntity findTarget(LivingEntity user) {
         Vec3 eye = stand.getEyePosition();
         Vec3 look = stand.getLookAngle();
-        return stand.level().getEntitiesOfClass(LivingEntity.class, stand.getBoundingBox().inflate(3.0),
+        double reach = 3.0 * StandUserSize.stand(user).reachScale();
+        return TuskMultipartTargets.livingIn(stand.level(), stand.getBoundingBox().inflate(reach),
                 target -> valid(user, target)
-                        && SurfacePath.distanceToBox(eye, target.getBoundingBox()) <= 3.0
+                        && SurfacePath.distanceToBox(eye, target.getBoundingBox()) <= reach
                         && target.getEyePosition().subtract(eye).normalize().dot(look) > 0.766
                         && SurfacePath.clear(stand.level(), eye, target.getEyePosition()))
                 .stream().min(Comparator.comparingDouble(target -> target.distanceToSqr(eye))).orElse(null);

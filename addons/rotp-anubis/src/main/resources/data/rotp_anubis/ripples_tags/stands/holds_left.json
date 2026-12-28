@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rotp_the_hand:the_hand", "required": false },
+    { "id": "rotp_wou:wonder_of_you", "required": false }
+  ]
+}

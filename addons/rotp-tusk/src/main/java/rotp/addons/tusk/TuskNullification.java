@@ -33,14 +33,14 @@ public final class TuskNullification {
         var level = event.getLevel();
         var region = event.getRegion();
         for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, region, InfiniteSpinEffect::active)) {
-            if (!InfiniteSpinEffect.appliedBy(victim, event.getCaster().getUUID())) {
+            if (!event.isCaster(InfiniteSpinEffect.owner(victim))) {
                 InfiniteSpinEffect.clear(victim);
             }
         }
         level.getEntitiesOfClass(NailEntity.class, region,
                 nail -> nail.isInfiniteNail() && !event.isCaster(nail.getOwner())).forEach(Entity::discard);
         level.getEntitiesOfClass(NailHoleEntity.class, region,
-                hole -> hole.isInfiniteHole() && !hole.ownedBy(event.getCaster())).forEach(Entity::discard);
+                hole -> hole.isInfiniteHole() && !event.isCaster(hole.ownerId())).forEach(Entity::discard);
         level.getEntitiesOfClass(TuskEntity.class, region,
                 stand -> stand.isNailAssaultBusy() && !event.isCaster(stand.getUser())).forEach(TuskEntity::cancelNailAssault);
         Set<ServerPlayer> owners = new HashSet<>();

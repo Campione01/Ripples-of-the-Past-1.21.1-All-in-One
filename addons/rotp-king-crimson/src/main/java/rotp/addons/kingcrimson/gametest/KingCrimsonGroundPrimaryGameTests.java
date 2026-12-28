@@ -2,6 +2,13 @@ package rotp.addons.kingcrimson.gametest;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -81,5 +88,79 @@ public final class KingCrimsonGroundPrimaryGameTests {
             }
         }
         checks.finish(helper, "D-KC-GROUND-01", 8);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 100, batch = "kc_ground_multipart")
+    public static void groundPunchHitsDragonHeadAndExcludesItsOwner(GameTestHelper helper) {
+        KingCrimsonGroundGameTestFixture.identity(helper, KingCrimsonGroundPrimaryGameTests.class);
+        try (var scene = new KingCrimsonGroundGameTestFixture(helper, "G1/dragon", 1)) {
+            scene.stand.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(12);
+            Vec3 center = scene.user.getEyePosition().add(0, -0.5, 2);
+            // Both tails overlap the blast. The primary's tail must be spared and the other dragon hit only once.
+            var primary = dragon(scene, 12, center, center.add(-2.5, 0, 0));
+            var secondary = dragon(scene, 24, center.add(1, 0, 0), center.add(2.5, 0, 0));
+            float strength = (float) scene.stand.getAttackDamage();
+            float before = primary.getHealth();
+            float nearbyBefore = secondary.getHealth();
+            var action = scene.cast(primary.head, "heavy_punch", "kingcrimson_groundpunch");
+
+            helper.assertTrue(action.punchedTarget.getEntity() == primary.head, "Ground Punch lost its head contact");
+            primary.assertSingleHeadHit(helper, true, before, strength);
+            float area = (float) (strength * (0.5 - 1.0 / KingCrimsonPhase4Spec.GROUND_PUNCH_RANGE));
+            secondary.assertSingleHeadHit(helper, false, nearbyBefore, area);
+            Vec3 push = new Vec3(0.4, KingCrimsonPhase4Spec.GROUND_PUNCH_VERTICAL_KNOCKBACK, 0);
+            helper.assertTrue(KingCrimsonGroundGameTestFixture.near(secondary.getDeltaMovement(),
+                            secondary.afterHurt.add(push)), "Area push must move the owner once from the struck head");
+        }
+        helper.succeed();
+    }
+
+    private static ObservedDragon dragon(KingCrimsonGroundGameTestFixture scene, int height, Vec3 head, Vec3 tail) {
+        var dragon = scene.add(new ObservedDragon(scene.level), scene.origin.add(0, height, 0));
+        for (EnderDragonPart part : dragon.getSubEntities()) {
+            part.setPos(dragon.position());
+        }
+        dragon.head.setPos(head);
+        dragon.getSubEntities()[3].setPos(tail);
+        return dragon;
+    }
+
+    private static final class ObservedDragon extends EnderDragon {
+        private int ownerHits;
+        private int partHits;
+        private EnderDragonPart lastPart;
+        private DamageSource lastSource;
+        private Vec3 afterHurt;
+
+        ObservedDragon(ServerLevel level) {
+            super(EntityType.ENDER_DRAGON, level);
+        }
+
+        // Vanilla forwards a direct owner hit to its body part. Count both entries even if immunity hides the damage.
+        @Override
+        public boolean hurt(DamageSource source, float amount) {
+            ownerHits++;
+            return super.hurt(source, amount);
+        }
+
+        @Override
+        public boolean hurt(EnderDragonPart part, DamageSource source, float amount) {
+            partHits++;
+            lastPart = part;
+            lastSource = source;
+            boolean result = super.hurt(part, source, amount);
+            afterHurt = getDeltaMovement();
+            return result;
+        }
+
+        void assertSingleHeadHit(GameTestHelper helper, boolean primary, float before, float expected) {
+            float lost = before - getHealth();
+            helper.assertTrue(ownerHits == 0 && partHits == 1 && lastPart == head
+                            && lastSource.is(primary ? ModDamageTypes.STAND_ATTACK : DamageTypes.MOB_ATTACK)
+                            && KingCrimsonGroundGameTestFixture.near(lost, expected),
+                    (primary ? "Primary" : "Area") + " expected one head hit for " + expected
+                            + ", got owner hits=" + ownerHits + ", part hits=" + partHits
+                            + ", last part=" + lastPart + ", health lost=" + lost);
+        }
     }
 }

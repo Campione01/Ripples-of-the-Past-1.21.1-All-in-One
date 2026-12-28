@@ -7,6 +7,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -35,7 +36,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
@@ -186,7 +187,7 @@ public final class TicketToRideAbilityService {
                     target.getX(),
                     target.getY(),
                     target.getZ(),
-                    4.0F,
+                    4.0F * StandUserSize.moveSizeScale(user),
                     false,
                     Level.ExplosionInteraction.TNT);
             default -> {
@@ -288,7 +289,7 @@ public final class TicketToRideAbilityService {
         int count = 0;
         for (LivingEntity target : user.level().getEntitiesOfClass(
                 LivingEntity.class,
-                user.getBoundingBox().inflate(10.0D),
+                user.getBoundingBox().inflate(10.0D * StandUserSize.moveSizeScale(user)),
                 target -> target.isAlive()
                         && TearsWoundService.isMarked(target))) {
             count += TicketToRideBehaviorService
@@ -338,7 +339,7 @@ public final class TicketToRideAbilityService {
                     target.getY(),
                     target.getZ(),
                     ModSoundEvents.STAND_SUMMON.get(),
-                    SoundSource.HOSTILE,
+                    user.getSoundSource(),
                     1.0F,
                     0.8F + level.getRandom().nextFloat() * 0.4F);
         }
@@ -415,7 +416,7 @@ public final class TicketToRideAbilityService {
     public static void pullMarked(LivingEntity user) {
         for (LivingEntity target : user.level().getEntitiesOfClass(
                 LivingEntity.class,
-                new AABB(user.blockPosition()).inflate(5.0D),
+                new AABB(user.blockPosition()).inflate(5.0D * StandUserSize.moveSizeScale(user)),
                 target -> target != user
                         && TearsWoundService.isMarked(target))) {
             knockback116(
@@ -575,7 +576,8 @@ public final class TicketToRideAbilityService {
         return ActionTargetRange.isEntityWithinRange(
                         ActionTargetRange.standPerformer(user),
                         target,
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(user).reachScale()))
                 ? ConditionCheck.POSITIVE
                 : ConditionCheck.createNegative("target_too_far");
     }

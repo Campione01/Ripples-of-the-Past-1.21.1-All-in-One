@@ -15,6 +15,10 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 import javax.annotation.Nullable;
+
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
 import rotp.addons.scarymonsters.kind.DinosaurKind;
@@ -77,7 +81,7 @@ public final class ScaryDinosaurModel extends EntityModel<ScaryDinosaurEntity> {
 
     ScaryDinosaurModel(ModelPart root, ResourceLocation animSetPath, @Nullable ScaryDinosaurType type) {
         this.root = root;
-        this.look = ScaryDinosaurArt.lookBones(root);
+        this.look = ScaryDinosaurArt.lookBones(root, animSetPath);
         this.animSetPath = animSetPath;
         this.type = type;
         ((Model_1_21_2plus) (Object) this).jojo_ripples$initRoot(root);
@@ -99,26 +103,21 @@ public final class ScaryDinosaurModel extends EntityModel<ScaryDinosaurEntity> {
         AnimationLoader loader = AnimationLoader.getInstance();
         AnimationSet anims = loader != null ? loader.getAnimSet(animSetPath) : null;
         if (anims != null) {
-            AnimationSet controlled = null;
-            AnimationSet shared = null;
-            if (type != null && entity.hasPossessedPlayer()) {
-                controlled = loader.getAnimSet(ScaryDinosaurArt.controlledAnimations(type));
-                ResourceLocation sharedPath = ScaryDinosaurArt.sharedControlledAnimations(type);
-                if (sharedPath != null) shared = loader.getAnimSet(sharedPath);
-            }
+            AnimationSet controlled = type != null && entity.hasPossessedPlayer()
+                    ? loader.getAnimSet(ScaryDinosaurArt.controlledAnimations(type)) : null;
             DinosaurMotion motion = MOTIONS.computeIfAbsent(entity, key -> new DinosaurMotion());
             DinosaurGaits.Gaits gaits = controlled == null ? DinosaurGaits.of(animSetPath) : null;
             float scale = ScaryDinosaurRenderer.sourceScale(entity);
             motion.follow(entity.tickCount, entity.getX(), entity.getY(), entity.getZ(),
                     BLOCK_UNITS / (scale > 0.0F ? scale : 1.0F), gaits,
-                    ScaryDinosaurArt.clip(RUN, anims, controlled, shared) != null);
+                    ScaryDinosaurArt.clip(RUN, anims, controlled) != null);
 
             // the swing it shows: the server's synced one; a dinosaur outside the level (a form's proxy) has only its own
             boolean inLevel = entity.isAddedToLevel();
             DinosaurKind.Melee melee = entity.getKind().profile().melee();
             long shownSwing = motion.swing();
             RotpAnimDefinition shownStrike = shownSwing < 0L ? null
-                    : strike(anims, controlled, shared, DinosaurPresentation.bites(entity.getUUID(), shownSwing, melee));
+                    : strike(anims, controlled, DinosaurPresentation.bites(entity.getUUID(), shownSwing, melee));
             long latest = inLevel ? entity.getMeleeTick() : entity.swinging && entity.swingTime <= 0 ? entity.tickCount : -1L;
             long swing = motion.showSwing(latest, shownStrike != null ? shownStrike.lengthInSeconds : 0.0F);
             long now = entity.level().getGameTime();
@@ -140,7 +139,7 @@ public final class ScaryDinosaurModel extends EntityModel<ScaryDinosaurEntity> {
                 gaitSeconds = ageInTicks / 20.0F * gaitRate;
                 gaitLength = 0.0F;
             }
-            Shown shown = choose(anims, controlled, shared, new Frame(
+            Shown shown = choose(anims, controlled, new Frame(
                     DinosaurPresentation.sinceSeconds(now, partialTick, entity.getCrumbleTick()),
                     DinosaurPresentation.sinceSeconds(now, partialTick, entity.getEmergeTick()), meleeSeconds, swing,
                     swing >= 0L && DinosaurPresentation.bites(entity.getUUID(), swing, melee),
@@ -172,17 +171,66 @@ public final class ScaryDinosaurModel extends EntityModel<ScaryDinosaurEntity> {
         frame.blendWeight = 1.0F;
     }
 
-    /** CONTROLLER-SPEC 7: the look on the neck and head after the clip's pose, the root turning for what they cannot take. */
+    /**
+     * CONTROLLER-SPEC 7: the look (the head's yaw from the body's, degrees) on the neck and head after the clip's pose, the
+     * root turning for what they cannot take. A rig without a head only faces its body.
+     */
     static void turnToLook(ModelPart root, ScaryDinosaurArt.LookBones look, float netHeadYaw, float headPitch) {
-        if (look.head() == null) {
-            root.yRot += netHeadYaw * DEG_TO_RAD;
-            return;
-        }
+        if (look.head() == null) return;
         float[] turn = DinosaurPresentation.look(netHeadYaw, headPitch, look.neck() != null);
-        if (look.neck() != null) look.neck().yRot += turn[0] * DEG_TO_RAD;
-        look.head().yRot += turn[1] * DEG_TO_RAD;
-        look.head().xRot += turn[3] * DEG_TO_RAD;
+        if (look.flat() != null) {
+            turnFlat(look, turn);
+        } else {
+            if (look.neck() != null) look.neck().yRot += turn[0] * DEG_TO_RAD;
+            look.head().yRot += turn[1] * DEG_TO_RAD;
+            look.head().xRot += turn[3] * DEG_TO_RAD;
+        }
         root.yRot += turn[2] * DEG_TO_RAD;
+    }
+
+    /**
+     * A flat rig pivots its head and neck at the body's centre, so turning them there swings the head away from the neck.
+     * The neck turns about its joint on the trunk and takes the head along; then the head turns about its joint on the
+     * neck. Each joint rides the part it sits on as the clip posed it.
+     */
+    private static void turnFlat(ScaryDinosaurArt.LookBones look, float[] turn) {
+        ScaryDinosaurArt.FlatJoints flat = look.flat();
+        if (turn[0] != 0.0F) {
+            Quaternionf neckTurn = new Quaternionf().rotationY(turn[0] * DEG_TO_RAD);
+            Vector3f neckJoint = carried(flat.trunk(), flat.neckOnTrunk());
+            turnAbout(look.neck(), neckJoint, neckTurn);
+            turnAbout(look.head(), neckJoint, neckTurn);
+        }
+        if (turn[1] != 0.0F || turn[3] != 0.0F) {
+            Vector3f headJoint = carried(look.neck(), flat.headOnNeck());
+            turnAbout(look.head(), headJoint, new Quaternionf().rotationZYX(0.0F, turn[1] * DEG_TO_RAD, turn[3] * DEG_TO_RAD));
+        }
+    }
+
+    /** Where a point of a part's own space is in its parent's, with the part as posed now. */
+    static Vector3f carried(ModelPart part, Vector3f local) {
+        return rotation(part).transform(new Vector3f(local)).add(part.x, part.y, part.z);
+    }
+
+    private static void turnAbout(ModelPart part, Vector3f pivot, Quaternionf turn) {
+        Vector3f position = turn.transform(new Vector3f(part.x, part.y, part.z).sub(pivot)).add(pivot);
+        part.setPos(position.x, position.y, position.z);
+        // rotationZYX inverted is rotationXYZ of the negated angles (as OfficialPlayerBones.fold)
+        Vector3f angles = new Quaternionf(turn).mul(rotation(part)).conjugate().getEulerAnglesXYZ(new Vector3f()).negate();
+        part.setRotation(angles.x, angles.y, angles.z);
+    }
+
+    private static Quaternionf rotation(ModelPart part) {
+        return new Quaternionf().rotationZYX(part.zRot, part.yRot, part.xRot);
+    }
+
+    /** Turns the posed model to face its body's yaw (degrees, the entity's), after setupAnim. */
+    void faceBody(float bodyYaw) {
+        faceBody(root, bodyYaw);
+    }
+
+    static void faceBody(ModelPart root, float bodyYaw) {
+        root.yRot += bodyYaw * DEG_TO_RAD;
     }
 
     static boolean hasRequiredAnimations(ResourceLocation path) {
@@ -215,7 +263,7 @@ public final class ScaryDinosaurModel extends EntityModel<ScaryDinosaurEntity> {
      * without a clip falls back: bite to attack, glide to fly, swim to the paddling walk, run to walk.
      */
     @Nullable
-    static Shown choose(AnimationSet own, @Nullable AnimationSet controlled, @Nullable AnimationSet shared, Frame frame) {
+    static Shown choose(AnimationSet own, @Nullable AnimationSet controlled, Frame frame) {
         RotpAnimDefinition crumble = own.getNamedAnim(CRUMBLE);
         if (crumble != null && frame.crumbleSeconds() >= 0.0F) {
             return new Shown(crumble, Math.min(frame.crumbleSeconds(), crumble.lengthInSeconds), 1.0F, false, false, 0L);
@@ -224,38 +272,37 @@ public final class ScaryDinosaurModel extends EntityModel<ScaryDinosaurEntity> {
         if (emerge != null && frame.emergeSeconds() >= 0.0F && frame.emergeSeconds() < emerge.lengthInSeconds) {
             return new Shown(emerge, frame.emergeSeconds(), 1.0F, false, false, 0L);
         }
-        RotpAnimDefinition strike = strike(own, controlled, shared, frame.bite());
+        RotpAnimDefinition strike = strike(own, controlled, frame.bite());
         if (strike != null && frame.meleeSeconds() >= 0.0F && frame.meleeSeconds() < strike.lengthInSeconds) {
             return new Shown(strike, frame.meleeSeconds(), 1.0F, false, true, frame.swing());
         }
         DinosaurMotion.Place place = frame.place();
         if (place == DinosaurMotion.Place.CLIMBING || place == DinosaurMotion.Place.DESCENDING) {
             RotpAnimDefinition glide = place == DinosaurMotion.Place.DESCENDING
-                    ? ScaryDinosaurArt.clip(GLIDE, own, controlled, shared) : null;
-            RotpAnimDefinition fly = glide != null ? glide : ScaryDinosaurArt.clip(FLY, own, controlled, shared);
+                    ? ScaryDinosaurArt.clip(GLIDE, own, controlled) : null;
+            RotpAnimDefinition fly = glide != null ? glide : ScaryDinosaurArt.clip(FLY, own, controlled);
             if (fly != null) return aged(fly, frame.ageSeconds(), 1.0F);
         }
         if (place == DinosaurMotion.Place.FLOATING) {
-            RotpAnimDefinition swim = ScaryDinosaurArt.clip(SWIM, own, controlled, shared);
+            RotpAnimDefinition swim = ScaryDinosaurArt.clip(SWIM, own, controlled);
             if (swim != null) return aged(swim, frame.ageSeconds(), 1.0F);
-            RotpAnimDefinition walk = ScaryDinosaurArt.clip(WALK, own, controlled, shared);
+            RotpAnimDefinition walk = ScaryDinosaurArt.clip(WALK, own, controlled);
             if (walk != null) return aged(walk, frame.ageSeconds(), DinosaurPresentation.PADDLE_RATE);
         }
         if (frame.moving()) {
-            RotpAnimDefinition run = frame.running() ? ScaryDinosaurArt.clip(RUN, own, controlled, shared) : null;
-            RotpAnimDefinition stride = run != null ? run : ScaryDinosaurArt.clip(WALK, own, controlled, shared);
+            RotpAnimDefinition run = frame.running() ? ScaryDinosaurArt.clip(RUN, own, controlled) : null;
+            RotpAnimDefinition stride = run != null ? run : ScaryDinosaurArt.clip(WALK, own, controlled);
             if (stride != null) return stride(stride, frame);
         }
-        RotpAnimDefinition idle = ScaryDinosaurArt.clip(IDLE, own, controlled, shared);
+        RotpAnimDefinition idle = ScaryDinosaurArt.clip(IDLE, own, controlled);
         return idle != null ? aged(idle, frame.ageSeconds(), 1.0F) : null;
     }
 
     /** The swing's clip: its bite if it bites and the kind has one, else its strike. */
     @Nullable
-    static RotpAnimDefinition strike(AnimationSet own, @Nullable AnimationSet controlled, @Nullable AnimationSet shared,
-            boolean bite) {
-        RotpAnimDefinition clip = bite ? ScaryDinosaurArt.clip(BITE, own, controlled, shared) : null;
-        return clip != null ? clip : ScaryDinosaurArt.clip(ATTACK, own, controlled, shared);
+    static RotpAnimDefinition strike(AnimationSet own, @Nullable AnimationSet controlled, boolean bite) {
+        RotpAnimDefinition clip = bite ? ScaryDinosaurArt.clip(BITE, own, controlled) : null;
+        return clip != null ? clip : ScaryDinosaurArt.clip(ATTACK, own, controlled);
     }
 
     private static Shown aged(RotpAnimDefinition anim, float ageSeconds, float rate) {

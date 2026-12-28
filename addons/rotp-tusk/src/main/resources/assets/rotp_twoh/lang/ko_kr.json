@@ -1,0 +1,8 @@
+{
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause": "손톱 끌기 일시 정지",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause.short": "끌기 정지",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal": "관통 연타 봉인",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal.short": "손톱 봉인",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery": "관통 연타 중단",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery.short": "중단"
+}

@@ -8,7 +8,6 @@ import java.util.UUID;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import rotp.addons.twoh.net.SoulEnergyPayload;
-import rotp.addons.twoh.net.TwohOvertimePayload;
 import rotp.core.JojoModConfig;
 import rotp.core.api.temporal.TemporalSuspension.Action;
 import rotp.core.api.temporal.TemporalSuspension.Phase;
@@ -51,34 +50,32 @@ public final class TwohPassiveAndOvertimeGameTests {
             int normalTicks = player.start(helper, false);
             TwohSoulEnergy.set(player, 13);
             player.advance(normalTicks - 1);
-            helper.assertTrue(player.souls.equals(List.of(new SoulEnergyPayload(13, 13, 0, -1))) && player.overtime.isEmpty(),
-                    "The ordinary stop advertised a drain");
+            player.expect(helper, 1, new SoulEnergyPayload(13, 13));
+            helper.assertTrue(TwohTimeStop.runningProcessId(player) == -1, "The ordinary stop counts as paid overtime");
 
             player.advance(1);
-            player.expect(helper, 2, new SoulEnergyPayload(11, -2, 2, 100));
-            player.expectOvertime(helper, 1, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true,
-                    1, 2, 5, 5, false, 11, 0));
+            player.expect(helper, 2, new SoulEnergyPayload(11, -2));
+            helper.assertValueEqual(TwohTimeStop.costPerSecond(player), 2L, "What the first second of overtime took");
             player.advance(7);
             TwohSoulEnergy.add(player, 1);
-            player.expect(helper, 3, new SoulEnergyPayload(12, 1, 2, 93));
+            player.expect(helper, 3, new SoulEnergyPayload(12, 1));
             player.advance(12);
             helper.assertTrue(player.souls.size() == 3, "An extra packet appeared before the next paid second");
             player.advance(1);
-            player.expect(helper, 4, new SoulEnergyPayload(10, -2, 2, 80));
+            player.expect(helper, 4, new SoulEnergyPayload(10, -2));
 
             for (int i = 0; i < 3; i++) {
                 player.advance(TimeStopOvertimePolicy.EXTENSION_TICKS);
-                player.expect(helper, 5 + i, new SoulEnergyPayload(8 - 2 * i, -2, 2, 60 - 20 * i));
+                player.expect(helper, 5 + i, new SoulEnergyPayload(8 - 2 * i, -2));
             }
             player.advance(TimeStopOvertimePolicy.EXTENSION_TICKS);
-            player.expect(helper, 8, new SoulEnergyPayload(0, -4, 4, 100));
-            player.expectOvertime(helper, 6, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true,
-                    6, 4, 5, 5, false, 0, 0));
-            helper.assertValueEqual(TwohSoulEnergy.get(player), 0L, "The first price step debits four souls");
+            player.expect(helper, 8, new SoulEnergyPayload(0, -4));
+            helper.assertTrue(TwohTimeStop.costPerSecond(player) == 4 && TwohTimeStop.processElapsedSeconds(player) == 5,
+                    "The first price step does not take four souls after five seconds");
             player.advance(TimeStopOvertimePolicy.EXTENSION_TICKS);
-            player.expect(helper, 9, new SoulEnergyPayload(0, 0, 0, -1));
-            player.expectOvertime(helper, 7, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, false,
-                    6, 0, 5, 0, false, 0, 0));
+            player.expect(helper, 8, new SoulEnergyPayload(0, -4));
+            helper.assertTrue(TwohTimeStop.runningProcessId(player) == -1 && TwohTimeStop.costPerSecond(player) == 0,
+                    "The overtime outlived the second he could not pay for");
             helper.assertTrue(player.state.getInstance(player.getId()).isEmpty(), "An unaffordable second extended time stop");
         }
         helper.succeed();
@@ -115,20 +112,21 @@ public final class TwohPassiveAndOvertimeGameTests {
             int duration = abilityless.start(helper, false, null, 0.0F);
             TwohSoulEnergy.set(abilityless, 100);
             abilityless.advance(duration);
-            helper.assertTrue(abilityless.state.getInstance(abilityless.getId()).isEmpty() && abilityless.overtime.isEmpty(),
+            helper.assertTrue(abilityless.state.getInstance(abilityless.getId()).isEmpty()
+                            && TwohSoulEnergy.get(abilityless) == 100,
                     "An ability-less stop bought overtime despite having a full learned duration");
         }
         try (var player = new RecordingPlayer(helper); var respawned = new RecordingPlayer(helper)) {
             int duration = player.start(helper, false);
-            helper.assertValueEqual(TwohOvertimePreferences.get(player), new TwohOvertimePreferences(true, true, false),
+            helper.assertValueEqual(TwohOvertimePreferences.get(player), new TwohOvertimePreferences(true, true),
                     "Overtime preferences default to automatic purchases");
-            TwohOvertimePreferences.update(player, false, false, true);
+            TwohOvertimePreferences.update(player, false, false);
             respawned.copyAttachmentsFrom(player, true);
-            helper.assertValueEqual(TwohOvertimePreferences.get(respawned), new TwohOvertimePreferences(false, false, true),
+            helper.assertValueEqual(TwohOvertimePreferences.get(respawned), new TwohOvertimePreferences(false, false),
                     "Overtime preferences survived a death");
             TwohSoulEnergy.set(player, 100);
             player.advance(duration);
-            helper.assertTrue(player.state.getInstance(player.getId()).isEmpty() && player.overtime.isEmpty(),
+            helper.assertTrue(player.state.getInstance(player.getId()).isEmpty(),
                     "Turning off auto overtime still bought an extension");
             helper.assertValueEqual(TwohSoulEnergy.get(player), 100L, "Refusing overtime spent souls");
         }
@@ -143,11 +141,11 @@ public final class TwohPassiveAndOvertimeGameTests {
             int duration = player.start(helper, false);
             TwohSoulEnergy.set(player, 10);
             player.advance(duration);
-            player.expectOvertime(helper, 1, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true,
-                    1, 0, 5, 5, true, 10, 0));
+            helper.assertTrue(TwohTimeStop.runningProcessId(player) >= 0 && TwohTimeStop.costPerSecond(player) == 0
+                    && TwohSoulEnergy.get(player) == 10, "The first second in his own Heaven took a whole soul");
             player.advance(4 * TimeStopOvertimePolicy.EXTENSION_TICKS);
-            player.expectOvertime(helper, 5, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true,
-                    5, 1, 5, 1, true, 9, 0));
+            helper.assertTrue(TwohTimeStop.costPerSecond(player) == 1 && TwohTimeStop.processElapsedSeconds(player) == 4,
+                    "The fifth second does not take the soul the four before it carried");
             helper.assertValueEqual(TwohSoulEnergy.get(player), 9L, "The discounted fractions added to one paid soul");
         }
         finally {
@@ -163,7 +161,7 @@ public final class TwohPassiveAndOvertimeGameTests {
         int normalTicks = player.start(helper, true);
         TwohSoulEnergy.set(player, 5);
         helper.runAfterDelay(normalTicks + 7, () -> {
-            player.expect(helper, 2, new SoulEnergyPayload(3, -2, 2, 100));
+            player.expect(helper, 2, new SoulEnergyPayload(3, -2));
             var active = player.state.suspensionSnapshot(player, player.ability);
             helper.assertTrue(active != null && active.phase() == Phase.ACTIVE, "Native suspension opener: " + active);
             int remaining = active.activeDurationTicksRemaining();
@@ -172,27 +170,23 @@ public final class TwohPassiveAndOvertimeGameTests {
                     "Expected enough of the prepaid segment for the manual resume countdown");
             helper.assertTrue(player.state.handleSuspensionInput(player, player.ability, Action.TEMP_CANCEL),
                     "The test could not temporarily cancel the prepaid segment");
-            player.expect(helper, 3, new SoulEnergyPayload(3, 0, 0, -1));
-            player.expectOvertime(helper, 2, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, false,
-                    1, 0, 5, 0, false, 3, 0));
+            helper.assertTrue(TwohTimeStop.runningProcessId(player) == -1, "A suspended stop counts as running overtime");
             helper.assertTrue(player.state.handleSuspensionInput(player, player.ability, Action.SWIFT),
                     "The test could not resume the prepaid segment");
-            player.expect(helper, 4, new SoulEnergyPayload(3, 0, 2, 80 + remaining));
-            player.expectOvertime(helper, 3, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true,
-                    1, 2, 5, 5, false, 3, 0));
+            helper.assertTrue(TwohTimeStop.runningProcessId(player) >= 0 && TwohTimeStop.costPerSecond(player) == 2,
+                    "The resumed segment lost the second he had paid for");
+            player.expect(helper, 2, new SoulEnergyPayload(3, -2));
             helper.assertTrue(player.state.requestManualResume(player.getId()), "Manual resume was refused");
             helper.runAfterDelay(2, () -> {
                 helper.assertTrue(player.state.getInstance(player.getId()).filter(TimeStopState.Instance::ticksManuallySet)
                         .isPresent(), "Manual resume must still be counting down before expiry");
-                player.expect(helper, 5, new SoulEnergyPayload(3, 0, 0, -1));
-                player.expectOvertime(helper, 4, new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, false,
-                        1, 0, 5, 0, false, 3, 0));
+                helper.assertTrue(TwohTimeStop.runningProcessId(player) == -1, "The overtime outlived the manual resume");
                 TwohSoulEnergy.add(player, 1);
-                player.expect(helper, 6, new SoulEnergyPayload(4, 1, 0, -1));
+                player.expect(helper, 3, new SoulEnergyPayload(4, 1));
             });
             helper.runAfterDelay(manualTicks + 1, () -> {
                 helper.assertTrue(player.state.getInstance(player.getId()).isEmpty(), "Manual resume bought another second");
-                player.expect(helper, 6, new SoulEnergyPayload(4, 1, 0, -1));
+                player.expect(helper, 3, new SoulEnergyPayload(4, 1));
                 helper.succeed();
             });
         });
@@ -202,7 +196,6 @@ public final class TwohPassiveAndOvertimeGameTests {
         private final TimeStopState state;
         private final EmbeddedChannel channel;
         private final List<SoulEnergyPayload> souls = new ArrayList<>();
-        private final List<TwohOvertimePayload> overtime = new ArrayList<>();
         private TimeStopAbility ability;
 
         private RecordingPlayer(GameTestHelper helper) {
@@ -217,13 +210,9 @@ public final class TwohPassiveAndOvertimeGameTests {
                     CommonListenerCookie.createInitial(getGameProfile(), false)) {
                 @Override
                 public void send(Packet<?> packet, PacketSendListener listener) {
-                    if (packet instanceof ClientboundCustomPayloadPacket custom) {
-                        if (custom.payload() instanceof SoulEnergyPayload soul) {
-                            souls.add(soul);
-                        }
-                        else if (custom.payload() instanceof TwohOvertimePayload overtimeState) {
-                            overtime.add(overtimeState);
-                        }
+                    if (packet instanceof ClientboundCustomPayloadPacket custom
+                            && custom.payload() instanceof SoulEnergyPayload soul) {
+                        souls.add(soul);
                     }
                 }
             };
@@ -263,11 +252,6 @@ public final class TwohPassiveAndOvertimeGameTests {
         private void expect(GameTestHelper helper, int count, SoulEnergyPayload packet) {
             helper.assertValueEqual(souls.size(), count, "Soul packet count");
             helper.assertValueEqual(souls.getLast(), packet, "Soul packet contents");
-        }
-
-        private void expectOvertime(GameTestHelper helper, int count, TwohOvertimePayload packet) {
-            helper.assertValueEqual(overtime.size(), count, "Overtime packet count");
-            helper.assertValueEqual(overtime.getLast(), packet, "Overtime packet contents");
         }
 
         @Override

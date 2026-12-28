@@ -36,9 +36,13 @@ final class D4CCorpseTestPlayers {
     }
 
     static ServerPlayer silent(GameTestHelper helper, String name, Vec3 relative) {
+        return silent(helper, new GameProfile(UUID.randomUUID(), name), relative);
+    }
+
+    /** The same person once more, as after a login or a respawn; whoever they were before has to be out of the level. */
+    static ServerPlayer silent(GameTestHelper helper, GameProfile profile, Vec3 relative) {
         ServerLevel level = helper.getLevel();
         MinecraftServer server = level.getServer();
-        GameProfile profile = new GameProfile(UUID.randomUUID(), name);
         ServerPlayer player = new ServerPlayer(server, level, profile, ClientInformation.createDefault());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);

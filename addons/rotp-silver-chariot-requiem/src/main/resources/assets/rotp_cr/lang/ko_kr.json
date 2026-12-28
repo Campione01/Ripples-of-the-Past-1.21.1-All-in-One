@@ -1,0 +1,12 @@
+{
+  "effect.rotp_cr.chariot_virus_effect": "레퀴엠의 바이러스",
+  "rotp_cr.subtitle.chariot_requiem_aura": "실버 채리엇 레퀴엠의 오라가 울림",
+  "rotp_cr.subtitle.chariot_requiem_ost": "실버 채리엇 레퀴엠 테마",
+  "rotp_cr.subtitle.scr_summon": "실버 채리엇 레퀴엠 나타남",
+  "rotp_cr.subtitle.scr_unsummon": "실버 채리엇 레퀴엠 사라짐",
+  "rotp_cr.subtitle.scr_punch": "실버 채리엇 레퀴엠이 타격함",
+  "rotp_cr.subtitle.scr_punch_heavy": "실버 채리엇 레퀴엠이 강타를 가함",
+  "rotp_cr.subtitle.scr_yellow_virus": "실버 채리엇 레퀴엠이 레퀴엠 바이러스를 방출함",
+  "rotp_cr.subtitle.scr_ability_1": "실버 채리엇 레퀴엠이 수면 오라를 퍼뜨림",
+  "rotp_cr.subtitle.scr_ability_2": "실버 채리엇 레퀴엠이 운석 바이러스를 방출함"
+}

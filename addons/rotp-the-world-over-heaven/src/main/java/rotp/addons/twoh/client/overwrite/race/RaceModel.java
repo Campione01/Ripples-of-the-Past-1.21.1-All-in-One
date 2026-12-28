@@ -12,7 +12,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * The race and training overwrites (ADDENDUM-57) as the Truth Page reads them: the server's details of one target
- * (rotp_twoh:overwrite_race_details, race-details-2), its quotes and charge (overwrite_race_status), and the edits the
+ * (rotp_twoh:overwrite_race_details, race-details-3), its quotes and charge (overwrite_race_status), and the edits the
  * page sends (overwrite_race_request). Only the hooks adapter reads the payload records; everything here is this
  * client's own shape, named as the server's race payload names its fields.
  */
@@ -24,7 +24,6 @@ public final class RaceModel {
     public static final ResourceLocation HAMON = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "hamon");
     public static final ResourceLocation VAMPIRE = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "vampirism");
     public static final ResourceLocation PILLAR = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "pillarman");
-    public static final ResourceLocation SPIN = ResourceLocation.fromNamespaceAndPath("rotp_spin", "spin");
     public static final ResourceLocation ULTIMATE = ResourceLocation.fromNamespaceAndPath("rotp_ul", "ultimate_lifeform");
 
     /** RaceOrder.Field: a value an overwrite writes, with the bounds the server accepts. */
@@ -100,12 +99,15 @@ public final class RaceModel {
         }
     }
 
-    /** A change of race: the race now (null for a human), the one wanted (null for a human), how it starts. */
+    /**
+     * A change of race: the race now (null for a human), the one wanted (null for a human), how it starts, and whether it
+     * lasts though he writes it in his own Dark Dimension.
+     */
     public record Swap(@Nullable ResourceLocation expected, @Nullable ResourceLocation destination, boolean fullVampire,
-            int pillarStage, int mode) implements Edit {}
+            int pillarStage, int mode, boolean permanent) implements Edit {}
 
-    /** One of its weaknesses taken away to a grade (the core's C13). */
-    public record Suppress(ResourceLocation weakness, ResourceLocation grade) implements Edit {}
+    /** One of its weaknesses taken away to a grade (the core's C13); {@code permanent} as for {@link Swap}. */
+    public record Suppress(ResourceLocation weakness, ResourceLocation grade, boolean permanent) implements Edit {}
 
     public record RestoreTraining(Operation operation) implements Edit {}
 
@@ -159,9 +161,9 @@ public final class RaceModel {
         }
     }
 
-    /** A quote or a charge step for the page's target (RaceOverwritePayloads.Status). */
-    public record Quote(Phase phase, Code code, long souls, int ticks, int held, boolean affordable, boolean archived,
-            boolean beneficial, Map<Field, Double> values) {
+    /** A quote for the page's target, or the answer to a write on it (RaceOverwritePayloads.Status). */
+    public record Quote(Phase phase, Code code, long souls, boolean affordable, boolean archived, boolean beneficial,
+            Map<Field, Double> values) {
         public Quote {
             values = Map.copyOf(values);
         }
@@ -217,13 +219,13 @@ public final class RaceModel {
      * stage only for one, a mode for the Ultimate Lifeform or a Pillar Man from stage 3 (RaceChange.Order's rule).
      */
     public static Swap swap(Details details, ResourceLocation destination, boolean fullVampire, int pillarStage,
-            int mode) {
+            int mode, boolean permanent) {
         boolean vampire = VAMPIRE.equals(destination);
         boolean pillar = PILLAR.equals(destination);
         int stage = pillar ? Math.max(1, Math.min(4, pillarStage)) : 1;
         boolean moded = ULTIMATE.equals(destination) || pillar && stage >= 3;
         return new Swap(HUMAN.equals(details.current()) ? null : details.current(),
                 HUMAN.equals(destination) ? null : destination, vampire && fullVampire, stage,
-                moded ? Math.max(0, Math.min(3, mode)) : 0);
+                moded ? Math.max(0, Math.min(3, mode)) : 0, permanent);
     }
 }

@@ -24,6 +24,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.memory.MemoryDiscService;
 import rotp.addons.whitesnake.standdisc.StandDiscService;
+import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 
 @GameTestHolder(WhitesnakeAddon.MOD_ID)
@@ -88,7 +89,12 @@ public final class DiscNameGameTests {
             helper.assertTrue(StandDiscService.extractTo(owner, recipient).applied(),
                     "Fixture: Stand extraction did not succeed");
             ItemStack original = recipient.getInventory().removeItem(0, 1);
-            StandDiscAuthorityData issued = StandDiscAuthorityData.get(original).orElseThrow();
+            helper.assertTrue(StandDiscAuthorityData.get(original).isEmpty(),
+                    "A Stand disc is bound to its owner again");
+            // as versions before R775 wrote it
+            StandDiscAuthorityData issued = new StandDiscAuthorityData(owner.getUUID(), UUID.randomUUID(),
+                    WhitesnakeAddon.WHITESNAKE.get().getId(), owner.getName());
+            original.set(WhitesnakeAddon.STAND_DISC_AUTHORITY.get(), issued);
             ItemStack synced = saveAndSync(helper, original);
             StandDiscAuthorityData data = StandDiscAuthorityData.get(synced).orElseThrow();
             helper.assertTrue(data.ownerId().equals(owner.getUUID())
@@ -101,16 +107,15 @@ public final class DiscNameGameTests {
                             && COW_KEY.equals(translated.getKey()),
                     "Stand disc authority lost the owner entity translation key after save and sync");
 
-            helper.assertTrue(StandDiscService.restore(synced, other).status()
-                            == StandDiscService.Status.OWNER_MISMATCH,
-                    "A second cow with the same displayed name could restore this Stand");
             ItemStack legacy = withLegacyName(helper, original,
                     "rotp_whitesnake:stand_disc_authority", "owner_name");
             helper.assertTrue(Component.literal(COW_KEY)
                             .equals(StandDiscAuthorityData.get(legacy).orElseThrow().ownerName()),
                     "Legacy Stand disc changed a saved string into a translation");
-            helper.assertTrue(StandDiscService.restore(legacy, owner).applied(),
-                    "Legacy Stand disc no longer restores the correct owner");
+            PowerClass.STAND.attachPower(other);
+            helper.assertTrue(StandDiscItem.giveStandFromDisc(other, legacy)
+                            && PowerClass.STAND.get(other).getPowerType() == WhitesnakeAddon.WHITESNAKE.get(),
+                    "Legacy Stand disc no longer gives its Stand to somebody else");
             helper.succeed();
         } finally {
             other.discard();

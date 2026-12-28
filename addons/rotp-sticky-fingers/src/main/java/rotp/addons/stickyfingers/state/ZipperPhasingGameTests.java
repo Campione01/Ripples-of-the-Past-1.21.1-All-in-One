@@ -14,12 +14,14 @@ import javax.annotation.Nullable;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
@@ -29,6 +31,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
@@ -40,20 +43,35 @@ import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -79,11 +97,18 @@ import rotp.addons.stickyfingers.ability.StickyFingersUnzipPartAbility;
 import rotp.addons.stickyfingers.ability.StickyFingersUnzipPunchAbility;
 import rotp.addons.stickyfingers.ability.StickyFingersZipperAbility;
 import rotp.addons.stickyfingers.block.StickyFingersZipperBlock;
+import rotp.addons.stickyfingers.blockentity.StickyFingersZipperBlockEntity;
 import rotp.addons.stickyfingers.entity.DetachedBodyPartEntity;
 import rotp.addons.stickyfingers.entity.StickyFingersExtendedPunchEntity;
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.history.BlockCopy;
+import rotp.core.api.history.BlockRestore;
+import rotp.core.api.history.ProofItems;
+import rotp.core.api.history.WorldCopies;
+import rotp.core.api.rollback.AtomicRollbackJournal;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.init.ModBlocks;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
@@ -698,16 +723,17 @@ public final class ZipperPhasingGameTests {
             // Everything else gets a single zipper, as in the donor.
             BlockState stone = Blocks.STONE.defaultBlockState();
             BlockState air = Blocks.AIR.defaultBlockState();
-            BlockState skull = Blocks.SKELETON_SKULL.defaultBlockState();
+            // whole to the north, not to the south
+            BlockState stair = Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.NORTH);
             put(helper, back.south(), stone);
             assertSingle(helper, player, front, stone, Blocks.OAK_PLANKS.defaultBlockState(),
                     "A wall of three blocks got a far zipper");
             put(helper, back.south(), air);
-            assertSingle(helper, player, front, stone, skull,
+            assertSingle(helper, player, front, stone, stair,
                     "A back block without a sturdy far face got a zipper");
             assertSingle(helper, player, front, stone, Blocks.BEDROCK.defaultBlockState(),
                     "A back block that cannot take a zipper got one");
-            assertSingle(helper, player, front, skull, air,
+            assertSingle(helper, player, front, stair, air,
                     "A block without a sturdy far face was opened through");
             put(helper, back.south(), zipper(Direction.NORTH, false));
             assertSingle(helper, player, front, stone, air,
@@ -716,6 +742,334 @@ public final class ZipperPhasingGameTests {
             helper.succeed();
         }
         finally {
+            close(player);
+        }
+    }
+
+    // 1.16 holdTick asks for a sturdy side, which none of these has. A sign that an older version zipped all the same is
+    // back with all that was on it.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void signsBannersAndHeadsTakeNoZipper(GameTestHelper helper) {
+        BlockPos pos = pillar(helper, Blocks.BARREL.defaultBlockState());
+        FakePlayer player = user(helper);
+        try {
+            ServerLevel level = helper.getLevel();
+            helper.assertTrue(press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.CREATED,
+                    "Fixture: could not place a zipper on a barrel");
+            CompoundTag saved = level.getBlockEntity(pos).saveWithFullMetadata(level.registryAccess());
+            helper.assertTrue(press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.RESTORED,
+                    "Fixture: could not remove the zipper from the barrel");
+
+            for (Block block : List.of(Blocks.OAK_HANGING_SIGN, Blocks.WHITE_BANNER, Blocks.SKELETON_SKULL,
+                    Blocks.OAK_SIGN)) {
+                put(helper, pos, block.defaultBlockState());
+                if (level.getBlockEntity(pos) instanceof SignBlockEntity sign) {
+                    sign.setText(sign.getFrontText().setMessage(1, Component.literal("Arrivederci")), true);
+                    sign.setWaxed(true);
+                }
+                level.getBlockEntity(pos).getPersistentData().putInt("of_another_mod", 7);
+                BlockCopy before = WorldCopies.takeBlock(level, pos);
+                for (Direction side : Direction.values()) {
+                    helper.assertTrue(press(helper, player, pos, side, false) == ZipperLeaseData.UseResult.REJECTED
+                                    && before.sameAs(WorldCopies.takeBlock(level, pos)),
+                            block + " took a zipper or changed as its side " + side + " was pressed: "
+                                    + level.getBlockState(pos));
+                }
+            }
+
+            BlockCopy sign = WorldCopies.takeBlock(level, pos);
+            saved.put("OriginalState", NbtUtils.writeBlockState(sign.state()));
+            saved.put("OriginalBlockEntity", sign.data());
+            put(helper, pos, zipper(Direction.NORTH, false));
+            StickyFingersZipperBlockEntity older = (StickyFingersZipperBlockEntity) level.getBlockEntity(pos);
+            older.loadWithComponents(saved, level.registryAccess());
+            StickyFingersZipperBlockEntity.serverTick(level, pos, level.getBlockState(pos), older);
+            BlockCopy after = WorldCopies.takeBlock(level, pos);
+            helper.assertTrue(sign.sameAs(after) && ZipperLeaseData.get(level).getAt(pos) == null,
+                    "The sign came back as " + after.data() + " instead of " + sign.data());
+            helper.succeed();
+        }
+        finally {
+            close(player);
+        }
+    }
+
+    // 1.16 holdTick again: leaves fill their cell and have no sturdy side. What an older version zipped all the same is
+    // back as it was.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void leavesTakeNoZipper(GameTestHelper helper) {
+        BlockPos pos = pillar(helper, Blocks.STONE.defaultBlockState());
+        FakePlayer player = user(helper);
+        try {
+            ServerLevel level = helper.getLevel();
+            helper.assertTrue(press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.CREATED,
+                    "Fixture: could not place a zipper on stone");
+            CompoundTag saved = level.getBlockEntity(pos).saveWithFullMetadata(level.registryAccess());
+            helper.assertTrue(press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.RESTORED,
+                    "Fixture: could not remove the zipper from the stone");
+
+            BlockState leaves = Blocks.OAK_LEAVES.defaultBlockState()
+                    .setValue(LeavesBlock.PERSISTENT, true).setValue(LeavesBlock.DISTANCE, 3);
+            put(helper, pos, leaves);
+            assertTakesNone(helper, player, pos, Direction.values());
+
+            saved.put("OriginalState", NbtUtils.writeBlockState(leaves));
+            put(helper, pos, zipper(Direction.NORTH, false));
+            StickyFingersZipperBlockEntity older = (StickyFingersZipperBlockEntity) level.getBlockEntity(pos);
+            older.loadWithComponents(saved, level.registryAccess());
+            StickyFingersZipperBlockEntity.serverTick(level, pos, level.getBlockState(pos), older);
+            helper.assertTrue(level.getBlockState(pos).equals(leaves) && ZipperLeaseData.get(level).getAt(pos) == null,
+                    "Leaves zipped by an older version came back as " + level.getBlockState(pos));
+            helper.succeed();
+        }
+        finally {
+            close(player);
+        }
+    }
+
+    // 1.16 left the block standing behind its zipper: a stair stays a stair until the zipper opens.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void whoStandsOnAZippedStairIsNotShutIn(GameTestHelper helper) {
+        // its whole back is to the south, its step to the north
+        BlockState stair = Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH);
+        BlockPos pos = pillar(helper, stair);
+        FakePlayer player = user(helper);
+        try {
+            ServerLevel level = helper.getLevel();
+            assertTakesNone(helper, player, pos, Direction.NORTH, Direction.EAST, Direction.WEST, Direction.UP);
+            double x = pos.getX() + 0.5D;
+            double y = pos.getY() + 0.5D;
+            double z = pos.getZ() + 0.25D;
+            Entity probe = probe(helper, x, y, z);
+            helper.assertTrue(press(helper, player, pos, Direction.SOUTH, false) == ZipperLeaseData.UseResult.CREATED
+                            && isZipper(level.getBlockState(pos), Direction.SOUTH, false)
+                            && !isThrough(level.getBlockState(pos)),
+                    "The whole back of a stair took no zipper: " + level.getBlockState(pos));
+            BlockState zipped = level.getBlockState(pos);
+            assertShape(helper, stair.getCollisionShape(level, pos),
+                    zipped.getCollisionShape(level, pos, CollisionContext.of(probe)),
+                    "A stair under a closed zipper has another shape");
+            helper.assertTrue(level.noCollision(probe) && !probe.isInWall() && !zipped.isViewBlocking(level, pos),
+                    "Somebody on the step of a stair is shut in by its zipper");
+            probe.move(MoverType.SELF, new Vec3(0.0D, -1.0D, 0.0D));
+            helper.assertTrue(probe.position().distanceTo(new Vec3(x, y, z)) < 1.0E-6D && probe.onGround(),
+                    "The step of a zipped stair does not carry: " + probe.position());
+            probe.move(MoverType.SELF, new Vec3(0.0D, 0.0D, -1.0D));
+            helper.assertTrue(Math.abs(probe.getZ() - (z - 1.0D)) < 1.0E-6D,
+                    "Somebody could not leave the step of a zipped stair: " + probe.position());
+
+            Vec3 aside = new Vec3(x - 1.0D, y + 0.25D, z);
+            helper.assertTrue(ZipperInGround.clip(level, player, new ClipContext(aside, aside.add(2.0D, 0.0D, 0.0D),
+                            ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player)).getType()
+                            == HitResult.Type.MISS,
+                    "A zipped stair is aimed at above its step");
+
+            helper.assertTrue(press(helper, player, pos, Direction.SOUTH, true) == ZipperLeaseData.UseResult.OPENED,
+                    "A Shift press did not open the zipper on the stair");
+            probe.setPos(x, pos.getY(), pos.getZ() + 1.5D);
+            probe.move(MoverType.SELF, new Vec3(0.0D, 0.0D, -1.0D));
+            helper.assertTrue(within(pos, probe) && !probe.horizontalCollision,
+                    "An entity could not walk into the opened back of a stair: " + probe.position());
+            helper.assertTrue(press(helper, player, pos, Direction.SOUTH, false) == ZipperLeaseData.UseResult.RESTORED
+                            && level.getBlockState(pos).equals(stair),
+                    "The stair came back as " + level.getBlockState(pos));
+
+            BlockState corner = Block.updateFromNeighbourShapes(
+                    stair.setValue(StairBlock.FACING, Direction.EAST), level, pos.west());
+            helper.assertTrue(corner.getValue(StairBlock.SHAPE) != StairsShape.STRAIGHT,
+                    "Fixture: no corner beside the stair");
+            put(helper, pos.west(), corner);
+            assertNeighboursStay(helper, player, pos, Direction.SOUTH, pos.west());
+            helper.succeed();
+        }
+        finally {
+            close(player);
+        }
+    }
+
+    // 1.16 left the block standing with its water, which ran on beside the zipper and never out of it.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void aZippedStairKeepsItsWater(GameTestHelper helper) {
+        // its whole back is to the south, its step to the north
+        BlockState dry = Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH);
+        BlockState wet = dry.setValue(StairBlock.WATERLOGGED, true);
+        BlockPos pos = pillar(helper, wet);
+        FakePlayer player = user(helper);
+        try {
+            ServerLevel level = helper.getLevel();
+            put(helper, pos.east(), Blocks.STONE.defaultBlockState());
+            put(helper, pos.west(), Blocks.STONE.defaultBlockState());
+            helper.assertTrue(press(helper, player, pos, Direction.SOUTH, false) == ZipperLeaseData.UseResult.CREATED
+                            && isZipper(level.getBlockState(pos), Direction.SOUTH, false),
+                    "A waterlogged stair took no zipper: " + level.getBlockState(pos));
+            assertWaterStays(helper, pos, "under a closed zipper");
+            useBucket(player, pos, Items.BUCKET);
+            helper.assertTrue(player.getMainHandItem().is(Items.BUCKET),
+                    "A bucket took the water from under a zipper: " + player.getMainHandItem());
+
+            helper.assertTrue(press(helper, player, pos, Direction.SOUTH, true) == ZipperLeaseData.UseResult.OPENED,
+                    "A Shift press did not open the zipper on the waterlogged stair");
+            assertWaterStays(helper, pos, "in an open zipper");
+            Entity probe = probe(helper, pos.getX() + 0.5D, pos.getY(), pos.getZ() + 1.5D);
+            probe.move(MoverType.SELF, new Vec3(0.0D, 0.0D, -1.0D));
+            helper.assertTrue(within(pos, probe) && !probe.horizontalCollision,
+                    "An entity could not walk into the water of an open zipper: " + probe.position());
+            helper.assertTrue(press(helper, player, pos, Direction.SOUTH, false) == ZipperLeaseData.UseResult.RESTORED
+                            && level.getBlockState(pos).equals(wet),
+                    "The waterlogged stair came back as " + level.getBlockState(pos));
+
+            useBucket(player, pos, Items.BUCKET);
+            helper.assertTrue(player.getMainHandItem().is(Items.WATER_BUCKET) && level.getBlockState(pos).equals(dry),
+                    "The water of the stair is not there once after its zipper: " + player.getMainHandItem() + ", "
+                            + level.getBlockState(pos));
+            helper.assertTrue(press(helper, player, pos, Direction.SOUTH, false) == ZipperLeaseData.UseResult.CREATED,
+                    "The dry stair took no zipper");
+            useBucket(player, pos, Items.WATER_BUCKET);
+            helper.assertTrue(level.getFluidState(pos).isEmpty()
+                            && level.getBlockState(pos.south()).is(Blocks.WATER),
+                    "A bucket was not emptied in front of a zipper: " + level.getBlockState(pos) + ", in front "
+                            + level.getBlockState(pos.south()));
+            helper.assertTrue(press(helper, player, pos, Direction.SOUTH, false) == ZipperLeaseData.UseResult.RESTORED
+                            && level.getBlockState(pos).equals(dry),
+                    "The dry stair came back as " + level.getBlockState(pos));
+
+            put(helper, pos.south(), Blocks.AIR.defaultBlockState());
+            for (Block liquid : List.of(Blocks.WATER, Blocks.LAVA)) {
+                put(helper, pos, liquid.defaultBlockState());
+                assertTakesNone(helper, player, pos, Direction.values());
+            }
+            put(helper, pos, Blocks.AIR.defaultBlockState());
+            helper.succeed();
+        }
+        finally {
+            close(player);
+        }
+    }
+
+    // A door and a trapdoor have a sturdy side and took a zipper in 1.16, where they stayed and no way opened through
+    // them. Here one half would break without the other.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void aSlabTakesAZipperOnItsWholeSideAndADoorTakesNone(GameTestHelper helper) {
+        BlockState slab = Blocks.OAK_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP);
+        BlockPos pos = pillar(helper, slab);
+        FakePlayer player = user(helper);
+        try {
+            ServerLevel level = helper.getLevel();
+            assertTakesNone(helper, player, pos, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST,
+                    Direction.DOWN);
+            BlockState fence = Blocks.OAK_FENCE.defaultBlockState();
+            put(helper, pos.east(), fence);
+            helper.assertTrue(press(helper, player, pos, Direction.UP, false) == ZipperLeaseData.UseResult.CREATED
+                            && isZipper(level.getBlockState(pos), Direction.UP, false),
+                    "The whole side of a slab took no zipper: " + level.getBlockState(pos));
+            assertShape(helper, slab.getCollisionShape(level, pos),
+                    level.getBlockState(pos).getCollisionShape(level, pos),
+                    "A slab under a closed zipper has another shape");
+            helper.assertTrue(level.getBlockState(pos.east()).equals(fence),
+                    "The fence beside a slab joined its zipper: " + level.getBlockState(pos.east()));
+            helper.assertTrue(press(helper, player, pos, Direction.UP, false) == ZipperLeaseData.UseResult.RESTORED
+                            && level.getBlockState(pos).equals(slab) && level.getBlockState(pos.east()).equals(fence),
+                    "The slab came back as " + level.getBlockState(pos));
+            assertNeighboursStay(helper, player, pos, Direction.UP, pos.east());
+
+            BlockState lower = Blocks.OAK_DOOR.defaultBlockState();
+            BlockState upper = lower.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER);
+            put(helper, pos, lower);
+            put(helper, pos.above(), upper);
+            helper.assertTrue(Arrays.stream(Direction.values())
+                            .anyMatch(side -> lower.isFaceSturdy(level, pos, side)),
+                    "Fixture: a door has no sturdy side");
+            assertTakesNone(helper, player, pos, Direction.values());
+            assertTakesNone(helper, player, pos.above(), Direction.values());
+            helper.assertTrue(level.getBlockState(pos).equals(lower), "Half of the door is gone");
+
+            // both halves of a door, then a flower, on a block that is zipped
+            put(helper, pos, Blocks.DIRT.defaultBlockState());
+            put(helper, pos.above(), lower);
+            put(helper, pos.above(2), upper);
+            assertNeighboursStay(helper, player, pos, Direction.SOUTH, pos.above(), pos.above(2));
+            put(helper, pos.above(2), Blocks.AIR.defaultBlockState());
+            put(helper, pos.above(), Blocks.POPPY.defaultBlockState());
+            assertNeighboursStay(helper, player, pos, Direction.SOUTH, pos.above());
+            put(helper, pos.above(), Blocks.AIR.defaultBlockState());
+            put(helper, pos, Blocks.OAK_TRAPDOOR.defaultBlockState());
+            assertTakesNone(helper, player, pos, Direction.values());
+
+            // the observer has a removal of its own, which is the game's. None of the blocks here without a block
+            // entity has one of a mod, so the other answers are asked for by class.
+            put(helper, pos, Blocks.OBSERVER.defaultBlockState());
+            assertNeighboursStay(helper, player, pos, Direction.NORTH);
+            helper.assertTrue(ZippedBlock.isRemovedAsInTheGame(ModBlocks.METEORITE_CORE.get().getClass()),
+                    "A block of a mod that is removed as any other takes no zipper");
+            helper.assertTrue(!ZippedBlock.isRemovedAsInTheGame(StickyFingersZipperBlock.class),
+                    "A block with a removal of its own, not of the game, takes a zipper");
+            helper.succeed();
+        }
+        finally {
+            close(player);
+        }
+    }
+
+    // 1.16 holdTick asks for a sturdy side with a free cell in front of it, under water too, and not for what is in the
+    // block.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void whatIsInAZippedBarrelIsThereOnce(GameTestHelper helper) {
+        BlockPos pos = pillar(helper, Blocks.CHEST.defaultBlockState());
+        FakePlayer player = user(helper);
+        List<ItemEntity> lying = new ArrayList<>();
+        Consumer<EntityJoinLevelEvent> watch = event -> {
+            if (event.getEntity() instanceof ItemEntity item && item.distanceToSqr(pos.getCenter()) < 4.0D) {
+                lying.add(item);
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, EntityJoinLevelEvent.class, watch);
+        try {
+            ServerLevel level = helper.getLevel();
+            ZipperLeaseData leases = ZipperLeaseData.get(level);
+            put(helper, pos.north(), Blocks.WATER.defaultBlockState());
+            helper.assertTrue(press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.REJECTED
+                            && level.getBlockState(pos).is(Blocks.CHEST),
+                    "A chest, which has no sturdy side, took a zipper");
+
+            put(helper, pos, Blocks.BARREL.defaultBlockState());
+            ((Container) level.getBlockEntity(pos)).setItem(3, new ItemStack(Items.DIAMOND, 5));
+            level.getBlockEntity(pos).getPersistentData().putInt("of_another_mod", 7);
+            BlockCopy before = WorldCopies.takeBlock(level, pos);
+            helper.assertTrue(press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.CREATED
+                            && isZipper(level.getBlockState(pos), Direction.NORTH, false)
+                            && press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.RESTORED,
+                    "Could not zip the barrel and close it again");
+            BlockCopy after = WorldCopies.takeBlock(level, pos);
+            helper.assertTrue(before.sameAs(after) && lying.isEmpty(), "The barrel came back as " + after.data()
+                    + " instead of " + before.data() + ", lying there: " + lying);
+
+            // a rewind has the barrel back before its zipper closes, and something was put into it since
+            helper.assertTrue(press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.CREATED,
+                    "Could not zip the barrel a second time");
+            BlockRestore rewind = WorldCopies.prepareBlocks(level, List.of(before), ProofItems.STAY);
+            helper.assertTrue(AtomicRollbackJournal.apply(List.of(rewind.asJournalEntry("test"))).applied(),
+                    "Fixture: the barrel could not be put back");
+            rewind.commit();
+            ((Container) level.getBlockEntity(pos)).setItem(4, new ItemStack(Items.APPLE));
+            BlockCopy filled = WorldCopies.takeBlock(level, pos);
+            leases.closeOwned(level, player.getUUID(), ZipperCloseReason.OWNER_LOGOUT);
+            helper.assertTrue(leases.getAt(pos) == null && filled.sameAs(WorldCopies.takeBlock(level, pos))
+                            && lying.isEmpty(),
+                    "Closing the zipper changed the barrel that was back already");
+
+            // something destroys the zipper
+            helper.assertTrue(press(helper, player, pos, Direction.NORTH, false) == ZipperLeaseData.UseResult.CREATED,
+                    "Could not zip the barrel a third time");
+            level.removeBlock(pos, false);
+            helper.assertTrue(leases.getAt(pos) == null && lying.size() == 2
+                            && lying.stream().mapToInt(item -> item.getItem().getCount()).sum() == 6,
+                    "What was in the barrel does not lie there once: " + lying);
+            helper.succeed();
+        }
+        finally {
+            NeoForge.EVENT_BUS.unregister(watch);
+            lying.forEach(Entity::discard);
+            put(helper, pos.north(), Blocks.AIR.defaultBlockState());
             close(player);
         }
     }
@@ -847,6 +1201,41 @@ public final class ZipperPhasingGameTests {
                             && !legacy.getAt(front).toNbt().contains(LINK_TAG)
                             && !legacy.getAt(back).toNbt().contains(LINK_TAG),
                     "A lease saved without the link field did not load as a single zipper");
+            helper.succeed();
+        }
+        finally {
+            close(player);
+        }
+    }
+
+    // One damaged record must neither take the other zippers along nor vanish without a word.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void aZipperThatCannotBeReadIsKeptAndTheOthersLoad(GameTestHelper helper) {
+        BlockPos front = pillar(helper, Blocks.STONE.defaultBlockState());
+        BlockPos back = front.south();
+        put(helper, back, Blocks.OAK_PLANKS.defaultBlockState());
+        FakePlayer player = user(helper);
+        try {
+            ServerLevel level = helper.getLevel();
+            helper.assertTrue(press(helper, player, front, Direction.NORTH, false) == ZipperLeaseData.UseResult.CREATED,
+                    "Could not place a zipper on the two-block wall");
+            CompoundTag saved = ZipperLeaseData.get(level).save(new CompoundTag(), level.registryAccess());
+
+            CompoundTag placeless = saved.copy();
+            activeRecord(placeless, front).putString("Dimension", "No Such Place");
+            CompoundTag damaged = activeRecord(placeless, front).copy();
+            ZipperLeaseData others = ZipperLeaseData.load(placeless, level.registryAccess());
+            helper.assertTrue(others.getAt(back) != null && others.getAt(front) == null,
+                    "A zipper without a readable dimension took the other one along");
+            helper.assertTrue(damaged.equals(activeRecord(others.save(new CompoundTag(), level.registryAccess()), front)),
+                    "The record that cannot be read was not saved again as it was");
+
+            CompoundTag closing = saved.copy();
+            activeRecord(closing, front).putString("CloseReason", "NO_SUCH_REASON");
+            ZipperLeaseData closed = ZipperLeaseData.load(closing, level.registryAccess());
+            helper.assertTrue(closed.getAt(front) != null && closed.getAt(front).isPendingRestore()
+                            && closed.getAt(back) != null && !closed.getAt(back).isPendingRestore(),
+                    "A zipper with an unknown close reason no longer gives its block back");
             helper.succeed();
         }
         finally {
@@ -3075,6 +3464,39 @@ public final class ZipperPhasingGameTests {
     }
 
     // A Sticky Fingers user with the Stand out, as the zipper ability requires; no fixture zipper is left behind.
+    // A storage zipper opens on a block up to 5 blocks away at size 1; the user's body size scales it.
+    @GameTest(template = "empty", batch = "sticky_storage_size")
+    public static void openStorageReachesByTheUsersBodySize(GameTestHelper helper) {
+        FakePlayer player = user(helper);
+        try {
+            player.setPos(helper.absoluteVec(new Vec3(0.5D, 10.0D, 0.5D)));
+            player.setXRot(-90.0F);
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                player.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean near = findsStorageBlock(helper, player, 16);
+                boolean far = findsStorageBlock(helper, player, 18);
+                helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                        + " the zipper found a block 4.4 blocks away: " + near + ", 6.4 blocks away: " + far);
+            }
+        }
+        finally {
+            close(player);
+        }
+        helper.succeed();
+    }
+
+    private static boolean findsStorageBlock(GameTestHelper helper, FakePlayer player, int y) {
+        BlockPos pos = helper.absolutePos(new BlockPos(0, y, 0));
+        put(helper, pos, Blocks.STONE.defaultBlockState());
+        try {
+            return StickyFingersOpenStorageAbility.findServerTarget(player, helper.getLevel()).getType()
+                    == ActionTarget.TargetType.BLOCK;
+        }
+        finally {
+            put(helper, pos, Blocks.AIR.defaultBlockState());
+        }
+    }
+
     private static FakePlayer user(GameTestHelper helper) {
         FakePlayer player = fixture(helper, true);
         try {
@@ -3098,6 +3520,61 @@ public final class ZipperPhasingGameTests {
         player.setShiftKeyDown(shift);
         Vec3 hit = Vec3.atCenterOf(pos).add(Vec3.atLowerCornerOf(face.getNormal()).scale(0.5D));
         return ZipperLeaseData.get(helper.getLevel()).use(player, new BlockHitResult(hit, face, pos, false));
+    }
+
+    // A press on any of these sides is refused and leaves the block as it is.
+    private static void assertTakesNone(GameTestHelper helper, FakePlayer player, BlockPos pos, Direction... sides) {
+        ServerLevel level = helper.getLevel();
+        BlockState before = level.getBlockState(pos);
+        for (Direction side : sides) {
+            helper.assertTrue(press(helper, player, pos, side, false) == ZipperLeaseData.UseResult.REJECTED
+                            && level.getBlockState(pos).equals(before),
+                    before + " took a zipper or changed as its side " + side + " was pressed: "
+                            + level.getBlockState(pos));
+        }
+    }
+
+    // 1.16 left the block standing: what leans on it or joins it stays as the zipper is laid, opened, closed and gone.
+    private static void assertNeighboursStay(GameTestHelper helper, FakePlayer player, BlockPos pos, Direction side,
+            BlockPos... beside) {
+        ServerLevel level = helper.getLevel();
+        BlockState block = level.getBlockState(pos);
+        List<BlockState> before = Arrays.stream(beside).map(level::getBlockState).toList();
+        for (ZipperLeaseData.UseResult step : List.of(ZipperLeaseData.UseResult.CREATED,
+                ZipperLeaseData.UseResult.OPENED, ZipperLeaseData.UseResult.CLOSED,
+                ZipperLeaseData.UseResult.RESTORED)) {
+            boolean shift = step == ZipperLeaseData.UseResult.OPENED || step == ZipperLeaseData.UseResult.CLOSED;
+            ZipperLeaseData.UseResult result = press(helper, player, pos, side, shift);
+            List<BlockState> now = Arrays.stream(beside).map(level::getBlockState).toList();
+            helper.assertTrue(result == step && now.equals(before),
+                    "Beside a zipper on " + block + " that should be " + step + " and is " + result + " stands " + now
+                            + " instead of " + before);
+        }
+        helper.assertTrue(level.getBlockState(pos).equals(block), block + " came back as " + level.getBlockState(pos));
+    }
+
+    // A stone set and taken on the step makes the water look again, and its next tick runs down that step alone.
+    private static void assertWaterStays(GameTestHelper helper, BlockPos stair, String where) {
+        ServerLevel level = helper.getLevel();
+        BlockPos step = stair.north();
+        level.setBlockAndUpdate(step, Blocks.STONE.defaultBlockState());
+        level.setBlockAndUpdate(step, Blocks.AIR.defaultBlockState());
+        helper.assertTrue(level.getFluidState(stair).isSourceOfType(Fluids.WATER)
+                        && level.getFluidTicks().hasScheduledTick(stair, Fluids.WATER),
+                "The water " + where + " is gone or stands still: " + level.getBlockState(stair));
+        level.getFluidState(stair).tick(level, stair);
+        helper.assertTrue(level.getBlockState(step).is(Blocks.WATER) && level.getBlockState(stair.south()).isAir(),
+                "The water " + where + " did not run down the step alone: " + level.getBlockState(step)
+                        + ", in front of the zipper " + level.getBlockState(stair.south()));
+        put(helper, step, Blocks.AIR.defaultBlockState());
+    }
+
+    // From two blocks to the south, on the floor the block stands on.
+    private static void useBucket(FakePlayer player, BlockPos at, Item bucket) {
+        player.setPos(at.getX() + 0.5D, at.getY(), at.getZ() + 2.5D);
+        player.lookAt(EntityAnchorArgument.Anchor.EYES, at.getCenter());
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(bucket));
+        player.gameMode.useItem(player, player.serverLevel(), player.getMainHandItem(), InteractionHand.MAIN_HAND);
     }
 
     // A zipper placed on the north face of frontState, with backState behind it, must stay a single zipper.

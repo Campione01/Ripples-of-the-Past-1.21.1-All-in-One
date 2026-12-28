@@ -6,5 +6,7 @@
 
   "tooltip.rotp_mandom.ringo_clock": "Sólo %s segundos. Ni un segundo más, ni un segundo menos. Precisamente durante %s segundos.",
   "item.rotp_mandom.ringo_clock.reference_quote": "Este es el mundo del hombre.",
-  "item.rotp_mandom.ringo_clock": "Reloj Ringo"
+  "item.rotp_mandom.ringo_clock": "Reloj Ringo",
+  "rotp_mandom.configuration.outpostClockChance": "Reloj Ringo en puestos de saqueadores (%)",
+  "rotp_mandom.configuration.outpostClockChance.tooltip": "Probabilidad por cofre."
 }

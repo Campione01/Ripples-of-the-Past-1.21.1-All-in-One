@@ -60,6 +60,37 @@ public final class ScaryNullificationGameTests {
 
     private ScaryNullificationGameTests() {}
 
+    @GameTest(template = "empty", batch = "scary_nullification_help", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
+    public static void clearingHarmLeavesAFriendlyDinosaurAndItsDisguise(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            Frame frame = ScaryOwnerDeathGameTests.frame(h);
+            ServerLevel level = h.getLevel();
+            BlockPos hiding = BlockPos.containing(frame.at(2, 0, 1));
+            BlockState old = level.getBlockState(hiding);
+            OnlinePlayer owner = ScaryOwnerDeathGameTests.onlinePlayer(h, "ScaryHelpOwner", frame.origin, GameType.SURVIVAL);
+            StandPower power = grantScaryMonsters(h, owner);
+            Zombie caster = spawnCaster(h, frame.at(4, 0, 1));
+            ScaryDinosaurEntity pet = plainDinosaur(h, owner.getUUID(), Vec3.atCenterOf(hiding));
+            try {
+                level.setBlockAndUpdate(hiding, Blocks.STONE.defaultBlockState());
+                h.assertTrue(CreatureOrders.issue(owner, pet, CoreOrders.DISGUISE.get(),
+                        OrderParam.block(level.dimension(), hiding)).isOrdered() && CreatureDisguise.isHeld(pet),
+                        "The dinosaur did not hide");
+                StandNullificationEvent.postStandHarm(caster, pet, DISABLER);
+                h.assertTrue(pet.isAlive() && CreatureDisguise.isHeld(pet) && !CreatureOrders.active(pet).isEmpty(),
+                        "Clearing harm ended the dinosaur's disguise or its order");
+            } finally {
+                CreatureDisguise.reveal(pet);
+                pet.discard();
+                level.setBlockAndUpdate(hiding, old);
+                caster.discard();
+                ScaryMonstersAddon.SCARY_MONSTERS.get().forceUnsummon(owner, power);
+                owner.close();
+            }
+            h.succeed();
+        });
+    }
+
     // R773 SM1: maintained conversions in range end, releasing the player and restoring the creature.
     @GameTest(template = "empty", batch = "scary_nullification_dinosaurs", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
     public static void anotherUsersDinosaursTurnBackInRangeAndTheRestStays(GameTestHelper helper) {

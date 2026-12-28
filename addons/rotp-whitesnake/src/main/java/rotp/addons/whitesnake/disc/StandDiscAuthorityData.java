@@ -14,6 +14,7 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
+/** What versions before R775 wrote on a Stand disc to bind it to its owner. New discs have none; old ones are still read. */
 public record StandDiscAuthorityData(
         UUID ownerId,
         UUID extractionId,

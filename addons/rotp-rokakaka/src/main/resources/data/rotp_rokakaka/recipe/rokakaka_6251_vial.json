@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "AEA",
+    "RFR",
+    " B "
+  ],
+  "key": {
+    "A": { "item": "minecraft:amethyst_shard" },
+    "E": { "item": "minecraft:fermented_spider_eye" },
+    "R": { "item": "minecraft:redstone" },
+    "F": { "item": "rotp_rokakaka:rokakaka_fruit" },
+    "B": { "item": "minecraft:glass_bottle" }
+  },
+  "result": {
+    "id": "rotp_rokakaka:rokakaka_6251_vial",
+    "count": 1
+  }
+}

@@ -165,6 +165,20 @@ public final class ScaryDinosaurRenderer extends SimpleEntityRenderer<
     }
 
     /**
+     * GeckoLib turned the model to the body's yaw and gave the head the look from it. The core passes the entity's own yaw
+     * as the look, which left the body facing south and the head turned by that yaw.
+     */
+    @Override
+    protected void rotateModel(ScaryDinosaurModel model, ScaryDinosaurEntity entity, float partialTick, float yRotation,
+            float xRotation, PoseStack poseStack) {
+        float body = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot);
+        float head = Mth.rotLerp(partialTick, entity.yHeadRotO, entity.yHeadRot);
+        model.setupAnim(entity, 0.0F, 0.0F, entity.tickCount + partialTick, DinosaurPresentation.lookYaw(body, head),
+                xRotation);
+        model.faceBody(body);
+    }
+
+    /**
      * 1.16 GeckoLib drew the geometry's y 0 at the entity's feet (0.01 above). The core's default offset is for
      * projectiles (half the box height), which left the feet 0.9 blocks, times the source scale, under the ground.
      */

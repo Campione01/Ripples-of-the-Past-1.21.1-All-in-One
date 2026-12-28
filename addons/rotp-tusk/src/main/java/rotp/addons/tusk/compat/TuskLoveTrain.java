@@ -31,6 +31,7 @@ import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.util.Act4AutoTargets;
 import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
@@ -47,7 +48,7 @@ public final class TuskLoveTrain {
     private static final ResourceKey<MobEffect> LIGHT_WALL = ResourceKey.create(
             Registries.MOB_EFFECT, ResourceLocation.fromNamespaceAndPath(D4C_ID, "love_train_light_wall"));
     private static final ResourceLocation D4C_STAND = ResourceLocation.fromNamespaceAndPath(D4C_ID, "d4c");
-    private static final AABB WALL_BOX = new AABB(-1.0, -5.0, -41.0, 1.0, 25.0, 41.0);
+    private static final int WALL_RANGE = 40;
 
     @Nullable private static Holder<MobEffect> loveTrain;
     @Nullable private static Holder<MobEffect> lightWall;
@@ -211,11 +212,15 @@ public final class TuskLoveTrain {
                     || Act4AutoTargets.protectedTeam(user, player)) {
                 continue;
             }
-            double t = contact(from, to, player.position(), player.getYRot(), lightWall != null && player.hasEffect(lightWall));
-            t = Math.min(t, boxContact(player.getBoundingBox().inflate(3.0), from, to));
+            // D4C's wall and its near defence follow the size of the body that holds them.
+            StandUserSize.Snapshot size = StandUserSize.stand(player);
+            double near = 3.0 * size.moveSizeScale();
+            int wall = lightWall != null && player.hasEffect(lightWall) ? Math.round(WALL_RANGE * size.rangeScale()) : 0;
+            double t = contact(from, to, player.position(), player.getYRot(), near, wall);
+            t = Math.min(t, boxContact(player.getBoundingBox().inflate(near), from, to));
             StandEntity defender = defender(player);
             if (defender != null && active(defender)) {
-                t = Math.min(t, boxContact(defender.getBoundingBox().inflate(3.0), from, to));
+                t = Math.min(t, boxContact(defender.getBoundingBox().inflate(near), from, to));
             }
             if (t < first) {
                 first = t;
@@ -230,13 +235,14 @@ public final class TuskLoveTrain {
         return true;
     }
 
-    public static double contact(Vec3 from, Vec3 to, Vec3 player, float yaw, boolean wall) {
+    /** @param wall how far the light wall runs before and behind the player, 0 for none */
+    public static double contact(Vec3 from, Vec3 to, Vec3 player, float yaw, double near, int wall) {
         double first = Double.POSITIVE_INFINITY;
         Vec3 motion = to.subtract(from);
         Vec3 offset = from.subtract(player.add(0.0, 1.0, 0.0));
         double a = motion.lengthSqr();
         double b = offset.dot(motion);
-        double c = offset.lengthSqr() - 9.0;
+        double c = offset.lengthSqr() - near * near;
 
         if (c <= 0.0) {
             first = 0.0;
@@ -250,14 +256,15 @@ public final class TuskLoveTrain {
             }
         }
 
-        if (wall) {
+        if (wall > 0) {
+            AABB box = new AABB(-1.0, -5.0, -wall - 1.0, 1.0, 25.0, wall + 1.0);
             Vec3 forward = Vec3.directionFromRotation(0.0F, yaw);
             Vec3 side = forward.cross(new Vec3(0.0, 1.0, 0.0));
             Vec3 p = from.subtract(player);
             Vec3 q = to.subtract(player);
             Vec3 localFrom = new Vec3(p.dot(side), p.y, p.dot(forward));
             Vec3 localTo = new Vec3(q.dot(side), q.y, q.dot(forward));
-            Vec3 hit = WALL_BOX.contains(localFrom) ? localFrom : WALL_BOX.clip(localFrom, localTo).orElse(null);
+            Vec3 hit = box.contains(localFrom) ? localFrom : box.clip(localFrom, localTo).orElse(null);
             if (hit != null) {
                 first = Math.min(first, a < 1.0E-12 ? 0.0 : Math.sqrt(hit.distanceToSqr(localFrom) / a));
             }

@@ -147,7 +147,7 @@ public final class HighwayStarAddon {
             "smell_targets", () -> AttachmentType.builder(SmellTargets::new).serialize(SmellTargets.CODEC).build());
     public static final Supplier<AttachmentType<HighwayStarRoomState>> ROOM_STATE = ATTACHMENT_TYPES.register(
             "room_state", () -> AttachmentType.builder(HighwayStarRoomState::new)
-                    .serialize(HighwayStarRoomState.CODEC, HighwayStarRoomState::hasRoom).build());
+                    .serialize(HighwayStarRoomState.CODEC, HighwayStarRoomState::hasRoomOrHunt).build());
 
     public static final DeferredHolder<StandType, EntityStandType> HIGHWAY_STAR =
             STAND_TYPES.register("highway_star", HighwayStarAddon::createStand);

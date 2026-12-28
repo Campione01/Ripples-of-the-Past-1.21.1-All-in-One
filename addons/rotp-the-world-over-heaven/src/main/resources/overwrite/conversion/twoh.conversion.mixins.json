@@ -4,11 +4,28 @@
   "package": "rotp.addons.twoh.overwrite.conversion.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "MorphBurnMixin",
     "VesselBlockBreakMixin",
+    "VesselBlockChangeMixin",
+    "VesselBlockDestroyMixin",
     "VesselBlockExplosionMixin",
     "VesselCreativeCopyMixin",
     "VesselDamageMixin",
-    "VesselKillCreditAccessor"
+    "VesselDragonEggMixin",
+    "VesselEndermanLeaveMixin",
+    "VesselEndermanTakeMixin",
+    "VesselEquipmentInvoker",
+    "VesselFallingMixin",
+    "VesselFurnaceMixin",
+    "VesselKillCreditAccessor",
+    "VesselPerishMixin",
+    "VesselPistonMixin",
+    "VesselPlaceMixin",
+    "VesselPortalMixin",
+    "VesselPourMixin",
+    "VesselScoopMixin",
+    "VesselSpongeMixin",
+    "VesselUseMixin"
   ],
   "injectors": {
     "defaultRequire": 1

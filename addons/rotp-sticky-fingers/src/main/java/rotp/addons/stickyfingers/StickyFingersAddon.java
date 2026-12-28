@@ -279,13 +279,17 @@ public final class StickyFingersAddon {
                                     .noOcclusion()
                                     // The open shape depends on the neighbours.
                                     .dynamicShape()
-                                    // 1.16 cancelSuffocation
+                                    // Else a liquid flows into an open zipper and washes it away.
+                                    .forceSolidOn()
+                                    // 1.16 cancelSuffocation; a closed one is as the block it is on
                                     .isSuffocating((state, level, pos) ->
                                             !state.getValue(
-                                                    StickyFingersZipperBlock.OPEN))
+                                                    StickyFingersZipperBlock.OPEN)
+                                                    && state.isCollisionShapeFullBlock(level, pos))
                                     .isViewBlocking((state, level, pos) ->
                                             !state.getValue(
-                                                    StickyFingersZipperBlock.OPEN))
+                                                    StickyFingersZipperBlock.OPEN)
+                                                    && state.isCollisionShapeFullBlock(level, pos))
                                     .noLootTable()
                                     .pushReaction(
                                             PushReaction.BLOCK)));

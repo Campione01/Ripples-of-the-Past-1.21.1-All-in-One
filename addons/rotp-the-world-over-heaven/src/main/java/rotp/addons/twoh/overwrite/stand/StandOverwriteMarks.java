@@ -11,11 +11,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
-import java.util.function.Predicate;
+
 import javax.annotation.Nullable;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.resources.ResourceKey;
@@ -38,6 +39,7 @@ import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohOvertimePreferences;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
+import rotp.addons.twoh.time.ZeroingContest;
 import rotp.core.api.stand.ZeroingEvent;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -60,7 +62,11 @@ public final class StandOverwriteMarks {
         ).apply(instance, Key::new));
     }
 
-    public record Mark(Key key, long contactGameTime, long contactOrder) {}
+    public record Mark(Key key, long contactGameTime, long contactOrder, long duration) {
+        public long expiresAt() {
+            return duration == Long.MAX_VALUE ? Long.MAX_VALUE : contactGameTime + duration;
+        }
+    }
 
     private record TargetRef(ResourceKey<Level> dimension, Key key) {}
 
@@ -140,7 +146,9 @@ public final class StandOverwriteMarks {
             marks = new AuthorMarks(author.level().dimension());
             ACTIVE.put(authorId, marks);
         }
-        boolean added = !marks.rows().containsKey(key);
+        long now = author.server.overworld().getGameTime();
+        Mark prior = marks.rows().get(key);
+        boolean added = prior == null;
         if (added || !marks.rows().lastEntry().getKey().equals(key)) {
             marks.changed();
         }
@@ -148,26 +156,52 @@ public final class StandOverwriteMarks {
             AUTHORS_BY_TARGET.computeIfAbsent(key.userId(), ignored -> new HashMap<>())
                     .computeIfAbsent(new TargetRef(marks.dimension(), key), ignored -> new HashSet<>()).add(authorId);
         }
-        marks.rows().putLast(key, new Mark(key, author.level().getGameTime(), nextContactOrder()));
-        OverwriteMarks.trimForStandContact(author);
-        if (added && marks.rows().containsKey(key)) {
+        long duration = OverwriteMarks.durationTicks(author);
+        if (prior != null && now < prior.expiresAt()) duration = Math.max(duration, prior.duration());
+        Mark current = new Mark(key, now, nextContactOrder(), duration);
+        marks.rows().putLast(key, current);
+        OverwriteMarks.trimForStandContact(author, added);
+        if ((added || prior.expiresAt() != current.expiresAt()) && marks.rows().containsKey(key)) {
             sync.accept(author);
         }
         return true;
+    }
+
+    public static void extendForParts(ServerPlayer author) {
+        AuthorMarks marks = forAuthor(author);
+        if (marks == null) return;
+        long now = author.server.overworld().getGameTime();
+        long duration = OverwriteMarks.durationTicks(author);
+        boolean changed = false;
+        for (var entry : marks.rows().entrySet()) {
+            Mark mark = entry.getValue();
+            if (now >= mark.expiresAt()) continue;
+            if (resolveTarget(author.serverLevel(), mark.key()) == null) continue;
+            if (duration > mark.duration()) {
+                entry.setValue(new Mark(mark.key(), mark.contactGameTime(), mark.contactOrder(), duration));
+                changed = true;
+            }
+        }
+        if (changed) {
+            marks.changed();
+            sync.accept(author);
+        }
     }
 
     /** Raw live rows ordered from the least recent touch. */
     public static List<Mark> marks(ServerPlayer author) {
         AuthorMarks marks = forAuthor(author);
         return marks == null || !eligible(author) ? List.of() : marks.rows().values().stream()
-                .filter(mark -> resolveTarget(author.serverLevel(), mark.key()) != null)
+                .filter(mark -> author.server.overworld().getGameTime() < mark.expiresAt()
+                        && resolveTarget(author.serverLevel(), mark.key()) != null)
                 .toList();
     }
 
     @Nullable
     public static StandOverwrites.Target resolve(ServerPlayer author, Key key) {
         AuthorMarks marks = forAuthor(author);
-        return marks != null && eligible(author) && marks.rows().containsKey(key)
+        Mark mark = marks == null ? null : marks.rows().get(key);
+        return mark != null && eligible(author) && author.server.overworld().getGameTime() < mark.expiresAt()
                 ? resolveTarget(author.serverLevel(), key) : null;
     }
 
@@ -228,10 +262,14 @@ public final class StandOverwriteMarks {
         }
     }
 
-    /** Counts only Stand rows. The living mark service removes its own rows and snapshots. */
+    /** Counts only Stand rows. The living mark service removes its own rows. */
     public static Map<UUID, Integer> zeroMarks(ZeroingEvent event) {
-        return removeInLevel(event.getLevel(), key -> {
-            if (key.userId().equals(event.getUser().getUUID())) {
+        UUID zeroer = event.getUser().getUUID();
+        return removeInLevel(event.getLevel(), (author, key) -> {
+            if (!ZeroingContest.mayStop(event.getUser(), author, () -> key.userId().equals(zeroer))) {
+                return false;
+            }
+            if (key.userId().equals(zeroer)) {
                 return true;
             }
             var target = resolveTarget(event.getLevel(), key);
@@ -245,10 +283,11 @@ public final class StandOverwriteMarks {
     }
 
     static Map<UUID, Integer> zeroOwnMarks(ServerPlayer user) {
-        return removeInLevel(user.serverLevel(), key -> key.userId().equals(user.getUUID()));
+        return removeInLevel(user.serverLevel(), (author, key) -> key.userId().equals(user.getUUID())
+                && ZeroingContest.mayStop(user, author, () -> true));
     }
 
-    private static Map<UUID, Integer> removeInLevel(ServerLevel level, Predicate<Key> filter) {
+    private static Map<UUID, Integer> removeInLevel(ServerLevel level, BiPredicate<UUID, Key> filter) {
         Map<UUID, Integer> removed = new HashMap<>();
         for (var entry : List.copyOf(ACTIVE.entrySet())) {
             AuthorMarks marks = entry.getValue();
@@ -258,7 +297,7 @@ public final class StandOverwriteMarks {
             UUID authorId = entry.getKey();
             int before = marks.rows().size();
             marks.rows().keySet().removeIf(key -> {
-                if (!filter.test(key)) return false;
+                if (!filter.test(authorId, key)) return false;
                 unlink(authorId, marks.dimension(), key);
                 return true;
             });
@@ -385,7 +424,8 @@ public final class StandOverwriteMarks {
 
     private static void onDeath(LivingDeathEvent event) {
         if (event.getEntity().level() instanceof ServerLevel level && !(event.getEntity() instanceof StandEntity)) {
-            removeTarget(level, event.getEntity().getUUID());
+            var tracked = AUTHORS_BY_TARGET.get(event.getEntity().getUUID());
+            if (tracked != null) removeReferences(level.getServer(), List.copyOf(tracked.keySet()));
             if (event.getEntity() instanceof ServerPlayer player) {
                 clear(player);
             }
@@ -405,6 +445,16 @@ public final class StandOverwriteMarks {
                 } else {
                     clear(author);
                 }
+            } else {
+                long now = server.overworld().getGameTime();
+                List<Key> expired = null;
+                for (Mark mark : marks.rows().values()) {
+                    if (now >= mark.expiresAt()) {
+                        if (expired == null) expired = new ArrayList<>();
+                        expired.add(mark.key());
+                    }
+                }
+                if (expired != null) expired.forEach(key -> forget(author, key));
             }
         }
         // Native power replacement can invalidate a recalled Stand without an entity leave event.

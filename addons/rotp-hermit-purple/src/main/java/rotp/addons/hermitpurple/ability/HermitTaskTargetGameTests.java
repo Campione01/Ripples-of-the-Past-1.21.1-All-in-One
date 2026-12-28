@@ -13,6 +13,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -412,6 +413,60 @@ public final class HermitTaskTargetGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    // The 10 blocks above are those of a user of size 1; the user's body size scales them. The stones lie below: the Stand
+    // has no height, and 1.16's distance to a box straight above such eyes misses the box.
+    @GameTest(template = "empty", templateNamespace = "rotp_hp_lash", timeoutTicks = 100, batch = "hp_barrier_size")
+    public static void hpBarrierPressReachesByTheUsersBodySize(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "HPBarrierSize"));
+        BlockPos origin = helper.absolutePos(new BlockPos(0, 24, 0));
+        BlockPos near = origin.below(10);
+        BlockPos far = origin.below(16);
+        StandPower power = PowerClass.STAND.attachGet(player);
+        try {
+            player.setPos(origin.getX() + 0.5D, origin.getY(), origin.getZ() + 0.5D);
+            player.setNoGravity(true);
+            level.addNewPlayer(player);
+            PowerClass.PLAYER_POWER.attachGet(player).setPowerType(ModPlayerPowers.HAMON.get());
+            PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).orElseThrow()
+                    .learnSkill(ModHamonSkills.ROPE_TRAP.get());
+            power.setStand(HermitPurpleAddon.HERMIT_PURPLE.get());
+            power.skipProgression();
+            power.setStamina(power.getMaxStamina());
+            helper.assertTrue(HermitPurpleAddon.HERMIT_PURPLE.get().summon(player, power),
+                    "Normal Hermit summon failed");
+            HermitPurpleStandEntity stand = HermitPurpleAddon.controller(player);
+            stand.summonLockTicks = 0;
+            Ability barrier = power.getAbility(HermitPurpleAddon.HP_BARRIER_NAME);
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                player.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean nearTaken = barrierAt(level, player, stand, power, barrier, near);
+                boolean farTaken = barrierAt(level, player, stand, power, barrier, far);
+                helper.assertTrue(nearTaken == (size >= 1.0D) && farTaken == (size > 1.0D), "At size " + size
+                        + " hp_barrier took a stone 9 blocks down: " + nearTaken + ", 15 blocks down: " + farTaken);
+            }
+            LogUtils.getLogger().info("R770_HP_TASK_TARGET_PASS barrier_size");
+        }
+        finally {
+            level.setBlock(near, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(far, Blocks.AIR.defaultBlockState(), 3);
+            if (power.hasPower() && power.isSummoned()) {
+                power.getPowerType().forceUnsummon(player, power);
+            }
+            player.discard();
+        }
+        helper.succeed();
+    }
+
+    private static boolean barrierAt(ServerLevel level, FakePlayer player, HermitPurpleStandEntity stand,
+            StandPower power, Ability barrier, BlockPos stone) {
+        level.setBlock(stone, Blocks.STONE.defaultBlockState(), 3);
+        aimBoth(player, stand, new ActionTarget(stone, Direction.UP));
+        boolean accepted = barrier.checkConditions(power).isPositive();
+        level.setBlock(stone, Blocks.AIR.defaultBlockState(), 3);
+        return accepted;
     }
 
     /*

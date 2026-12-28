@@ -43,14 +43,14 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 /**
  * Plays a maid's monologue on this client: her lines in the local chat as "<her name> line", timed by the wall clock so
  * they stay with the voice when ticks lag, and her voice at her when this player turned it on (off by default). The
- * lines come from config/rotp_maid_in_heaven/monologue.txt when present, else the bundled file, else three lang lines.
+ * lines come from config/rotp_maid_in_heaven/monologue.txt when present, else the bundled file, else two lang lines.
  * A new trigger while her monologue plays is ignored.
  */
 public final class MonologuePlayer {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final ResourceLocation LINES = MaidInHeavenAddon.id("monologue/lines.txt");
     private static final ResourceLocation VOICE = MaidInHeavenAddon.id("sounds/monologue.ogg");
-    private static final int FALLBACK_LINES = 3;
+    private static final int FALLBACK_LINES = 2;
     private static final Map<Integer, Playback> PLAYING = new HashMap<>();
     private static final Set<String> WARNED = new HashSet<>();
     @Nullable

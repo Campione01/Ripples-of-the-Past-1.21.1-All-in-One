@@ -13,6 +13,10 @@ import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
+import net.neoforged.neoforge.event.entity.living.LivingHealEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
@@ -52,19 +56,53 @@ public final class MandomEvents {
     }
 
     @SubscribeEvent
+    public static void onDamage(LivingDamageEvent.Post event) {
+        MandomRewindService.entityChanged(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onHeal(LivingHealEvent event) {
+        MandomRewindService.entityChanged(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onEquipment(LivingEquipmentChangeEvent event) {
+        MandomRewindService.entityChanged(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onEffectAdded(MobEffectEvent.Added event) {
+        MandomRewindService.entityChanged(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onEffectRemoved(MobEffectEvent.Remove event) {
+        MandomRewindService.entityChanged(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void onEffectExpired(MobEffectEvent.Expired event) {
+        MandomRewindService.entityChanged(event.getEntity());
+    }
+
+    @SubscribeEvent
     public static void onEntityLeave(
             EntityLeaveLevelEvent event) {
+        MandomTransfers.shoulder(event.getEntity());
         MandomRewindService.entityLeft(
                 event.getEntity(), event.getLevel());
     }
 
-    // First: no other listener should meet what a block taken back by the rewind lets fall.
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    // Last: one that another listener turns away never was there.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onEntityJoin(
             EntityJoinLevelEvent event) {
-        if (MandomRewindService.isDropOfRestoredBlock(
-                event.getEntity())) {
-            event.setCanceled(true);
+        if (event.loadedFromDisk()) {
+            MandomRewindService.loadedFromDisk(event.getEntity(), event.getLevel());
+        }
+        else {
+            MandomRewindService.joined(event.getEntity(), event.getLevel());
+            MandomTransfers.joined(event.getEntity());
         }
     }
 

@@ -15,7 +15,6 @@ import rotp.addons.madeinheaven.client.cinematic.CriticalPointClient;
 import rotp.addons.madeinheaven.client.cinematic.UniverseCinematicClient;
 import rotp.addons.madeinheaven.client.sky.AccelerationSky;
 import rotp.addons.madeinheaven.client.sky.AccelerationSkyMotion;
-import rotp.addons.madeinheaven.client.sky.ClimbRing;
 import rotp.addons.madeinheaven.client.sky.NewUniverseStarField;
 import rotp.addons.madeinheaven.state.TimeLagService;
 
@@ -40,7 +39,6 @@ public final class MadeInHeavenClientMod {
         UniverseCinematicClient.register();
         CriticalPointClient.register();
         AccelerationSky.register();
-        ClimbRing.register();
         // Racing clouds and star trails need the core's sky motion; an older core keeps vanilla's.
         if (RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CLIENT_SKY_MOTION_V1)) {
             AccelerationSkyMotion.register();

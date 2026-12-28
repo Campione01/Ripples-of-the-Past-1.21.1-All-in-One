@@ -8,6 +8,7 @@ import com.mojang.logging.LogUtils;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.client.GerRtzVfxSettings.Mode;
+import rotp.addons.ger.network.GerRtzPayloads.RunningPayload;
 import rotp.addons.ger.network.GerRtzPayloads.StartPayload;
 import rotp.addons.ger.state.GerRtzPackRoute;
 import net.minecraft.client.Minecraft;
@@ -27,11 +28,11 @@ public final class GerRtzClientState {
 
     private GerRtzClientState() {}
 
-    public static void syncMark(
-            Player player, UUID owner, boolean available) {
-        if (player != null && player.getUUID().equals(owner)) {
+    public static void syncRunning(
+            Player player, RunningPayload payload) {
+        if (player != null && player.getUUID().equals(payload.owner())) {
             GoldExperienceRequiemAddon.playerState(player)
-                    .setReturnToZeroMarkAvailable(available);
+                    .setReturnToZero(payload.endsAt(), payload.center(), payload.level());
         }
     }
 

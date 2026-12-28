@@ -33,7 +33,7 @@ public final class SkillEntityExclusionGameTests {
         Mob legacy = EntityType.PUFFERFISH.create(helper.getLevel());
         Mob stamped = EntityType.PUFFERFISH.create(helper.getLevel());
         Mob ordinary = EntityType.PUFFERFISH.create(helper.getLevel());
-        int chance = MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.get();
+        double chance = MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.getAsDouble();
         boolean requireAdvancement =
                 MobPowerConfig.REQUIRE_STAND_ADVANCEMENT_TO_SPAWN_MOBS_WITH_POWERS.get();
         boolean whitelist = MobPowerConfig.USE_ENTITY_WHITELIST.get();
@@ -43,7 +43,7 @@ public final class SkillEntityExclusionGameTests {
         try {
             helper.assertTrue(canonical != null && legacy != null && stamped != null && ordinary != null,
                     "Missing pufferfish join fixtures");
-            MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.set(100);
+            MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.set(100.0D);
             MobPowerConfig.REQUIRE_STAND_ADVANCEMENT_TO_SPAWN_MOBS_WITH_POWERS.set(false);
             MobPowerConfig.USE_ENTITY_WHITELIST.set(false);
             MobPowerConfig.USE_ADDON_STANDS.set(false);

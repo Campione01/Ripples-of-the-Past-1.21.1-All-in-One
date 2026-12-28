@@ -15,6 +15,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
+import rotp.core.api.stand.StandUserSize;
 
 public final class ItemBombService {
     public static final String OWNER_TAG =
@@ -23,6 +24,10 @@ public final class ItemBombService {
     public static final float EXPLOSION_RADIUS = 2.0F;
 
     private ItemBombService() {}
+
+    public static double range(Player owner) {
+        return LEGACY_RANGE * StandUserSize.stand(owner).rangeScale();
+    }
 
     public static boolean canMark(Player owner) {
         if (owner == null || !owner.getMainHandItem().isEmpty()) {
@@ -100,6 +105,7 @@ public final class ItemBombService {
         }
         UUID ownerUuid = owner.getUUID();
         AABB search = owner.getBoundingBox().inflate(range);
+        float radius = EXPLOSION_RADIUS * StandUserSize.stand(owner).moveSizeScale();
         int detonated = 0;
 
         for (ItemEntity item
@@ -112,7 +118,7 @@ public final class ItemBombService {
                     item.getX(),
                     item.getY(),
                     item.getZ(),
-                    EXPLOSION_RADIUS,
+                    radius,
                     Level.ExplosionInteraction.NONE);
             if (!item.getItem().is(KillerQueenAddon.STAND_PROOF)) {
                 item.discard();
@@ -137,7 +143,7 @@ public final class ItemBombService {
                         carrier.getX(),
                         carrier.getY(),
                         carrier.getZ(),
-                        EXPLOSION_RADIUS,
+                        radius,
                         Level.ExplosionInteraction.NONE);
             }
             detonated += removed;

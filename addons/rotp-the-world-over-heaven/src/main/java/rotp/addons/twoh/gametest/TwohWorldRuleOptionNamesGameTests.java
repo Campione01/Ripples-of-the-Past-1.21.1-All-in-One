@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 import com.google.gson.JsonElement;
@@ -21,7 +22,11 @@ import net.minecraft.resources.FileToIdConverter;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.worldrules.WorldRuleViews;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.standpower.StandInstance;
 
 /**
  * UD-D15 (R773f2: the World tab's two crop-slowdown buttons showed the raw ids half_growth and quarter_growth): the
@@ -38,8 +43,7 @@ public final class TwohWorldRuleOptionNamesGameTests {
     private static final List<String> LANGS = List.of("en_us", "zh_tw", "zh_cn");
     private static final String HEAVEN_OWN = "rotp_twoh.dimension.over_heaven";
     private static final String HEAVEN_ASKED = "dimension.rotp_twoh.over_heaven";
-    private static final List<String> RAW_ID_KEYS = List.of("dimension.minecraft.overworld",
-            "overwrite.rotp_twoh.process.rotp_twoh.time_stop");
+    private static final List<String> RAW_ID_KEYS = List.of("overwrite.rotp_twoh.process.rotp_twoh.time_stop");
 
     private TwohWorldRuleOptionNamesGameTests() {}
 
@@ -98,20 +102,28 @@ public final class TwohWorldRuleOptionNamesGameTests {
 
     /**
      * Where the page asks for a text with a fallback and the language file had none, the player read the raw id: the
-     * dimension names of the Heaven place in the diary (the Heaven's own name is the one the dimension already has) and
-     * the process list's time stop.
+     * dimension names of the Heaven place in the diary (the Heaven's own name is the one the dimension already has), the
+     * process list's time stop and the name of every ability the Stand has. One the core brings is named by the core.
      */
     @GameTest(template = "empty", batch = "twoh_world_option_names")
     public static void theOtherRawIdKeysHaveTextsInEveryLanguage(GameTestHelper helper) {
+        List<String> keys = new ArrayList<>(RAW_ID_KEYS);
+        var power = PowerClass.STAND.attachGet(new TwohMockPlayer(helper));
+        power.setStandInstance(Optional.of(new StandInstance(TheWorldOverHeavenAddon.TWOH.get())));
+        power.getMoveset().abilities.values().stream().map(Ability::getTranslationKey)
+                .filter(key -> key.startsWith(TheWorldOverHeavenAddon.MOD_ID + ".ability.")).distinct().forEach(keys::add);
+        helper.assertTrue(keys.contains("rotp_twoh.ability.realm_copy"), "The abilities were not found: " + keys);
         List<String> missing = new ArrayList<>();
         for (String lang : LANGS) {
             Map<String, String> names = names(lang);
-            for (String key : RAW_ID_KEYS) {
+            for (String key : keys) {
                 String text = names.get(key);
                 if (text == null || text.isBlank() || key.endsWith(text)) {
                     missing.add(lang + ":" + key + " = " + text);
                 }
             }
+            names.keySet().stream().filter(key -> key.startsWith("dimension.") && !key.startsWith("dimension.rotp_twoh."))
+                    .forEach(key -> missing.add(lang + ":" + key + " names a dimension of another mod"));
             String own = names.get(HEAVEN_OWN);
             if (own == null || own.isBlank() || !own.equals(names.get(HEAVEN_ASKED))) {
                 missing.add(lang + ":" + HEAVEN_ASKED + " = " + names.get(HEAVEN_ASKED) + ", the dimension's own name is "

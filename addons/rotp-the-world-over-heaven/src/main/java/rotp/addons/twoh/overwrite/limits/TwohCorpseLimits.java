@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,25 +19,25 @@ import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
-import net.minecraft.util.profiling.ProfilerFiller;
 import net.neoforged.fml.ModList;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.AddReloadListenerEvent;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import rotp.addons.twoh.CorpsePower;
+import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
+import rotp.addons.twoh.overwrite.conversion.FormTable;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Form;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
+import rotp.core.api.overwrite.TierView;
 
 public final class TwohCorpseLimits {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final String D4C = "rotp_d4c";
     private static final String ITEM_CREATION = "item_creation";
     private static final String FORM_CHANGE = "change";
+    private static final String LOOK = "look";
     private static final ResourceLocation FORM = ResourceLocation.fromNamespaceAndPath("rotp_twoh", "form");
     private static final ResourceLocation ULTIMATE = ResourceLocation.fromNamespaceAndPath("rotp_twoh", "ability/over_heaven");
     private static final ResourceLocation WORLD_RULE = ResourceLocation.fromNamespaceAndPath("rotp_twoh", "world_rule");
@@ -47,20 +48,11 @@ public final class TwohCorpseLimits {
     public static final ResourceLocation LEGACY_EYES = part("eyes");
     private static final Limits UNRESTRICTED = new Limits(Map.of(), Map.of(), List.of(), Map.of(), Map.of());
     private static volatile BooleanSupplier enabled = () -> true;
-    private static volatile Map<ResourceLocation, Rule> rules = Map.of();
 
     private TwohCorpseLimits() {}
 
-    public static void register() {
-        NeoForge.EVENT_BUS.addListener(TwohCorpseLimits::addReloadListener);
-    }
-
     public static void configure(BooleanSupplier corpseUnlocks) {
         enabled = java.util.Objects.requireNonNull(corpseUnlocks);
-    }
-
-    private static void addReloadListener(AddReloadListenerEvent event) {
-        event.addListener(new Loader());
     }
 
     public static ResourceLocation part(String name) {
@@ -81,15 +73,16 @@ public final class TwohCorpseLimits {
     }
 
     public static Limits limitsFor(ServerPlayer player, ResourceLocation operation) {
-        Rule rule = rules.get(operation);
-        if (!restrictionsEnabled()) {
-            return resolve(rule, PARTS, true);
-        }
-        return resolve(rule, CorpsePower.partIds(player), CorpsePower.hasAll(player));
+        return forParts(operation, restrictionsEnabled() ? CorpsePower.partIds(player) : PARTS);
     }
 
     public static Limits forParts(ResourceLocation operation, Set<ResourceLocation> parts) {
-        return resolve(rules.get(operation), parts, parts.containsAll(PARTS));
+        return OverwriteDefinitions.current().limits().forParts(operation, parts);
+    }
+
+    public static TierView tierView(ServerPlayer player, OverwriteOperationDefinition operation) {
+        return OverwriteDefinitions.current().limits().tierView(operation.id(),
+                CorpsePower.partIds(player), !restrictionsEnabled());
     }
 
     public static TwohWorldRules.Limits worldRuleLimits(ServerPlayer player) {
@@ -116,7 +109,7 @@ public final class TwohCorpseLimits {
         return switch (rule.handler()) {
             case WEATHER_HOLD -> grade.enabled("lock_weather");
             case TIME_HOLD -> grade.enabled("lock_time");
-            case WEATHER_SET, TIME_SET, ENV_WEATHER, ENV_TIME, ENV_GRAVITY, GAMERULE,
+            case WEATHER_SET, TIME_SET, ENV_WEATHER, ENV_TIME, ENV_GRAVITY, GRAVITY, TICK_RATE, GAMERULE,
                     ECLIPTIC_SEASON_SET, STARLIGHT_WEATHER_SET -> true;
             default -> rule.group().equals("protection") || rule.group().equals("combat");
         };
@@ -127,12 +120,22 @@ public final class TwohCorpseLimits {
             return UNRESTRICTED;
         }
         var parts = held.stream().filter(PARTS::contains).collect(Collectors.toUnmodifiableSet());
+        var values = combine(rule, parts, peak);
+        var gates = new HashMap<String, Gate>();
+        rule.gates().forEach((variant, requirement) ->
+                gates.put(variant, new Gate(requirement, requirement.satisfied(parts, peak))));
+        return new Limits(values, rule.parts(), rule.tiers(), rule.peak(), gates);
+    }
+
+    /** Part upgrades apply in wire bit order, so two parts that set one key resolve the same way on every launch. */
+    private static Map<String, Double> combine(Rule rule, Set<ResourceLocation> parts, boolean peak) {
         var values = new HashMap<>(rule.base());
-        rule.parts().forEach((part, changes) -> {
-            if (parts.contains(part)) {
+        for (var part : CorpsePower.PART_IDS) {
+            var changes = rule.parts().get(part);
+            if (changes != null && parts.contains(part)) {
                 values.putAll(changes);
             }
-        });
+        }
         for (var tier : rule.tiers()) {
             if (tier.requirement().satisfied(parts, peak)) {
                 values.putAll(tier.values());
@@ -141,16 +144,15 @@ public final class TwohCorpseLimits {
         if (peak) {
             values.putAll(rule.peak());
         }
-        var gates = new HashMap<String, Gate>();
-        rule.gates().forEach((variant, requirement) ->
-                gates.put(variant, new Gate(requirement, requirement.satisfied(parts, peak))));
-        return new Limits(values, rule.parts(), rule.tiers(), rule.peak(), gates);
+        return values;
     }
 
     static Map<ResourceLocation, Limits> snapshot(ServerPlayer player) {
-        return rules.keySet().stream().collect(Collectors.toUnmodifiableMap(
-                Function.identity(), id -> id.equals(ULTIMATE)
-                        ? forParts(id, CorpsePower.partIds(player)) : limitsFor(player, id)));
+        Catalog catalog = OverwriteDefinitions.current().limits();
+        var held = CorpsePower.partIds(player);
+        var effective = restrictionsEnabled() ? held : PARTS;
+        return catalog.rules.keySet().stream().collect(Collectors.toUnmodifiableMap(
+                Function.identity(), id -> catalog.forParts(id, id.equals(ULTIMATE) ? held : effective)));
     }
 
     public enum FormTarget { EMPTY, BLOCK, FLUID, FIRE, ITEM, OBJECT, ENTITY }
@@ -169,6 +171,38 @@ public final class TwohCorpseLimits {
             variant = "cross_category";
         }
         return new Params(magnitude, variant, quantity);
+    }
+
+    /**
+     * The branch of a change that only gives this source another picture. For another player, a boss and a placed block it has a
+     * threshold, for all else none. Both sides.
+     */
+    public static String lookVariant(FormTable.Source source, boolean boss) {
+        return switch (source) {
+            case PLAYER -> "look_player";
+            case BLOCK -> "look_block";
+            case LIVING -> boss ? "look_boss" : LOOK;
+            default -> LOOK;
+        };
+    }
+
+    /**
+     * How long a change of form lasts that is asked for this time, in seconds; 0 = until it is undone. A time past what he
+     * can have is shortened. Both sides.
+     *
+     * @param values         the writer's own limits of the form change while he makes a thing of himself, else none
+     * @param longestSeconds the longest time the server lets anybody choose; it does not stand against "until undone"
+     */
+    public static int formSeconds(Map<String, Double> values, int askedSeconds, int longestSeconds) {
+        int most = values.getOrDefault("self_form_duration_seconds", 0.0).intValue();
+        if (askedSeconds == 0 && most == 0) return 0;
+        int chosen = askedSeconds == 0 ? longestSeconds : Math.min(askedSeconds, longestSeconds);
+        return most == 0 ? chosen : Math.min(chosen, most);
+    }
+
+    /** Whether he can become a small portal and not only one block of it, by the same limits. */
+    public static boolean portalPatch(Map<String, Double> values) {
+        return values.getOrDefault("self_portal_patch", 1.0) != 0;
     }
 
     /** The form executor provides ownership, ordinary-item eligibility, rarity and scarcity from server data. */
@@ -300,9 +334,10 @@ public final class TwohCorpseLimits {
                 var part = requirePart(entry.getKey());
                 var changes = values(entry.getValue().getAsJsonObject());
                 if (LEGACY_EYES.equals(part)) {
+                    if (!tiers.isEmpty()) throw new IllegalArgumentException("Duplicate legacy eye upgrade");
                     tiers.add(new Tier(new Requirement(part, 0, false), changes));
-                } else {
-                    upgrades.put(part, changes);
+                } else if (upgrades.putIfAbsent(part, changes) != null) {
+                    throw new IllegalArgumentException("Duplicate part " + part);
                 }
             });
             if (json.has("tiers")) {
@@ -317,11 +352,39 @@ public final class TwohCorpseLimits {
                     gates.put(entry.getKey(), requirement(entry.getValue().getAsJsonObject())));
             var base = values(object(json, "base"));
             var peak = values(object(json, "peak"));
+            var keys = new HashSet<>(base.keySet());
+            upgrades.values().forEach(changes -> keys.addAll(changes.keySet()));
+            tiers.forEach(tier -> keys.addAll(tier.values().keySet()));
+            keys.addAll(peak.keySet());
+            if (keys.size() > 64 || gates.size() > 64 || keys.stream().anyMatch(key -> key.length() > 128)
+                    || gates.keySet().stream().anyMatch(key -> key.length() > 128)
+                    || json.has("tiers") && json.getAsJsonArray("tiers").size() > 9) {
+                throw new IllegalArgumentException("Corpse rule exceeds the limits payload");
+            }
             checkRange(base);
             upgrades.values().forEach(changes -> checkOverlay(base, changes));
             tiers.forEach(tier -> checkOverlay(base, tier.values()));
             checkOverlay(base, peak);
-            return new Rule(base, Map.copyOf(upgrades), List.copyOf(tiers), peak, Map.copyOf(gates));
+            var rule = new Rule(base, Map.copyOf(upgrades), List.copyOf(tiers), peak, Map.copyOf(gates));
+            rule.checkReachableBounds();
+            return rule;
+        }
+
+        /** Overlays stack at run time, so every combination of held parts must still keep min at or below max. */
+        private void checkReachableBounds() {
+            var overlays = new ArrayList<Map<String, Double>>(parts.values());
+            tiers.forEach(tier -> overlays.add(tier.values()));
+            overlays.add(peak);
+            if (overlays.stream().noneMatch(values -> values.containsKey("min") || values.containsKey("max"))) return;
+            var ids = CorpsePower.PART_IDS;
+            int all = (1 << ids.size()) - 1;
+            for (int mask = 0; mask <= all; mask++) {
+                var held = new HashSet<ResourceLocation>();
+                for (int bit = 0; bit < ids.size(); bit++) {
+                    if ((mask & 1 << bit) != 0) held.add(ids.get(bit));
+                }
+                checkRange(combine(this, held, mask == all));
+            }
         }
 
         boolean usesLegacyEyes() {
@@ -352,8 +415,13 @@ public final class TwohCorpseLimits {
 
     private static Requirement requirement(JsonObject json) {
         fields(json, Set.of("part", "minimum_parts", "all_nine"));
+        if (json.has("part") && !json.getAsJsonPrimitive("part").isString()
+                || json.has("minimum_parts") && !json.getAsJsonPrimitive("minimum_parts").isNumber()
+                || json.has("all_nine") && !json.getAsJsonPrimitive("all_nine").isBoolean()) {
+            throw new IllegalArgumentException("Invalid corpse requirement type");
+        }
         return new Requirement(json.has("part") ? requirePart(json.get("part").getAsString()) : null,
-                json.has("minimum_parts") ? json.get("minimum_parts").getAsInt() : 0,
+                json.has("minimum_parts") ? json.get("minimum_parts").getAsBigDecimal().intValueExact() : 0,
                 json.has("all_nine") && json.get("all_nine").getAsBoolean());
     }
 
@@ -384,9 +452,42 @@ public final class TwohCorpseLimits {
         return Map.copyOf(values);
     }
 
-    private static final class Loader extends SimplePreparableReloadListener<Map<ResourceLocation, Rule>> {
-        @Override
-        protected Map<ResourceLocation, Rule> prepare(ResourceManager manager, ProfilerFiller profiler) {
+    /** The operation loader publishes this catalogue alongside the definitions it governs. */
+    public static final class Catalog {
+        public static final Catalog EMPTY = new Catalog(Map.of());
+        private final Map<ResourceLocation, Rule> rules;
+
+        private Catalog(Map<ResourceLocation, Rule> rules) {
+            this.rules = Map.copyOf(rules);
+        }
+
+        public boolean contains(ResourceLocation operation) {
+            return rules.containsKey(operation);
+        }
+
+        public void validateExternal(ResourceLocation operation, Set<String> modes) {
+            var rule = rules.get(operation);
+            if (rule == null) throw new IllegalArgumentException("Missing corpse limit " + operation);
+            for (var gate : rule.gates().keySet()) {
+                if (!gate.isEmpty() && !modes.contains(gate)) {
+                    throw new IllegalArgumentException("Unknown option gate " + operation + " / " + gate);
+                }
+            }
+        }
+
+        public Limits forParts(ResourceLocation operation, Set<ResourceLocation> parts) {
+            return resolve(rules.get(operation), parts, parts.containsAll(PARTS));
+        }
+
+        /** Unrestricted grants peak tuning. Identity and possession always describe the real writer. */
+        public TierView tierView(ResourceLocation operation, Set<ResourceLocation> held, boolean unrestricted) {
+            var limits = forParts(operation, unrestricted ? PARTS : held);
+            var gates = limits.gates().entrySet().stream().collect(Collectors.toUnmodifiableMap(
+                    Map.Entry::getKey, entry -> entry.getValue().available()));
+            return new TierView(held, limits.values(), gates, unrestricted);
+        }
+
+        public static Catalog read(ResourceManager manager) {
             var result = new HashMap<ResourceLocation, Rule>();
             FILES.listMatchingResources(manager).forEach((file, resource) -> {
                 try (var reader = resource.openAsReader()) {
@@ -409,12 +510,8 @@ public final class TwohCorpseLimits {
                     throw new IllegalArgumentException("Cannot read corpse limits " + file, error);
                 }
             });
-            return Map.copyOf(result);
-        }
-
-        @Override
-        protected void apply(Map<ResourceLocation, Rule> next, ResourceManager manager, ProfilerFiller profiler) {
-            rules = next;
+            if (result.size() > 1024) throw new IllegalArgumentException("Too many corpse limits for the rules payload");
+            return new Catalog(result);
         }
     }
 }

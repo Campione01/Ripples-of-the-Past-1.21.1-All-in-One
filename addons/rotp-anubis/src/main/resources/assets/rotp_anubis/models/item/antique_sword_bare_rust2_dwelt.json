@@ -1,0 +1,19 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold",
+  "loader": "neoforge:separate_transforms",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/blade_rust2"},
+  "base": {
+    "parent": "rotp_anubis:item/antique_sword/hold",
+    "loader": "neoforge:composite",
+    "textures": {"particle": "rotp_anubis:item/antique_sword/blade_rust2"},
+    "children": {
+      "hilt_old": {"parent": "rotp_anubis:item/antique_sword/hilt_old"},
+      "blade_rust2": {"parent": "rotp_anubis:item/antique_sword/blade_rust2"}
+    }
+  },
+  "perspectives": {
+    "ground": {"parent": "rotp_anubis:item/antique_sword/bare_rust2_lit"},
+    "gui": {"parent": "rotp_anubis:item/antique_sword/bare_rust2_lit"},
+    "fixed": {"parent": "rotp_anubis:item/antique_sword/bare_rust2_lit"}
+  }
+}

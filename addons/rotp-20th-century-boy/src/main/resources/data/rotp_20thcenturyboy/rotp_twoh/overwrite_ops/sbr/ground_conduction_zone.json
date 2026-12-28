@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "group": "world",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "area"
+  ],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 45,
+  "options": [
+    "ground",
+    "reflect"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_20thcenturyboy:ground_conduction_zone",
+    "version": 1,
+    "option_intents": {
+      "ground": "beneficial",
+      "reflect": "hostile"
+    }
+  },
+  "voice": "release",
+  "category": "world",
+  "realm_price": "none"
+}

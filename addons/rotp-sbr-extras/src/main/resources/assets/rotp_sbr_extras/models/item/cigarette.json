@@ -1,0 +1,107 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "rotp_sbr_extras:item/cigarette"
+  },
+  "base": {
+    "textures": {
+      "cigarette": "rotp_sbr_extras:item/cigarette",
+      "particle": "rotp_sbr_extras:item/cigarette"
+    },
+    "display": {
+      "ground": {
+        "rotation": [0, 0, 0],
+        "translation": [0, 2, 0],
+        "scale": [1, 1, 1]
+      },
+      "fixed": {
+        "rotation": [0, 0, 45],
+        "translation": [0, 0, 0],
+        "scale": [2.06, 2.06, 2.06]
+      },
+      "firstperson_righthand": {
+        "rotation": [0, 90, 20],
+        "translation": [-0.8, 4, 0.4],
+        "scale": [1.05, 1.05, 1.05]
+      },
+      "firstperson_lefthand": {
+        "rotation": [0, -90, -20],
+        "translation": [-0.8, 4, 0.4],
+        "scale": [1.05, 1.05, 1.05]
+      }
+    },
+    "elements": [
+      {
+        "name": "cigarette",
+        "from": [5.5, 7.59, 7.59],
+        "to": [10.5, 8.41, 8.41],
+        "rotation": {
+          "origin": [8, 8, 8],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      }
+    ]
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_sbr_extras:item/cigarettes/cigarette"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "predicate": {
+        "rotp_sbr_extras:count": 2
+      },
+      "model": "rotp_sbr_extras:item/cigarette_2"
+    },
+    {
+      "predicate": {
+        "rotp_sbr_extras:count": 3
+      },
+      "model": "rotp_sbr_extras:item/cigarette_3"
+    },
+    {
+      "predicate": {
+        "rotp_sbr_extras:count": 4
+      },
+      "model": "rotp_sbr_extras:item/cigarette_4"
+    },
+    {
+      "predicate": {
+        "rotp_sbr_extras:count": 5
+      },
+      "model": "rotp_sbr_extras:item/cigarette_5"
+    },
+    {
+      "predicate": {
+        "rotp_sbr_extras:count": 6
+      },
+      "model": "rotp_sbr_extras:item/cigarette_6"
+    },
+    {
+      "predicate": {
+        "rotp_sbr_extras:count": 7
+      },
+      "model": "rotp_sbr_extras:item/cigarette_7"
+    },
+    {
+      "predicate": {
+        "rotp_sbr_extras:count": 8
+      },
+      "model": "rotp_sbr_extras:item/cigarette_8"
+    }
+  ]
+}

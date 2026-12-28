@@ -1,0 +1,13 @@
+{
+  "entity.rotp_justice.justice": "Justice",
+  "stand.rotp_justice.justice": "Justice",
+  "action.rotp_justice.fog": "Niebla",
+  "action.rotp_justice.puppet": "Marioneta",
+  "action.rotp_justice.illusion": "Ilusión",
+  "action.rotp_justice.disguise": "Ocultar",
+  "rotp_justice.ability.fog": "Niebla",
+  "rotp_justice.ability.puppet": "Marioneta",
+  "rotp_justice.ability.illusion": "Ilusión",
+  "rotp_justice.ability.disguise": "Ocultar",
+  "rotp_justice.ability.manual_control": "Control manual"
+}

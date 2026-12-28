@@ -1,0 +1,28 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "rotp_sbr_extras:item/detonator_activated"
+  },
+  "display": {
+    "firstperson_righthand": {
+      "rotation": [0, -64, -6],
+      "translation": [-0.45, 4, -1.6],
+      "scale": [0.44, 0.44, 0.44]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, -64, -6],
+      "translation": [-0.45, 4, -1.6],
+      "scale": [0.44, 0.44, 0.44]
+    },
+    "thirdperson_righthand": {
+      "rotation": [72, -20, -6],
+      "translation": [0.1, 1.6, 1.4],
+      "scale": [0.52, 0.52, 0.52]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [72, -20, -6],
+      "translation": [0.1, 1.6, 1.4],
+      "scale": [0.52, 0.52, 0.52]
+    }
+  }
+}

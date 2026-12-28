@@ -18,6 +18,7 @@ import net.minecraft.world.level.GameType;
 import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.addons.achtungbaby.entity.AchtungBabyStandEntity;
 import rotp.addons.achtungbaby.network.AchtungBabyStatePayload;
 import rotp.addons.achtungbaby.state.AchtungBabyState;
 
@@ -208,21 +209,47 @@ public final class AchtungBabyService {
      * <p>1.16 gave a 999999-tick Invisibility and removed whatever Invisibility the player had on toggling off. The
      * port keeps a short effect topped up from the saved flag instead, so it can tell its own effect from a potion's.
      */
-    private static final int PERFECT_EFFECT_TICKS = 10;
+    private static final int INVISIBILITY_TICKS = 10;
+
+    private static boolean standOut(Player player) {
+        StandPower power = StandPower.get(player);
+        return power != null && power.getSummonedStandEntity() instanceof AchtungBabyStandEntity stand
+                && stand.isAlive();
+    }
+
+    public static void keepStandInvisibility(LivingEntity user) {
+        topUp(user);
+        if (user instanceof ServerPlayer player && !AchtungBabyAddon.state(player).standInvisible()) {
+            AchtungBabyAddon.state(player).setStandInvisible(true);
+            sync(player);
+        }
+    }
+
+    private static void topUp(LivingEntity user) {
+        user.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, INVISIBILITY_TICKS, 0, false, false, false));
+    }
 
     public static void togglePerfect(ServerPlayer player) {
         var state = AchtungBabyAddon.state(player);
         state.setPerfectInvisible(!state.perfectInvisible());
-        if (!state.perfectInvisible()) {
+        // Perfect and the summoned Stand share the same vanilla effect. Removing it exposes the body for a tick.
+        if (!state.perfectInvisible() && !standOut(player)) {
             removeOwnInvisibility(player);
+            // Until tick() has seen the effect gone.
+            state.setStandInvisible(true);
         }
         sync(player);
+    }
+
+    private static boolean ownInvisibilityLasts(ServerPlayer player) {
+        MobEffectInstance effect = player.getEffect(MobEffects.INVISIBILITY);
+        return effect != null && effect.endsWithin(INVISIBILITY_TICKS) && !effect.isVisible() && !effect.showIcon();
     }
 
     /** Leaves alone an Invisibility that outlasts the top-up: a potion, a rune, another mod. */
     private static void removeOwnInvisibility(ServerPlayer player) {
         MobEffectInstance current = player.getEffect(MobEffects.INVISIBILITY);
-        if (current != null && current.endsWithin(PERFECT_EFFECT_TICKS)) {
+        if (current != null && current.endsWithin(INVISIBILITY_TICKS)) {
             player.removeEffect(MobEffects.INVISIBILITY);
         }
     }
@@ -300,6 +327,14 @@ public final class AchtungBabyService {
 
     public static void tick(ServerPlayer player) {
         var state = AchtungBabyAddon.state(player);
+        boolean ranOut = state.standInvisible() && !standOut(player) && !ownInvisibilityLasts(player);
+        // The game tells the clients of the body a tick later than this packet would, and the sword waits for its body.
+        if (ranOut && state.standInvisibilityRanOut()) {
+            state.setStandInvisible(false);
+            sync(player);
+            ranOut = false;
+        }
+        state.setStandInvisibilityRanOut(ranOut);
         // Spectator mode unsummons the actor. Keep the ghost lifetime independent
         // of that actor; tickGhost checks the actual Stand type and exit conditions.
         if (state.ghostMode()) {
@@ -313,13 +348,7 @@ public final class AchtungBabyService {
             return;
         }
         if (state.perfectInvisible()) {
-            player.addEffect(new MobEffectInstance(
-                    MobEffects.INVISIBILITY,
-                    PERFECT_EFFECT_TICKS,
-                    0,
-                    false,
-                    false,
-                    false));
+            topUp(player);
         }
         if (state.ghostMode()) {
             tickGhost(player, state);

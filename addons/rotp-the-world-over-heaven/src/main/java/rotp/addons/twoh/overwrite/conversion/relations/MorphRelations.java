@@ -6,6 +6,7 @@ import java.util.WeakHashMap;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.EntityTypeTags;
@@ -19,7 +20,10 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.addons.twoh.overwrite.conversion.species.MorphSpecies;
+import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.sinner.SinnerVessels;
 import rotp.core.impl.powers.zombie.ZombieData;
 import rotp.core.init.power.ModPlayerPowers;
@@ -30,10 +34,32 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 public final class MorphRelations {
     private static final int RETALIATION_TICKS = 200;
     private static final Map<Mob, Retaliation> RETALIATION = new WeakHashMap<>();
+    private static boolean anyoneTransformed;
 
     enum Relation { NEUTRAL, ALLY, HOSTILE, FLEE }
 
     private MorphRelations() {}
+
+    /** Whether a player wears a form this tick. Server side; asked by every goal and creature before it looks for a player. */
+    public static boolean anyoneTransformed() {
+        return anyoneTransformed;
+    }
+
+    @SubscribeEvent
+    public static void beforeServerTick(ServerTickEvent.Pre event) {
+        anyoneTransformed = someoneWearsAForm(event.getServer());
+    }
+
+    private static boolean someoneWearsAForm(MinecraftServer server) {
+        for (ServerLevel level : server.getAllLevels()) {
+            for (ServerPlayer player : level.players()) {
+                if (PlayerForms.form(player).filter(form -> ConversionMorphs.SOURCE.equals(form.source())).isPresent()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     static Relation relation(Mob observer, ServerPlayer player) {
         if (!player.isAlive() || player.level() != observer.level()) {

@@ -9,7 +9,6 @@ public final class ZipperRestorationPolicy {
 
     public enum Decision {
         RESTORE_SNAPSHOT,
-        RESTORE_BLOCK_ENTITY,
         FINALIZE_WITHOUT_OVERWRITE
     }
 
@@ -24,9 +23,9 @@ public final class ZipperRestorationPolicy {
             ObservedState observedState) {
         return switch (observedState) {
             case OWNED_ZIPPER -> Decision.RESTORE_SNAPSHOT;
-            case ORIGINAL_SNAPSHOT ->
-                    Decision.RESTORE_BLOCK_ENTITY;
-            case FOREIGN_BLOCK ->
+            // A block that is back already, by a rewind or in an older
+            // save, keeps what is in it now.
+            case ORIGINAL_SNAPSHOT, FOREIGN_BLOCK ->
                     Decision.FINALIZE_WITHOUT_OVERWRITE;
         };
     }

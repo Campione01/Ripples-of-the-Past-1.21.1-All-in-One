@@ -8,6 +8,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import com.mojang.serialization.Codec;
+
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -17,20 +19,21 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.entity.EntityTypeTest;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.softandwet.SoftAndWetAddon;
 import rotp.addons.softandwet.SoftAndWetPayloads;
 import rotp.addons.softandwet.SoftAndWetTargets;
 import rotp.addons.softandwet.entity.CombatBubbleEntity;
 import rotp.addons.softandwet.entity.GoBeyondEntity;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandDamageAuthorizers;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 
 public final class Shooting {
@@ -66,8 +69,19 @@ public final class Shooting {
     }
 
     public static boolean canShoot(LivingEntity user) {
+        return isOn(user) && hasActiveStand(user);
+    }
+
+    /** What the user's next shot costs, as a multiple of its own stamina cost: sustained fire makes it dearer. */
+    public static float price(LivingEntity user) {
         State state = state(user);
-        return state != null && state.shooting && !state.overheated && hasActiveStand(user);
+        return state != null ? state.price(0) : 1;
+    }
+
+    /** Whether earlier shots still weigh on the user: none do at the first shot, nor once a pause took their strain away. */
+    public static boolean isStrained(LivingEntity user) {
+        State state = state(user);
+        return state != null && state.isStrained();
     }
 
     public static boolean canFire(LivingEntity user) {
@@ -109,7 +123,7 @@ public final class Shooting {
             shots.get(i).releaseInPlace();
         }
         state.lastExplosiveShot = user.tickCount;
-        shot(level, user, state, EXPLOSIVE_BUBBLE_HEAT);
+        shot(level, user, state, EXPLOSIVE_BUBBLE_STRAIN);
         return true;
     }
 
@@ -123,7 +137,7 @@ public final class Shooting {
         if (!level.addFreshEntity(bubble)) {
             return false;
         }
-        shot(level, user, state(user), CHARGED_BOMB_HEAT);
+        shot(level, user, state(user), CHARGED_BOMB_STRAIN);
         return true;
     }
 
@@ -139,7 +153,7 @@ public final class Shooting {
             return false;
         }
         held.shrink(1);
-        shot(level, user, state(user), ITEM_BUBBLE_HEAT);
+        shot(level, user, state(user), ITEM_BUBBLE_STRAIN);
         return true;
     }
 
@@ -155,16 +169,10 @@ public final class Shooting {
         bubble.shoot(direction.x, direction.y, direction.z, (float) speed, inaccuracy);
     }
 
-    private static void shot(ServerLevel level, LivingEntity user, State state, int heat) {
-        boolean overheated = state.addShotHeat(user.tickCount, heat);
-        if (state.spinTicks == 0) {
-            if (overheated) {
-                playSound(level, user.position(), SoftAndWetAddon.OVERHEAT_SOUND.get());
-                showStatus(user, "rotp_sw.shooting.overheat");
-            }
-            if (state.addSpin(SPIN_SHOT_GAIN)) {
-                announceSpin(level, user);
-            }
+    private static void shot(ServerLevel level, LivingEntity user, State state, int strain) {
+        state.addShot(user.tickCount, strain);
+        if (state.spinTicks == 0 && state.addSpin(SPIN_SHOT_GAIN)) {
+            announceSpin(level, user);
         }
         playSound(level, user.position(), SoftAndWetAddon.EXPLOSIVE_SHOT_SOUND.get());
         sync(user);
@@ -182,7 +190,6 @@ public final class Shooting {
 
     private static void announceSpin(ServerLevel level, LivingEntity user) {
         playSound(level, user.position(), SoftAndWetAddon.EXPLOSIVE_SPIN_SOUND.get());
-        showStatus(user, "rotp_sw.shooting.explosive_spin");
     }
 
     private static void showStatus(LivingEntity user, String key) {
@@ -202,14 +209,19 @@ public final class Shooting {
 
     @Nullable
     public static LivingEntity goBeyondTarget(LivingEntity user) {
+        TargetContact hit = goBeyondContact(user);
+        return hit == null ? null : (LivingEntity) hit.owner();
+    }
+
+    @Nullable
+    private static TargetContact goBeyondContact(LivingEntity user) {
         Vec3 start = user.getEyePosition();
-        Vec3 ray = user.getLookAngle().scale(GO_BEYOND_RANGE);
-        EntityHitResult result = ProjectileUtil.getEntityHitResult(user.level(), user, start, start.add(ray),
-                user.getBoundingBox().expandTowards(ray).inflate(1),
-                target -> target instanceof LivingEntity && target.isPickable()
+        Vec3 ray = user.getLookAngle().scale(GO_BEYOND_RANGE * StandUserSize.stand(user).rangeScale());
+        return TargetContacts.projectileRay(user.level(), user, start, start.add(ray),
+                user.getBoundingBox().expandTowards(ray).inflate(1), 0,
+                (contact, target) -> target instanceof LivingEntity && contact.isPickable()
                         && SoftAndWetTargets.mayAffect(user, target, SoftAndWetTargets.Kind.DAMAGE)
-                        && !PerceptionBlockers.isBlocked(user, target), 0);
-        return result == null ? null : (LivingEntity) result.getEntity();
+                        && !PerceptionBlockers.isBlocked(user, target)).orElse(null);
     }
 
     public static boolean goBeyond(LivingEntity user) {
@@ -218,14 +230,14 @@ public final class Shooting {
                 || !hasActiveStand(user)) {
             return false;
         }
-        LivingEntity target = goBeyondTarget(user);
+        TargetContact target = goBeyondContact(user);
         if (target == null) {
             showStatus(user, "jojo.message.action_condition.soft_and_wet_target_lost");
             return false;
         }
         List<GoBeyondEntity> previous = goBeyondEntities(level, user.getUUID());
         GoBeyondEntity projectile = new GoBeyondEntity(SoftAndWetAddon.GO_BEYOND.get(), level);
-        projectile.launch(user, target);
+        projectile.launch(user, target.contact());
         if (!level.addFreshEntity(projectile)) {
             return false;
         }
@@ -273,21 +285,17 @@ public final class Shooting {
         if (state == null) {
             return;
         }
-        if (!user.isAlive() || !hasStand(user)) {
-            boolean wasShooting = state.shooting;
-            user.removeData(SoftAndWetAddon.SHOOTING);
-            sync(user);
-            if (wasShooting) {
-                SoftAndWetPayloads.syncShootingPose(user, false);
-            }
-            return;
-        }
-
-        int oldHeat = state.heat;
+        int oldStrain = state.strain;
         int oldSpin = state.spin;
         int oldSpinTicks = state.spinTicks;
-        boolean oldOverheat = state.overheated;
         boolean oldMode = state.shooting;
+        // death or the loss of the Stand ends everything but the strain: that only time takes away
+        boolean gone = !user.isAlive() || !hasStand(user);
+        if (gone) {
+            state.spin = 0;
+            state.spinTicks = 0;
+            state.shieldTicks = 0;
+        }
         if (state.shooting && !hasActiveStand(user)) {
             state.shooting = false;
         }
@@ -295,22 +303,20 @@ public final class Shooting {
         if (state.shieldTicks > 0) {
             state.shieldTicks--;
         }
-        if (oldHeat != state.heat || oldSpin != state.spin || oldSpinTicks != state.spinTicks
-                || oldOverheat != state.overheated || oldMode != state.shooting) {
+        if (oldStrain != state.strain || oldSpin != state.spin || oldSpinTicks != state.spinTicks
+                || oldMode != state.shooting) {
             sync(user);
         }
         if (oldMode != state.shooting) {
             SoftAndWetPayloads.syncShootingPose(user, state.shooting);
         }
+        if (gone && !state.isStrained()) {
+            user.removeData(SoftAndWetAddon.SHOOTING);
+        }
     }
 
     static void tickMeters(State state, int tick) {
-        if (state.heat > 0 && (long) tick - state.lastShotTick > SHOOTING_COOL_DELAY) {
-            state.heat = Math.max(0, state.heat - SHOOTING_COOL_STEP);
-            if (state.heat < SHOOTING_OVERHEAT_RELEASE) {
-                state.overheated = false;
-            }
-        }
+        state.strain = Math.max(0, state.strain - SHOOTING_STRAIN_RECOVERY);
         if (state.spinTicks > 0) {
             if (--state.spinTicks == 0) {
                 state.spin = 0;
@@ -337,10 +343,9 @@ public final class Shooting {
         if (user instanceof ServerPlayer player) {
             State state = state(user);
             if (state == null) {
-                SoftAndWetPayloads.sendShooting(player, false, 0, 0, 0, false);
+                SoftAndWetPayloads.sendShooting(player, false, 0, 0, 0);
             } else {
-                SoftAndWetPayloads.sendShooting(player, state.shooting, state.heat(), state.spin(),
-                        state.spinTicks, state.overheated);
+                SoftAndWetPayloads.sendShooting(player, state.shooting, state.strain(), state.spin(), state.spinTicks);
             }
         }
     }
@@ -352,15 +357,13 @@ public final class Shooting {
         }
     }
 
-    public static void acceptClientState(LivingEntity user, boolean shooting, float heat, float spin, int spinTicks,
-            boolean overheated) {
+    public static void acceptClientState(LivingEntity user, boolean shooting, float strain, float spin, int spinTicks) {
         if (user.level().isClientSide()) {
             State state = user.getData(SoftAndWetAddon.SHOOTING);
             state.shooting = shooting;
-            state.heat = Math.round(Mth.clamp(heat, 0, 1) * SHOOTING_METER_MAX);
-            state.spin = Math.round(Mth.clamp(spin, 0, 1) * SHOOTING_METER_MAX);
+            state.strain = Math.round(Mth.clamp(strain, 0, 1) * SHOOTING_STRAIN_MAX);
+            state.spin = Math.round(Mth.clamp(spin, 0, 1) * SPIN_FULL);
             state.spinTicks = Mth.clamp(spinTicks, 0, SPIN_DURATION);
-            state.overheated = overheated;
         }
     }
 
@@ -394,27 +397,28 @@ public final class Shooting {
     }
 
     public static final class State {
+        /** Saved and carried over a death: the strain alone, so that leaving the game or dying does not take it away. */
+        public static final Codec<State> CODEC = Codec.INT.lenientOptionalFieldOf("strain", 0)
+                .xmap(State::strained, state -> state.strain).codec();
+
         private boolean shooting;
-        private int heat;
+        private int strain;
         private int spin;
         private int spinTicks;
-        private boolean overheated;
         private int shieldTicks;
-        private long lastShotTick = -SHOOTING_COOL_DELAY - 1;
+        private long lastShotTick = -1;
         private long lastHitTick = -1;
         private long lastExplosiveShot = -EXPLOSIVE_BUBBLE_INTERVAL;
 
-        boolean addShotHeat(int tick, int amount) {
+        private static State strained(int strain) {
+            State state = new State();
+            state.strain = Math.clamp(strain, 0, SHOOTING_STRAIN_MAX);
+            return state;
+        }
+
+        void addShot(int tick, int amount) {
             lastShotTick = tick;
-            if (spinTicks != 0) {
-                return false;
-            }
-            heat = Math.min(heat + amount, SHOOTING_METER_MAX);
-            if (heat == SHOOTING_METER_MAX) {
-                overheated = true;
-                return true;
-            }
-            return false;
+            strain = Math.min(strain + amount, SHOOTING_STRAIN_MAX);
         }
 
         boolean addHitSpin(int tick) {
@@ -423,28 +427,35 @@ public final class Shooting {
         }
 
         boolean addSpin(int amount) {
-            spin = Math.min(spin + amount, SHOOTING_METER_MAX);
-            if (spin == SHOOTING_METER_MAX) {
+            spin = Math.min(spin + amount, SPIN_FULL);
+            if (spin == SPIN_FULL) {
                 spinTicks = SPIN_DURATION;
                 return true;
             }
             return false;
         }
 
-        public float heat() {
-            return (float) heat / SHOOTING_METER_MAX;
+        public float strain() {
+            return (float) strain / SHOOTING_STRAIN_MAX;
+        }
+
+        public boolean isStrained() {
+            return strain > 0;
+        }
+
+        /** What a shot costs with {@code more} strain than now, as a multiple of its own stamina cost. */
+        public float price(int more) {
+            float climb = Math.clamp((float) (strain + more - SHOOTING_STRAIN_FREE)
+                    / (SHOOTING_STRAIN_MAX - SHOOTING_STRAIN_FREE), 0, 1);
+            return 1 + (SHOOTING_TOP_PRICE - 1) * climb * climb * (3 - 2 * climb);
         }
 
         public float spin() {
-            return (float) spin / SHOOTING_METER_MAX;
+            return (float) spin / SPIN_FULL;
         }
 
         public int spinTicks() {
             return spinTicks;
-        }
-
-        public boolean overheated() {
-            return overheated;
         }
     }
 }

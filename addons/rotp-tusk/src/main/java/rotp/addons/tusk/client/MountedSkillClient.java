@@ -102,7 +102,7 @@ public final class MountedSkillClient {
             super(stage == 1
                     ? (stand.isMountedGolden() ? TuskAddon.JOHNNY_PERFECT_GOLDEN_SPIN.get()
                             : TuskAddon.JOHNNY_WHO_IS_SACRIFICE.get())
-                    : TuskAddon.JOHNNY_BARRAGE3.get(), SoundSource.PLAYERS, RandomSource.create());
+                    : TuskAddon.JOHNNY_BARRAGE3.get(), SoundSource.VOICE, RandomSource.create());
             this.stand = stand;
             this.stage = stage;
             this.volume = 1.0F;

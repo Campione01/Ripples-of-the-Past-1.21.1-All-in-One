@@ -2,7 +2,9 @@ package rotp.addons.whitesnake.entity.projectile;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.core.SaintCorpseRescue;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
@@ -144,6 +146,8 @@ public final class DiscProjectile extends ModdedProjectileEntity {
     protected boolean hurtTarget(
             Entity target, @Nullable LivingEntity owner) {
         if (!level().isClientSide() && !payloadConsumed) {
+            LivingEntity user = payloadType == Type.EFFECT_DISC ? normalizeLivingTarget(target) : null;
+            var rescued = user == null ? null : SaintCorpseRescue.watchRescue(user);
             switch (payloadType) {
                 case STAND_DISC -> applyStandPayload(target);
                 case MEMORY_DISC -> applyMemoryPayload(target);
@@ -151,6 +155,8 @@ public final class DiscProjectile extends ModdedProjectileEntity {
                 case NONE -> {
                 }
             }
+            // The part paid for the whole hit, including the impact of the disc.
+            if (rescued != null && rescued.getAsBoolean()) return true;
         }
         return super.hurtTarget(target, owner);
     }
@@ -161,24 +167,13 @@ public final class DiscProjectile extends ModdedProjectileEntity {
                 StandDiscItem.getStandInstance(carrier);
         if (targetUser == null
                 || replacement == null
-                || !replacement.standExists()) {
+                || !replacement.standExists()
+                || corpseKeepsStandOf(targetUser)) {
             return;
         }
 
-        if (StandDiscService.isAuthoritative(carrier)) {
-            StandDiscService.Result restoration =
-                    StandDiscService.restore(carrier, targetUser);
-            if (!restoration.applied()) {
-                if (restoration.status()
-                        == StandDiscService.Status.STAND_HELD) {
-                    tellThrowerStandHeld(targetUser);
-                }
-                return;
-            }
-            finishStandHit(targetUser);
-            return;
-        }
-
+        StandDiscService.releaseOldReserve(
+                targetUser.getServer(), carrier);
         StandPower targetPower =
                 PowerClass.STAND.attachGet(targetUser);
         StandPowerTransitions.Result result =
@@ -215,12 +210,25 @@ public final class DiscProjectile extends ModdedProjectileEntity {
         finishStandHit(targetUser);
     }
 
+    // The owner, R775: nobody else takes the Stand of whoever has the whole Saint's Corpse. A disc somebody has turned
+    // aside, or whose thrower is not to be found, is not the holder's own hand.
+    private boolean corpseKeepsStandOf(LivingEntity targetUser) {
+        boolean deflected = canHitOwner();
+        LivingEntity thrower = deflected ? null : throwingUser();
+        return thrower != null
+                ? SaintCorpseHolders.keepsStandFrom(targetUser, thrower)
+                : SaintCorpseHolders.isStandUserWithAll(targetUser);
+    }
+
+    @Nullable
+    private LivingEntity throwingUser() {
+        LivingEntity owner = getOwner();
+        return owner != null ? StandUtil.getStandUser(owner) : null;
+    }
+
     // The target already read the core's refusal; the thrower reads why the disc came back.
     private void tellThrowerStandHeld(LivingEntity targetUser) {
-        LivingEntity owner = getOwner();
-        LivingEntity user = owner != null
-                ? StandUtil.getStandUser(owner)
-                : null;
+        LivingEntity user = throwingUser();
         if (user != null && user != targetUser) {
             ConditionCheck.sendActionFailedMessage(null,
                     ConditionCheck.createNegative("whitesnake_stand_held"),
@@ -287,9 +295,7 @@ public final class DiscProjectile extends ModdedProjectileEntity {
             dropped.setPickUpDelay(5);
             LivingEntity owner = getOwner();
             if (owner != null
-                    && (payloadType == Type.MEMORY_DISC
-                            || payloadType == Type.STAND_DISC
-                                    && StandDiscService.isAuthoritative(carrier))) {
+                    && payloadType == Type.MEMORY_DISC) {
                 LivingEntity user = StandUtil.getStandUser(owner);
                 if (user != null) {
                     dropped.setTarget(user.getUUID());

@@ -1,0 +1,13 @@
+{
+  "entity.guanggun.guanggun": "ライトロッド",
+  "entity.guanggun.guanggun_bullet": "ライトロッドの弾体",
+  "stand.guanggun.guanggun": "ライトロッド",
+  "guanggun.ability.guanggun_punch": "ライトパンチ",
+  "guanggun.ability.guanggun_barrage": "ラッシュ",
+  "guanggun.ability.guanggun_heavy_punch": "強打撃",
+  "guanggun.ability.guanggun_gun": "射撃",
+  "guanggun.ability.guanggun_block": "防御",
+  "stand.guanggun.guanggun_summon": "ライトロッド：召喚",
+  "stand.guanggun.guanggun_ost": "ライトロッド：BGM",
+  "guanggun.ability.manual_control": "手動操作"
+}

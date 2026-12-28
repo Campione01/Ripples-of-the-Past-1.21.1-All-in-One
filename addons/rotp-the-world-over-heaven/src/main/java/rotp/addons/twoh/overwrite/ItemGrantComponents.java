@@ -33,7 +33,8 @@ public final class ItemGrantComponents {
             EFFECT.listOf().fieldOf("effects").forGetter(Aura::effects),
             TICKS.fieldOf("ticks").forGetter(Aura::ticks),
             TICKS.fieldOf("remaining_ticks").forGetter(Aura::remainingTicks),
-            UUIDUtil.CODEC.fieldOf("author").forGetter(Aura::author)
+            UUIDUtil.CODEC.fieldOf("author").forGetter(Aura::author),
+            Codec.LONG.optionalFieldOf("created", 0L).forGetter(Aura::created)
     ).apply(instance, Aura::new));
     private static final Codec<PotionOriginal> POTION_ORIGINAL_CODEC = RecordCodecBuilder.create(instance -> instance.group(
             PotionContents.CODEC.optionalFieldOf("contents").forGetter(PotionOriginal::contents),
@@ -45,7 +46,8 @@ public final class ItemGrantComponents {
             PAID.fieldOf("paid_per_item").forGetter(Meal::paidPerItem),
             FoodProperties.DIRECT_CODEC.optionalFieldOf("original_food").forGetter(Meal::originalFood),
             Codec.BOOL.optionalFieldOf("original_food_inherited", false).forGetter(Meal::originalFoodInherited),
-            POTION_ORIGINAL_CODEC.optionalFieldOf("original_potion").forGetter(Meal::originalPotion)
+            POTION_ORIGINAL_CODEC.optionalFieldOf("original_potion").forGetter(Meal::originalPotion),
+            ItemWrites.Origin.CODEC.optionalFieldOf("origin").forGetter(Meal::origin)
     ).apply(instance, Meal::new));
 
     private static final DeferredRegister.DataComponents COMPONENTS =
@@ -56,6 +58,15 @@ public final class ItemGrantComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Meal>> MEAL =
             COMPONENTS.registerComponentType("item_meal",
                     builder -> builder.persistent(MEAL_CODEC).networkSynchronized(ByteBufCodecs.fromCodecWithRegistries(MEAL_CODEC)));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ItemWrites>> WRITES =
+            COMPONENTS.registerComponentType("item_writes", builder -> builder.persistent(ItemWrites.CODEC)
+                    .networkSynchronized(ByteBufCodecs.fromCodecWithRegistries(ItemWrites.CODEC)));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ItemLook>> LOOK =
+            COMPONENTS.registerComponentType("item_look", builder -> builder.persistent(ItemLook.CODEC)
+                    .networkSynchronized(ByteBufCodecs.fromCodecWithRegistries(ItemLook.CODEC)));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<ArenaHold>> ARENA =
+            COMPONENTS.registerComponentType("arena_hold", builder -> builder.persistent(ArenaHold.CODEC)
+                    .networkSynchronized(ByteBufCodecs.fromCodecWithRegistries(ArenaHold.CODEC)));
 
     private ItemGrantComponents() {}
 
@@ -63,26 +74,27 @@ public final class ItemGrantComponents {
         COMPONENTS.register(modBus);
     }
 
-    public record Aura(UUID id, List<Effect> effects, int ticks, int remainingTicks, UUID author) {
+    public record Aura(UUID id, List<Effect> effects, int ticks, int remainingTicks, UUID author, long created) {
         public Aura {
             effects = List.copyOf(effects);
         }
 
         public Aura withRemainingTicks(int remaining) {
-            return new Aura(id, effects, ticks, remaining, author);
+            return new Aura(id, effects, ticks, remaining, author, created);
         }
     }
 
     /** The one-item quote keeps the amount attributable to a unit when a meal stack is split. */
     public record Meal(List<Effect> effects, int ticks, long paidPerItem, Optional<FoodProperties> originalFood,
-                       boolean originalFoodInherited, Optional<PotionOriginal> originalPotion) {
+                       boolean originalFoodInherited, Optional<PotionOriginal> originalPotion,
+                       Optional<ItemWrites.Origin> origin) {
         public Meal {
             effects = List.copyOf(effects);
         }
 
         public Meal(List<Effect> effects, int ticks, long paidPerItem, Optional<FoodProperties> originalFood,
                     boolean originalFoodInherited) {
-            this(effects, ticks, paidPerItem, originalFood, originalFoodInherited, Optional.empty());
+            this(effects, ticks, paidPerItem, originalFood, originalFoodInherited, Optional.empty(), Optional.empty());
         }
     }
 

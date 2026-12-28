@@ -5,6 +5,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 import rotp.addons.beachboy.item.BeachBoyRodItem;
+import rotp.addons.beachboy.network.BeachBoyPayloads.HeardSound;
 import rotp.addons.beachboy.util.BeachBoyCombatUtil;
 import rotp.addons.beachboy.util.BeachBoyLine;
 import rotp.addons.beachboy.util.BeachBoyPathSwim;
@@ -15,6 +16,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -398,8 +400,8 @@ public final class BeachBoyEvents {
                 for (ServerPlayer player : level.players()) {
                     double distSq = player.distanceToSqr(pos);
                     if (distSq >= rangeSq && distSq < SOUND_SENSE_RANGE_SQ && hasSoundSense(player)) {
-                        player.connection.send(new ClientboundSoundPacket(sound, source, pos.x, pos.y, pos.z,
-                                volume, pitch, seed));
+                        var heard = new ClientboundSoundPacket(sound, source, pos.x, pos.y, pos.z, volume, pitch, seed);
+                        player.connection.send(new ClientboundCustomPayloadPacket(new HeardSound(heard)));
                     }
                 }
             });

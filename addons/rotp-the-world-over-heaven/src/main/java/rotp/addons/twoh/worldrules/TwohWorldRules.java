@@ -41,6 +41,7 @@ import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import org.jetbrains.annotations.Nullable;
+import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohRealm;
 import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
@@ -71,7 +72,7 @@ public final class TwohWorldRules {
             double costMultiplier) {
 
         public static final Settings DEFAULT = new Settings(true, true, true, Policy.ALL, Policy.ALL, Policy.ALL,
-                128, 3, 32, 8, Set.of(), Policy.ALL, 0.1, 1);
+                64, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Set.of(), Policy.ALL, 0.1, 1);
 
         public Settings(boolean masterEnabled, boolean enabled, boolean disabledKeepsEnforcing,
                 Policy dimensionRules, Policy universeRules, Policy inscribedRules,
@@ -175,10 +176,20 @@ public final class TwohWorldRules {
         return realms.column(level, session);
     }
 
-    public record Request(ResourceLocation rule, String option, Scope scope, Form form, int radius) {}
+    /** {@code permanent}: he pays the full price in his own Dark Dimension ({@link WorldRulePreview#hasRealmSwitch}). */
+    public record Request(ResourceLocation rule, String option, Scope scope, Form form, int radius, int holdSeconds,
+            boolean permanent) {
+        public Request(ResourceLocation rule, String option, Scope scope, Form form, int radius, int holdSeconds) {
+            this(rule, option, scope, form, radius, holdSeconds, false);
+        }
 
-    public record Quote(Code status, long openingSouls, double soulsPerSecond, int ritualTicks) {
-        static Quote refused(Code code) { return new Quote(code, 0, 0, 0); }
+        public Request(ResourceLocation rule, String option, Scope scope, Form form, int radius) {
+            this(rule, option, scope, form, radius, 0);
+        }
+    }
+
+    public record Quote(Code status, long openingSouls, double soulsPerSecond) {
+        static Quote refused(Code code) { return new Quote(code, 0, 0); }
     }
 
     public enum Failure { NONE, REFUSED, NO_SOULS, CANCELED }
@@ -204,6 +215,7 @@ public final class TwohWorldRules {
     private static Function<ServerPlayer, Limits> limits = player -> Limits.UNRESTRICTED;
     private static RealmAccess realms = player -> null;
     private static Consumer<ServerPlayer> sync = player -> {};
+    private static Consumer<ServerPlayer> syncOpenPage = player -> {};
 
     private TwohWorldRules() {}
 
@@ -229,6 +241,11 @@ public final class TwohWorldRules {
         sync = syncPlayer == null ? player -> {} : syncPlayer;
     }
 
+    public static void configureSync(Consumer<ServerPlayer> syncPlayer, Consumer<ServerPlayer> syncOwnerPage) {
+        configureSync(syncPlayer);
+        syncOpenPage = syncOwnerPage;
+    }
+
     public static Settings settings() {
         return settings.get();
     }
@@ -238,7 +255,11 @@ public final class TwohWorldRules {
     }
 
     public static Quote quote(ServerPlayer user, Request request) {
-        Prepared candidate = prepare(user, request, settings.get());
+        return quote(user, request, user.blockPosition());
+    }
+
+    public static Quote quote(ServerPlayer user, Request request, BlockPos center) {
+        Prepared candidate = prepare(user, request, settings.get(), center);
         if (candidate.quote().status() == Code.OK && !hasBuildingRights(user, candidate, request)) {
             return Quote.refused(Code.PROTECTED);
         }
@@ -246,19 +267,27 @@ public final class TwohWorldRules {
     }
 
     public static Quote preview(ServerPlayer user, Request request) {
-        return prepare(user, request, settings.get()).quote();
+        return preview(user, request, user.blockPosition());
     }
 
-    /** Applies an already released cast. The shared charge controller owns ritual timing. */
+    public static Quote preview(ServerPlayer user, Request request, BlockPos center) {
+        return prepare(user, request, settings.get(), center).quote();
+    }
+
     public static CastResult cast(ServerPlayer user, Request request) {
+        return cast(user, request, user.blockPosition());
+    }
+
+    /** Writes at once. Whoever speaks the write first keeps {@code center} from when he began. */
+    public static CastResult cast(ServerPlayer user, Request request, BlockPos center) {
         request = normalizeScope(request, WorldRuleCatalog.get(request.rule()));
-        Prepared prepared = prepare(user, request, settings.get());
+        Prepared prepared = prepare(user, request, settings.get(), center);
         if (prepared.quote().status() != Code.OK) return refused(prepared.quote().status());
         if (NeoForge.EVENT_BUS.post(new WorldRuleEvent.Pre(user, request, prepared.quote())).isCanceled()) {
             return new CastResult(Code.OK, Failure.CANCELED, null);
         }
         // Listeners may change the caster, settings or existing zones before allowing this request.
-        prepared = prepare(user, request, settings.get());
+        prepared = prepare(user, request, settings.get(), center);
         if (prepared.quote().status() != Code.OK) return refused(prepared.quote().status());
         if (!hasBuildingRights(user, prepared, request)) return refused(Code.PROTECTED);
 
@@ -285,10 +314,12 @@ public final class TwohWorldRules {
             ServerLevel level = prepared.level();
             WorldRuleSavedData data = store(level, request.scope());
             long id = global(level.getServer()).nextId();
+            long createdAt = level.getGameTime();
+            long holdEndsAt = request.holdSeconds() == 0 ? 0 : createdAt + 20L * request.holdSeconds();
             zone = new WorldRuleZone(id, request.rule(), prepared.option(), request.scope(), request.form(),
                     level.dimension(), prepared.center(), request.radius(), user.getUUID(),
-                    user.getGameProfile().getName(), prepared.realm(), level.getGameTime(),
-                    prepared.quote().openingSouls(), prepared.fixedTime());
+                    user.getGameProfile().getName(), prepared.realm(), createdAt,
+                    prepared.quote().openingSouls(), prepared.fixedTime(), holdEndsAt);
             if (prepared.gamerule() != null) {
                 try {
                     WorldRuleGamerules.apply(level.getServer(), id, prepared.definition().gamerule().key(),
@@ -304,7 +335,7 @@ public final class TwohWorldRules {
                 global(level.getServer()).add(zone.inRealm(level.dimension(), prepared.center(), null), 0, 0, user);
                 data.project(zone);
             } else {
-                data.add(zone, prepared.quote().soulsPerSecond(), level.getGameTime() + 20, user);
+                data.add(zone, prepared.quote().soulsPerSecond(), createdAt + 20, user);
             }
             TwohWorldRuleHooks.onRuleActivated(level, zone);
             changed(level, request.scope());
@@ -322,43 +353,45 @@ public final class TwohWorldRules {
         return new CastResult(code, Failure.REFUSED, null);
     }
 
-    private static Prepared prepare(ServerPlayer user, Request request, Settings server) {
+    private static Prepared prepare(ServerPlayer user, Request request, Settings server, BlockPos center) {
         ServerLevel level = user.serverLevel();
         WorldRuleDefinition rule = WorldRuleCatalog.get(request.rule());
         request = normalizeScope(request, rule);
         GameruleWrite write = rule != null && rule.gamerule() != null ? gameruleWrite(rule, request.option()) : null;
         Code status = availability(user, request, level, rule, server, write);
         if (status != Code.OK || rule == null) {
-            return new Prepared(Quote.refused(status), rule, level, user.blockPosition(), null, 0, request.option(), null);
+            return new Prepared(Quote.refused(status), rule, level, center, null, 0, request.option(), null);
         }
-        UUID realm = request.scope() == Scope.REALM ? realms.session(user) : null;
-        if (request.scope() == Scope.REALM && (realm == null || !realms.contains(level, user.blockPosition(), realm))) {
-            return new Prepared(Quote.refused(Code.WRONG_TARGET), rule, level, user.blockPosition(), null, 0,
+        UUID realm = request.scope() == Scope.REALM || request.scope() == Scope.AREA ? realms.session(user) : null;
+        if (realm != null && !realms.contains(level, center, realm)) realm = null;
+        if (request.scope() == Scope.REALM && realm == null) {
+            return new Prepared(Quote.refused(Code.WRONG_TARGET), rule, level, center, null, 0,
                     request.option(), null);
         }
 
         int dimensions = level.getServer().levelKeys().size();
-        Quote price = price(rule, request, dimensions, server);
+        Quote price = price(rule, request, realm != null, dimensions, server);
         String option = rule.handler() == Handler.WEATHER_HOLD ? currentWeather(level) : request.option();
         if (rule.gamerule() instanceof DynamicIntegerGamerule) option = write.value();
         long fixedTime = switch (rule.handler()) {
             case ENV_TIME -> WorldRuleEnvironment.selectedTime(
-                    option.equals("freeze") ? effectiveTime(level, user) : level.getDayTime(), option);
+                    option.equals("freeze") ? effectiveTime(level, user, center) : level.getDayTime(), option);
             case TIME_SET -> realm == null ? 0 : WorldRuleEnvironment.selectedTime(0, option);
-            case TIME_HOLD -> realm == null ? level.getDayTime() : effectiveTime(level, user);
+            case TIME_HOLD -> realm == null ? level.getDayTime() : effectiveTime(level, user, center);
             default -> 0;
         };
-        return new Prepared(price, rule, level, user.blockPosition(), realm, fixedTime, option, write);
+        return new Prepared(price, rule, level, center, realm, fixedTime, option, write);
     }
 
-    private static long effectiveTime(ServerLevel level, ServerPlayer user) {
-        Long localTime = WorldRuleEnvironment.localTime(level, user.blockPosition(), user);
+    private static long effectiveTime(ServerLevel level, ServerPlayer user, BlockPos center) {
+        Long localTime = WorldRuleEnvironment.localTime(level, center, user);
         return localTime != null ? localTime : level.dimensionType().fixedTime().orElseGet(level::getDayTime);
     }
 
     private static Request normalizeScope(Request request, @Nullable WorldRuleDefinition rule) {
         return rule != null && rule.handler() == Handler.GAMERULE && request.scope() == Scope.UNIVERSE
-                ? new Request(request.rule(), request.option(), Scope.SERVER, request.form(), request.radius()) : request;
+                ? new Request(request.rule(), request.option(), Scope.SERVER, request.form(), request.radius(),
+                        request.holdSeconds(), request.permanent()) : request;
     }
 
     @Nullable
@@ -396,6 +429,7 @@ public final class TwohWorldRules {
         boolean validOption = rule.gamerule() != null ? gamerule != null : rule.options().isEmpty()
                 ? request.option().isEmpty() : rule.options().contains(request.option());
         if (!rule.scopes().contains(request.scope()) || !rule.forms().contains(request.form()) || !validOption
+                || request.holdSeconds() < 0 || request.holdSeconds() != 0 && request.form() != Form.HELD
                 || (request.scope() == Scope.AREA ? !validRadius(request.radius()) : request.radius() != 0)) {
             return Code.WRONG_TARGET;
         }
@@ -461,13 +495,19 @@ public final class TwohWorldRules {
     }
 
     public static boolean validRadius(int radius) {
-        return radius == 16 || radius == 32 || radius == 64 || radius == 128;
+        return radius == 16 || radius == 32 || radius == 64;
     }
 
     public static Quote price(WorldRuleDefinition rule, Request request, int dimensions, Settings server) {
+        return price(rule, request, false, dimensions, server);
+    }
+
+    private static Quote price(WorldRuleDefinition rule, Request request, boolean inOwnHeaven, int dimensions, Settings server) {
+        double share = WorldRulePreview.realmFactor(rule.handler(), request.scope(), request.form(), inOwnHeaven,
+                request.permanent(), server.realmCostFactor());
         var price = WorldRulePreview.quote(rule, request.option(), request.scope(), request.form(), request.radius(),
-                dimensions, server.realmCostFactor(), server.costMultiplier());
-        return new Quote(Code.OK, price.openingSouls(), price.soulsPerSecond(), price.ritualTicks());
+                inOwnHeaven, dimensions, share, server.costMultiplier());
+        return new Quote(Code.OK, price.openingSouls(), price.soulsPerSecond());
     }
 
     public static boolean allowsScope(ServerPlayer user, Scope scope, boolean inscribed, Settings server) {
@@ -488,24 +528,25 @@ public final class TwohWorldRules {
     private static boolean hasBuildingRights(ServerPlayer user, Prepared prepared, Request request) {
         Denial denial = prepared.definition().denial();
         if (denial != Denial.BLOCK_BREAK && denial != Denial.BLOCK_PLACE) return true;
+        boolean probeLand = TwohConfig.value(TwohConfig.RESPECT_LAND_PROTECTION);
         ServerLevel level = prepared.level();
         BlockPos center = prepared.center();
-        if (!mayBuild(user, level, center, denial)) return false;
+        if (!mayBuild(user, level, center, denial, probeLand)) return false;
         if (request.scope() != Scope.AREA) return true;
 
         for (int index = 0; index < 8; index++) {
             double angle = index * Math.PI / 4;
             BlockPos edge = center.offset((int) Math.round(request.radius() * Math.cos(angle)), 0,
                     (int) Math.round(request.radius() * Math.sin(angle)));
-            if (!mayBuild(user, level, edge, denial)) return false;
+            if (!mayBuild(user, level, edge, denial, probeLand)) return false;
         }
         return true;
     }
 
-    private static boolean mayBuild(ServerPlayer user, ServerLevel level, BlockPos pos, Denial denial) {
-        if (!level.hasChunkAt(pos) || !level.mayInteract(user, pos) || !level.getWorldBorder().isWithinBounds(pos)) {
-            return false;
-        }
+    private static boolean mayBuild(ServerPlayer user, ServerLevel level, BlockPos pos, Denial denial, boolean probeLand) {
+        if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
+        if (!probeLand) return true;
+        if (!level.mayInteract(user, pos)) return false;
         if (denial == Denial.BLOCK_BREAK) {
             return !NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level, pos, level.getBlockState(pos), user))
                     .isCanceled();
@@ -520,9 +561,7 @@ public final class TwohWorldRules {
         WorldRuleSavedData shared = global(level.getServer());
         if (local.entries().isEmpty() && shared.entries().isEmpty()) return false;
         Entity responsible = responsible(actor);
-        Entity protectedSubject = subject instanceof StandEntity stand && stand.getUser() != null ? stand.getUser() : subject;
-        if (exempt(actor) || responsible != actor && exempt(responsible)
-                || exempt(subject) || protectedSubject != subject && exempt(protectedSubject)) return false;
+        if (exempt(actor, responsible, subject)) return false;
         if ((denial == Denial.BLOCK_BREAK || denial == Denial.BLOCK_PLACE)
                 && responsible instanceof ServerPlayer player && player.isCreative() && player.hasPermissions(2)) {
             return false;
@@ -547,8 +586,9 @@ public final class TwohWorldRules {
             if (!zone.covers(level.dimension(), pos) || responsible != null && zone.owner().equals(responsible.getUUID())
                     || zone.realm() != null && !realms.contains(level, pos, zone.realm())) continue;
             WorldRuleDefinition definition = WorldRuleCatalog.get(zone.rule());
-            if (definition != null && definition.enabled() && definition.denial() == denial
-                    && (denial != Denial.DAMAGE_TYPE || source != null && source.is(definition.damageTag()))) {
+            if (definition != null && definition.enabled() && definition.handler() == Handler.DENY
+                    && definition.denial() == denial
+                    && (!denial.harm() || source != null && definition.isAbout(source))) {
                 return true;
             }
         }
@@ -575,6 +615,13 @@ public final class TwohWorldRules {
         return divisor;
     }
 
+    /** Whether the world's rules ask nothing of one of these; a Stand stands under them as its user does. */
+    static boolean exempt(@Nullable Entity actor, @Nullable Entity responsible, @Nullable Entity subject) {
+        Entity protectedSubject = subject instanceof StandEntity stand && stand.getUser() != null ? stand.getUser() : subject;
+        return exempt(actor) || responsible != actor && exempt(responsible)
+                || exempt(subject) || protectedSubject != subject && exempt(protectedSubject);
+    }
+
     private static boolean exempt(@Nullable Entity entity) {
         return entity != null && WorldStateExemptions.isExempt(entity);
     }
@@ -596,16 +643,17 @@ public final class TwohWorldRules {
     public static List<WorldRuleZone> zones(ServerLevel level) {
         if (!enforcing(level)) return List.of();
         List<WorldRuleZone> zones = new ArrayList<>();
-        addEnabled(zones, WorldRuleSavedData.local(level));
-        addEnabled(zones, global(level.getServer()));
+        addEnabled(zones, level.getServer(), WorldRuleSavedData.local(level));
+        addEnabled(zones, level.getServer(), global(level.getServer()));
         return List.copyOf(zones);
     }
 
-    private static void addEnabled(List<WorldRuleZone> output, WorldRuleSavedData data) {
+    private static void addEnabled(List<WorldRuleZone> output, MinecraftServer server, WorldRuleSavedData data) {
         for (var zone : data.entries()) {
             WorldRuleDefinition rule = WorldRuleCatalog.get(zone.rule());
             if (!zone.dormantRealmInscription() && rule != null && rule.enabled()
-                    && (zone.scope() != Scope.SERVER || settings.get().allowGamerules())) {
+                    && (zone.scope() != Scope.SERVER || settings.get().allowGamerules()
+                            && WorldRuleGamerules.holds(server, zone.id()))) {
                 output.add(zone);
             }
         }
@@ -630,53 +678,41 @@ public final class TwohWorldRules {
         return count;
     }
 
+    public static List<WorldRuleZone> ownInscriptions(ServerPlayer user) {
+        return allZones(user.serverLevel().getServer()).stream()
+                .filter(zone -> zone.form() == Form.INSCRIBED && zone.owner().equals(user.getUUID())).toList();
+    }
+
     public static List<WorldRuleZone> ownRealmInscriptions(ServerPlayer user) {
         return global(user.serverLevel().getServer()).entries().stream()
                 .filter(zone -> zone.dormantRealmInscription() && zone.owner().equals(user.getUUID())).toList();
     }
 
     private static boolean automaticRealmRule(WorldRuleZone zone) {
-        if (zone.realm() == null || zone.form() != Form.HELD || zone.soulsPaid() != 0) return false;
+        if (zone.realm() == null || zone.form() != Form.HELD || zone.soulsPaid() != 0 || zone.holdEndsAt() != 0) {
+            return false;
+        }
         return switch (zone.rule().toString()) {
             case "rotp_twoh:no_block_break", "rotp_twoh:no_block_place", "rotp_twoh:no_explosion_grief" -> true;
             default -> false;
         };
     }
 
-    public static Quote quoteRestore(ServerPlayer user, long id, @Nullable BlockPos target) {
-        MinecraftServer server = user.serverLevel().getServer();
-        WorldRuleZone zone = find(server, id);
+    /** An author undoes any inscription of his, wherever he and it are. */
+    public static Quote quoteRestore(ServerPlayer user, long id) {
+        WorldRuleZone zone = find(user.serverLevel().getServer(), id);
         if (zone == null) return Quote.refused(Code.TARGET_LOST);
         if (!zone.owner().equals(user.getUUID())) return Quote.refused(Code.NO_PERMISSION);
-
-        WorldRuleZone stored = global(server).get(id);
-        boolean personalRealm = stored != null && stored.dormantRealmInscription();
-        if (zone.form() != Form.INSCRIBED || zone.realm() != null && !personalRealm) {
-            return Quote.refused(Code.WRONG_TARGET);
-        }
-        if (!zone.dormantRealmInscription() && (target == null || !zone.covers(user.level().dimension(), target)
-                || zone.realm() != null && !realmContains(user.serverLevel(), target, zone.realm()))) {
-            return Quote.refused(Code.TARGET_LOST);
-        }
-        return new Quote(Code.OK, COST.restoreTruth(zone.soulsPaid()).souls(), 0, 0);
+        if (zone.form() != Form.INSCRIBED) return Quote.refused(Code.WRONG_TARGET);
+        return new Quote(Code.OK, COST.restoreTruth(zone.soulsPaid()).souls(), 0);
     }
 
-    public static Quote quoteRestoreForView(ServerPlayer user, long id) {
-        Quote availability = quoteRestore(user, id, user.blockPosition());
-        if (availability.status() == Code.OK) return availability;
-        WorldRuleZone zone = find(user.serverLevel().getServer(), id);
-        if (zone != null && zone.owner().equals(user.getUUID()) && zone.form() == Form.INSCRIBED) {
-            return new Quote(availability.status(), COST.restoreTruth(zone.soulsPaid()).souls(), 0, 0);
-        }
-        return availability;
+    public static Code restore(ServerPlayer user, long id) {
+        return restoreCast(user, id).code();
     }
 
-    public static Code restore(ServerPlayer user, long id, @Nullable BlockPos target) {
-        return restoreCast(user, id, target).code();
-    }
-
-    public static CastResult restoreCast(ServerPlayer user, long id, @Nullable BlockPos target) {
-        Quote price = quoteRestore(user, id, target);
+    public static CastResult restoreCast(ServerPlayer user, long id) {
+        Quote price = quoteRestore(user, id);
         if (price.status() != Code.OK) return refused(price.status());
         if (!TwohSoulEnergy.trySpend(user, price.openingSouls())) return new CastResult(Code.OK, Failure.NO_SOULS, null);
         if (remove(user.getServer(), id)) return new CastResult(Code.OK, Failure.NONE, null);
@@ -722,9 +758,14 @@ public final class TwohWorldRules {
     }
 
     public static void endHeld(ServerPlayer user) {
+        endHeld(user, false);
+    }
+
+    private static void endHeld(ServerPlayer user, boolean includeTimedRealm) {
         for (WorldRuleZone zone : allZones(user.getServer())) {
-            if (zone.form() == Form.HELD && zone.realm() == null && user.getUUID().equals(zone.owner())) {
-                remove(user.getServer(), zone.id());
+            if (zone.form() == Form.HELD && user.getUUID().equals(zone.owner())
+                    && (zone.realm() == null || includeTimedRealm && zone.holdEndsAt() != 0)) {
+                stop(user, zone.id());
             }
         }
     }
@@ -760,8 +801,11 @@ public final class TwohWorldRules {
     }
 
     private static boolean remove(ServerLevel level, WorldRuleSavedData data, WorldRuleZone zone) {
+        var held = zone.form() == Form.HELD ? data.held(zone.id()) : null;
         if (!data.remove(zone.id())) return false;
         changed(level, zone.scope());
+        ServerPlayer owner = held == null ? null : held.owner();
+        if (owner != null) syncOpenPage.accept(owner);
         LogUtils.getLogger().info("TWOH world rule {} ended (zone {}, owner {})", zone.rule(), zone.id(), zone.owner());
         return true;
     }
@@ -793,10 +837,9 @@ public final class TwohWorldRules {
     public static void onServerStarted(ServerStartedEvent event) {
         MinecraftServer server = event.getServer();
         WorldRuleCatalog.commitReload();
-        WorldRuleGamerules.recover(server, id -> false);
-        for (WorldRuleZone zone : List.copyOf(global(server).entries())) {
-            if (zone.scope() == Scope.SERVER) remove(server.overworld(), global(server), zone);
-        }
+        WorldRuleGamerules.recover(server);
+        // A lease without its inscription was journaled right before a crash: this gives the world its own value back.
+        reconcileGamerules(server, settings.get(), true);
     }
 
     @SubscribeEvent
@@ -806,20 +849,20 @@ public final class TwohWorldRules {
 
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer user) endHeld(user);
+        if (event.getEntity() instanceof ServerPlayer user) endHeld(user, true);
     }
 
     @SubscribeEvent
     public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer user) {
-            endHeld(user);
+            endHeld(user, true);
             sync.accept(user);
         }
     }
 
     @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
-        if (event.getEntity() instanceof ServerPlayer user) endHeld(user);
+        if (event.getEntity() instanceof ServerPlayer user) endHeld(user, true);
     }
 
     @SubscribeEvent
@@ -830,29 +873,34 @@ public final class TwohWorldRules {
     public static void tick(MinecraftServer server) {
         Settings current = settings.get();
         tickHeld(server, current);
-        reconcileGamerules(server);
+        reconcileGamerules(server, current, false);
     }
 
     public static void reconcileGamerules(MinecraftServer server) {
-        Settings current = settings.get();
+        reconcileGamerules(server, settings.get(), false);
+    }
+
+    /** An inscription the server does not allow now waits while the world has its own value; only an undo removes it. */
+    private static void reconcileGamerules(MinecraftServer server, Settings current, boolean starting) {
         WorldRuleSavedData global = global(server);
-        var active = new HashMap<Long, GameruleWrite>();
-        for (var zone : List.copyOf(global.entries())) {
+        // In the order of writing, so that of two waiting inscriptions of one key the older one resumes.
+        var active = new LinkedHashMap<Long, GameruleWrite>();
+        for (var zone : global.entries()) {
             if (zone.scope() != Scope.SERVER) continue;
             var rule = WorldRuleCatalog.get(zone.rule());
             var write = gameruleEnabled(server, current, zone, rule) ? gameruleWrite(rule, zone.option()) : null;
             if (write != null && (write.clampedValue() == null || !(rule.gamerule() instanceof DynamicIntegerGamerule))
                     && WorldRuleGamerules.leaseMatches(server, zone.id(), rule.gamerule().key(), write.value())) {
                 active.put(zone.id(), write);
-            } else {
-                remove(server.overworld(), global, zone);
             }
         }
-        WorldRuleGamerules.reconcile(server, active::containsKey);
-        active.forEach((id, write) -> {
-            var rule = WorldRuleCatalog.get(global.get(id).rule());
-            WorldRuleGamerules.ensure(server, id, rule.gamerule().key(), write.value());
-        });
+        boolean changed = WorldRuleGamerules.reconcile(server, active::containsKey);
+        for (var entry : active.entrySet()) {
+            var rule = WorldRuleCatalog.get(global.get(entry.getKey()).rule());
+            changed |= WorldRuleGamerules.ensure(server, entry.getKey(), rule.gamerule().key(),
+                    entry.getValue().value(), starting);
+        }
+        if (changed) resync(server);
     }
 
     private static boolean gameruleEnabled(MinecraftServer server, Settings current, WorldRuleZone zone,
@@ -908,7 +956,7 @@ public final class TwohWorldRules {
                     remove(entry.storedIn(), entry.data(), zone);
                     continue;
                 }
-                if (grade.maxActive() != Integer.MAX_VALUE) {
+                if (zone.form() == Form.HELD && grade.maxActive() != Integer.MAX_VALUE) {
                     if (allZones == null) allZones = allZones(server);
                     slots = remaining.get(zone.owner());
                     if (slots == null) {
@@ -922,9 +970,14 @@ public final class TwohWorldRules {
                     }
                 }
             }
-            long due = held.due(owner.serverLevel().getGameTime());
+            long now = owner.serverLevel().getGameTime();
+            boolean expired = zone.holdEndsAt() != 0 && now >= zone.holdEndsAt();
+            // Settle the final full second on its boundary. Never collect a missed bill after expiry.
+            long due = expired && now > zone.holdEndsAt() ? 0 : held.due(now);
             if (due > 0 && !TwohSoulEnergy.trySpend(owner, due)) {
                 remove(entry.storedIn(), entry.data(), zone);
+            } else if (expired) {
+                stop(owner, zone.id());
             } else if (slots != null) {
                 remaining.put(zone.owner(), slots - 1);
             }
@@ -945,9 +998,21 @@ public final class TwohWorldRules {
     }
 
     static boolean enforcing(ServerLevel level) {
+        // Every creature asks several times a tick, and reading the settings builds them anew.
+        if (!anyAwake(WorldRuleSavedData.local(level)) && !anyAwake(global(level.getServer()))) {
+            return false;
+        }
         Settings active = settings.get();
         return active.enabled() && (active.masterEnabled() || active.disabledKeepsEnforcing())
                 && !active.blockedDimensions().contains(level.dimension().location());
+    }
+
+    // A rule of somebody's own heaven sleeps in the book of all worlds until that heaven opens.
+    private static boolean anyAwake(WorldRuleSavedData data) {
+        for (WorldRuleZone zone : data.entries()) {
+            if (!zone.dormantRealmInscription()) return true;
+        }
+        return false;
     }
 
     static @Nullable WorldRuleZone newest(ServerLevel level, Handler handler) {

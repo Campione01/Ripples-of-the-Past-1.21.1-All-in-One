@@ -11,15 +11,16 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
+import rotp.addons.ger.ability.GerReturnToZeroAbility;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Client;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
-import rotp.addons.ger.state.GerRtzRewindService;
+import rotp.core.api.stand.ZeroingEvent;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.LevelTimeRates;
 
 /**
- * Rule G3 and the owner's exception of 2026-11-08 ("只有和天堂製造使用者在八個區塊內使用才會倒回"):
+ * Rule G3 and the owner's exception for a rewind during an acceleration:
  * an acceleration keeps the day time through a rewind, unless the one who
  * accelerates stands inside the rewound area. Made in Heaven in the core's
  * terms: the level's time runs faster and its user is ahead of everyone in
@@ -32,9 +33,6 @@ public final class GerRtzDayTimeGameTests {
     private static final float ACCELERATION = 4.0F;
     private static final long DAY_AT_MARK = 1_000L;
     private static final long DAY_AT_PRESS = 13_000L;
-    // One chunk around the mark, not the ability's 8: drops another scene left in a chunk that unloads between the mark
-    // and the press would make the rewind refuse (UNLOADED_TARGET), which is its rule and not this test's subject.
-    private static final int MARK_CHUNK_RADIUS = 1;
     private static final Set<UUID> AHEAD = ConcurrentHashMap.newKeySet();
     private static volatile boolean accelerating;
     private static boolean ratesRegistered;
@@ -60,6 +58,9 @@ public final class GerRtzDayTimeGameTests {
         private final boolean inside;
         private Actor owner;
         private Client ahead;
+        private GerRtzUses uses;
+        private long dayAtTheFirstUse = -1L;
+        private long dayAfterTheZero = -1L;
 
         DayTime(GameTestHelper helper, boolean inside) {
             super(helper, inside ? "rtz-day/inside" : "rtz-day/outside", 100);
@@ -74,44 +75,53 @@ public final class GerRtzDayTimeGameTests {
                 ahead = scene.client(scene.origin.add(0, 0, 3));
                 long dayBefore = scene.level.getDayTime();
                 scene.level.setDayTime(DAY_AT_MARK);
-                scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), MARK_CHUNK_RADIUS)
-                                == GerRtzRewindService.Result.SUCCESS,
-                        "the mark is set");
+                uses = new GerRtzUses(scene, owner);
+                scene.listen(ZeroingEvent.class, event -> {
+                    if (event.getUser() == owner.user()) {
+                        dayAfterTheZero = scene.level.getDayTime();
+                    }
+                });
                 UUID aheadId = ahead.player().getUUID();
-                AHEAD.add(aheadId);
-                accelerating = true;
                 scene.onClose(() -> {
                     accelerating = false;
                     AHEAD.remove(aheadId);
                     scene.level.setDayTime(dayBefore);
                 });
-                if (!inside) {
-                    // 12 chunks off: he left the marked area
-                    Vec3 far = scene.origin.add(16.0D * 12, 0, 0);
-                    ahead.player().setPos(far.x, far.y, far.z);
+                return false;
+            }
+            if (!accelerating) {
+                boolean begun = uses.begun();
+                if (!begun) {
+                    dayAtTheFirstUse = scene.level.getDayTime();
+                }
+                if (begun) {
+                    AHEAD.add(ahead.player().getUUID());
+                    accelerating = true;
+                    if (!inside) {
+                        Vec3 far = scene.origin.add(16.0D * (GerReturnToZeroAbility.CHUNK_RADIUS + 1), 0, 0);
+                        ahead.player().setPos(far.x, far.y, far.z);
+                    }
+                    scene.level.setDayTime(DAY_AT_PRESS);
+                    scene.premise(LevelTimeRates.rate(LevelTimeRates.Channel.TIME, scene.level) > 1.0F
+                                    && EntityTimeRates.rate(EntityTimeRates.Channel.BEING, ahead.player())
+                                            > EntityTimeRates.rate(EntityTimeRates.Channel.BEING, owner.user()),
+                            "the level's time is accelerated by a player ahead of the Requiem user");
                 }
                 return false;
             }
-            scene.level.setDayTime(DAY_AT_PRESS);
-            scene.premise(LevelTimeRates.rate(LevelTimeRates.Channel.TIME, scene.level) > 1.0F
-                            && EntityTimeRates.rate(EntityTimeRates.Channel.BEING, ahead.player())
-                                    > EntityTimeRates.rate(EntityTimeRates.Channel.BEING, owner.user()),
-                    "the level's time is accelerated by a player ahead of the Requiem user");
-            GerRtzRewindService.Result result =
-                    GerRtzRewindService.rewind(scene.level, owner.user(), owner.stand(), owner.power(), 0);
-            helper.assertTrue(result == GerRtzRewindService.Result.SUCCESS,
-                    scene.id + ": Return to Zero answered " + result);
-            long day = scene.level.getDayTime();
-            scene.log("day time after the rewind=" + day);
+            if (!uses.zeroed()) {
+                return false;
+            }
+            scene.log("day time after the zero=" + dayAfterTheZero);
             if (inside) {
-                helper.assertTrue(day == DAY_AT_MARK,
-                        scene.id + ": with the one who accelerates inside the area the day time is " + day
-                                + ", not the mark's " + DAY_AT_MARK);
+                helper.assertTrue(dayAfterTheZero == dayAtTheFirstUse,
+                        scene.id + ": with the one who accelerates inside the area the day time is " + dayAfterTheZero
+                                + ", not that of the first use, " + dayAtTheFirstUse);
             }
             else {
-                helper.assertTrue(day >= DAY_AT_PRESS,
+                helper.assertTrue(dayAfterTheZero >= DAY_AT_PRESS,
                         scene.id + ": with the one who accelerates outside the area the day time went back to "
-                                + day);
+                                + dayAfterTheZero);
             }
             return true;
         }

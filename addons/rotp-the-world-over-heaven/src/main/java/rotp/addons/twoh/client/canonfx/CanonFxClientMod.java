@@ -7,6 +7,7 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohConfig;
 
 /**
  * The add-on's client-only entry point: registers the canon FX client config (CANON-FX.md 6) without touching the
@@ -17,6 +18,7 @@ import rotp.addons.twoh.TheWorldOverHeavenAddon;
 public final class CanonFxClientMod {
     public CanonFxClientMod(ModContainer container) {
         container.registerConfig(ModConfig.Type.CLIENT, CanonFxConfig.SPEC, TheWorldOverHeavenAddon.MOD_ID + "-client.toml");
-        container.registerExtensionPoint(IConfigScreenFactory.class, ConfigurationScreen::new);
+        container.registerExtensionPoint(IConfigScreenFactory.class, (mod, parent) -> new ConfigurationScreen(mod, parent,
+                (context, key, element) -> key.equals(TwohConfig.RULE_LIMITS_NOTE) ? null : element));
     }
 }

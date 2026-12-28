@@ -1,11 +1,14 @@
 package rotp.addons.twoh.client.overwrite;
 
+import java.util.Map;
+
 import javax.annotation.Nullable;
 
 import rotp.addons.twoh.client.overwrite.OwCodes.StateCode;
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.overwrite.position.PositionInput;
+import rotp.core.api.overwrite.WriteRequest;
 
 /**
  * Prices and availability for the page's previews. The brief has the client use the server's shared classes
@@ -19,7 +22,35 @@ public final class OwPricing {
      * position operation's destination and second marked row (audit C9), priced as they will be written.
      */
     public record Query(OpDef op, TargetKind target, int row, double magnitude, int option, boolean permanent,
-            int recordIndex, int shape, @Nullable PositionInput position, int secondRow) {
+            int recordIndex, int shape, @Nullable PositionInput position, int secondRow,
+            Map<String, WriteRequest.Input> inputs, boolean domain) {
+        public Query {
+            inputs = Map.copyOf(inputs);
+            if (domain && target != TargetKind.MARK) throw new IllegalArgumentException("A domain needs a marked subject");
+        }
+
+        public Query(OpDef op, TargetKind target, int row, double magnitude, int option, boolean permanent,
+                int recordIndex, int shape, @Nullable PositionInput position, int secondRow) {
+            this(op, target, row, magnitude, option, permanent, recordIndex, shape, position, secondRow, Map.of(), false);
+        }
+
+        /** Resolve names in this catalogue. Incomplete inputs can ask for authorized choices. */
+        public static Query external(OpDef op, TargetKind target, int row, WriteRequest.Parameters parameters,
+                boolean domain) {
+            if (op.mode(parameters.option()) == null) throw new IllegalArgumentException("Unknown overwrite mode");
+            int option = op.source().options().indexOf(parameters.option());
+            int shape = op.shapes().indexOf(parameters.shape());
+            if (option < 0 && !parameters.option().isEmpty() || shape < 0 && !parameters.shape().isEmpty()) {
+                throw new IllegalArgumentException("Unknown overwrite selection");
+            }
+            return new Query(op, target, row, parameters.magnitude(), option, parameters.permanent(), -1, shape,
+                    null, -1, parameters.inputs(), domain);
+        }
+
+        public static Query external(OpDef op, TargetKind target, int row, WriteRequest.Parameters parameters) {
+            return external(op, target, row, parameters, false);
+        }
+
         public Query(OpDef op, TargetKind target, int row, double magnitude, int option, boolean permanent,
                 int recordIndex, int shape) {
             this(op, target, row, magnitude, option, permanent, recordIndex, shape, null, -1);
@@ -34,9 +65,6 @@ public final class OwPricing {
     public interface Pricer {
         /** The price, or -1 when it cannot be priced. */
         long price(Query query);
-
-        /** The charge in ticks for a total. */
-        int chargeTicks(long total);
 
         /** Whether the operation can be used on the target now, and if not, why. */
         StateCode availability(Query query);
@@ -57,10 +85,6 @@ public final class OwPricing {
 
     public static long price(Query query) {
         return pricer != null ? pricer.price(query) : -1;
-    }
-
-    public static int chargeTicks(long total) {
-        return pricer != null ? pricer.chargeTicks(total) : OwText.fallbackChargeTicks(total);
     }
 
     public static StateCode availability(Query query) {

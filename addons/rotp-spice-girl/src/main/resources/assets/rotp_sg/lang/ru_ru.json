@@ -13,13 +13,13 @@
   "rotp_sg.ability.grab_punch": "Удар в захвате",
   "rotp_sg.ability.grab_barrage": "Шквал в захвате",
   "rotp_sg.ability.grab_heavy_punch": "Тяжелый удар в захвате",
-  "rotp_sg.ability.soften_target": "Сделать цель мягче",
-  "rotp_sg.ability.soften_self": "Сделать себя мягче",
-  "rotp_sg.ability.elastic_lift": "Упругий подъем",
-  "rotp_sg.ability.elastic_leap": "Упругий прыжок",
-  "rotp_sg.ability.soften_area": "Сделать область мягче",
+  "rotp_sg.ability.soften_target": "Сделать мягче",
+  "rotp_sg.ability.soften_self": "Сделать себя упруже",
+  "rotp_sg.ability.elastic_lift": "Подбросить",
+  "rotp_sg.ability.elastic_leap": "Подбросить себя вверх",
+  "rotp_sg.ability.soften_area": "Сделать блоки упруже",
   "rotp_sg.ability.wall_climb": "Подняться по стене",
-  "effect.rotp_sg.bounce": "Упругость",
+  "effect.rotp_sg.bounce": "Легкость",
   "rotp_sg.subtitle.sg_summon": "Spice Girl появляется",
   "rotp_sg.subtitle.sg_unsummon": "Spice Girl исчезает",
   "rotp_sg.subtitle.sg_punch": "Spice Girl наносит удар",
@@ -34,5 +34,6 @@
   "rotp_sg.subtitle.sg_summon_voice": "Триш призывает Spice Girl",
   "rotp_sg.subtitle.sg_ability1_voice": "Триш командует Spice Girl",
   "rotp_sg.subtitle.sg_ability2_voice": "Триш командует Spice Girl",
-  "rotp_sg.subtitle.trish_arividerchi": "Триш прощается"
+  "rotp_sg.subtitle.trish_arividerchi": "Триш прощается",
+  "rotp_sg.ability.manual_control": "Ручное управление"
 }

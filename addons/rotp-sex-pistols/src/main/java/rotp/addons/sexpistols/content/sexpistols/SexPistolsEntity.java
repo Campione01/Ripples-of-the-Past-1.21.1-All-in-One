@@ -373,7 +373,9 @@ public final class SexPistolsEntity extends StandEntity {
         return isAlive()
                 && getMemberState()
                         == SexPistolsMemberState.SCOUTING
-                && redirectCooldown <= 0;
+                && (level().isClientSide()
+                        ? getKickTicks() <= KICK_DURATION_TICKS - REDIRECT_COOLDOWN_TICKS
+                        : redirectCooldown <= 0);
     }
 
     public void performKick(Vec3 direction) {

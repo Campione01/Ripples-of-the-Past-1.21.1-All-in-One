@@ -11,6 +11,7 @@ import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 import rotp.addons.beachboy.entity.BeachBoyStandEntity;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -233,7 +234,41 @@ public final class BeachBoyLine {
     }
 
     @Nullable
-    public static ActionTarget redirectHamonAttack(@Nullable LivingEntity attacker, @Nullable Entity currentTarget) {
+    public static ActionTarget redirectStandPunch(StandEntity stand, @Nullable ActionTarget current) {
+        if (isConducting()) {
+            return null;
+        }
+        LivingEntity user = stand.getUser();
+        BeachBoyLine hit = findPunchLine(stand, user, current);
+        if (hit == null || !hit.isThornsEnabled()) {
+            return null;
+        }
+        LivingEntity hooked = hit.getHookedLiving();
+        return hooked != null && hooked != stand && hooked != user ? new ActionTarget(hooked) : null;
+    }
+
+    @Nullable
+    private static BeachBoyLine findPunchLine(StandEntity stand, @Nullable LivingEntity user, @Nullable ActionTarget current) {
+        if (current != null && current.resolveEntityId(stand.level()).getEntity() instanceof BeachBoyHookEntity hook) {
+            BeachBoyLine direct = of(hook).orElse(null);
+            if (direct != null && direct.getHookedLiving() != null) {
+                return direct;
+            }
+        }
+        double reach = StandEntityPunchAbility.standAimReach(stand);
+        LivingEntity aimer = stand.isManuallyControlled() || user == null ? stand : user;
+        BeachBoyLine hit = findHitByAim(aimer, reach);
+        return hit == null && aimer != stand ? findHitByAim(stand, reach) : hit;
+    }
+
+    /**
+     * The hooked one, for Hamon aimed at the line.
+     * @param clearance how many blocks the aim runs from the eyes to the block it is on, infinite when it is on none;
+     *        not asked, since 1.16 found the line within reach through a wall as well
+     * @return null when the aim meets no line within reach
+     */
+    @Nullable
+    public static ActionTarget redirectHamonAttack(@Nullable LivingEntity attacker, @Nullable Entity currentTarget, double clearance) {
         if (attacker == null || attacker.level() == null || isConducting()) {
             return null;
         }
@@ -278,9 +313,17 @@ public final class BeachBoyLine {
     @Nullable
     public static BeachBoyLine findHitByRay(Level level, Vec3 start, Vec3 end, @Nullable Entity attacker,
             double minDistFromStart, double extraThickness) {
-        AABB box = new AABB(start, end).inflate(2.0);
-        for (BeachBoyLine line : allIn(level, box)) {
-            if (line.isThornsEnabled() && line.getHookedLiving() != null && line.getHookedLiving() != attacker) {
+        // Searching only hooks within two blocks of the ray misses the middle of long lines.
+        if (!level.hasData(BeachBoyAddon.LOADED_HOOKS.get())) {
+            return null;
+        }
+        for (BeachBoyHookEntity hook : level.getData(BeachBoyAddon.LOADED_HOOKS)) {
+            if (!hook.isAlive() || hook.isTrapArmed() || !hook.isLineThornsEnabled()) {
+                continue;
+            }
+            BeachBoyLine line = new BeachBoyLine(hook);
+            LivingEntity hooked = line.getHookedLiving();
+            if (hooked != null && hooked != attacker) {
                 double minDist = line.isFromOwnerSide(attacker) ? minDistFromStart : 0.0;
                 if (line.intersectsRay(start, end, minDist, extraThickness)) {
                     return line;

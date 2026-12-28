@@ -328,8 +328,13 @@ public final class ZipperCombatData extends SavedData {
     }
 
     public boolean hasWoundOf(UUID ownerId, UUID targetId) {
+        return ownerId.equals(woundOwner(targetId));
+    }
+
+    @Nullable
+    public UUID woundOwner(UUID targetId) {
         ZippedWoundRecord record = woundsByTarget.get(targetId);
-        return record != null && record.ownerId().equals(ownerId);
+        return record != null ? record.ownerId() : null;
     }
 
     public boolean isPartActive(UUID entityId) {

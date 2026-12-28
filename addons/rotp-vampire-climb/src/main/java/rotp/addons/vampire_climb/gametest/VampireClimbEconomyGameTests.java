@@ -1,5 +1,7 @@
 package rotp.addons.vampire_climb.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
@@ -10,6 +12,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
@@ -36,6 +40,8 @@ import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.entityaction.netcode.TrEntityActionInstancePacket;
+import rotp.core.powersystem.entityaction.netcode.TrEntityActionPhaseTimePacket;
 import rotp.core.powersystem.playerpower.PlayerPower;
 
 @GameTestHolder(VampireClimbAddon.MOD_ID)
@@ -140,6 +146,54 @@ public final class VampireClimbEconomyGameTests {
         helper.succeed();
     }
 
+    // The first-person climbing arm asks the climb whether it can go on: a client can still hold the action after
+    // the climb has ended on the server.
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void leftoverClimbActionNoLongerClimbs(GameTestHelper helper) {
+        try (Fixture fixture = new Fixture(helper, GameType.CREATIVE, 50.0F)) {
+            helper.assertTrue(fixture.press(), "Creative positive-blood HOLD did not start");
+            EntityActionInstance action = LivingComponentAction.getCurEntityAction(fixture.player);
+            helper.assertTrue(action != null && !action.isOver()
+                            && action.ability instanceof VampireWallClimbAbility,
+                    "The HOLD did not set a Wall Climb action");
+            VampireWallClimbAbility climb = (VampireWallClimbAbility) action.ability;
+            helper.assertTrue(climb.canContinueAction(action), "A climb against the wall cannot go on");
+            fixture.removeWall();
+            helper.assertTrue(!climb.canContinueAction(action), "A climb off the wall still goes on");
+            helper.getLevel().setBlockAndUpdate(fixture.wall, Blocks.STONE.defaultBlockState());
+            helper.getLevel().setBlockAndUpdate(fixture.wall.above(), Blocks.STONE.defaultBlockState());
+            helper.assertTrue(climb.canContinueAction(action), "A climb back on the wall cannot go on");
+            fixture.power.setPowerType(null);
+            helper.assertTrue(!climb.canContinueAction(action), "A climb without Vampirism still goes on");
+        }
+        helper.succeed();
+    }
+
+    // The clients' copies of a climb end only when the server says so: the server drops a stopped action silently.
+    @GameTest(template = "empty", timeoutTicks = 40)
+    public static void releasedClimbTellsItsClientItEnded(GameTestHelper helper) {
+        try (Fixture fixture = new Fixture(helper, GameType.CREATIVE, 50.0F)) {
+            fixture.sentPayloads();
+            helper.assertTrue(fixture.press(), "Creative positive-blood HOLD did not start");
+            EntityActionInstance action = LivingComponentAction.getCurEntityAction(fixture.player);
+            helper.assertTrue(fixture.sentPayloads().stream().anyMatch(TrEntityActionInstancePacket.class::isInstance),
+                    "Fixture: the user's client did not hear the climb start, so it cannot hear its end either");
+            fixture.tick();
+            fixture.assertClimbing();
+            fixture.release();
+            fixture.assertStopped("Released HOLD continued moving");
+            helper.assertTrue(fixture.sentPayloads().stream().anyMatch(sent ->
+                            sent instanceof TrEntityActionPhaseTimePacket phase
+                                    && phase.performerId() == fixture.player.getId()
+                                    && phase.slot() == LivingComponentAction.MAIN_SLOT
+                                    && phase.actionGeneration() == action.networkGeneration()
+                                    && phase.actionId() == action.id
+                                    && phase.phase() == null),
+                    "The released climb ended on the server without telling its user's client, whose copy climbs on");
+        }
+        helper.succeed();
+    }
+
     private static final class Fixture implements AutoCloseable {
         private static final short KEY = 7;
         private final GameTestHelper helper;
@@ -232,6 +286,17 @@ public final class VampireClimbEconomyGameTests {
             tick();
             helper.assertTrue(player.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get()).heldKeys.isEmpty(),
                     "Production input release retained the held key");
+        }
+
+        private List<CustomPacketPayload> sentPayloads() {
+            channel.flushOutbound();
+            List<CustomPacketPayload> payloads = new ArrayList<>();
+            for (Object sent = channel.readOutbound(); sent != null; sent = channel.readOutbound()) {
+                if (sent instanceof ClientboundCustomPayloadPacket custom) {
+                    payloads.add(custom.payload());
+                }
+            }
+            return payloads;
         }
 
         private void removeWall() {

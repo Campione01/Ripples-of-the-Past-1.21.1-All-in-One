@@ -1,0 +1,12 @@
+{
+  "rotp_ss.stand_granted_pog": "§6신비로운 힘이 내면에서 각성했습니다!",
+  "rotp_sws.configuration.title": "RotP 스폰 시 스탠드 설정",
+  "rotp_sws.configuration.section.rotp.sws.common.toml": "공통 설정",
+  "rotp_sws.configuration.section.rotp.sws.common.toml.title": "스폰 시 스탠드 설정",
+  "rotp_sws.configuration.Stand Spawn Settings": "스탠드 스폰",
+  "rotp_sws.configuration.standChance": "스탠드 확률",
+  "rotp_sws.configuration.standChance.tooltip": "월드에 처음 입장할 때 스탠드를 얻을 확률(%)입니다.",
+  "rotp_sws.configuration.useStandOrder": "스탠드 순서 사용",
+  "rotp_sws.configuration.standOrder": "스탠드 순서",
+  "rotp_sws.configuration.standOrder.tooltip": "월드에 처음 입장할 때 차례대로 부여되는 스탠드 ID 목록입니다."
+}

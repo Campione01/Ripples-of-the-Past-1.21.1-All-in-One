@@ -13,6 +13,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.navigation.PathNavigation;
+import net.minecraft.world.entity.ai.navigation.WallClimberNavigation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
@@ -30,6 +32,8 @@ public final class BadCompanySoldierEntity
             SynchedEntityData.defineId(
                     BadCompanySoldierEntity.class,
                     EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Byte> CLIMBING =
+            SynchedEntityData.defineId(BadCompanySoldierEntity.class, EntityDataSerializers.BYTE);
 
     public BadCompanySoldierEntity(
             EntityType<? extends BadCompanySoldierEntity> type,
@@ -49,13 +53,34 @@ public final class BadCompanySoldierEntity
             SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(PARACHUTING, false);
+        builder.define(CLIMBING, (byte) 0);
+    }
+
+    @Override
+    protected PathNavigation createNavigation(Level level) {
+        return new WallClimberNavigation(this, level);
+    }
+
+    @Override
+    public boolean onClimbable() {
+        return isClimbing();
+    }
+
+    public boolean isClimbing() {
+        return (entityData.get(CLIMBING) & 1) != 0;
+    }
+
+    private void setClimbing(boolean climbing) {
+        byte flags = entityData.get(CLIMBING);
+        entityData.set(CLIMBING, (byte) (climbing ? flags | 1 : flags & ~1));
     }
 
     @Override
     public void tick() {
         super.tick();
         if (!level().isClientSide()) {
-            boolean parachuting = !onGround()
+            setClimbing(horizontalCollision);
+            boolean parachuting = !isClimbing() && !onGround()
                     && getDeltaMovement().y < -0.15D;
             entityData.set(PARACHUTING, parachuting);
             if (parachuting) {
@@ -98,10 +123,8 @@ public final class BadCompanySoldierEntity
     protected boolean performRangedAttack(
             ServerLevel level,
             LivingEntity owner,
-            LivingEntity target) {
-        Vec3 direction = target.getBoundingBox()
-                .getCenter()
-                .subtract(getEyePosition());
+            LivingEntity target,
+            Vec3 direction) {
         return fire(owner, direction, true);
     }
 

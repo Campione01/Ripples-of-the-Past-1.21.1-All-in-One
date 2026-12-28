@@ -16,6 +16,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import rotp.addons.tusk.TuskAddon;
+import rotp.core.client.entityanim.pose.AnimFramePose;
 
 /**
  * 0.8.2fix Act4IdlePose: while ACT4 stands idle its whole rig is held in the upright template
@@ -49,6 +50,11 @@ public final class Act4IdlePose {
     /** 0.8.2fix's condition: ACT4, no nail phase, not executing, and no action of its own (the idle stand pose). */
     public static boolean applies(int act, int nailPhase, boolean executing, boolean acting) {
         return act == TuskAddon.ACT_4 && nailPhase == 0 && !executing && !acting;
+    }
+
+    /** A clip made for using a held item keys an item point; no other clip of ACT4 does. Null without a pose. */
+    public static boolean usesItem(@Nullable AnimFramePose pose) {
+        return pose != null && (pose.getIfPresent("left_item") != null || pose.getIfPresent("right_item") != null);
     }
 
     /** The template's angles (x, y, z radians, ModelPart order ZYX) by this rig's bone name. */

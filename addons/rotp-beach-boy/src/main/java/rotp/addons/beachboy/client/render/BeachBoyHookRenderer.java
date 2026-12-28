@@ -216,7 +216,7 @@ public class BeachBoyHookRenderer extends EntityRenderer<BeachBoyHookEntity> {
         Vec3 origin = getLineStartForRender(null, user, partialTicks);
         List<Vec3> path = BeachBoyCombatUtil.buildWhipArc(origin, user.getViewVector(partialTicks),
                 stand.isWhipVertical(), stand.isWhipLeftToRight(), stand.isWhipUpward(), progress,
-                BeachBoyCombatUtil.whipRange(stand.isWhipVertical()));
+                BeachBoyCombatUtil.whipRange(user, stand.isWhipVertical()));
         if (path.size() < 2) {
             return;
         }

@@ -1,0 +1,6 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold_point",
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/blade_rust1"},
+  "children": {"point_rust1": {"parent": "rotp_anubis:item/antique_sword/point_rust1"}}
+}

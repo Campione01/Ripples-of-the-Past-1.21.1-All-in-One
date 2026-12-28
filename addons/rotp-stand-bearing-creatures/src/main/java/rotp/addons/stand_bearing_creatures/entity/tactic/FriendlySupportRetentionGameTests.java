@@ -29,6 +29,7 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
 import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.gametest.TemplateChunkLayout;
+import rotp.addons.stand_bearing_creatures.gametest.MobStandPoolGameTests;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.MobStandAI;
@@ -295,7 +296,7 @@ public final class FriendlySupportRetentionGameTests {
             wolf.setHealth(wolf.getMaxHealth());
             wolf.getPersistentData().putBoolean(FREEZE_STAMINA, true);
             add(wolf);
-            helper.assertTrue(MobPowerUtil.grantStand(wolf, JojoRegistries.DEFAULT_STANDS_REG.get(id), true),
+            helper.assertTrue(MobStandPoolGameTests.grantForTest(wolf, JojoRegistries.DEFAULT_STANDS_REG.get(id)),
                     "Fixture could not give its wolf " + id);
             StandPower power = StandPower.get(wolf);
             power.setStamina(power.getMaxStamina());

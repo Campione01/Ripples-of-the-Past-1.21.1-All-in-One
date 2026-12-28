@@ -15,6 +15,13 @@ public final class CorpseOps {
 
     private CorpseOps() {}
 
+    /** Provider operations sharing this display group declare their own allowed subjects. */
+    public static boolean listed(OwModel.OpDef op, boolean switchedOff, int targetBits,
+            OwCodes.TargetKind target, int row) {
+        return op.external() ? !switchedOff && OwRows.offersExternal(op, target, row)
+                : listed(op.group(), switchedOff, targetBits);
+    }
+
     /** Whether the page lists an operation of {@code group} on a target with these bits. */
     public static boolean listed(OwCodes.Group group, boolean switchedOff, int targetBits) {
         if (group != OwCodes.Group.CORPSE) {

@@ -1,0 +1,18 @@
+{
+  "rotp_waytoheaven.ability.whitesnake_frases": "14 Formules",
+  "rotp_waytoheaven.ability.cmoon_heaven": "Quête du Paradis",
+  "rotp_waytoheaven.ability.cmoon_heaven.param": "Singularité en | %s %s %s",
+  "item.rotp_waytoheaven.bone": "Os de DIO",
+  "item.rotp_waytoheaven.bone.sinners": "Pécheurs : %s/%s",
+  "item.rotp_waytoheaven.bone.whitesnake_only": "Enregistre les âmes des pécheurs uniquement tant que Whitesnake est votre Stand.",
+  "jojo.message.action_condition.no_c_moon": "Vous ne connaissez pas les détails du chemin vers le Paradis",
+  "jojo.message.action_condition.no_madeinheaven": "Vous ne connaissez pas Made in Heaven",
+  "jojo.message.action_condition.no_bone": "Vous devez récolter les âmes de %s personnes malfaisantes avec l'Os de DIO",
+  "jojo.message.action_condition.cm_heaven": "Vous n'avez pas encore atteint la singularité",
+  "jojo.message.action_condition.evolution_failed": "L'évolution du Stand n'a pas pu être achevée",
+  "heaven.chat.command.lib.info": "Comment obtenir Made in Heaven :\n1. Avec Whitesnake, portez l'Os de DIO dans votre inventaire et tuez %s criminels.\n2. Placez l'os plein en main secondaire et maintenez 14 Formules à Détermination niveau 4 pour évoluer en C-Moon.\n3. À Détermination niveau 4, maintenez Quête du Paradis et atteignez les coordonnées affichées pour évoluer en Made in Heaven.",
+  "heaven.chat.quest": "La singularité est en %s %s %s",
+  "commands.rotp_waytoheaven.bone.success": "Donné à %s joueur(s) un os contenant %s âme(s) de pécheur",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance": "Os de DIO, pyramides du désert (%)",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance.tooltip": "Chance par coffre."
+}

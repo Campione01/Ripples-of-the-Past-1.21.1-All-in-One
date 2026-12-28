@@ -1,9 +1,16 @@
 package rotp.addons.tickettoride;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.HitAnswerExemptions;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandDamageContext;
@@ -32,6 +39,8 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
@@ -52,6 +61,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -185,8 +195,8 @@ public final class TicketToRideEvents {
                 && TearsWoundService.isMarked(marked)
                 && marked.getRandom().nextFloat() < WOUND_RECOIL_CHANCE) {
             try (var running = StandDamageContext.enter(TearsHazardService.markersStand(marked))) {
-                marked.hurt(marked.damageSources().generic(),
-                        event.getAmount() * WOUND_RECOIL_MULTIPLIER);
+                Elements.hurtAs(marked, DamageTypes.GENERIC,
+                        event.getAmount() * WOUND_RECOIL_MULTIPLIER, null, null);
             }
             marked.playSound(
                     SoundEvents.PLAYER_HURT,
@@ -200,7 +210,8 @@ public final class TicketToRideEvents {
                 resolveLivingAttacker(event.getSource());
 
         LivingEntity protector =
-                LoveTrainService.protector(target);
+                HitAnswerExemptions.isExempt(target, event.getSource())
+                        ? null : LoveTrainService.protector(target);
         if (protector != null) {
             event.setCanceled(true);
             // 1.16 onLivingAttack: the hit lands on a random bystander
@@ -240,6 +251,13 @@ public final class TicketToRideEvents {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onHarmAdded(MobEffectEvent.Added event) {
+        if (!event.getEntity().level().isClientSide()) {
+            LoveTrainService.keepCrossedEffect(event);
+        }
+    }
+
     // 1.16 LoveTrainEventHandler.onKnockback (LOWEST)
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onKnockback(LivingKnockBackEvent event) {
@@ -248,11 +266,26 @@ public final class TicketToRideEvents {
         }
     }
 
+    @SubscribeEvent
+    public static void onTearsHazardDetonate(ExplosionEvent.Detonate event) {
+        Entity hazard = event.getExplosion().getDirectSourceEntity();
+        if ((hazard instanceof PrimedTnt || hazard instanceof Creeper)
+                && event.getLevel() instanceof ServerLevel level) {
+            // TNT lit near a marked victim names that victim as its vanilla owner.
+            UUID marker = TearsHazardService.hazardMarker(hazard);
+            if (marker != null) {
+                StandBlockBreaking.attribute(event.getExplosion(), TearsHazardService.resolveMarker(level, marker));
+            }
+        }
+    }
+
     // 1.16 LoveTrainEventHandler.onExplosion (LOWEST): no blast push
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onExplosion(ExplosionEvent.Detonate event) {
         event.getAffectedEntities().removeIf(entity ->
                 entity instanceof LivingEntity living
+                        && !HitAnswerExemptions.isExempt(
+                                living, event.getExplosion().damageSource)
                         && LoveTrainService.isProtected(living));
     }
 
@@ -286,6 +319,9 @@ public final class TicketToRideEvents {
                         instanceof LivingEntity target)
                 // 1.16 removed projectiles only at Love Train holders
                 || !LoveTrainService.isActive(target)) {
+            return;
+        }
+        if (LoveTrainService.crosses(target, projectile)) {
             return;
         }
         projectile.discard();
@@ -440,6 +476,8 @@ public final class TicketToRideEvents {
                         && !e.hasEffect(TicketToRideAddon.LOVE_TRAIN)
                         && !e.hasEffect(
                                 TicketToRideAddon.SHARED_LOVE_TRAIN));
+        candidates.removeIf(bystander -> LoveTrainService.isUntouchable(
+                bystander, protector, Kind.VITALS));
         if (candidates.isEmpty()) {
             return;
         }

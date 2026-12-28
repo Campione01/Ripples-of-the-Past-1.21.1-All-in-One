@@ -16,8 +16,10 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.addons.twoh.overwrite.conversion.sounds.MorphSounds;
 import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.client.render.PlayerFormRenderer;
 
 /**
  * The morph's client (ADDENDUM-61 M6): the synced forms read for the voices and the local player's movement, the
@@ -33,6 +35,7 @@ public final class MorphClient {
         @SubscribeEvent
         public static void clientSetup(FMLClientSetupEvent event) {
             MorphSounds.installClient(MorphClientState::type);
+            event.enqueueWork(() -> PlayerFormRenderer.registerStyle(ConversionMorphs.SOURCE, body -> {}, MorphDragonPose::follow));
         }
     }
 

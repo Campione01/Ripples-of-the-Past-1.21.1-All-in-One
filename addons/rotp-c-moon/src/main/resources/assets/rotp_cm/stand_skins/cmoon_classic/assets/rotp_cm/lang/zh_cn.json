@@ -25,7 +25,5 @@
     "rotp_cm.configuration.section.rotp.cm.common.toml":  "通用设置",
     "rotp_cm.configuration.section.rotp.cm.common.toml.title":  "新月通用配置",
     "rotp_cm.configuration.defaultInversionDamage":  "翻转效果等级",
-    "rotp_cm.configuration.defaultInversionDamage.tooltip":  "新月的普通攻击造成翻转时使用的效果等级。",
-    "rotp_cm.configuration.defaultHeartInversionDamage":  "心脏翻转效果等级",
-    "rotp_cm.configuration.defaultHeartInversionDamage.tooltip":  "终结技“心脏翻转”造成翻转时使用的效果等级。"
+    "rotp_cm.configuration.defaultHeartInversionDamage":  "心脏翻转效果等级"
 }

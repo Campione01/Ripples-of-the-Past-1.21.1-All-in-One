@@ -3,13 +3,16 @@ package rotp.addons.twoh.overwrite.race;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import org.jetbrains.annotations.Nullable;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,13 +20,14 @@ import net.neoforged.neoforge.common.NeoForge;
 import rotp.addons.twoh.RealityOverwriteEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.overwrite.HostileWrites;
 import rotp.addons.twoh.overwrite.OverwriteCost;
-import rotp.addons.twoh.overwrite.OverwriteDefinitions;
+import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.RealmPrice;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Params;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Status;
-import rotp.addons.twoh.overwrite.race.RaceOrder.Operation;
 import rotp.addons.twoh.overwrite.race.RaceOverwrites.Code;
+import rotp.addons.twoh.realm.RealmPricing;
 import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.api.entity.EntityWeaknesses.Definition;
 import rotp.core.api.entity.EntityWeaknesses.Grade;
@@ -48,8 +52,16 @@ public final class RaceWeaknesses {
             ResourceLocation.parse("rotp_ul:stone_form_pickaxe"));
 
     public record Entry(ResourceLocation id, Component name, List<Grade> grades, @Nullable ResourceLocation current) {}
-    public record Order(ResourceLocation weakness, ResourceLocation grade) {}
-    public record Quote(Code code, long souls, int chargeTicks, @Nullable ResourceLocation prior, @Nullable UUID previousWriter) {}
+    /** @param permanent written in his own Dark Dimension it lasts, for the full price */
+    public record Order(ResourceLocation weakness, ResourceLocation grade, boolean permanent) {
+        public Order(ResourceLocation weakness, ResourceLocation grade) {
+            this(weakness, grade, false);
+        }
+    }
+
+    /** @param arena the Dark Dimension it is to end with; empty if it lasts */
+    public record Quote(Code code, long souls, @Nullable ResourceLocation prior, @Nullable UUID previousWriter,
+            Optional<UUID> arena) {}
     private record Plan(Quote quote, @Nullable Query immunity) {}
 
     private RaceWeaknesses() {}
@@ -82,9 +94,11 @@ public final class RaceWeaknesses {
                     TwohSoulEnergy.add(author, price);
                     return Code.WRONG_POWER;
                 }
-                var base = previous.isPresent() ? previous.get().previous() : before;
-                long total = OverwriteCost.sumAssignmentSouls(previous.map(WeaknessWrites.Row::paid).orElse(0L), price);
-                writes.put(target.getUUID(), order.weakness(), new WeaknessWrites.Row(UUID.randomUUID(), author.getUUID(), base, order.grade(), total));
+                var over = ArenaBound.over(previous, WeaknessWrites.Row::arena, plan.quote().arena());
+                var base = over.former().isPresent() ? over.former().get().previous() : before;
+                long total = OverwriteCost.sumAssignmentSouls(over.added().map(WeaknessWrites.Row::paid).orElse(0L), price);
+                writes.put(target.getUUID(), order.weakness(), new WeaknessWrites.Row(UUID.randomUUID(), author.getUUID(), base, order.grade(), total,
+                        author.server.overworld().getGameTime(), over.bound()));
             } catch (RuntimeException failure) {
                 TwohSoulEnergy.add(author, price);
                 if (order.grade().equals(EntityWeaknesses.recorded(target).get(order.weakness()))) {
@@ -101,6 +115,7 @@ public final class RaceWeaknesses {
     private static Plan prepare(ServerPlayer author, LivingEntity target, Order order) {
         Code access = RaceOverwrites.validateTarget(author, target, ID, false);
         if (access != Code.OK) return reject(access);
+        if (HostileWrites.hasWholeCorpse(author, target)) return reject(Code.PROTECTED);
         if (CHANGING.contains(target.getUUID())) return reject(Code.TARGET_LOST);
         var definition = EntityWeaknesses.definition(order.weakness());
         if (definition == null || !definition.hasGrade(order.grade()) || !definition.applies().test(target)) return reject(Code.WRONG_POWER);
@@ -118,10 +133,11 @@ public final class RaceWeaknesses {
         }
         var query = new Query(target, author, PowerClass.STAND, ID, Kind.STATE, Intent.BENEFICIAL, false, null);
         if (PowerEffectImmunity.test(query) != Verdict.PASS) return reject(Code.IMMUNE);
-        long price = RacePricing.quote(author, target, base(order, before), true);
+        var realm = RealmPricing.written(author, RealmPrice.BOUND, target, null, order.permanent());
+        long price = realm.of(RacePricing.quote(author, target, base(order, before), true));
         var currentWrite = WeaknessWrites.get(author.server).find(target.getUUID(), order.weakness());
-        return new Plan(new Quote(Code.OK, price, costs().requiredTicks(price), before,
-                currentWrite.map(WeaknessWrites.Row::id).orElse(null)), query);
+        return new Plan(new Quote(Code.OK, price, before,
+                currentWrite.map(WeaknessWrites.Row::id).orElse(null), realm.binding()), query);
     }
 
     static ResourceLocation limitId(ResourceLocation weakness) {
@@ -139,8 +155,7 @@ public final class RaceWeaknesses {
         return HALF.equals(prior) ? 330 : 650;
     }
 
-    private static Plan reject(Code code) { return new Plan(new Quote(code, 0, 0, null, null), null); }
-    private static OverwriteCost costs() { return new OverwriteCost(OverwriteDefinitions.current().tuning()); }
+    private static Plan reject(Code code) { return new Plan(new Quote(code, 0, null, null, Optional.empty()), null); }
 
     public static Code restore(ServerPlayer author, LivingEntity target, ResourceLocation weakness) {
         var restore = TheWorldOverHeavenAddon.id("restore_truth");
@@ -166,29 +181,64 @@ public final class RaceWeaknesses {
         if (!currentMatches(target, weakness, row) || !CHANGING.add(target.getUUID())) return false;
         try {
             if (!writeGrade(target, weakness, row.previous())) return false;
-            writes.remove(target.getUUID(), weakness);
+            covered(row).ifPresentOrElse(lasting -> writes.put(target.getUUID(), weakness, lasting),
+                    () -> writes.remove(target.getUUID(), weakness));
             return true;
         } finally { CHANGING.remove(target.getUUID()); }
+    }
+
+    private static Optional<WeaknessWrites.Row> covered(WeaknessWrites.Row row) {
+        return row.arena().flatMap(ArenaBound::covered);
     }
 
     private static boolean writeGrade(LivingEntity target, ResourceLocation weakness, @Nullable ResourceLocation grade) {
         return grade == null ? EntityWeaknesses.clearSuppression(target, weakness) : EntityWeaknesses.setSuppression(target, weakness, grade);
     }
 
-    static void restoreSystem(LivingEntity target, ServerLevel level) {
+    /** An operator's undo. Where something else has set the grade since, only the record is left to end. */
+    static boolean revoke(LivingEntity target, ResourceLocation weakness, WeaknessWrites.Row row) {
+        var writes = WeaknessWrites.get(((ServerLevel) target.level()).getServer());
+        if (currentMatches(target, weakness, row)) return restoreOne(writes, target, weakness, row);
+        writes.remove(target.getUUID(), weakness);
+        return true;
+    }
+
+    static void restoreSystem(LivingEntity target, ServerLevel level, Predicate<UUID> ofWriter) {
         var writes = WeaknessWrites.get(level.getServer());
-        writes.forTarget(target.getUUID()).forEach((weakness, row) -> restoreOne(writes, target, weakness, row));
+        writes.forTarget(target.getUUID()).forEach((weakness, row) -> {
+            if (ofWriter.test(row.author()) && restoreOne(writes, target, weakness, row)) {
+                covered(row).filter(lasting -> ofWriter.test(lasting.author()))
+                        .ifPresent(lasting -> restoreOne(writes, target, weakness, lasting));
+            }
+        });
+    }
+
+    /** Gives back the weaknesses that were taken away until this arena closes. */
+    static void endRealm(LivingEntity target, UUID session) {
+        if (!(target.level() instanceof ServerLevel level)) return;
+        var writes = WeaknessWrites.existing(level.getServer());
+        if (writes == null) return;
+        writes.forTarget(target.getUUID()).forEach((weakness, row) -> {
+            if (row.arena().filter(arena -> arena.session().equals(session)).isPresent()) revoke(target, weakness, row);
+        });
+    }
+
+    /** Whether a weakness of this being is overwritten. */
+    public static boolean knows(MinecraftServer server, UUID being) {
+        return !WeaknessWrites.get(server).forTarget(being).isEmpty();
+    }
+
+    /** Ends the rows of a being that will not come back. */
+    public static void forget(MinecraftServer server, UUID being) {
+        WeaknessWrites.get(server).drop(being);
+    }
+
+    /** For a being that was just read from the disk: it and its rows can be from different moments if the server died. */
+    static void settle(LivingEntity target) {
+        if (!(target.level() instanceof ServerLevel level)) return;
+        var writes = WeaknessWrites.existing(level.getServer());
+        if (writes != null) writes.settle(target.getUUID(), EntityWeaknesses.recorded(target));
     }
 
     static void registerForHistory() { WeaknessWrites.registerForHistory(); }
-
-    static void importLegacy(LivingEntity target, ServerLevel level, Operation operation, ResourceLocation weakness, ResourceLocation grade) {
-        if (!RaceRecords.active(target, operation) || EntityWeaknesses.recorded(target).containsKey(weakness)) return;
-        var row = RaceRecords.find(target, operation).orElseThrow();
-        if (EntityWeaknesses.setSuppression(target, weakness, grade)) {
-            WeaknessWrites.get(level.getServer()).put(target.getUUID(), weakness,
-                    new WeaknessWrites.Row(UUID.randomUUID(), row.getUUID("Author"), null, grade, Math.max(0, row.getLong("Paid"))));
-            RaceRecords.remove(target, operation);
-        }
-    }
 }

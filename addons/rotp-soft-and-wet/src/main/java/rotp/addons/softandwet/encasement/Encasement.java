@@ -37,6 +37,8 @@ import rotp.addons.softandwet.SoftAndWetTuning;
 import rotp.addons.softandwet.entity.EncasementBubbleEntity;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 
 public final class Encasement {
     // Client and server copies have the same entity id in an integrated server.
@@ -64,8 +66,11 @@ public final class Encasement {
         if (bubble == null) {
             return null;
         }
-        Vec3 centre = user.getEyePosition().add(user.getLookAngle().scale(SoftAndWetTuning.ENCASE_PLACE_DISTANCE));
-        bubble.setPos(centre.subtract(0, SoftAndWetTuning.ENCASE_PLACED_SIZE / 2, 0));
+        StandUserSize.Snapshot size = StandUserSize.stand(user);
+        bubble.setPlacedScale(size.moveSizeScale());
+        Vec3 centre = user.getEyePosition().add(user.getLookAngle().scale(
+                SoftAndWetTuning.ENCASE_PLACE_DISTANCE * size.reachScale()));
+        bubble.setPos(centre.subtract(0, bubble.getBbHeight() / 2, 0));
         if (!level.noCollision(bubble) || !level.addFreshEntity(bubble)) {
             return null;
         }
@@ -87,7 +92,8 @@ public final class Encasement {
 
     public static boolean enter(EncasementBubbleEntity bubble, Player target) {
         LivingEntity user = bubble.getOwner();
-        if (user == null || !bubble.isPlaced() || target.isSpectator()
+        // borrowed hands are in no world: the bubble would close around nobody
+        if (user == null || !bubble.isPlaced() || target.isSpectator() || target instanceof EntityAsPlayerWrapper
                 || !target.canInteractWithEntity(bubble, 0) || PerceptionBlockers.isBlocked(target, bubble)) {
             return false;
         }
@@ -192,7 +198,8 @@ public final class Encasement {
         for (EncasementBubbleEntity bubble : event.getLevel().getEntitiesOfClass(
                 EncasementBubbleEntity.class, event.getRegion().inflate(SoftAndWetTuning.ENCASE_WRAPPED_SIZE))) {
             Entity affected = bubble.isPlaced() ? bubble : bubble.getOccupant();
-            if (event.isInRange(affected) && !event.isCaster(bubble.ownerId()) && !event.isCastersOwn(bubble)) {
+            if (event.isInRange(affected) && !event.isCaster(bubble.ownerId()) && !event.isCastersOwn(bubble)
+                    && !(event.sparesHelp() && bubble.isFriendly())) {
                 bubble.pop(event);
             }
         }

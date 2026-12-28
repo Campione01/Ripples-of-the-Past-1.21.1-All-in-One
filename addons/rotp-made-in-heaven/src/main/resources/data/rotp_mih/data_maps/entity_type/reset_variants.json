@@ -1,0 +1,17 @@
+{
+  "values": {
+    "minecraft:husk": "minecraft:zombie",
+    "minecraft:stray": "minecraft:skeleton",
+    "minecraft:villager": "rotp_mih:reroll",
+    "minecraft:sheep": "rotp_mih:reroll",
+    "minecraft:horse": "rotp_mih:reroll",
+    "minecraft:cat": "rotp_mih:reroll",
+    "minecraft:wolf": "rotp_mih:reroll",
+    "minecraft:rabbit": "rotp_mih:reroll",
+    "minecraft:fox": "rotp_mih:reroll",
+    "minecraft:parrot": "rotp_mih:reroll",
+    "minecraft:llama": "rotp_mih:reroll",
+    "minecraft:axolotl": "rotp_mih:reroll",
+    "minecraft:frog": "rotp_mih:reroll"
+  }
+}

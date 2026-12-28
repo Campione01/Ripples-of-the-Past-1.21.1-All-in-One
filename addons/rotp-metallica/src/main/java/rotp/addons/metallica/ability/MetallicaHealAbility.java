@@ -66,7 +66,10 @@ public final class MetallicaHealAbility
                     REGENERATION_AMPLIFIER,
                     false,
                     false,
-                    true));
+                    false));
+            if (MetallicaAddon.HAS_ANUBIS) {
+                AnubisBond.mend(user);
+            }
             // 1.16 performed the heal before its debit, even at low stamina.
             StandAbilityStamina.consume(
                     (Ability) healAbility,

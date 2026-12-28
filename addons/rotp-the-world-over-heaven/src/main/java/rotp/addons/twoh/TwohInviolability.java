@@ -78,15 +78,15 @@ public final class TwohInviolability {
     }
 
     static boolean start(ServerPlayer player, StandEntity stand, OverwriteOperationDefinition definition,
-            Function<ServerPlayer, Limits> resolveLimits) {
-        if (!TwohOverwriteRuntime.available(player) || !stand.isAlive()
+            Function<ServerPlayer, Limits> resolveLimits, int holdSeconds) {
+        if (holdSeconds < 0 || !TwohOverwriteRuntime.available(player) || !stand.isAlive()
                 || process(player) != null || stand != summonedStand(player)) {
             return false;
         }
         var opening = payment(player, BigDecimal.valueOf(definition.openingCost()), BigDecimal.ZERO);
         RUNNING.put(player, new Running(nextProcessId++, stand.getUUID(), player.level().dimension(), definition.id(),
                 resolveLimits, resolveLimits.apply(player).enabled("all_attacks"), player.level().getGameTime(),
-                opening.carry()));
+                holdSeconds, opening.carry()));
         return true;
     }
 
@@ -96,9 +96,10 @@ public final class TwohInviolability {
         if (definition == null) {
             return null;
         }
-        int elapsedSeconds = (int) Math.min(Integer.MAX_VALUE, Math.max(0L,
-                (player.level().getGameTime() - active.started) / SECOND));
-        return new Process(active.id, active.operation, maintenance(player, active, definition).souls(), elapsedSeconds);
+        long now = player.level().getGameTime();
+        int elapsedSeconds = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, (now - active.started) / SECOND));
+        return new Process(active.id, active.operation, maintenance(player, active, definition).souls(), elapsedSeconds,
+                active.endAt == 0 ? -1 : Math.max(0, active.endAt - now));
     }
 
     public static boolean end(ServerPlayer player, long id) {
@@ -111,9 +112,7 @@ public final class TwohInviolability {
     }
 
     public static void clear(ServerPlayer player) {
-        if (RUNNING.remove(player) != null) {
-            TwohPayloads.syncOverwrites(player);
-        }
+        RUNNING.remove(player);
     }
 
     /** Returns whether the running process owns this hit's defense slot, including hits it leaves to the game. */
@@ -128,11 +127,18 @@ public final class TwohInviolability {
             return false;
         }
         StandEntity stand = summonedStand(player);
-        if (activeDefinition(player, active, stand) == null) {
+        var definition = activeDefinition(player, active, stand);
+        if (definition == null) {
             clear(player);
             return false;
         }
         if (target != owner && target != stand) {
+            return false;
+        }
+        long now = player.level().getGameTime();
+        // a second already due is paid before the hit, which may then find too few souls left
+        active.settle(player, definition, now);
+        if (RUNNING.get(player) != active) {
             return false;
         }
 
@@ -172,14 +178,7 @@ public final class TwohInviolability {
             clear(player);
             return;
         }
-        long now = player.level().getGameTime();
-        if (now >= active.nextPaymentTick) {
-            if (!pay(player, active, maintenance(player, active, definition))) {
-                clear(player);
-                return;
-            }
-            active.nextPaymentTick = now + SECOND;
-        }
+        active.settle(player, definition, player.level().getGameTime());
     }
 
     private static @Nullable StandEntity summonedStand(ServerPlayer player) {
@@ -235,11 +234,13 @@ public final class TwohInviolability {
         final Function<ServerPlayer, Limits> resolveLimits;
         final boolean allAttacks;
         final long started;
+        final long endAt;
         long nextPaymentTick;
         BigDecimal carry;
 
         Running(long id, UUID stand, ResourceKey<Level> dimension, ResourceLocation operation,
-                Function<ServerPlayer, Limits> resolveLimits, boolean allAttacks, long started, BigDecimal carry) {
+                Function<ServerPlayer, Limits> resolveLimits, boolean allAttacks, long started, int holdSeconds,
+                BigDecimal carry) {
             this.id = id;
             this.stand = stand;
             this.dimension = dimension;
@@ -247,8 +248,29 @@ public final class TwohInviolability {
             this.resolveLimits = resolveLimits;
             this.allAttacks = allAttacks;
             this.started = started;
+            this.endAt = holdSeconds == 0 ? 0 : started + (long) holdSeconds * SECOND;
             this.nextPaymentTick = started + SECOND;
             this.carry = carry;
+        }
+
+        boolean expired(long now) {
+            return endAt != 0 && now >= endAt;
+        }
+
+        void settle(ServerPlayer player, OverwriteOperationDefinition definition, long now) {
+            // A hit can reach the deadline before PlayerTick.Post. The elapsed second is still due. Seconds are counted
+            // from the start, and every one that passed while his ticks were held (a time stop) is due at once.
+            long due = endAt == 0 ? now : Math.min(now, endAt);
+            while (due >= nextPaymentTick) {
+                if (!pay(player, this, maintenance(player, this, definition))) {
+                    end(player, id);
+                    return;
+                }
+                nextPaymentTick += SECOND;
+            }
+            if (expired(now)) {
+                end(player, id);
+            }
         }
     }
 }

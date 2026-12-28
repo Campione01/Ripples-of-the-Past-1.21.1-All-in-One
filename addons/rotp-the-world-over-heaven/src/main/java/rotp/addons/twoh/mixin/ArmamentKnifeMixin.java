@@ -14,7 +14,6 @@ abstract class ArmamentKnifeMixin {
     @WrapOperation(method = "onHitEntity", at = @At(value = "INVOKE", target =
             "Lrotp/core/util/functions/DamageUtil;hurtThroughInvulTicks(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/damagesource/DamageSource;F)Z"))
     private boolean twoh$knifeHit(Entity target, DamageSource source, float amount, Operation<Boolean> original) {
-        DamageSource routed = TwohTrueDamage.forDirectAttack(target, source);
-        return routed != null && original.call(target, routed, amount);
+        return TwohTrueDamage.directHit(target, source, amount, original);
     }
 }

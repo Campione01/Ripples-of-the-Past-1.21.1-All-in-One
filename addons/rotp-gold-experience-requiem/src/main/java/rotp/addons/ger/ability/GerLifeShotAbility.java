@@ -2,10 +2,13 @@ package rotp.addons.ger.ability;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 
 import rotp.core.api.creature.LifeformBudgets;
 import rotp.core.api.creature.LifeformPoints;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -266,7 +269,8 @@ public final class GerLifeShotAbility extends StandEntityAbility {
             Vec3 start = stand.getEyePosition();
             Vec3 aimStart = owner.getEyePosition();
             Vec3 rawEnd = aimStart.add(
-                    direction.scale(LEGACY_RANGE));
+                    direction.scale(LEGACY_RANGE
+                            * StandUserSize.of(stand).rangeScale()));
             Vec3 end = traceToBlockAllowingTranslucent(
                     level,
                     owner,
@@ -275,36 +279,35 @@ public final class GerLifeShotAbility extends StandEntityAbility {
 
             List<BeamHit> hits = new ArrayList<>();
             AABB search = new AABB(start, end).inflate(1.0D);
-            for (Entity entity : level.getEntities(
-                    stand,
-                    search,
-                    candidate -> candidate
-                                    instanceof LivingEntity living
-                            && living != owner
-                            && living.isAlive()
-                            && living.isPickable())) {
-                LivingEntity living = (LivingEntity) entity;
+            for (Entity entity : TargetContacts.candidates(level, stand, search, Entity::isPickable)) {
+                if (!(TargetContacts.owner(entity) instanceof LivingEntity living)
+                        || living == owner || !living.isAlive()) {
+                    continue;
+                }
                 Vec3 delta = end.subtract(start);
                 double lengthSqr = delta.lengthSqr();
                 double projection = projectionT(
                         start,
                         delta,
                         lengthSqr,
-                        living.getBoundingBox().getCenter());
+                        entity.getBoundingBox().getCenter());
                 if (projection < 0.0D || projection > 1.0D) {
                     continue;
                 }
                 Vec3 closest = start.add(delta.scale(projection));
                 if (distanceToAabbSqr(
-                        living.getBoundingBox(),
+                        entity.getBoundingBox(),
                         closest) <= 0.5625D) {
-                    hits.add(new BeamHit(living, projection));
+                    hits.add(new BeamHit(entity, living, projection));
                 }
             }
             hits.sort(Comparator.comparingDouble(BeamHit::distanceSqr));
+            // Only the first intersection with each body counts toward the beam limit.
+            var seen = new HashSet<LivingEntity>();
+            hits.removeIf(hit -> !seen.add(hit.target()));
             if (hits.size() > LEGACY_MAX_HITS) {
                 end = getEntityBeamEnd(
-                        hits.get(LEGACY_MAX_HITS - 1).target(),
+                        hits.get(LEGACY_MAX_HITS - 1).contact(),
                         start,
                         end);
             }
@@ -323,7 +326,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
                 // Stand damage multiplier and Stand-only rules never applied.
                 // Requiem's type keeps those rules and cannot be avoided.
                 GerUnavoidableDamage.deal(
-                        hit.target(),
+                        hit.contact(),
                         GerDamageTypes.source(
                                 level,
                                 GerDamageTypes.REQUIEM_LIFE_SHOT,
@@ -422,7 +425,7 @@ public final class GerLifeShotAbility extends StandEntityAbility {
         }
 
         private static Vec3 getEntityBeamEnd(
-                LivingEntity entity,
+                Entity entity,
                 Vec3 start,
                 Vec3 end) {
             Vec3 delta = end.subtract(start);
@@ -517,5 +520,5 @@ public final class GerLifeShotAbility extends StandEntityAbility {
     }
 
     private record BeamHit(
-            LivingEntity target, double distanceSqr) {}
+            Entity contact, LivingEntity target, double distanceSqr) {}
 }

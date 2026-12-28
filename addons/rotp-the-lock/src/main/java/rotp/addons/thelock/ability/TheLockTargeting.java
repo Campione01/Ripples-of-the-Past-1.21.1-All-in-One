@@ -2,13 +2,18 @@ package rotp.addons.thelock.ability;
 
 import java.util.Optional;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.thelock.TheLockAddon;
 import rotp.addons.thelock.entity.TheLockStandEntity;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -35,6 +40,27 @@ public final class TheLockTargeting {
         return stateTarget(raytraceRawTarget(user));
     }
 
+    // As in 1.16, check the entity under the crosshair before resolving
+    // a Stand to its user or checking the action's own target conditions.
+    static boolean rejectDistantTarget(
+            LivingEntity user, LivingEntity rawTarget) {
+        if (rawTarget == null || ActionTargetRange.isEntityWithinRange(
+                ActionTargetRange.standPerformer(user), rawTarget,
+                pressRangeSq(user))) {
+            return false;
+        }
+        if (user instanceof Player player) {
+            player.displayClientMessage(
+                    ConditionCheck.message("target_too_far"), true);
+        }
+        return true;
+    }
+
+    static double pressRangeSq(LivingEntity user) {
+        return ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                * Mth.square(StandUserSize.stand(user).reachScale());
+    }
+
     public static LivingEntity stateTarget(
             LivingEntity target) {
         if (target instanceof StandEntity stand
@@ -49,7 +75,8 @@ public final class TheLockTargeting {
         Level level = user.level();
         Vec3 start = user.getEyePosition();
         Vec3 direction = user.getLookAngle();
-        Vec3 fullEnd = start.add(direction.scale(TARGET_RANGE));
+        Vec3 fullEnd = start.add(direction.scale(
+                TARGET_RANGE * StandUserSize.stand(user).rangeScale()));
         BlockHitResult blockHit = level.clip(new ClipContext(
                 start,
                 fullEnd,

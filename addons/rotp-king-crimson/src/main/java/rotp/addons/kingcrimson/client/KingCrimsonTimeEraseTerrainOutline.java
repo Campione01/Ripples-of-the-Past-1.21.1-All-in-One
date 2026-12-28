@@ -5,13 +5,11 @@ import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 
 import org.joml.Matrix4f;
-import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GL31;
-import org.lwjgl.opengl.GL33;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.slf4j.Logger;
@@ -35,6 +33,7 @@ import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
+import rotp.addons.kingcrimson.client.gl.GlInstancing;
 import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterPackRouter;
 import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterVoidDepth;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPackRoute;
@@ -181,7 +180,9 @@ public final class KingCrimsonTimeEraseTerrainOutline {
     }
 
     private static void createBuffers() {
-        if (!GL.getCapabilities().OpenGL33) throw new IllegalStateException("Instanced drawing needs OpenGL 3.3");
+        if (!GlInstancing.available()) {
+            throw new IllegalStateException("Instanced drawing needs OpenGL 3.3 or ARB_instanced_arrays");
+        }
         BufferUploader.reset();
         edgeBuffer = GL15.glGenBuffers();
         faceBuffer = GL15.glGenBuffers();
@@ -196,10 +197,10 @@ public final class KingCrimsonTimeEraseTerrainOutline {
         GlStateManager._glBindBuffer(GL15.GL_ARRAY_BUFFER, buffer);
         GL20.glEnableVertexAttribArray(0);
         GL20.glVertexAttribPointer(0, 3, GL11.GL_FLOAT, false, SEGMENT_BYTES, 0L);
-        GL33.glVertexAttribDivisor(0, 1);
+        GlInstancing.perInstance(0);
         GL20.glEnableVertexAttribArray(1);
         GL20.glVertexAttribPointer(1, 4, GL11.GL_FLOAT, false, SEGMENT_BYTES, 3L * Float.BYTES);
-        GL33.glVertexAttribDivisor(1, 1);
+        GlInstancing.perInstance(1);
         return array;
     }
 
@@ -302,6 +303,7 @@ public final class KingCrimsonTimeEraseTerrainOutline {
             if (sampled) {
                 RenderSystem.disableDepthTest();
             } else {
+                rotp.core.client.postfx.SceneDepth.restoreMainDepth();
                 RenderSystem.enableDepthTest();
                 RenderSystem.depthFunc(GL11.GL_LEQUAL);
             }

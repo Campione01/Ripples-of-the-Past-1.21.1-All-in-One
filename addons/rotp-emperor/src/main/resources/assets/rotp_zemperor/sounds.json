@@ -13,6 +13,13 @@
       "rotp_zemperor:stand/shot_2"
     ]
   },
+  "emp_guided_shot": {
+    "subtitle": "rotp_zemperor.subtitle.emp_shot",
+    "sounds": [
+      "rotp_zemperor:stand/guided_shot_1",
+      "rotp_zemperor:stand/guided_shot_2"
+    ]
+  },
   "emp_summon": {
     "subtitle": "rotp_zemperor.subtitle.emp_summon",
     "sounds": [

@@ -13,6 +13,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderArmEvent;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.client.event.RenderNameTagEvent;
@@ -45,14 +46,16 @@ public final class KhnumClientGameEvents {
     @SubscribeEvent
     public static void renderFirstPersonArm(
             RenderArmEvent event) {
-        float partialTick = Minecraft.getInstance()
+        Minecraft minecraft = Minecraft.getInstance();
+        float partialTick = minecraft
                 .getTimer()
                 .getGameTimeDeltaPartialTick(true);
-        int light = Minecraft.getInstance()
+        int light = minecraft
                 .getEntityRenderDispatcher()
                 .getPackedLightCoords(
                         event.getPlayer(), partialTick);
-        if (KhnumDisguiseLayer.renderFirstPersonReplacement(
+        if (minecraft.getCameraEntity() == minecraft.player
+                && KhnumDisguiseLayer.renderFirstPersonReplacement(
                 event.getPlayer(),
                 event.getArm(),
                 event.getPoseStack(),
@@ -60,6 +63,14 @@ public final class KhnumClientGameEvents {
                 light,
                 partialTick)) {
             event.setCanceled(true);
+        }
+    }
+
+    // Restore a shared player renderer before a replacement render can cancel the event.
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void syncPlayerShadow(RenderPlayerEvent.Pre event) {
+        if (event.getEntity() instanceof AbstractClientPlayer player) {
+            KhnumDisguiseLayer.syncShadow(event.getRenderer(), player, event.getPartialTick());
         }
     }
 
@@ -95,6 +106,11 @@ public final class KhnumClientGameEvents {
                         event.getMultiBufferSource(), event.getPackedLight(), event.getPartialTick())) {
             event.setCanceled(true);
         }
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(ClientTickEvent.Post event) {
+        KhnumDisguiseLayer.tickGolemSwings();
     }
 
     @SubscribeEvent

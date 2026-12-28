@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -222,7 +223,8 @@ public final class TicketToRideDiagnostics {
                         + elapsed
                                 * LoveTrainService.RADIUS_PER_TICK,
                 LoveTrainService.INITIAL_RADIUS,
-                LoveTrainService.MAX_RADIUS);
+                LoveTrainService.MAX_RADIUS)
+                * StandUserSize.moveSizeScale(user);
         boolean stateCleared = state == null
                 || startedAt == 0L && expiresAt == 0L;
         return new LoveTrainSnapshot(

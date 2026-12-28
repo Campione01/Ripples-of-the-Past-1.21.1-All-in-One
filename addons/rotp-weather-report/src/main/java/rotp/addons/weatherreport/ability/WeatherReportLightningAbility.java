@@ -1,5 +1,6 @@
 package rotp.addons.weatherreport.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -198,6 +199,7 @@ public final class WeatherReportLightningAbility
     private static Vec3 targetPosition(
             LivingEntity user, StandEntity ownStand) {
         return WeatherReportAim.hitLocation(
-                user, RANGE, entity -> entity != ownStand);
+                user, RANGE * StandUserSize.stand(user).rangeScale(),
+                entity -> entity != ownStand);
     }
 }

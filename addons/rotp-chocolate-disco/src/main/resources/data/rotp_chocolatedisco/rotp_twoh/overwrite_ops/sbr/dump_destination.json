@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "projectile",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["area"],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 2,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_chocolatedisco:grid"
+  },
+  "voice": "release",
+  "category": "world",
+  "realm_price": "none"
+}

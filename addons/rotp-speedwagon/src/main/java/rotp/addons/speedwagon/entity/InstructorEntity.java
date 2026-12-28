@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 
 import rotp.addons.speedwagon.SpeedwagonAddon;
 import rotp.addons.speedwagon.power.SpeedwagonTeaching;
@@ -53,7 +54,9 @@ public final class InstructorEntity extends Mob implements Npc {
     @Override
     protected InteractionResult mobInteract(
             Player player, InteractionHand hand) {
-        if (hand != InteractionHand.MAIN_HAND) {
+        // what borrowed hands learn is gone with them
+        if (hand != InteractionHand.MAIN_HAND
+                || player instanceof EntityAsPlayerWrapper) {
             return super.mobInteract(player, hand);
         }
         if (!level().isClientSide()

@@ -6,6 +6,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 public final class YellowTemperanceConfig {
     public static final ModConfigSpec SPEC;
+    public static final ModConfigSpec CLIENT_SPEC;
 
     public static final ModConfigSpec.IntValue EROSION_TRIGGER_TICKS;
     public static final ModConfigSpec.IntValue EROSION_RESET_DURATION;
@@ -45,8 +46,6 @@ public final class YellowTemperanceConfig {
             STAND_DISGUISE_BLACKLIST;
     public static final ModConfigSpec.DoubleValue
             DISGUISE_STAND_TRANSITION_TICKS;
-    public static final ModConfigSpec.ConfigValue<List<? extends String>>
-            STAND_PORTRAIT_NAMESPACES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -79,19 +78,6 @@ public final class YellowTemperanceConfig {
                 "maximumReduction", 0.98D, 0.1D, 1.0D);
         BLOCK_PROTECTION_LEVEL = builder.defineInRange(
                 "blockLevel", 4, 0, 255);
-        builder.pop();
-
-        builder.push("client");
-        ENABLE_FOOD_BAR_OVERLAY = builder.define(
-                "enableFoodBarOverlay", true);
-        ENABLE_APPLE_SKIN_INTEGRATION = builder.define(
-                "enableAppleSkinIntegration", true);
-        SHOW_MANGA_SLIME = builder.define(
-                "showMangaSlime", false);
-        STAND_PORTRAIT_NAMESPACES = builder.defineList(
-                "standPortraitNamespaces",
-                List.of("rotp_extra_dg"),
-                value -> value instanceof String);
         builder.pop();
 
         builder.push("disguise");
@@ -135,6 +121,23 @@ public final class YellowTemperanceConfig {
         builder.pop();
 
         SPEC = builder.build();
+    }
+
+    // Only this client's HUD and renderers read these, so they live in the
+    // player's own file: a server's common file would set them for nobody.
+    static {
+        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
+
+        builder.push("client");
+        ENABLE_FOOD_BAR_OVERLAY = builder.define(
+                "enableFoodBarOverlay", true);
+        ENABLE_APPLE_SKIN_INTEGRATION = builder.define(
+                "enableAppleSkinIntegration", true);
+        SHOW_MANGA_SLIME = builder.define(
+                "showMangaSlime", false);
+        builder.pop();
+
+        CLIENT_SPEC = builder.build();
     }
 
     private YellowTemperanceConfig() {}

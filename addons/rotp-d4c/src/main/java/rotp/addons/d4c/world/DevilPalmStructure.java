@@ -50,6 +50,10 @@ public final class DevilPalmStructure extends Structure {
         this.footprintRadius = D4CConfig.palmFootprintRadius();
     }
 
+    int footprintRadius() {
+        return footprintRadius;
+    }
+
     @Override
     protected Optional<GenerationStub> findGenerationPoint(GenerationContext context) {
         StructureSet set = context.registryAccess().registryOrThrow(Registries.STRUCTURE_SET).get(SET);

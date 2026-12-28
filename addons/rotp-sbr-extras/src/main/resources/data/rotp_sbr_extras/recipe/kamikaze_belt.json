@@ -1,0 +1,21 @@
+{
+  "type": "rotp_sbr_extras:explosives_shaped",
+  "category": "equipment",
+  "key": {
+    "A": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "I": {
+      "item": "rotp_sbr_extras:explosive"
+    }
+  },
+  "pattern": [
+    "IAI",
+    "III",
+    "III"
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotp_sbr_extras:kamikaze_belt"
+  }
+}

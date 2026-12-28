@@ -8,6 +8,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModStatusEffects;
@@ -29,8 +30,10 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -109,6 +112,14 @@ public final class UltimateProjectileEntity
             SynchedEntityData.defineId(
                     UltimateProjectileEntity.class,
                     EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Float> SIZE_SCALE =
+            SynchedEntityData.defineId(
+                    UltimateProjectileEntity.class,
+                    EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> OWNER_VISUAL_SCALE =
+            SynchedEntityData.defineId(
+                    UltimateProjectileEntity.class,
+                    EntityDataSerializers.FLOAT);
 
     private boolean dealtDamage;
     private int elapsedLifeTicks;
@@ -142,6 +153,34 @@ public final class UltimateProjectileEntity
         builder.define(TENTACLE_Y_ROT, 0.0F);
         builder.define(MOVING_FORWARD, true);
         builder.define(RETRACTING, false);
+        builder.define(SIZE_SCALE, 1.0F);
+        builder.define(OWNER_VISUAL_SCALE, 1.0F);
+    }
+
+    // Both kinds stay bound to their owner, so they follow a size that changes
+    // while they are out.
+    private void updateOwnerSize(LivingEntity owner) {
+        StandUserSize.Snapshot size = StandUserSize.power(owner);
+        entityData.set(OWNER_VISUAL_SCALE, size.visualScale());
+        entityData.set(SIZE_SCALE, size.projectileScale());
+    }
+
+    /** Scale of the drawn thickness and of the collision box. */
+    public float getSizeScale() {
+        return entityData.get(SIZE_SCALE);
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        return super.getDimensions(pose).scale(getSizeScale());
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (SIZE_SCALE.equals(key)) {
+            refreshDimensions();
+        }
     }
 
     public void initialize(
@@ -210,6 +249,7 @@ public final class UltimateProjectileEntity
         elapsedLifeTicks = 0;
         tentacleDistance = 0.0D;
         setOwner(owner);
+        updateOwnerSize(owner);
         entityData.set(DAMAGE, 0.5F);
         entityData.set(HAMON, false);
         entityData.set(LIFE_TICKS, 42);
@@ -228,7 +268,8 @@ public final class UltimateProjectileEntity
     public void initializeGuardian(LivingEntity owner) {
         elapsedLifeTicks = 0;
         setOwner(owner);
-        setPos(owner.getEyePosition().add(0.0D, 0.2D, 0.0D));
+        updateOwnerSize(owner);
+        setPos(guardianOrigin(owner));
         setXRot(owner.getXRot());
         setYRot(owner.getYRot());
         setDeltaMovement(Vec3.ZERO);
@@ -236,8 +277,17 @@ public final class UltimateProjectileEntity
         entityData.set(HAMON, false);
         entityData.set(LIFE_TICKS, 600);
         entityData.set(GUARDIAN_LIFESPAN, 2);
-        setBeamEnd(position().add(owner.getLookAngle().scale(24.0D)));
+        setBeamEnd(position().add(owner.getLookAngle().scale(guardianRange(owner))));
         noPhysics = true;
+    }
+
+    private Vec3 guardianOrigin(LivingEntity owner) {
+        return owner.getEyePosition().add(
+                0.0D, 0.2D * entityData.get(OWNER_VISUAL_SCALE), 0.0D);
+    }
+
+    private static double guardianRange(LivingEntity owner) {
+        return 24.0D * StandUserSize.power(owner).rangeScale();
     }
 
     public void refreshGuardian(LivingEntity owner) {
@@ -245,14 +295,15 @@ public final class UltimateProjectileEntity
             return;
         }
         setOwner(owner);
-        setPos(owner.getEyePosition().add(0.0D, 0.2D, 0.0D));
+        updateOwnerSize(owner);
+        setPos(guardianOrigin(owner));
         setXRot(owner.getXRot());
         setYRot(owner.getYRot());
         entityData.set(GUARDIAN_LIFESPAN, 2);
         Vec3 start = position();
         Vec3 unclippedEnd = start.add(
                 Vec3.directionFromRotation(getXRot(), getYRot())
-                        .scale(24.0D));
+                        .scale(guardianRange(owner)));
         BlockHitResult blockHit = level().clip(new ClipContext(
                 start,
                 unclippedEnd,
@@ -272,7 +323,8 @@ public final class UltimateProjectileEntity
                 clipEnd,
                 search,
                 entity -> entity != owner
-                        && entity.isAlive());
+                        && entity.isAlive(),
+                0.3F * getSizeScale());
         Vec3 end = entityHit != null
                 ? entityHit.getLocation()
                 : clipEnd;
@@ -286,7 +338,7 @@ public final class UltimateProjectileEntity
                             DamageTypes.INDIRECT_MAGIC,
                             this,
                             owner),
-                    0.25F);
+                    0.25F * StandUserSize.power(owner).statScale());
         }
         // 1.16 UltimateLifeformGuardianLaser.onHoldTick spawned its beam
         // particles with addAlwaysVisibleParticle on the server, a no-op:
@@ -332,6 +384,9 @@ public final class UltimateProjectileEntity
             discard();
             return;
         }
+        if (!level().isClientSide()) {
+            updateOwnerSize(owner);
+        }
         checkTentacleHit(owner);
         if (isRemoved()) {
             return;
@@ -373,11 +428,13 @@ public final class UltimateProjectileEntity
             }
             return;
         }
+        // kept at the natural size's length, so that the size changes the
+        // reach but not how long the tentacle is out
         tentacleDistance = distance;
         Vec3 next = originPoint.add(Vec3.directionFromRotation(
                         owner.getXRot() + entityData.get(TENTACLE_X_ROT),
                         owner.getYRot() + entityData.get(TENTACLE_Y_ROT))
-                .scale(distance));
+                .scale(distance * StandUserSize.power(owner).reachScale()));
         double x = getX();
         double y = getY();
         double z = getZ();
@@ -486,7 +543,8 @@ public final class UltimateProjectileEntity
                 owner);
         ((DamageSourceModified) source).jojo_ripples$modifyKnockback(0, 0);
         dealtDamage = DamageUtil.hurtThroughInvulTicks(
-                target, source, entityData.get(DAMAGE));
+                target, source, entityData.get(DAMAGE)
+                        * StandUserSize.power(owner).statScale());
         if (dealtDamage
                 && target instanceof LivingEntity living
                 && !JojoModUtil.isTargetBlocking(living)) {
@@ -510,7 +568,7 @@ public final class UltimateProjectileEntity
         if (owner instanceof LivingEntity livingOwner
                 && livingOwner.isAlive()
                 && elapsedLifeTicks < entityData.get(LIFE_TICKS)) {
-            setPos(livingOwner.getEyePosition().add(0.0D, 0.2D, 0.0D));
+            setPos(guardianOrigin(livingOwner));
             setXRot(livingOwner.getXRot());
             setYRot(livingOwner.getYRot());
         }
@@ -646,6 +704,7 @@ public final class UltimateProjectileEntity
                         entityData.get(ORIGIN_X),
                         entityData.get(ORIGIN_Y),
                         0.0D)
+                .scale(entityData.get(OWNER_VISUAL_SCALE))
                 .yRot(-yRot * Mth.DEG_TO_RAD));
     }
 

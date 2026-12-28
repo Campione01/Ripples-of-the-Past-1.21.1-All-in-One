@@ -71,7 +71,7 @@ public final class BubbleMarkAbility extends StandEntityAbility {
         return !user.level().getEntitiesOfClass(
                 BubbleMarkEntity.class,
                 user.getBoundingBox().inflate(
-                        DetonateBombProjectilesAbility.LEGACY_RANGE),
+                        DetonateBombProjectilesAbility.range(user)),
                 mark -> mark.isOwnedBy(user.getUUID())).isEmpty();
     }
 

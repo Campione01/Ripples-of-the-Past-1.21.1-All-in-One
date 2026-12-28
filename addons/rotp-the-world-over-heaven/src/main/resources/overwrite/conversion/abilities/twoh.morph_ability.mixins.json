@@ -5,7 +5,9 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "MorphProjectileImpactMixin",
-    "MorphAreaEffectCloudMixin"
+    "MorphAreaEffectCloudMixin",
+    "MorphFangsMixin",
+    "MorphSplashMixin"
   ],
   "injectors": {
     "defaultRequire": 1

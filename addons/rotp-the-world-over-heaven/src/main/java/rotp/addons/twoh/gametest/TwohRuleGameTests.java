@@ -140,9 +140,8 @@ public final class TwohRuleGameTests {
                     && !TwohCombat.hasMark(player, entries[1]) && TwohCombat.hasMark(player, entries[32]),
                     "The thirty-third mark failed to evict the least recent contact");
             var records = ReviveRecords.get(player.server);
-            helper.assertTrue(records.live(player.getUUID(), entries[0].getUUID()) != null
-                    && records.live(player.getUUID(), entries[1].getUUID()) == null,
-                    "The evicted general snapshot did not follow its mark");
+            helper.assertTrue(records.liveFor(player.getUUID()).isEmpty(),
+                    "Creating, refreshing or evicting marks registered a creature for revival");
             entries[2].setHealth(0);
             helper.assertTrue(!TwohCombat.hasMark(player, entries[2]), "A dead target still has a live mark");
             NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(player));
@@ -221,7 +220,7 @@ public final class TwohRuleGameTests {
             helper.succeed();
         }
         finally {
-            TwohCombat.logout(new net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent(player));
+            TwohCombat.forget(player);
             player.discard();
         }
     }

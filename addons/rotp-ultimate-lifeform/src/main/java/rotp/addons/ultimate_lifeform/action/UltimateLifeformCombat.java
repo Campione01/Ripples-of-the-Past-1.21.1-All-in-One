@@ -1,11 +1,16 @@
 package rotp.addons.ultimate_lifeform.action;
 
+import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
@@ -34,6 +39,7 @@ import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.HamonWallClimbingHelper;
 import rotp.core.impl.powers.hamon.HamonHypnosisState;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
@@ -43,7 +49,6 @@ import rotp.core.impl.powers.pillarman.PillarmanDivineSandstormEntity;
 import rotp.core.impl.powers.pillarman.PillarmanHornEntity;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanAbsorptionAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanErraticBlazeKingAbility;
-import rotp.core.impl.powers.pillarman.abilities.PillarmanSelfDetonationAbility;
 import rotp.core.impl.powers.vampirism.abilities.VampirismBloodDrainAbility;
 import rotp.addons.ultimate_lifeform.UltimateHamonCharge;
 import rotp.addons.ultimate_lifeform.UltimateHamonEntityCharge;
@@ -88,7 +93,6 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
@@ -136,6 +140,12 @@ public final class UltimateLifeformCombat {
 
     private UltimateLifeformCombat() {}
 
+    // For flat skill damage only: the user's attack attribute already has the
+    // body size in it.
+    private static float strength(LivingEntity user) {
+        return StandUserSize.power(user).statScale();
+    }
+
     public static void perform(
             LivingEntity user,
             UltimateLifeformData data,
@@ -163,7 +173,8 @@ public final class UltimateLifeformCombat {
             case HORN_ATTACK -> spawnHorn(user);
             case LIGHT_FLASH -> {
                 applyFlash(user);
-                lightFlashBurst(user, ModParticles.LIGHT_MODE_FLASH.get());
+                lightFlashBurst(user, ModParticles.LIGHT_MODE_FLASH.get(),
+                        1.0F + StandUserSize.power(user).rangeScale());
             }
             case LIGHT_FLASH_DECOY -> {
                 user.addEffect(
@@ -174,7 +185,7 @@ public final class UltimateLifeformCombat {
                                 false,
                                 false,
                                 false));
-                lightFlashBurst(user, ParticleTypes.FLASH);
+                lightFlashBurst(user, ParticleTypes.FLASH, 2.0F);
             }
             case SMALL_SANDSTORM ->
                     spawnSandstorm(
@@ -320,10 +331,11 @@ public final class UltimateLifeformCombat {
                                             -45.0F,
                                             -18.0F),
                                     user.getYRot())
-                            .scale(1.0D
+                            .scale((1.0D
                                     + TimeFlowMotion.unscaledAttributeValue(
                                             user, Attributes.MOVEMENT_SPEED)
-                                            * 20.0D);
+                                            * 20.0D)
+                                    * StandUserSize.power(user).reachScale());
                     TimeFlowMotion.setImpulse(user, leap.multiply(1.0D, 0.05D, 1.0D));
                     user.hurtMarked = true;
                     // 1.16 UltimateLifeformBladeDash.Instance tick 1
@@ -365,9 +377,7 @@ public final class UltimateLifeformCombat {
                     if (!(user instanceof Player player)
                             || !player.getAbilities()
                                     .instabuild) {
-                        user.hurt(
-                                user.damageSources().generic(),
-                                1.0F);
+                        Elements.hurtAs(user, DamageTypes.GENERIC, 1.0F, null, null);
                     }
                 }
             }
@@ -410,7 +420,7 @@ public final class UltimateLifeformCombat {
                                 : 1;
                         if (physical(
                                 user,
-                                target,
+                                aim.getEntity(),
                                 100.0F * modifier)) {
                             user.level().playSound(
                                     null,
@@ -420,26 +430,25 @@ public final class UltimateLifeformCombat {
                                     1.2F,
                                     0.8F);
                             target.knockback(
-                                    2.0D,
+                                    2.0D * strength(user),
                                     user.getX() - target.getX(),
                                     user.getZ() - target.getZ());
                             KnockbackCollisionImpact.getHandler(target)
                                     .onPunchSetKnockbackImpact(
                                             target.getDeltaMovement(), user);
                         }
-                        emitParticles(
-                                target,
-                                UltimateLifeformAddon
-                                        .RAINBOW_SPARK.get(),
-                                30,
-                                0.15D,
-                                0.25D);
-                        // 1.16 drew these 32 on the client, following the
+                        // 1.16 drew 32 sparks on the client, following the
                         // struck entity (createUltimateHamonSparkParticles
                         // with the entity), on the user's client and on
-                        // every client tracking the user
+                        // every client tracking the user, and let sparks
+                        // fly from its body for 30 ticks
+                        // (createParticlesEmitter)
                         UltimateSparkBurstPayload.sendToUserAndTrackers(
-                                user, target, 32);
+                                user,
+                                target,
+                                32,
+                                30,
+                                StandUserSize.power(user).fxScale());
                         // 1.16 emptied the charge only when a living
                         // entity was struck
                         data.consumeHamonCharge(
@@ -487,14 +496,12 @@ public final class UltimateLifeformCombat {
                                         false,
                                         false,
                                         true));
-                        HamonUtil.emitHamonSparkParticles(user.level(), null,
-                                target.getBoundingBox().getCenter(), 1.0F);
+                        shockSparks(user, target);
                     }
                 }
                 LivingEntity shocked = data.getShockedTarget();
                 if (ticksHeld > 10 && shocked != null) {
-                    HamonUtil.emitHamonSparkParticles(user.level(), null,
-                            shocked.getBoundingBox().getCenter(), 1.0F);
+                    shockSparks(user, shocked);
                 }
             }
             case HEAVY_PUNCH -> {
@@ -542,13 +549,16 @@ public final class UltimateLifeformCombat {
                                 1.0F,
                                 1.5F);
                         target.knockback(
-                                1.25D,
+                                1.25D * strength(user),
                                 user.getX() - target.getX(),
                                 user.getZ() - target.getZ());
                         UltimateHamonSpreadEffect.stackUltimateHamonBurn(
                                 target, 0);
                     }
-                    HamonAbilityHelpers.doMeleeAttack(user, target);
+                    // core pin 10: a conductor carries the Hamon to a farther target, not the fist
+                    if (HamonAbilityHelpers.reachesWithOwnBlow(user, target)) {
+                        HamonAbilityHelpers.doMeleeAttack(user, target);
+                    }
                 }
             }
             // 1.16 UltimateLifeformBladeSlash.Instance ticks 6 and 8
@@ -639,24 +649,26 @@ public final class UltimateLifeformCombat {
                     playOwnSound(
                             player,
                             ModSoundEvents.STAND_PUNCH_BARRAGE_SWING.get(),
-                            SoundSource.MASTER,
+                            player.getSoundSource(),
                             1.0F,
                             1.0F);
                 }
-                ActionTarget target = crosshairTarget(user);
+                ActionTarget target = barrageTarget(user);
                 if (target.getType() == TargetType.BLOCK) {
                     barrageBlock(user, target.getBlockPos(), false);
                 }
+                // core pin 10: no Hamon in this barrage, so a conducted target beyond reach takes none of it
                 else if (target.getType() == TargetType.ENTITY
-                        && target.getMainEntity() != null) {
-                    Entity entity = target.getMainEntity();
+                        && target.getEntity() != null
+                        && HamonAbilityHelpers.reachesWithOwnBlow(user, target.getEntity())) {
+                    Entity entity = target.getEntity();
                     if (user instanceof Player player) {
                         int invulnerableTime = entity.invulnerableTime;
                         player.attack(entity);
                         entity.invulnerableTime = invulnerableTime;
                     }
                     if (entity instanceof LivingEntity living) {
-                        living.hurt(physicalDamageSource(user), 3.0F);
+                        physical(user, living, 3.0F);
                     }
                 }
             }
@@ -694,7 +706,8 @@ public final class UltimateLifeformCombat {
                 List<LivingEntity> targets = crosshair == null
                         ? List.of()
                         : data.isStoneForm()
-                                ? enemies(user, 1.5D)
+                                ? enemies(user, 1.5D * StandUserSize
+                                        .power(user).moveSizeScale())
                                 : List.of((LivingEntity) crosshair);
                 // 1.16 UltimateLifeformAbsorbtion.absorbEntity: a target not
                 // dead or dying; one farther than 1.5 got its motion replaced
@@ -708,7 +721,8 @@ public final class UltimateLifeformCombat {
                             .scale(0.25D);
                     if (PillarmanAbsorptionAbility.absorb(
                             user, target, 2.0F)) {
-                        if (target.distanceToSqr(user) >= 2.25D) {
+                        if (target.distanceToSqr(user) >= ActionTargetRange
+                                .scaledRangeSq(user, 2.25D)) {
                             target.setDeltaMovement(pull);
                             target.hurtMarked = true;
                         }
@@ -778,9 +792,11 @@ public final class UltimateLifeformCombat {
         UltimateLifeformAcceptance.recordRelease(
                 user, spec, ticksHeld);
         if (spec == UltimateLifeformSpec.ULTIMATE_HAMON_KICK) {
+            // 1.16 onStop put this wave a block lower than an aimed one: it
+            // goes into the floor, and its ring runs along the ground
             spawnSendo(
                     user,
-                    user.blockPosition(),
+                    user.blockPosition().below(),
                     Direction.UP,
                     1.0F,
                     4.0F,
@@ -847,14 +863,11 @@ public final class UltimateLifeformCombat {
                 || !user.level().isClientSide()) {
             return;
         }
-        ClientsideSoundsHelper.playLoopingActionSound(
-                UltimateLifeformAddon.SOUNDS
-                        .get("kars_hamon_overdrive_charge").get(),
-                user,
-                action,
-                ActionPhase.BUTTON_CHARGE,
-                1.0F,
-                1.0F);
+        ClientsideSoundsHelper.playNonVanillaClassSound(
+                new EntityStoppableSoundInstance(
+                        UltimateLifeformAddon.SOUNDS.get("kars_hamon_overdrive_charge").get(),
+                        SoundSource.VOICE, 1.0F, 1.0F, true, user, user.level().random.nextLong(),
+                        () -> action.isOver() || action.getPhase() != ActionPhase.BUTTON_CHARGE));
     }
 
     // 1.16 KillerRabbitsSummon / PhantomSummon.startedHolding: on the
@@ -1001,7 +1014,7 @@ public final class UltimateLifeformCombat {
         for (ServerPlayer listener : listeners) {
             listener.connection.send(new ClientboundSoundEntityPacket(
                     UltimateLifeformAddon.SOUNDS.get("kars_hamon_overdrive"),
-                    listener.getSoundSource(),
+                    SoundSource.VOICE,
                     listener,
                     1.0F,
                     1.0F,
@@ -1020,12 +1033,13 @@ public final class UltimateLifeformCombat {
         if (!(user.level() instanceof ServerLevel level)) {
             return;
         }
+        StandUserSize.Snapshot size = StandUserSize.power(user);
         PillarmanDivineSandstormEntity wave =
                 new PillarmanDivineSandstormEntity(
                                 level, user, 0.0F)
                         .setAtmospheric(atmospheric)
-                        .setRadius(radius)
-                        .setDamage(damage)
+                        .setRadius(radius * size.moveSizeScale())
+                        .setDamage(damage * size.statScale())
                         .setDuration(duration);
         wave.shootFromRotation(user, speed, inaccuracy);
         level.addFreshEntity(wave);
@@ -1167,18 +1181,8 @@ public final class UltimateLifeformCombat {
                 ModDamageTypes.PILLAR_MAN_SELF_DETONATION,
                 user,
                 user);
-        PillarmanSelfDetonationAbility.PillarmanExplosion explosion =
-                new PillarmanSelfDetonationAbility.PillarmanExplosion(
-                        level,
-                        user,
-                        source,
-                        user.getX(),
-                        user.getY(),
-                        user.getZ(),
-                        3.0F,
-                        true,
-                        Explosion.BlockInteraction.DESTROY);
-        CustomExplosion.explode(explosion);
+        CustomExplosion.explode(
+                new UltimateSelfDetonation(level, user, source, 3.0F));
         if (!(user instanceof Player player)
                 || !player.getAbilities().instabuild) {
             user.hurt(
@@ -1302,7 +1306,8 @@ public final class UltimateLifeformCombat {
      * nothing under the crosshair stayed no target.
      */
     public static ActionTarget sendoTarget(LivingEntity user) {
-        double range = Math.sqrt(SENDO_RANGE_SQ);
+        double range = Math.sqrt(
+                ActionTargetRange.scaledRangeSq(user, SENDO_RANGE_SQ));
         ActionTarget aimed = crosshairTarget(user);
         if (aimed.getType() != TargetType.BLOCK) {
             return aimed;
@@ -1330,7 +1335,7 @@ public final class UltimateLifeformCombat {
         }
         return ActionTargetRange.isBlockWithinRange(
                         user, user.level(), target.getBlockPos(),
-                        SENDO_RANGE_SQ)
+                        ActionTargetRange.scaledRangeSq(user, SENDO_RANGE_SQ))
                 ? ConditionCheck.POSITIVE
                 : ConditionCheck.createNegative("target_too_far");
     }
@@ -1424,7 +1429,7 @@ public final class UltimateLifeformCombat {
                     UltimateHamonEntityCharge.get(living);
             if (!state.hasHamonCharge()) {
                 state.setHamonCharge(
-                        50.0F,
+                        50.0F * strength(user),
                         802_183,
                         user,
                         spec.hamonCost);
@@ -1652,15 +1657,17 @@ public final class UltimateLifeformCombat {
     }
 
     private static void applyFlash(LivingEntity user) {
+        double innerRangeSq = ActionTargetRange.scaledLongRangeSq(user, 25.0D);
         for (LivingEntity target : user.level().getEntitiesOfClass(
                 LivingEntity.class,
-                user.getBoundingBox().inflate(16.0D),
+                user.getBoundingBox().inflate(
+                        16.0D * StandUserSize.power(user).rangeScale()),
                 target -> target != user
                         && target.isAlive()
                         && target.hasLineOfSight(user)
                         && !(target instanceof StandEntity stand
                                 && stand.getUser() == user))) {
-            int blindnessTicks = target.distanceToSqr(user) < 25.0D
+            int blindnessTicks = target.distanceToSqr(user) < innerRangeSq
                     ? 200
                     : 80;
             target.addEffect(new MobEffectInstance(
@@ -1690,13 +1697,13 @@ public final class UltimateLifeformCombat {
      * silent emitter on every client tracking the user.
      */
     private static void lightFlashBurst(
-            LivingEntity user, ParticleOptions particle) {
+            LivingEntity user, ParticleOptions particle, float volume) {
         user.level().playSound(
                 null,
                 user,
                 ModSoundEvents.AJA_STONE_BEAM.get(),
                 user.getSoundSource(),
-                2.0F,
+                volume,
                 1.0F);
         TrHamonParticlesPacket emitter =
                 TrHamonParticlesPacket.emitter(user, 2.0F, 0.0F, particle);
@@ -1717,7 +1724,8 @@ public final class UltimateLifeformCombat {
         Vec3 center = user.getBoundingBox().getCenter();
         for (LivingEntity target : user.level().getEntitiesOfClass(
                 LivingEntity.class,
-                new AABB(center, center).inflate(32.0D),
+                new AABB(center, center).inflate(
+                        32.0D * StandUserSize.power(user).rangeScale()),
                 target -> target != user && target.isAlive())) {
             boolean ownedSummon = target instanceof UltimateRabbitEntity rabbit
                     && rabbit.getOwner() == user
@@ -1858,7 +1866,7 @@ public final class UltimateLifeformCombat {
     private static void playUserOnlySound(
             LivingEntity user, net.minecraft.sounds.SoundEvent sound) {
         if (user instanceof Player player) {
-            playOwnSound(player, sound, SoundSource.MASTER, 1.0F, 1.0F);
+            playOwnSound(player, sound, player.getSoundSource(), 1.0F, 1.0F);
         }
     }
 
@@ -2009,24 +2017,22 @@ public final class UltimateLifeformCombat {
     private static void sweepBladeDash(
             LivingEntity user, UltimateLifeformData data) {
         AABB hitBox = sweptHitBox(user, 1.5F);
-        for (LivingEntity target : user.level().getEntitiesOfClass(
-                LivingEntity.class,
-                hitBox,
-                target -> target != user
-                        && target.isAlive()
-                        && JojoModUtil.canHarm(user, target))) {
+        for (var hit : TargetContacts.partContacts(user.level(), hitBox, user.position(),
+                (contact, body) -> body instanceof LivingEntity living && living != user
+                        && living.isAlive() && JojoModUtil.canHarm(user, living))) {
+            LivingEntity target = (LivingEntity) hit.owner();
             if (!data.markActionHit(target)) {
                 continue;
             }
             DamageSource source = physicalDamageSource(user);
-            boolean hurt = target.hurt(
+            boolean hurt = LimitBreakingHits.hurt(hit.contact(),
                     source,
                     DamageUtil.addArmorPiercing(
-                            10.0F, 15.0F, target, source));
+                            10.0F * strength(user), 15.0F, target, source));
             // 1.16 UltimateLifeformBladeDash.Instance.playerTick: 60 light
             // sparks at each newly hit target
             if (hurt) {
-                knockbackSideways(user, target);
+                knockbackSideways(user, target, 0.75F);
                 sparkEffect(target, 60);
             }
         }
@@ -2035,17 +2041,15 @@ public final class UltimateLifeformCombat {
     private static void sweepHamonKick(
             LivingEntity user, UltimateLifeformData data) {
         AABB hitBox = sweptHitBox(user, 1.25F);
-        for (LivingEntity target : user.level().getEntitiesOfClass(
-                LivingEntity.class,
-                hitBox,
-                target -> target != user
-                        && target.isAlive()
-                        && JojoModUtil.canHarm(user, target))) {
+        for (var hit : TargetContacts.partContacts(user.level(), hitBox, user.position(),
+                (contact, body) -> body instanceof LivingEntity living && living != user
+                        && living.isAlive() && JojoModUtil.canHarm(user, living))) {
+            LivingEntity target = (LivingEntity) hit.owner();
             if (!data.markActionHit(target)) {
                 continue;
             }
-            if (physical(user, target, 1.0F)) {
-                knockbackSideways(user, target);
+            if (physical(user, hit.contact(), 1.0F)) {
+                knockbackSideways(user, target, 0.75F * strength(user));
                 UltimateHamonSpreadEffect.stackUltimateHamonBurn(target, 1);
             }
         }
@@ -2058,17 +2062,19 @@ public final class UltimateLifeformCombat {
                 Math.sin(angle), 0.0D, Math.cos(angle));
         Vec3 center = user.position().add(
                 forward.scale(user.getBbWidth() * 0.75F));
+        // The body's width and height bring the size along; only the fixed
+        // margin needs it.
         return new AABB(center, center)
                 .inflate(
                         user.getBbWidth() * widthMultiplier,
-                        0.125D,
+                        0.125D * StandUserSize.power(user).reachScale(),
                         user.getBbWidth() * widthMultiplier)
                 .expandTowards(
                         0.0D, user.getBbHeight() / 2.0D, 0.0D);
     }
 
     private static void knockbackSideways(
-            LivingEntity user, LivingEntity target) {
+            LivingEntity user, LivingEntity target, float knockback) {
         Vec3 toTarget = target.position().subtract(user.position());
         boolean left = Mth.wrapDegrees(
                 user.yBodyRot - MathUtil.yRotDegFromVec(toTarget)) < 0.0F;
@@ -2077,7 +2083,7 @@ public final class UltimateLifeformCombat {
         angle += (float) -Mth.atan2(toTarget.x, toTarget.z)
                 * MathUtil.RAD_TO_DEG;
         target.knockback(
-                0.75F,
+                knockback,
                 Mth.sin(angle * Mth.DEG_TO_RAD),
                 -Mth.cos(angle * Mth.DEG_TO_RAD));
     }
@@ -2117,10 +2123,10 @@ public final class UltimateLifeformCombat {
             return false;
         }
         DamageSource source = physicalDamageSource(user);
-        boolean hurt = target.hurt(
+        boolean hurt = LimitBreakingHits.hurt(target,
                 source,
                 DamageUtil.addArmorPiercing(
-                        damage, 15.0F, target, source));
+                        damage * strength(user), 15.0F, target, source));
         if (hurt) {
             sparkEffect(target, 9);
             user.level().playSound(
@@ -2163,9 +2169,10 @@ public final class UltimateLifeformCombat {
 
     private static boolean physical(
             LivingEntity user,
-            LivingEntity target,
+            Entity target,
             float damage) {
-        return target.hurt(physicalDamageSource(user), damage);
+        return LimitBreakingHits.hurt(target, physicalDamageSource(user),
+                damage * strength(user));
     }
 
     private static boolean physicalThroughInvulnerability(
@@ -2173,7 +2180,7 @@ public final class UltimateLifeformCombat {
             LivingEntity target,
             float damage) {
         return DamageUtil.hurtThroughInvulTicks(
-                target, physicalDamageSource(user), damage);
+                target, physicalDamageSource(user), damage * strength(user));
     }
 
     // 1.16 PillarmanUtil.sparkEffect: the light-spark emitter of a hit, sent
@@ -2199,7 +2206,14 @@ public final class UltimateLifeformCombat {
             LivingEntity target,
             float damage) {
         return UltimateHamonCharge.dealUltimateHamonDamage(
-                target, damage, user, null);
+                target, damage * strength(user), user, null);
+    }
+
+    private static void shockSparks(LivingEntity user, LivingEntity target) {
+        HamonUtil.emitHamonSparkParticles(user.level(), null,
+                target.getBoundingBox().getCenter(), 1.0F,
+                ModSoundEvents.HAMON_SPARK.get(),
+                StandUserSize.power(user).fxScale());
     }
 
     /*
@@ -2219,30 +2233,31 @@ public final class UltimateLifeformCombat {
                 playOwnSound(
                         player,
                         ModSoundEvents.STAND_PUNCH_BARRAGE_SWING.get(),
-                        SoundSource.MASTER,
+                        player.getSoundSource(),
                         1.0F,
                         1.0F);
             }
             playOwnSound(
                     player,
                     ModSoundEvents.HAMON_SPARK.get(),
-                    SoundSource.MASTER,
+                    SoundSource.AMBIENT,
                     1.0F,
                     1.0F);
         }
-        ActionTarget target = crosshairTarget(user);
+        ActionTarget target = barrageTarget(user);
         if (target.getType() == TargetType.BLOCK) {
             barrageBlock(user, target.getBlockPos(), false);
             return;
         }
         Entity entity = target.getType() == TargetType.ENTITY
-                ? target.getMainEntity()
+                ? target.getEntity()
                 : null;
         if (entity == null) {
             return;
         }
         int hits = data.countHamonBarrageHit();
-        if (user instanceof Player player) {
+        // core pin 10: a conductor carries the Hamon to a farther target, not the fist
+        if (user instanceof Player player && HamonAbilityHelpers.reachesWithOwnBlow(user, entity)) {
             int invulnerableTime = entity.invulnerableTime;
             player.attack(entity);
             entity.invulnerableTime = invulnerableTime;
@@ -2253,7 +2268,8 @@ public final class UltimateLifeformCombat {
         }
         if (entity instanceof LivingEntity living) {
             DamageUtil.hurtRespectingCooldown(living,
-                    UltimateHamonCharge.plainHamonSource(user.level()), 3.0F);
+                    UltimateHamonCharge.plainHamonSource(user.level()),
+                    3.0F * strength(user));
             if (hits >= 5) {
                 data.resetHamonBarrageHits();
                 UltimateHamonSpreadEffect.stackUltimateHamonBurn(living, 0);
@@ -2268,7 +2284,8 @@ public final class UltimateLifeformCombat {
      */
     public static ActionTarget ultimateOverdriveTarget(LivingEntity user) {
         List<ActionTarget> hits = HitResultUtil.clipMultipleTargets(
-                user, 5.0D, entity -> true, 0.0D, 0.0D);
+                user, 5.0D * StandUserSize.power(user).reachScale(),
+                entity -> true, 0.0D, 0.0D);
         return hits.isEmpty() ? ActionTarget.EMPTY : hits.get(0);
     }
 
@@ -2312,7 +2329,8 @@ public final class UltimateLifeformCombat {
         }
         return ActionTargetRange.isEntityWithinRange(user,
                         target.getMainEntity(),
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)
+                        ActionTargetRange.scaledRangeSq(user,
+                                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ))
                 ? ConditionCheck.POSITIVE
                 : ConditionCheck.createNegative("target_too_far");
     }
@@ -2353,17 +2371,19 @@ public final class UltimateLifeformCombat {
             }
             case HAMON_BREATH -> {
                 if (user instanceof Player player && player.isLocalPlayer()) {
+                    StandUserSize.Snapshot size = StandUserSize.power(user);
+                    double spread = 0.675D * size.fxScale();
                     for (int index = 0; index < 24; index++) {
                         user.level().addParticle(
                                 UltimateLifeformAddon
                                         .HAMON_BREATH_AURA_RAINBOW.get(),
                                 true,
                                 user.getX(),
-                                user.getY() + 0.8D,
+                                user.getY() + 0.8D * size.visualScale(),
                                 user.getZ(),
-                                (Math.random() - 0.5D) * 0.675D,
-                                (Math.random() - 0.5D) * 0.675D,
-                                (Math.random() - 0.5D) * 0.675D);
+                                (Math.random() - 0.5D) * spread,
+                                (Math.random() - 0.5D) * spread,
+                                (Math.random() - 0.5D) * spread);
                     }
                 }
             }
@@ -2383,26 +2403,6 @@ public final class UltimateLifeformCombat {
             user.swing(ticksHeld % 4 == 0
                     ? InteractionHand.MAIN_HAND
                     : InteractionHand.OFF_HAND);
-        }
-    }
-
-    private static void emitParticles(
-            LivingEntity anchor,
-            ParticleOptions particle,
-            int count,
-            double spread,
-            double speed) {
-        if (anchor.level() instanceof ServerLevel level) {
-            level.sendParticles(
-                    particle,
-                    anchor.getX(),
-                    anchor.getY(0.5D),
-                    anchor.getZ(),
-                    count,
-                    spread,
-                    spread,
-                    spread,
-                    speed);
         }
     }
 
@@ -2468,6 +2468,16 @@ public final class UltimateLifeformCombat {
         return aimTarget(user);
     }
 
+    // Only the two 1.16 barrages that called Player.attack on the raw entity can recover a part from a
+    // missing client ID. The ordinary aim stays empty for every other move, including Blade Barrage.
+    private static ActionTarget barrageTarget(LivingEntity user) {
+        var aim = user instanceof Player ? LivingComponentAction.getAim(user) : null;
+        if (aim != null && aim.isClientEntityMissing()) {
+            return aim.standAttackTarget(user);
+        }
+        return crosshairTarget(user);
+    }
+
     // 1.16 read the client's mouse target on either side; the core's helper
     // gives the user's own client (the HUD, its check of a press) the aim it
     // sends, which its copy of the user never gets back, and the server the
@@ -2490,7 +2500,8 @@ public final class UltimateLifeformCombat {
         }
         if (!ActionTargetRange.isEntityWithinRange(user,
                 target.getMainEntity(),
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                ActionTargetRange.scaledRangeSq(user,
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         if (!(target.getMainEntity() instanceof LivingEntity living)) {
@@ -2515,8 +2526,8 @@ public final class UltimateLifeformCombat {
     /*
      * 1.16 PowerBaseImpl.checkTarget for UltimateLifeformAbsorbtion
      * (TargetRequirement.ENTITY): the entity under the crosshair, within 2
-     * blocks (1 without a line of sight), and living unless the user is in
-     * stone form.
+     * blocks (1 without a line of sight) at the natural size, and living
+     * unless the user is in stone form.
      */
     @Nullable
     public static Entity absorptionTarget(
@@ -2524,13 +2535,17 @@ public final class UltimateLifeformCombat {
         Entity entity = absorptionAimEntity(user);
         if (entity == null
                 || !ActionTargetRange.isEntityWithinRange(
-                        user, entity, ABSORPTION_RANGE_SQ)
+                        user, entity, absorptionRangeSq(user))
                 || !(entity instanceof LivingEntity living
                                 && living.isAlive()
                         || data.isStoneForm())) {
             return null;
         }
         return entity;
+    }
+
+    public static double absorptionRangeSq(LivingEntity user) {
+        return ActionTargetRange.scaledRangeSq(user, ABSORPTION_RANGE_SQ);
     }
 
     // the mouse target only (1.16 vanilla pick, no pick margin): a mob beside
@@ -2705,7 +2720,7 @@ public final class UltimateLifeformCombat {
                 user.getY(),
                 user.getZ(),
                 UltimateLifeformAddon.SOUNDS.get(sound).get(),
-                SoundSource.MASTER,
+                user.getSoundSource(),
                 1.0F,
                 1.0F);
     }

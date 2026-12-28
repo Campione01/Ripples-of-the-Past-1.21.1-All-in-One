@@ -1,0 +1,21 @@
+{
+  "rotp_zhp.ability.hp_vine_attack": "Rankenangriff",
+  "rotp_zhp.ability.hp_vine_shift": "Ranken-Fesselangriff",
+  "rotp_zhp.ability.hp_grab": "Entität packen",
+  "rotp_zhp.ability.hp_grab_od": "Overdrive auf Gegriffenes",
+  "rotp_zhp.ability.hp_grab_sc": "Scarlet Overdrive auf Gegriffenes",
+  "rotp_zhp.ability.hp_grab_heal": "Heilranke",
+  "rotp_zhp.ability.hp_block": "Hermit-Dornen",
+  "rotp_zhp.ability.hp_vine": "Ranke",
+  "rotp_zhp.ability.hp_vine_entity": "Rankenhaken",
+  "rotp_zhp.ability.hp_barrier": "Hermit Purple-Faden (%s/%s)",
+  "rotp_zhp.ability.hp_unbarrier": "Barrieren aufheben",
+  "rotp_zhp.ability.hp_breath": "Hamon-Atem",
+  "rotp_zhp.ability.hp_doxx": "Orts-Wahrsagerei",
+  "rotp_zhp.ability.hp_camera": "Foto-Wahrsagerei",
+  "rotp_zhp.ability.hp_target": "Zielauswahl",
+  "rotp_zhp.ability.hp_doxx.s": "Orts-Wahrsagerei: %s",
+  "rotp_zhp.ability.hp_doxx.stand": "Orts-Wahrsagerei: Nutzer von %s",
+  "rotp_zhp.ability.hp_camera.s": "Foto-Wahrsagerei: %s",
+  "rotp_zhp.ability.hp_camera.stand": "Foto-Wahrsagerei: Nutzer von %s"
+}

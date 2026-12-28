@@ -1,7 +1,52 @@
 {
-  "parent": "builtin/entity",
+  "loader": "neoforge:separate_transforms",
   "gui_light": "front",
   "textures": {
     "particle": "rotp_mandom:item/ringo_clock_icon"
+  },
+  "base": {
+    "parent": "builtin/entity",
+    "textures": {
+      "particle": "rotp_mandom:item/ringo_clock_icon"
+    }
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_mandom:item/ringo_clock_icon"
+      }
+    },
+    "ground": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_mandom:item/ringo_clock_icon"
+      },
+      "display": {
+        "ground": {
+          "rotation": [0, 0, 0],
+          "translation": [0, 0, 0],
+          "scale": [0.5, 0.5, 0.5]
+        }
+      }
+    },
+    "fixed": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_mandom:item/ringo_clock_icon"
+      }
+    },
+    "head": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_mandom:item/ringo_clock_icon"
+      }
+    },
+    "none": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_mandom:item/ringo_clock_icon"
+      }
+    }
   }
 }

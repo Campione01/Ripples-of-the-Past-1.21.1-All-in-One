@@ -4,6 +4,8 @@ import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.api.stand.StandVirusMobGiver;
 import rotp.core.api.stand.StandVirusMobGiverContext;
+import rotp.core.init.ModDamageTypes;
+import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -30,8 +32,8 @@ public final class GenericMobStandGiver
         int bonus = BossLikeEntities.is(target) ? 20
                 : MobPowerUtil.isElite(target) ? 10
                 : MobPowerUtil.isRare(target) ? 5 : 0;
-        float base = Math.max(0.0F, MobPowerConfig.arrowAwakeningChance() - 15.0F * context.amplifier());
-        return Math.min(100.0F, base + bonus) / 100.0F;
+        double base = Math.max(0.0D, MobPowerConfig.arrowAwakeningChance() - 15.0D * context.amplifier());
+        return (float) (Math.min(100.0D, base + bonus) / 100.0D);
     }
 
     private static boolean ownerShootingMaid(StandVirusMobGiverContext context) {
@@ -74,9 +76,12 @@ public final class GenericMobStandGiver
     @Override
     public float extraDamage(
             StandVirusMobGiverContext context) {
+        LivingEntity target = context.target();
         return (0.15F + context.amplifier() * 0.2F)
-                * Math.min(
+                * DamageUtil.amountLeavingHealth(
+                        target,
+                        DamageUtil.make(target.level(), ModDamageTypes.STAND_ARROW_VIRUS),
                         2.0F,
-                        context.target().getHealth() - 0.001F);
+                        0.001F);
     }
 }

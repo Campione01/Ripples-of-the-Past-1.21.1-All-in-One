@@ -17,6 +17,11 @@ public final class D4CMummyRouting {
     public static final Set<String> SWAPPED = Set.of("entity_solid", "entity_cutout", "entity_cutout_no_cull",
             "entity_cutout_no_cull_z_offset", "entity_translucent", "entity_translucent_cull", "entity_smooth_cutout",
             "entity_no_outline");
+    /**
+     * The core's types on the player model: worn clothes, and the stone form and zombie skin over them. Each is a vanilla
+     * type with a depth layering of its own, which the dried copy keeps.
+     */
+    public static final Set<String> LAYERED = Set.of("jojo_clothes", "jojo_skin_overlay");
     /** Entity-format draws that are not the body: armour, glowing eyes, emissive and energy layers, shadows, items. */
     public static final Set<String> KEPT = Set.of("armor_cutout_no_cull", "armor_decal_cutout_no_cull", "eyes",
             "breeze_eyes", "entity_translucent_emissive", "energy_swirl", "breeze_wind", "entity_shadow",
@@ -59,7 +64,7 @@ public final class D4CMummyRouting {
         if (known && (atlas || isDried(namespace, path))) {
             return Route.PASS;
         }
-        return known && SWAPPED.contains(name) ? Route.SWAP : Route.TINT;
+        return known && (SWAPPED.contains(name) || LAYERED.contains(name)) ? Route.SWAP : Route.TINT;
     }
 
     /** The path of a texture's dried copy at a stage, in the D4C namespace. */

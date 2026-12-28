@@ -3,20 +3,28 @@ package rotp.addons.twoh;
 import io.netty.buffer.Unpooled;
 import java.util.HashSet;
 import java.util.Set;
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import rotp.addons.twoh.net.OverwriteWire.TargetKind;
+import rotp.addons.twoh.net.OverwriteWire.TargetMode;
+import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.limits.CorpseLimitsPayload;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.FormTarget;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Params;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Rejection;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Status;
+import rotp.addons.twoh.worldrules.TwohWorldRules;
+import rotp.addons.twoh.worldrules.WorldRuleDefinition.Form;
+import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
 import rotp.core.powersystem.PowerClass;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
@@ -80,8 +88,8 @@ public final class TwohCorpseLimitsGameTests {
         var erase = payload.operations().get(ERASE);
         var form = payload.operations().get(FORM);
         var forbid = payload.operations().get(TheWorldOverHeavenAddon.id("will_forbid"));
-        helper.assertTrue(form.gates().keySet().equals(Set.of("creation", "cross_category", "player"))
-                        && form.values().containsKey("max_count") && forbid.values().containsKey("stand_duration_seconds"),
+        helper.assertTrue(form.gates().keySet().equals(Set.of("creation", "cross_category", "player", "look_block", "look_player",
+                        "look_boss")) && form.values().containsKey("max_count") && forbid.values().containsKey("stand_duration_seconds"),
                 "Sync carries form-specific gates, item creation counts and the independent Stand prohibition");
         helper.assertTrue(erase != null && erase.gates().get("player").requirement().allNine()
                         && erase.upgrades().containsKey(TwohCorpseLimits.part("spine"))
@@ -194,6 +202,64 @@ public final class TwohCorpseLimitsGameTests {
                     "Head tier defines radius 12 for the ultimate");
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void physicsRulesOpenWithTheirOwnParts(GameTestHelper helper) {
+        var player = user(helper);
+        boolean restricted = TwohCorpseLimits.restrictionsEnabled();
+        if (restricted) publish(player, Set.of());
+        helper.assertValueEqual(world(player, "low_gravity", Scope.AREA, Form.HELD), Code.OK,
+                "Low gravity in the smallest area opens without a part");
+        helper.assertValueEqual(world(player, "growth", Scope.DIMENSION, Form.HELD),
+                restricted ? Code.NO_PERMISSION : Code.OK, "The growth rate is a dimension rule");
+        if (restricted) {
+            var parts = new HashSet<>(CorpsePower.allPartIds());
+            parts.remove(CorpsePower.LEFT_EYE);
+            publish(player, parts);
+            helper.assertValueEqual(world(player, "growth", Scope.DIMENSION, Form.HELD), Code.NO_PERMISSION,
+                    "Dimension rules need every part");
+            publish(player, CorpsePower.allPartIds());
+        }
+        helper.assertValueEqual(world(player, "growth", Scope.DIMENSION, Form.HELD), Code.OK,
+                "Every part opens the growth rate");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void erasingACommonCreatureNeedsTheSpine(GameTestHelper helper) {
+        var player = user(helper);
+        helper.assertTrue(TheWorldOverHeavenAddon.TWOH.get().summon(player, PowerClass.STAND.attachGet(player)),
+                "Could not summon the Stand");
+        TwohSoulEnergy.grantAscension(player);
+        var cow = helper.spawn(EntityType.COW, new BlockPos(1, 1, 2));
+        try {
+            var living = new TwohOverwriteRuntime.Bound(TargetKind.CROSSHAIR, cow.getUUID(), false);
+            var order = new TwohOverwriteOrder(ERASE, TargetMode.CROSSHAIR, 0, "", "", false, null);
+            boolean restricted = TwohCorpseLimits.restrictionsEnabled();
+            if (restricted) {
+                publish(player, Set.of(TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("ears"),
+                        TwohCorpseLimits.part("head"), TwohCorpseLimits.part("legs")));
+                helper.assertValueEqual(TwohOverwriteChecks.check(player, living, order).code(), Code.CORPSE_PART_REQUIRED,
+                        "Erasing a cow with four parts and no spine");
+                helper.assertTrue(TwohCorpseLimits.limitsFor(player, ERASE).gates().containsKey("creature"),
+                        "The page is not told which part a creature needs");
+                publish(player, Set.of(TwohCorpseLimits.part("spine")));
+            }
+            helper.assertValueEqual(TwohOverwriteChecks.check(player, living, order).code(), Code.OK,
+                    "Erasing a cow with the spine");
+            if (restricted) publish(player, Set.of());
+            helper.assertTrue(TwohCorpseLimits.check(player, ERASE, new Params(0, "", 1)).status() == Status.ALLOW,
+                    "Blocks and items stay open from the start");
+        } finally {
+            cow.discard();
+        }
+        helper.succeed();
+    }
+
+    private static Code world(TwohMockPlayer player, String rule, Scope scope, Form form) {
+        return TwohWorldRules.preview(player, new TwohWorldRules.Request(TheWorldOverHeavenAddon.id(rule), "", scope,
+                form, scope == Scope.AREA ? 16 : 0)).status();
     }
 
     private static TwohMockPlayer user(GameTestHelper helper) {

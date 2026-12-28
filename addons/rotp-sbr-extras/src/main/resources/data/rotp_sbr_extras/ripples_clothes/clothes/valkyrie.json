@@ -1,0 +1,28 @@
+{
+  "character": "rotp_sbr_extras:valkyrie",
+  "story_part": "jojo_ripples:p7",
+  "authors": "sbraddon team / RotP SBR Extras",
+  "pieces": {
+    "head": {
+      "asset_id": "rotp_sbr_extras:horse/valkyrie",
+      "item_model": "rotp_sbr_extras:valkyrie_head",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.valkyrie_head"
+      }
+    },
+    "chest": {
+      "asset_id": "rotp_sbr_extras:horse/valkyrie",
+      "item_model": "rotp_sbr_extras:valkyrie_chest",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.valkyrie_chest"
+      }
+    },
+    "legs": {
+      "asset_id": "rotp_sbr_extras:horse/valkyrie",
+      "item_model": "rotp_sbr_extras:valkyrie_legs",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.valkyrie_legs"
+      }
+    }
+  }
+}

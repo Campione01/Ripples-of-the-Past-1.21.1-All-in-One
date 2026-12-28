@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-speed-king`, mod id `speedking`, version `1.0-port.22`.
+- Module: `rotp-speed-king`, mod id `speedking`, version `1.0-port.23`.
 - Original 1.16.5 add-on: `RotP-speedking-1.0.jar` (速度之王, mod id `speedking`), by 1adolf1(B站超级气球真理部_official); declared license: GNU GPL v3.0; SHA-256 `2C7926A44071483156186E73E1C35C512BEAFB2FAD955618490348273A42F229`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-08-22 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-08-22 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -71,3 +71,11 @@ The skin's rig adds `leftArmXRot` and `rightArmXRot` above the arms, as the dono
 rig has for its legs, so the barrage's arms follow the look's pitch as 1.16's
 `armsRotationFull` did: `migration/arm_xrot_rig.py`, to be run after
 `migration/update-from-donor.ps1`. The module's own geo stays the donor's bytes.
+
+### Move icons (R775)
+
+The six move icons `textures/ability/example_stand_{punch,barrage,heavy_punch,finisher_punch,block,throw_pickaxe}.png`
+were typed pixel by pixel for this port (32x32): the Stand's own arm in the colours of its body texture, Minecraft's
+diamond pickaxe, and the burst, shield and dashes of RotP's icons. The donor's were the add-on template's placeholder
+icons (wooden fists and a shield), three of them the same file. The donor bytes stay in `textures/action/`, and
+`migration/update-from-donor.ps1` no longer copies them over the drawn icons.

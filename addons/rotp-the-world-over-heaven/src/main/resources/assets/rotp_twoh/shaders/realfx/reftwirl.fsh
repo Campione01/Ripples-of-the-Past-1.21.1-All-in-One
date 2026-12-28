@@ -7,7 +7,8 @@
 // Only the target's envelope twists (TW-OWFX-2): the surface this frame's depth puts at the pixel, and at every pixel
 // the twist takes from, must lie in the ellipsoid of the half axes Radii (x across, y up, in world axes) round Centre,
 // the share easing to 0 over its outer EDGE; a pixel in front of it or behind it, on the sky, or a sample off the frame
-// keeps the pixel's own colour.
+// keeps the pixel's own colour. The cells of the pixel fronts over written blocks (Keep*, nearest pixel only) neither turn
+// nor are taken: they stay whole while the block under them bends, the old one on their one side, the new one on the other.
 #include "realfx_common.glsl"
 
 uniform sampler2D Copy;       // the frame before this region was twisted
@@ -20,6 +21,14 @@ uniform float Power;          // the twist falls as (1 - r)^Power
 uniform float Pinch;          // the local pinch at full strength
 uniform int Smooth;
 
+const int KEEP_MOST = 24;             // RefTwirlPass.Keep.MOST
+uniform int KeepCount;
+uniform sampler2D KeepSheet;          // the cells of every front; an empty one has no alpha, and is white where the front has passed
+uniform vec4 KeepFrom[KEEP_MOST];     // the box's lowest corner, camera-relative; w: its place on the sheet, right
+uniform vec4 KeepSize[KEEP_MOST];     // its size in blocks; w: its place on the sheet, up
+uniform vec3 KeepCells;               // cells of a block, cells of a face's place, how far the cells stand off the box
+
+const float ON_THE_BOX = 0.02;        // so near to where the cells stand a surface is theirs, in blocks
 const int TAPS = 4;
 const float BLUR = 0.08;
 const float EDGE = 0.25;      // the envelope's outer part over which the twist's share eases to 0
@@ -52,6 +61,46 @@ float envelope(vec2 px) {
     if (s.w <= 0.0) return 0.0;
     float e = length((s.xyz - Centre) / vec3(Radii.x, Radii.y, Radii.x));
     return 1.0 - smoothstep(1.0 - EDGE, 1.0, e);
+}
+
+const int ELSEWHERE = 0;
+const int BEFORE = 1;         // the old block, which the front has not reached
+const int FRONT = 2;
+const int PASSED = 3;         // the new block
+
+// what of a written block the surface at a frame pixel is. A front's place holds its faces as PixelBlocks has them, from
+// left to right down, up, north and over them south, west, east; a row runs along x, on the faces west and east along z, and
+// the rows lie over one another along y, on the faces down and up along z
+int part(vec2 px) {
+    if (KeepCount == 0) return ELSEWHERE;
+    vec4 s = surfaceAt(SceneDepth, px);
+    if (s.w <= 0.0) return ELSEWHERE;
+    for (int i = 0; i < KeepCount; i++) {
+        vec3 size = KeepSize[i].xyz;
+        vec3 at = s.xyz - KeepFrom[i].xyz;
+        vec3 low = -at - KeepCells.z;          // how far beyond where the cells stand, for the lower face of each axis
+        vec3 high = at - size - KeepCells.z;
+        vec3 beyond = max(low, high);
+        float most = max(beyond.x, max(beyond.y, beyond.z));
+        if (abs(most) > ON_THE_BOX) continue;
+        int axis = beyond.y == most ? 1 : beyond.z == most ? 2 : 0;
+        int face = (axis == 1 ? 0 : axis == 2 ? 2 : 4) + (high[axis] > low[axis] ? 1 : 0);
+        int row = axis == 0 ? 2 : 0;
+        int rows = axis == 1 ? 2 : 1;
+        vec2 cells = clamp(floor(vec2(size[row], size[rows]) * KeepCells.x + 0.5), 1.0, KeepCells.y);
+        vec2 cell = clamp(floor(vec2(at[row] / size[row], at[rows] / size[rows]) * cells), vec2(0.0), cells - 1.0);
+        ivec2 texel = ivec2(KeepFrom[i].w, KeepSize[i].w) + ivec2(face % 3, face / 3) * int(KeepCells.y) + ivec2(cell);
+        vec4 colour = texelFetch(KeepSheet, texel, 0);
+        return colour.a > 0.5 ? FRONT : colour.r > 0.5 ? PASSED : BEFORE;
+    }
+    return ELSEWHERE;
+}
+
+// the old block bends in itself, and so does the new one: neither comes up on the other's side of the front
+bool kept(vec2 px, vec2 from) {
+    int here = part(px);
+    int there = part(from);
+    return here == FRONT || there == FRONT || here != ELSEWHERE && there != ELSEWHERE && here != there;
 }
 
 vec4 warpTexel(vec4 own, ivec2 at, float mappedShare) {
@@ -87,6 +136,7 @@ void main() {
     vec4 own = texelFetch(Copy, ivec2(px), 0);
     if (Smooth == 0) {
         ivec2 at = ivec2(floor(sourcePx(p, 0.0)));
+        if (kept(px, vec2(at) + 0.5)) discard;
         vec4 taken = texelFetch(Copy, clamp(at, ivec2(0), ivec2(FullSize) - 1), 0);
         fragColor = mix(own, taken, inside * envelope(vec2(at) + 0.5));
     } else {

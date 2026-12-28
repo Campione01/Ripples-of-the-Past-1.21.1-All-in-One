@@ -1,0 +1,7 @@
+{
+  "jojo_ripples.ability.time_resume": "시간 재개",
+  "jojo_ripples.ability.time_stop": "\"시간아, 멈춰라!\" (%s초)",
+  "jojo_ripples.ability.time_stop_blink": "정지된 시간 속 이동",
+  "jojo_ripples.skill.time_stop": "\"시간아, 멈춰라!\"",
+  "jojo_ripples.skill.time_stop.desc": "더 월드 오버 헤븐이 잠시 동안 시간의 흐름을 멈추어 시간이 정지한 동안 자신만이 자유롭게 행동할 수 있습니다."
+}

@@ -243,7 +243,7 @@ public final class RopeArmEntity extends Entity {
             return;
         }
         ServerLevel level = owner.serverLevel();
-        double reach = LonesomeMeAddon.armReach();
+        double reach = LonesomeMeAddon.armReach(owner);
         Vec3 from = getEyePosition(1.0F), to = from.add(owner.getLookAngle().scale(reach));
         AABB area = new AABB(from, to).inflate(1.0);
         boolean use = useRequested;

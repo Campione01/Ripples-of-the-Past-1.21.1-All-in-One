@@ -51,6 +51,7 @@
     ]
   },
   "risotto_nero_knife_throw": {
+    "subtitle": "rotp_metallica.subtitle.risotto_nero_knife_throw",
     "sounds": [
       "rotp_metallica:stand_user/risotto_nero_knife_throw",
       "rotp_metallica:stand_user/risotto_nero_knife_throw_2",
@@ -58,6 +59,7 @@
     ]
   },
   "risotto_nero_knives_throw": {
+    "subtitle": "rotp_metallica.subtitle.risotto_nero_knives_throw",
     "sounds": ["rotp_metallica:stand_user/risotto_nero_knives_throw", "rotp_metallica:stand_user/risotto_nero_knives_throw_2", "rotp_metallica:stand_user/risotto_nero_knives_throw_3"]
   },
   "metallica_ost_30": {

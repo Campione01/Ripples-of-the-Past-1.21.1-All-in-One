@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import com.mojang.serialization.Codec;
 
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItems;
@@ -16,6 +17,7 @@ import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
+import rotp.addons.twoh.time.ZeroingContest;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -37,6 +39,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
@@ -165,19 +168,47 @@ public final class TwohKnifeAttack extends TwohAttacks.CastAbility {
         }
     }
 
-    static void zeroInRegion(ServerLevel level, AABB region, Set<UUID> authors) {
+    static void zeroInRegion(ServerLevel level, AABB region, LivingEntity requiem, Set<UUID> authors) {
         for (SummonedKnife knife : level.getEntitiesOfClass(SummonedKnife.class, region)) {
+            if (!ZeroingContest.mayStop(requiem, knife.creatorId, () -> knife.isAimedAt(level, requiem))) continue;
             authors.add(knife.creatorId);
             knife.discard();
+        }
+    }
+
+    static @Nullable Vec3 releaseMotion(KnifeEntity knife, LivingEntity user, StandEntity stand, Vec3 motion) {
+        if (knife instanceof SummonedKnife summoned) {
+            if (summoned.stand != stand || !summoned.creatorId.equals(user.getUUID())
+                    || summoned.deferredEntityHit || summoned.temporarilyGrounded) {
+                return null;
+            }
+            if (summoned.pausedFlight != null) {
+                return summoned.pausedFlight;
+            }
+        }
+        return motion;
+    }
+
+    static void release(KnifeEntity knife, boolean inOwnStop) {
+        if (knife instanceof SummonedKnife summoned) {
+            // Neither the first throw's homing nor the next natural thaw may override the new aim.
+            summoned.targetId = null;
+            summoned.pausedFlight = null;
+        }
+        if (inOwnStop) {
+            knife.setTimeStopFlightTicks(KNIFE_TIME_STOP_FLIGHT_TICKS);
         }
     }
 
     private static final class SummonedKnife extends KnifeEntity {
         private final StandEntity stand;
         private final UUID creatorId;
-        @Nullable private final UUID targetId;
+        @Nullable private UUID targetId;
+        private int flightTicks;
         private boolean tickingKnife;
         private boolean temporarilyGrounded;
+        private boolean deferredEntityHit;
+        @Nullable private Vec3 pausedFlight;
 
         private SummonedKnife(ServerLevel level, LivingEntity user, StandEntity stand, @Nullable LivingEntity target) {
             super(level, user, new ItemStack(ModItems.KNIFE.get()));
@@ -196,14 +227,34 @@ public final class TwohKnifeAttack extends TwohAttacks.CastAbility {
 
         @Override
         public void tick() {
-            if (tickCount >= KNIFE_FLIGHT_TICKS || !TwohAttacks.activeStand(stand.getUser(), stand)) {
+            if (flightTicks >= KNIFE_FLIGHT_TICKS || !TwohAttacks.activeStand(stand.getUser(), stand)) {
                 discard();
                 return;
             }
 
+            // The owner's absolute stop keeps ticking this knife after its free flight. KnifeEntity
+            // then zeros its velocity, but only saves motion for a deferred entity hit.
+            if (level() instanceof ServerLevel server && !canMoveThisTick(server)) {
+                if (!inGround && !deferredEntityHit && pausedFlight == null && inOwnersAbsoluteStop(server)) {
+                    pausedFlight = getDeltaMovement();
+                    hasImpulse = true;
+                }
+                super.tick();
+                return;
+            }
+            ++flightTicks;
+            deferredEntityHit = false;
+            if (pausedFlight != null) {
+                if (!inGround) {
+                    setDeltaMovement(pausedFlight);
+                    hasImpulse = true;
+                }
+                pausedFlight = null;
+            }
+
             if (!inGround && targetId != null && level() instanceof ServerLevel server
                     && server.getEntity(targetId) instanceof LivingEntity target && TwohAttacks.canAffect(stand, target)
-                    && target.distanceToSqr(this) <= KNIFE_AIM_RANGE * KNIFE_AIM_RANGE && canMoveThisTick(server)) {
+                    && target.distanceToSqr(this) <= KNIFE_AIM_RANGE * KNIFE_AIM_RANGE) {
                 Vec3 velocity = getDeltaMovement();
                 Vec3 seek = target.getBoundingBox().getCenter().subtract(position()).normalize();
                 setDeltaMovement(velocity.normalize().lerp(seek, KNIFE_HOMING_WEIGHT).normalize().scale(velocity.length()));
@@ -229,9 +280,34 @@ public final class TwohKnifeAttack extends TwohAttacks.CastAbility {
             }
         }
 
+        private boolean isAimedAt(ServerLevel level, LivingEntity being) {
+            return !inGround && (targetId != null && ZeroingContest.isHimOrHisStand(being, level.getEntity(targetId))
+                    || ZeroingContest.reaches(being, this::fliesInto));
+        }
+
+        private boolean fliesInto(AABB box) {
+            Vec3 motion = pausedFlight != null ? pausedFlight : getDeltaMovement();
+            AABB near = box.inflate(1);
+            return near.contains(position())
+                    || near.clip(position(), position().add(motion.scale(KNIFE_FLIGHT_TICKS - flightTicks))).isPresent();
+        }
+
         private boolean canMoveThisTick(ServerLevel level) {
             return canMoveInStoppedTime()
                     || !level.getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(this);
+        }
+
+        private boolean inOwnersAbsoluteStop(ServerLevel level) {
+            Entity owner = getOwner();
+            return owner != null && level.getData(ModDataAttachmentTypes.TIME_STOP.get()).getInstances().stream()
+                    .anyMatch(stop -> stop.absolute() && stop.isActive() && stop.userId() == owner.getId()
+                            && stop.covers(chunkPosition()));
+        }
+
+        @Override
+        protected void onHitEntity(EntityHitResult hit) {
+            super.onHitEntity(hit);
+            deferredEntityHit = level() instanceof ServerLevel server && !canMoveThisTick(server);
         }
 
         @Override
@@ -274,6 +350,11 @@ public final class TwohKnifeAttack extends TwohAttacks.CastAbility {
             if (!isSoftBlock(state) || !TwohAttacks.allowsBlockEffects(server, stand)
                     || !JojoModUtil.canEntityDestroy(server, pos, state, stand)) {
                 return false;
+            }
+            if (!StandBlockBreaking.hit(server, pos, stand)) {
+                // A partial cut in the lookahead consumes the knife before it can hit the same block again.
+                discard();
+                return true;
             }
             if (!server.destroyBlock(pos, true, getOwner())) {
                 return false;

@@ -43,26 +43,5 @@
   },
   "revolver_reload": {
     "sounds": [ "rotp_ctr:items/revolver/revolver_reload" ]
-  },
-  "catch_the_rainbow_ost_30": {
-    "sounds": []
-  },
-  "catch_the_rainbow_ost_60": {
-    "sounds": []
-  },
-  "catch_the_rainbow_ost_75": {
-    "sounds": []
-  },
-  "catch_the_rainbow_ost_90": {
-    "sounds": []
-  },
-  "catch_the_rainbow_ost_120": {
-    "sounds": []
-  },
-  "catch_the_rainbow_ost_full": {
-    "sounds": []
-  },
-  "catch_the_rainbow_ost_cassette": {
-    "sounds": []
   }
 }

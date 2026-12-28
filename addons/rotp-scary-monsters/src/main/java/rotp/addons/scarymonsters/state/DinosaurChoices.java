@@ -39,6 +39,19 @@ public final class DinosaurChoices implements INBTSerializable<CompoundTag> {
         else byFamily.put(family, kind);
     }
 
+    // The server replies to each click in order, including rejected choices. Only the last snapshot is current.
+    private int pending;
+
+    public void predict(KindList list, ScaryDinosaurType size, Body family, @Nullable ResourceLocation kind) {
+        pending++;
+        set(list, size, family, kind);
+    }
+
+    public void accept(HolderLookup.Provider provider, CompoundTag snapshot) {
+        if (pending > 0 && --pending > 0) return;
+        deserializeNBT(provider, snapshot);
+    }
+
     public void copyFrom(DinosaurChoices other) {
         chosen.clear();
         other.chosen.forEach((list, bySize) -> bySize.forEach((size, byFamily) ->

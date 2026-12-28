@@ -4,13 +4,17 @@ import java.util.List;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.Ticket;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -19,6 +23,7 @@ import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohRealmGameTests;
 import rotp.addons.twoh.realm.RealmRecovery.ReturnPoint;
+import rotp.addons.twoh.realm.mixin.PlayerDigAccess;
 import rotp.addons.twoh.realm.mixin.RealmTicketAccess;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
@@ -47,12 +52,17 @@ public final class RealmArrivalChunkGameTests {
                 && RealmRecovery.get(source.getServer()).returnFor(trace).isEmpty(), "CS11_TRACE_PREPARATION");
 
         helper.startSequence()
-                .thenWaitUntil(() -> helper.assertTrue(fullRing(heaven, destination), "CS11_TRACE_WAITING_FOR_FULL"))
+                .thenWaitUntil(() -> {
+                    if (!fullRing(heaven, destination)) RealmArrivalFixtures.waitWhileChunksComeIn(heaven);
+                    helper.assertTrue(fullRing(heaven, destination), "CS11_TRACE_WAITING_FOR_FULL");
+                })
                 .thenExecute(() -> {
                     helper.assertTrue(RealmService.admitSummonedTrace(caster, trace, destination) == trace
                             && trace.level() == heaven && trace.position().distanceToSqr(destination) < 0.0001,
                             "CS11_TRACE_WARM_RETRY_NOT_ADMITTED");
                     helper.assertFalse(hasArrivalTicket(heaven, destination), "CS11_TRACE_LEASE_LEFT_AFTER_MOVE");
+                    helper.assertTrue(RealmService.escapeFormingRealm(trace).isEmpty() && trace.level() == heaven,
+                            "Trace admission must not open a zeroing escape");
                     helper.assertTrue(RealmService.back(caster), "CS11_TRACE_CLOSE");
                 }).thenSucceed();
     }
@@ -87,6 +97,61 @@ public final class RealmArrivalChunkGameTests {
                     helper.assertTrue(player.position().distanceToSqr(home) < 0.0001, "CS11_RETURN_WRONG_HOME");
                     helper.assertTrue(recovery.returnFor(player).isEmpty(), "CS11_RETURN_RECORD_LEFT_AFTER_MOVE");
                 }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_realm_stray_ground", timeoutTicks = 380)
+    public static void noGroundIsMadeWhereHeStoodInTheOtherLevel(GameTestHelper helper) throws Exception {
+        ServerLevel source = helper.getLevel();
+        ServerLevel heaven = TwohRealmGameTests.heavenLevel(source);
+        // The first places can lie where the rooms of the tests stand in the source.
+        for (int i = 0; i < 4; i++) RealmRecovery.get(source.getServer()).allocateArenaSlot();
+        TwohMockPlayer player = player(helper);
+        Vec3 home = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(16384, 100, -16384)));
+        warmRing(source, home);
+        player.setPos(home);
+        standOnABlock(helper, player);
+        player.setGameMode(GameType.SURVIVAL);
+        digUnderHim(helper, player, Action.START_DESTROY_BLOCK);
+        helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(player), 60) && player.level() == heaven, "He did not get in");
+        helper.assertFalse(isLoaded(heaven, home), "There is ground at his home's place in the realm before he ticks");
+        player.tick();
+        player.doTick();
+        boolean strayInRealm = isLoaded(heaven, home);
+
+        Vec3 arena = player.position();
+        standOnABlock(helper, player);
+        digUnderHim(helper, player, Action.START_DESTROY_BLOCK);
+        // Let go too early, it goes on by itself.
+        digUnderHim(helper, player, Action.STOP_DESTROY_BLOCK);
+        warmRing(source, home);
+        helper.assertTrue(RealmService.back(player) && player.level() == source, "He did not get back");
+        helper.assertFalse(isLoaded(source, arena), "There is ground at the arena's place in the source before he ticks");
+        player.tick();
+        player.doTick();
+        boolean strayAtHome = isLoaded(source, arena);
+        helper.assertTrue(!strayInRealm && !strayAtHome,
+                "Loaded where he stood in the other level: way in " + strayInRealm + ", way back " + strayAtHome);
+        helper.succeed();
+    }
+
+    /** As his client's movement has it noted. */
+    private static void standOnABlock(GameTestHelper helper, TwohMockPlayer player) {
+        BlockPos under = player.blockPosition().below();
+        player.serverLevel().setBlockAndUpdate(under, Blocks.STONE.defaultBlockState());
+        player.setOnGroundWithMovement(true, Vec3.ZERO);
+        helper.assertTrue(player.isSupportedBy(under), "He does not stand on the block at " + under + ": " + player.position());
+    }
+
+    private static void digUnderHim(GameTestHelper helper, TwohMockPlayer player, Action action) {
+        BlockPos under = player.blockPosition().below();
+        player.gameMode.handleBlockBreakAction(under, action, Direction.UP, player.level().getMaxBuildHeight(), 0);
+        helper.assertValueEqual(((PlayerDigAccess) player.gameMode).twoh$digPos(), under, "The block he digs at");
+        helper.assertFalse(player.level().isEmptyBlock(under), "The block he digs at is gone already");
+    }
+
+    private static boolean isLoaded(ServerLevel level, Vec3 position) {
+        ChunkPos chunk = new ChunkPos(BlockPos.containing(position));
+        return level.getChunkSource().getChunkNow(chunk.x, chunk.z) != null;
     }
 
     private static TwohMockPlayer player(GameTestHelper helper) {

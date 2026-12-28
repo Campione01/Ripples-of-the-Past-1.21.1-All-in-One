@@ -21,6 +21,8 @@ import rotp.addons.beachboy.util.BeachBoySoundUtil;
 import rotp.addons.beachboy.util.BeachBoyStandUtil;
 import rotp.addons.beachboy.util.BeachBoyVanillaMotion;
 import rotp.addons.beachboy.util.LineRedstone;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.core.BlockPos;
@@ -222,7 +224,23 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
     }
 
     @Override
+    public void onAddedToLevel() {
+        super.onAddedToLevel();
+        level().getData(BeachBoyAddon.LOADED_HOOKS).add(this);
+    }
+
+    @Override
+    public void onRemovedFromLevel() {
+        level().getData(BeachBoyAddon.LOADED_HOOKS).remove(this);
+        super.onRemovedFromLevel();
+    }
+
+    @Override
     public void tick() {
+        // A server section can become visible again without a second onAddedToLevel.
+        if (!isAddedToLevel() && level().getEntity(getId()) == this) {
+            level().getData(BeachBoyAddon.LOADED_HOOKS).add(this);
+        }
         if (isCreatureLine()) {
             tickCreatureLine();
             return;
@@ -656,9 +674,9 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
         entityData.set(DATA_FISHING_BITING, biting);
     }
 
-    private boolean isHookCandidate(Entity candidate, @Nullable Entity owner) {
-        return candidate.isAlive() && candidate instanceof LivingEntity && candidate.isPickable()
-                && candidate != owner && candidate != this && candidate.getId() != ignoreRehookId;
+    private boolean isHookCandidate(Entity contact, Entity host, @Nullable Entity owner) {
+        return host instanceof LivingEntity && host.isAlive() && contact.isPickable()
+                && host != owner && host != this && host.getId() != ignoreRehookId;
     }
 
     private void tryHookEntity() {
@@ -674,11 +692,11 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
             return;
         }
         Entity owner = getOwner();
-        List<Entity> touching = level().getEntities(this, getBoundingBox().inflate(0.35),
-                candidate -> isHookCandidate(candidate, owner));
+        List<TargetContact> touching = TargetContacts.partContacts(level(), getBoundingBox().inflate(0.35), start,
+                (contact, host) -> isHookCandidate(contact, host, owner));
         if (!touching.isEmpty()) {
-            Entity entity = touching.get(0);
-            onHitEntity(new EntityHitResult(entity, entity.position()));
+            TargetContact hit = touching.get(0);
+            onHitEntity(new EntityHitResult(hit.contact(), hit.hitPoint()));
         }
     }
 
@@ -874,33 +892,22 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
     @Nullable
     private EntityHitResult findHitEntity(Vec3 start, Vec3 end) {
         Entity owner = getOwner();
-        Entity closest = null;
-        Vec3 closestHit = null;
-        double closestDist = Double.MAX_VALUE;
-        for (Entity entity : level().getEntities(this, getBoundingBox().expandTowards(getDeltaMovement()).inflate(0.35),
-                candidate -> isHookCandidate(candidate, owner))) {
-            Optional<Vec3> hit = entity.getBoundingBox().inflate(0.2).clip(start, end);
-            if (hit.isPresent()) {
-                double dist = start.distanceToSqr(hit.get());
-                if (dist < closestDist) {
-                    closestDist = dist;
-                    closest = entity;
-                    closestHit = hit.get();
-                }
-            }
-        }
-        return closest != null ? new EntityHitResult(closest, closestHit) : null;
+        return TargetContacts.projectileRay(level(), this, start, end,
+                        getBoundingBox().expandTowards(getDeltaMovement()).inflate(0.35), 0.2,
+                        (contact, host) -> isHookCandidate(contact, host, owner))
+                .map(hit -> new EntityHitResult(hit.contact(), hit.hitPoint()))
+                .orElse(null);
     }
 
     @Override
     protected void onHitEntity(EntityHitResult result) {
-        Entity target = result.getEntity();
+        Entity target = TargetContacts.owner(result.getEntity());
         if (target != getOwner()) {
             if (target instanceof ItemEntity item) {
                 tryCarryItem(item);
             }
             else if (target instanceof LivingEntity) {
-                embedIn(target);
+                embedIn(result.getEntity());
             }
         }
     }
@@ -912,12 +919,13 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
         embedIn(target, true);
     }
 
-    public void embedIn(Entity target, boolean shout) {
+    public void embedIn(Entity contact, boolean shout) {
+        Entity target = TargetContacts.owner(contact);
         if (target == getOwner() || !(target instanceof LivingEntity || target instanceof ItemEntity)) {
             return;
         }
         castPhasing = false;
-        setHookedEntity(target);
+        setHookedEntity(contact);
         setEmbedded(true);
         snapHookToHost(target);
         setDeltaMovement(Vec3.ZERO);
@@ -1105,12 +1113,14 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
     }
 
     private void snapHookToHost(Entity hooked) {
-        setPos(hooked.getX(), hooked.getY(0.85), hooked.getZ());
+        setPos(attachPos(hooked));
         setDeltaMovement(Vec3.ZERO);
     }
 
-    private static Vec3 attachPos(Entity hooked) {
-        return new Vec3(hooked.getX(), hooked.getY(0.85), hooked.getZ());
+    private Vec3 attachPos(Entity hooked) {
+        Entity contact = getHookedContact();
+        Entity anchor = contact != null && TargetContacts.owner(contact) == hooked ? contact : hooked;
+        return new Vec3(anchor.getX(), anchor.getY(0.85), anchor.getZ());
     }
 
     private record PathPullResult(boolean blocked, double moved) {
@@ -1299,8 +1309,12 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
         if (owner instanceof LivingEntity living && !BeachBoyStandUtil.isCrushDamageEnabled(StandPower.get(living))) {
             return;
         }
+        Entity contact = getHookedContact();
+        if (contact == null || TargetContacts.owner(contact) != hooked) {
+            return;
+        }
         strainCooldown = STRAIN_COOLDOWN;
-        hooked.hurt(BeachBoyLine.createCrushDamage(this), getCrushDamage());
+        contact.hurt(BeachBoyLine.createCrushDamage(this), getCrushDamage());
         playSound(SoundEvents.FISHING_BOBBER_RETRIEVE, 0.9F, 0.7F + random.nextFloat() * 0.2F);
     }
 
@@ -2035,8 +2049,14 @@ public class BeachBoyHookEntity extends ThrowableProjectile implements IEntityWi
 
     @Nullable
     public Entity getHookedEntity() {
+        Entity contact = getHookedContact();
+        return contact != null ? TargetContacts.owner(contact) : null;
+    }
+
+    @Nullable
+    public Entity getHookedContact() {
         int id = entityData.get(DATA_HOOKED_ID);
-        return id >= 0 ? level().getEntity(id) : null;
+        return id >= 0 ? TargetContacts.byId(level(), id) : null;
     }
 
     public void setHookedEntity(@Nullable Entity entity) {

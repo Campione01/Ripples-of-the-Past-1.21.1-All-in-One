@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "# #",
+    "###"
+  ],
+  "key": {
+    "#": {
+      "tag": "c:nuggets/iron"
+    }
+  },
+  "result": {
+    "id": "scary_monsters:coffee_empty",
+    "count": 1
+  }
+}

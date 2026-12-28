@@ -1,8 +1,8 @@
 package rotp.addons.stonefree.client;
 
+import rotp.core.api.client.render.SkinOverlays;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
-import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.powersystem.standpower.StandPower;
@@ -130,7 +130,7 @@ public final class StoneFreeOverlayLayer<
                 AlphaMultiBufferSource.wrap(
                         buffer, context.effectiveAlpha());
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucent(
+                SkinOverlays.stand(
                         texture,
                         context.classicOutline()));
         poseStack.pushPose();
@@ -173,7 +173,8 @@ public final class StoneFreeOverlayLayer<
                     ? SQUARE_FRAMES
                     : HALF_FRAMES;
         }
-        catch (IOException | RuntimeException ignored) {
+        // The second one is what a file shorter than a PNG header ends in.
+        catch (IOException | IndexOutOfBoundsException unreadable) {
             return SQUARE_FRAMES;
         }
     }

@@ -1,7 +1,18 @@
 package rotp.addons.novemberrain.ability;
 
+import java.util.List;
+import java.util.function.Predicate;
+
 import javax.annotation.Nullable;
 
+import rotp.addons.novemberrain.NovemberRainStandEntity;
+import rotp.addons.novemberrain.NovemberRainZones;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -22,8 +33,12 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
 import rotp.core.subsystems.target.ActionTargetRange;
 
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 
 /**
@@ -47,6 +62,7 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
 
     private final ActionAnimIdentifier pose;
     private final boolean holdType;
+    private final boolean rainsOnZone;
     private final float staminaCost;
     private final float staminaCostTick;
     private final TargetRequirement targetRequirement;
@@ -55,6 +71,7 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
         super(abilityType, abilityId, NovemberRainAction::new);
         this.pose = spec.pose;
         this.holdType = spec.holdType;
+        this.rainsOnZone = spec.holdType && !spec.dry;
         this.staminaCost = spec.staminaCost;
         this.staminaCostTick = spec.staminaCostTick;
         this.targetRequirement = spec.targetRequirement;
@@ -79,6 +96,11 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
         return holdType;
     }
 
+    /** A hold that rains on the zone around the Stand (wets it, shatters its slabs, counts for spot rain's mode). */
+    public boolean rainsOnZone() {
+        return rainsOnZone;
+    }
+
     public float getStaminaCostTick() {
         return staminaCostTick;
     }
@@ -98,8 +120,31 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
         return staminaCost;
     }
 
-    /** 1.16 standPerform and preTaskInit, on the server, on the perform's first tick. */
-    protected void standPerform(NovemberRainAction action, Level level, StandEntity stand, LivingEntity user) {}
+    /**
+     * Whether a blow of the rain may land on the target at all, as the target's hurt decides before its hurt cooldown
+     * (vanilla ServerPlayer.hurt): its slowing weight comes with the blow, never to a target the blow may not touch.
+     */
+    protected static boolean mayHurt(Entity target, DamageSource source) {
+        return !target.isInvulnerableTo(source) && !(target instanceof Player victim
+                && source.getEntity() instanceof Player attacker && !victim.canHarmPlayer(attacker));
+    }
+
+    /** The area rains strike creatures and shots; a dropped item, an orb, a frame or a vehicle is no target of theirs. */
+    protected static boolean takesRainBlow(Entity entity) {
+        return entity.isAlive() && !entity.isSpectator() && (entity instanceof LivingEntity || entity instanceof Projectile);
+    }
+
+    static List<TargetContact> rainHits(StandEntity stand, LivingEntity user, @Nullable LivingEntity followed,
+            Predicate<Entity> exposed) {
+        return TargetContacts.partContacts(stand.level(), NovemberRainZones.bounds(stand), stand.position(),
+                (contact, body) -> (followed == null ? body != stand && body != user && takesRainBlow(body)
+                        : body == followed && body.isAlive()) && exposed.test(contact));
+    }
+
+    /** The server's first perform tick. Return false if the action failed and its one-off cost is due to be waived. */
+    protected boolean standPerform(NovemberRainAction action, Level level, StandEntity stand, LivingEntity user) {
+        return true;
+    }
 
     /** 1.16 standTickPerform, on both sides, on every tick of the perform. */
     protected void standTickPerform(NovemberRainAction action, Level level, StandEntity stand, LivingEntity user) {}
@@ -127,18 +172,20 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
      * 1.16 PowerBaseImpl.checkTarget and Action.checkRangeAndTarget: a target of a kind the requirement does not take
      * (ENTITY: an entity, ANY: an entity or a block) is refused silently, an entity past 8 blocks from the performer (4
      * without a line of sight) or a block past 10 with "target_too_far", air silently; StandEntityAction.checkStandTarget
-     * took only a living entity the Stand may attack.
+     * took only a living entity the Stand may attack. Precision Drop uses its five-block reach at both press and hit.
      */
     private ConditionCheck checkAimedTarget(LivingEntity user, @Nullable StandPower power) {
         StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
         LivingEntity performer = stand != null ? stand : user;
         ActionTarget target = getAimedTarget(performer, user);
+        double reach = Mth.square(StandUserSize.stand(user).reachScale());
         if (target.getType() == ActionTarget.TargetType.ENTITY) {
             Entity aimed = target.getMainEntity();
             if (aimed == null) {
                 return ConditionCheck.NEGATIVE;
             }
-            if (!ActionTargetRange.isEntityWithinRange(performer, aimed, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+            if (this instanceof PrecisionDropAbility ? performer.distanceToSqr(target.getEntity()) > Mth.square(PrecisionDropAbility.reach(user))
+                    : !ActionTargetRange.isEntityWithinRange(performer, aimed, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * reach)) {
                 return ConditionCheck.createNegative("target_too_far");
             }
             return stand == null ? ConditionCheck.POSITIVE
@@ -150,22 +197,30 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
                 return ConditionCheck.NEGATIVE;
             }
             return ActionTargetRange.isBlockWithinRange(performer, performer.level(), target.getBlockPos(),
-                    ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ)
+                    this instanceof PrecisionDropAbility ? Mth.square(PrecisionDropAbility.reach(user))
+                            : ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ * reach)
                     ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("target_too_far");
         }
         return ConditionCheck.NEGATIVE;
     }
 
-    private ActionTarget getAimedTarget(LivingEntity performer, LivingEntity user) {
+    protected final ActionTarget getAimedTarget(LivingEntity performer, LivingEntity user) {
         // the aims go only from the user's client to the server, so that client reads the aims it sends
         ActionTargetAim aim = performer.level().isClientSide() && user == ClientProxy.getClientPlayer()
                 ? performer == user ? ClientsideAim.playerAim : ClientsideAim.standAim
                 : LivingComponentAction.getAim(performer);
-        ActionTarget target = aim != null ? aim.getTarget() : null;
+        ActionTarget target = aim == null ? null
+                : this instanceof PrecisionDropAbility ? aim.standAttackTarget(performer) : aim.getTarget();
         if (target == null) {
             return ActionTarget.EMPTY;
         }
-        return overridePressedTarget(user, target.resolveEntityId(performer.level()));
+        ActionTarget resolved = target.resolveEntityId(performer.level());
+        // a client's aim can name any block: reading one in an absent chunk, as the pressed-target rule does, would load it
+        if (resolved.getType() == ActionTarget.TargetType.BLOCK && resolved.getBlockPos() != null
+                && !performer.level().isLoaded(resolved.getBlockPos())) {
+            return ActionTarget.EMPTY;
+        }
+        return overridePressedTarget(user, resolved);
     }
 
     // 1.16 StandEntityTask.keepTarget kept a target of the kind the requirement takes, and the Stand turned to it
@@ -182,6 +237,7 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
     public static final class Spec {
         private ActionAnimIdentifier pose = IDLE_ANIM;
         private boolean holdType;
+        private boolean dry;
         private int holdToFireTicks;
         private int performTicks = 1;
         private int recoveryTicks;
@@ -198,6 +254,12 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
 
         public Spec holdType() {
             this.holdType = true;
+            return this;
+        }
+
+        /** A hold that pours no rain on the zone (the rain thread). */
+        public Spec dry() {
+            this.dry = true;
             return this;
         }
 
@@ -244,6 +306,7 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
 
     public static final class NovemberRainAction extends EntityActionInstance {
         private boolean performed;
+        private int performTicks;
 
         public NovemberRainAction(EntityActionType ability) {
             super(ability);
@@ -254,10 +317,35 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
         }
 
         @Override
+        protected boolean usesStandAttackContacts() {
+            return rainAbility() instanceof PrecisionDropAbility;
+        }
+
+        @Override
         public void onActionSet(@Nullable EntityActionInstance prevAction) {
             super.onActionSet(prevAction);
             if (rainAbility().targetRequirement != TargetRequirement.NONE && getPerformer() instanceof StandEntity stand) {
                 captureActionTargetFromAim(stand);
+            }
+        }
+
+        @Override
+        public void onSetPhase(ActionPhase phase) {
+            super.onSetPhase(phase);
+            if (phase != ActionPhase.PERFORM) {
+                clearWater();
+            }
+        }
+
+        @Override
+        public void onActionCleared(@Nullable EntityActionInstance next) {
+            clearWater();
+            super.onActionCleared(next);
+        }
+
+        private void clearWater() {
+            if (rainAbility().rainsOnZone && getPerformer() instanceof StandEntity stand) {
+                Interplay.clearField(stand, Element.WATER);
             }
         }
 
@@ -271,30 +359,52 @@ public abstract class NovemberRainStandAbility extends StandEntityAbility {
             return getActionTargetSnapshot(level());
         }
 
+        /** The perform's ticks before this one (0 on its first). */
+        public int getPerformTicks() {
+            return performTicks;
+        }
+
         @Override
         public void actionTick() {
             if (getPhase() != ActionPhase.PERFORM || !(getPerformer() instanceof StandEntity stand)) {
                 return;
             }
             LivingEntity user = stand.getUser();
-            if (user == null) {
+            if (user == null || !user.isAlive() || !stand.isAlive()) {
+                clearWater();
                 return;
             }
             Level level = level();
             NovemberRainStandAbility rain = rainAbility();
-            StandPower power = level.isClientSide() ? null : StandPower.get(user);
+            StandPower power = level.isClientSide() ? null : stand.getUserPower();
             if (!performed) {
                 performed = true;
                 if (!level.isClientSide()) {
-                    rain.standPerform(this, level, stand, user);
-                    if (rain.staminaCost > 0) {
+                    if (rain.standPerform(this, level, stand, user) && rain.staminaCost > 0) {
                         StandAbilityStamina.consume((Ability) rain, power, rain.staminaCost, false);
                     }
                 }
             }
+            boolean wet = rain.rainsOnZone && !level.isClientSide() && !stand.isBeingRetracted();
+            if (wet) {
+                RainWater.refresh(stand, rain instanceof RainShieldAbility);
+            }
             rain.standTickPerform(this, level, stand, user);
+            performTicks++;
+            if (wet) {
+                RainWater.wetEntities(stand, rain);
+            }
             if (!level.isClientSide() && rain.staminaCostTick > 0) {
                 StandAbilityStamina.consume((Ability) rain, power, rain.staminaCostTick, true);
+                if (rain.holdType && !stand.isFollowingUser() && power != null
+                        && !power.isStaminaInfinite() && power.getStamina() <= 0) {
+                    if (stand instanceof NovemberRainStandEntity nr && nr.isCommanded()) {
+                        StandEntityManualControlToggle.off(level, stand, false);
+                    }
+                    else {
+                        startRecovery();
+                    }
+                }
             }
         }
 

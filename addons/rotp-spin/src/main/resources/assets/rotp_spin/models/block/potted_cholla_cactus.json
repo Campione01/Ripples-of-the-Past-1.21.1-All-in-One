@@ -1,0 +1,1138 @@
+{
+  "ambientocclusion": false,
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "rotp_spin:block/cholla_cactus",
+    "stem": "rotp_spin:block/cholla_cactus",
+    "pot": "minecraft:block/flower_pot",
+    "soil": "minecraft:block/dirt"
+  },
+  "elements": [
+    {
+      "name": "Clay pot",
+      "from": [
+        5,
+        0,
+        5
+      ],
+      "to": [
+        11,
+        6,
+        11
+      ],
+      "faces": {
+        "south": {
+          "texture": "#pot",
+          "uv": [
+            5,
+            10,
+            11,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#pot",
+          "uv": [
+            5,
+            10,
+            11,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#pot",
+          "uv": [
+            5,
+            10,
+            11,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#pot",
+          "uv": [
+            5,
+            10,
+            11,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#pot",
+          "uv": [
+            5,
+            10,
+            11,
+            16
+          ],
+          "cullface": "down"
+        }
+      }
+    },
+    {
+      "name": "Potting soil",
+      "from": [
+        6,
+        0,
+        6
+      ],
+      "to": [
+        10,
+        4,
+        10
+      ],
+      "faces": {
+        "up": {
+          "texture": "#soil",
+          "uv": [
+            6,
+            6,
+            10,
+            10
+          ]
+        }
+      }
+    },
+    {
+      "name": "Rim south",
+      "from": [
+        6,
+        4,
+        5
+      ],
+      "to": [
+        10,
+        6,
+        6
+      ],
+      "faces": {
+        "up": {
+          "texture": "#pot",
+          "uv": [
+            6,
+            10,
+            10,
+            11
+          ]
+        },
+        "south": {
+          "texture": "#pot",
+          "uv": [
+            6,
+            10,
+            10,
+            12
+          ]
+        }
+      }
+    },
+    {
+      "name": "Rim north",
+      "from": [
+        6,
+        4,
+        10
+      ],
+      "to": [
+        10,
+        6,
+        11
+      ],
+      "faces": {
+        "up": {
+          "texture": "#pot",
+          "uv": [
+            6,
+            15,
+            10,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#pot",
+          "uv": [
+            6,
+            10,
+            10,
+            12
+          ]
+        }
+      }
+    },
+    {
+      "name": "Rim east",
+      "from": [
+        5,
+        4,
+        5
+      ],
+      "to": [
+        6,
+        6,
+        11
+      ],
+      "faces": {
+        "up": {
+          "texture": "#pot",
+          "uv": [
+            5,
+            10,
+            6,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#pot",
+          "uv": [
+            5,
+            10,
+            11,
+            12
+          ]
+        }
+      }
+    },
+    {
+      "name": "Rim west",
+      "from": [
+        10,
+        4,
+        5
+      ],
+      "to": [
+        11,
+        6,
+        11
+      ],
+      "faces": {
+        "up": {
+          "texture": "#pot",
+          "uv": [
+            10,
+            10,
+            11,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#pot",
+          "uv": [
+            5,
+            10,
+            11,
+            12
+          ]
+        }
+      }
+    },
+    {
+      "name": "Root",
+      "from": [
+        7.0,
+        4,
+        7.0
+      ],
+      "to": [
+        9.0,
+        8,
+        9.0
+      ],
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            8,
+            5,
+            10,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            5,
+            12,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            8,
+            5,
+            10,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            5,
+            12,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            5,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#stem",
+          "uv": [
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "name": "West arm",
+      "from": [
+        6.64,
+        7.15,
+        7.15
+      ],
+      "to": [
+        8.64,
+        10.15,
+        9.15
+      ],
+      "rotation": {
+        "origin": [
+          7.64,
+          7.15,
+          8.15
+        ],
+        "axis": "z",
+        "angle": 45
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            8,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            6,
+            10,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            8,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            6,
+            10,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            5,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#stem",
+          "uv": [
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "name": "West tip",
+      "from": [
+        4.72,
+        8.91,
+        7.18
+      ],
+      "to": [
+        6.72,
+        11.91,
+        9.18
+      ],
+      "rotation": {
+        "origin": [
+          5.72,
+          8.91,
+          8.18
+        ],
+        "axis": "x",
+        "angle": 22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            8,
+            6,
+            10,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            12,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            8,
+            6,
+            10,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            12,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            5,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#stem",
+          "uv": [
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "name": "Heart",
+      "from": [
+        6.88,
+        7.16,
+        6.65
+      ],
+      "to": [
+        8.88,
+        10.16,
+        8.65
+      ],
+      "rotation": {
+        "origin": [
+          7.88,
+          7.16,
+          7.65
+        ],
+        "axis": "x",
+        "angle": -22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            8,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            6,
+            10,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            8,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            6,
+            10,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            5,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#stem",
+          "uv": [
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "name": "High tip",
+      "from": [
+        6.92,
+        9.79,
+        5.57
+      ],
+      "to": [
+        8.92,
+        12.79,
+        7.57
+      ],
+      "rotation": {
+        "origin": [
+          7.92,
+          9.79,
+          6.57
+        ],
+        "axis": "z",
+        "angle": -22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            8,
+            6,
+            10,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            12,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            8,
+            6,
+            10,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            12,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            5,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#stem",
+          "uv": [
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "name": "East arm",
+      "from": [
+        7.38,
+        7.04,
+        7.12
+      ],
+      "to": [
+        9.38,
+        10.04,
+        9.12
+      ],
+      "rotation": {
+        "origin": [
+          8.38,
+          7.04,
+          8.12
+        ],
+        "axis": "z",
+        "angle": -45
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            8,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            6,
+            10,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            8,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            6,
+            10,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            5,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#stem",
+          "uv": [
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "name": "East tip",
+      "from": [
+        9.3,
+        8.85,
+        7.2
+      ],
+      "to": [
+        11.3,
+        11.85,
+        9.2
+      ],
+      "rotation": {
+        "origin": [
+          10.3,
+          8.85,
+          8.2
+        ],
+        "axis": "x",
+        "angle": -22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            8,
+            6,
+            10,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            12,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            8,
+            6,
+            10,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            12,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            5,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#stem",
+          "uv": [
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "name": "South tip",
+      "from": [
+        7.05,
+        7.83,
+        7.44
+      ],
+      "to": [
+        9.05,
+        10.83,
+        9.44
+      ],
+      "rotation": {
+        "origin": [
+          8.05,
+          7.83,
+          8.44
+        ],
+        "axis": "x",
+        "angle": 45
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            8,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            6,
+            10,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            10,
+            6,
+            8,
+            9
+          ]
+        },
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            6,
+            10,
+            9
+          ]
+        },
+        "up": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            5,
+            2,
+            7
+          ]
+        },
+        "down": {
+          "texture": "#stem",
+          "uv": [
+            4,
+            5,
+            6,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "name": "West tip spines",
+      "from": [
+        3.72,
+        8.91,
+        8.18
+      ],
+      "to": [
+        7.72,
+        12.91,
+        8.18
+      ],
+      "rotation": {
+        "origin": [
+          5.72,
+          8.91,
+          8.18
+        ],
+        "axis": "x",
+        "angle": 22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "name": "West tip cross",
+      "from": [
+        5.72,
+        8.91,
+        6.18
+      ],
+      "to": [
+        5.72,
+        12.91,
+        10.18
+      ],
+      "rotation": {
+        "origin": [
+          5.72,
+          8.91,
+          8.18
+        ],
+        "axis": "x",
+        "angle": 22.5
+      },
+      "faces": {
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "name": "High tip spines",
+      "from": [
+        5.92,
+        9.79,
+        6.57
+      ],
+      "to": [
+        9.92,
+        13.79,
+        6.57
+      ],
+      "rotation": {
+        "origin": [
+          7.92,
+          9.79,
+          6.57
+        ],
+        "axis": "z",
+        "angle": -22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "name": "High tip cross",
+      "from": [
+        7.92,
+        9.79,
+        4.57
+      ],
+      "to": [
+        7.92,
+        13.79,
+        8.57
+      ],
+      "rotation": {
+        "origin": [
+          7.92,
+          9.79,
+          6.57
+        ],
+        "axis": "z",
+        "angle": -22.5
+      },
+      "faces": {
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "name": "East tip spines",
+      "from": [
+        8.3,
+        8.85,
+        8.2
+      ],
+      "to": [
+        12.3,
+        12.85,
+        8.2
+      ],
+      "rotation": {
+        "origin": [
+          10.3,
+          8.85,
+          8.2
+        ],
+        "axis": "x",
+        "angle": -22.5
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "name": "East tip cross",
+      "from": [
+        10.3,
+        8.85,
+        6.2
+      ],
+      "to": [
+        10.3,
+        12.85,
+        10.2
+      ],
+      "rotation": {
+        "origin": [
+          10.3,
+          8.85,
+          8.2
+        ],
+        "axis": "x",
+        "angle": -22.5
+      },
+      "faces": {
+        "west": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        },
+        "east": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "name": "South tip spines",
+      "from": [
+        6.05,
+        7.83,
+        8.44
+      ],
+      "to": [
+        10.05,
+        11.83,
+        8.44
+      ],
+      "rotation": {
+        "origin": [
+          8.05,
+          7.83,
+          8.44
+        ],
+        "axis": "x",
+        "angle": 45
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        }
+      }
+    }
+  ]
+}

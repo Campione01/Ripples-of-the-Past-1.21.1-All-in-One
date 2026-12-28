@@ -22,6 +22,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.network.TuskSelectActPayload;
 import rotp.core.client.ui.ScreenLetsUseWASD;
+import rotp.core.client.ui.utils.CjkText;
 import rotp.addons.tusk.state.TuskEvolution;
 
 /**
@@ -31,11 +32,14 @@ import rotp.addons.tusk.state.TuskEvolution;
  */
 public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
     private static final ResourceLocation ATLAS = TuskAddon.id("textures/gui/tusk_acts.png");
-    private static final ResourceLocation LOCKED = TuskAddon.id("textures/gui/act_wheel/locked.png");
+    // R775 PFB-5: each slot shows that ACT's Stand portrait, the icon its HUD shows (stand_skins/tusk_act_N stand_icon)
     private static final ResourceLocation[] ICONS = {
-        TuskAddon.id("textures/gui/act_wheel/act1.png"), TuskAddon.id("textures/gui/act_wheel/act2.png"),
-        TuskAddon.id("textures/gui/act_wheel/act3.png"), TuskAddon.id("textures/gui/act_wheel/act4.png")
+        TuskAddon.id("textures/power/act1.png"), TuskAddon.id("textures/power/act2.png"),
+        TuskAddon.id("textures/power/act3.png"), TuskAddon.id("textures/power/act4.png")
     };
+    private static final int[] ICON_SIZES = { 16, 32, 32, 64 };
+    private static final int PORTRAIT = 16;
+    private static final float LOCKED_SHADE = 0.3F;
     private static final String[] ACT_NAMES = { "gui.rotp_t.first", "gui.rotp_t.second", "gui.rotp_t.third", "gui.rotp_t.fourth" };
     private static final int[][] OFFSETS = { { 0, -31 }, { 31, 0 }, { -31, 0 }, { 0, 31 } };
     // the banner's inner width, inside its 125 px frame
@@ -43,7 +47,6 @@ public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
     private static final float MIN_TITLE_SCALE = 0.6F;
 
     @Nullable private final BooleanSupplier held;
-    private final Component triggerLabel;
     private int current;
     private int hovered;
     private boolean finished;
@@ -52,7 +55,6 @@ public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
     public ChangeActScreen(@Nullable KeyMapping trigger) {
         super(Component.translatable("rotp_t.ability.tusk_select_act"));
         this.held = trigger != null ? () -> ActSelectionKeys.physicalDown(trigger) : null;
-        this.triggerLabel = trigger != null ? trigger.getTranslatedKeyMessage() : Component.empty();
     }
 
     /** TuskClientHooks.openActScreen: the Select Act ability asked for the wheel. */
@@ -176,9 +178,6 @@ public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
         for (int act = 0; act < ICONS.length; act++) {
             slot(gui, cx + OFFSETS[act][0] - 13, cy + OFFSETS[act][1] - 13, act, evolution.canChooseAct(act));
         }
-        Component hint = held != null ? Component.translatable("gui.rotp_t.act_wheel.hint", triggerLabel)
-                : Component.translatable("gui.rotp_t.act_wheel.hint_click");
-        gui.drawCenteredString(font, hint, cx, cy + 53, 0xDDDDDD);
         if (locked) {
             renderLockReasons(gui, evolution, cx, cy + 65);
         }
@@ -213,7 +212,9 @@ public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
         int widest = 0;
         for (var reason : ActLockReasons.of(hovered, evolution.meetsResolve(hovered), evolution.isGateLocked(hovered),
                 ModList.get().isLoaded("rotp_spin"))) {
-            for (var line : font.split(Component.translatable(reason.key(), reason.args().toArray()), wrap)) {
+            String text = Component.translatable(reason.key(), reason.args().toArray()).getString();
+            for (var line : ActLockReasons.lines(text, wrap, font::width,
+                    (piece, room) -> CjkText.split(font, Component.literal(piece), room))) {
                 lines.add(line);
                 gaps.add(0);
                 widest = Math.max(widest, font.width(line));
@@ -244,11 +245,13 @@ public final class ChangeActScreen extends Screen implements ScreenLetsUseWASD {
         if (enabled && hovered == act) {
             gui.blit(ATLAS, x, y, 170.0F, 26.0F, 26, 26, 256, 256);
         }
-        if (enabled) {
-            gui.blit(ICONS[act], x + 3, y + 3, 20, 20, 0.0F, 0.0F, 64, 64, 64, 64);
+        // a locked ACT keeps its portrait, shaded, instead of a lock glyph
+        if (!enabled) {
+            gui.setColor(LOCKED_SHADE, LOCKED_SHADE, LOCKED_SHADE, 1.0F);
         }
-        else {
-            gui.blit(LOCKED, x + 4, y + 4, 0.0F, 0.0F, 18, 18, 18, 18);
-        }
+        int inset = (26 - PORTRAIT) / 2;
+        int size = ICON_SIZES[act];
+        gui.blit(ICONS[act], x + inset, y + inset, PORTRAIT, PORTRAIT, 0.0F, 0.0F, size, size, size, size);
+        gui.setColor(1.0F, 1.0F, 1.0F, 1.0F);
     }
 }

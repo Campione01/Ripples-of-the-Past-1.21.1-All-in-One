@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "batch": false,
+  "targets": ["self", "player"],
+  "beneficial": true,
+  "base_cost": 15,
+  "options": ["arm", "cancel", "escape", "cancel_escape", "protect", "cancel_protection"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_heyya:lucky_break"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

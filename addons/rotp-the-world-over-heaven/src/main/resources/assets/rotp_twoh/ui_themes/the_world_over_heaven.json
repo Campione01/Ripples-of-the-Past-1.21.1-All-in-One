@@ -1,0 +1,10 @@
+{
+  "frame": "#E0DDD4",
+  "grain": "metal",
+  "trim": "#D4AE3E",
+  "tile": "rotp_twoh:textures/gui/hamon_kit/heaven.png",
+  "highlight": "#E2B93B",
+  "accent": "#E2B93B",
+  "heading": "#A87A18",
+  "text": "#34260F"
+}

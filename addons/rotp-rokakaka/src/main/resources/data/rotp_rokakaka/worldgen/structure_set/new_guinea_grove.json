@@ -1,0 +1,13 @@
+{
+  "structures": [
+    {
+      "structure": "rotp_rokakaka:new_guinea_grove",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "rotp_rokakaka:site",
+    "site": "new_guinea_grove",
+    "salt": 775014673
+  }
+}

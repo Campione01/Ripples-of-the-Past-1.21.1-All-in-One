@@ -1,0 +1,28 @@
+{
+  "enabled": true,
+  "group": "projectile",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["self"],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 2,
+  "magnitude": {
+    "min": 0,
+    "max": 0.35,
+    "step": 0.01,
+    "default": 0.35,
+    "reference": 0.35,
+    "exponent": 0,
+    "unit": "blocks"
+  },
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_chocolatedisco:hazard"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

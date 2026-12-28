@@ -32,11 +32,14 @@ public record OverwriteListPayload(Kind kind, int page, boolean last, byte[] dat
     }
 
     public enum Kind {
-        OPEN, UPDATE, LEDGER, ARMED, CHARGE, ZONES, MARKS, FX
+        OPEN, UPDATE, LEDGER, ARMED, CHARGE, ZONES, MARKS, FX, DEFINITIONS, QUOTES, PREFS
     }
 
     public static boolean sendPages(CustomPacketPayload payload, Consumer<OverwriteListPayload> send) {
         return switch (payload) {
+            case OverwriteDefsPayload definitions -> send(Kind.DEFINITIONS, OverwriteDefsPayload.STREAM_CODEC, definitions, send);
+            case OverwriteQuotes.Reply quotes -> send(Kind.QUOTES, OverwriteQuotes.Reply.STREAM_CODEC, quotes, send);
+            case OverwritePrefsStatePayload prefs -> send(Kind.PREFS, OverwritePrefsStatePayload.STREAM_CODEC, prefs, send);
             case OverwritePagePayload open -> send(Kind.OPEN, OverwritePagePayload.STREAM_CODEC, open, send);
             case OverwritePageUpdatePayload update -> send(Kind.UPDATE, OverwritePageUpdatePayload.STREAM_CODEC, update, send);
             case OverwritesPayload ledger -> send(Kind.LEDGER, OverwritesPayload.STREAM_CODEC, ledger, send);
@@ -54,7 +57,8 @@ public record OverwriteListPayload(Kind kind, int page, boolean last, byte[] dat
         var buf = new FriendlyByteBuf(Unpooled.buffer());
         try {
             codec.encode(buf, value);
-            if (buf.readableBytes() <= PAGE_BYTES) return false;
+            // Keep ordinary definition snapshots on their existing login channel.
+            if (buf.readableBytes() <= (kind == Kind.DEFINITIONS ? 12 * PAGE_BYTES : PAGE_BYTES)) return false;
             int page = 0;
             while (buf.isReadable()) {
                 byte[] data = new byte[Math.min(PAGE_BYTES, buf.readableBytes())];
@@ -91,6 +95,9 @@ public record OverwriteListPayload(Kind kind, int page, boolean last, byte[] dat
             var buf = new FriendlyByteBuf(Unpooled.wrappedBuffer(buffers.length, buffers));
             try {
                 CustomPacketPayload payload = switch (kind) {
+                    case DEFINITIONS -> OverwriteDefsPayload.STREAM_CODEC.decode(buf);
+                    case QUOTES -> OverwriteQuotes.Reply.STREAM_CODEC.decode(buf);
+                    case PREFS -> OverwritePrefsStatePayload.STREAM_CODEC.decode(buf);
                     case OPEN -> OverwritePagePayload.STREAM_CODEC.decode(buf);
                     case UPDATE -> OverwritePageUpdatePayload.STREAM_CODEC.decode(buf);
                     case LEDGER -> OverwritesPayload.STREAM_CODEC.decode(buf);

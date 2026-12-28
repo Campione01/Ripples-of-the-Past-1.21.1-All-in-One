@@ -26,10 +26,10 @@ public final class GreenDayVisuals {
     }
 
     /**
-     * Context for a detached arm and its marker.
+     * Context for the marker of a detached arm.
      *
-     * <p>1.16 drew the arm unconditionally. The arm stays in the world, carrying its victim and waiting to be picked
-     * up, while its owner's Stand is recalled, so with no Stand out it is drawn fully opaque instead of not at all.
+     * <p>The arm stays in the world, carrying its victim and waiting to be picked up, while its owner's Stand is
+     * recalled, so with no Stand out its marker is still shown.
      */
     public static StandVisualContext fromArmOwner(
             @Nullable LivingEntity owner,

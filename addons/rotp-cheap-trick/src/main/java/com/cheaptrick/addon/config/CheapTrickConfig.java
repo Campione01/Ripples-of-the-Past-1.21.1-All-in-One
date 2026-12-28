@@ -24,7 +24,6 @@ public final class CheapTrickConfig {
     private static final IntValue TRANSFER_GRACE_TICKS;
     private static final IntValue RESPAWN_GRACE_TICKS;
     private static final BooleanValue IGNORE_CREATIVE_OBSERVERS;
-    private static final BooleanValue COEXIST_WITH_OTHER_STANDS;
     private static final IntValue PHRASE_MIN_SECONDS;
     private static final IntValue PHRASE_MAX_SECONDS;
     private static final IntValue PHRASE_MEMORY;
@@ -57,10 +56,6 @@ public final class CheapTrickConfig {
 
     public static double arrowWeight() {
         return get(ARROW_WEIGHT);
-    }
-
-    public static boolean coexist() {
-        return get(COEXIST_WITH_OTHER_STANDS);
     }
 
     public static double gazeMaxDistance() {
@@ -187,13 +182,6 @@ public final class CheapTrickConfig {
                 }
             )
             .defineInRange("arrowWeight", 2.0, 0.0, 1000.0);
-        COEXIST_WITH_OTHER_STANDS = b.comment(
-                new String[] {
-                    "Allow coexistence: an observer who has another Stand still becomes the carrier of Cheap Trick",
-                    "(their own Stand is not touched). If false, such an observer does not get the curse and the carrier does not die."
-                }
-            )
-            .define("coexistWithOtherStands", true);
         b.pop();
         b.comment("Detection of looks at the back (checked on the server)").push("gaze");
         GAZE_MAX_DISTANCE = b.comment("Maximum distance from the observer's eyes to the back, in blocks.").defineInRange("maxDistance", 24.0, 2.0, 128.0);

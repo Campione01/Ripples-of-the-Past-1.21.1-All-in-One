@@ -65,6 +65,11 @@ public final class ConversionMorphTraits {
 
     private ConversionMorphTraits() {}
 
+    /** Whether a player in this form flies. */
+    public static boolean flies(ServerPlayer player, EntityType<?> type) {
+        return grants(player, type, Trait.FLIGHT);
+    }
+
     static boolean grants(ServerPlayer player, EntityType<?> type, Trait trait) {
         String id = trait.name().toLowerCase(Locale.ROOT);
         return rotp.addons.twoh.overwrite.conversion.species.MorphSpecies.resolve(player.serverLevel(), type)

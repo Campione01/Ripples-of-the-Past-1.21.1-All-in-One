@@ -2,8 +2,8 @@ package rotp.addons.lonesomeme.client;
 
 /**
  * The rules of Oh! Lonesome Me's HUD and clicks apart from drawing: the rope gauge only while a rope is out, on the
- * hotbar's row right of the hotbar and its attack indicator, under the subtitles; the Arm View line on each change and
- * before the action bar fades; the detached arm takes attack and use, not pick-block.
+ * hotbar's row right of the hotbar and its attack indicator, under the subtitles; the detached arm takes attack and use,
+ * not pick-block.
  */
 public final class LonesomeHudRules {
     public static final int GAUGE_WIDTH = 100;
@@ -14,7 +14,6 @@ public final class LonesomeHudRules {
     public static final int SUBTITLES_BOTTOM_FROM_BOTTOM = 30;
     public static final int LABEL_FROM_BOTTOM = 22;
     public static final int BAR_FROM_BOTTOM = 11;
-    public static final int REPEAT_TICKS = 40;
 
     private LonesomeHudRules() {}
 
@@ -32,9 +31,5 @@ public final class LonesomeHudRules {
 
     public static boolean cancelsClick(boolean cannotMove, boolean armOut, boolean pickBlock) {
         return cannotMove || armOut && !pickBlock;
-    }
-
-    public static boolean showArmView(boolean before, boolean now, int ticksSinceShown) {
-        return now && (!before || ticksSinceShown >= REPEAT_TICKS);
     }
 }

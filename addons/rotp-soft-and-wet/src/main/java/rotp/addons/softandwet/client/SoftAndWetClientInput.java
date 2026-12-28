@@ -80,7 +80,8 @@ public final class SoftAndWetClientInput {
                 aimTargetId = -1;
             } else {
                 aimTargetId = SoftAndWetPopTargeting.pick(player.getEyePosition(), player.getLookAngle(),
-                        SoftAndWetPopTargeting.candidates(player)).map(SoftAndWetPopTargeting.Candidate::entityId)
+                        SoftAndWetPopTargeting.candidates(player), SoftAndWetPopTargeting.range(player))
+                        .map(SoftAndWetPopTargeting.Candidate::entityId)
                         .orElse(-1);
             }
         }

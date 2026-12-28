@@ -110,14 +110,6 @@
                        "required":  false
                    },
                    {
-                       "id":  "minecraft:music_disc_stal",
-                       "required":  false
-                   },
-                   {
-                       "id":  "minecraft:music_disc_strad",
-                       "required":  false
-                   },
-                   {
                        "id":  "minecraft:enchanted_book",
                        "required":  false
                    }

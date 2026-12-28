@@ -1,4 +1,15 @@
 {
-  "stand.rotp_wou.wonder_of_you": "『奇蹟於你』",
-  "entity.rotp_wou.wonder_of_you": "奇蹟於你"
+  "stand.rotp_wou.wonder_of_you": "『U的奇蹟』",
+  "rotp_wou.ability.punch": "揮拳",
+  "rotp_wou.ability.heavy_punch": "重拳",
+  "rotp_wou.ability.heavy_charged": "蓄力重拳",
+  "rotp_wou.ability.finisher_punch": "終結一擊",
+  "rotp_wou.ability.guard": "防禦",
+  "rotp_wou.ability.calamity_passive": "災厄·被動",
+  "rotp_wou.ability.calamity_active": "災厄·主動",
+  "rotp_wou.ability.calamity_car_attack": "災厄飛車",
+  "rotp_wou.ability.lightning_strike": "閃電打擊",
+  "rotp_wou.ability.explosion": "引爆",
+  "entity.rotp_wou.wonder_of_you": "U的奇蹟",
+  "entity.rotp_wou.car_projectile": "轎車"
 }

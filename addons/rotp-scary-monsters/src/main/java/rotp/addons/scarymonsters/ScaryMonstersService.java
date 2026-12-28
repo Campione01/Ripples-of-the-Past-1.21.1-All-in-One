@@ -9,10 +9,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
-import com.mojang.logging.LogUtils;
-import org.slf4j.Logger;
-
 import rotp.addons.scarymonsters.command.OrderAim;
+import rotp.addons.scarymonsters.command.DinosaurCommand;
 import rotp.addons.scarymonsters.command.OrderChoice;
 import rotp.addons.scarymonsters.object.SourcePose;
 import rotp.core.api.creature.CoreOrders;
@@ -23,6 +21,9 @@ import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.Relation;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.history.AreaHistory;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -51,12 +52,12 @@ import rotp.addons.scarymonsters.skill.MakeTarget;
 import rotp.addons.scarymonsters.state.DinosaurChoices;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
@@ -94,7 +95,6 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class ScaryMonstersService {
-    private static final Logger LOGGER = LogUtils.getLogger();
     private static final String FACET_VISION = "dynamic_vision";
     private static final String FACET_DRAGON = "dragon_form";
     private static final String FACET_DINOSAUR = "dinosaur_form";
@@ -142,10 +142,11 @@ public final class ScaryMonstersService {
             target.hurtMarked = true;
             knockDown(target);
         }
+        double spread = 1.5D * StandUserSize.of(stand).moveSizeScale();
         player.serverLevel().sendParticles(
                 ParticleTypes.SWEEP_ATTACK,
                 stand.getX(), stand.getY() + 0.5D, stand.getZ(),
-                16, 1.5D, 0.5D, 1.5D, 0.1D);
+                16, spread, 0.5D, spread, 0.1D);
         player.serverLevel().playSound(
                 null, stand.getX(), stand.getY(), stand.getZ(),
                 ModSoundEvents.STAND_PUNCH_HEAVY.get(), stand.getSoundSource(), 1.0F, 1.0F);
@@ -366,7 +367,8 @@ public final class ScaryMonstersService {
         StandPower power = StandPower.get(player);
         if (power == null || power.getStamina() < DYNAMIC_VISION_COUNTER_STAMINA) return false;
         ScaryMonstersStandEntity stand = activeStand(player);
-        if (stand == null || stand.distanceToSqr(attacker) > 64.0D) return false;
+        if (stand == null || stand.distanceToSqr(attacker) > 64.0D
+                * Mth.square(StandUserSize.of(stand).reachScale())) return false;
         power.consumeStamina(DYNAMIC_VISION_COUNTER_STAMINA);
         COUNTERED_THIS_TICK.add(attacker.getUUID());
         for (int hit = 0; hit < 2; hit++) {
@@ -434,7 +436,7 @@ public final class ScaryMonstersService {
         // it reaches every other creature (dragonIntimidatesMobs).
         for (LivingEntity other : player.serverLevel().getEntitiesOfClass(
                 LivingEntity.class,
-                player.getBoundingBox().inflate(8.0D),
+                player.getBoundingBox().inflate(8.0D * StandUserSize.stand(player).moveSizeScale()),
                 entity -> entity != player && entity.isAlive() && isIntimidatedBy(player, entity))) {
             other.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 255, false, false, true));
             other.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 60, 255, false, false, true));
@@ -489,6 +491,7 @@ public final class ScaryMonstersService {
         applyHealthModifier(player, DINOSAUR_HEALTH, 30.0D);
         player.setHealth(player.getMaxHealth());
         state.setDinosaurForm(true);
+        DinosaurParts.refresh(player);
         // 1.16 DINOSAUR_FORM standSound plus DinosaurFormAction's world sound at the player
         ScaryMonstersStandEntity stand = activeStand(player);
         if (stand != null) {
@@ -496,7 +499,7 @@ public final class ScaryMonstersService {
         }
         player.serverLevel().playSound(
                 null, player.blockPosition(), ScaryMonstersAddon.DINOSAURIFY_VOICE.get(),
-                player.getSoundSource(), 1.0F, 1.0F);
+                SoundSource.VOICE, 1.0F, 1.0F);
         sync(player);
     }
 
@@ -516,6 +519,7 @@ public final class ScaryMonstersService {
         }
         state.setControlledDinosaur(null);
         state.setDinosaurForm(false);
+        DinosaurParts.refresh(player);
         player.removeEffect(ScaryMonstersAddon.DINOSAUR_FORM);
         // the mounted form also owned invisibility
         state.restoreOwnedEffect(
@@ -540,6 +544,8 @@ public final class ScaryMonstersService {
         var state = ScaryMonstersAddon.state(player);
         if (state.controlledDinosaur() != null || state.dinosaurForm() && (!ScaryMonstersAddon.isUser(player) || !attachDinosaurForm(player))) {
             disableDinosaurForm(player, false);
+        } else if (state.dinosaurForm()) {
+            DinosaurParts.refresh(player);
         }
     }
 
@@ -611,11 +617,13 @@ public final class ScaryMonstersService {
             }
         }
         else {
-            CompoundTag source = new CompoundTag();
-            if (!target.saveAsPassenger(source)) return;
+            CompoundTag source = ObjectSources.captureEntity(level, target);
+            if (source == null) return;
             dinosaur.setSourceEntityNbt(source);
             dinosaur.setCustomName(target.getCustomName());
             if (!level.addFreshEntity(dinosaur)) return;
+            // not the game's conversion event: on it others take what the target wears, and that is in its source as well
+            AreaHistory.turnedInto(target, dinosaur);
             target.discard();
         }
         if (skill != null) SkillDinosaurData.get(level).add(dinosaur.getUUID(), owner, skill);
@@ -739,7 +747,7 @@ public final class ScaryMonstersService {
         if (snapshot.hasUUID("PossessedPlayerUUID") && snapshot.hasUUID("UUID")) {
             ScaryPossessions.releaseStone(stone, false);
             stone.discard();
-        } else if (restoreSource(level, snapshot, stone.position())) {
+        } else if (restoreSource(level, snapshot, stone)) {
             stone.getPersistentData().remove(ScaryDinosaurEntity.CAMOUFLAGE_TAG);
             stone.discard();
         }
@@ -784,23 +792,17 @@ public final class ScaryMonstersService {
             return false;
         }
         if (!SourcePose.leaveSource(dinosaur) && !SourcePose.lostSource(dinosaur)
-                && !restoreSource(level, sourceOf(dinosaur), dinosaur.position())) return false;
+                && !restoreSource(level, sourceOf(dinosaur), dinosaur)) return false;
         dinosaur.discard();
         return true;
     }
 
-    private static boolean restoreCreature(ServerLevel level, CompoundTag source, Vec3 position) {
+    private static boolean restoreCreature(ServerLevel level, CompoundTag source, Entity from) {
         if (source.isEmpty()) return false;
-        try {
-            Entity original = EntityType.loadEntityRecursive(source, level, entity -> {
-                entity.moveTo(position);
-                return entity;
-            });
-            return original != null && level.tryAddFreshEntityWithPassengers(original);
-        } catch (RuntimeException exception) {
-            LOGGER.warn("Could not restore dinosaur source at {}; keeping its snapshot", position, exception);
-            return false;
-        }
+        Entity original = ObjectSources.returnEntity(level, source, from.position(), entity -> true);
+        if (original == null) return false;
+        AreaHistory.turnedInto(from, original);
+        return true;
     }
 
     public static void releasePossessedPlayer(ServerPlayer player, ScaryDinosaurEntity dinosaur) {
@@ -972,10 +974,10 @@ public final class ScaryMonstersService {
         }
         if (target instanceof MakeTarget.Thing thing) {
             Entity entity = thing.entity();
-            if (entity.isRemoved()) return Made.NOTHING;
-            CompoundTag source = new CompoundTag();
+            if (entity.isRemoved() || TargetContacts.owner(entity) != entity) return Made.NOTHING;
             entity.ejectPassengers();
-            if (!entity.saveAsPassenger(source)) return Made.NOTHING;
+            CompoundTag source = ObjectSources.captureEntity(level, entity);
+            if (source == null) return Made.NOTHING;
             ScaryDinosaurEntity dinosaur = makeObject(user, choices, classes, entity.position(), entity.getBbWidth(),
                     entity.getBbHeight(), DinosaurSources.objectBody(entity), d -> {
                         d.setSourceEntityNbt(source);
@@ -985,6 +987,7 @@ public final class ScaryMonstersService {
                         d.setSourceClasses(SourceClasses.ofEntity(entity));
                     });
             if (dinosaur == null) return Made.NOTHING;
+            AreaHistory.turnedInto(entity, dinosaur);
             ObjectSources.removeEntity(entity);
             return Made.OBJECT;
         }
@@ -993,6 +996,7 @@ public final class ScaryMonstersService {
             BlockState state = level.getBlockState(pos);
             if (!state.is(placed.state().getBlock())) return Made.NOTHING;
             CompoundTag source = ObjectSources.captureBlock(level, pos, state);
+            if (source == null) return Made.NOTHING;
             AABB shape = ObjectSources.box(level, pos, state);
             ScaryDinosaurEntity dinosaur = makeObject(user, choices, classes, Vec3.atBottomCenterOf(pos),
                     (float) Math.max(shape.getXsize(), shape.getZsize()), (float) shape.getYsize(), Body.GROUND,
@@ -1010,6 +1014,7 @@ public final class ScaryMonstersService {
         if (ObjectRules.item(held) != ObjectRules.Refusal.NONE) return Made.NOTHING;
         ItemStack one = held.copyWithCount(1);
         CompoundTag source = ObjectSources.captureItem(level, one);
+        if (source == null) return Made.NOTHING;
         AABB shape = ObjectSources.box(one);
         ScaryDinosaurEntity dinosaur = makeObject(user, choices, classes,
                 user.position().add(look.x * 1.5D, 0.0D, look.z * 1.5D),
@@ -1057,14 +1062,17 @@ public final class ScaryMonstersService {
     /**
      * Brings a dinosaur's source back where it stands: a creature or entity from its NBT, a block to the nearest free
      * spot, a carried item to its owner. False when it cannot come back; the dinosaur then stays.
+     *
+     * @param from the dinosaur itself, or the stone it lies in
      */
-    private static boolean restoreSource(ServerLevel level, CompoundTag dinosaur, Vec3 position) {
+    private static boolean restoreSource(ServerLevel level, CompoundTag dinosaur, Entity from) {
+        Vec3 position = from.position();
         CompoundTag object = dinosaur.getCompound(ScaryDinosaurEntity.OBJECT_SOURCE);
         String kind = object.getString("Kind");
         UUID owner = dinosaur.hasUUID("OwnerUUID") ? dinosaur.getUUID("OwnerUUID") : null;
         if (ObjectSources.BLOCK.equals(kind)) return ObjectSources.placeBlock(level, object.getCompound("Data"), position);
         if (ObjectSources.ITEM.equals(kind)) return ObjectSources.returnItem(level, object.getCompound("Data"), position, owner);
-        return restoreCreature(level, dinosaur.getCompound("SourceEntityNBT"), position);
+        return restoreCreature(level, dinosaur.getCompound("SourceEntityNBT"), from);
     }
 
     /** What restoreSource reads, taken from a live dinosaur: its sources and its owner. */
@@ -1080,19 +1088,14 @@ public final class ScaryMonstersService {
     public static void dropObject(ScaryDinosaurEntity dinosaur, ServerLevel level) {
         CompoundTag object = dinosaur.getObjectSource();
         String kind = object.getString("Kind");
-        BlockPos at = dinosaur.blockPosition();
         if (ObjectSources.BLOCK.equals(kind)) {
-            for (ItemStack stack : ObjectSources.blockDrops(level, object.getCompound("Data"), at)) {
-                Block.popResource(level, at, stack);
-            }
+            ObjectSources.breakBlock(level, object.getCompound("Data"), dinosaur.position());
         } else if (ObjectSources.ITEM.equals(kind)) {
             ItemStack stack = ObjectSources.item(level, object.getCompound("Data"));
             if (!stack.isEmpty()) dinosaur.spawnAtLocation(stack);
         } else if (ObjectSources.ENTITY.equals(kind)) {
-            Entity entity = EntityType.loadEntityRecursive(dinosaur.getSourceEntityNbt(), level, loaded -> {
-                loaded.moveTo(dinosaur.position());
-                return loaded;
-            });
+            Entity entity = ObjectSources.returnEntity(level, dinosaur.getSourceEntityNbt(), dinosaur.position(),
+                    loaded -> true);
             if (entity != null) ObjectSources.breakEntity(level, entity);
         }
     }
@@ -1100,7 +1103,7 @@ public final class ScaryMonstersService {
     /**
      * The camouflage slot (owner 2026-11-25, in place of 1.16's every dinosaur within 1000 blocks turned to stone): the
      * user's nearest own dinosaur small enough to hide goes to the block or non-living entity he aims at and hides in it,
-     * on the core's Disguise order with the server's numbers. The order's answer, or its refusal, goes to the user.
+     * on the core's Disguise order with the server's numbers. Its refusal goes to the user.
      */
     public static void disguiseDinosaur(ServerPlayer owner) {
         if (OrderChoice.useDisguiseSlot(owner)) return;
@@ -1122,13 +1125,13 @@ public final class ScaryMonstersService {
             owner.displayClientMessage(Component.translatable("scary_monsters.disguise.no_dinosaur"), true);
             return;
         }
-        owner.displayClientMessage(CreatureOrders.issue(owner, hider, CoreOrders.DISGUISE.get(), place).message(), true);
+        DinosaurCommand.tellRefusal(owner, CreatureOrders.issue(owner, hider, CoreOrders.DISGUISE.get(), place));
     }
 
     /**
      * The reveal slot: every own dinosaur hiding, or on its way to hide, comes out and acts by its rules (the core's
      * reveal). A camouflage stone of the 1.16 kind (an older save) turns back into its dinosaur as before, now only the
-     * user's own or an ownerless one.
+     * user's own or an ownerless one. How many came out; with none the user is told so.
      */
     public static int revealDinosaurs(ServerPlayer owner) {
         ServerLevel level = owner.serverLevel();
@@ -1148,7 +1151,7 @@ public final class ScaryMonstersService {
                         && ownOrOwnerlessStone(entity, owner))) {
             if (ScaryDinosaurEntity.revertFromBlock(item, level)) revealed++;
         }
-        owner.displayClientMessage(Component.translatable("scary_monsters.disguise.revealed", revealed), true);
+        if (revealed == 0) owner.displayClientMessage(Component.translatable("scary_monsters.disguise.none_hiding"), true);
         return revealed;
     }
 
@@ -1247,7 +1250,7 @@ public final class ScaryMonstersService {
             double range) {
         return level.getEntitiesOfClass(
                 LivingEntity.class,
-                stand.getBoundingBox().inflate(range),
+                stand.getBoundingBox().inflate(range * StandUserSize.of(stand).moveSizeScale()),
                 entity -> entity != player && entity != stand && entity.isAlive()
                         && stand.hasLineOfSight(entity));
     }

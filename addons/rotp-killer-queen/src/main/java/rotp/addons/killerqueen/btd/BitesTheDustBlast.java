@@ -1,11 +1,13 @@
 package rotp.addons.killerqueen.btd;
 
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.Optional;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.killerqueen.KillerQueenAddon;
 import rotp.addons.killerqueen.KillerQueenConfig;
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.api.fate.FateLedger;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
@@ -83,17 +85,19 @@ public final class BitesTheDustBlast {
                 return true;
             }
             if (piercing > 0.0F) {
-                target.hurt(
+                LimitBreakingHits.hurt(target,
                         source(target, PIERCING_DAMAGE, credit)
-                                .orElseGet(() -> target.damageSources()
-                                        .magic()),
+                                .orElseGet(() -> source(target, DamageTypes.MAGIC, credit).orElseThrow()),
                         piercing);
             }
         }
         return true;
     }
 
-    /** What {@link #strike} would leave of its target, settled now and dealt later (method 2's press, DESIGN 3.3). */
+    /**
+     * What {@link #strike} would leave of its target, settled now and dealt later (method 2's press, DESIGN 3.3). A
+     * creature that would have survived it by a rule of its own does so when the death comes due (FateLedger#settled).
+     */
     public record Settled(boolean dies, float healthAfter, boolean totemUsed) {}
 
     /**

@@ -1,0 +1,27 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.client.overwrite.looks.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ArmorPictureMixin",
+    "CapePictureMixin",
+    "FramePictureMixin",
+    "HandPictureMixin",
+    "HeadPictureMixin",
+    "HorsePictureMixin",
+    "ItemPictureMixin",
+    "LivingLookMixin",
+    "LlamaPictureMixin",
+    "LookAge",
+    "LookParts",
+    "LookRenderMixin",
+    "LookSeat",
+    "LookTag",
+    "LookUse",
+    "WolfPictureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

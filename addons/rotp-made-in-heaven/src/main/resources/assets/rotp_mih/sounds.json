@@ -3,14 +3,8 @@
     "sounds": ["rotp_mih:mih_summon"],
     "subtitle": "rotp_mih.subtitle.made_in_heaven_summon"
   },
-  "mih_unsummon": {
-    "sounds": []
-  },
   "mih_barrage": {
     "sounds": ["rotp_mih:mih_barrage"]
-  },
-  "mih_heavy_punch": {
-    "sounds": []
   },
   "mih_chop": {
     "sounds": ["rotp_mih:mih_chop"]

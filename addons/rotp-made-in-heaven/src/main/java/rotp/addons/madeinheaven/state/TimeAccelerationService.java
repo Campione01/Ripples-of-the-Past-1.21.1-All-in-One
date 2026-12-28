@@ -16,13 +16,17 @@ import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import rotp.addons.madeinheaven.MadeInHeavenServerConfig;
 import rotp.addons.madeinheaven.network.TimeAccelerationStatePayload;
+import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.game.ClientboundGameEventPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -34,19 +38,17 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.ServerLevelData;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.network.PacketDistributor;
 
-// The manga's acceleration: the server keeps its tick rate, the day time
-// runs on as in 1.16 GameplayEventHandler/TimeUtil and belongs to the
-// acceleration (rule G3), and other users' time stops are cut short. New climbs run the world in a
-// time-flow field, with a thought slowdown for other beings when the owner is still.
+// The server keeps its tick rate. The acceleration owns the date (G3) and shortens other users'
+// time stops. The climb runs simulation through a separate, bounded time-flow field.
 public final class TimeAccelerationService {
     public static final int BUFF_PHASE = 4;
     public static final int LAST_PHASE = TimeLagRates.LAST_PHASE;
     public static final int LEGACY_PHASE_TICKS = 150;
     /** The tick counter at which phase 31, the top rate, begins. */
     public static final int TOP_PHASE_START = LEGACY_PHASE_TICKS * LAST_PHASE;
-    public static final long DAY_TIME_STEP = 20L;
     // ServerLevel.THUNDER_DELAY, which is private
     private static final IntProvider THUNDER_DELAY =
             UniformInt.of(12000, 180000);
@@ -199,25 +201,21 @@ public final class TimeAccelerationService {
         // 1.16 onAccelerate: nothing advances while the owner stands in
         // stopped time.
         if (timeStop.isTimeStopped(owner)) {
-            if (dayTime != level.getDayTime()) {
-                setDayTime(level, state, dayTime);
-            }
-            state.ownDayTime(dayTime);
-            if (ClimbTimeFlow.refresh(server, state, false)) {
+            setDayTime(level, state, dayTime);
+            boolean clockStopped = state.setClockRate(0L);
+            if (ClimbTimeFlow.refresh(server, state, false) || clockStopped) {
                 syncAll(server, state);
             }
             return;
         }
 
-        // 1.16 accelerateTime: 20 * phase extra day time every other tick,
-        // a new phase every 150 ticks, and the end of the universe once phase
-        // 31 has held its top rate (150 ticks, 1.16's 7.5 s, by default).
+        // Change the date independently of the world's bounded simulation rate.
         int phase = state.phase();
         int counter = state.tickCounter();
-        long extraDayTime = counter % 2 == 0
-                ? DAY_TIME_STEP * phase
-                : 0L;
-        int nextPhase = phase;
+        boolean clockResumed = state.setClockRate(-1L);
+        int nextPhase = counter % LEGACY_PHASE_TICKS == 0 && phase <= LAST_PHASE ? phase + 1 : phase;
+        long rate = TimeAccelerationRates.dayTicksPerTick(nextPhase);
+        long extraDayTime = rate - (state.ownsDayTime() && dayTime > state.dayTime() ? 1L : 0L);
         if (phase > LAST_PHASE
                 && counter - TOP_PHASE_START
                         >= MadeInHeavenServerConfig.universe().topPhaseHoldTicks()) {
@@ -226,15 +224,13 @@ public final class TimeAccelerationService {
             clear(level, ClearReason.UNIVERSE_RESET);
             return;
         }
-        if (counter % LEGACY_PHASE_TICKS == 0 && phase <= LAST_PHASE) {
-            nextPhase = phase + 1;
-        }
         state.advance(nextPhase);
         setDayTime(level, state, dayTime + extraDayTime);
         tickAcceleratedWeather(level, state, phase);
+        state.aging.tick(server, state, rate);
         ownerTick(owner, phase);
         boolean thoughtChanged = ClimbTimeFlow.refresh(server, state, true);
-        if (nextPhase != phase || thoughtChanged || state.isMergedClimb() && state.tickCounter() % 20 == 0) {
+        if (clockResumed || nextPhase != phase || thoughtChanged || state.isMergedClimb() && state.tickCounter() % 20 == 0) {
             syncAll(server, state);
         }
     }
@@ -685,27 +681,22 @@ public final class TimeAccelerationService {
                 ? power.getSummonedStandEntity()
                 : null;
         if (stand != null) {
-            level.playSound(
-                    null,
-                    stand.getX(),
-                    stand.getY(),
-                    stand.getZ(),
-                    MadeInHeavenAddon
-                            .MIH_TIME_ACCELERATION.get(),
-                    SoundSource.VOICE,
-                    1.0F,
-                    1.0F);
+            playAtStart(level, stand, MadeInHeavenAddon.MIH_TIME_ACCELERATION, SoundSource.PLAYERS);
         }
-        level.playSound(
-                null,
-                owner.getX(),
-                owner.getY(),
-                owner.getZ(),
-                MadeInHeavenAddon
-                        .MIH_TIME_ACCELERATION_USER.get(),
-                SoundSource.PLAYERS,
-                1.0F,
-                1.0F);
+        playAtStart(level, owner, MadeInHeavenAddon.MIH_TIME_ACCELERATION_USER, SoundSource.VOICE);
+    }
+
+    // Keep the position event (including Sound Sense) and the original audience at the instant of the press.
+    private static void playAtStart(ServerLevel level, LivingEntity speaker, Holder<SoundEvent> sound, SoundSource source) {
+        Vec3 at = speaker.position();
+        var event = EventHooks.onPlaySoundAtPosition(level, at.x, at.y, at.z, sound, source, 1.0F, 1.0F);
+        if (event.isCanceled() || event.getSound() == null) {
+            return;
+        }
+        float volume = event.getNewVolume();
+        level.getServer().getPlayerList().broadcast(null, at.x, at.y, at.z, event.getSound().value().getRange(volume),
+                level.dimension(), new ClientboundSoundEntityPacket(event.getSound(), event.getSource(), speaker,
+                        volume, event.getNewPitch(), level.getRandom().nextLong()));
     }
 
     private static void stopLoopSounds(
@@ -714,17 +705,14 @@ public final class TimeAccelerationService {
                 new ClientboundStopSoundPacket(
                         MadeInHeavenAddon.id(
                                 "mih_time_acceleration"),
-                        SoundSource.VOICE);
+                        SoundSource.PLAYERS);
         ClientboundStopSoundPacket userStop =
                 new ClientboundStopSoundPacket(
                         MadeInHeavenAddon.id(
                                 "mih_time_acceleration_user"),
-                        SoundSource.PLAYERS);
-        for (ServerPlayer player :
-                server.getPlayerList().getPlayers()) {
-            player.connection.send(standStop);
-            player.connection.send(userStop);
-        }
+                        SoundSource.VOICE);
+        server.getPlayerList().broadcastAll(standStop);
+        server.getPlayerList().broadcastAll(userStop);
     }
 
     static void syncAll(
@@ -732,10 +720,8 @@ public final class TimeAccelerationService {
             TimeAccelerationState state) {
         TimeAccelerationStatePayload payload =
                 TimeAccelerationStatePayload.from(state);
-        for (ServerPlayer player :
-                server.getPlayerList().getPlayers()) {
-            PacketDistributor.sendToPlayer(player, payload);
-        }
+        // This snapshot belongs to one server-wide session. Encode one packet for all recipients.
+        server.getPlayerList().broadcastAll(new ClientboundCustomPayloadPacket(payload));
     }
 
     public enum ClearReason {

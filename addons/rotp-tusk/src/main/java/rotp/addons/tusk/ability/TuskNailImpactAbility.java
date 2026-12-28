@@ -3,6 +3,7 @@ package rotp.addons.tusk.ability;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -71,7 +72,7 @@ public final class TuskNailImpactAbility extends StandEntityAbility {
         modified.jojo_ripples$modifyKnockback(0.2F, 1.0F);
         modified.jojo_ripples$setStandInvulTicks(0);
         float damage = DamageUtil.addArmorPiercing(1.0F, 1.0F, victim, source);
-        Entity hitEntity = TuskMultipartTargets.hitEntity(victim);
+        Entity hitEntity = TuskMultipartTargets.dragonHeadOrFirstBodyPart(victim);
         if (!EntityActionInstance.standEntityAttack(stand, hitEntity, source, damage)) {
             return;
         }
@@ -83,12 +84,12 @@ public final class TuskNailImpactAbility extends StandEntityAbility {
             TuskState state = TuskAddon.state(user);
             Entity projection = state != null && state.holes().active() ? state.holes().projection() : null;
             level.playSound(null, projection != null ? projection : user,
-                    TuskAddon.JOHNNY_BURST.get(), user.getSoundSource(), 1.0F, 1.0F);
+                    TuskAddon.JOHNNY_BURST.get(), SoundSource.VOICE, 1.0F, 1.0F);
         }
         groundShockwave(level, stand, victim);
         TuskEntity tusk = stand instanceof TuskEntity entity ? entity : null;
         if (tusk == null || !tusk.nailSpinAppliedEarly(victim)) {
-            InfiniteSpinEffect.apply(victim, user, tusk != null && tusk.hasGoldenAssault());
+            InfiniteSpinEffect.applyNail(victim, user, tusk != null && tusk.nailCarrierGolden());
         }
         TuskParticleEmitter.sendImpact(level, impactParticle(level), stand, victim.getRandomX(1.0),
                 victim.getY() + victim.getBbHeight() * (0.65 + level.random.nextDouble() * 0.33),

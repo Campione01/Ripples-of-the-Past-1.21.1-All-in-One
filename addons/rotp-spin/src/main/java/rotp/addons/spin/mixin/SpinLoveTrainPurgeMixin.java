@@ -8,13 +8,12 @@ import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import rotp.addons.spin.compat.SpinLoveTrain;
+import rotp.addons.spin.compat.SpinMixinPlugin;
 
 @Pseudo
 @Mixin(targets = "rotp.addons.d4c.D4CCorpseService", remap = false)
 abstract class SpinLoveTrainPurgeMixin {
-    @Redirect(method = "tickLoveTrain(Lnet/minecraft/server/level/ServerPlayer;)V",
-            at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/server/level/ServerPlayer;removeEffect(Lnet/minecraft/core/Holder;)Z"),
+    @Redirect(method = SpinMixinPlugin.PURGE, at = @At(value = "INVOKE", target = SpinMixinPlugin.EFFECT_REMOVED),
             require = 0, expect = 1)
     private static boolean rotp_spin$keepBallBreakerEffect(ServerPlayer player, Holder<MobEffect> effect) {
         if (SpinLoveTrain.retainDuringPurge(player, player.getEffect(effect))) {

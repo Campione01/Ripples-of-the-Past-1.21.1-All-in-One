@@ -31,14 +31,11 @@ public final class DinosaurToolManagement {
         if (!ScaryMonstersAddon.isUser(player)) return;
         boolean applied = action == Action.REMOVE ? DinosaurTools.removeFromInventory(player, id)
                 : DinosaurTools.revoke(player, id);
-        Result result = action == Action.REMOVE
-                ? (applied ? Result.REMOVED : Result.NOT_CARRIED)
-                : (applied ? Result.REVOKED : Result.MISSING);
-        sendOrQueue(player, result);
+        sendOrQueue(player, applied ? Result.NONE : action == Action.REMOVE ? Result.NOT_CARRIED : Result.MISSING);
     }
 
     private static void sendOrQueue(ServerPlayer player, Result result) {
-        // A refresh may share an action's reply but must not erase its result.
+        // A refresh, or a press that worked, may share a refused press's reply but must not erase the refusal.
         PENDING_REPLY.merge(player.getUUID(), result, (pending, update) -> update == Result.NONE ? pending : update);
         if (canReply(player)) send(player);
     }

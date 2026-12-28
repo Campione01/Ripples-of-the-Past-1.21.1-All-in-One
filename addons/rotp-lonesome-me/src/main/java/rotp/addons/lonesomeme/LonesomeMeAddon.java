@@ -33,6 +33,8 @@ import rotp.addons.lonesomeme.rope.LonesomeRopeEntity;
 import rotp.addons.lonesomeme.rope.RopeBindEffect;
 import rotp.addons.lonesomeme.travel.BodyTravelEffect;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoRegistries;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -157,6 +159,7 @@ public final class LonesomeMeAddon {
             LonesomeMeMwpCompat.register();
         }
         container.registerConfig(ModConfig.Type.COMMON, SPEC);
+        LivingHandUseBlockers.registerItemUse(id("rope"), LonesomeEvents::cannotUseItem);
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
@@ -193,12 +196,17 @@ public final class LonesomeMeAddon {
         return power != null && power.hasPower() && STAND_ID.equals(power.getPowerType().getId());
     }
 
-    public static double totalRopeLength() { return LENGTH.get(); }
+    // The rope is the user's own body, so a smaller body has less of it.
+    public static double totalRopeLength(LivingEntity user) {
+        return LENGTH.get() * StandUserSize.stand(user).rangeScale();
+    }
     public static double throwVelocity() { return THROW_VELOCITY.get(); }
     public static double reelSpeed() { return REEL_SPEED.get(); }
     public static double bodyTravelSpeed() { return TRAVEL_SPEED.get(); }
     public static int bindDuration() { return BIND_DURATION.get(); }
-    public static double armReach() { return ARM_REACH.get(); }
+    public static double armReach(LivingEntity user) {
+        return ARM_REACH.get() * StandUserSize.stand(user).reachScale();
+    }
 
     private static ConditionCheck conditions(LivingEntity user, Move move) {
         switch (move) {

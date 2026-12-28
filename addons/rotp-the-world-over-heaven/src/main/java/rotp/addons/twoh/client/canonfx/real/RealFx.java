@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -36,6 +37,13 @@ import rotp.addons.twoh.client.canonfx.haze.real.RealHaze;
 import rotp.addons.twoh.client.canonfx.infuse.real.RealInfuse;
 import rotp.addons.twoh.client.canonfx.hit.RealTrueHit;
 import rotp.addons.twoh.client.canonfx.armament.RealArmament;
+import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealArmor;
+import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealBodyTime;
+import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealCharge;
+import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealEcho;
+import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealHeldShots;
+import rotp.addons.twoh.client.canonfx.overwrite.lasting.RealPlace;
+import rotp.addons.twoh.client.canonfx.overwrite.real.RealOverwrite;
 import rotp.addons.twoh.client.canonfx.refvideo.real.RealMarkCracks;
 import rotp.addons.twoh.client.canonfx.refvideo.real.RealRefAura;
 import rotp.addons.twoh.client.canonfx.refvideo.real.RealRefErase;
@@ -45,6 +53,7 @@ import rotp.addons.twoh.client.canonfx.wind.real.RealWindPressure;
 import rotp.addons.twoh.client.env.real.RealEnv;
 import rotp.addons.twoh.client.fx.RealAscension;
 import rotp.addons.twoh.client.realm.RealCopy;
+import rotp.addons.twoh.client.selfoverwrite.SelfOverwriteLightItem;
 import rotp.core.client.cosmos.CosmosPackRoute;
 import rotp.core.client.cosmos.CosmosPackRouter;
 import rotp.core.client.cosmos.CosmosRenderExtent;
@@ -63,15 +72,20 @@ import rotp.core.client.cosmos.CosmosRenderExtent;
 public final class RealFx {
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    /** The eight effects (CANON-FX.md 3, 12.4), in drawing order. */
-    public enum Item { BOLTS, WHIRLWIND, WIND_PRESSURE, HAZE, DARK_FOG, EROSION, RIFT, INFUSE, TRUE_HIT, ARMAMENT, MARK_CRACKS, REF_AURA, REF_ERASE, ASCENSION, REALM_COPY, ENV }
+    /**
+     * The effects (CANON-FX.md 3, 12.4), in drawing order. OVERWRITE stays the last: it draws the flames that REF_AURA and
+     * those from CHARGE on have asked for in the same frame.
+     */
+    public enum Item { BOLTS, WHIRLWIND, WIND_PRESSURE, HAZE, DARK_FOG, EROSION, RIFT, INFUSE, TRUE_HIT, ARMAMENT, MARK_CRACKS, REF_AURA, REF_ERASE, ASCENSION, REALM_COPY, SELF_OVERWRITE, ENV, CHARGE, AURA_ARMOR, HELD_SHOTS, BODY_TIME, POSITION_ECHO, PLACE, OVERWRITE }
 
     /** Their realistic parts, one per {@link Item}, in the same order. */
     public static final List<RealFxItem> ITEMS = List.of(RealBolts.INSTANCE, RealWhirlwind.INSTANCE,
             RealWindPressure.INSTANCE, RealHaze.INSTANCE, RealDarkFog.INSTANCE, RealErosion.INSTANCE, RealRift.INSTANCE,
             RealInfuse.INSTANCE, RealTrueHit.INSTANCE,
             RealArmament.INSTANCE, RealMarkCracks.INSTANCE, RealRefAura.INSTANCE, RealRefErase.INSTANCE,
-            RealAscension.INSTANCE, RealCopy.INSTANCE, RealEnv.INSTANCE);
+            RealAscension.INSTANCE, RealCopy.INSTANCE, new SelfOverwriteLightItem(Item.SELF_OVERWRITE), RealEnv.INSTANCE,
+            RealCharge.INSTANCE, RealArmor.INSTANCE, RealHeldShots.INSTANCE, RealBodyTime.INSTANCE, RealEcho.INSTANCE,
+            RealPlace.INSTANCE, RealOverwrite.INSTANCE);
 
     public static final ResourceManagerReloadListener RELOAD = RealFx::reload;
 
@@ -95,6 +109,12 @@ public final class RealFx {
     private static long lastFrameNanos;
     private static final float[] DEPTH_SCALE = {1.0F, 1.0F};
     @Nullable private static RealFxView frameView;
+    /** The camera this frame's effects were collected for, until the hands are drawn. */
+    @Nullable private static RealFxView drawnView;
+    /** The GPU pass has run in this frame: something was in view, and both depth copies are there. */
+    private static boolean stepRan;
+    /** Depth copy B holds the hands of this frame (no pack). */
+    private static boolean handsDepth;
 
     private RealFx() {}
 
@@ -132,6 +152,8 @@ public final class RealFx {
         RenderSystem.assertOnRenderThread();
         failed = false;
         failureLogged = false;
+        // made anew when they are needed next: should the programs fail, the classic pictures have no use for them
+        guarded("releasing the targets", RealFx::releaseObjects);
         try {
             List<RealFxShaders.Spec> specs = RealFxShaders.all(ITEMS);
             RealFxShaders.build(specs, path -> read(resources, path));
@@ -174,6 +196,12 @@ public final class RealFx {
             failureLogged = true;
             LOGGER.warn("Canon FX realistic: {} failed; the classic effects are drawn from now on.", what, e);
         }
+        // the classic effects have no use for them, and the next reload makes them anew
+        try {
+            releaseObjects();
+        } catch (RuntimeException | LinkageError ignored) {
+            // the context itself may be what failed, and that has been logged: the objects go with it
+        }
     }
 
     // ---- the frame ----
@@ -189,6 +217,9 @@ public final class RealFx {
         depthB = false;
         wanted = false;
         frameView = null;
+        drawnView = null;
+        stepRan = false;
+        handsDepth = false;
         depthUsed = depthUsedNow;
         depthUsedNow = false;
         if (!enabled()) {
@@ -231,24 +262,25 @@ public final class RealFx {
             RealFxView v = view(level, camera, view, projection, partial, now, main);
             frameView = v;
             for (RealFxItem item : ITEMS) {
-                if (item.ready() && item.active()) {
+                if (!failed && item.ready() && item.active()) {
                     guarded("the world geometry of " + item.item(), () -> RealFxGl.saving(() -> item.opaque(v, level, now)));
                 }
             }
         }
         if (wanted && depthUsed && TARGETS.has(RealFxTargets.Group.DEPTH)) {
-            depthA = copyDepth("depth copy A", TARGETS.depthAFbo);
+            depthA = copyDepth("depth copy A", TARGETS.depthAFbo, false);
         }
     }
 
     /** The core's pre-composite hook under a shader pack: the depth with translucent surfaces and the hand. */
     public static void beforeComposites() {
         if (wanted && depthA && TARGETS.has(RealFxTargets.Group.DEPTH)) {
-            depthB = copyDepth("depth copy B", TARGETS.depthBFbo);
+            depthB = copyDepth("depth copy B", TARGETS.depthBFbo, false);
         }
     }
 
-    private static boolean copyDepth(String what, int fbo) {
+    /** {@code finished}: the frame is, but for the hand, and no pack has drawn it ({@link BlackHoleDepthCopy#copyFinished}). */
+    private static boolean copyDepth(String what, int fbo, boolean finished) {
         RenderSystem.assertOnRenderThread();
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         if (main.width != TARGETS.width() || main.height != TARGETS.height() || main.getDepthTextureId() <= 0) {
@@ -258,11 +290,27 @@ public final class RealFx {
             int[] scaled = CosmosRenderExtent.scaledOrNull(main.width, main.height);
             DEPTH_SCALE[0] = scaled == null ? 1.0F : scaled[0] / (float) main.width;
             DEPTH_SCALE[1] = scaled == null ? 1.0F : scaled[1] / (float) main.height;
-            BlackHoleDepthCopy.copy(main.getDepthTextureId(), fbo, main.width, main.height);
+            if (finished) {
+                BlackHoleDepthCopy.copyFinished(main, fbo);
+            } else {
+                BlackHoleDepthCopy.copy(main.getDepthTextureId(), fbo, main.width, main.height);
+            }
             return true;
         } catch (RuntimeException | LinkageError e) {
             fail(what, e);
             return false;
+        }
+    }
+
+    /** AFTER_BLOCK_ENTITIES, before {@link #afterOpaque}: the effects' solid things, with the frame's buffers. */
+    public static void solids(FxDraw.Ctx ctx, ClientLevel level, float partial) {
+        if (!enabled()) {
+            return;
+        }
+        for (RealFxItem item : ITEMS) {
+            if (!failed && item.ready() && item.active()) {
+                guarded("the solid things of " + item.item(), () -> item.solids(ctx, level, partial));
+            }
         }
     }
 
@@ -299,12 +347,17 @@ public final class RealFx {
             BATCH.begin(v);
             FRAME.begin(level, BATCH, BUDGET, cam, now, partial, pack);
             for (RealFxItem item : ITEMS) {
-                if (item.ready() && item.active()) {
+                if (!failed && item.ready() && item.active()) {
                     BATCH.beginGroup();
                     item.collect(FRAME);
                     BATCH.endGroup();
                 }
             }
+            if (failed) {
+                // an item has reported it while it was collected: no target is made for this frame any more
+                return;
+            }
+            drawnView = v;
             // nothing in view: nothing run (no target, depth copy, frame copy, bloom or composite; no GPU time)
             if (BATCH.isEmpty() || RealFxRenderer.rect(v, BATCH) == null) {
                 return;
@@ -319,11 +372,11 @@ public final class RealFx {
                 TARGETS.need(RealFxTargets.Group.DEPTH, nanos);
             });
             if (!depthA) {
-                copyDepth("depth copy A", TARGETS.depthAFbo);
+                copyDepth("depth copy A", TARGETS.depthAFbo, !pack);
             }
             if (!depthB || !pack) {
                 // with no pack the end of the frame holds the translucent surfaces (the hand comes after us)
-                copyDepth("depth copy B", TARGETS.depthBFbo);
+                copyDepth("depth copy B", TARGETS.depthBFbo, !pack);
             }
             if (failed) {
                 return;
@@ -337,11 +390,100 @@ public final class RealFx {
             } finally {
                 RealFxRenderer.timing = null;
             }
+            stepRan = true;
             BUDGET.end();
             if (BUDGET.takeChanged()) {
                 LOGGER.info("Canon FX realistic: budget step {} ({} ms)", BUDGET.step(), BUDGET.lastMs());
             }
         });
+    }
+
+    /** After the player's hands (under a pack they are in its final image already): the items' light on them. */
+    public static void afterHands() {
+        if (drawnView == null || !enabled()) {
+            return;
+        }
+        for (RealFxItem item : ITEMS) {
+            if (!failed && item.ready() && item.active()) {
+                guarded("the hands of " + item.item(), item::hands);
+            }
+        }
+        drawnView = null;
+    }
+
+    /**
+     * From {@link RealFxItem#hands}: a pass of the item's own over the finished frame, which multiplies it by twice its
+     * colour. {@code DepthB} tells the program where the hands are: with no pack they are all that is in it (Minecraft
+     * clears the depth before them), under one ({@code Pack}) they are what is nearer than 0.6, as in the composite.
+     */
+    public static void overHands(String program, Consumer<RealFxProgram> uniforms) {
+        RenderSystem.assertOnRenderThread();
+        RealFxView v = drawnView;
+        if (v == null || !stepRan) {
+            return;
+        }
+        boolean pack = underPack();
+        if (!pack && !handsDepth) {
+            handsDepth = copyDepth("the hands' depth", TARGETS.depthBFbo, false);
+            if (!handsDepth) {
+                return;
+            }
+        }
+        RealFxRenderer.over(v, program, p -> uniforms.accept(p.setInt("Pack", pack ? 1 : 0)),
+                Minecraft.getInstance().getMainRenderTarget().frameBufferId, RealFxGl.Blend.LIT);
+    }
+
+    /**
+     * From {@link RealFxItem#hands}: the whole finished frame, hands and all, drawn anew by a program of the item's own that
+     * reads its copy ({@code FrameCopy}).
+     */
+    public static void overFrame(String program, Consumer<RealFxProgram> uniforms) {
+        RenderSystem.assertOnRenderThread();
+        RealFxView v = drawnView;
+        if (v == null || TARGETS.width() != v.width() || TARGETS.height() != v.height()) {
+            return;
+        }
+        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        RealFxRenderer.redraw(v, TARGETS, program, uniforms, main.getColorTextureId(), main.frameBufferId, System.nanoTime());
+    }
+
+    /**
+     * From {@link RealFxItem#hands}: what is added to this frame is drawn over the finished picture, the hands in it, as the
+     * frame's step draws everything else before them. It is as near as the hands are: nothing of the scene hides it, and none of
+     * its light falls on the scene. Depth copy B is empty afterwards, so this comes after every {@link #overHands}.
+     */
+    public static void inFrontOfHands(Consumer<RealFxFrame> add) {
+        RenderSystem.assertOnRenderThread();
+        RealFxView v = drawnView;
+        if (v == null) {
+            return;
+        }
+        BATCH.begin(v);
+        add.accept(FRAME);
+        if (BATCH.isEmpty() || RealFxRenderer.rect(v, BATCH) == null) {
+            return;
+        }
+        long nanos = System.nanoTime();
+        RealFxGl.saving(() -> {
+            RealFxGl.plain();
+            if (TARGETS.size(v.width(), v.height(), BUDGET.step())) {
+                depthA = false;
+                depthB = false;
+            }
+            TARGETS.need(RealFxTargets.Group.DEPTH, nanos);
+            TARGETS.emptyDepthB();
+        });
+        handsDepth = false;
+        // the opaque scene's copy stays for who reads it later in the frame: the pass takes the empty one for both
+        int scene = TARGETS.depthA;
+        TARGETS.depthA = TARGETS.depthB;
+        try {
+            RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+            RealFxRenderer.render(v, BATCH, TARGETS, new RealFxRenderer.Inputs(main.getColorTextureId(), main.frameBufferId,
+                    RealFxRenderer.Dof.OFF, BUDGET.lightCap()), nanos);
+        } finally {
+            TARGETS.depthA = scene;
+        }
     }
 
     /** The camera of the frame being drawn (an item drawing outside the realistic step, e.g. the Haze film). */
@@ -389,15 +531,17 @@ public final class RealFx {
     }
 
     /**
-     * The world was left (logout, another dimension): the effects, and the frame and camera that still name the old
-     * level and its player, so nothing drawn after the change can reach them.
+     * The world was left (logout, another dimension): the effects, and the frame, its batch and camera that still name the
+     * old level and its player, so nothing drawn after the change can reach them.
      */
     public static void clear() {
         for (RealFxItem item : ITEMS) {
             item.clear();
         }
         FRAME.release();
+        BATCH.clear();
         frameView = null;
+        drawnView = null;
         wanted = false;
     }
 
@@ -405,19 +549,24 @@ public final class RealFx {
     public static void close() {
         RenderSystem.assertOnRenderThread();
         clear();
-        RealFxGl.saving(() -> {
-            TARGETS.releaseAll();
-            for (RealFxItem item : ITEMS) {
-                item.close();
-            }
-            RealFxRenderer.close();
-            BUDGET.close();
-        });
+        releaseObjects();
         BUDGET.reset();
         lastFrameNanos = 0L;
         wanted = false;
         depthUsed = false;
         depthUsedNow = false;
+    }
+
+    private static void releaseObjects() {
+        RealFxGl.saving(() -> {
+            TARGETS.releaseAll();
+            for (RealFxItem item : ITEMS) {
+                item.close();
+            }
+            BATCH.close();
+            RealFxRenderer.close();
+            BUDGET.close();
+        });
     }
 
     /** This frame's camera, taken at the opaque scene's depth copy; null when the realistic step took none. */

@@ -12,10 +12,17 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 
 public record PurpleHazeVirusParticleOptions(
         int controllerId,
-        UUID ownerUuid) implements ParticleOptions {
+        UUID ownerUuid,
+        boolean dragonBreath) implements ParticleOptions {
+    public PurpleHazeVirusParticleOptions(int controllerId, UUID ownerUuid) {
+        this(controllerId, ownerUuid, false);
+    }
+
     public static final MapCodec<PurpleHazeVirusParticleOptions> CODEC =
             RecordCodecBuilder.mapCodec(instance -> instance.group(
                     com.mojang.serialization.Codec.INT
@@ -45,6 +52,22 @@ public record PurpleHazeVirusParticleOptions(
 
     @Override
     public ParticleType<?> getType() {
-        return PurpleHazeAddon.PURPLE_HAZE_VIRUS_PARTICLE.get();
+        return dragonBreath ? PurpleHazeAddon.PURPLE_HAZE_BREATH.get()
+                : PurpleHazeAddon.PURPLE_HAZE_VIRUS_PARTICLE.get();
+    }
+
+    PurpleHazeVirusParticleOptions asDragonBreath() {
+        return new PurpleHazeVirusParticleOptions(controllerId, ownerUuid, true);
+    }
+
+    public void sendPair(ServerLevel level, double x, double y, double z) {
+        level.sendParticles(this, x, y, z, 1, 0, 0, 0, 0);
+        level.sendParticles(asDragonBreath(), x, y, z, 1, 0, 0, 0, 0);
+    }
+
+    /** The pair on a client, for an entity that ticks there too: as one particle of sendPair's packets lands. */
+    public void addPair(Level level, double x, double y, double z) {
+        level.addParticle(this, x, y, z, 0.0D, 0.0D, 0.0D);
+        level.addParticle(asDragonBreath(), x, y, z, 0.0D, 0.0D, 0.0D);
     }
 }

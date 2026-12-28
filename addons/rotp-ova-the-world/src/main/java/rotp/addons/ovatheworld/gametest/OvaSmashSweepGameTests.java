@@ -1,5 +1,6 @@
 package rotp.addons.ovatheworld.gametest;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +30,7 @@ import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -41,10 +43,18 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ovatheworld.OvaTheWorldAddon;
 import rotp.addons.ovatheworld.ability.OvaSmashAbility;
 import rotp.addons.ovatheworld.ability.OvaUltraPunchAbility;
+import rotp.core.api.timestop.TimeStopAudioContext;
+import rotp.core.api.timestop.TimeStopAudioCue;
+import rotp.core.api.timestop.TimeStopBehaviorPolicies;
+import rotp.core.api.timestop.TimeStopProgressionPolicy;
+import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityAttributes;
+import rotp.core.init.ModSoundEvents;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -55,8 +65,10 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetRange;
@@ -75,6 +87,100 @@ public final class OvaSmashSweepGameTests {
     // The scenes stand in the middle of their test's chunk, where the frame the test runner builds around another
     // test (a barrier cage up to two blocks over the floor) may be; above it, its roof cannot stop the user's aim.
     private static final double SCENE_HEIGHT = 5.0D;
+
+    private static StandPower ovaPower(Player user) {
+        StandPower power = PowerClass.STAND.attachGet(user);
+        power.setStand(OvaTheWorldAddon.THE_WORLD_OVA.get());
+        return power;
+    }
+
+    @GameTest(template = "empty", templateNamespace = OvaTheWorldAddon.MOD_ID, batch = "rotpOvaPolicies")
+    public static void timeStopFromResolveThreeLeavesTheStandUnsummoned(GameTestHelper helper) {
+        Player user = helper.makeMockPlayer(GameType.SURVIVAL);
+        StandPower power = ovaPower(user);
+        Ability stop = power.getMoveset().getAbility("time_stop");
+        helper.assertTrue(stop instanceof TimeStopAbility && !power.isSummoned(), "Need OVA time stop, unsummoned");
+        try {
+            Method mode = TimeStopAbility.class.getDeclaredMethod("getAutoSummonMode",
+                    StandPower.class, LivingEntity.class);
+            Method start = TimeStopAbility.class.getDeclaredMethod("canStartWithoutStand",
+                    StandPower.class, LivingEntity.class);
+            mode.setAccessible(true);
+            start.setAccessible(true);
+            for (int resolve : new int[] { 2, 3, 4 }) {
+                power.setResolveLevel(resolve);
+                helper.assertTrue(power.getResolveLevel() == resolve, "Could not set Resolve " + resolve);
+                Object summon = mode.invoke(stop, power, user);
+                boolean allowed = (boolean) start.invoke(stop, power, user);
+                helper.assertTrue((summon == AutoSummonMode.DISABLED) == (resolve >= 3) && allowed == (resolve >= 3),
+                        "OVA time stop at Resolve " + resolve + ": summon " + summon + ", allowed without Stand " + allowed);
+            }
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Cannot inspect the two time-stop summon gates", failure);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = OvaTheWorldAddon.MOD_ID, batch = "rotpOvaPolicies")
+    public static void ovaReportsItsDonorStaminaCosts(GameTestHelper helper) {
+        StandPower power = ovaPower(helper.makeMockPlayer(GameType.SURVIVAL));
+        float ultra = power.getMoveset().getAbility("ultra_punch").getStaminaCost(power);
+        float stop = power.getMoveset().getAbility("time_stop").getStaminaCost(power);
+        helper.assertTrue(ultra == 350.0F && stop == 250.0F,
+                "Expected OVA stamina costs 350 and 250, got " + ultra + " and " + stop);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = OvaTheWorldAddon.MOD_ID, batch = "rotpOvaPolicies")
+    public static void ovaKeepsTheDonorZombieTimeStopLimit(GameTestHelper helper) {
+        StandPower power = ovaPower(helper.makeMockPlayer(GameType.SURVIVAL));
+        TimeStopProgressionPolicy policy = TimeStopBehaviorPolicies.progression(power);
+        helper.assertTrue(policy != null && policy.humanMaxTicks() == 100 && policy.enhancedMaxTicks() == 180
+                        && policy.zombieMaxTicks() == 120 && policy.learningPerTick() == 0.1F
+                        && policy.decayPerDay() == 0.0F && policy.cooldownPerTick() == 3.0F,
+                "OVA must use the 1.16 TimeStop.Builder defaults, got " + policy);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = OvaTheWorldAddon.MOD_ID, batch = "rotpOvaPolicies")
+    public static void ovaTimeStopReservesFivePercentForJonathan(GameTestHelper helper) {
+        class VoiceRoll extends LegacyRandomSource {
+            private float roll = 0.049F;
+
+            VoiceRoll() {
+                super(0L);
+            }
+
+            @Override
+            public float nextFloat() {
+                return roll;
+            }
+        }
+        VoiceRoll voiceRoll = new VoiceRoll();
+        Player user = new Player(helper.getLevel(), BlockPos.ZERO, 0.0F, new GameProfile(UUID.randomUUID(), "ova-voice")) {
+            @Override public boolean isSpectator() { return false; }
+            @Override public boolean isCreative() { return false; }
+            @Override public RandomSource getRandom() { return voiceRoll; }
+        };
+        StandPower power = ovaPower(user);
+        var id = power.getPowerType().getId();
+        var before = new TimeStopAudioContext(TimeStopAudioCue.START_VOICE, user, power, null, null, false);
+        var summoned = new TimeStopAudioContext(TimeStopAudioCue.START_VOICE, user, power, null, null, true);
+        helper.assertTrue(TimeStopBehaviorPolicies.resolveAudio(id, before).sound() == OvaTheWorldAddon.DIO_OVA_THE_WORLD,
+                "A low roll without Jonathan must keep DIO's shout");
+        PowerClass.PLAYER_POWER.attachGet(user).setPowerType(ModPlayerPowers.HAMON.get());
+        var hamon = PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElseThrow();
+        helper.assertTrue(hamon.pickHamonTechnique(user, ModHamonSkills.CHARACTER_JONATHAN.get()),
+                "Could not select Jonathan's technique");
+        helper.assertTrue(TimeStopBehaviorPolicies.resolveAudio(id, before).sound() == ModSoundEvents.JONATHAN_THE_WORLD
+                        && TimeStopBehaviorPolicies.resolveAudio(id, summoned).sound() == ModSoundEvents.JONATHAN_THE_WORLD,
+                "Jonathan must replace either DIO line below 5%");
+        voiceRoll.roll = 0.05F;
+        helper.assertTrue(TimeStopBehaviorPolicies.resolveAudio(id, before).sound() == OvaTheWorldAddon.DIO_OVA_THE_WORLD
+                        && TimeStopBehaviorPolicies.resolveAudio(id, summoned).sound() == OvaTheWorldAddon.DIO_OVA_TIME_STOP,
+                "At 5% the DIO line must depend on whether the Stand was already summoned");
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", templateNamespace = OvaTheWorldAddon.MOD_ID, timeoutTicks = 120,
             batch = "rotpOvaSmashBoat")

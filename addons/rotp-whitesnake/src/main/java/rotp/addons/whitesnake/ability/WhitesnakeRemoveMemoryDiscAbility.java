@@ -1,5 +1,6 @@
 package rotp.addons.whitesnake.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.powersystem.Power;
@@ -33,6 +34,7 @@ import rotp.addons.whitesnake.memory.MemoryDiscService;
 import rotp.addons.whitesnake.memory.MemoryDiscService.Result;
 import rotp.addons.whitesnake.memory.MemoryDiscService.Status;
 import rotp.addons.whitesnake.memory.MemoryLossState;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
@@ -241,8 +243,8 @@ public final class WhitesnakeRemoveMemoryDiscAbility
         target = HitResultUtil.clip(
                 user.getEyePosition(),
                 user.getLookAngle(),
-                TARGET_RANGE,
-                TARGET_RANGE,
+                targetRange(user),
+                targetRange(user),
                 level,
                 entity -> canUseAsTarget(entity, user),
                 user,
@@ -268,7 +270,11 @@ public final class WhitesnakeRemoveMemoryDiscAbility
             return false;
         }
         return living.getBoundingBox().distanceToSqr(
-                user.getEyePosition()) <= TARGET_RANGE * TARGET_RANGE;
+                user.getEyePosition()) <= Mth.square(targetRange(user));
+    }
+
+    private static double targetRange(LivingEntity user) {
+        return TARGET_RANGE * StandUserSize.stand(user).rangeScale();
     }
 
     // 1.16 Action.checkRangeAndTarget: 8 blocks from the performer (the
@@ -281,7 +287,8 @@ public final class WhitesnakeRemoveMemoryDiscAbility
                 && ActionTargetRange.isEntityWithinRange(
                         ActionTargetRange.standPerformer(user),
                         target.getEntity(),
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(user).reachScale()));
     }
 
     /**

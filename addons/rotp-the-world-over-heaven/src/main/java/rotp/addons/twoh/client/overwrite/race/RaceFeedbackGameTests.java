@@ -140,6 +140,7 @@ public final class RaceFeedbackGameTests {
         helper.succeed();
     }
 
+
     private static Map<String, String> names(String lang) {
         String path = "/assets/rotp_twoh/lang/" + lang + ".json";
         try (InputStream in = TheWorldOverHeavenAddon.class.getResourceAsStream(path)) {

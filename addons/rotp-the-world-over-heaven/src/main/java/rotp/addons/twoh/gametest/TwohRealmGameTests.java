@@ -36,6 +36,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.server.level.progress.LoggerChunkProgressListener;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
@@ -45,8 +46,10 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -91,7 +94,9 @@ import rotp.addons.twoh.realm.RealmRecovery.Arena;
 import rotp.addons.twoh.realm.RealmRecovery.ReturnPoint;
 import rotp.addons.twoh.realm.RealmArrivalFixtures;
 import rotp.addons.twoh.realm.RealmService;
+import rotp.addons.twoh.realm.mixin.RealmTicketAccess;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.ZeroingEvent;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
@@ -121,6 +126,9 @@ public final class TwohRealmGameTests {
         var stem = readHeavenStem(helper.getLevel());
         helper.assertTrue(stem.type().is(ResourceKey.create(Registries.DIMENSION_TYPE, dimension)),
                 "Heaven must use its registered dimension type");
+        var blocked = TagKey.create(Registries.DIMENSION_TYPE, ResourceLocation.parse("jojo_ripples:blocks_zeroing"));
+        helper.assertTrue(stem.type().is(blocked) && !helper.getLevel().dimensionTypeRegistration().is(blocked),
+                "Only the Dark Dimension should block zeroing");
         try (var reader = server.getResourceManager().openAsReader(dimension.withPrefix("dimension_type/").withSuffix(".json"))) {
             var type = DimensionType.DIRECT_CODEC.parse(JsonOps.INSTANCE, JsonParser.parseReader(reader)).getOrThrow();
             helper.assertTrue(type.hasSkyLight(), "Heaven dimension JSON must enable skylight");
@@ -320,6 +328,38 @@ public final class TwohRealmGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "twoh_realm_never_opened", timeoutTicks = 100)
+    public static void aCastThatNeverOpensLeavesNoArenaBehind(GameTestHelper helper) throws IOException {
+        var scene = new Scene(helper);
+        var caster = scene.caster();
+        var other = scene.caster(scene.origin.add(6, 0, 0));
+        TwohSoulEnergy.set(caster, 100);
+        TwohSoulEnergy.set(other, 100);
+        helper.assertTrue(RealmService.toggle(caster), "The first cast did not start");
+        // Only the second arena is loaded beforehand. Nobody could recover the first one within a tick.
+        RealmArrivalFixtures.warmNextCast(other);
+        helper.assertTrue(RealmService.toggle(other), "The second cast did not start");
+        var unused = scene.savedArena(caster).orElseThrow();
+        var entered = scene.savedArena(other).orElseThrow();
+        helper.assertTrue(scene.isHeld(unused) && scene.isHeld(entered), "A cast does not load its arena");
+        var stray = EntityType.PIG.create(scene.heaven);
+        stray.setPos(entered.centre());
+        scene.mobs.add(stray.getUUID());
+        helper.assertTrue(scene.heaven.addFreshEntity(stray), "Nothing got into the second arena");
+        for (var owner : scene.casters) {
+            var power = PowerClass.STAND.get(owner);
+            power.getPowerType().forceUnsummon(owner, power);
+        }
+        helper.startSequence()
+                .thenExecuteAfter(1, () -> helper.assertTrue(scene.savedArena(caster).isEmpty() && !scene.isHeld(unused),
+                        "An arena that nobody has ever been in is still kept and loaded"))
+                .thenWaitUntil(() -> RealmArrivalFixtures.awaitPaced(scene.heaven, () -> helper.assertTrue(
+                        scene.savedArena(other).isEmpty() && !scene.isHeld(entered)
+                                && scene.source.getEntity(stray.getUUID()) instanceof Pig,
+                        "Whoever had got into the arena of a cast that never opened did not come home")))
+                .thenSucceed();
+    }
+
     @GameTest(template = "empty", batch = "twoh_realm_zeroing", timeoutTicks = 65)
     public static void realmZeroingOnlyEscapesDuringFormation(GameTestHelper helper) throws IOException {
         var scene = new Scene(helper);
@@ -327,33 +367,89 @@ public final class TwohRealmGameTests {
         var preview = scene.player(scene.origin.add(3, 0, 0));
         var newlyPulled = scene.player(scene.origin.add(-3, 0, 0));
         var late = scene.player(scene.origin.add(0, 0, 3));
-        var newlyPulledOrigin = newlyPulled.position();
+        var last = scene.player(scene.origin.add(0, 0, -3));
+        var home = newlyPulled.position();
         TwohSoulEnergy.set(caster, 100);
         RealmArrivalFixtures.warmNextCast(caster);
         helper.assertTrue(RealmService.toggle(caster), "Realm fixture could not start the cast for the zeroing window");
         helper.runAfterDelay(5, () -> {
+            TwohMockPlayer.holdParts(caster, 2);
+            TwohMockPlayer.holdParts(preview, 1);
+            helper.assertTrue(TwohRealm.escapeFormingRealm(preview).isEmpty(), "The pull of somebody with more of the Corpse was escaped");
+            // Two with the same number: he can still free himself, and only himself.
+            TwohMockPlayer.holdParts(caster, 1);
             helper.assertTrue(TwohRealm.escapeFormingRealm(preview).filter(caster.getUUID()::equals).isPresent(),
                     "C7_REALM_PREVIEW_CASTER");
+            TwohMockPlayer.holdParts(caster, 0);
             helper.assertTrue(TwohRealm.escapeFormingRealm(preview).isEmpty(), "C7_REALM_PREVIEW_ALREADY_EXCLUDED");
         });
-        helper.runAfterDelay(CAST_TICKS + 1, () -> helper.assertTrue(preview.level() == scene.source
-                        && newlyPulled.level() == scene.heaven && late.level() == scene.heaven,
-                "Return to Zero in the cast preview must exclude only its user from the pull"));
-        helper.runAfterDelay(CAST_TICKS + 20, () -> {
-            var session = TwohRealm.ownSessionId(caster);
-            helper.assertTrue(TwohRealm.escapeFormingRealm(newlyPulled).filter(caster.getUUID()::equals).isPresent(),
-                    "C7_REALM_ARRIVAL_CASTER");
-            helper.assertTrue(newlyPulled.level() == scene.source && at(newlyPulled, newlyPulledOrigin)
-                            && caster.level() == scene.heaven && late.level() == scene.heaven
-                            && session.isPresent() && TwohRealm.ownSessionId(caster).equals(session),
-                    "Return to Zero at the 20-tick formation boundary must return only its user");
+        helper.runAfterDelay(CAST_TICKS - 1, () -> helper.assertTrue(
+                TwohRealm.escapeFormingRealm(last).isPresent(), "The last wind-up tick must allow escape"));
+        helper.runAfterDelay(CAST_TICKS, () -> helper.assertTrue(newlyPulled.level() == scene.source
+                        && TwohRealm.escapeFormingRealm(newlyPulled).isEmpty(),
+                "The pull must be final at tick 26, even before the transfer runs"));
+        for (int tick : List.of(1, 2, 20, 21)) {
+            helper.runAfterDelay(CAST_TICKS + tick, () -> {
+                var session = TwohRealm.ownSessionId(caster).orElseThrow();
+                helper.assertTrue(TwohRealm.escapeFormingRealm(newlyPulled).isEmpty()
+                                && !RealmService.escapeOnSuccessfulZeroing(late)
+                                && preview.level() == scene.source && last.level() == scene.source
+                                && newlyPulled.level() == scene.heaven && late.level() == scene.heaven
+                                && RealmService.isInSession(newlyPulled, session)
+                                && RealmRecovery.get(caster.server).returnFor(newlyPulled, session).isPresent(),
+                        "A formed realm lost its guest or return point at tick " + tick);
+            });
+        }
+        helper.runAfterDelay(CAST_TICKS + 22, () -> {
+            helper.assertTrue(RealmService.back(caster) && caster.level() == scene.source && late.level() == scene.source
+                            && newlyPulled.level() == scene.source && at(newlyPulled, home),
+                    "Normal realm closure must return every guest to the original position");
+            helper.succeed();
         });
-        helper.runAfterDelay(CAST_TICKS + 21, () -> {
-            helper.assertTrue(TwohRealm.escapeFormingRealm(late).isEmpty(), "C7_REALM_FORMATION_CLOSED");
-            helper.assertTrue(late.level() == scene.heaven && TwohRealm.isInOwnRealm(caster),
-                    "Return to Zero escaped a formed realm after the 20-tick window");
-            helper.assertTrue(RealmService.back(caster) && caster.level() == scene.source && late.level() == scene.source,
-                    "Realm admin close did not return remaining participants immediately");
+    }
+
+    @GameTest(template = "empty", batch = "twoh_zeroing_copy", timeoutTicks = 100)
+    public static void copyPreparationAndSlowCopyDoNotExtendZeroing(GameTestHelper helper) throws IOException {
+        var scene = new Scene(helper);
+        var caster = scene.caster();
+        var guest = scene.player(scene.origin.add(3, 0, 0));
+        var last = scene.player(scene.origin.add(-3, 0, 0));
+        scene.pressRealityCopy(new TwohRealm.CopySettings(4, 2, 3, 1, FIXTURE_COPY_MILLIS));
+        helper.assertTrue(TwohRealm.escapeFormingRealm(guest).isEmpty(), "An unpublished copy allowed escape");
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
+                scene.copyProgress("Copy did not start").processed() > 0, "Waiting for the first copy tick"))
+                .thenExecute(() -> helper.assertTrue(TwohRealm.escapeFormingRealm(last).isPresent(),
+                        "Copy wind-up did not let its preview guest escape"))
+                .thenIdle(CAST_TICKS)
+                .thenExecute(() -> {
+                    var frame = scene.copyProgress("Copy must still be active");
+                    helper.assertTrue(frame.processed() < frame.total() && caster.level() == scene.source
+                                    && TwohRealm.escapeFormingRealm(guest).isEmpty(),
+                            "A slow copy extended the wind-up");
+                    var power = PowerClass.STAND.get(caster);
+                    power.getPowerType().forceUnsummon(caster, power);
+                }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_zeroing_native", timeoutTicks = 70)
+    public static void onlyManualZeroingEscapesTheCast(GameTestHelper helper) throws Exception {
+        if (TwohSealedHitAnswerGameTests.withoutGer(helper)) return;
+        var scene = new Scene(helper);
+        var caster = scene.caster();
+        var user = TwohSealedHitAnswerGameTests.requiem(helper);
+        var player = user.player();
+        player.setNoGravity(true);
+        player.setPos(scene.origin.add(3, 0, 0));
+        TwohSoulEnergy.set(caster, 100);
+        RealmArrivalFixtures.warmNextCast(caster);
+        helper.assertTrue(RealmService.toggle(caster), "Could not begin the realm");
+        ZeroingEvent.post(player, scene.source, player.getBoundingBox(), true);
+        helper.assertTrue(TwohRealm.onReturnToZero(player), "An automatic answer spent the user's escape");
+        helper.assertTrue(!TwohRealm.onReturnToZero(player), "The same escape was accepted twice");
+        helper.runAfterDelay(CAST_TICKS + 1, () -> {
+            helper.assertTrue(player.level() == scene.source && caster.level() == scene.heaven,
+                    "A successful zeroing must leave only its user outside");
+            RealmService.back(caster);
             helper.succeed();
         });
     }
@@ -713,53 +809,74 @@ public final class TwohRealmGameTests {
     }
 
     @GameTest(template = "empty", batch = "twoh_a55_drops", timeoutTicks = COPY_LOAD_TIMEOUT_TICKS)
-    public static void a55CopyBlocksDoNotDrop(GameTestHelper helper) throws IOException {
+    public static void a55CopyBlocksUseNativeLoot(GameTestHelper helper) throws IOException {
         var scene = new Scene(helper);
         var caster = scene.caster();
         caster.setGameMode(GameType.SURVIVAL);
         var offset = new BlockPos(1, 1, 0);
+        var chestOffset = new BlockPos(-1, 1, 0);
+        var disabledOffset = new BlockPos(0, 1, 1);
         scene.setCopySource(offset, Blocks.OAK_PLANKS.defaultBlockState());
+        scene.setCopySource(disabledOffset, Blocks.OAK_PLANKS.defaultBlockState());
+        var sourceChest = scene.setCopySource(chestOffset, Blocks.CHEST.defaultBlockState());
+        chest(helper, scene.source, sourceChest).setItem(0, new ItemStack(Items.DIAMOND, 7));
         var start = scene.pressRealityCopy();
         var level = scene.heaven;
         var pos = start.arenaCenter().offset(offset);
+        var chestPos = start.arenaCenter().offset(chestOffset);
+        var disabled = start.arenaCenter().offset(disabledOffset);
         var control = start.arenaCenter().offset(4, 1, 0);
+        var area = new AABB(start.arenaCenter()).inflate(5);
         var nativeDrops = new ArrayList<ItemEntity>();
-        helper.startSequence().thenWaitUntil(() -> scene.assertCopyComplete(caster, start)).thenExecute(() -> {
-            helper.assertTrue(level.getBlockState(pos).is(Blocks.OAK_PLANKS), "The copied break target was missing");
-            var ordinary = Blocks.OAK_PLANKS.defaultBlockState();
-            level.setBlockAndUpdate(control, ordinary);
-            helper.assertTrue(caster.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
-                            && ordinary.canHarvestBlock(level, control, caster)
-                            && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS),
-                    "The control did not have survival harvesting and block drops enabled");
-            helper.assertTrue(Block.getDrops(ordinary, level, control, null, caster, caster.getMainHandItem()).stream()
-                            .anyMatch(stack -> stack.is(Items.OAK_PLANKS)),
-                    "The ordinary plank control did not have its vanilla loot");
-
-            // Observe actual native insertion, including items pending visibility in the entity index.
-            Consumer<EntityJoinLevelEvent> witness = event -> {
-                if (event.getLevel() == level && event.getEntity() instanceof ItemEntity item
-                        && (item.blockPosition().equals(pos) || item.blockPosition().equals(control))) {
-                    nativeDrops.add(item);
-                    scene.directlySpawned.add(item);
-                }
-            };
-            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, witness);
-            try {
-                helper.assertTrue(caster.gameMode.destroyBlock(pos) && level.getBlockState(pos).isAir(),
-                        "A55_COPY_BLOCK_DID_NOT_BREAK");
-                helper.assertTrue(nativeDrops.isEmpty(), "A55_COPY_BLOCK_NATIVE_DROP");
-                helper.assertTrue(caster.gameMode.destroyBlock(control) && level.getBlockState(control).isAir(),
-                        "The ordinary survival break did not remove the control block");
-            } finally {
-                NeoForge.EVENT_BUS.unregister(witness);
+        // Joins can precede visibility in the entity index. Track UUIDs too, since close evacuates ordinary loot.
+        scene.watchHeavenJoins(event -> {
+            if (event.getLevel() == level && event.getEntity() instanceof ItemEntity item && area.contains(item.position())) {
+                nativeDrops.add(item);
+                scene.directlySpawned.add(item);
+                scene.mobs.add(item.getUUID());
             }
-            helper.assertTrue(nativeDrops.size() == 1 && nativeDrops.getFirst().getItem().is(Items.OAK_PLANKS)
-                            && nativeDrops.getFirst().getItem().getCount() == 1
-                            && nativeDrops.getFirst().level() == level && nativeDrops.getFirst().isAddedToLevel()
-                            && nativeDrops.getFirst().isAlive(),
-                    "The ordinary survival break did not join exactly one plank item to Heaven");
+        });
+        helper.startSequence().thenWaitUntil(() -> scene.assertCopyComplete(caster, start)).thenExecute(() -> {
+            helper.assertTrue(nativeDrops.isEmpty(), "A55_COPY_PLACEMENT_DROPPED_ITEMS");
+            helper.assertTrue(level.getBlockState(pos).is(Blocks.OAK_PLANKS) && RealmRealityCopy.isCopied(level, pos)
+                            && level.getBlockState(disabled).is(Blocks.OAK_PLANKS) && RealmRealityCopy.isCopied(level, disabled)
+                            && RealmRealityCopy.isCopied(level, chestPos) && chest(helper, level, chestPos).isEmpty(),
+                    "The copied planks or empty chest were missing");
+            var ordinary = Blocks.OAK_PLANKS.defaultBlockState();
+            helper.assertTrue(level.setBlockAndUpdate(control, ordinary) && !RealmRealityCopy.isCopied(level, control)
+                            && caster.gameMode.getGameModeForPlayer() == GameType.SURVIVAL
+                            && ordinary.canHarvestBlock(level, control, caster),
+                    "The ordinary plank control was not harvestable in survival");
+            var blockDrops = level.getGameRules().getRule(GameRules.RULE_DOBLOCKDROPS);
+            boolean previousDrops = blockDrops.get();
+            try {
+                blockDrops.set(true, level.getServer());
+                breakForOneDrop(scene, pos, Items.OAK_PLANKS, nativeDrops, "A55_COPY_PLANK_NATIVE_LOOT");
+                breakForOneDrop(scene, control, Items.OAK_PLANKS, nativeDrops, "A55_CONTROL_PLANK_NATIVE_LOOT");
+                breakForOneDrop(scene, chestPos, Items.CHEST, nativeDrops, "A55_COPY_CHEST_ONLY");
+                var diamonds = chest(helper, scene.source, sourceChest).getItem(0);
+                helper.assertTrue(diamonds.is(Items.DIAMOND) && diamonds.getCount() == 7, "A55_COPY_BREAK_CHANGED_SOURCE_CHEST");
+
+                blockDrops.set(false, level.getServer());
+                helper.assertTrue(caster.gameMode.destroyBlock(disabled) && level.getBlockState(disabled).isAir(),
+                        "A55_COPY_DISABLED_DROPS_DID_NOT_BREAK");
+                helper.assertTrue(nativeDrops.isEmpty(), "A55_COPY_IGNORED_BLOCK_DROPS_RULE");
+            } finally {
+                blockDrops.set(previousDrops, level.getServer());
+            }
         }).thenSucceed();
+    }
+
+    private static void breakForOneDrop(Scene scene, BlockPos pos, Item expected, List<ItemEntity> drops, String failure) {
+        scene.helper.assertTrue(scene.caster.gameMode.destroyBlock(pos) && scene.heaven.getBlockState(pos).isAir(),
+                failure + " block did not break");
+        scene.helper.assertValueEqual(drops.size(), 1, failure + " joined stacks");
+        var drop = drops.getFirst();
+        scene.helper.assertTrue(drop.blockPosition().equals(pos) && drop.level() == scene.heaven && drop.isAddedToLevel()
+                        && drop.isAlive() && drop.getItem().getCount() == 1
+                        && ItemStack.isSameItemSameComponents(drop.getItem(), new ItemStack(expected)),
+                failure + " expected one unmodified item at " + pos);
+        drops.clear();
     }
 
     @GameTest(template = "empty", batch = "twoh_a55_exclusions", timeoutTicks = COPY_LOAD_TIMEOUT_TICKS)
@@ -1640,6 +1757,17 @@ public final class TwohRealmGameTests {
             helper.assertTrue(source.getEntity(pig.getUUID()) == pig, "Realm fixture could not track its pig");
             mobs.add(pig.getUUID());
             return pig;
+        }
+
+        private Optional<Arena> savedArena(ServerPlayer owner) {
+            return RealmRecovery.get(source.getServer()).arenas().stream()
+                    .filter(arena -> arena.caster().equals(owner.getUUID())).findFirst();
+        }
+
+        private boolean isHeld(Arena arena) {
+            var distance = (RealmTicketAccess) heaven.getChunkSource().chunkMap.getDistanceManager();
+            return distance.twoh$tickets(new ChunkPos(BlockPos.containing(arena.centre())).toLong()).stream()
+                    .anyMatch(ticket -> ticket.getType().toString().equals("rotp_twoh_realm"));
         }
 
         private BlockPos setCopySource(BlockPos offset, BlockState state) {

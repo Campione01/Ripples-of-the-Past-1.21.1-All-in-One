@@ -1,6 +1,12 @@
 package rotp.addons.stickyfingers.client;
 
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudRef;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.HudStack;
+import rotp.core.client.ui.hud_layout.HudTier;
 
 import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.ability.StickyFingersUnzipPartAbility;
@@ -94,6 +100,13 @@ public final class StickyFingersClientEvents {
                 VanillaGuiLayers.HOTBAR,
                 StickyFingersAddon.id("carried_body_part"),
                 StickyFingersCarriedPartHud.model());
+        HudLayout.register(HudSpec.builder(StickyFingersCarriedPartHud.ID, StickyFingersAddon.MOD_ID)
+                .anchor(HudAnchor.outward(HudRef.HOTBAR_OFF)).stack(HudStack.HOTBAR_OFF_SIDE, HudTier.PERSISTENT)
+                .box(frame -> StickyFingersCarriedPartHud.slot(frame.width() / 2, frame.height() - 23,
+                        frame.mainArmRight()))
+                .visible(StickyFingersCarriedPartHud::shown)
+                .preview((graphics, frame, box) -> StickyFingersCarriedPartHud.preview(graphics, box))
+                .tags("any").build());
     }
 
     // 1.16 framed a selected unzip follow-up green while usable (StandEntityActionModifier.greenSelection).

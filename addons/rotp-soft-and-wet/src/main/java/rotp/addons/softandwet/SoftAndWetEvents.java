@@ -23,6 +23,7 @@ import rotp.addons.softandwet.plunder.PlunderDirectEffects;
 import rotp.addons.softandwet.plunder.PlunderEvents;
 import rotp.addons.softandwet.plunder.PlunderedState;
 import rotp.addons.softandwet.shooting.Shooting;
+import rotp.addons.softandwet.shooting.ShootingPlace;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
@@ -60,6 +61,9 @@ public final class SoftAndWetEvents {
                 if (living.level() instanceof ServerLevel) {
                     Shooting.tick(living);
                 }
+            }
+            if (living instanceof StandEntity stand && stand.getType() == SoftAndWetAddon.SOFT_AND_WET_ENTITY.get()) {
+                ShootingPlace.holdWhileShooting(stand);
             }
             if (living.isSprinting() && SoftAndWetAddon.hasSoftAndWet(living)) {
                 var stand = StandPower.get(living).getSummonedStandEntity();

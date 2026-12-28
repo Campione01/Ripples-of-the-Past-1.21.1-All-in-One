@@ -1,9 +1,11 @@
 package rotp.addons.madeinheaven.ability;
 
-import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -20,6 +22,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.Level;
@@ -203,50 +206,46 @@ public final class TimeAuraAbility extends StandEntityAbility {
                     2,
                     false,
                     false));
-            List<LivingEntity> enemies =
-                    new ArrayList<>(
-                            level().getEntitiesOfClass(
-                                    LivingEntity.class,
-                                    user.getBoundingBox()
-                                            .inflate(
-                                                    RANGE,
-                                                    4.0D,
-                                                    RANGE)
-                                            .expandTowards(
-                                                    0.0D,
-                                                    6.0D,
-                                                    0.0D),
-                                    target -> isEnemy(user, target)));
+            float size = StandUserSize.stand(user).moveSizeScale();
+            List<Entity> candidates = TargetContacts.candidates(
+                    level(), user,
+                    user.getBoundingBox()
+                            .inflate(RANGE * size, 4.0D * size, RANGE * size)
+                            .expandTowards(0.0D, 6.0D * size, 0.0D),
+                    contact -> TargetContacts.owner(contact) instanceof LivingEntity target
+                            && isEnemy(user, target)
+                            && (contact == target || contact.isPickable()));
+            candidates.sort(Comparator.comparing(contact ->
+                    ((LivingEntity) TargetContacts.owner(contact))
+                            .hasEffect(ModStatusEffects.BLEEDING)));
+            List<TargetContact> enemies = TargetContacts.partContacts(
+                    candidates, user.position(), (contact, owner) -> true);
             if (enemies.isEmpty()) {
                 return;
             }
-            enemies.sort(
-                    Comparator.comparing(
-                            target -> target.hasEffect(
-                                    ModStatusEffects.BLEEDING)));
             int unbled = 0;
             while (unbled < enemies.size()
-                    && !enemies.get(unbled).hasEffect(
+                    && !((LivingEntity) enemies.get(unbled).owner()).hasEffect(
                             ModStatusEffects.BLEEDING)) {
                 unbled++;
             }
             int poolSize = unbled > 0
                     ? unbled
                     : enemies.size();
-            LivingEntity target = enemies.get(
+            TargetContact target = enemies.get(
                     user.getRandom().nextInt(poolSize));
-            teleportAroundTarget(level(), user, target);
-            target.hurt(
+            teleportAroundTarget(level(), user, target.contact());
+            target.contact().hurt(
                     user.damageSources().mobAttack(user), 7.0F);
-            applyBleeding(target);
-            for (LivingEntity nearby : enemies) {
-                if (nearby != target
-                        && nearby.distanceToSqr(target) < 9.0D) {
-                    nearby.hurt(
-                            user.damageSources().mobAttack(user),
-                            5.0F);
-                    applyBleeding(nearby);
-                }
+            applyBleeding((LivingEntity) target.owner());
+            // The limb closest to the blink need not be the one closest to the user.
+            for (TargetContact nearby : TargetContacts.partContacts(
+                    candidates, target.contact().position(),
+                    (contact, owner) -> owner != target.owner()
+                            && contact.distanceToSqr(target.contact()) < 9.0D * size * size)) {
+                nearby.contact().hurt(
+                        user.damageSources().mobAttack(user), 5.0F);
+                applyBleeding((LivingEntity) nearby.owner());
             }
         }
 
@@ -293,7 +292,7 @@ public final class TimeAuraAbility extends StandEntityAbility {
         private static void teleportAroundTarget(
                 Level level,
                 LivingEntity user,
-                LivingEntity target) {
+                Entity target) {
             int start = user.getRandom().nextInt(
                     TELEPORT_OFFSETS.length);
             for (int index = 0;

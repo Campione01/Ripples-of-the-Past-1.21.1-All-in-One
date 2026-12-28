@@ -5,8 +5,10 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
@@ -20,6 +22,7 @@ import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
@@ -40,6 +43,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingExperienceDropEvent;
@@ -51,23 +55,31 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import org.slf4j.Logger;
 import rotp.addons.twoh.StandProof;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.overwrite.DisplacedPlayers;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
-import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.OverwritePosition;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
+import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
+import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
+import rotp.addons.twoh.realm.RealmArrivalChunks;
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.soul.SoulDescent;
 
 import static rotp.addons.twoh.overwrite.revive.ReviveRecords.Category;
 import static rotp.addons.twoh.overwrite.revive.ReviveRecords.DeadRecord;
 import static rotp.addons.twoh.overwrite.revive.ReviveRecords.DeathData;
 import static rotp.addons.twoh.overwrite.revive.ReviveRecords.Drop;
 import static rotp.addons.twoh.overwrite.revive.ReviveRecords.EntityReference;
+import static rotp.core.api.entity.LivingRevivalKind.OTHER;
 
 /** Revive checks, death-drop accounting and restoration on the Minecraft server thread. */
 public final class ReviveService {
     public enum Check {
-        OK, ALREADY_EXISTS, OFFLINE, DISABLED, NO_PERMISSION, MISSING, NO_SPACE, FAILED, CORPSE_ALL_NINE_REQUIRED
+        OK, ALREADY_EXISTS, OFFLINE, DISABLED, NO_PERMISSION, MISSING, NO_SPACE, FAILED, CORPSE_ALL_NINE_REQUIRED,
+        CORPSE_PART_REQUIRED
     }
 
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -93,8 +105,17 @@ public final class ReviveService {
     private static final Map<LivingEntity, PendingDeath> PENDING_DEATHS = new IdentityHashMap<>();
     private static final Map<ServerPlayer, RespawnPoint> RESPAWN_POINTS = new IdentityHashMap<>();
     private static final Set<UUID> RESTORING = new HashSet<>();
+    private static BiConsumer<MinecraftServer, UUID> registrationSync = (server, author) -> {};
 
     private ReviveService() {}
+
+    public static void setRegistrationSync(BiConsumer<MinecraftServer, UUID> listener) {
+        registrationSync = Objects.requireNonNull(listener);
+    }
+
+    static void registrationChanged(MinecraftServer server, UUID author) {
+        registrationSync.accept(server, author);
+    }
 
     public static void registerAttachment(IEventBus modBus) {
         ATTACHMENTS.register(modBus);
@@ -106,6 +127,7 @@ public final class ReviveService {
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ReviveService::onDrops);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ReviveService::onExperienceDrop);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, ReviveService::onRespawnPosition);
+        NeoForge.EVENT_BUS.addListener(ReviveService::onJoin);
         NeoForge.EVENT_BUS.addListener(ReviveService::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(ReviveService::onServerTick);
     }
@@ -144,6 +166,7 @@ public final class ReviveService {
         UUID identity = entity.getUUID();
         boolean revived = isRevived(entity);
         boolean hasSnapshots = records.hasSnapshots(identity);
+        if (hasSnapshots && DisplacedPlayers.isErased(level.getServer(), identity)) return;
         List<DeadRecord> dead = hasSnapshots
                 ? records.recordDeath(entity, level, captureDeathOverlay(entity), limits(), hardcore)
                 : List.of();
@@ -203,11 +226,18 @@ public final class ReviveService {
         PENDING_DEATHS.keySet().removeIf(entity -> entity.getServer() == event.getServer());
     }
 
+    private static void onJoin(EntityJoinLevelEvent event) {
+        if (!event.loadedFromDisk() || !(event.getLevel() instanceof ServerLevel level) || !event.getEntity().isAlive()) return;
+        ReviveRecords records = ReviveRecords.get(level.getServer());
+        UUID identity = event.getEntity().getUUID();
+        if (records.hasDeadForIdentity(identity)) records.seenAlive(identity);
+    }
+
     private static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player && player.isAlive() && !player.isSpectator()) {
             ReviveRecords records = ReviveRecords.get(player.serverLevel().getServer());
-            if (records.hasDeadForIdentity(player.getUUID())) {
-                records.dropDeadForIdentity(player.getUUID());
+            if (records.hasDeadForIdentity(player.getUUID()) && !DisplacedPlayers.isErased(player.server, player.getUUID())) {
+                records.seenAlive(player.getUUID());
             }
         }
     }
@@ -220,6 +250,28 @@ public final class ReviveService {
         return ReviveSnapshot.ownsFollower(caster.getUUID(), entity, ReviveRules.current());
     }
 
+    /** The live Revive skill selects the target. Ordinary contacts never register or refresh a snapshot. */
+    public static Check registerRevive(ServerPlayer author, LivingEntity target) {
+        return registerRevive(author, target, author.server.isHardcore());
+    }
+
+    static Check registerRevive(ServerPlayer author, LivingEntity target, boolean hardcore) {
+        if (DisplacedPlayers.isErased(author.server, target.getUUID()) || TwohSoulEnergy.realmBinding(target).isPresent()
+                || LivingRevivalBlockers.isBlocked(target, OTHER)) {
+            return Check.DISABLED;
+        }
+        if (!OverwriteMarks.canContact(author, target)) return Check.NO_PERMISSION;
+
+        var tuning = OverwriteDefinitions.current().tuning().revive();
+        var snapshot = ReviveSnapshot.capture(author.getUUID(), target, rules(), tuning.snapshotMaxBytes());
+        if (snapshot == null) return Check.FAILED;
+        var allowed = eligibility(author, snapshot.identity(), target.getType(), snapshot.category(),
+                (snapshot.kindBits() & ReviveSnapshot.BOSS) != 0, hardcore, snapshot.playerMode());
+        if (allowed != Check.OK) return allowed;
+        var records = ReviveRecords.get(author.server);
+        return records.remember(author.getUUID(), snapshot, limits(author)) ? Check.OK : Check.DISABLED;
+    }
+
     private static Check check(ServerPlayer caster, DeadRecord requested, boolean hardcore) {
         if (!requested.author().equals(caster.getUUID())) {
             return Check.NO_PERMISSION;
@@ -228,7 +280,9 @@ public final class ReviveService {
         ServerLevel level = caster.serverLevel();
         ReviveRecords records = ReviveRecords.get(level.getServer());
         UUID identity = requested.identity();
+        if (DisplacedPlayers.isErased(level.getServer(), identity)) return Check.DISABLED;
         DeadRecord record = records.findDead(caster.getUUID(), requested.id());
+        if (record != null && !identity.equals(record.identity())) return Check.MISSING;
         boolean playerRecord = (record == null ? requested : record).category() == Category.PLAYER;
         ServerPlayer target = playerRecord ? level.getServer().getPlayerList().getPlayer(identity) : null;
         if (records.isBack(identity) || (target != null && target.isAlive() && !target.isSpectator())
@@ -245,36 +299,47 @@ public final class ReviveService {
         }
 
         EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(record.snapshot().type()).orElse(null);
-        boolean boss = isBoss(record, death);
-        if (!TwohConfig.enabled() || type == null || type.is(FORBIDDEN) || type.is(IMMUNE)
-                || (playerRecord && (!TwohConfig.allowHardcoreRevive() || !hardcore))
-                || (record.category() == Category.FOLLOWER && !TwohConfig.reviveFollowers())
-                || (boss && !TwohConfig.allowBossRevive())) {
-            return Check.DISABLED;
-        }
-        if (playerRecord || boss) {
-            var variant = playerRecord ? "player" : "boss";
-            var gate = TwohCorpseLimits.check(caster, id("revive"), new TwohCorpseLimits.Params(0, variant, 1));
-            if (gate.status() == TwohCorpseLimits.Status.DENY) {
-                return gate.requirement().allNine() ? Check.CORPSE_ALL_NINE_REQUIRED : Check.NO_PERMISSION;
-            }
-        } else if (record.category() != Category.FOLLOWER
-                && TwohCorpseLimits.limitsFor(caster, id("revive")).number("general_targets", 1) == 0) {
-            return Check.NO_PERMISSION;
-        }
-
-        if (playerRecord) {
-            if (death.playerMode() != GameType.SURVIVAL && death.playerMode() != GameType.ADVENTURE) {
-                return Check.DISABLED;
-            }
-            if (target == null || target.connection == null || target.hasDisconnected()) {
-                return Check.OFFLINE;
-            }
+        var allowed = eligibility(caster, identity, type, record.category(), isBoss(record, death), hardcore,
+                death.playerMode());
+        if (allowed != Check.OK) return allowed;
+        if (playerRecord && (target == null || target.connection == null || target.hasDisconnected())) {
+            return Check.OFFLINE;
         }
 
         AABB bounds = target != null ? target.getDimensions(Pose.STANDING).makeBoundingBox(Vec3.ZERO)
                 : type.getDimensions().makeBoundingBox(Vec3.ZERO);
-        return OverwritePosition.find(level, caster.position(), bounds, target) != null ? Check.OK : Check.NO_SPACE;
+        return OverwritePosition.findBeside(level, caster.position(), bounds, target) != null ? Check.OK : Check.NO_SPACE;
+    }
+
+    /**
+     * Whether the server and the Saint's Corpse let this writer bring somebody back. Recheck at revival as config, blockers
+     * and held corpse parts can change after registration.
+     *
+     * @param type null for one that no longer exists
+     * @param hardcore with {@code mode}, for a player only: whether the world is one, and the player's mode when they died
+     */
+    public static Check eligibility(ServerPlayer caster, UUID identity, @Nullable EntityType<?> type, Category category,
+            boolean boss, boolean hardcore, @Nullable GameType mode) {
+        boolean player = category == Category.PLAYER;
+        if (!TwohConfig.enabled() || type == null
+                || LivingRevivalBlockers.isBlocked(caster.server, identity, type, OTHER)
+                || type.is(FORBIDDEN) || type.is(IMMUNE)
+                || (player && (!TwohConfig.allowHardcoreRevive() || !hardcore || !ReviveRecords.isReviveMode(mode)))
+                || (category == Category.FOLLOWER && !TwohConfig.reviveFollowers())
+                || (boss && !TwohConfig.allowBossRevive())) {
+            return Check.DISABLED;
+        }
+        if (player || boss) {
+            var variant = player ? "player" : "boss";
+            var gate = TwohCorpseLimits.check(caster, id("revive"), new TwohCorpseLimits.Params(0, variant, 1));
+            if (gate.status() == TwohCorpseLimits.Status.DENY) {
+                return gate.requirement().allNine() ? Check.CORPSE_ALL_NINE_REQUIRED : Check.NO_PERMISSION;
+            }
+        } else if (category != Category.FOLLOWER
+                && TwohCorpseLimits.limitsFor(caster, id("revive")).number("general_targets", 1) == 0) {
+            return Check.CORPSE_PART_REQUIRED;
+        }
+        return Check.OK;
     }
 
     /**
@@ -282,15 +347,16 @@ public final class ReviveService {
      * once there is a returned body. A spawn refusal leaves the death record and its ground drops available.
      */
     public static Check restore(ServerPlayer caster, DeadRecord requested) {
-        return restore(caster, requested, new ArrayList<>());
+        return restore(caster, requested, new ArrayList<>(), Long.MAX_VALUE);
     }
 
-    public static Check restore(ServerPlayer caster, DeadRecord requested, List<Integer> returningDropEntityIds) {
-        return restore(caster, requested, returningDropEntityIds, caster.serverLevel().getServer().isHardcore());
+    public static Check restore(ServerPlayer caster, DeadRecord requested, List<Integer> returningDropEntityIds,
+            long price) {
+        return restore(caster, requested, returningDropEntityIds, price, caster.serverLevel().getServer().isHardcore());
     }
 
     static Check restore(ServerPlayer caster, DeadRecord requested, List<Integer> returningDropEntityIds,
-            boolean hardcore) {
+            long price, boolean hardcore) {
         Check allowed = check(caster, requested, hardcore);
         if (allowed != Check.OK) {
             return allowed;
@@ -329,17 +395,22 @@ public final class ReviveService {
             if (body == null) {
                 return Check.FAILED;
             }
+            // Before the body goes back into a form, whose record keeps a copy of it.
+            TwohSoulEnergy.markRevival(body, caster, price);
 
             records.markBack(identity);
+            TwohRewindJournal.recordTouched(level.getServer(), identity, caster.getUUID());
             List<String> returned = returnDrops(body, death, returningDropEntityIds);
             Entity representation = ConversionService.onRevived(body, death.conversionId());
             // A replacement is a vessel, which can use a LivingEntity class for an object form.
             if (representation instanceof LivingEntity living && living == body) {
                 if (record.category() == Category.GENERAL && living instanceof Mob mob
-                        && (!isBoss(record, death) || TwohConfig.allowBossWill())) {
+                        && (!isBoss(record, death) || TwohConfig.allowBossAllies())) {
                     LivingOverwriteHandlers.bondRevived(caster, mob);
                 }
-                OverwriteMarks.contact(caster, living);
+                OverwriteMarks.carry(caster, living);
+                // the owner's revive (2026-12-17): its soul comes down onto the returned body (a vessel stays as built)
+                SoulDescent.begin(living, id("revive"));
             }
             if (!TwohConfig.SERVER.isLoaded() || TwohConfig.OVERWRITE_LOG.get()) {
                 Entity restored = representation != null ? representation : body;
@@ -389,7 +460,7 @@ public final class ReviveService {
             return null;
         }
         body.refreshDimensions();
-        Vec3 position = OverwritePosition.find(level, caster.position(),
+        Vec3 position = OverwritePosition.findBeside(level, caster.position(),
                 body.getDimensions(Pose.STANDING).makeBoundingBox(Vec3.ZERO), body);
         if (position == null) {
             return null;
@@ -474,7 +545,7 @@ public final class ReviveService {
                     point.yaw(), point.pitch());
             return true;
         }
-        return player.changeDimension(point.transition()) == player;
+        return RealmArrivalChunks.offHisBlock(player, () -> player.changeDimension(point.transition())) == player;
     }
 
     private static List<String> returnDrops(LivingEntity body, DeathData death, List<Integer> returningDropEntityIds) {

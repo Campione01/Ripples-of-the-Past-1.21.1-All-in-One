@@ -1,0 +1,19 @@
+{
+  "entity.rotp_tog.tower_of_gray": "타워 오브 그레이",
+  "stand.rotp_tog.tower_of_gray": "타워 오브 그레이",
+  "action.rotp_tog.dash": "탑의 침",
+  "action.rotp_tog.fly": "비행",
+  "action.rotp_tog.quick_reposition": "신속 위치 이동",
+  "action.rotp_tog.needle_pursuit": "침 추격",
+  "action.rotp_tog.gray_stinger": "회색 침",
+  "action.rotp_tog.gray_swarm": "회색 벌레 떼",
+  "action.rotp_tog.dodge": "회피",
+  "rotp_tog.ability.dash": "탑의 침",
+  "rotp_tog.ability.fly": "비행",
+  "rotp_tog.ability.quick_reposition": "신속 위치 이동",
+  "rotp_tog.ability.needle_pursuit": "침 추격",
+  "rotp_tog.ability.gray_stinger": "회색 침",
+  "rotp_tog.ability.gray_swarm": "회색 벌레 떼",
+  "rotp_tog.ability.dodge": "회피",
+  "rotp_tog.ability.manual_control": "수동 조작"
+}

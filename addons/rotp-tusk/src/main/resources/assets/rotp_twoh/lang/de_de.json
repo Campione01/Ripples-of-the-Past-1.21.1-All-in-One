@@ -1,0 +1,8 @@
+{
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause": "Nagelzug pausieren",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause.short": "Zug-Pause",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal": "Tunnelsalve versiegeln",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal.short": "Nagelsiegel",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery": "Tunnelsalve abbrechen",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery.short": "Abbrechen"
+}

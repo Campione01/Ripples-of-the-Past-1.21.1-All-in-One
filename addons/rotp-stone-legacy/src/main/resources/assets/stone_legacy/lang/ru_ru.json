@@ -16,5 +16,13 @@
   "stone_legacy.ability.vampirism_recall": "Подозвать",
   "stone_legacy.ability.vampirism_wait_order": "\"Сидеть\"",
   "death.attack.stone_legacy.asphyxia": "%1$s был окаменён",
-  "commands.jojozombie.entity.failed": "No living entities were selected"
+  "commands.jojozombie.entity.failed": "Не выбрано ни одного живого существа",
+  "stone_legacy.configuration.mineshaftFruitChance": "Каменный фрукт в шахтах (%)",
+  "stone_legacy.configuration.mineshaftFruitChance.tooltip": "Шанс на сундук.",
+  "stone_legacy.configuration.desertPyramidFruitChance": "Каменный фрукт в пирамидах (%)",
+  "stone_legacy.configuration.desertPyramidFruitChance.tooltip": "Шанс на сундук.",
+  "stone_legacy.configuration.jungleTempleFruitChance": "Каменный фрукт в храмах джунглей (%)",
+  "stone_legacy.configuration.jungleTempleFruitChance.tooltip": "Шанс на сундук.",
+  "stone_legacy.configuration.dungeonFruitChance": "Каменный фрукт в сокровищницах (%)",
+  "stone_legacy.configuration.dungeonFruitChance.tooltip": "Шанс на сундук."
 }

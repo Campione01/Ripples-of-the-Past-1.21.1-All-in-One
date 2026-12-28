@@ -1,18 +1,30 @@
 package rotp.addons.d4c;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.ConnectionProtocol;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.biome.FixedBiomeSource;
 import net.minecraft.world.level.block.entity.TrappedChestBlockEntity;
+import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
 
 /**
  * The Corpse Finder (R773 corpse A3): the Palm stands on the real ground, the chest is filled from the saved finder data
@@ -25,6 +37,89 @@ public final class D4CCorpseFinderGameTests {
     private static final int FAR = 6_000;
 
     private D4CCorpseFinderGameTests() {}
+
+    static void request(ServerPlayer player) {
+        var codec = NetworkRegistry.getCodec(D4CAddon.id("corpse_finder_request"),
+                ConnectionProtocol.PLAY, PacketFlow.SERVERBOUND);
+        if (codec == null) {
+            throw new AssertionError("Missing serverbound Corpse Finder request");
+        }
+        var data = new RegistryFriendlyByteBuf(Unpooled.EMPTY_BUFFER, player.registryAccess());
+        NetworkRegistry.handleModdedPayload(player.connection, new ServerboundCustomPayloadPacket(codec.decode(data)));
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_finder_no_stand")
+    public static void finderWithoutStandGetsTargetAndCooldown(GameTestHelper helper) {
+        checkPartHolder(helper, false);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_finder_other_stand")
+    public static void finderWithAnotherStandGetsTarget(GameTestHelper helper) {
+        checkPartHolder(helper, true);
+    }
+
+    private static void checkPartHolder(GameTestHelper helper, boolean otherStand) {
+        try (var recording = new D4CRecordingServerPlayer(helper, "d4c-finder-key",
+                helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)))) {
+            var player = recording.player;
+            var power = PowerClass.STAND.attachGet(player);
+            if (otherStand) {
+                power.setStand(ModStands.STAR_PLATINUM.get());
+            }
+            helper.assertTrue(power.hasPower() == otherStand, "wrong Stand fixture");
+            player.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_EARS.get()));
+            requestInDesert(player);
+            BlockPos target = D4CCorpseFinderService.targetPos(player);
+            helper.assertTrue(target != null && D4CCorpseFinderService.currentTarget(player)
+                    == D4CAddon.SAINT_CORPSE_HEART.get(), "no target for a part holder");
+            if (!otherStand) {
+                recording.clear();
+                request(player);
+                helper.assertTrue(target.equals(D4CCorpseFinderService.targetPos(player))
+                        && received(recording, "message.rotp_d4c.corpse_finder_cooldown"), "cooldown bypassed");
+            }
+        }
+        helper.succeed();
+    }
+
+    // The test server's flat plains have no desert. Substitute the biome only for the synchronous request.
+    private static void requestInDesert(ServerPlayer player) {
+        var level = player.serverLevel();
+        var generator = level.getChunkSource().getGenerator();
+        var original = generator.getBiomeSource();
+        var desert = level.registryAccess().registryOrThrow(Registries.BIOME).getHolderOrThrow(Biomes.DESERT);
+        try {
+            var source = ChunkGenerator.class.getDeclaredField("biomeSource");
+            source.setAccessible(true);
+            source.set(generator, new FixedBiomeSource(desert));
+            try {
+                request(player);
+            }
+            finally {
+                source.set(generator, original);
+            }
+        }
+        catch (ReflectiveOperationException error) {
+            throw new AssertionError("Cannot set up a flat desert", error);
+        }
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_finder_no_part")
+    public static void finderRejectsEmptyInventory(GameTestHelper helper) {
+        try (var recording = new D4CRecordingServerPlayer(helper, "d4c-finder-none",
+                helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)))) {
+            request(recording.player);
+            helper.assertTrue(D4CCorpseFinderService.targetPos(recording.player) == null
+                    && received(recording, "message.rotp_d4c.corpse_finder.need_part_first"),
+                    "expected the need-a-part message and no target");
+        }
+        helper.succeed();
+    }
+
+    private static boolean received(D4CRecordingServerPlayer recording, String key) {
+        return recording.packets(ClientboundSystemChatPacket.class).stream().anyMatch(packet ->
+                packet.content().getContents() instanceof TranslatableContents text && key.equals(text.getKey()));
+    }
 
     @GameTest(template = "empty", timeoutTicks = 200, batch = "d4c_corpse_finder_flow")
     public static void theFinderPlacesFillsAfterAStopAndLetsALostPartGo(GameTestHelper helper) {

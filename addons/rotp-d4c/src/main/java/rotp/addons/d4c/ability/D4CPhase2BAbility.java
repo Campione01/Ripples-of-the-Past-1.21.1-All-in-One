@@ -39,7 +39,6 @@ import rotp.addons.d4c.entity.D4CMinionEntity;
 import rotp.addons.d4c.network.D4CLoveTrainSync;
 import rotp.addons.d4c.travel.D4CParallelTerrainMirror;
 import net.minecraft.core.Holder;
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -350,7 +349,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
             String reason = D4CPhase2BService.refusalKey(mode, user);
             return reason != null
                     ? ConditionCheck.createNegative(
-                            Component.translatable(reason))
+                            D4CPhase2BService.refusalLine(reason))
                     : ConditionCheck.NEGATIVE;
         }
         return ConditionCheck.POSITIVE;
@@ -429,11 +428,17 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
         private boolean presentationCancelled;
         private boolean playedHeavySwing;
         private int rapidHits;
+        private Entity chopPart;
 
         private Phase2BAction(
                 EntityActionType ability, Mode mode) {
             super(ability);
             this.mode = mode;
+        }
+
+        @Override
+        protected boolean usesStandAttackContacts() {
+            return mode == Mode.RAPID_PUNCH || mode == Mode.HAND_CHOP;
         }
 
         @Override
@@ -458,6 +463,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                 }
                 if (!level().isClientSide()
                         && !isRestoringInputLifecycle()) {
+                    rememberChopPart(getActionTargetSnapshot(level()));
                     // 1.16 StandEntityHeavyAttack.onClick, before the task
                     stand.setHeavyPunchFinisher();
                     // aa.java:69-72: 0.8 of the heavy attack's recovery
@@ -547,6 +553,11 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                     : super.pressedTaskTarget();
         }
 
+        // A dropped task target otherwise looks like a chop pressed into empty air.
+        private void rememberChopPart(ActionTarget target) {
+            chopPart = target.getEntity() != target.getMainEntity() ? target.getEntity() : null;
+        }
+
         // 1.16 front3dOffset was measured to the task's target, one taken
         // over from the previous task too
         @Override
@@ -563,6 +574,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
             // aa/aa/aa.java:74-78: front3dOffset(task.getTarget(), 0.5, 3)
             if (mode == Mode.HAND_CHOP
                     && getPerformer() instanceof StandEntity stand) {
+                rememberChopPart(target);
                 setStandFrontOffsetFromTarget(
                         stand,
                         target,
@@ -698,6 +710,16 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                 return;
             }
             StandPower power = StandPower.get(user);
+            // Resolve the strike before committing its cost. A lost limb must not become a paid miss.
+            ActionTarget chopStrike = ActionTarget.EMPTY;
+            if (mode == Mode.HAND_CHOP && getPerformer() instanceof StandEntity stand) {
+                ActionTarget held = getTaskTarget(level());
+                chopStrike = StandEntityPunchAbility.getFreshPunchTarget(stand, held);
+                if (chopPart != null && (held.getEntity() != chopPart || chopStrike.getEntity() != chopPart)) {
+                    stopAndTellClients();
+                    return;
+                }
+            }
             float stamina = D4CPhase2BService.staminaCost(mode, user);
             committed = D4CPhase2BService.execute(
                     mode, serverLevel, user);
@@ -714,7 +736,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
             }
             playPerformSounds(serverLevel, user);
             if (mode == Mode.HAND_CHOP) {
-                performHandChop();
+                performHandChop(chopStrike);
             }
             if (mode == Mode.RAPID_PUNCH) {
                 performRapidPunchStart();
@@ -862,7 +884,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
         private boolean holdsDeadEntity() {
             ActionTarget held = getTaskTarget(level());
             return held.getType() == ActionTarget.TargetType.ENTITY
-                    && held.getEntity() instanceof LivingEntity living
+                    && held.getMainEntity() instanceof LivingEntity living
                     && !living.isAlive()
                     && !living.isRemoved()
                     && living.deathTime < 20;
@@ -977,10 +999,11 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
             boolean admitted = damage > 0.0F && stand.canAttackEntity(struck);
             // owner T2: the rapid punch's own knockback and nausea fall with
             // its damage past the base reach
-            float strikeFactor = StandMeleeReach.strikeFactor(stand, struck);
+            Entity rapidContact = punched.getEntity();
+            float strikeFactor = StandMeleeReach.strikeFactor(stand, rapidContact);
             boolean hurt = standEntityAttack(
                     stand,
-                    struck,
+                    rapidContact,
                     makePunchDamageSource(),
                     damage);
             // 1.16 StandEntityPunch.doHit added the punch's finisher whether
@@ -1001,7 +1024,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                                     * 0.5D * strikeFactor)
                             .yRot(-yaw * Mth.DEG_TO_RAD));
                 }
-                playImpactSound(stand, struck,
+                playImpactSound(stand, rapidContact,
                         ModSoundEvents.STAND_PUNCH_LIGHT);
                 return;
             }
@@ -1046,18 +1069,13 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                 target.hurtMarked = true;
             }
             // 1.16 ac.java:158 impactSound(STAND_PUNCH_LIGHT)
-            playImpactSound(stand, target, ModSoundEvents.STAND_PUNCH_LIGHT);
+            playImpactSound(stand, rapidContact, ModSoundEvents.STAND_PUNCH_LIGHT);
         }
 
-        private void performHandChop() {
+        private void performHandChop(ActionTarget punched) {
             if (!(getPerformer() instanceof StandEntity stand)) {
                 return;
             }
-            // 1.16 StandEntityHeavyAttack.standPerform (aa/aa/aa.java:61):
-            // StandEntity.punch at the task's target while the Stand reaches
-            // it, else aimed again
-            ActionTarget punched = StandEntityPunchAbility.getFreshPunchTarget(
-                    stand, getTaskTarget(level()));
             stand.turnTowardsStrike(StandEntityPunchAbility.strikeAim(
                     stand, punched, StandEntityPunchAbility.CrosshairRule.ENTITY));
             setTaskTarget(punched);
@@ -1089,11 +1107,12 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                             .HAND_CHOP_DAMAGE_MULTIPLIER;
             // the share the core leaves of a strike past the base reach,
             // read before the hit
+            Entity chopContact = punched.getEntity();
             float strikeFactor = StandMeleeReach.strikeFactor(
-                    stand, struckEntity);
+                    stand, chopContact);
             boolean hurt = standEntityAttack(
                     stand,
-                    struckEntity,
+                    chopContact,
                     makePunchDamageSource(),
                     damage);
             if (hurt && struckEntity instanceof LivingEntity target) {
@@ -1114,7 +1133,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
                 // at its own spot around the feet with its own spread
                 if (target.level()
                         instanceof ServerLevel serverLevel) {
-                    Vec3 feet = target.position();
+                    Vec3 feet = chopContact.position();
                     RandomSource random = serverLevel.random;
                     for (int i = 0; i < D4CPhase2BSpec
                             .HAND_CHOP_BLOOD_PARTICLES; i++) {
@@ -1139,7 +1158,7 @@ public final class D4CPhase2BAbility extends StandEntityAbility {
             // 1.16 StandEntity.attackTarget: the impact sound (aa.java:83)
             // once the hit landed, always on an entity that is not living
             if (hurt || !(struckEntity instanceof LivingEntity)) {
-                playImpactSound(stand, struckEntity, D4CAddon.D4C_HANDCHOP);
+                playImpactSound(stand, chopContact, D4CAddon.D4C_HANDCHOP);
             }
         }
     }

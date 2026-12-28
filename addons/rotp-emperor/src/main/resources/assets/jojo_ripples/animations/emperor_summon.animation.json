@@ -93,7 +93,7 @@
               "easing": "linear"
             },
             "1.0": {
-              "vector": [0.198309, 0.0, 0.0],
+              "vector": [-1439.801691, 0.0, 0.0],
               "easing": "easeInOutQuad"
             },
             "1.5": {
@@ -196,7 +196,7 @@
               "easing": "linear"
             },
             "1.0": {
-              "vector": [0.198309, 0.0, 0.0],
+              "vector": [-1439.801691, 0.0, 0.0],
               "easing": "easeInOutQuad"
             },
             "1.5": {

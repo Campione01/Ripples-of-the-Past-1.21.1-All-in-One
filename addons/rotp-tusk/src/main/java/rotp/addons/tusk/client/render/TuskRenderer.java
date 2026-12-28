@@ -204,7 +204,8 @@ public final class TuskRenderer extends StandEntityRenderer<TuskEntity, TuskRend
         state.actionPhase = null;
         state.phaseCompletion = 0.0F;
         EntityActionInstance action = entity.getCurStandAction();
-        state.act4Idle = Act4IdlePose.applies(state.act, state.nailPhase, entity.isExecuting(), action != null);
+        state.act4Idle = Act4IdlePose.applies(state.act, state.nailPhase, entity.isExecuting(),
+                action != null || Act4IdlePose.usesItem(state.action.pose));
         if (action != null) {
             if (action.ability instanceof StandEntityBarrageAbility) {
                 state.chainMotion = TuskRenderState.ChainMotion.BARRAGE;

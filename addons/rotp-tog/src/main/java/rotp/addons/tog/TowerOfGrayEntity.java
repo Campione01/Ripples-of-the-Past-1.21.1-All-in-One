@@ -1,9 +1,15 @@
 package rotp.addons.tog;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Elements;
+import net.minecraft.util.Mth;
+import net.minecraft.world.damagesource.DamageTypes;
 import javax.annotation.Nullable;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -15,6 +21,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.tog.TowerOfGrayAbility.Move;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModDamageTypes;
@@ -33,7 +40,7 @@ public final class TowerOfGrayEntity extends StandEntity {
     private static final int ORBIT_TICKS = 30;
     private static final double ORBIT_STEP = Math.PI * 2 / ORBIT_TICKS;
 
-    @Nullable private LivingEntity pursuitTarget;
+    @Nullable private Entity pursuitTarget;
     private int flyTicks;
     private Vec3 flyDirection = Vec3.ZERO;
     private int orbitTicks;
@@ -44,6 +51,19 @@ public final class TowerOfGrayEntity extends StandEntity {
 
     public TowerOfGrayEntity(EntityType<? extends TowerOfGrayEntity> type, Level level) {
         super(type, level);
+    }
+
+    @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
+    private double travelSpeed(double speed) {
+        return speed * StandUserSize.of(this).movementSpeedScale();
+    }
+
+    private double moveSize(double blocks) {
+        return blocks * StandUserSize.of(this).moveSizeScale();
     }
 
     void beginMove(Move move) {
@@ -63,7 +83,7 @@ public final class TowerOfGrayEntity extends StandEntity {
                 pursuitTarget = null;
                 flyDirection = user.getLookAngle().normalize();
                 flyTicks = TRAVEL_TICKS;
-                velocity(flyDirection.scale(TRAVEL_SPEED));
+                velocity(flyDirection.scale(travelSpeed(TRAVEL_SPEED)));
             }
             case DODGE -> {
                 float yaw = getRandom().nextFloat() * ((float) Math.PI * 2);
@@ -75,11 +95,21 @@ public final class TowerOfGrayEntity extends StandEntity {
         }
     }
 
-    void pursue(@Nullable LivingEntity target) {
-        pursuitTarget = target != this && target != getUser() ? target : null;
+    void pursue(@Nullable Entity target) {
+        Entity body = target != null ? TargetContacts.owner(target) : null;
+        pursuitTarget = body instanceof LivingEntity && body != this && body != getUser() ? target : null;
         if (pursuitTarget != null) {
-            velocity(directionTo(pursuitTarget).scale(TRAVEL_SPEED));
+            velocity(directionTo(pursuitTarget).scale(travelSpeed(TRAVEL_SPEED)));
         }
+    }
+
+    boolean isPursuing(@Nullable Entity contact) {
+        if (contact == null || contact != pursuitTarget || !contact.isAlive() || contact.level() != level()) {
+            return false;
+        }
+        Entity body = TargetContacts.owner(contact);
+        return body.isAlive() && body.level() == level()
+                && (body == contact || TargetContacts.byId(level(), contact.getId()) == contact);
     }
 
     void onStandNullification(StandNullificationEvent.Others event) {
@@ -97,7 +127,7 @@ public final class TowerOfGrayEntity extends StandEntity {
                 velocity(Vec3.ZERO);
             }
             dashDamage = 0;
-        } else if (event.isInRange(pursuitTarget)) {
+        } else if (pursuitTarget != null && event.isInRange(TargetContacts.owner(pursuitTarget))) {
             EntityActionInstance action = getCurStandAction();
             if (action != null && !action.isOver() && action.ability instanceof TowerOfGrayAbility move
                     && move.isNeedlePursuit()) {
@@ -137,24 +167,19 @@ public final class TowerOfGrayEntity extends StandEntity {
         }
     }
 
-    private void aimedDash(LivingEntity user, int reach, double speed) {
+    private void aimedDash(LivingEntity user, int blocks, double speed) {
+        double reach = blocks * StandUserSize.of(this).rangeScale();
         Vec3 eye = user.getEyePosition();
         Vec3 look = user.getLookAngle().normalize();
         Vec3 ray = look.scale(reach);
         Vec3 end = eye.add(ray);
         AABB search = user.getBoundingBox().expandTowards(ray).inflate(1);
-        double closestDistance = (double) reach * reach;
-        LivingEntity closest = null;
         // The donor chooses by hit position on this eye ray, not by entity-centre distance or the HUD target.
-        for (LivingEntity target : level().getEntitiesOfClass(LivingEntity.class, search,
-                living -> living != user && living.isAlive())) {
-            var hit = target.getBoundingBox().inflate(0.3).clip(eye, end);
-            if (hit.isPresent() && eye.distanceToSqr(hit.get()) < closestDistance) {
-                closestDistance = eye.distanceToSqr(hit.get());
-                closest = target;
-            }
-        }
-        startDash(closest == null ? look : directionTo(closest), speed);
+        Vec3 direction = TargetContacts.projectileRay(level(), user, eye, end, search, 0.3,
+                (contact, body) -> body instanceof LivingEntity && body != this && body.isAlive())
+                .filter(hit -> hit.distanceSq() < reach * reach)
+                .map(hit -> directionTo(hit.contact())).orElse(look);
+        startDash(direction, speed);
     }
 
     private void startDash(Vec3 direction, double speed) {
@@ -162,13 +187,13 @@ public final class TowerOfGrayEntity extends StandEntity {
         pursuitTarget = null;
         dashDirection = direction;
         dashTicks = TRAVEL_TICKS;
-        velocity(direction.scale(speed));
+        velocity(direction.scale(travelSpeed(speed)));
     }
 
     private void startSwarm(LivingEntity user) {
-        for (LivingEntity target : level().getEntitiesOfClass(LivingEntity.class,
-                user.getBoundingBox().inflate(ORBIT_RADIUS), living -> living != user && living != this)) {
-            target.hurt(damageSources().generic(), 4);
+        for (var hit : TargetContacts.partContacts(level(), user.getBoundingBox().inflate(moveSize(ORBIT_RADIUS)),
+                user.position(), (contact, body) -> body instanceof LivingEntity && body != user && body != this)) {
+            Elements.hurtAs(hit.contact(), DamageTypes.GENERIC, 4, user, this);
         }
         Vec3 rel = position().subtract(user.position());
         orbitAngle = Math.atan2(rel.z, rel.x);
@@ -187,22 +212,22 @@ public final class TowerOfGrayEntity extends StandEntity {
             return;
         }
         if (pursuitTarget != null) {
-            if (!pursuitTarget.isAlive() || pursuitTarget.level() != server) {
+            if (!isPursuing(pursuitTarget)) {
                 pursuitTarget = null;
                 setDeltaMovement(Vec3.ZERO);
             }
             else if (getCurStandAction() != null && getCurStandAction().getPhase() == ActionPhase.PERFORM
-                    && distanceToSqr(pursuitTarget) <= CONTACT_DISTANCE_SQ) {
+                    && distanceToSqr(pursuitTarget) <= CONTACT_DISTANCE_SQ * Mth.square(moveSize(1))) {
                 hitWithNeedle(server, pursuitTarget, (float) Math.max(1, getAttackDamage()));
             }
             else {
-                velocity(directionTo(pursuitTarget).scale(TRAVEL_SPEED));
+                velocity(directionTo(pursuitTarget).scale(travelSpeed(TRAVEL_SPEED)));
             }
             return;
         }
         if (flyTicks > 0) {
             --flyTicks;
-            velocity(flyDirection.scale(TRAVEL_SPEED));
+            velocity(flyDirection.scale(travelSpeed(TRAVEL_SPEED)));
             return;
         }
         if (orbitTicks > 0) {
@@ -212,15 +237,13 @@ public final class TowerOfGrayEntity extends StandEntity {
         }
         if (dashTicks > 0) {
             --dashTicks;
-            velocity(dashDirection.scale(TRAVEL_SPEED));
-            for (LivingEntity target : nearbyTargets()) {
-                if (distanceToSqr(target) <= CONTACT_DISTANCE_SQ) {
-                    hitWithNeedle(server, target, (float) Math.max(1, dashDamage > 0 ? dashDamage : getAttackDamage()));
-                    dashTicks = 0;
-                    // Stinger's override survives a miss and is consumed by the first later dash collision.
-                    dashDamage = 0;
-                    return;
-                }
+            velocity(dashDirection.scale(travelSpeed(TRAVEL_SPEED)));
+            for (var hit : nearbyTargets(CONTACT_DISTANCE_SQ * Mth.square(moveSize(1)))) {
+                hitWithNeedle(server, hit.contact(), (float) Math.max(1, dashDamage > 0 ? dashDamage : getAttackDamage()));
+                dashTicks = 0;
+                // Stinger's override survives a miss and is consumed by the first later dash collision.
+                dashDamage = 0;
+                return;
             }
         }
     }
@@ -231,28 +254,29 @@ public final class TowerOfGrayEntity extends StandEntity {
             return;
         }
         orbitAngle += ORBIT_STEP;
-        Vec3 point = centre(user).add(Math.cos(orbitAngle) * ORBIT_RADIUS, 0, Math.sin(orbitAngle) * ORBIT_RADIUS);
-        velocity(point.subtract(position()).normalize().scale(Math.max(0.01, ORBIT_RADIUS * ORBIT_STEP)));
-        for (LivingEntity target : nearbyTargets()) {
-            if (distanceToSqr(target) <= (ORBIT_RADIUS + 1.5) * (ORBIT_RADIUS + 1.5)) {
-                target.hurt(damageSources().generic(), 1);
-            }
+        double radius = moveSize(ORBIT_RADIUS);
+        Vec3 point = centre(user).add(Math.cos(orbitAngle) * radius, 0, Math.sin(orbitAngle) * radius);
+        velocity(point.subtract(position()).normalize().scale(Math.max(0.01, radius * ORBIT_STEP)));
+        for (var hit : nearbyTargets(Mth.square(moveSize(ORBIT_RADIUS + 1.5)))) {
+            Elements.hurtAs(hit.contact(), DamageTypes.GENERIC, 1, user, this);
         }
     }
 
-    private Iterable<LivingEntity> nearbyTargets() {
-        return level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(1.15),
-                living -> living != this && living != getUser() && living.isAlive());
+    private Iterable<TargetContact> nearbyTargets(double distanceSq) {
+        return TargetContacts.partContacts(level(), getBoundingBox().inflate(moveSize(1.15)), position(),
+                (contact, body) -> body instanceof LivingEntity && body != this && body != getUser()
+                        && body.isAlive() && distanceToSqr(contact) <= distanceSq);
     }
 
-    private void hitWithNeedle(ServerLevel server, LivingEntity target, float amount) {
+    private void hitWithNeedle(ServerLevel server, Entity contact, float amount) {
+        LivingEntity target = (LivingEntity) TargetContacts.owner(contact);
         DamageSource source = DamageUtil.make(server, ModDamageTypes.STAND_ATTACK, this);
         if (source instanceof DamageSourceModified modified) {
             modified.jojo_ripples$setStandPower(getUserPower());
         }
         // The legacy attack called hurtTarget directly, not the main-punch shield or Stand-combo cooldown path.
         float multiplier = JojoModConfig.getCommonConfigInstance(false).standDamageMultiplier.get().floatValue();
-        if (DamageUtil.hurtThroughInvulTicks(target, source, amount * multiplier)) {
+        if (DamageUtil.hurtThroughInvulTicks(contact, source, amount * multiplier)) {
             LivingEntity user = getUser();
             if (user != null) {
                 if (user instanceof Player player) {
@@ -268,11 +292,11 @@ public final class TowerOfGrayEntity extends StandEntity {
         }
     }
 
-    private Vec3 directionTo(LivingEntity target) {
+    private Vec3 directionTo(Entity target) {
         return centre(target).subtract(position()).normalize();
     }
 
-    private static Vec3 centre(LivingEntity entity) {
+    private static Vec3 centre(Entity entity) {
         return entity.position().add(0, entity.getBbHeight() * 0.5, 0);
     }
 

@@ -185,6 +185,8 @@ public final class D4CMummyLookGameTests {
             helper.assertTrue(D4CMummyRouting.route(body, true, ns, zombie, false, false) == Route.SWAP,
                     body + " is not swapped for the dried copy");
         }
+        expect(helper, Route.SWAP, "jojo_clothes", true, "jojo_rotp_clothes", "textures/clothes/jotaro_p3_manga.png", false);
+        expect(helper, Route.SWAP, "jojo_skin_overlay", true, "jojo_ripples", "textures/entity/biped/sated_zombie.png", false);
         expect(helper, Route.PASS, "armor_cutout_no_cull", true, ns, "textures/models/armor/iron_layer_1.png", false);
         expect(helper, Route.PASS, "eyes", true, ns, "textures/entity/spider_eyes.png", false);
         expect(helper, Route.PASS, "energy_swirl", true, ns, "textures/entity/creeper/creeper_armor.png", false);

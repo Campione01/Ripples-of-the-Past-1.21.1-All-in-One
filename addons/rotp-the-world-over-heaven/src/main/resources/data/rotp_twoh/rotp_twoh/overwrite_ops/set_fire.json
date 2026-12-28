@@ -9,6 +9,7 @@
     "living"
   ],
   "beneficial": "by_sign",
+  "realm_price": "none",
   "base_cost": 0.4,
   "magnitude": {
     "min": 0,

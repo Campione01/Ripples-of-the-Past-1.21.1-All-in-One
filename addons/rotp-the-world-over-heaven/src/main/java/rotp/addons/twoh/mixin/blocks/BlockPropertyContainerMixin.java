@@ -15,7 +15,7 @@ abstract class BlockPropertyContainerMixin {
     private void twoh$enforceSeal(Player viewer, CallbackInfoReturnable<Boolean> cir) {
         var container = (BaseContainerBlockEntity) (Object) this;
         if (container.getLevel() instanceof ServerLevel level
-                && BlockOverwrites.containerSealedFor(level, container.getBlockPos(), viewer.getUUID())) {
+                && BlockOverwrites.containerSealedFor(level, container.getBlockPos(), viewer)) {
             cir.setReturnValue(false);
         }
     }

@@ -7,17 +7,23 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.ServerPayloadContext;
 import rotp.addons.tusk.TuskAddon;
+import rotp.addons.tusk.TuskConfig;
+import rotp.addons.tusk.client.act1.NailHud;
 import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.network.TuskHoleInputPayload;
 import rotp.addons.tusk.network.TuskRecallVisualPayload;
+import rotp.addons.tusk.network.TuskStatePayload;
 import rotp.addons.tusk.state.HoleControl;
+import rotp.addons.tusk.state.TuskState;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
@@ -28,6 +34,108 @@ public final class TuskHoleGameTests {
     private static final Vec3 FORWARD = new Vec3(0, 0, 1);
 
     private TuskHoleGameTests() {}
+
+    @GameTest(template = "empty", batch = "tusk_hole_recovery", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void leavingHoleWaitsForServerNailRecovery(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = act3OnStone(helper, "TuskExitNail");
+            fixture.owner.setMainArm(HumanoidArm.RIGHT);
+            var state = TuskAddon.state(fixture.owner);
+            var hole = floorHole(helper, fixture, 0, 5, true);
+            TuskAct4NailGameTests.onFinish(helper, hole::discard);
+            var control = startControl(helper, fixture, hole);
+            for (int i = 0; i < 10; ++i) state.setNailCooldown(i, i == 5 ? 1 : 50);
+            var mirror = new TuskState(fixture.owner);
+            mirror.fromSyncNBT(fixture.drainPayload(TuskStatePayload.class).state());
+            helper.assertTrue(cell(mirror, 5) == NailHud.Kind.LOCKED, "The hidden hand must be locked");
+            control.stop(true);
+            mirror.fromSyncNBT(fixture.drainPayload(TuskStatePayload.class).state());
+            helper.assertTrue(!mirror.holes().active() && cell(mirror, 5) == NailHud.Kind.COOLING,
+                    "Leaving the hole should reveal the cooling finger");
+            // One display tick elapses before the server's completion packet arrives.
+            mirror.tick();
+            helper.assertTrue(!state.canFireAct2() && !mirror.canFireAct2() && mirror.getNailCount() == 0
+                            && mirror.getVisualNailSlot() == -1 && !mirror.isNailReady(5)
+                            && cell(mirror, 5) == NailHud.Kind.COOLING,
+                    "The last display tick advertised a nail that the server cannot fire");
+            state.tick();
+            mirror.fromSyncNBT(fixture.drainPayload(TuskStatePayload.class).state());
+            helper.assertTrue(cell(mirror, 5) == NailHud.Kind.READY && mirror.getVisualNailSlot() == 5
+                            && mirror.getFiringArm() == HumanoidArm.LEFT && mirror.getNailCount() == 1,
+                    "The completion packet did not reveal the recovered left nail");
+            fireShownNail(helper, fixture, 5);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_hole_herb", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void regrowthPrefersTheProjectedRightArmForALeftHander(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = act3OnStone(helper, "TuskHerbNail");
+            fixture.owner.setMainArm(HumanoidArm.LEFT);
+            var state = TuskAddon.state(fixture.owner);
+            var hole = floorHole(helper, fixture, 0, 5, true);
+            TuskAct4NailGameTests.onFinish(helper, hole::discard);
+            var control = startControl(helper, fixture, hole);
+            TuskAct4NailGameTests.onFinish(helper, () -> control.stop(false));
+            for (int i = 0; i < 10; ++i) state.setNailCooldown(i, i == 0 ? 1 : i == 7 ? 8 : 50);
+            helper.assertTrue(state.regrowOneNail() && state.getNailCooldown(0) == 1
+                            && state.getNailCount() == 1 && cell(state, 7) == NailHud.Kind.READY
+                            && state.getFiringArm() == HumanoidArm.RIGHT && state.getVisualNailSlot() == 7,
+                    "Regrowth went to the hidden left hand while the projected right hand was empty");
+            state.tick();
+            helper.assertTrue(state.getNailCooldown(0) == 0 && cell(state, 0) == NailHud.Kind.LOCKED
+                            && !state.isNailReady(0) && state.getNailCount() == 1,
+                    "A naturally recovered hidden nail appeared on a locked finger");
+            fireShownNail(helper, fixture, 7);
+            control.stop(true);
+            helper.assertTrue(state.getVisualNailSlot() == 0 && cell(state, 0) == NailHud.Kind.READY,
+                    "The recovered left nail was lost on exit");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_hole_hand", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void selfEntryChargeUsesTheNextHandDuringRecoil(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = act3OnStone(helper, "TuskHandNail");
+            fixture.owner.setMainArm(HumanoidArm.RIGHT);
+            var state = TuskAddon.state(fixture.owner);
+            for (int i = 0; i < 3; ++i) state.setNailCooldown(i, 50);
+            helper.assertTrue(state.holes().startSelf() && state.holes().stage() == 2
+                            && state.getVisualNailSlot() == 4, "Self entry must spend exactly the fourth nail");
+            TuskAct4NailGameTests.onFinish(helper, () -> state.holes().stop(false));
+            fireShownNail(helper, fixture, 4);
+            state.tick();
+            state.tick();
+            state.beginCharge();
+            helper.assertTrue(state.isCharging() && state.getVisualNailSlot() == 5 && state.getShotTicks() > 0
+                            && state.getFiringArm() == HumanoidArm.LEFT && cell(state, 5) == NailHud.Kind.READY,
+                    "The new charge still pointed at the spent hand during the previous shot's recoil");
+            state.endCharge(true, 1);
+            helper.assertTrue(state.getNailCooldown(5) == TuskConfig.cooldown(TuskAddon.ACT_3),
+                    "The shot did not spend the highlighted left nail");
+            fixture.level.getEntities(TuskAddon.NAIL_ENTITY.get(), n -> n.getOwner() == fixture.owner)
+                    .forEach(n -> n.discard());
+            helper.succeed();
+        });
+    }
+
+    private static NailHud.Kind cell(TuskState state, int slot) {
+        return NailHud.cell(slot, state.availableHoleSlot(slot), state.getNailCooldown(slot),
+                state.getNailCooldownLength(slot)).kind();
+    }
+
+    private static void fireShownNail(GameTestHelper helper, TuskFixture fixture, int slot) {
+        var state = TuskAddon.state(fixture.owner);
+        helper.assertTrue(state.getVisualNailSlot() == slot && state.isNailReady(slot), "Unexpected firing slot");
+        state.beginCharge();
+        state.endCharge(true, 1);
+        var nails = fixture.level.getEntities(TuskAddon.NAIL_ENTITY.get(), n -> n.getOwner() == fixture.owner);
+        helper.assertTrue(nails.size() == 1 && state.getNailCooldown(slot) == TuskConfig.cooldown(TuskAddon.ACT_3),
+                "The displayed nail did not fire and start its full recovery");
+        nails.forEach(n -> n.discard());
+    }
 
     @GameTest(template = "empty", batch = "tusk_b2_h1", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
     public static void act3HoleControlMovesTheUserIntoTheHole(GameTestHelper helper) {
@@ -47,6 +155,61 @@ public final class TuskHoleGameTests {
             Vec3 after = hole.position();
             helper.assertTrue(after.x > before.x + 0.05 && Math.abs(after.y - before.y) < 0.08,
                     "Hole input did not move the controlled hole across the stone: " + before + " -> " + after);
+            helper.succeed();
+        });
+    }
+
+    // owner 2026-12-17: an ACT2 hole lasts 160 ticks, an ACT3 or ACT4 hole 300, unless the server's file says otherwise
+    @GameTest(template = "empty", batch = "tusk_hole_lifetime", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void holesLastTheirActsDefaultTicks(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = act3OnStone(helper, "TuskHoleLife");
+            List<ModConfigSpec.IntValue> settings = List.of(lifetime("act2"), lifetime("act3"), lifetime("act4"));
+            List<Integer> before = settings.stream().map(ModConfigSpec.IntValue::get).toList();
+            TuskAct4NailGameTests.onFinish(helper, () -> {
+                for (int index = 0; index < settings.size(); index++) {
+                    settings.get(index).set(before.get(index));
+                }
+            });
+            List<Integer> defaults = settings.stream().map(ModConfigSpec.IntValue::getDefault).toList();
+            helper.assertTrue(defaults.equals(List.of(160, 300, 300)),
+                    "ACT2, ACT3 and ACT4 holes must last 160, 300 and 300 ticks by default, got " + defaults);
+            settings.forEach(setting -> setting.set(setting.getDefault()));
+            var hole = floorHole(helper, fixture, 0, 5, false);
+            TuskAct4NailGameTests.onFinish(helper, hole::discard);
+            int act2 = hole.getRemainingTicks();
+            hole.setAct3();
+            int act3 = hole.getRemainingTicks();
+            hole.setAct4(false);
+            int act4 = hole.getRemainingTicks();
+            helper.assertTrue(act2 == 160 && act3 == 300 && act4 == 300,
+                    "New holes must last 160, 300 and 300 ticks, got " + act2 + ", " + act3 + " and " + act4);
+            helper.succeed();
+        });
+    }
+
+    private static ModConfigSpec.IntValue lifetime(String act) {
+        return TuskConfig.SPEC.getValues().get(List.of(act, "holeLifetimeTicks"));
+    }
+
+    @GameTest(template = "empty", batch = "tusk_absolute_hole", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void absoluteStopRejectsHoleControlInput(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = act3OnStone(helper, "TuskAbsHole");
+            var hole = floorHole(helper, fixture, 0, 5, true);
+            TuskAct4NailGameTests.onFinish(helper, hole::discard);
+            var control = startControl(helper, fixture, hole);
+            TuskAct4NailGameTests.onFinish(helper, () -> control.stop(false));
+            var look = control.look();
+            var position = hole.position();
+            var stop = TuskTimeStopGameTests.beginForeignStop(helper, fixture, true);
+            sendInput(fixture, new Vec3(1, 0, 0), true);
+            helper.assertTrue(control.active() && control.look().equals(look),
+                    "The held hole pilot changed aim through a movement packet");
+            stop.state().endAbsoluteStopForDepartingOwner(stop.caster());
+            fixture.tickPlayer();
+            helper.assertTrue(control.active() && hole.position().equals(position),
+                    "A hole movement packet from the absolute stop was replayed on resume");
             helper.succeed();
         });
     }
@@ -183,14 +346,14 @@ public final class TuskHoleGameTests {
         });
     }
 
-    private static TuskFixture act3OnStone(GameTestHelper helper, String name) {
+    static TuskFixture act3OnStone(GameTestHelper helper, String name) {
         var fixture = TuskNailGameTests.summon(helper, name, 2, 2);
         TuskNailGameTests.stoneFloor(fixture, -2, 4, -2, 12);
         fixture.owner.setOnGround(true);
         return fixture;
     }
 
-    private static NailHoleEntity floorHole(
+    static NailHoleEntity floorHole(
             GameTestHelper helper, TuskFixture fixture, int x, int z, boolean act3) {
         Vec3 surface = fixture.feet.add(x, 0, z);
         BlockPos support = BlockPos.containing(surface).below();
@@ -203,7 +366,7 @@ public final class TuskHoleGameTests {
         return hole;
     }
 
-    private static HoleControl startControl(GameTestHelper helper, TuskFixture fixture, NailHoleEntity hole) {
+    static HoleControl startControl(GameTestHelper helper, TuskFixture fixture, NailHoleEntity hole) {
         Vec3 aim = hole.position().subtract(fixture.owner.getEyePosition());
         float yaw = (float) Math.toDegrees(Math.atan2(-aim.x, aim.z));
         float pitch = (float) -Math.toDegrees(Math.atan2(aim.y, aim.horizontalDistance()));

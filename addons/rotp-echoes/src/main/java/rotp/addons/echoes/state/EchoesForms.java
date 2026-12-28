@@ -68,7 +68,13 @@ public final class EchoesForms {
         if (power.isUserCreative()) {
             return HIGHEST_ACT;
         }
-        return Math.max(current, Math.min(power.getHighestResolveLevel(), HIGHEST_ACT));
+        return reachedAct(power);
+    }
+
+    // Creative offers every form but does not write an unplayed ACT onto the disc.
+    public static int reachedAct(StandPower power) {
+        int reached = power.getCurTypeData() instanceof EchoesActData data ? data.reached() : 0;
+        return Math.max(reached, Math.min(power.getHighestResolveLevel(), HIGHEST_ACT));
     }
 
     /** Also refused, with standIdentity STAND_ID only, while another player holds that ACT (the core's uniqueness rule). */
@@ -112,6 +118,7 @@ public final class EchoesForms {
         float xRot = inPlace ? old.getXRot() : 0.0F;
         int resolveLevel = power.getResolveLevel();
         int highest = power.getHighestResolveLevel();
+        int reached = oldAct > 0 ? reachedAct(power) : 0;
         if (oldAct == HIGHEST_ACT) {
             // the gravity of ACT3 ends with it (master EchoesCapability.cancelSelfStates, ACT3-only freeze ticking)
             EchoesGravityService.cleanupUser(player, false);
@@ -120,6 +127,10 @@ public final class EchoesForms {
         power.setStand(target);
         if (power.getPowerType() != target) {
             return false;
+        }
+        if (reached > act && power.getCurTypeData() instanceof EchoesActData data) {
+            data.remember(reached);
+            data.syncOnUpdate(player);
         }
         if (power.getHighestResolveLevel() < highest) {
             power.setResolveLevel(highest);

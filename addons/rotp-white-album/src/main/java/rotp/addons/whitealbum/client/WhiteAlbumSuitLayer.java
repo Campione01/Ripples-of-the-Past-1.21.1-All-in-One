@@ -50,14 +50,7 @@ public final class WhiteAlbumSuitLayer<
         }
         WhiteAlbumVisuals.prepareThirdPerson(
                 suitModel,
-                getParentModel(),
-                entity,
-                limbSwing,
-                limbSwingAmount,
-                partialTick,
-                ageInTicks,
-                netHeadYaw,
-                headPitch);
+                getParentModel());
         WhiteAlbumVisuals.renderModel(
                 poseStack,
                 buffer,

@@ -1,0 +1,6 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rotp_beach_boy:beach_boy", "required": false }
+  ]
+}

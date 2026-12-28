@@ -1,6 +1,7 @@
 package rotp.addons.twoh.net;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,14 +9,18 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Facts;
+import rotp.addons.twoh.overwrite.OverwriteDefinitions;
+import rotp.addons.twoh.overwrite.conversion.FormAnswers;
 import rotp.addons.twoh.worldrules.WorldRuleViews.PricingSettings;
 import rotp.addons.twoh.worldrules.WorldRuleViews.WorldEffect;
 import rotp.addons.twoh.worldrules.WorldRuleViews.ZoneRestore;
+import rotp.core.api.overwrite.WriteRequest;
 
 /** Shared values for the overwrite page, controls and effects. */
 public final class OverwriteWire {
@@ -38,11 +43,22 @@ public final class OverwriteWire {
         }
     }
 
-    public enum TargetKind { NONE, MARK, DEAD, CROSSHAIR, CROSSHAIR_FRONT, SELF, HELD_MAIN, HELD_OFF, WORLD, STAND }
+    public enum HoldDomain { OPERATION, RULE }
+
+    public record HoldKey(HoldDomain domain, ResourceLocation id) {
+        public HoldKey {
+            Objects.requireNonNull(domain);
+            Objects.requireNonNull(id);
+        }
+    }
+
+    /** {@code CELL}: one cell, or all cells, of a chest, a body or a bag; its row is one state of it and is never used again. */
+    public enum TargetKind { NONE, MARK, DEAD, CROSSHAIR, CROSSHAIR_FRONT, SELF, HELD_MAIN, HELD_OFF, WORLD, STAND, CELL }
     public enum TargetMode { SELF, CROSSHAIR, CROSSHAIR_FRONT, HELD_MAIN, HELD_OFF, WORLD, LATEST_DEAD }
     public enum FormKind { BLOCK, ITEM, ENTITY }
     public enum CrosshairKind { BLOCK, FLUID, ENTITY }
-    public enum DeadCategory { GENERAL, FOLLOWER, PLAYER, ERASED }
+    public enum DeadCategory { GENERAL, FOLLOWER, PLAYER }
+    public enum RegistrationState { ALIVE, FALLEN, ERASED }
     public enum ChargePhase { START, UPDATE, END }
     public enum FxKind { CHARGE_START, CHARGE_END, SUCCESS, INTERRUPTED, COUNTERED, STOP_INTRUDED, CONTACT_NEGATED, RECORDS_ZEROED }
     public enum RuleScope { REALM, RADIUS, DIMENSION, UNIVERSE }
@@ -55,7 +71,32 @@ public final class OverwriteWire {
         POSITION_UNSAFE, POSITION_RETURN_LOCKED, POSITION_HISTORY_UNAVAILABLE, POSITION_RETURN_POINT_UNAVAILABLE,
         NOT_EDIBLE,
         // written, held to the limit the Saint's Corpse allows (ADDENDUM-53); its number is the value written
-        CLAMPED
+        CLAMPED, ASCENSION_REQUIRED, AREA_EMPTY, FORM_DECIDES,
+        // refusals the client words by the state code of the same name
+        WRONG_TARGET, DISABLED, PVP_OFF, PROTECTED, IMMUNE, NO_PERMISSION, LIMIT_REACHED, TRACE, PART_OF_WHOLE, BEING_INSIDE,
+        NO_ROOM,
+        // nothing written: the price is no longer the one shown; its number is the price now
+        PRICE_CHANGED,
+        // nothing written yet and nothing paid: the undo is noted and is done as soon as its thing can be reached
+        WAITS,
+        // written as far as the target's own body let it, whatever the writer's limit; its number is the health it has now
+        CLAMPED_BY_TARGET,
+        // nothing written: the page was renewed while he pressed, and nothing else is against it
+        TRY_AGAIN,
+        // nothing paid: the undo is noted and is done as soon as its place is free
+        OCCUPIED,
+        // nothing paid: the undo is under way and goes on with the next ticks
+        RUNNING;
+
+        /** A refusal under its own name, which the client has the words for. */
+        public static ResultCode refused(Code code) {
+            for (ResultCode result : values()) {
+                if (result.name().equals(code.name())) {
+                    return result;
+                }
+            }
+            return REFUSED;
+        }
     }
 
     public record TargetRef(TargetKind kind, int row) {
@@ -63,7 +104,8 @@ public final class OverwriteWire {
 
         public TargetRef {
             Objects.requireNonNull(kind);
-            boolean indexed = kind == TargetKind.MARK || kind == TargetKind.DEAD || kind == TargetKind.STAND;
+            boolean indexed = kind == TargetKind.MARK || kind == TargetKind.DEAD || kind == TargetKind.STAND
+                    || kind == TargetKind.CELL;
             boolean invalid = kind == TargetKind.WORLD ? row < -1
                     : indexed ? row < 0 : row != -1;
             if (invalid) {
@@ -81,13 +123,19 @@ public final class OverwriteWire {
         }
     }
 
-    public record ResultRef(FormKind kind, int registryIndex, int count) {
+    /** What a change of form ends in, and what he asks of it beside that. */
+    public record ResultRef(FormKind kind, int registryIndex, int count, FormAnswers answers) {
         public ResultRef(FormKind kind, int registryIndex) {
             this(kind, registryIndex, 1);
         }
 
+        public ResultRef(FormKind kind, int registryIndex, int count) {
+            this(kind, registryIndex, count, FormAnswers.NONE);
+        }
+
         public ResultRef {
             Objects.requireNonNull(kind);
+            Objects.requireNonNull(answers);
             if (registryIndex < 0 || count < 1 || kind != FormKind.ITEM && count != 1) {
                 throw new IllegalArgumentException("Invalid form result index or count");
             }
@@ -100,13 +148,30 @@ public final class OverwriteWire {
 
     public record Operation(int operationIndex, TargetMode targetMode, double magnitude, int shapeIndex,
             int optionIndex, boolean permanent, @Nullable ResultRef result, int recordIndex,
-            @Nullable rotp.addons.twoh.overwrite.position.PositionInput positionInput, int secondMarkRow) {
+            @Nullable rotp.addons.twoh.overwrite.position.PositionInput positionInput, int secondMarkRow,
+            Map<String, WriteRequest.Input> inputs, @Nullable UUID quoteId) {
+        public Operation(int operationIndex, TargetMode targetMode, double magnitude, int shapeIndex,
+                int optionIndex, boolean permanent, @Nullable ResultRef result, int recordIndex,
+                @Nullable rotp.addons.twoh.overwrite.position.PositionInput positionInput, int secondMarkRow,
+                Map<String, WriteRequest.Input> inputs) {
+            this(operationIndex, targetMode, magnitude, shapeIndex, optionIndex, permanent, result, recordIndex,
+                    positionInput, secondMarkRow, inputs, null);
+        }
+
+        public Operation(int operationIndex, TargetMode targetMode, double magnitude, int shapeIndex,
+                int optionIndex, boolean permanent, @Nullable ResultRef result, int recordIndex,
+                @Nullable rotp.addons.twoh.overwrite.position.PositionInput positionInput, int secondMarkRow) {
+            this(operationIndex, targetMode, magnitude, shapeIndex, optionIndex, permanent, result, recordIndex,
+                    positionInput, secondMarkRow, Map.of());
+        }
+
         public Operation(int operationIndex, TargetMode targetMode, double magnitude, int shapeIndex,
                 int optionIndex, boolean permanent, @Nullable ResultRef result, int recordIndex) {
             this(operationIndex, targetMode, magnitude, shapeIndex, optionIndex, permanent, result, recordIndex, null, -1);
         }
 
         public Operation {
+            inputs = OverwriteInputCodecs.checkedInputs(inputs);
             if (secondMarkRow < -1) {
                 throw new IllegalArgumentException("Invalid second mark row");
             }
@@ -116,26 +181,55 @@ public final class OverwriteWire {
                 throw new IllegalArgumentException("Invalid overwrite operation indices or magnitude");
             }
         }
+
+        public Operation withQuoteId(@Nullable UUID id) {
+            return new Operation(operationIndex, targetMode, magnitude, shapeIndex, optionIndex, permanent, result,
+                    recordIndex, positionInput, secondMarkRow, inputs, id);
+        }
     }
 
+    /**
+     * @param insideOwnRealm what he writes on this living target ends with his own Dark Dimension, at a part of the price,
+     *                       unless he orders it to last; false for everything that is not alive
+     */
     public record TargetFacts(Facts availability, boolean player, boolean humanoid, boolean monster,
             double kindMassFactor, boolean insideOwnRealm) {
         public TargetFacts(Facts availability) {
             this(availability, false, false, false, 1.0, false);
         }
+
+        TargetFacts refusing(Code why) {
+            return new TargetFacts(availability.refusing(why), player, humanoid, monster, kindMassFactor, insideOwnRealm);
+        }
     }
 
     public record Effect(ResourceLocation id, int amplifier) {}
 
+    /** @param name empty for one who cannot be found any more */
+    public record Somebody(UUID id, Component name) {}
+
+    /**
+     * Whose a being is and whom it is after now.
+     *
+     * @param master null when it is nobody's
+     * @param foe null when it is after nobody
+     * @param canFight whether the server offers a hostility line even with no current foe
+     */
+    public record Relations(@Nullable Somebody master, @Nullable Somebody foe, boolean canFight) {}
+
+    /**
+     * @param relations  null for a player and for what is no living being any more
+     * @param absorption health points it has on top of its own, which the game tells a client only of players
+     */
     public record LivingSnapshot(Component name, ResourceLocation type, double health, double maxHealth, double armor,
             double attack, double speed, List<Effect> effects, @Nullable String standName, @Nullable String ownerName,
             List<StateRow> states, long soulValue, @Nullable ResourceLocation standTypeId,
-            List<ResourceLocation> sealableAbilities) {
+            List<ResourceLocation> sealableAbilities, @Nullable Relations relations, double absorption) {
         public LivingSnapshot(Component name, ResourceLocation type, double health, double maxHealth, double armor,
                 double attack, double speed, List<Effect> effects, @Nullable String standName,
                 @Nullable String ownerName, List<StateRow> states, long soulValue, @Nullable ResourceLocation standTypeId) {
             this(name, type, health, maxHealth, armor, attack, speed, effects, standName, ownerName, states, soulValue,
-                    standTypeId, List.of());
+                    standTypeId, List.of(), null, 0);
         }
         public LivingSnapshot {
             effects = List.copyOf(effects);
@@ -150,21 +244,58 @@ public final class OverwriteWire {
         }
     }
 
-    /** An absolute server game time, or zero for a state with no fixed deadline. */
+    /**
+     * @param expiresGameTime an absolute server game time, or zero for a state with no fixed deadline
+     * @param thing           what it was written on, where that is not the target but something in one of its cells; null for
+     *                        the target itself
+     * @param former          what the target was before a write that made another thing of it; null for every other write, and
+     *                        for a thing made out of nothing
+     */
     public record StateRow(int index, ResourceLocation operation, Operation parameters, String authorName,
-            long restorePrice, boolean realmBound, long expiresGameTime) {
+            long restorePrice, boolean realmBound, long expiresGameTime, @Nullable Component thing, @Nullable Component former) {
+        public StateRow(int index, ResourceLocation operation, Operation parameters, String authorName,
+                long restorePrice, boolean realmBound, long expiresGameTime, @Nullable Component thing) {
+            this(index, operation, parameters, authorName, restorePrice, realmBound, expiresGameTime, thing, null);
+        }
+
+        public StateRow(int index, ResourceLocation operation, Operation parameters, String authorName,
+                long restorePrice, boolean realmBound, long expiresGameTime) {
+            this(index, operation, parameters, authorName, restorePrice, realmBound, expiresGameTime, null);
+        }
+
         public StateRow(int index, ResourceLocation operation, Operation parameters, String authorName,
                 long restorePrice, boolean realmBound) {
             this(index, operation, parameters, authorName, restorePrice, realmBound, 0);
         }
     }
 
+    /** @param held the mark has run out and the page still stands at him: he is in none of its lists, all the rest goes on */
     public record MarkRow(int row, int entityId, double distance, Vec3 direction, TargetFacts facts,
             LivingSnapshot snapshot, @Nullable Operation pending, boolean favorite,
-            Optional<ResourceLocation> traceDimension, int traceSeconds, long summonPrice) {
+            Optional<ResourceLocation> traceDimension, int traceSeconds, long summonPrice,
+            boolean erased, Code restoreStatus, boolean held) {
         public MarkRow {
             Objects.requireNonNull(traceDimension, "trace dimension");
+            Objects.requireNonNull(restoreStatus, "restore status");
             if (traceSeconds < 0 || summonPrice < -1) throw new IllegalArgumentException("Invalid trace row");
+            if (erased && (entityId >= 0 || traceDimension.isPresent())) {
+                throw new IllegalArgumentException("An erased mark has no body or trace");
+            }
+        }
+
+        public MarkRow(int row, int entityId, double distance, Vec3 direction, TargetFacts facts,
+                LivingSnapshot snapshot, @Nullable Operation pending, boolean favorite,
+                Optional<ResourceLocation> traceDimension, int traceSeconds, long summonPrice,
+                boolean erased, Code restoreStatus) {
+            this(row, entityId, distance, direction, facts, snapshot, pending, favorite, traceDimension, traceSeconds,
+                    summonPrice, erased, restoreStatus, false);
+        }
+
+        public MarkRow(int row, int entityId, double distance, Vec3 direction, TargetFacts facts,
+                LivingSnapshot snapshot, @Nullable Operation pending, boolean favorite,
+                Optional<ResourceLocation> traceDimension, int traceSeconds, long summonPrice) {
+            this(row, entityId, distance, direction, facts, snapshot, pending, favorite, traceDimension, traceSeconds,
+                    summonPrice, false, Code.WRONG_TARGET);
         }
 
         public MarkRow(int row, int entityId, double distance, Vec3 direction, TargetFacts facts,
@@ -178,15 +309,42 @@ public final class OverwriteWire {
         }
 
         public String kind() {
-            return traceDimension.isPresent() ? "TRACE" : "LIVING";
+            return erased ? "ERASED" : traceDimension.isPresent() ? "TRACE" : "LIVING";
+        }
+
+        /** This living row as {@link #held}. {@code reach}: OK, or what keeps every write off him now. */
+        public MarkRow stillHeld(Code reach) {
+            return new MarkRow(row, entityId, distance, direction, reach == Code.OK ? facts : facts.refusing(reach), snapshot,
+                    pending, favorite, traceDimension, traceSeconds, summonPrice, erased, restoreStatus, true);
         }
     }
 
+    /**
+     * @param markExpiresAt the game time at which his mark on it runs out; -1 without a mark
+     * @param held          the mark has run out and the page still stands at this Stand: it can be written on as before
+     */
     public record StandRow(int row, int standEntityId, ResourceLocation standId, Component standName, Component userName,
             int resolveLevel, int maxResolveLevel, boolean summoned, @Nullable Operation assignment,
-            List<StateRow> states) {
+            List<StateRow> states, long markExpiresAt, boolean held) {
+        public StandRow(int row, int standEntityId, ResourceLocation standId, Component standName, Component userName,
+                int resolveLevel, int maxResolveLevel, boolean summoned, @Nullable Operation assignment, List<StateRow> states,
+                long markExpiresAt) {
+            this(row, standEntityId, standId, standName, userName, resolveLevel, maxResolveLevel, summoned, assignment, states,
+                    markExpiresAt, false);
+        }
+
+        public StandRow(int row, int standEntityId, ResourceLocation standId, Component standName, Component userName,
+                int resolveLevel, int maxResolveLevel, boolean summoned, @Nullable Operation assignment, List<StateRow> states) {
+            this(row, standEntityId, standId, standName, userName, resolveLevel, maxResolveLevel, summoned, assignment, states, -1);
+        }
+
         public StandRow {
             states = List.copyOf(states);
+        }
+
+        public StandRow stillHeld() {
+            return new StandRow(row, standEntityId, standId, standName, userName, resolveLevel, maxResolveLevel, summoned,
+                    assignment, states, markExpiresAt, true);
         }
     }
 
@@ -197,12 +355,44 @@ public final class OverwriteWire {
         }
     }
 
-    /** For an ERASED row, the time and location refer to erasure, and the price is for restore truth. */
+    /** A registered death. The row is the session's Revive target. */
     public record DeadRow(int row, Component name, ResourceLocation type, DeadCategory category, long secondsAgo,
             long deathGameTime, ResourceLocation deathDimension, BlockPos deathPosition, DeadSnapshot snapshot,
             long revivePrice, Code status, @Nullable Operation pending) {}
 
-    public record SelfRow(TargetFacts facts, LivingSnapshot snapshot, @Nullable Operation pending) {}
+    /** The registration keeps its own row across deaths. Only deadRow can be sent back for Revive. */
+    public record RegisteredRow(int row, Component name, ResourceLocation type, RegistrationState state,
+            boolean revivable, int deadRow) {
+        public RegisteredRow {
+            Objects.requireNonNull(state);
+            if (row < 0 || deadRow < -1 || state != RegistrationState.FALLEN && deadRow != -1) {
+                throw new IllegalArgumentException("Invalid registration row");
+            }
+        }
+
+        public RegisteredRow(int row, Component name, ResourceLocation type, RegistrationState state, boolean revivable) {
+            this(row, name, type, state, revivable, -1);
+        }
+    }
+
+    /** Active FORM vessels share the session's opaque record indices with deaths, but only allow Restore Truth. */
+    public record RestorableRow(int row, Component name, ResourceLocation type, ResourceLocation dimension,
+            BlockPos position, long restorePrice, Code status) {
+        public RestorableRow {
+            Objects.requireNonNull(status);
+            if (row < 0) throw new IllegalArgumentException("Invalid vessel row");
+        }
+
+        public TargetRef target() {
+            return new TargetRef(TargetKind.DEAD, row);
+        }
+    }
+
+    public record SelfRow(TargetFacts facts, LivingSnapshot snapshot, @Nullable Operation pending, boolean ascended) {
+        public SelfRow(TargetFacts facts, LivingSnapshot snapshot, @Nullable Operation pending) {
+            this(facts, snapshot, pending, false);
+        }
+    }
 
     public record Enchantment(ResourceLocation id, int level) {}
 
@@ -231,7 +421,7 @@ public final class OverwriteWire {
 
     public record ItemProps(@Nullable Grant aura, @Nullable Grant meal, long mealPaid, int originalMax,
             int extraDurability, boolean unbreakable, long unbreakablePrice, boolean neverConsumed,
-            List<String> neverUses, long neverConsumedBase, int neverCooldownSeconds) {
+            List<String> neverUses, long neverConsumedBase) {
         public ItemProps {
             neverUses = List.copyOf(neverUses);
         }
@@ -249,12 +439,7 @@ public final class OverwriteWire {
 
     public record ItemSnapshot(Component name, ResourceLocation type, int count, int damage, int maxDamage,
             String rarity, List<Enchantment> enchantments, double scarcity, @Nullable Operation pending,
-            @Nullable ItemProps props) {
-        public ItemSnapshot(Component name, ResourceLocation type, int count, int damage, int maxDamage,
-                String rarity, List<Enchantment> enchantments, double scarcity, @Nullable Operation pending) {
-            this(name, type, count, damage, maxDamage, rarity, enchantments, scarcity, pending, null);
-        }
-
+            @Nullable ItemProps props, ItemPicture picture) {
         public ItemSnapshot {
             enchantments = List.copyOf(enchantments);
         }
@@ -267,8 +452,10 @@ public final class OverwriteWire {
         }
     }
 
-    public record CrosshairRow(CrosshairKind kind, Component name, @Nullable BlockPos position, double distance,
-            double reachLimit, boolean present, TargetFacts facts, ObjectSnapshot snapshot, @Nullable Operation pending) {
+    /** {@code entityId} is the id of the locked thing in its level; -1 for a block, a fluid and one that is gone. */
+    public record CrosshairRow(CrosshairKind kind, Component name, @Nullable BlockPos position, int entityId,
+            double distance, double reachLimit, boolean present, TargetFacts facts, ObjectSnapshot snapshot,
+            @Nullable Operation pending) {
         public CrosshairRow {
             if ((kind == CrosshairKind.ENTITY) != (position == null)) {
                 throw new IllegalArgumentException("Only block and fluid rows have a position");
@@ -276,9 +463,9 @@ public final class OverwriteWire {
         }
     }
 
-    public record CrosshairStatus(double distance, boolean present, @Nullable Operation pending) {
-        public CrosshairStatus(double distance, boolean present) {
-            this(distance, present, null);
+    public record CrosshairStatus(double distance, boolean present, @Nullable Operation pending, List<StateRow> states) {
+        public CrosshairStatus {
+            states = List.copyOf(states);
         }
     }
 
@@ -301,16 +488,14 @@ public final class OverwriteWire {
         }
     }
 
-    public record Preset(int slot, Operation operation, @Nullable WorldOrder worldRule, @Nullable ItemEdit itemEdit) {
+    public record Preset(int slot, Operation operation, @Nullable WorldOrder worldRule, @Nullable ItemEdit itemEdit,
+            int holdSeconds) {
+        public Preset(int slot, Operation operation, @Nullable WorldOrder worldRule, @Nullable ItemEdit itemEdit) {
+            this(slot, operation, worldRule, itemEdit, 0);
+        }
+
         public Preset(int slot, Operation operation) {
             this(slot, operation, null, null);
-        }
-    }
-
-    /** A pending assignment; {@code worldRule} is the world rule it writes, when it is one (H1-D14). */
-    public record Assignment(TargetDescriptor target, Operation operation, long cost, @Nullable WorldOrder worldRule) {
-        public Assignment(TargetDescriptor target, Operation operation, long cost) {
-            this(target, operation, cost, null);
         }
     }
 
@@ -322,22 +507,43 @@ public final class OverwriteWire {
 
     public record ChargeResult(TargetDescriptor target, ResultCode code, @Nullable Double number) {}
 
-    public record AuthoredState(long id, ResourceLocation operation, TargetDescriptor target) {}
+    /**
+     * One overwrite of his that he can undo; its list runs from the newest to the oldest. {@code place} is null for
+     * what he carries. {@code waiting}: taken back already, and undone as soon as its target appears.
+     */
+    public record AuthoredState(long id, ResourceLocation operation, Component target, @Nullable GlobalPos place,
+            boolean waiting) {
+        public AuthoredState withoutPlace() {
+            return new AuthoredState(id, operation, target, null, waiting);
+        }
+    }
 
-    public record StateOnSelf(ResourceLocation operation, String authorName) {}
+    /** {@code option}: what the operation was written with, as its catalogue entry names it; empty for one without. */
+    public record StateOnSelf(ResourceLocation operation, String option, String authorName) {}
 
-    public record Process(long id, ResourceLocation kind, long costPerSecond, int elapsedSeconds) {
+    /** {@code remainingTicks}: what is left of the time he set; -1 when it runs until stopped. */
+    public record Process(long id, ResourceLocation kind, long costPerSecond, int elapsedSeconds, long remainingTicks) {
+        public Process(long id, ResourceLocation kind, long costPerSecond, int elapsedSeconds) {
+            this(id, kind, costPerSecond, elapsedSeconds, -1);
+        }
+
         public Process(long id, ResourceLocation kind, long costPerSecond) {
             this(id, kind, costPerSecond, 0);
         }
 
         public Process {
             if (elapsedSeconds < 0) throw new IllegalArgumentException("Negative process duration");
+            if (remainingTicks < -1) throw new IllegalArgumentException("Invalid remaining process ticks");
         }
     }
 
     public record WorldZone(long id, int ruleIndex, int optionIndex, RuleScope scope, @Nullable BlockPos center,
-            int radius, String ownerName, RuleForm form, @Nullable Integer integerValue) {
+            int radius, String ownerName, RuleForm form, @Nullable Integer integerValue, long holdEndsAt, boolean owned) {
+        public WorldZone(long id, int ruleIndex, int optionIndex, RuleScope scope, @Nullable BlockPos center,
+                int radius, String ownerName, RuleForm form, @Nullable Integer integerValue) {
+            this(id, ruleIndex, optionIndex, scope, center, radius, ownerName, form, integerValue, 0, false);
+        }
+
         public WorldZone(long id, int ruleIndex, int optionIndex, RuleScope scope, @Nullable BlockPos center,
                 int radius, String ownerName, RuleForm form) {
             this(id, ruleIndex, optionIndex, scope, center, radius, ownerName, form, null);
@@ -354,7 +560,23 @@ public final class OverwriteWire {
 
     public record WorldView(List<WorldZone> zones, List<WorldRuleAvailability> rules, int dimensionCount,
             List<ZoneRestore> restores, List<WorldEffect> effects, int ownRules, PricingSettings pricing,
-            List<Component> effectNames, long catalogRevision) {
+            List<Component> effectNames, long catalogRevision, long operationRevision, List<Integer> zoneRows,
+            List<Integer> effectRows) {
+        /** Rows by place in the lists, for a view that never changes while it is open. */
+        public WorldView(List<WorldZone> zones, List<WorldRuleAvailability> rules, int dimensionCount,
+                List<ZoneRestore> restores, List<WorldEffect> effects, int ownRules, PricingSettings pricing,
+                List<Component> effectNames, long catalogRevision, long operationRevision) {
+            this(zones, rules, dimensionCount, restores, effects, ownRules, pricing, effectNames, catalogRevision,
+                    operationRevision, List.of(), List.of());
+        }
+
+        public WorldView(List<WorldZone> zones, List<WorldRuleAvailability> rules, int dimensionCount,
+                List<ZoneRestore> restores, List<WorldEffect> effects, int ownRules, PricingSettings pricing,
+                List<Component> effectNames, long catalogRevision) {
+            this(zones, rules, dimensionCount, restores, effects, ownRules, pricing, effectNames, catalogRevision,
+                    OverwriteDefinitions.revision());
+        }
+
         public WorldView(List<WorldZone> zones, List<WorldRuleAvailability> rules, int dimensionCount,
                 List<ZoneRestore> restores, List<WorldEffect> effects, int ownRules, PricingSettings pricing,
                 List<Component> effectNames) {
@@ -379,7 +601,28 @@ public final class OverwriteWire {
             if (!effectNames.isEmpty() && effectNames.size() != effects.size()) {
                 throw new IllegalArgumentException("World effect names must match the displayed rows");
             }
+            zoneRows = rows(zoneRows, zones.size());
+            effectRows = rows(effectRows, effects.size());
             Objects.requireNonNull(pricing);
+        }
+
+        /** The row a restore names for each zone: the page's own, or the zone's place when none was issued. */
+        public int zoneRow(int index) {
+            return zoneRows.isEmpty() ? index : zoneRows.get(index);
+        }
+
+        /** The row a cancel or alter names for each effect: the page's own, or the effect's place. */
+        public int effectRow(int index) {
+            return effectRows.isEmpty() ? index : effectRows.get(index);
+        }
+
+        private static List<Integer> rows(List<Integer> rows, int shown) {
+            rows = List.copyOf(rows);
+            if (!rows.isEmpty() && (rows.size() != shown || rows.stream().anyMatch(row -> row < 0)
+                    || rows.stream().distinct().count() != rows.size())) {
+                throw new IllegalArgumentException("World rows must name each displayed row once");
+            }
+            return rows;
         }
     }
 
@@ -405,14 +648,6 @@ public final class OverwriteWire {
             scopes = List.copyOf(scopes);
             forms = List.copyOf(forms);
             Objects.requireNonNull(inputKind);
-        }
-    }
-
-    public record ForbiddenForms(List<ResourceLocation> blocks, List<ResourceLocation> items, List<ResourceLocation> entities) {
-        public ForbiddenForms {
-            blocks = List.copyOf(blocks);
-            items = List.copyOf(items);
-            entities = List.copyOf(entities);
         }
     }
 }

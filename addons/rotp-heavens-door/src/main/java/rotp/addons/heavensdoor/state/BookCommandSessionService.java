@@ -19,6 +19,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -185,8 +186,7 @@ public final class BookCommandSessionService {
             return;
         }
         if (player.distanceToSqr(target)
-                > BookStateRules.ACTION_RANGE
-                        * BookStateRules.ACTION_RANGE) {
+                > Mth.square(BookStateRules.actionRange(player))) {
             revoke(player);
             BookStateService.clear(target);
             return;

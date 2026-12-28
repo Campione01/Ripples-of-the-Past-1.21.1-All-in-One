@@ -17,6 +17,6 @@ final class DbmTargets {
         ActionTarget aimed = StandEntityPunchAbility.aimWithThisOrUser(stand, user, 1.0F,
                 entity -> entity != stand && StandEntityPunchAbility.canStandHit(stand, entity),
                 StandEntityPunchAbility.CrosshairRule.ENTITY, false);
-        return aimed.getType() == ActionTarget.TargetType.ENTITY ? aimed.getMainEntity() : null;
+        return aimed.getType() == ActionTarget.TargetType.ENTITY ? aimed.getEntity() : null;
     }
 }

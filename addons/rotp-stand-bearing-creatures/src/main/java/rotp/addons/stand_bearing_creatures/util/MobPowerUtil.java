@@ -65,6 +65,7 @@ import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.neoforged.fml.ModList;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
 import rotp.addons.stand_bearing_creatures.api.MobStandRollAdjusters;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactics;
@@ -80,17 +81,8 @@ public final class MobPowerUtil {
             TagKey.create(Registries.ENTITY_TYPE, MobsWithPowersAddon.id("rare_mobs"));
     private static final TagKey<EntityType<?>> ELITE_MOBS =
             TagKey.create(Registries.ENTITY_TYPE, MobsWithPowersAddon.id("elite_mobs"));
-    private static final Set<String> DISRUPTIVE_STANDS = Set.of(
-            "jojo_ripples:star_platinum",
-            "jojo_ripples:the_world",
-            "rotp_theworld:the_world",
-            "rotp_ova_addon:the_world_ova",
-            "rotp_shadowtheworld:shadowtheworld",
-            "rotp_mandom:mandom",
-            "rotp_twoh:the_world_over_heaven",
-            "rotp_mih:made_in_heaven",
-            "geraddon:ger_stand",
-            "rotp_ctr:catch_the_rainbow");
+    private static final ResourceLocation MAID = ResourceLocation.parse("touhou_little_maid:maid");
+    private static final ResourceLocation TWOH = ResourceLocation.parse("rotp_twoh:the_world_over_heaven");
     public static final String PROCESSED_TAG = "rotp_mwp:processed";
     public static final String STAND_HELD_KEY_TAG =
             "rotp_mwp:stand_held_key";
@@ -197,8 +189,14 @@ public final class MobPowerUtil {
         return mob.getType().is(RARE_MOBS) || mob.getTags().contains("rotp_mwp.rare");
     }
 
-    public static boolean isDisruptiveStand(StandType stand) {
-        return DISRUPTIVE_STANDS.contains(stand.getId().toString());
+    /** A null recipient describes the ordinary creature pool. TWOH awakens players only. */
+    public static boolean allowsStand(@Nullable LivingEntity recipient, ResourceLocation stand) {
+        if (recipient instanceof Player) {
+            return true;
+        }
+        return !TWOH.equals(stand) && (MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.get().contains(stand.toString())
+                || recipient != null && MAID.equals(EntityType.getKey(recipient.getType()))
+                        && ModList.get().isLoaded("rotp_maid_in_heaven"));
     }
 
     public static boolean advancementGateOpen(MinecraftServer server) {
@@ -226,12 +224,17 @@ public final class MobPowerUtil {
     /**
      * The Stands a creature's roll draws from, in the order of the draw (R773 STANDPOOL): every enabled Stand the core
      * does not ban and the Arrow does not exclude (an evolution-only form), add-on Stands only with useAddonStands, minus
-     * blockedStandsForMobs, disruptive Stands, and Stands whose tier is OUT (MobStandTiers). It does not read the Arrow's
+     * blockedStandsForMobs, unchecked Stands, and Stands whose tier is OUT (MobStandTiers). It does not read the Arrow's
      * Stand tag: the tier table decides. King Crimson is VERY RARE there (the owner, 2026-11-12: "開放，但機率偏低";
      * 2026-11-25: its chance goes down as the pool grows).
      */
     public static List<StandType> randomStandPool() {
+        return poolFor(null);
+    }
+
+    private static List<StandType> poolFor(@Nullable LivingEntity recipient) {
         return StandType.getAllEnabledStands()
+                .filter(stand -> allowsStand(recipient, stand.getId()))
                 .filter(stand -> !StandUtil.isStandBanned(stand, false))
                 .filter(stand -> !StandArrowPoolOverrides.isExcluded(stand.getId()))
                 .filter(stand -> MobPowerConfig.USE_ADDON_STANDS.get()
@@ -240,13 +243,13 @@ public final class MobPowerUtil {
                         .BLOCKED_STANDS_FOR_MOBS
                         .get()
                         .contains(stand.getId().toString()))
-                .filter(stand -> randomStandWeight(stand) > 0.0D)
+                .filter(stand -> MobStandTiers.weight(stand) > 0.0D)
                 .toList();
     }
 
     /** What a Stand weighs in that draw: its mob tier's weight (MobStandTiers), 0 when OUT. */
     public static double randomStandWeight(StandType stand) {
-        return isDisruptiveStand(stand) ? 0.0D : MobStandTiers.weight(stand);
+        return allowsStand(null, stand.getId()) ? MobStandTiers.weight(stand) : 0.0D;
     }
 
     /**
@@ -254,7 +257,12 @@ public final class MobPowerUtil {
      * an arrow, a random command, a Stand ability.
      */
     public static List<StandType> randomStandPool(@Nullable MinecraftServer server, MobStandSource source) {
-        List<StandType> pool = randomStandPool();
+        return randomStandPool(server, source, null);
+    }
+
+    private static List<StandType> randomStandPool(@Nullable MinecraftServer server, MobStandSource source,
+            @Nullable LivingEntity recipient) {
+        List<StandType> pool = poolFor(recipient);
         return server != null ? StandUniquenessApi.filterForMob(server, pool, source) : pool;
     }
 
@@ -263,7 +271,7 @@ public final class MobPowerUtil {
      * Khnum's disguise needs a villager-like body). With none left the creature rolls nothing, as from an empty pool.
      */
     public static List<StandType> randomStandPool(LivingEntity entity, MobStandSource source) {
-        return randomStandPool(entity.getServer(), source).stream()
+        return randomStandPool(entity.getServer(), source, entity).stream()
                 .filter(stand -> MobStandTactics.suits(stand.getId(), entity))
                 .toList();
     }
@@ -271,27 +279,33 @@ public final class MobPowerUtil {
     /** A weighted draw from that creature's pool, then the add-ons' MobStandRollAdjusters. */
     @Nullable
     public static StandType randomStand(LivingEntity entity, MobStandSource source) {
-        return MobStandRollAdjusters.adjust(entity, randomStand(entity, randomStandPool(entity, source)), source);
+        StandType rolled = MobStandTiers.withRollWeights(() -> randomStand(entity, randomStandPool(entity, source)));
+        return MobStandRollAdjusters.adjust(entity, rolled, source);
     }
 
     @Nullable
     private static StandType randomStand(LivingEntity entity, List<StandType> eligible) {
         double totalWeight = 0.0D;
         for (StandType stand : eligible) {
-            totalWeight += randomStandWeight(stand);
+            totalWeight += MobStandTiers.weight(stand);
         }
         if (!(totalWeight > 0.0D) || !Double.isFinite(totalWeight)) {
             return null;
         }
-        return drawn(eligible, entity.getRandom().nextDouble() * totalWeight);
+        return drawFromPool(eligible, entity.getRandom().nextDouble() * totalWeight);
     }
 
     /** The Stand of the pool on which so much weight, counted from its first Stand, falls. */
     @Nullable
     public static StandType drawn(List<StandType> eligible, double selectedWeight) {
+        return drawFromPool(eligible.stream().filter(stand -> allowsStand(null, stand.getId())).toList(), selectedWeight);
+    }
+
+    @Nullable
+    private static StandType drawFromPool(List<StandType> eligible, double selectedWeight) {
         StandType lastWeighted = null;
         for (StandType stand : eligible) {
-            double weight = randomStandWeight(stand);
+            double weight = MobStandTiers.weight(stand);
             if (weight <= 0.0D) {
                 continue;
             }
@@ -343,7 +357,7 @@ public final class MobPowerUtil {
             LivingEntity entity,
             StandType stand,
             boolean replace) {
-        if (stand == null) {
+        if (stand == null || !allowsStand(entity, stand.getId())) {
             return false;
         }
         StandPower power = PowerClass.STAND.attachGet(entity);
@@ -390,6 +404,7 @@ public final class MobPowerUtil {
         if (!(mob instanceof Villager villager)
                 || !villager.isBaby()
                 || !MobPowerConfig.SPAWN_BOY_2_MAN.get()
+                || !allowsStand(mob, ModStands.BOY_II_MAN.getId())
                 || keptFromBoyIIMan(mob)) {
             return null;
         }

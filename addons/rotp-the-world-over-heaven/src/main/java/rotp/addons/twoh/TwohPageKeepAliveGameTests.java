@@ -51,9 +51,9 @@ public final class TwohPageKeepAliveGameTests {
                     new TargetRef(TargetKind.SELF, -1), new Operation(0, TargetMode.SELF, 0, -1, -1, false, null, -1))));
             for (long t = 200; t <= 1_200; t += 200) {
                 clock.setGameTime(openedAt + t);
-                helper.assertTrue(TwohOverwriteRuntime.acceptRequest(player, keepAlive.nonce()),
+                helper.assertTrue(TwohOverwriteSession.acceptRequest(player, keepAlive.nonce()),
                         "H5-D2: the keep-alive at +" + t + " ticks was not admitted");
-                TwohOverwriteRuntime.quoteOperations(player, keepAlive);
+                TwohOverwriteChecks.quoteOperations(player, keepAlive);
             }
             clock.setGameTime(openedAt + 1_200 + 599);
             tickPage(player);

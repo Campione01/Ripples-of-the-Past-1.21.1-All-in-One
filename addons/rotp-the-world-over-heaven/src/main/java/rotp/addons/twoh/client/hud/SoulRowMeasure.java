@@ -21,7 +21,7 @@ public record SoulRowMeasure(int width, int pipsX, int signX, int partsX) {
 
     /**
      * The row for a count of {@code countWidth} pixels, with the corpse pips and the marks-off sign when shown, and
-     * {@code partsWidth} pixels of what follows them (the change, the armed or waiting overwrites). -1 offsets: not shown.
+     * {@code partsWidth} pixels of what follows them (the selected quick-write). -1 offsets: not shown.
      */
     public static SoulRowMeasure of(int countWidth, boolean pips, boolean sign, int partsWidth) {
         int x = COUNT_X + countWidth + GAP;

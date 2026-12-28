@@ -34,6 +34,7 @@ import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.OverwriteStates;
+import rotp.addons.twoh.selfoverwrite.SelfOverwriteAct;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.PowerClass;
@@ -58,12 +59,14 @@ public final class TwohOverwriteFxGameTests {
             assertTargetOnlyWatcher(helper, observer.player, author.player);
 
             var hit = target.getBoundingBox().getCenter().add(0.1, -0.15, 0.1);
-            var expected = List.of(new InitialMarkFxPayload(author.player.getId(), target.getId(), hit));
             helper.assertTrue(OverwriteMarks.contact(author.player, target, hit), "The initial touch did not mark the cow");
-            helper.assertTrue(observer.payloads(InitialMarkFxPayload.class).equals(expected),
+            var sent = observer.payloads(InitialMarkFxPayload.class);
+            var expected = List.of(new InitialMarkFxPayload(author.player.getId(), target.getId(), hit,
+                    sent.isEmpty() ? 0L : sent.getFirst().seed()));
+            helper.assertTrue(sent.equals(expected),
                     "The target watcher must receive exactly one initial mark FX at the touch point");
             helper.assertTrue(author.payloads(InitialMarkFxPayload.class).equals(expected),
-                    "The author watching the target must receive exactly one initial mark FX");
+                    "The author watching the target must receive exactly one initial mark FX, with the watcher's seed");
             var privateUpdates = author.payloads(TouchMarksV2Payload.class);
             helper.assertTrue(privateUpdates.size() == 1 && privateUpdates.getFirst().marks().size() == 1
                             && privateUpdates.getFirst().marks().getFirst().entityId() == target.getId(),
@@ -83,9 +86,19 @@ public final class TwohOverwriteFxGameTests {
                 helper.assertTrue(author.payloads(InitialMarkFxPayload.class).equals(expected)
                                 && observer.payloads(InitialMarkFxPayload.class).equals(expected),
                         "Refreshing a mark must not replay the initial mark FX");
-                helper.assertTrue(author.payloads(TouchMarksV2Payload.class).equals(privateUpdates)
+                var refreshed = author.payloads(TouchMarksV2Payload.class);
+                long firstExpiry = privateUpdates.getFirst().marks().getFirst().expiresAt();
+                helper.assertTrue(firstExpiry != Long.MAX_VALUE && refreshed.size() == 2
+                                && !refreshed.getLast().reset()
+                                && refreshed.getLast().removedIds().isEmpty()
+                                && refreshed.getLast().marks().equals(List.of(
+                                        new TouchMarksV2Payload.Mark(target.getId(), false, false, firstExpiry + 1)))
                                 && observer.payloads(TouchMarksV2Payload.class).isEmpty(),
-                        "Refreshing a mark must not resend or share the private marker");
+                        "Only the author should receive one delta with the refreshed deadline");
+                helper.assertTrue(OverwriteMarks.contact(author.player, target, hit)
+                                && author.payloads(TouchMarksV2Payload.class).equals(refreshed)
+                                && observer.payloads(TouchMarksV2Payload.class).isEmpty(),
+                        "Touching again in the same tick must not resend an unchanged mark");
             } finally {
                 clock.setGameTime(firstTouch);
             }
@@ -101,6 +114,10 @@ public final class TwohOverwriteFxGameTests {
         var author = new Recipient(helper);
         var observer = new Recipient(helper);
         summon(helper, author.player);
+        if (rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.restrictionsEnabled()) {
+            TwohMaterialAreaRuntimeGameTests.giveSpineAndThree(author.player);
+        }
+        TwohSoulEnergy.grantAscension(author.player);
         TwohSoulEnergy.set(author.player, 1000);
         var target = helper.spawn(EntityType.COW, new BlockPos(2, 1, 2));
         try {
@@ -117,7 +134,7 @@ public final class TwohOverwriteFxGameTests {
             var erase = TheWorldOverHeavenAddon.id("erase");
             var operation = new Operation(OverwriteDefinitions.current().indexOf(erase), TargetMode.CROSSHAIR,
                     0, -1, -1, false, null, -1);
-            TwohOverwriteRuntime.arm(author.player, new OverwriteClientPayloads.Arm(page.nonce(), row, operation, -1));
+            TwohOverwriteWrites.arm(author.player, new OverwriteClientPayloads.Arm(page.nonce(), row, operation, -1));
             helper.assertTrue(target.isRemoved(),
                     "Pressing Write must erase the marked cow immediately");
             helper.assertTrue(author.overwriteFx(FxKind.CHARGE_START).isEmpty()
@@ -140,6 +157,7 @@ public final class TwohOverwriteFxGameTests {
     private static StandEntity summon(GameTestHelper helper, ServerPlayer author) {
         var level = helper.getLevel();
         level.addNewPlayer(author);
+        TwohTestIsolation.of(helper).guard(author);
         helper.assertTrue(level.getChunkSource().chunkMap.entityMap.containsKey(author.getId()),
                 "The fixture author must be registered with the native entity tracker");
         var stand = TheWorldOverHeavenAddon.TWOH.get();
@@ -159,20 +177,20 @@ public final class TwohOverwriteFxGameTests {
         helper.assertTrue(LivingOverwriteHandlers.apply(author, author, speed, "minecraft:speed", 1, null, 17),
                 "Fixture could not write the lasting effect");
         var record = OverwriteStates.records(author).getFirst();
-        try {
-            long id = TwohOverwriteView.authored(author).getFirst().id();
-            var restore = new ServerboundCustomPayloadPacket(new OverwriteClientPayloads.EndProcess(id));
-            NetworkRegistry.handleModdedPayload(other.connection, restore);
+        var restore = new ServerboundCustomPayloadPacket(new OverwriteClientPayloads.EndProcess(
+                TwohOverwriteView.authored(author).getFirst().id()));
+        NetworkRegistry.handleModdedPayload(other.connection, restore);
+        TwohSoulEnergy.set(author, 0);
+        helper.runAfterDelay(SelfOverwriteAct.LONG.chargeTicks() + 1, () -> {
             helper.assertTrue(OverwriteStates.find(author, record.id()) != null, "Another player restored the record");
-            TwohSoulEnergy.set(author, 0);
             NetworkRegistry.handleModdedPayload(author.connection, restore);
-            helper.assertTrue(OverwriteStates.find(author, record.id()) == null && TwohSoulEnergy.get(author) == 0
-                            && TwohOverwriteView.authored(author).isEmpty(),
-                    "The writer's ledger button must restore the record immediately and for free");
-        } finally {
-            OverwriteStates.restore(author, record.id());
-        }
-        helper.succeed();
+            helper.runAfterDelay(SelfOverwriteAct.LONG.chargeTicks() + 1, () -> {
+                helper.assertTrue(OverwriteStates.find(author, record.id()) == null && TwohSoulEnergy.get(author) == 0
+                                && TwohOverwriteView.authored(author).isEmpty(),
+                        "The writer's ledger button must restore the record for free once he has spoken");
+                helper.succeed();
+            });
+        });
     }
 
     @GameTest(template = "empty", batch = "twoh_overwrite_fx")
@@ -201,14 +219,14 @@ public final class TwohOverwriteFxGameTests {
             var harm = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("harm"), TargetMode.CROSSHAIR, 4, "", "", false, null);
             var speed = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("effect_beneficial"), TargetMode.CROSSHAIR,
                     1, "", "minecraft:speed", false, null);
-            helper.assertValueEqual(TwohOverwriteRuntime.write(author, bound, ref, harm).code(), ResultCode.SUCCESS, "Harm");
-            helper.assertValueEqual(TwohOverwriteRuntime.write(author, bound, ref, speed).code(), ResultCode.SUCCESS, "Speed");
+            helper.assertValueEqual(TwohOverwriteWrites.write(author, bound, ref, harm).code(), ResultCode.SUCCESS, "Harm");
+            helper.assertValueEqual(TwohOverwriteWrites.write(author, bound, ref, speed).code(), ResultCode.SUCCESS, "Speed");
             var state = OverwriteStates.records(target).getFirst();
             var restore = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("restore_truth"), TargetMode.CROSSHAIR,
                     0, "", "", false, state.id());
-            helper.assertValueEqual(TwohOverwriteRuntime.write(author, bound, ref, restore).code(), ResultCode.SUCCESS, "Restore");
+            helper.assertValueEqual(TwohOverwriteWrites.write(author, bound, ref, restore).code(), ResultCode.SUCCESS, "Restore");
             TwohSoulEnergy.set(author, 0);
-            helper.assertValueEqual(TwohOverwriteRuntime.write(author, bound, ref, speed).code(), ResultCode.NO_SOULS,
+            helper.assertValueEqual(TwohOverwriteWrites.write(author, bound, ref, speed).code(), ResultCode.NO_SOULS,
                     "Unpaid support write");
             helper.assertValueEqual(heard, List.of(TheWorldOverHeavenAddon.id("twoh.overwrite_offense"),
                     TheWorldOverHeavenAddon.id("twoh.overwrite_support"), TheWorldOverHeavenAddon.id("twoh.overwrite_negate")),

@@ -1,0 +1,16 @@
+{
+  "parent": "builtin/entity",
+  "textures": {
+    "particle": "rotp_spin:item/steel_ball"
+  },
+  "display": {
+    "firstperson_righthand": {
+      "rotation": [-3, -7, -6],
+      "translation": [-2.2, 3.25, -2.5]
+    },
+    "thirdperson_righthand": {
+      "rotation": [-90, 0, 180],
+      "translation": [0, 1.6, 1]
+    }
+  }
+}

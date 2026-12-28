@@ -6,7 +6,8 @@
       "loot_table_id": "minecraft:chests/desert_pyramid"
     },
     {
-      "condition": "minecraft:random_chance",
+      "condition": "jojo_ripples:configured_chance",
+      "setting": "rotp_waytoheaven:pyramid",
       "chance": 0.1
     }
   ],

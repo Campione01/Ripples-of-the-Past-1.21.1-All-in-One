@@ -8,6 +8,7 @@ import java.util.function.BiPredicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -323,7 +324,7 @@ public final class MeteorAttractionAbility extends StandEntityAbility {
                     stand,
                     user,
                     trajectory.verticalAttraction,
-                    MeteoriteEntity.LEGACY_SIZE);
+                    MeteoriteEntity.LEGACY_SIZE * StandUserSize.of(stand).moveSizeScale());
             serverLevel.addFreshEntity(meteor);
         }
 

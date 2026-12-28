@@ -1,0 +1,19 @@
+{
+  "type": "rotp_sbr_extras:cigarette_crafting",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "minecraft:paper"
+    },
+    {
+      "item": "minecraft:paper"
+    },
+    {
+      "item": "minecraft:red_dye"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotp_sbr_extras:cigarette_pack"
+  }
+}

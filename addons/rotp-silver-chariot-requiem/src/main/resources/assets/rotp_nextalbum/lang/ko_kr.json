@@ -1,0 +1,13 @@
+{
+  "stand.rotp_nextalbum.silver_chariot_requiem": "실버 채리엇 레퀴엠",
+  "entity.rotp_nextalbum.silver_chariot_requiem": "실버 채리엇 레퀴엠",
+  "rotp_nextalbum.ability.chariot_requiem_punch": "펀치",
+  "rotp_nextalbum.ability.chariot_requiem_barrage": "연타",
+  "rotp_nextalbum.ability.chariot_requiem_heavy_punch": "강펀치",
+  "rotp_nextalbum.ability.chariot_requiem_finisher_punch": "피니셔 펀치",
+  "rotp_nextalbum.ability.chariot_requiem_block": "방어",
+  "rotp_nextalbum.ability.chariot_requiem_aura": "꿈의 오라",
+  "rotp_nextalbum.ability.chariot_requiem_virus": "바이러스 방출",
+  "rotp_nextalbum.ability.chariot_requiem_stand_virus": "운석 바이러스 방출",
+  "rotp_nextalbum.ability.heavy_charged": "차지 강펀치"
+}

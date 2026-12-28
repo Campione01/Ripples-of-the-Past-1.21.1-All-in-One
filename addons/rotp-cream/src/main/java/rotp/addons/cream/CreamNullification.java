@@ -29,7 +29,14 @@ public final class CreamNullification {
     public static void onOthers(StandNullificationEvent.Others event) {
         ServerLevel level = event.getLevel();
         for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                candidate -> candidate.isAlive() && !event.isCastersOwn(candidate))) {
+                candidate -> candidate.isAlive()
+                        && (candidate == event.getTarget() || !event.isCastersOwn(candidate)))) {
+            living.removeEffect(CreamAddon.BLEEDING);
+            living.removeEffect(CreamAddon.WEAK_NECK);
+            // A freed target's void is its own.
+            if (living == event.getTarget()) {
+                continue;
+            }
             if (!(living instanceof StandEntity)) {
                 CreamEntity holder = CreamEntity.voidHolder(living);
                 if (holder != null && holder.isInVoidState()) {
@@ -37,8 +44,6 @@ public final class CreamNullification {
                     event.protectLanding(living);
                 }
             }
-            living.removeEffect(CreamAddon.BLEEDING);
-            living.removeEffect(CreamAddon.WEAK_NECK);
             living.removeEffect(CreamAddon.VOIDED);
             living.removeEffect(CreamAddon.INSIDE_CREAM);
             living.removeEffect(CreamAddon.TRUE_BLINDNESS);

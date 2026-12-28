@@ -35,8 +35,7 @@ public final class TheLockMarkerRenderer extends MarkerRenderer {
     @Override
     protected void updatePositions(
             List<MarkerInstance> list, float partialTick) {
-        double rangeSquared =
-                LockRules.OWNER_RANGE * LockRules.OWNER_RANGE;
+        double rangeSquared = LockRules.ownerRangeSq(mc.player);
         for (Entity entity : mc.level.entitiesForRendering()) {
             if (entity instanceof LivingEntity living
                     && living.distanceToSqr(mc.player)

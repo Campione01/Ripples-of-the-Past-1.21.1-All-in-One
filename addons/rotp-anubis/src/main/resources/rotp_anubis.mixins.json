@@ -1,0 +1,33 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.anubis.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "ItemStackMixin",
+    "MobHandMixin",
+    "MobSunMixin",
+    "RecipeManagerMixin",
+    "ServerLevelMixin",
+    "ShowTradesToPlayerMixin",
+    "StandHandsMenuMixin",
+    "SunWeaknessMixin",
+    "UseBonemealMixin"
+  ],
+  "client": [
+    "client.BarrageSwingsMixin",
+    "client.CompositeStateAccessor",
+    "client.CrossedArmsItemLayerMixin",
+    "client.ItemInHandLayerMixin",
+    "client.ItemInHandRendererMixin",
+    "client.ItemRendererMixin",
+    "client.LightTextureAccessor",
+    "client.LivingEntityRendererMixin",
+    "client.MinecraftMixin",
+    "client.RenderLayerMixin",
+    "client.RenderTypeStateAccessor",
+    "client.StandViewVeilLayerMixin",
+    "client.TextureStateAccessor"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

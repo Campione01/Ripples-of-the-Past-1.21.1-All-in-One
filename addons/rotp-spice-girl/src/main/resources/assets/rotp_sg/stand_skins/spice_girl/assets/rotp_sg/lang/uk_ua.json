@@ -1,0 +1,22 @@
+{
+  "rotp_sg.ability.punch": "Удар",
+  "rotp_sg.ability.barrage": "Серія Ударів",
+  "rotp_sg.ability.heavy_punch": "Важкий Удар",
+  "rotp_sg.ability.heavy_charged": "Заряджений сильний удар",
+  "rotp_sg.ability.finisher_punch": "Фінальний удар",
+  "rotp_sg.ability.guard": "Захист",
+  "rotp_sg.ability.grab": "Захоплення",
+  "rotp_sg.ability.grab_throw": "Кидок",
+  "rotp_sg.ability.grab_release": "Відпустити",
+  "rotp_sg.ability.grab_punch": "Удар у захопленні",
+  "rotp_sg.ability.grab_barrage": "Шквал у захопленні",
+  "rotp_sg.ability.grab_heavy_punch": "Сильний удар у захопленні",
+  "rotp_sg.ability.soften_target": "Зробити пружнішим",
+  "rotp_sg.ability.soften_self": "Зробити себе пружнішим",
+  "rotp_sg.ability.elastic_lift": "Підкинути",
+  "rotp_sg.ability.elastic_leap": "Підкинути себе",
+  "rotp_sg.ability.soften_area": "Зробити блоки пружнішими",
+  "rotp_sg.ability.wall_climb": "Дертися по стіні",
+  "effect.rotp_sg.bounce": "Пружно",
+  "rotp_sg.subtitle.trish_arividerchi": "Тріш прощається"
+}

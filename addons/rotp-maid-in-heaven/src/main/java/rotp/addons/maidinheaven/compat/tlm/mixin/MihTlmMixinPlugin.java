@@ -13,7 +13,8 @@ public final class MihTlmMixinPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName.endsWith(".MihArrowHitMixin") || mixinClassName.endsWith(".MihArrowItemMixin")
-                || mixinClassName.endsWith(".MihOwnerArrowMixin")) {
+                || mixinClassName.endsWith(".MihOwnerArrowMixin") || mixinClassName.endsWith(".MihMeteoriteMixin")
+                || mixinClassName.endsWith(".MihRecoveryMixin") || mixinClassName.endsWith(".MihStandChangeMixin")) {
             return true;
         }
         if (mixinClassName.endsWith(".MihTaskNameMixin")) {

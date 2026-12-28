@@ -1,5 +1,7 @@
 package rotp.addons.littlefeet.scale;
 
+import static rotp.addons.littlefeet.scale.LittleFeetScaleContributor.SELF_SHRINK;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Set;
@@ -9,8 +11,10 @@ import java.util.function.Predicate;
 
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.scale.BodyScaleMath;
 
 import rotp.addons.littlefeet.LittleFeetAddon;
+import rotp.addons.littlefeet.scale.LittleFeetScaleContributor.SelfShrink;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -35,6 +39,10 @@ public final class LittleFeetScaleService {
 
     private LittleFeetScaleService() {}
 
+    private static boolean serverBody(LivingEntity entity) {
+        return !entity.level().isClientSide() && !(entity instanceof StandEntity);
+    }
+
     public static void shrinkAfterHit(
             LivingEntity owner, LivingEntity hitTarget) {
         if (owner.level().isClientSide()
@@ -43,7 +51,7 @@ public final class LittleFeetScaleService {
             return;
         }
         LivingEntity target = canonicalTarget(hitTarget);
-        if (target == owner || !target.isAlive()) {
+        if (target == owner || !serverBody(target) || !target.isAlive()) {
             return;
         }
 
@@ -54,40 +62,36 @@ public final class LittleFeetScaleService {
         if (OWNERSHIP.isStandReplaced(ownerId, stand)) {
             clearOwner(owner);
         }
-        OWNERSHIP.track(
-                ownerId,
-                targetId,
-                target.level().getGameTime()
-                        + TARGET_SHRINK_INTERVAL);
+        long now = target.level().getGameTime();
+        long deadline = now + TARGET_SHRINK_INTERVAL;
+        if (!OWNERSHIP.track(ownerId, targetId, deadline)
+                && OWNERSHIP.isAdapting(targetId, now)) {
+            OWNERSHIP.advance(ownerId, targetId, deadline);
+        }
         OWNERSHIP.bindStand(ownerId, stand);
     }
 
     public static void setSelfSmall(LivingEntity user) {
-        if (!user.level().isClientSide()) {
-            setBodyScale(user, MIN_SCALE);
+        if (serverBody(user)) {
+            setSelfScale(user, MIN_SCALE);
             playShrinkSound(user);
         }
     }
 
     public static void setSelfNormal(LivingEntity user) {
-        if (!user.level().isClientSide()) {
-            resetScale(user);
+        if (serverBody(user)) {
+            setSelfScale(user, 1.0F);
         }
     }
 
     public static void changeSelfSlowly(
             LivingEntity user, boolean shrinking) {
-        if (user.level().isClientSide()) {
+        if (!serverBody(user)) {
             return;
         }
-        float current = currentTargetScale(user);
-        float next = LittleFeetScaleMath.nextSelfScale(
-                current, shrinking);
-        if (next >= 1.0F) {
-            resetScale(user);
-        } else {
-            setBodyScale(user, next);
-        }
+        SelfShrink active = user.getExistingDataOrNull(SELF_SHRINK);
+        float current = active != null ? active.self() : 1.0F;
+        setSelfScale(user, LittleFeetScaleMath.nextSelfScale(current, shrinking));
     }
 
     public static void growNearest(LivingEntity owner) {
@@ -123,16 +127,11 @@ public final class LittleFeetScaleService {
     }
 
     public static void tickLiving(LivingEntity living) {
-        if (living.level().isClientSide()) {
+        if (!serverBody(living)) {
             return;
         }
         if (PENDING_JOIN_REFRESH.remove(living)) {
             LittleFeetScaleTypes.scale().getScaleData(living).onUpdate();
-            LittleFeetScaleTypes.targetHealthScale().getScaleData(living).onUpdate();
-        }
-        if (living instanceof StandEntity stand) {
-            syncStandScale(stand);
-            return;
         }
 
         Set<LittleFeetScaleOwnership.TargetLease> leases =
@@ -147,66 +146,55 @@ public final class LittleFeetScaleService {
                                 living.getUUID(), standOf(living)))) {
             clearOwner(living);
         }
-        if (!LittleFeetAddon.isLittleFeetUser(living)
-                && !OWNERSHIP.hasTarget(living.getUUID())
-                && currentTargetScale(living) < 1.0F) {
-            resetScale(living);
+        if (!LittleFeetAddon.isLittleFeetUser(living)) {
+            if (living.hasData(SELF_SHRINK)) {
+                setSelfNormal(living);
+            }
+            if (!OWNERSHIP.hasTarget(living.getUUID()) && currentTargetScale(living) < 1.0F) {
+                resetScale(living);
+            }
         }
     }
 
     public static void onEntityJoin(LivingEntity living) {
-        if (living.level().isClientSide()) {
+        if (!serverBody(living)) {
             return;
         }
         // Clear old saved flags before tracking, but defer collision-sensitive
         // dimension callbacks until the entity can tick after chunk insertion.
         ScaleData data = LittleFeetScaleTypes.scale().getScaleData(living);
-        ScaleData healthData = LittleFeetScaleTypes.targetHealthScale().getScaleData(living);
-        if (!data.isReset() || !healthData.isReset()) {
-            data.resetScale(false);
-            healthData.resetScale(false);
-            PENDING_JOIN_REFRESH.add(living);
+        if (living.hasData(SELF_SHRINK)) {
+            living.removeData(SELF_SHRINK);
         }
-        if (living instanceof StandEntity stand && stand.getUser() != null) {
-            ScaleData userData = LittleFeetScaleTypes.scale().getScaleData(stand.getUser());
-            if (userData.getTargetScale() < 1.0F) {
-                // Pairing can send the copied values before the safe Post-tick geometry refresh.
-                data.fromScale(userData, false);
-                if (data.getPersistence() != null) {
-                    data.setPersistence(null);
-                }
-                PENDING_JOIN_REFRESH.add(living);
-            }
+        if (!data.isReset()) {
+            data.resetScale(false);
+            PENDING_JOIN_REFRESH.add(living);
         }
     }
 
     public static void clearEntity(LivingEntity living) {
-        if (living.level().isClientSide()) {
+        if (!serverBody(living)) {
             return;
         }
         PENDING_JOIN_REFRESH.remove(living);
-        if (living instanceof StandEntity) {
-            resetScale(living);
-            return;
-        }
         clearTarget(living);
         clearOwner(living);
-        resetScale(living);
     }
 
     /**
      * Ends the sizes another owner made, for a Stand nullification: every lease of an owner that casters does not name,
-     * and the shrink of a user who made himself small. The leases of the casters, and those a user holds on others, stay.
+     * and the shrink of a user who made himself small, unless casters names him. The leases of the casters, and those a
+     * user holds on others, stay; a creature a caster's lease still cuts keeps the size it has (the cuts share one size).
      *
-     * @return whether the creature was resized by another owner and is back at its own size
+     * @return whether the creature was smaller than its own size, or than the shrink it keeps, and is back at it
      */
     public static boolean releaseResizedByOthers(
             LivingEntity living, Predicate<UUID> casters) {
-        if (living.level().isClientSide()
-                || living instanceof StandEntity) {
+        if (!serverBody(living)) {
             return false;
         }
         UUID id = living.getUUID();
+        float before = effectiveScale(living);
         boolean released = false;
         for (LittleFeetScaleOwnership.TargetLease lease
                 : OWNERSHIP.leases(id)) {
@@ -215,17 +203,24 @@ public final class LittleFeetScaleService {
                 released = true;
             }
         }
-        if (!released
-                && !OWNERSHIP.hasTarget(id)
-                && LittleFeetAddon.isLittleFeetUser(living)
-                && currentTargetScale(living) < 1.0F) {
-            released = true;
+        boolean selfSmall = living.hasData(SELF_SHRINK);
+        boolean endsSelf = selfSmall && !casters.test(id);
+        if (!released && !endsSelf) {
+            return false;
         }
-        if (released) {
-            PENDING_JOIN_REFRESH.remove(living);
-            resetScale(living);
+        PENDING_JOIN_REFRESH.remove(living);
+        if (OWNERSHIP.hasTarget(id)) {
+            if (endsSelf) {
+                setSelfNormal(living);
+            }
+            return false;
         }
-        return released;
+        if (selfSmall && !endsSelf) {
+            setTargetScale(living, 1.0F);
+            return effectiveScale(living) > before;
+        }
+        resetScale(living);
+        return before < 1.0F;
     }
 
     public static void clearRuntimeState() {
@@ -262,7 +257,7 @@ public final class LittleFeetScaleService {
                             state.ownerId(), standOf(owner))) {
                 OWNERSHIP.remove(
                         state.ownerId(), target.getUUID());
-                resetScale(target);
+                setTargetScale(target, 1.0F);
                 continue;
             }
             if (now < state.nextShrinkTick()) {
@@ -293,23 +288,20 @@ public final class LittleFeetScaleService {
         for (UUID targetId : targetIds) {
             LivingEntity target = findLiving(server, targetId);
             if (target != null) {
-                resetScale(target);
+                setTargetScale(target, 1.0F);
             }
         }
     }
 
     private static void clearTarget(LivingEntity target) {
-        UUID targetId = canonicalTarget(target).getUUID();
-        OWNERSHIP.removeTarget(targetId);
-        LivingEntity canonical = canonicalTarget(target);
-        resetScale(canonical);
+        OWNERSHIP.removeTarget(target.getUUID());
+        resetScale(target);
     }
 
     private static void clearLease(
             UUID ownerId, LivingEntity target) {
-        LivingEntity canonical = canonicalTarget(target);
-        OWNERSHIP.remove(ownerId, canonical.getUUID());
-        resetScale(canonical);
+        OWNERSHIP.remove(ownerId, target.getUUID());
+        setTargetScale(target, 1.0F);
     }
 
     private static void removeTargetId(UUID targetId) {
@@ -334,54 +326,44 @@ public final class LittleFeetScaleService {
         return target;
     }
 
-    // Runs every tick for every Stand. Each Pehkui write marks the Stand
-    // for a pehkui:scale sync to every tracking player and refreshes its
-    // dimensions, so only a change is written. Nothing needs the per-tick
-    // refresh: Stand dimensions are fixed per Stand type and vanilla
-    // refreshes them on a pose change.
-    private static void syncStandScale(StandEntity stand) {
-        LivingEntity user = stand.getUser();
-        float userScale = user != null
-                ? currentTargetScale(user)
-                : 1.0F;
-        if (userScale < 1.0F) {
-            if (!isSteadyAt(stand, userScale)) {
-                setBodyScale(stand, userScale);
+    static boolean stepScaleRecovery(LivingEntity user, float maxStep) {
+        if (!serverBody(user) || !(maxStep > 0)) {
+            return false;
+        }
+        SelfShrink active = user.getExistingDataOrNull(SELF_SHRINK);
+        UUID id = user.getUUID();
+        if (active == null && !OWNERSHIP.hasTarget(id)) {
+            return false;
+        }
+        float actual = LittleFeetScaleTypes.scale().getScaleData(user).getScale();
+        if (actual >= 1.0F) {
+            return false;
+        }
+        float next = BodyScaleMath.towardOne(actual, maxStep);
+        if (!(next > actual)) {
+            return false;
+        }
+        float target = active != null ? active.target() : actual;
+        if (next >= 1.0F) {
+            if (target < 1.0F) {
+                releaseTargetByAdaptation(user);
+            } else {
+                setSelfNormal(user);
             }
         } else {
-            resetChangedScale(stand);
+            // A single paid step raises the smaller size. Neither source can hold it below that step.
+            float self = active != null ? active.self() : 1.0F;
+            applyScales(user, Math.max(self, next), Math.max(target, next));
+            if (next > target) {
+                OWNERSHIP.markRecoveryStep(id, user.level().getGameTime());
+            }
         }
+        return true;
     }
 
-    // A second setBodyScale with the same value leaves the data as it is.
-    static boolean isSteadyAt(ScaleData data, float requestedScale) {
-        float scale = LittleFeetScaleMath.clampScale(requestedScale);
-        return data.getScaleTickDelay() == 1
-                && data.getBaseScale() == scale
-                && data.getTargetScale() == scale
-                && data.getInitialScale() == scale
-                && data.getPrevBaseScale() == scale;
-    }
-
-    private static boolean isSteadyAt(
-            LivingEntity entity, float requestedScale) {
-        return isSteadyAt(
-                LittleFeetScaleTypes.scale().getScaleData(entity),
-                requestedScale);
-    }
-
-    // resetScale() on data already at its defaults only re-syncs it.
-    static void resetIfChanged(ScaleData data) {
-        if (!data.isReset()) {
-            data.resetScale();
-        }
-    }
-
-    private static void resetChangedScale(LivingEntity entity) {
-        resetIfChanged(
-                LittleFeetScaleTypes.scale().getScaleData(entity));
-        resetIfChanged(LittleFeetScaleTypes.targetHealthScale()
-                .getScaleData(entity));
+    private static void releaseTargetByAdaptation(LivingEntity target) {
+        PENDING_JOIN_REFRESH.remove(target);
+        clearTarget(target);
     }
 
     private static LivingEntity findLiving(
@@ -398,46 +380,59 @@ public final class LittleFeetScaleService {
         return null;
     }
 
+    private static float effectiveScale(LivingEntity entity) {
+        SelfShrink active = entity.getExistingDataOrNull(SELF_SHRINK);
+        return active != null ? Math.min(active.self(), active.target())
+                : LittleFeetScaleTypes.scale().getScaleData(entity).getTargetScale();
+    }
+
     private static float currentTargetScale(LivingEntity entity) {
-        return LittleFeetScaleTypes.scale()
-                .getScaleData(entity)
-                .getTargetScale();
+        SelfShrink active = entity.getExistingDataOrNull(SELF_SHRINK);
+        return active != null ? active.target() : LittleFeetScaleTypes.scale().getScaleData(entity).getScale();
     }
 
-    // Persistence is never set here: both types default to non-persistent,
-    // and resetScale() writes null. A false-then-null flip races Pehkui's
-    // Netty-thread ScaleData.toPacket (two reads of the field) and kicked
-    // LAN clients with an NPE on pehkui:scale.
-    private static void setBodyScale(
-            LivingEntity entity, float requestedScale) {
-        float scale =
-                LittleFeetScaleMath.clampScale(requestedScale);
-        ScaleData data =
-                LittleFeetScaleTypes.scale().getScaleData(entity);
-        data.setScaleTickDelay(1);
-        data.setScale(scale);
+    private static void setSelfScale(LivingEntity user, float scale) {
+        float target = OWNERSHIP.hasTarget(user.getUUID()) ? currentTargetScale(user) : 1.0F;
+        applyScales(user, scale, target);
     }
 
-    private static void setTargetScale(
-            LivingEntity entity, float requestedScale) {
-        float scale =
-                LittleFeetScaleMath.clampScale(requestedScale);
-        setBodyScale(entity, scale);
-        ScaleData healthData =
-                LittleFeetScaleTypes.targetHealthScale()
-                        .getScaleData(entity);
-        healthData.setScaleTickDelay(1);
-        healthData.setScale(scale);
+    static void setTargetScale(LivingEntity entity, float requestedScale) {
+        SelfShrink active = entity.getExistingDataOrNull(SELF_SHRINK);
+        applyScales(entity, active != null ? active.self() : 1.0F,
+                LittleFeetScaleMath.clampScale(requestedScale));
+    }
+
+    private static void applyScales(LivingEntity entity, float self, float target) {
+        float scale = Math.min(self, target);
+        if (scale >= 1.0F) {
+            resetScale(entity);
+            return;
+        }
+        if (self < 1.0F) {
+            SelfShrink shrink = new SelfShrink(self, target);
+            if (!shrink.equals(entity.getExistingDataOrNull(SELF_SHRINK))) {
+                entity.setData(SELF_SHRINK, shrink);
+            }
+        } else if (entity.hasData(SELF_SHRINK)) {
+            entity.removeData(SELF_SHRINK);
+        }
+
+        // Keep persistence at Pehkui's null default. Toggling it races the LAN packet encoder.
+        ScaleData data = LittleFeetScaleTypes.scale().getScaleData(entity);
+        if (data.getBaseScale() != scale || data.getTargetScale() != scale) {
+            data.setScaleTickDelay(1);
+            data.setScale(scale);
+        }
     }
 
     private static void resetScale(LivingEntity entity) {
-        ScaleData data =
-                LittleFeetScaleTypes.scale().getScaleData(entity);
-        data.resetScale();
-        ScaleData healthData =
-                LittleFeetScaleTypes.targetHealthScale()
-                        .getScaleData(entity);
-        healthData.resetScale();
+        if (entity.hasData(SELF_SHRINK)) {
+            entity.removeData(SELF_SHRINK);
+        }
+        ScaleData data = LittleFeetScaleTypes.scale().getScaleData(entity);
+        if (!data.isReset()) {
+            data.resetScale();
+        }
     }
 
     private static void playShrinkSound(LivingEntity target) {

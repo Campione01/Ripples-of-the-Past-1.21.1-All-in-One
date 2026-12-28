@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -69,7 +71,9 @@ public final class RealmRealityCopy {
         return (copied != null && copied.getBlock() == state.getBlock()) || RealmService.isRecoveringCopy(level, pos);
     }
 
-    private static BlockState marked(ServerLevel level, BlockPos pos) {
+    /** The block that came here with the copy of a place; null for any other one, and for all of them after a restart. */
+    @Nullable
+    static BlockState marked(ServerLevel level, BlockPos pos) {
         var cells = MARKED.get(level);
         return cells == null ? null : cells.get(pos.asLong());
     }

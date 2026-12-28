@@ -1,5 +1,6 @@
 package rotp.addons.twoh;
 
+import java.util.List;
 import java.util.Objects;
 
 import net.minecraft.core.BlockPos;
@@ -64,7 +65,7 @@ public final class OverwriteTargetLockGameTests {
             double expected = OverwriteReach.distance(stand.getBoundingBox(), new AABB(position));
             helper.assertTrue(away.code() == Code.OUT_OF_REACH && away.present()
                     && position.equals(away.position()) && Math.abs(away.distance() - expected) < 0.0001
-                    && away.status(null).present() && away.status(null).distance() == away.distance(),
+                    && away.status(null, List.of()).present() && away.status(null, List.of()).distance() == away.distance(),
                     "The locked block did not report the live reach distance");
 
             placeEye(stand, hit.add(-1.9 - stand.getBbWidth() / 2, 0, 0), 90);
@@ -84,7 +85,7 @@ public final class OverwriteTargetLockGameTests {
                     "The locked front cell accepted an occupied position");
             level.setBlockAndUpdate(position, Blocks.GOLD_BLOCK.defaultBlockState());
             var changed = lock.revalidate(level, stand, TargetKind.CROSSHAIR, REACH);
-            helper.assertTrue(changed.code() == Code.TARGET_LOST && !changed.status(null).present(),
+            helper.assertTrue(changed.code() == Code.TARGET_LOST && !changed.status(null, List.of()).present(),
                     "A replacement block was treated as the original lock");
         } finally {
             level.setBlockAndUpdate(front, oldFront);

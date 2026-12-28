@@ -177,7 +177,7 @@ public final class GerFlightGameTests {
 
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_flight_evolution_start")
-    public static void theBeetleArrowStartsTheEvolutionWithLevitation(GameTestHelper helper) {
+    public static void theBeetleArrowStartsTheEvolutionWithoutLiftingTheUser(GameTestHelper helper) {
         new Sequence(helper, "flight/evolution-start", 40) {
             private Actor actor;
             private int ticks;
@@ -188,16 +188,12 @@ public final class GerFlightGameTests {
                     actor = evolver(scene);
                     useArrow(helper, scene, actor);
                     ServerPlayer user = actor.user();
-                    MobEffectInstance levitation = user.getEffect(MobEffects.LEVITATION);
-                    helper.assertTrue(levitation != null
-                                    && levitation.getDuration() == GoldExperienceRequiemGameEvents.EVOLUTION_TICKS
-                                    && state(user).isEvolving()
+                    helper.assertTrue(state(user).isEvolving()
                                     && state(user).evolutionRemaining() == GoldExperienceRequiemGameEvents.EVOLUTION_TICKS
                                     && user.getMainHandItem().isEmpty(),
-                            scene.id + ": the arrow must start the evolution and lift the user with levitation for "
-                                    + GoldExperienceRequiemGameEvents.EVOLUTION_TICKS + " ticks; levitation " + levitation
-                                    + ", evolving " + state(user).isEvolving() + ", arrow left "
-                                    + user.getMainHandItem());
+                            scene.id + ": the arrow must start the evolution for "
+                                    + GoldExperienceRequiemGameEvents.EVOLUTION_TICKS + " ticks; evolving "
+                                    + state(user).isEvolving() + ", arrow left " + user.getMainHandItem());
                     StandEntity stand = actor.power().getSummonedStandEntity();
                     scene.premise(stand != null, "Gold Experience summoned");
                     InteractionHand rightHand = stand.getMainArm() == HumanoidArm.RIGHT
@@ -209,21 +205,17 @@ public final class GerFlightGameTests {
                 }
                 ServerPlayer user = actor.user();
                 user.doTick();
-                helper.assertTrue(state(user).isEvolving() && user.hasEffect(MobEffects.LEVITATION),
-                        scene.id + ": the user must still be evolving and held up; evolving " + state(user).isEvolving()
+                helper.assertTrue(state(user).isEvolving() && !user.hasEffect(MobEffects.LEVITATION),
+                        scene.id + ": the user must still be evolving, on the ground; evolving " + state(user).isEvolving()
                                 + ", levitation " + user.hasEffect(MobEffects.LEVITATION));
                 return ++ticks >= TICKS_AFTER_EVOLUTION_START;
             }
         }.start();
     }
 
-    /**
-     * The counter is shortened to its last ticks, so that levitation, which would run out by itself in the same tick the
-     * full evolution completes, is still there for the completion to take away.
-     */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_flight_evolution_complete")
-    public static void completingTheEvolutionRemovesLevitationAndGivesSlowFalling(GameTestHelper helper) {
+    public static void completingTheEvolutionGivesSlowFalling(GameTestHelper helper) {
         new Sequence(helper, "flight/evolution-complete", 40) {
             private Actor actor;
             private int ticks;
@@ -234,15 +226,14 @@ public final class GerFlightGameTests {
                     actor = evolver(scene);
                     useArrow(helper, scene, actor);
                     ServerPlayer user = actor.user();
-                    scene.premise(user.hasEffect(MobEffects.LEVITATION) && state(user).isEvolving(), "evolving");
+                    scene.premise(state(user).isEvolving(), "evolving");
                     state(user).skipEvolutionTo(GoldExperienceRequiemGameEvents.EVOLUTION_TICKS - 2);
                     return false;
                 }
                 ServerPlayer user = actor.user();
                 user.doTick();
                 if (++ticks < 2) {
-                    helper.assertTrue(state(user).isEvolving() && user.hasEffect(MobEffects.LEVITATION),
-                            scene.id + ": the evolution ended a tick early");
+                    helper.assertTrue(state(user).isEvolving(), scene.id + ": the evolution ended a tick early");
                     return false;
                 }
                 requireCompleted(helper, scene, actor);
@@ -259,7 +250,7 @@ public final class GerFlightGameTests {
 
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_flight_evolution_cancel")
-    public static void cancellingTheEvolutionRemovesLevitationAndGivesSlowFalling(GameTestHelper helper) {
+    public static void cancellingTheEvolutionOnTheGroundLeavesNoEffect(GameTestHelper helper) {
         new Sequence(helper, "flight/evolution-cancel", 40) {
             private Actor actor;
 
@@ -270,7 +261,7 @@ public final class GerFlightGameTests {
                     actor = evolver(scene);
                     useArrow(helper, scene, actor);
                     user = actor.user();
-                    scene.premise(user.hasEffect(MobEffects.LEVITATION) && state(user).isEvolving(), "evolving");
+                    scene.premise(state(user).isEvolving(), "evolving");
                     // a user whose Stand is no longer Gold Experience has no evolution to finish
                     StandPower power = actor.power();
                     scene.premise(StandPowerTransitions.replace(power,
@@ -280,15 +271,10 @@ public final class GerFlightGameTests {
                     return false;
                 }
                 user.doTick();
-                MobEffectInstance slowFalling = user.getEffect(MobEffects.SLOW_FALLING);
                 helper.assertTrue(!state(user).isEvolving() && !user.hasEffect(MobEffects.LEVITATION)
-                                && slowFalling != null && slowFalling.getDuration() > SLOW_FALLING_TICKS - DURATION_MARGIN
-                                && slowFalling.getDuration() <= SLOW_FALLING_TICKS
-                                && !user.hasEffect(ModStatusEffects.RESOLVE),
-                        scene.id + ": a cancelled evolution must end with no levitation, slow falling for "
-                                + SLOW_FALLING_TICKS + " ticks and no Resolve; evolving " + state(user).isEvolving()
-                                + ", levitation " + user.hasEffect(MobEffects.LEVITATION) + ", slow falling "
-                                + slowFalling + ", Resolve " + user.hasEffect(ModStatusEffects.RESOLVE));
+                                && !user.hasEffect(MobEffects.SLOW_FALLING) && !user.hasEffect(ModStatusEffects.RESOLVE),
+                        scene.id + ": an evolution cancelled on the ground must leave no effect; evolving "
+                                + state(user).isEvolving() + ", effects " + user.getActiveEffects());
                 helper.assertTrue(user.getInventory().countItem(ModItems.STAND_ARROW_BEETLE.get()) == 1,
                         scene.id + ": cancelling before impact must refund exactly one Beetle Arrow");
                 return true;
@@ -296,10 +282,10 @@ public final class GerFlightGameTests {
         }.start();
     }
 
-    /** The whole of it: the user is held up for every one of its ticks, and the Resolve it ends with gives him flight. */
+    /** The whole of it: the Resolve it ends with gives its user flight. */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 500, batch = "ger_flight_evolution_full")
-    public static void aFullEvolutionHoldsTheUserUpAndEndsInResolveThatLetsHimFly(GameTestHelper helper) {
+    public static void aFullEvolutionEndsInResolveThatLetsTheUserFly(GameTestHelper helper) {
         new Sequence(helper, "flight/evolution-full", GoldExperienceRequiemGameEvents.EVOLUTION_TICKS + 60) {
             private Actor actor;
             private int ticks;
@@ -323,10 +309,8 @@ public final class GerFlightGameTests {
                 }
                 ticks++;
                 if (state(user).isEvolving()) {
-                    helper.assertTrue(ticks < GoldExperienceRequiemGameEvents.EVOLUTION_TICKS
-                                    && user.hasEffect(MobEffects.LEVITATION),
-                            scene.id + ": the evolution must hold the user up until its last tick; tick " + ticks
-                                    + ", levitation " + user.hasEffect(MobEffects.LEVITATION));
+                    helper.assertTrue(ticks < GoldExperienceRequiemGameEvents.EVOLUTION_TICKS,
+                            scene.id + ": the evolution must end with its last tick; tick " + ticks);
                     return false;
                 }
                 helper.assertTrue(ticks == GoldExperienceRequiemGameEvents.EVOLUTION_TICKS,

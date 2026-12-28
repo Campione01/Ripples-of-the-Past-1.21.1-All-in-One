@@ -1,6 +1,7 @@
 package rotp.addons.twoh.client.overwrite;
 
 import java.util.List;
+import java.util.Map;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -8,9 +9,11 @@ import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
-import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
-import rotp.addons.twoh.client.overwrite.OwModel.Assignment;
+import rotp.addons.twoh.client.overwrite.OwModel.Charge;
+import rotp.addons.twoh.client.overwrite.OwModel.ExternalPreset;
 import rotp.addons.twoh.client.overwrite.OwModel.Preset;
+import rotp.addons.twoh.net.OverwriteWire.TargetMode;
+import rotp.core.api.overwrite.WriteRequest;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -20,51 +23,50 @@ public final class WorldPickGameTests {
     private static final WorldModel.Order RULE = new WorldModel.Order(3, 0, WorldModel.Scope.UNIVERSE,
             WorldModel.Form.INSCRIBED, 0);
 
+    /** A slot reaches the client without its price, so its chip takes the server's quote from the armed total. */
     @GameTest(template = "empty", batch = "twoh_world_pick")
-    public static void theHudNamesTheWorldWriteTheHoldCasts(GameTestHelper helper) {
-        List<Preset> presets = List.of(new Preset(0, 4, 0, 0, 7), new Preset(1, -1, 0, 0, 90, RULE));
-        var pinned = List.of(new Assignment(TargetKind.MARK, 0, Component.literal("Golem"), 2, 5),
-                new Assignment(TargetKind.WORLD, -1, Component.literal("World"), -1, 40, RULE));
-        helper.assertValueEqual(WorldPick.of(1, 90, presets, List.of()), new WorldPick(RULE, -1, 90),
-                "a quick-write holding a world rule");
-        helper.assertTrue(WorldPick.of(0, 0, presets, pinned) == null, "a quick-write for a target is no world write");
-        helper.assertValueEqual(WorldPick.of(-1, 0, presets, pinned), new WorldPick(RULE, -1, 40),
-                "the world rule pinned on the page");
-        helper.assertTrue(WorldPick.of(-1, 0, presets, List.of(pinned.getFirst())) == null, "nothing chosen");
-        helper.succeed();
-    }
-
-    @GameTest(template = "empty", batch = "twoh_world_pick")
-    public static void aSketchSlotShowsThePriceThePinnedRuleShows(GameTestHelper helper) {
-        String problem = sketchSlotPriceProblem();
-        helper.assertTrue(problem == null, problem);
-        helper.succeed();
-    }
-
-    /**
-     * A slot reaches the client with -1 for its price, so its chip takes the server's quote from the armed payload's
-     * total; null when it shows what the pinned assignment of the same rule shows.
-     */
-    static String sketchSlotPriceProblem() {
+    public static void theHudNamesAndPricesTheWorldRuleATapWrites(GameTestHelper helper) {
         long quote = 4_800;
-        List<Preset> presets = List.of(new Preset(0, -1, 0, -1, -1), new Preset(1, 4, 0, 0, -1),
-                new Preset(2, -1, 0, -1, -1, RULE, null));
-        var pinned = List.of(new Assignment(TargetKind.WORLD, -1, null, -1, quote, RULE));
-        WorldPick slot = WorldPick.of(2, quote, presets, List.of());
-        WorldPick direct = WorldPick.of(-1, 0, presets, pinned);
-        if (slot == null || !RULE.equals(slot.rule()) || slot.opIndex() != -1) {
-            return "the slot's world rule is not picked: " + slot;
+        List<Preset> presets = List.of(new Preset(0, -1, 0, -1), new Preset(1, 4, 0, 0),
+                new Preset(2, -1, 0, -1, RULE, null));
+        helper.assertValueEqual(WorldPick.of(2, quote, presets), new WorldPick(RULE, quote),
+                "a quick-write holding a world rule");
+        for (int slot : new int[] {-1, 0, 1, 5}) {
+            helper.assertTrue(WorldPick.of(slot, quote, presets) == null, "Slot " + slot + " holds no world rule");
         }
-        if (slot.cost() <= 0) {
-            return "a sketch slot holding a priced world rule shows no price: " + slot.cost();
-        }
-        if (direct == null || slot.cost() != direct.cost()) {
-            return "a slot and a pin of one rule show prices " + slot.cost() + " and " + direct;
-        }
-        if (WorldPick.of(1, quote, presets, List.of()) != null || WorldPick.of(0, quote, presets, List.of()) != null
-                || WorldPick.of(5, quote, presets, List.of()) != null) {
-            return "a slot that holds no world rule is a world write";
-        }
-        return null;
+        helper.succeed();
+    }
+
+    /** An add-on's area is written by the same tap, and paid as a rule is. */
+    @GameTest(template = "empty", batch = "twoh_world_pick")
+    public static void theHudPricesTheAreaATapWrites(GameTestHelper helper) {
+        long quote = 900;
+        List<Preset> presets = List.of(area(2, TargetMode.WORLD), area(3, TargetMode.CROSSHAIR));
+        helper.assertTrue(new WorldPick(null, quote).equals(WorldPick.of(2, quote, presets)),
+                "The price of the area a tap writes is unknown: " + WorldPick.of(2, quote, presets));
+        helper.assertTrue(WorldPick.of(3, quote, presets) == null, "What he aims at has its price at the crosshair");
+        helper.succeed();
+    }
+
+    private static Preset area(int slot, TargetMode mode) {
+        return new Preset(slot, 7, 0, 0, null, null, new ExternalPreset(TheWorldOverHeavenAddon.id("ground"), mode,
+                new WriteRequest.Parameters(0, "", "", false, Map.of())));
+    }
+
+    /** He knows what he has just ordered and what it costs; only the bar under the crosshair fills. */
+    @GameTest(template = "empty", batch = "twoh_world_pick")
+    public static void noLineTellsHimWhatHeSpeaks(GameTestHelper helper) {
+        var spoken = new Charge(false, 1, 4_800, 41, 0, true, Component.literal("Ground sense"), OwCodes.Group.TIME, 0, false);
+        helper.assertTrue(OwHudState.chargeLine(spoken) == null, "He is told again what he has just ordered");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_world_pick")
+    public static void d17AWorldRuleTellsHowManySoulsAreMissing(GameTestHelper helper) {
+        var quote = new WorldPricing.Quote(4_800, 2.5);
+        helper.assertTrue(quote.missing(4_800) == 0 && quote.missing(9_000) == 0 && quote.missing(4_799) == 1
+                && quote.missing(0) == 4_800, "The page must know what is missing for a world rule");
+        helper.assertTrue(WorldPricing.Quote.UNKNOWN.missing(0) == 0, "A price the page does not know locks the rule");
+        helper.succeed();
     }
 }

@@ -2,6 +2,7 @@ package rotp.addons.neo_stand.ability;
 
 import java.util.Random;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -124,7 +125,8 @@ public final class AutoStringsAbility extends NoPoseStandEntityAbility {
             }
 
             center = user.position();
-            radius = Math.min(6.0D, stand.getEffectiveRange() * 0.5D);
+            radius = Math.min(6.0D * StandUserSize.of(stand).moveSizeScale(),
+                    stand.getEffectiveRange() * 0.5D);
             angleStep = Math.PI * 2.0D
                     / Math.max(1.0D, getCurPhaseLength());
             startAngle = Math.atan2(
@@ -190,6 +192,7 @@ public final class AutoStringsAbility extends NoPoseStandEntityAbility {
             BlockPos origin = user != null
                     ? user.blockPosition()
                     : stand.blockPosition();
+            float rangeScale = StandUserSize.of(stand).rangeScale();
             for (int index = 0; index < count; index++) {
                 int placement = attemptedPlacements + index;
                 int pair = placement / 2;
@@ -206,9 +209,9 @@ public final class AutoStringsAbility extends NoPoseStandEntityAbility {
                         ? baseAngle
                         : baseAngle + Math.PI + pairOffset;
                 double choice = random.nextDouble();
-                double distance = choice < 0.7D
+                double distance = (choice < 0.7D
                         ? 22.0D + random.nextDouble() * 8.0D
-                        : 14.0D + random.nextDouble() * 8.0D;
+                        : 14.0D + random.nextDouble() * 8.0D) * rangeScale;
                 BlockPos candidate = origin.offset(
                         (int) Math.round(
                                 Math.cos(angle) * distance),

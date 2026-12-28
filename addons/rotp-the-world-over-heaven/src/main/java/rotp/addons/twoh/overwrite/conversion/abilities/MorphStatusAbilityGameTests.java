@@ -29,6 +29,7 @@ import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.core.api.power.PowerEffectImmunity;
 
@@ -266,6 +267,7 @@ public final class MorphStatusAbilityGameTests {
         mob.setPos(pos);
         mob.setNoGravity(true);
         helper.assertTrue(helper.getLevel().addFreshEntity(mob), "Could not add status test mob");
+        TwohTestIsolation.of(helper).allow(mob);
         afterTest(helper, mob::discard);
         return mob;
     }

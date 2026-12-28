@@ -61,8 +61,9 @@ public final class UnfreezeAbility
                     WhiteAlbumAddon.WA_UNFREEZE,
                     1.0F,
                     1.0F);
-            user.playSound(
-                    WhiteAlbumAddon.USER_UNFREEZE.get(),
+            StandUtil.playStandEntitySound(
+                    controller,
+                    WhiteAlbumAddon.USER_UNFREEZE,
                     1.0F,
                     1.0F);
             // 1.16 StandEntityTask paid staminaCost(60) after standPerform

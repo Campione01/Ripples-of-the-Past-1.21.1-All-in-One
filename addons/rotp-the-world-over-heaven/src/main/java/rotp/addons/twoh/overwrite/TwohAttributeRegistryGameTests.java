@@ -51,13 +51,14 @@ public final class TwohAttributeRegistryGameTests {
         helper.assertTrue(ids.containsAll(Set.of(ResourceLocation.parse("neoforge:swim_speed"),
                 ResourceLocation.parse("neoforge:nametag_distance"), ResourceLocation.parse("neoforge:creative_flight"))),
                 "NeoForge attributes are missing from the catalogue");
-        if (ModList.get().isLoaded("apothic_attributes") && ModList.get().isLoaded("puffish_attributes")) {
-            helper.assertTrue(ids.stream().anyMatch(value -> value.getNamespace().equals("apothic_attributes"))
-                            && ids.stream().anyMatch(value -> value.getNamespace().equals("puffish_attributes")),
-                    "Both attribute fixtures must publish real registry entries");
-        } else {
-            helper.assertTrue(!Boolean.getBoolean("rotp.twoh.gametest.requireAttributeFixtures"),
-                    "The Apothic and Puffish attribute fixtures are missing");
+        for (String mod : List.of("puffish_attributes", "apothic_attributes")) {
+            boolean required = Boolean.getBoolean("rotp.twoh.gametest.requireAttributeFixtures")
+                    || mod.equals("puffish_attributes") && Boolean.getBoolean("rotp.twoh.gametest.requireIntegrationHosts");
+            if (required || ModList.get().isLoaded(mod)) {
+                helper.assertTrue(ModList.get().isLoaded(mod)
+                                && ids.stream().anyMatch(value -> value.getNamespace().equals(mod)),
+                        "Missing attribute fixture or registry entries for " + mod);
+            }
         }
         for (int index = 0; index < rows.size(); index++) {
             var row = rows.get(index);
@@ -119,7 +120,7 @@ public final class TwohAttributeRegistryGameTests {
         for (double candidate : candidates) {
             double accepted = LivingOverwriteHandlers.normalizedMagnitude(player, player, definition, option, candidate);
             if (!Double.isFinite(accepted)) continue;
-            double desired = RegistryAttributes.desired(instance, row.id(), definition.attributeInput(), accepted);
+            double desired = RegistryAttributes.desired(RegistryAttributes.baseline(instance), definition.attributeInput(), accepted);
             if (desired == previous) continue;
             helper.assertTrue(LivingOverwriteHandlers.apply(player, player, definition, option, accepted, null, 0),
                     "Write refused for " + row.id() + " via " + operation + " at " + accepted + " from " + previous);

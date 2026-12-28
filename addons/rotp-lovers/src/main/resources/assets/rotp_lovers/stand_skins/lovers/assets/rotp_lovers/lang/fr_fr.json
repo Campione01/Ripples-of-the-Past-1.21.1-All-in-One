@@ -1,0 +1,10 @@
+{
+  "rotp_lovers.ability.into_entity": "Entrer dans l'entité",
+  "rotp_lovers.ability.retract": "Retirer de l'entité",
+  "rotp_lovers.config.multiple_damage": "Multiplicateur de dégâts",
+  "rotp_lovers.configuration.title": "Configuration RotP - Lovers",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml": "Paramètres communs",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "Configuration commune de Lovers",
+  "rotp_lovers.configuration.Lovers Settings": "Paramètres de Lovers",
+  "rotp_lovers.config.multiple_damage.tooltip": "Multiplicateur des dégâts transférés à la créature hébergeant Lovers."
+}

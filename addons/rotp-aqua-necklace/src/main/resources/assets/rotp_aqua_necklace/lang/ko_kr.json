@@ -1,0 +1,17 @@
+{
+  "entity.rotp_aqua_necklace.aqua_necklace": "아쿠아 네클리스",
+  "stand.rotp_aqua_necklace.aqua_necklace": "아쿠아 네클리스",
+  "rotp_aqua_necklace.ability.change_to_liquid": "액체화",
+  "rotp_aqua_necklace.ability.change_to_liquid.undo": "원래대로 돌아가기",
+  "rotp_aqua_necklace.ability.change_to_gaseous": "기체화",
+  "rotp_aqua_necklace.ability.change_to_gaseous.undo": "원래대로 돌아가기",
+  "rotp_aqua_necklace.ability.enter_entity": "개체 속으로 침입",
+  "rotp_aqua_necklace.ability.leave_entity": "개체에서 빠져나오기",
+  "rotp_aqua_necklace.ability.drown_host": "폐 속으로 침입",
+  "rotp_aqua_necklace.ability.host_pressure": "체내 압박",
+  "rotp_aqua_necklace.ability.host_pressure.out": "펀치",
+  "rotp_aqua_necklace.ability.host_crush": "강펀치",
+  "rotp_aqua_necklace.ability.brain_attack": "뇌 공격",
+  "rotp_aqua_necklace.ability.fluid_guard": "유체 방어",
+  "rotp_aqua_necklace.ability.manual_control": "수동 조작"
+}

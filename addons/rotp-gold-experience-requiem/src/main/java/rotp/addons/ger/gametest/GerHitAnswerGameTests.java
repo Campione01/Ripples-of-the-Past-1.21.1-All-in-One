@@ -56,6 +56,20 @@ public final class GerHitAnswerGameTests {
         return actor.user().hurt(source, amount);
     }
 
+    private static void blockedHeavyHit(GerMeleeGameTestScene scene, Actor actor, Husk husk) {
+        Arrow arrow = scene.add(new Arrow(scene.level, husk, new ItemStack(Items.ARROW), null),
+                scene.origin.add(0, 1, 1));
+        float health = actor.user().getHealth();
+        float stamina = actor.power().getStamina();
+        try (var ignored = GerBlockedDimension.block(scene.level)) {
+            boolean hurt = hit(actor, scene.level.damageSources().arrow(arrow, husk), 20);
+            scene.helper.assertTrue(hurt && actor.user().getHealth() == health - 20
+                            && actor.power().getStamina() == stamina && !arrow.isRemoved()
+                            && !GoldExperienceRequiemAddon.livingState(actor.user()).answeredAt(scene.level.getGameTime()),
+                    scene.id + ": a blocked dimension allowed a paid answer to a heavy shot");
+        }
+    }
+
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_answer_heavy")
     public static void aHeavyHitIsReturnedToZeroForStaminaAndASmallOneLands(GameTestHelper helper) {
@@ -80,7 +94,8 @@ public final class GerHitAnswerGameTests {
 
                 helper.assertTrue(hit(actor, blow, 14) && actor.user().getHealth() == health - 14,
                         scene.id + ": a hit of exactly 7% did not land");
-                health -= 14;
+                blockedHeavyHit(scene, actor, husk);
+                health = actor.user().getHealth();
 
                 float stamina = actor.power().getStamina();
                 Vec3 motion = actor.user().getDeltaMovement();
@@ -129,6 +144,20 @@ public final class GerHitAnswerGameTests {
                 return true;
             }
         }.start();
+    }
+
+    private static void blockedPoisonAndFire(GerMeleeGameTestScene scene, Actor actor, Husk husk) {
+        float health = actor.user().getHealth();
+        float stamina = actor.power().getStamina();
+        try (var ignored = GerBlockedDimension.block(scene.level)) {
+            boolean poisoned = actor.user().addEffect(new MobEffectInstance(MobEffects.POISON, 200, 0), husk);
+            actor.user().igniteForTicks(8);
+            boolean burned = hit(actor, scene.level.damageSources().inFire(), 1);
+            scene.helper.assertTrue(poisoned && actor.user().hasEffect(MobEffects.POISON)
+                            && burned && actor.user().getRemainingFireTicks() > 0 && actor.user().getHealth() == health - 1
+                            && actor.power().getStamina() == stamina,
+                    scene.id + ": a blocked dimension allowed a paid answer to poison or ignition");
+        }
     }
 
     @GameTest(template = "empty",
@@ -187,6 +216,7 @@ public final class GerHitAnswerGameTests {
                         helper.assertTrue(hit(actor, scene.level.damageSources().hotFloor(), 1)
                                         && actor.user().getHealth() == health - 1,
                                 scene.id + ": a small burn that sets nothing alight was answered");
+                        blockedPoisonAndFire(scene, actor, husk);
                         return true;
                     }
                     default -> throw new IllegalStateException();

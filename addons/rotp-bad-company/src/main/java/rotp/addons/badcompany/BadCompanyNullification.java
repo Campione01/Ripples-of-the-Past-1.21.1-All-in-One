@@ -1,7 +1,6 @@
 package rotp.addons.badcompany;
 
 import java.util.List;
-import java.util.UUID;
 
 import rotp.addons.badcompany.entity.BadCompanyMineEntity;
 import rotp.addons.badcompany.entity.BadCompanyUnitEntity;
@@ -23,14 +22,13 @@ public final class BadCompanyNullification {
     @SubscribeEvent
     public static void onOthers(StandNullificationEvent.Others event) {
         ServerLevel level = event.getLevel();
-        UUID caster = event.getCaster().getUUID();
         List<BadCompanyUnitEntity> units = level.getEntitiesOfClass(BadCompanyUnitEntity.class, event.getRegion(),
-                unit -> unit.isAlive() && !unit.isOwnedBy(caster));
+                unit -> unit.isAlive() && !event.isCaster(unit.ownerId()));
         for (BadCompanyUnitEntity unit : units) {
             unit.discard();
         }
         List<BadCompanyMineEntity> mines = level.getEntitiesOfClass(BadCompanyMineEntity.class, event.getRegion(),
-                mine -> mine.isAlive() && !mine.isOwnedBy(caster));
+                mine -> mine.isAlive() && !event.isCaster(mine.ownerId()));
         for (BadCompanyMineEntity mine : mines) {
             mine.discard();
         }

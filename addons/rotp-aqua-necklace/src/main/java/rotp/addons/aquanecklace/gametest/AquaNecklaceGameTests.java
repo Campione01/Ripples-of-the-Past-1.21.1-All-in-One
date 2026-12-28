@@ -96,6 +96,7 @@ public final class AquaNecklaceGameTests {
     private static final int AWAY_ENTRY_WAIT_TICKS = 80;
     // Player at +2, its Stand within a block of it, Cow at +3: inside the test's own 6 by 7 lane of the grid.
     private static final int FIXTURE_REACH = 4;
+    private static final double CONTROLLED_SPEED = 8.0D;
     private static final Map<ChunkPos, Integer> CHUNKS_FORCED_BY_FIXTURES = new HashMap<>();
 
     private AquaNecklaceGameTests() {}
@@ -1199,20 +1200,56 @@ public final class AquaNecklaceGameTests {
                             "1.16 ended the released guard at once (a 0-tick recovery): over " + held.isOver()
                                     + " in " + held.getPhase() + ", guarding " + stand.isFluidGuarding());
 
+                    // a first punch's light windup is its mean rounded at random (1.16 fractionRandomInc), so two presses
+                    // may be a tick apart: outside and inside must round the same mean
+                    double outsideMean = firstPunchWindupMean(stand);
                     var outside = initialPhases(helper, power, player, stand, AquaNecklaceAddon.HOST_PRESSURE_NAME);
                     helper.assertTrue(stand.attachTo(host) && stand.isPossessing(),
                             "Setup: the Stand did not get into the cow");
+                    double insideMean = firstPunchWindupMean(stand);
                     var inside = initialPhases(helper, power, player, stand, AquaNecklaceAddon.HOST_PRESSURE_NAME);
                     float lightRecovery = StandStatFormulas.getLightAttackRecovery(
                             stand.getAttackSpeed(), stand.getFinisherMeter());
-                    helper.assertTrue(inside.getFloat(ActionPhase.WINDUP) == outside.getFloat(ActionPhase.WINDUP)
+                    helper.assertTrue(insideMean == outsideMean
+                                    && roundsMean(outside.getFloat(ActionPhase.WINDUP), outsideMean)
+                                    && roundsMean(inside.getFloat(ActionPhase.WINDUP), insideMean)
                                     && inside.getFloat(ActionPhase.WINDUP) > 0.0F
                                     && inside.getFloat(ActionPhase.PERFORM) == lightRecovery
                                     && inside.getFloat(ActionPhase.RECOVERY) == lightRecovery * 4.0F,
                             "1.16 punched inside a host with the light attack's phases (AquaNecklacePunch): windup "
-                                    + outside.getFloat(ActionPhase.WINDUP) + ", perform " + lightRecovery
-                                    + ", recovery " + lightRecovery * 4.0F + "; the port has " + inside);
+                                    + outsideMean + " rounded at random (outside " + outside.getFloat(ActionPhase.WINDUP)
+                                    + "), perform " + lightRecovery + ", recovery " + lightRecovery * 4.0F
+                                    + "; the port has a windup mean of " + insideMean + " and " + inside);
                     LOGGER.info("R770_AQUA_PHASES_PASS inside={}", inside);
+
+                    // at a speed of 8.0 with the full bar applied, a first punch's windup mean is exactly 2, so no
+                    // rounding is left to chance and the host's timing must match outside to the tick
+                    stand.clearPossession();
+                    helper.assertTrue(!stand.isPossessing(), "Setup: the Stand did not leave the cow");
+                    power.setStamina(power.getMaxStamina());
+                    stand.getAttribute(Attributes.ATTACK_SPEED).setBaseValue(CONTROLLED_SPEED);
+                    stand.updateStrengthMultipliers();
+                    helper.assertTrue(stand.getAttackSpeed() == CONTROLLED_SPEED && firstPunchWindupMean(stand) == 2.0D,
+                            "Setup: the controlled Stand's speed is " + stand.getAttackSpeed()
+                                    + " and its first punch's windup mean " + firstPunchWindupMean(stand)
+                                    + ", not 8.0 and 2");
+                    var controlledOutside = initialPhases(helper, power, player, stand,
+                            AquaNecklaceAddon.HOST_PRESSURE_NAME);
+                    helper.assertTrue(stand.attachTo(host) && stand.isPossessing(),
+                            "Setup: the Stand did not get back into the cow");
+                    var controlledInside = initialPhases(helper, power, player, stand,
+                            AquaNecklaceAddon.HOST_PRESSURE_NAME);
+                    helper.assertTrue(controlledOutside.getFloat(ActionPhase.WINDUP) == 2.0F
+                                    && controlledInside.getFloat(ActionPhase.WINDUP)
+                                            == controlledOutside.getFloat(ActionPhase.WINDUP)
+                                    && controlledInside.getFloat(ActionPhase.PERFORM)
+                                            == controlledOutside.getFloat(ActionPhase.PERFORM)
+                                    && controlledInside.getFloat(ActionPhase.RECOVERY)
+                                            == controlledOutside.getFloat(ActionPhase.RECOVERY),
+                            "1.16 punched inside a host with the light attack's phases to the tick: at a speed of 8.0"
+                                    + " the windup is exactly 2; outside " + controlledOutside + ", inside "
+                                    + controlledInside);
+                    LOGGER.info("R775_AQUA_HOST_TIMING_PASS inside={}", controlledInside);
                 } finally {
                     try {
                         cleanup(player, power, chunks);
@@ -1426,6 +1463,15 @@ public final class AquaNecklaceGameTests {
         EntityActionInstance action = type.createActionObj();
         type.initActionFromConfig(action, helper.getLevel(), player, stand);
         return action.phasesLength;
+    }
+
+    private static double firstPunchWindupMean(AquaNecklaceEntity stand) {
+        return StandStatFormulas.getLightAttackWindupMean(stand.getAttackSpeed(), stand.getFinisherMeter(),
+                stand.guardCounter(), true);
+    }
+
+    private static boolean roundsMean(float ticks, double mean) {
+        return ticks == Math.floor(mean) || ticks == Math.ceil(mean);
     }
 
     /**
@@ -1670,6 +1716,40 @@ public final class AquaNecklaceGameTests {
                         + " crosshair moved to during the charge; the port possessed " + stand.getPossessedTarget()
                         + " (pressed " + first + ", crosshair " + second + ")");
         LOGGER.info("R770_AQUA_ENTER_TASK_TARGET_PASS");
+    }
+
+    // The press takes a host within 8 blocks at size 1; the user's body size scales that reach.
+    @GameTest(template = "empty", templateNamespace = AquaNecklaceAddon.MOD_ID, batch = BATCH,
+            timeoutTicks = FIXTURE_TIMEOUT_TICKS)
+    public static void enteringReachesByTheUsersBodySize(GameTestHelper helper) {
+        runWhereEntitiesTick(helper, chunks -> {
+            FakePlayer player = staminaPlayer(helper, "aqua-enter-size");
+            StandPower power = PowerClass.STAND.attachGet(player);
+            List<LivingEntity> spawned = new ArrayList<>();
+            try {
+                AquaNecklaceEntity stand = summonForStamina(helper, player, power);
+                Ability enter = power.getAbility(AquaNecklaceAddon.ENTER_ENTITY_NAME);
+                Cow near = stillCow(helper, new BlockPos(2, 9, 2), spawned);
+                Cow far = stillCow(helper, new BlockPos(2, 13, 2), spawned);
+                for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                    player.getAttribute(Attributes.SCALE).setBaseValue(size);
+                    aimStand(stand, new ActionTarget(near));
+                    boolean takesNear = admitted(enter, player, power);
+                    aimStand(stand, new ActionTarget(far));
+                    boolean takesFar = admitted(enter, player, power);
+                    helper.assertTrue(takesNear == (size >= 1.0D) && takesFar == (size > 1.0D),
+                            "At size " + size + " the press took the cow about 7 blocks off: " + takesNear
+                                    + ", the one about 11 blocks off: " + takesFar);
+                }
+            } finally {
+                try {
+                    cleanup(player, power, chunks);
+                } finally {
+                    spawned.forEach(LivingEntity::discard);
+                }
+            }
+            helper.succeed();
+        });
     }
 
     private static Cow stillCow(GameTestHelper helper, BlockPos at, List<LivingEntity> spawned) {

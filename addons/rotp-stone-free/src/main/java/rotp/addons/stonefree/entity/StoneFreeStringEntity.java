@@ -1,5 +1,8 @@
 package rotp.addons.stonefree.entity;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
@@ -7,6 +10,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -558,7 +562,7 @@ public final class StoneFreeStringEntity
                     // lost Stone Free hurts that user as it goes.
                     if (user != null && kind() == Kind.USER_BARRIER) {
                         DamageUtil.hurtThroughInvulTicks(
-                                user, user.damageSources().generic(), 0.12F);
+                                user, Elements.source(user, DamageTypes.GENERIC, null, null), 0.12F);
                     }
                     discard();
                 }
@@ -586,7 +590,8 @@ public final class StoneFreeStringEntity
                 if (isRangeLimited()
                         && getOriginPoint(1.0F)
                                 .distanceToSqr(position())
-                                > STRING_RANGE * STRING_RANGE) {
+                                > STRING_RANGE * STRING_RANGE
+                                        * Mth.square(StandUserSize.stand(user).rangeScale())) {
                     discard();
                 }
             }
@@ -806,7 +811,8 @@ public final class StoneFreeStringEntity
                 && stand.getUser() != null;
         if (!standWithUser
                 || toOwner.lengthSqr()
-                        < CAPTURE_HOLD_DISTANCE * CAPTURE_HOLD_DISTANCE) {
+                        < CAPTURE_HOLD_DISTANCE * CAPTURE_HOLD_DISTANCE
+                                * Mth.square(StandUserSize.stand(owner).reachScale())) {
             if (!level().isClientSide()) {
                 attached.addEffect(new MobEffectInstance(
                         ModStatusEffects.IMMOBILIZE,
@@ -845,7 +851,7 @@ public final class StoneFreeStringEntity
             LivingEntity user = resolveUser();
             if (user != null) {
                 DamageUtil.hurtThroughInvulTicks(
-                        user, user.damageSources().generic(), 0.12F);
+                        user, Elements.source(user, DamageTypes.GENERIC, null, null), 0.12F);
             }
         }
         return false;
@@ -1040,6 +1046,7 @@ public final class StoneFreeStringEntity
         float speed = boundMovementSpeed();
         int holdTicks = boundTimeAtFullLength();
         double factor = boundSpeedFactor();
+        factor *= StandUserSize.stand(owner).reachScale();
         boolean back = entityData.get(GRAPPLE_RETRACTING);
         // 1.16 updateMotionFlags with the same speed out and back: forward
         // until the mark, held at full length for timeAtFullLength, then

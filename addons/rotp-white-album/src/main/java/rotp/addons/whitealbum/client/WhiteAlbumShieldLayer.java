@@ -8,7 +8,6 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -17,17 +16,12 @@ public final class WhiteAlbumShieldLayer<
         M extends HumanoidModel<T>> extends RenderLayer<T, M>
         implements FirstPersonModelLayer {
     private final WhiteAlbumWearableModel<T> shieldModel;
-    private final ResourceLocation texture;
 
     public WhiteAlbumShieldLayer(
             RenderLayerParent<T, M> parent,
-            WhiteAlbumWearableModel<T> shieldModel,
-            boolean slim) {
+            WhiteAlbumWearableModel<T> shieldModel) {
         super(parent);
         this.shieldModel = shieldModel;
-        this.texture = slim
-                ? WhiteAlbumVisuals.SHIELD_SLIM
-                : WhiteAlbumVisuals.SHIELD_DEFAULT;
     }
 
     @Override
@@ -43,7 +37,7 @@ public final class WhiteAlbumShieldLayer<
             float netHeadYaw,
             float headPitch) {
         WhiteAlbumVisuals.RenderState state =
-                WhiteAlbumVisuals.resolve(
+                WhiteAlbumVisuals.resolveWearable(
                         entity, partialTick);
         if (state == null
                 || !state.controller().isStandBlocking()) {
@@ -51,14 +45,7 @@ public final class WhiteAlbumShieldLayer<
         }
         WhiteAlbumVisuals.prepareThirdPerson(
                 shieldModel,
-                getParentModel(),
-                entity,
-                limbSwing,
-                limbSwingAmount,
-                partialTick,
-                ageInTicks,
-                netHeadYaw,
-                headPitch);
+                getParentModel());
         WhiteAlbumVisuals.renderModel(
                 poseStack,
                 buffer,
@@ -67,7 +54,7 @@ public final class WhiteAlbumShieldLayer<
                 state.controller(),
                 shieldModel,
                 WhiteAlbumVisuals.resolveTexture(
-                        state.controller(), texture),
+                        state.controller(), WhiteAlbumVisuals.SHIELD_DEFAULT),
                 state.context());
     }
 
@@ -81,7 +68,7 @@ public final class WhiteAlbumShieldLayer<
             LivingEntityRenderer<?, ?> entityRenderer,
             float partialTick) {
         WhiteAlbumVisuals.RenderState state =
-                WhiteAlbumVisuals.resolve(
+                WhiteAlbumVisuals.resolveWearable(
                         entity, partialTick);
         if (state == null
                 || !state.controller().isStandBlocking()) {
@@ -95,7 +82,7 @@ public final class WhiteAlbumShieldLayer<
                 entity,
                 shieldModel,
                 WhiteAlbumVisuals.resolveTexture(
-                        state.controller(), texture),
+                        state.controller(), WhiteAlbumVisuals.SHIELD_DEFAULT),
                 state.context(),
                 partialTick);
     }

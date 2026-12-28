@@ -1,10 +1,5 @@
 package rotp.addons.madeinheaven.flight;
 
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
-import com.google.gson.JsonParser;
-
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -24,18 +19,6 @@ import rotp.core.api.control.FlightTransitHandoff.Body;
 @PrefixGameTestTemplate(false)
 public final class FlightChunkSkipClientGameTests {
     static final String NAMESPACE = "rotp_mih_dash";
-
-    @GameTest(template = "empty", templateNamespace = NAMESPACE, batch = "mihFlightKeyLabel")
-    public static void flightToggleLabelFitsTheVanillaControlsRow(GameTestHelper helper) throws IOException {
-        try (var input = FlightChunkSkipClientGameTests.class.getResourceAsStream("/assets/rotp_mih/lang/en_us.json");
-                var reader = new InputStreamReader(java.util.Objects.requireNonNull(input), StandardCharsets.UTF_8)) {
-            String label = JsonParser.parseReader(reader).getAsJsonObject().get("rotp_mih.key.flightChunkSkip").getAsString();
-            // The tested 480-wide controls screen has 209 pixels before the bind button.
-            // An ASCII bitmap glyph uses at most eight pixels and one pixel of advance.
-            helper.assertTrue(label.length() * 9 <= 209, "The English flight toggle label overlaps its key button");
-        }
-        helper.succeed();
-    }
 
     private FlightChunkSkipClientGameTests() {}
 

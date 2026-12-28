@@ -23,6 +23,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -35,12 +36,15 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -53,6 +57,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformCombat;
@@ -312,6 +317,7 @@ public final class UltimateHamonRulesGameTests {
      * 1.16 UltimateLifeformHamonUltimateOverdrive.Instance tick 5 drew its 32 rainbow sparks on the client with
      * CustomParticles.createUltimateHamonSparkParticles(struckEntity, getX(1.0), getY(random), getZ(1.0), 32): particles
      * that moved with the struck entity from that one point, on the user's client and on each client tracking the user.
+     * CustomParticlesHelper.createParticlesEmitter(struckEntity, RAINBOW_HAMON_SPARK, 30) let more fly from its body.
      */
     @GameTest(template = "empty", timeoutTicks = 20)
     public static void ultimateOverdriveSparksFollowTheStruckMobOnTheUserAndItsTrackers(GameTestHelper helper) {
@@ -339,6 +345,10 @@ public final class UltimateHamonRulesGameTests {
                     "1.16 drew the strike's sparks on the user's client and on each client tracking the user, on no"
                             + " other; the user got " + toUser.size() + " bursts, a tracker " + toWatcher.size()
                             + ", a player not tracking the user " + sparkBursts(stranger.sent).size());
+            long spawned = parts(userSent).stream().filter(packet -> packet instanceof ClientboundLevelParticlesPacket particles
+                    && particles.getParticle() == UltimateLifeformAddon.RAINBOW_SPARK.get()).count();
+            helper.assertTrue(spawned == 0L, "1.16 let sparks fly from the struck mob's body for 30 ticks"
+                    + " (createParticlesEmitter), not all at once from one point; the user got " + spawned + " such bursts");
             for (UltimateSparkBurstPayload burst : List.of(toUser.get(0), toWatcher.get(0))) {
                 helper.assertTrue(burst.entityId() == ahead.getId() && burst.count() == 32
                                 && Math.abs(burst.x() - ahead.getX(1.0D)) < 1.0E-6D
@@ -346,7 +356,19 @@ public final class UltimateHamonRulesGameTests {
                                 && burst.y() >= ahead.getY() && burst.y() <= ahead.getY(1.0D),
                         "1.16 made the 32 sparks follow the struck mob from (getX(1.0), getY(random), getZ(1.0)); got "
                                 + burst + " for the mob " + ahead.getId() + " at " + ahead.position());
+                helper.assertTrue(burst.emitterTicks() == 30 && burst.fxScale() == 1.0F,
+                        "1.16 let sparks of the natural size fly from the struck mob for 30 ticks; got " + burst);
             }
+            user.getAttribute(Attributes.SCALE).setBaseValue(2.0D);
+            user.refreshDimensions();
+            data.addHamonCharge(3_000);
+            ahead.setHealth(ahead.getMaxHealth());
+            user.lookAt(EntityAnchorArgument.Anchor.EYES, ahead.getBoundingBox().getCenter());
+            userSent.clear();
+            UltimateLifeformCombat.tickHeld(user, data, UltimateLifeformSpec.ULTIMATE_HAMON_OVERDRIVE, 5);
+            List<UltimateSparkBurstPayload> large = sparkBursts(userSent);
+            helper.assertTrue(large.size() == 1 && large.get(0).emitterTicks() == 30 && large.get(0).fxScale() == 2.0F,
+                    "the sparks of a user twice as large are twice as large; got " + large);
         }
         finally {
             tracked.seenBy.remove(watcher.connection);
@@ -382,7 +404,8 @@ public final class UltimateHamonRulesGameTests {
             UltimateLifeformCombat.tickHeld(user, data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, 2);
             List<UltimateSparkBurstPayload> toUser = sparkBursts(userSent);
             helper.assertTrue(toUser.size() == 1 && toUser.get(0).entityId() == cow.getId()
-                            && toUser.get(0).count() == 8 && sparkBursts(watcher.sent).isEmpty(),
+                            && toUser.get(0).count() == 8 && toUser.get(0).emitterTicks() == 0
+                            && sparkBursts(watcher.sent).isEmpty(),
                     "1.16 drew the barrage's 8 sparks on the user's client alone, following the hit mob; the user got "
                             + toUser + ", a tracker " + sparkBursts(watcher.sent));
         }
@@ -395,7 +418,7 @@ public final class UltimateHamonRulesGameTests {
         helper.succeed();
     }
 
-    private static List<UltimateSparkBurstPayload> sparkBursts(List<Packet<?>> sent) {
+    private static List<Packet<?>> parts(List<Packet<?>> sent) {
         List<Packet<?>> parts = new ArrayList<>();
         for (Packet<?> packet : sent) {
             if (packet instanceof ClientboundBundlePacket bundle) {
@@ -405,8 +428,12 @@ public final class UltimateHamonRulesGameTests {
                 parts.add(packet);
             }
         }
+        return parts;
+    }
+
+    private static List<UltimateSparkBurstPayload> sparkBursts(List<Packet<?>> sent) {
         List<UltimateSparkBurstPayload> found = new ArrayList<>();
-        for (Packet<?> part : parts) {
+        for (Packet<?> part : parts(sent)) {
             if (part instanceof ClientboundCustomPayloadPacket custom
                     && custom.payload() instanceof UltimateSparkBurstPayload burst) {
                 found.add(burst);
@@ -482,7 +509,7 @@ public final class UltimateHamonRulesGameTests {
     }
 
     private static boolean boundTo(ClientboundSoundEntityPacket sound, ServerPlayer listener) {
-        return sound.getId() == listener.getId() && sound.getSource() == listener.getSoundSource()
+        return sound.getId() == listener.getId() && sound.getSource() == SoundSource.VOICE
                 && sound.getVolume() == 1.0F && sound.getPitch() == 1.0F;
     }
 
@@ -568,6 +595,111 @@ public final class UltimateHamonRulesGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void ultimateBarrageAttacksTheDecodedDragonHead(GameTestHelper helper) {
+        barrageOnDragonHead(helper, UltimateLifeformSpec.ULTIMATE_BARRAGE, "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f31");
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void ultimateHamonBarrageAttacksTheDecodedDragonHead(GameTestHelper helper) {
+        barrageOnDragonHead(helper, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, "b2d1e3f4-0b1d-4c2e-8f3a-5b6c7d8e9f32");
+    }
+
+    // Both 1.16 holdTick methods attacked the raw crosshair entity. Only a living entity took the extra hit.
+    private static void barrageOnDragonHead(GameTestHelper helper, UltimateLifeformSpec spec, String uuid) {
+        Holder holder = holder(helper, spec.id, uuid);
+        ServerPlayer player = holder.player;
+        ServerLevel level = helper.getLevel();
+        BarrageDragon dragon = new BarrageDragon(level);
+        List<Entity> blows = new ArrayList<>();
+        Consumer<AttackEntityEvent> record = event -> {
+            if (event.getEntity() == player) {
+                blows.add(event.getTarget());
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, AttackEntityEvent.class, record);
+        try {
+            // Only the head is in reach. Put the body above the user to stay in the test's loaded chunk.
+            dragon.setPos(player.position().add(0, 12, 0));
+            helper.assertTrue(level.addFreshEntity(dragon), "Could not add the barrage target");
+            for (EnderDragonPart part : dragon.getSubEntities()) {
+                part.setPos(dragon.position());
+            }
+            dragon.head.setPos(player.getEyePosition().add(2, -0.5, 0));
+            helper.assertTrue(player.canInteractWithEntity(dragon.head, 1.0D)
+                            && !player.canInteractWithEntity(dragon, 1.0D),
+                    "Only the dragon head should be in reach");
+            var aim = LivingComponentAction.getComponent(player).entityAim;
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buf, new ActionTarget(dragon.head));
+                ActionTarget wire = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.decode(buf);
+                aim.setTargetFromClient(wire, level);
+                helper.assertTrue(wire.getEntity() == null && aim.isClientEntityMissing()
+                                && level.getPartEntities().contains(dragon.head),
+                        "Expected an unresolved client ID for a live dragon head");
+            }
+            finally {
+                buf.release();
+            }
+            UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.BLADE_BARRAGE, 1);
+            helper.assertTrue(blows.isEmpty() && dragon.partCalls == 0 && dragon.ownerCalls == 0,
+                    "Blade Barrage must not opt into part targeting");
+            boolean hamon = spec == UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE;
+            if (hamon) {
+                holder.data.addHamonCharge(40);
+                // On hit five, applying the extra living-only effect to the owner would burn it.
+                for (int i = 0; i < 4; i++) {
+                    holder.data.countHamonBarrageHit();
+                }
+            }
+            int charge = holder.data.getHamonCharge();
+            float health = dragon.getHealth();
+            UltimateLifeformCombat.tickHeld(player, holder.data, spec, 1);
+            helper.assertTrue(blows.size() == 1 && blows.getFirst() == dragon.head,
+                    spec.id + " must attack the decoded dragon head exactly once, got " + blows);
+            helper.assertTrue(dragon.partCalls == 1 && dragon.lastPart == dragon.head && dragon.ownerCalls == 0
+                            && dragon.getHealth() < health && !dragon.hasEffect(UltimateLifeformAddon.HAMON_SPREAD),
+                    spec.id + " expected only a damaging head hit, got " + dragon.partCalls + " part and "
+                            + dragon.ownerCalls + " direct owner calls");
+            helper.assertTrue(holder.data.getHamonCharge() == charge - (hamon ? 20 : 0)
+                            && (!hamon || holder.data.countHamonBarrageHit() == 6),
+                    spec.id + " changed the drain or the nonliving hit count");
+            helper.assertTrue(aim.isClientEntityMissing() && UltimateLifeformCombat.crosshairTarget(player).isEmpty(level),
+                    spec.id + " leaked the part into ordinary power targeting");
+        }
+        finally {
+            NeoForge.EVENT_BUS.unregister(record);
+            dragon.discard();
+            holder.close();
+        }
+        helper.succeed();
+    }
+
+    // A second hit can be hidden by the hurt cooldown. Count both entry points before vanilla checks it.
+    private static final class BarrageDragon extends EnderDragon {
+        private int ownerCalls;
+        private int partCalls;
+        private EnderDragonPart lastPart;
+
+        BarrageDragon(ServerLevel level) {
+            super(EntityType.ENDER_DRAGON, level);
+        }
+
+        @Override
+        public boolean hurt(EnderDragonPart part, DamageSource source, float damage) {
+            partCalls++;
+            lastPart = part;
+            return super.hurt(part, source, damage);
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float damage) {
+            ownerCalls++;
+            return super.hurt(source, damage);
+        }
+    }
+
     /*
      * 1.16 UltimateLifeformHamonBarrage.holdTick: the crosshair target of the tick; the player's own attack with the
      * hurt cooldown put back, then a plain 3 Hamon hit under the cooldown; the burn on every fifth entity hit; at a
@@ -596,7 +728,7 @@ public final class UltimateHamonRulesGameTests {
         float first = cow.getMaxHealth() - cow.getHealth();
         helper.assertTrue(first >= 3.0F,
                 "1.16 hit the crosshair mob with the player's attack and a raw 3 Hamon (not 3 x 0.2); lost " + first);
-        helper.assertTrue(holder.notified.contains(ModSoundEvents.HAMON_SPARK.get().getLocation() + " master 1.0 1.0"),
+        helper.assertTrue(holder.notified.contains(ModSoundEvents.HAMON_SPARK.get().getLocation() + " ambient 1.0 1.0"),
                 "1.16 played the spark sound for the user on each barrage tick; notified " + holder.notified);
         player.tickCount = 3;
         UltimateLifeformCombat.tickHeld(player, holder.data, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE, 3);
@@ -622,7 +754,7 @@ public final class UltimateHamonRulesGameTests {
                 "1.16 broke a soft crosshair block in the Ultimate Hamon Barrage");
         long swings = holder.notified.stream()
                 .filter(line -> line.equals(ModSoundEvents.STAND_PUNCH_BARRAGE_SWING.get().getLocation()
-                        + " master 1.0 1.0"))
+                        + " player 1.0 1.0"))
                 .count();
         helper.assertTrue(swings == 3,
                 "1.16 played the barrage swing for the user every 2nd tick: on 3 of the ticks 2 to 7; got "

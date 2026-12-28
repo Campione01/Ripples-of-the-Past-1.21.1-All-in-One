@@ -3,6 +3,7 @@ package rotp.addons.sexpistols;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -34,7 +35,13 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
@@ -123,6 +130,84 @@ public final class RevolverProtectionGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", templateNamespace = "rotp_revolver_protection", batch = "revolverKickContacts",
+            timeoutTicks = 80 + GameTestChunkTickets.WAIT_TICKS)
+    public static void kicksCheckTheOutgoingStep(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            kickedShot(h, 4, false);
+            kickedShot(h, 4, true);
+            kickedShot(h, 10, false);
+            h.succeed();
+        });
+    }
+
+    private static void kickedShot(GameTestHelper helper, int distance, boolean blocked) {
+        var level = helper.getLevel();
+        var owner = player(helper, "kick-" + distance + blocked, 2);
+        var target = EntityType.VILLAGER.create(level);
+        var wall = BlockPos.containing(owner.getEyePosition().add(2, 0, 3.45));
+        var old = level.getBlockState(wall);
+        var impacts = new java.util.ArrayList<net.minecraft.world.phys.HitResult>();
+        var damage = new java.util.ArrayList<Float>();
+        Consumer<ProjectileImpactEvent> impact = event -> {
+            if (event.getProjectile().getOwner() == owner) impacts.add(event.getRayTraceResult());
+        };
+        Consumer<LivingDamageEvent.Post> hurt = event -> {
+            if (event.getEntity() == target) damage.add(event.getNewDamage());
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, ProjectileImpactEvent.class, impact);
+        NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, LivingDamageEvent.Post.class, hurt);
+        try {
+            prepareOwner(helper, owner, ShotMode.KICKED);
+            var swarm = SexPistolsAttachments.coordinator(owner);
+            swarm.cycleTargetMode(owner, false); // FRIENDLY to ALL
+            var member = swarm.selectedMember(level);
+            var bullet = fire(helper, owner);
+            Vec3 bend = bullet.position().add(bullet.getDeltaMovement().normalize().scale(3));
+            helper.assertTrue(swarm.toggleSelectedMove(level, owner, bend), "Scout did not deploy");
+            member.setPos(bend);
+            target.setNoAi(true);
+            target.setNoGravity(true);
+            target.setPos(bend.add(distance, -target.getBbHeight() / 2, 0));
+            target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(400);
+            target.setHealth(400);
+            helper.assertTrue(level.addFreshEntity(target), "Villager did not join");
+            helper.assertTrue(swarm.toggleForcedTarget(owner, target, null, 1) == SexPistolsCoordinator.ForcedToggle.ADDED,
+                    "Forced target was not set");
+            if (blocked) level.setBlockAndUpdate(wall, Blocks.STONE.defaultBlockState());
+            float before = target.getHealth();
+            bullet.tick();
+            if (distance == 10) {
+                helper.assertTrue(bullet.isAlive() && impacts.size() == 1 && target.getHealth() == before
+                                && Math.abs(bullet.position().distanceTo(bullet.getStartingPos())
+                                        - bullet.getDeltaMovement().length() / bullet.ballisticDrag()) < 1E-6,
+                        "The far shot must move once after its kick");
+                bullet.tick();
+            }
+            helper.assertTrue(!bullet.isAlive() && impacts.size() == 2
+                            && impacts.getFirst() instanceof EntityHitResult kick && kick.getEntity() == member,
+                    "Expected a kick then one impact, got " + impacts);
+            if (blocked) {
+                helper.assertTrue(impacts.getLast() instanceof BlockHitResult hit && hit.getBlockPos().equals(wall)
+                                && target.getHealth() == before && damage.isEmpty(), "Shot passed the nearer wall");
+            }
+            else {
+                helper.assertTrue(impacts.getLast() instanceof EntityHitResult hit && hit.getEntity() == target
+                                && damage.size() == 1 && damage.getFirst() > 0 && target.getHealth() < before
+                                && target.getLastDamageSource().getDirectEntity() == bullet,
+                        "Expected one bullet hit at " + distance + ", damage " + damage + ", health " + target.getHealth());
+            }
+        }
+        finally {
+            NeoForge.EVENT_BUS.unregister(impact);
+            NeoForge.EVENT_BUS.unregister(hurt);
+            if (blocked) level.setBlockAndUpdate(wall, old);
+            target.discard();
+            SexPistolsAttachments.coordinator(owner).cleanup(level, owner);
+            disconnect(owner);
+        }
+    }
+
     private static float shootCow(GameTestHelper helper, ShotMode mode, ArmorMode armorMode) {
         ServerPlayer owner = player(helper, "prot-" + mode.ordinal() + armorMode.ordinal(), 2);
         Cow target = EntityType.COW.create(helper.getLevel());
@@ -150,7 +235,7 @@ public final class RevolverProtectionGameTests {
                             && toughness == (armorMode == ArmorMode.NONE ? 0.0D : 2.0D),
                     "Equipment fixture did not apply equal diamond armor: " + armor + ", " + toughness);
             RevolverBulletEntity bullet = fire(helper, owner);
-            // A kick consumes its first movement segment; compare armor at the next trace.
+            // Keep the kicked armor comparison on the second outgoing segment.
             placeOnFlight(target, bullet, mode == ShotMode.KICKED ? 12.0D : 4.0D);
             assertInOriginChunk(helper, target.position(), "The target");
             if (mode == ShotMode.KICKED) {

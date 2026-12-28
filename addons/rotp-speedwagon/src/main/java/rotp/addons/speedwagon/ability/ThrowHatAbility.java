@@ -100,7 +100,7 @@ public final class ThrowHatAbility
                     null,
                     user,
                     ModSoundEvents.BLADE_HAT_THROW.get(),
-                    SoundSource.AMBIENT,
+                    SoundSource.PLAYERS,
                     1.0F,
                     1.0F
                             + (level().random.nextFloat() - 0.5F)

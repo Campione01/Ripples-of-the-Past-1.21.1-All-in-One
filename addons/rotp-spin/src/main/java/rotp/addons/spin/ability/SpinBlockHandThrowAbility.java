@@ -7,6 +7,8 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
+import rotp.addons.spin.cholla.ChollaContent;
+import rotp.addons.spin.cholla.ChollaLessons;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.entity.SpunBlockEntity;
 import rotp.core.powersystem.Power;
@@ -25,7 +27,8 @@ public final class SpinBlockHandThrowAbility extends SpinActionAbility {
     }
 
     private static boolean canThrow(ItemStack stack) {
-        return !stack.isEmpty() && stack.getItem() instanceof BlockItem
+        return !stack.isEmpty() && stack.getItem() instanceof BlockItem block
+                && (block.getBlock() != ChollaContent.CACTUS.get() || ChollaLessons.canThrow())
                 && stack.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).equals(ItemContainerContents.EMPTY)
                 && !stack.has(DataComponents.BLOCK_ENTITY_DATA);
     }

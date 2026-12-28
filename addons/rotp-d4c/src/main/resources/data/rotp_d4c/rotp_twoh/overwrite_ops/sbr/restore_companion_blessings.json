@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "corpse",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["mob"],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 30,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_d4c:custody"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "none"
+}

@@ -8,24 +8,19 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.entity.decoration.BlockAttachedEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
-import net.minecraft.world.entity.vehicle.AbstractMinecart;
-import net.minecraft.world.entity.vehicle.Boat;
-import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.entity.PartEntity;
 import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.overwrite.OverwriteAvailability;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
@@ -37,17 +32,16 @@ import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Kind;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.RealmPrice;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Target;
+import rotp.addons.twoh.overwrite.OverwriteReach;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
+import rotp.addons.twoh.overwrite.stand.StandOverwrites;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class TwohProjectileOverwrites {
-    private static final TagKey<EntityType<?>> OBJECTS = TagKey.create(Registries.ENTITY_TYPE,
-            TheWorldOverHeavenAddon.id("overwrite/objects"));
     private static final TagKey<EntityType<?>> IMMUNE = TagKey.create(Registries.ENTITY_TYPE,
             TheWorldOverHeavenAddon.id("overwrite/immune"));
-    private static final double CONTACT_REACH = 2;
     private static RealmPricing realmPricing = (player, target, mode, permanent) -> new RealmQuote(1, Optional.empty());
 
     private TwohProjectileOverwrites() {}
@@ -85,38 +79,38 @@ public final class TwohProjectileOverwrites {
         if (entity instanceof ItemEntity) {
             return Target.ITEM_ENTITY;
         }
-        if (entity instanceof Boat || entity instanceof AbstractMinecart || entity instanceof PrimedTnt
-                || entity instanceof EndCrystal || entity.getType().is(OBJECTS)) {
+        // What stands free by itself; a frame or a knot hangs where it is anyway.
+        if (OverwriteReach.isObject(entity) && (entity.isPickable() || entity instanceof PrimedTnt)
+                && !(entity instanceof BlockAttachedEntity || entity instanceof PartEntity<?>)) {
             return Target.OBJECT;
         }
         return null;
     }
 
-    public static @Nullable Entity aimTarget(ServerPlayer player, StandEntity stand, OverwriteOperationDefinition definition) {
-        Entity aiming = aiming(player, stand);
-        Vec3 from = aiming.getEyePosition();
-        double reach = from.distanceTo(stand.getEyePosition()) + CONTACT_REACH + 1;
-        Vec3 to = from.add(aiming.getViewVector(1).scale(reach));
-        var level = player.serverLevel();
-        Vec3 clipped = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, aiming))
-                .getLocation();
-        var hit = ProjectileUtil.getEntityHitResult(level, aiming, from, clipped, new AABB(from, clipped).inflate(1),
-                entity -> targetKind(entity) != null && inContact(player, stand, entity)
-                        && (definition.handler() == Handler.RESTORE_TRUTH
-                                ? TwohProjectileStasis.restorable(player, entity) != null
-                                : definition.targets().contains(targetKind(entity))), 0.15F);
-        return hit == null ? null : hit.getEntity();
-    }
-
     public static Plan prepare(ServerPlayer player, StandEntity stand, @Nullable Entity target,
             OverwriteOperationDefinition definition, double magnitude, String option, String shape, boolean permanent) {
-        return prepare(player, stand, target, definition, magnitude, option, shape, permanent,
+        return prepare(player, stand, target, definition, magnitude, option, shape, permanent, 0,
+                TwohOverwritePlans.objectReach());
+    }
+
+    /** @param reachBlocks how near to it the Stand has to be, as it is asked and as it is written */
+    static Plan prepare(ServerPlayer player, StandEntity stand, @Nullable Entity target,
+            OverwriteOperationDefinition definition, double magnitude, String option, String shape, boolean permanent,
+            int holdSeconds, double reachBlocks) {
+        return prepare(player, stand, target, definition, magnitude, option, shape, permanent, holdSeconds, reachBlocks,
                 caster -> TwohCorpseLimits.limitsFor(caster, definition.id()));
     }
 
     static Plan prepare(ServerPlayer player, StandEntity stand, @Nullable Entity target,
             OverwriteOperationDefinition definition, double magnitude, String option, String shape, boolean permanent,
             Function<ServerPlayer, Limits> resolveLimits) {
+        return prepare(player, stand, target, definition, magnitude, option, shape, permanent, 0,
+                TwohOverwritePlans.objectReach(), resolveLimits);
+    }
+
+    private static Plan prepare(ServerPlayer player, StandEntity stand, @Nullable Entity target,
+            OverwriteOperationDefinition definition, double magnitude, String option, String shape, boolean permanent,
+            int holdSeconds, double reachBlocks, Function<ServerPlayer, Limits> resolveLimits) {
         var rules = TwohOverwriteView.rules();
         if (!rules.allowProjectileOverwrite()) {
             return Plan.refuse(Code.DISABLED);
@@ -133,7 +127,7 @@ public final class TwohProjectileOverwrites {
                 return Plan.refuse(Code.ALREADY_EXISTS);
             }
             return Plan.ready(player, TwohInviolability.openingCost(player, definition), List.of(player),
-                    () -> TwohInviolability.start(player, stand, definition, resolveLimits));
+                    () -> TwohInviolability.start(player, stand, definition, resolveLimits, holdSeconds));
         }
         if (definition.handler() != Handler.PROJECTILE) {
             return Plan.refuse(Code.WRONG_TARGET);
@@ -160,7 +154,7 @@ public final class TwohProjectileOverwrites {
         if (code != Code.OK) {
             return Plan.refuse(code);
         }
-        if (!inContact(player, stand, target)) {
+        if (!inContact(player, stand, target, reachBlocks)) {
             return Plan.refuse(Code.OUT_OF_REACH);
         }
         if (TwohProjectileStasis.state(target) != null) {
@@ -172,7 +166,7 @@ public final class TwohProjectileOverwrites {
             if (!withinStasisQuota(player, resolveLimits.apply(player))) {
                 return Plan.refuse(Code.LIMIT_REACHED);
             }
-            return Plan.ready(player, cost, List.of(target), () -> inContact(player, stand, target)
+            return Plan.ready(player, cost, List.of(target), () -> inContact(player, stand, target, reachBlocks)
                     && withinStasisQuota(player, resolveLimits.apply(player))
                     && TwohProjectileStasis.freeze(player, target, definition.id(), cost, realm.binding()));
         }
@@ -180,7 +174,8 @@ public final class TwohProjectileOverwrites {
             return Plan.refuse(Code.WRONG_TARGET);
         }
         return Plan.ready(player, cost, List.of(projectile), () -> {
-            if (!inContact(player, stand, projectile) || !redirectable(projectile) || areaRadius(resolveLimits.apply(player)) > 0) {
+            if (!inContact(player, stand, projectile, reachBlocks) || !redirectable(projectile)
+                    || areaRadius(resolveLimits.apply(player)) > 0) {
                 return false;
             }
             redirect(player, stand, projectile);
@@ -190,6 +185,12 @@ public final class TwohProjectileOverwrites {
 
     public static Plan prepareRestore(ServerPlayer player, StandEntity stand, @Nullable Entity target,
             OverwriteOperationDefinition definition, @Nullable UUID record, boolean permanent) {
+        return prepareRestore(player, stand, target, definition, record, permanent, TwohOverwritePlans.objectReach());
+    }
+
+    /** @param reachBlocks as in {@link #prepare} */
+    static Plan prepareRestore(ServerPlayer player, StandEntity stand, @Nullable Entity target,
+            OverwriteOperationDefinition definition, @Nullable UUID record, boolean permanent, double reachBlocks) {
         if (definition.handler() != Handler.RESTORE_TRUTH || target == null || !target.isAlive()) {
             return Plan.refuse(Code.TARGET_LOST);
         }
@@ -197,15 +198,15 @@ public final class TwohProjectileOverwrites {
         if (enabled != Code.OK) {
             return Plan.refuse(enabled);
         }
-        if (!inContact(player, stand, target)) {
+        if (!inContact(player, stand, target, reachBlocks)) {
             return Plan.refuse(Code.OUT_OF_REACH);
         }
         var state = TwohProjectileStasis.restorable(player, target);
         if (state == null || !state.id().equals(record)) {
-            return Plan.refuse(Code.NO_PERMISSION);
+            return Plan.refuse(Code.ALREADY_EXISTS);
         }
         return Plan.ready(player, 0, List.of(target),
-                () -> inContact(player, stand, target) && TwohProjectileStasis.restore(target, state.id()));
+                () -> inContact(player, stand, target, reachBlocks) && TwohProjectileStasis.restore(target, state.id()));
     }
 
     public static boolean apply(ServerPlayer player, Plan plan) {
@@ -235,16 +236,17 @@ public final class TwohProjectileOverwrites {
         });
     }
 
-    private static boolean inContact(ServerPlayer player, StandEntity stand, Entity target) {
+    private static boolean inContact(ServerPlayer player, StandEntity stand, Entity target, double reachBlocks) {
         return target.isAlive() && !target.isSpectator() && stand.isAlive() && target.level() == player.level()
-                && target.getBoundingBox().distanceToSqr(stand.getEyePosition()) <= CONTACT_REACH * CONTACT_REACH
-                && stand.hasLineOfSight(target);
+                && stand.level() == target.level()
+                && OverwriteReach.reaches(stand, target.getBoundingBox(), reachBlocks);
     }
 
     private static boolean withinStasisQuota(ServerPlayer player, Limits limits) {
         long stasis = TwohProjectileStasis.authoredCount(player);
         double cap = limits.number("max_concurrent", 8);
-        return stasis < cap && !OverwriteStates.authorLimitReached(player, stasis);
+        return stasis < cap && !OverwriteStates.authorLimitReached(player,
+                stasis + StandOverwrites.authored(player).size());
     }
 
     private static boolean redirectable(Projectile projectile) {

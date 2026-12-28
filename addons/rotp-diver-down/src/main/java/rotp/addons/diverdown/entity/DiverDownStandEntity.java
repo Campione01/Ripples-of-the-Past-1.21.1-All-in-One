@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -14,6 +15,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -115,8 +117,8 @@ public final class DiverDownStandEntity extends StandEntity {
                     || !DiverDownAuthority.canAffect(
                             owner, target, this)
                     || target.distanceToSqr(owner)
-                            > EMBEDDED_TARGET_MAX_DISTANCE
-                                    * EMBEDDED_TARGET_MAX_DISTANCE
+                            > Mth.square(EMBEDDED_TARGET_MAX_DISTANCE
+                                    * StandUserSize.stand(owner).rangeScale())
                     || isBeingRetracted()) {
                 clearEmbeddedTarget();
                 target = null;

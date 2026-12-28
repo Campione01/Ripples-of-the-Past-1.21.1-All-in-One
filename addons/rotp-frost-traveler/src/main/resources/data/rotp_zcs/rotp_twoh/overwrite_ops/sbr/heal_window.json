@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["self", "player"],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 1,
+  "options": ["shorten", "extend", "end"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_zcs:cream_starter",
+    "option_intents": {"shorten": "hostile", "extend": "beneficial", "end": "hostile"}
+  },
+  "voice": "release",
+  "realm_price": "none",
+  "category": "living"
+}

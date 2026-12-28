@@ -1,0 +1,32 @@
+{
+  "fallback": "minecraft:empty",
+  "elements": [
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "rotp_sbr_extras:camp/abandoned_villager_camp",
+        "processors": "minecraft:empty",
+        "projection": "rigid"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "rotp_sbr_extras:camp/abandoned_villager_camp",
+        "processors": "rotp_sbr_extras:camp/frontier",
+        "projection": "rigid"
+      }
+    },
+    {
+      "weight": 1,
+      "element": {
+        "element_type": "minecraft:single_pool_element",
+        "location": "rotp_sbr_extras:camp/abandoned_villager_camp",
+        "processors": "rotp_sbr_extras:camp/race",
+        "projection": "rigid"
+      }
+    }
+  ]
+}

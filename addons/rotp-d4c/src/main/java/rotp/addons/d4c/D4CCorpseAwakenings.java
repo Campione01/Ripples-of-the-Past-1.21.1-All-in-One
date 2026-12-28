@@ -26,21 +26,18 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
-import top.theillusivec4.curios.api.CuriosApi;
 
 /**
- * Stands awakened by the Saint's Corpse (owner 2026-11-25; R773 corpse design, section 8), only for a player with no
- * Stand: the left arm with the Spin power gives Tusk ACT1, the absorbed heart gives D4C, both at half health or below;
- * each eye can seal the Stand of a Stand user dying near its carrier (or of its carrier) and give it to the next
- * Standless player who absorbs it. Stands move through the core's contextual transitions, as discs do. The Resolve
- * start is shown by its particles only: the Resolve effect would hand out a Resolve level that was not earned.
+ * Stands awakened by the Saint's Corpse in a Standless player or companion. The left arm with the Spin power gives
+ * Tusk ACT1, the absorbed heart gives D4C, both at half health or below. The left eye can seal a dying user's Stand
+ * and give it to the next Standless recipient who absorbs it. Stands move through the core's contextual transitions,
+ * as discs do. Only particles show the Resolve start. The effect would grant an unearned Resolve level.
  */
 @EventBusSubscriber(modid = D4CAddon.MOD_ID)
 public final class D4CCorpseAwakenings {
@@ -59,13 +56,17 @@ public final class D4CCorpseAwakenings {
         if (!player.isAlive() || player.isSpectator() || hasStand(player) || !underHalf(player)) {
             return;
         }
-        if (D4CSaintCorpse.hasPart(player, D4CSaintCorpse.id(D4CAddon.SAINT_CORPSE_LEFT_ARM.get()))
-                && hasSpin(player)
-                && grant(player, StandInstance.fromExistingStandId(TUSK), D4CAddon.SAINT_CORPSE_LEFT_ARM.getId())) {
+        atHalfHealth(player, D4CSaintCorpse.hasPart(player, D4CAddon.SAINT_CORPSE_LEFT_ARM.getId()),
+                D4CSaintCorpse.hasAbsorbed(player, D4CAddon.SAINT_CORPSE_HEART.get()));
+    }
+
+    static void atHalfHealth(LivingEntity holder, boolean hasLeftArm, boolean absorbedHeart) {
+        if (hasLeftArm && hasSpin(holder)
+                && grant(holder, StandInstance.fromExistingStandId(TUSK), D4CAddon.SAINT_CORPSE_LEFT_ARM.getId())) {
             return;
         }
-        if (D4CSaintCorpse.hasAbsorbed(player, D4CAddon.SAINT_CORPSE_HEART.get())) {
-            grant(player, StandInstance.fromExistingStandId(D4CAddon.D4C.getId()), D4CAddon.SAINT_CORPSE_HEART.getId());
+        if (absorbedHeart) {
+            grant(holder, StandInstance.fromExistingStandId(D4CAddon.D4C.getId()), D4CAddon.SAINT_CORPSE_HEART.getId());
         }
     }
 
@@ -74,14 +75,20 @@ public final class D4CCorpseAwakenings {
         if (event.getEntity() instanceof ServerPlayer player && event.getNewDamage() > 0.0F) {
             check(player);
         }
+        // A companion crosses half health on the hit too, not only on its next 20-tick scan.
+        else if (event.getNewDamage() > 0.0F && event.getEntity().isAlive()
+                && D4CCompanions.isCompanion(event.getEntity()) && !hasStand(event.getEntity())
+                && underHalf(event.getEntity())) {
+            D4CCompanions.scan(event.getEntity());
+        }
     }
 
     static boolean underHalf(LivingEntity entity) {
         return entity.getHealth() <= entity.getMaxHealth() * D4CConfig.awakenHealthFraction();
     }
 
-    static boolean hasStand(Player player) {
-        StandPower power = PowerClass.STAND.get(player);
+    static boolean hasStand(LivingEntity holder) {
+        StandPower power = PowerClass.STAND.get(holder);
         return power != null && power.getStandInstance().isPresent();
     }
 
@@ -103,34 +110,36 @@ public final class D4CCorpseAwakenings {
         }
     }
 
-    /** Gives a Standless player the Stand through the disc's path and shows the Resolve start. */
-    static boolean grant(ServerPlayer player, @Nullable StandInstance stand, ResourceLocation source) {
-        if (stand == null || StandUtil.isStandBanned(stand.getStandType(), false)) {
+    /** All three companion routes share the same mob rules and contextual ownership change. */
+    static boolean grant(LivingEntity holder, @Nullable StandInstance stand, ResourceLocation source) {
+        if (!(holder.level() instanceof ServerLevel level) || stand == null || !stand.standExists()
+                || StandUtil.isStandBanned(stand.getStandType(), false)
+                || !(holder instanceof ServerPlayer) && !D4CCompanionAwakening.allows(holder, stand.getStandId())) {
             return false;
         }
-        PowerClass.STAND.attachPower(player);
-        StandPower power = PowerClass.STAND.get(player);
+        StandPower power = PowerClass.STAND.attachGet(holder);
         if (power == null || power.getStandInstance().isPresent()) {
             return false;
         }
-        if (!StandPowerTransitions.insert(power, stand, new StandPowerTransitions.TransitionContext(source, player))
+        if (!StandPowerTransitions.insert(power, stand, new StandPowerTransitions.TransitionContext(source, holder))
                 .applied()) {
             return false;
         }
-        resolveStart(player);
-        player.sendSystemMessage(Component.translatable("message.rotp_d4c.corpse.awakened",
-                stand.getStandName(false)).withStyle(ChatFormatting.GOLD));
+        resolveStart(level, holder);
+        if (holder instanceof ServerPlayer player) {
+            player.sendSystemMessage(Component.translatable("message.rotp_d4c.corpse.awakened",
+                    stand.getStandName(false)).withStyle(ChatFormatting.GOLD));
+        }
         return true;
     }
 
-    private static void resolveStart(ServerPlayer player) {
-        ServerLevel level = player.serverLevel();
-        level.sendParticles(ModParticles.RESOLVE.get(), player.getX(), player.getY(0.6D), player.getZ(),
+    private static void resolveStart(ServerLevel level, LivingEntity holder) {
+        level.sendParticles(ModParticles.RESOLVE.get(), holder.getX(), holder.getY(0.6D), holder.getZ(),
                 48, 1.0D, 0.8D, 1.0D, 0.0D);
-        level.sendParticles(D4CAddon.GOLD_LIGHT.get(), player.getX(), player.getY(0.6D), player.getZ(),
+        level.sendParticles(D4CAddon.GOLD_LIGHT.get(), holder.getX(), holder.getY(0.6D), holder.getZ(),
                 30, 0.5D, 0.8D, 0.5D, 0.02D);
-        level.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.BEACON_ACTIVATE,
-                SoundSource.PLAYERS, 0.8F, 1.4F);
+        level.playSound(null, holder.getX(), holder.getY(), holder.getZ(), SoundEvents.BEACON_ACTIVATE,
+                holder.getSoundSource(), 0.8F, 1.4F);
     }
 
     // ------------------------------------------------------------------ the eyes
@@ -204,12 +213,8 @@ public final class D4CCorpseAwakenings {
         var inventory = player.getInventory();
         Stream<ItemStack> carried = IntStream.range(0, inventory.getContainerSize())
                 .mapToObj(inventory::getItem).filter(stack -> usableEmptyEyes(player, stack));
-        Stream<ItemStack> worn = CuriosApi.getCuriosInventory(player)
-                .stream().flatMap(handler -> handler.findCurios(stack -> usableEmptyEyes(player, stack)).stream())
-                .map(curio -> curio.stack());
-        Stream<ItemStack> nearbyInventory = Stream.of(D4CCorpseSlots.stack(player, D4CAddon.SAINT_CORPSE_LEFT_EYE.get()),
-                player.containerMenu.getCarried()).filter(stack -> usableEmptyEyes(player, stack));
-        return Stream.concat(Stream.concat(carried, worn), nearbyInventory)
+        Stream<ItemStack> cursor = Stream.of(player.containerMenu.getCarried()).filter(stack -> usableEmptyEyes(player, stack));
+        return Stream.concat(carried, cursor)
                 .min(Comparator.comparing(stack -> stack.get(D4CSaintCorpse.TOKEN.get()),
                         Comparator.nullsLast(Comparator.naturalOrder())))
                 .orElse(ItemStack.EMPTY);

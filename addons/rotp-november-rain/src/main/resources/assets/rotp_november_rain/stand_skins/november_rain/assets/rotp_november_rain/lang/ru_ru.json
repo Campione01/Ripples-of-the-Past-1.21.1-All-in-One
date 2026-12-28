@@ -1,0 +1,15 @@
+{
+  "rotp_november_rain.ability.light_rain": "Лёгкий дождь",
+  "rotp_november_rain.ability.rain_thread": "Нить дождя",
+  "rotp_november_rain.ability.heavy_rain": "Сильный дождь",
+  "rotp_november_rain.ability.rain_shield": "Дождевой щит",
+  "rotp_november_rain.ability.rain_barrier": "Большой дождевой щит",
+  "rotp_november_rain.ability.destroy_item": "Уничтожить предмет",
+  "rotp_november_rain.ability.barrage_rain": "Шквал дождя",
+  "rotp_november_rain.ability.rain_at_spot": "Дождь в точке",
+  "rotp_november_rain.ability.follow_rain": "Следовать и защищать",
+  "rotp_november_rain.ability.follow_rain.crush": "Следовать и давить",
+  "rotp_november_rain.message.follow_out_of_range": "%s вне досягаемости",
+  "rotp_november_rain.ability.precision_drop": "Точная капля",
+  "rotp_november_rain.ability.manual_control": "Ручное управление"
+}

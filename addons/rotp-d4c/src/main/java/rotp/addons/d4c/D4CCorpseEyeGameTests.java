@@ -11,6 +11,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
@@ -24,7 +25,6 @@ import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
-import top.theillusivec4.curios.api.CuriosApi;
 
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -57,16 +57,16 @@ public final class D4CCorpseEyeGameTests {
                 "Removing the Stand layer must reveal the ordinary effect at its original duration");
 
         player.getInventory().setItem(0, ItemStack.EMPTY);
-        var curios = CuriosApi.getCuriosInventory(player).orElseThrow();
-        curios.setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, left);
+        player.setItemInHand(InteractionHand.OFF_HAND, left);
         StandPowerTransitions.insert(StandPower.get(source), StandInstance.fromExistingStandId(D4CAddon.D4C.getId()));
         try (var scope = StandDamageContext.enter(StandPower.get(source))) {
             player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 100));
         }
         helper.assertTrue(player.getEffect(MobEffects.WEAKNESS).getDuration() == 50,
-                "A worn left eye must also recognize the Stand execution scope");
-        curios.setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, ItemStack.EMPTY);
-        helper.assertTrue(D4CCorpseEvents.absorb(player, left).isEmpty()
+                "A left eye in the offhand must also recognize the Stand execution scope");
+        helper.assertTrue(D4CCorpseEvents.absorb(player, player.getOffhandItem()).isEmpty()
+                        && player.getOffhandItem().isEmpty()
+                        && D4CSaintCorpse.hasAbsorbed(player, D4CAddon.SAINT_CORPSE_LEFT_EYE.get())
                         && StandEffectResistanceEvent.multiplier(player) == 0.5D,
                 "The absorbed left eye must still provide resistance");
         helper.succeed();
@@ -119,6 +119,17 @@ public final class D4CCorpseEyeGameTests {
             helper.assertTrue(D4CCorpseService.staminaCapacityMultiplier(player) == 1.6F
                             && D4CCorpseService.staminaRegenerationMultiplier(player) == 1.3F,
                     "The eye bundle must keep both parts' stamina bonuses");
+            player.setShiftKeyDown(true);
+            var split = player.gameMode.useItem(player, player.serverLevel(), bundle, InteractionHand.MAIN_HAND);
+            player.setShiftKeyDown(false);
+            helper.assertTrue(split.consumesAction() && !player.isUsingItem()
+                            && D4CSaintCorpse.absorbed(player).isEmpty()
+                            && player.getInventory().countItem(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get()) == 0
+                            && StandEffectResistanceEvent.multiplier(player) == 0.5D
+                            && D4CCorpseEyes.hasRightEyeGuidance(player)
+                            && D4CCorpseService.staminaCapacityMultiplier(player) == 1.6F
+                            && D4CCorpseService.staminaRegenerationMultiplier(player) == 1.3F,
+                    "Sneaking use must split the eyes without changing their passives or stamina bonuses");
         });
         helper.succeed();
     }

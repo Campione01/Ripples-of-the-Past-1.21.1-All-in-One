@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.ResourceLocationException;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -158,7 +159,7 @@ public final class ErasedHealthState
                             tag.getString(SOURCE_DIMENSION_TAG)),
                     ResourceLocation.parse(
                             tag.getString(TARGET_DIMENSION_TAG)));
-        } catch (RuntimeException ignored) {
+        } catch (ResourceLocationException noDimension) {
             clear();
         }
     }

@@ -324,8 +324,8 @@ public final class SpiceGirlAddon {
                 .addAbility(
                         BARRAGE,
                         ModStandAbilities.BARRAGE,
-                        barrage -> barrage.barrageCrySound(
-                                SG_BARRAGE_VOICE))
+                        barrage -> barrage.barrageHitSound(SG_PUNCH)
+                                .barrageCrySound(SG_BARRAGE_VOICE))
                 .addAbility(
                         HEAVY_PUNCH,
                         SPICE_GIRL_HEAVY_PUNCH,
@@ -363,6 +363,7 @@ public final class SpiceGirlAddon {
                         "grab_barrage",
                         ModStandAbilities.BARRAGE,
                         barrage -> {
+                            barrage.barrageHitSound(SG_PUNCH);
                             barrage.barrageCrySound(
                                     SG_BARRAGE_VOICE);
                             barrage.initIsGrabVariation();

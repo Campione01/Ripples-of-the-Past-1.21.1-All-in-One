@@ -6,9 +6,12 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 
 import rotp.addons.badcompany.BadCompanyAddon;
+import rotp.addons.badcompany.client.BadCompanyMissileTrail;
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -124,8 +127,10 @@ public final class BadCompanyMissileEntity
         if (isRemoved()) {
             return;
         }
-        if (!level().isClientSide()
-                && lifecycleProducerUuid == null
+        if (level().isClientSide()) {
+            BadCompanyMissileTrail.tick(this);
+        }
+        else if (lifecycleProducerUuid == null
                 && (!(level() instanceof ServerLevel serverLevel)
                 || !hasValidClosure(serverLevel)
                         && !missesItsClosureInARoom(serverLevel))) {
@@ -169,17 +174,17 @@ public final class BadCompanyMissileEntity
 
     @Override
     protected void onHitEntity(EntityHitResult result) {
-        explode(ENTITY_EXPLOSION_RADIUS);
+        explode(ENTITY_EXPLOSION_RADIUS, null);
         super.onHitEntity(result);
     }
 
     @Override
     protected void onHitBlock(BlockHitResult result) {
-        explode(BLOCK_EXPLOSION_RADIUS);
+        explode(BLOCK_EXPLOSION_RADIUS, result.getBlockPos());
         super.onHitBlock(result);
     }
 
-    private void explode(float radius) {
+    private void explode(float radius, @Nullable BlockPos impact) {
         if (!(level() instanceof ServerLevel serverLevel)
                 || isRemoved()) {
             return;
@@ -187,14 +192,18 @@ public final class BadCompanyMissileEntity
         BadCompanyStandEntity coordinator =
                 resolveCoordinator();
         captureCoordinatorMode(coordinator);
-        Entity owner = getOwner();
+        LivingEntity owner = getOwner();
         boolean explosiveMode = lifecycleProducerUuid != null
                 ? retainedExplosiveMode
                 : coordinator != null && coordinator.explosiveMissiles();
         boolean breaksBlocks = explosiveMode
                 && serverLevel.getGameRules().getBoolean(
                         GameRules.RULE_MOBGRIEFING);
-        serverLevel.explode(
+        // Leave a directly breakable block to the projectile hit that follows this blast.
+        LivingEntity breaker = owner != null ? owner : coordinator;
+        BlockPos directHit = breaksBlocks && impact != null && StandBlockBreaking.factor(breaker) < 1.0F
+                && canBreakBlock(impact, serverLevel.getBlockState(impact)) ? impact : null;
+        StandBlockBreaking.blast(breaker, directHit, () -> serverLevel.explode(
                 owner,
                 getX(),
                 getY(),
@@ -202,7 +211,7 @@ public final class BadCompanyMissileEntity
                 radius,
                 breaksBlocks
                         ? Level.ExplosionInteraction.MOB
-                        : Level.ExplosionInteraction.NONE);
+                        : Level.ExplosionInteraction.NONE));
     }
 
     private boolean hasValidClosure(ServerLevel level) {

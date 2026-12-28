@@ -17,11 +17,12 @@ import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
-import rotp.addons.twoh.client.hud.CorpsePower;
-import rotp.addons.twoh.client.overwrite.CorpseCaps;
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwRequests;
+import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
+import rotp.addons.twoh.client.overwrite.RealmAnswer;
+import rotp.addons.twoh.client.overwrite.line.LineControl.Switch;
 import rotp.addons.twoh.client.overwrite.race.RaceChoices;
 import rotp.addons.twoh.client.overwrite.race.RaceChoices.Range;
 import rotp.addons.twoh.client.overwrite.race.RaceChoices.Section;
@@ -47,8 +48,8 @@ import net.minecraft.util.FormattedCharSequence;
  * creature or the reader himself: the race and its training now, then a section at a time: the training of the race now,
  * a change of race, its weaknesses, its Stands (experience, resolve gauge, each move's training), the reader's own
  * writes he can restore, and on himself the trainings kept aside. A choice is quoted by the server as soon as it settles
- * (a slider when it is let go); "inscribe" holds that quote for the overwrite input's charge, as every other row of the
- * page does. Every number shown is the server's: the details (race-details-2) and its quotes.
+ * (a slider when it is let go); "inscribe" writes it for the price shown, on himself after he has said his line. Every
+ * number shown is the server's: the details (race-details-3) and its quotes.
  */
 final class RaceTab {
     /** What the page gives the group: its session and target, the reader's souls, a sound, the language. */
@@ -71,6 +72,8 @@ final class RaceTab {
     private static final int ROW_H = 20;
     private static final int CHIP_H = 16;
     private static final int SLIDER_H = 16;
+    /** The two rows for what comes of a change of race, and the gap below them. */
+    private static final int OUTCOME_H = 2 * 10 + 2;
     private static final long CONFIRM_MILLIS = 4000;
 
     private final Host host;
@@ -98,6 +101,7 @@ final class RaceTab {
     private int mode;
     @Nullable
     private RaceModel.Grade grade;
+    private RealmAnswer realm = new RealmAnswer();
     @Nullable
     private Double standValue;
     private int confirmArchive = -1;
@@ -106,6 +110,9 @@ final class RaceTab {
     private Edit previewed;
     @Nullable
     private Quote lastQuote;
+    /** That his last write here was not done because its price had changed: it stands beside the new one until he presses anything. */
+    @Nullable
+    private Component repriced;
 
     // the slider being dragged: its box, range, and where its value goes
     @Nullable
@@ -117,8 +124,6 @@ final class RaceTab {
     private boolean sliderDrag;
 
     private final PageHover hover;
-    /** The limits of the section's operation, for the hover window over its chip and its rows. */
-    private List<Component> sectionNote = List.of();
 
     RaceTab(PageHover hover, Host host) {
         this.hover = hover;
@@ -160,10 +165,11 @@ final class RaceTab {
         pillarStage = 1;
         mode = 0;
         grade = null;
+        realm = new RealmAnswer();
         standValue = null;
         confirmArchive = -1;
         previewed = null;
-        lastQuote = null;
+        repriced = null;
         listScroll.home();
     }
 
@@ -183,13 +189,13 @@ final class RaceTab {
         bar = null;
         tip = null;
         view();
+        Quote q = RaceStore.quote(host.nonce(), host.kind(), host.row());
+        settle(q);
         Details d = RaceStore.details(host.nonce(), host.kind(), host.row());
         if (d == null) {
             PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.race.waiting"), x, top + 4, w, INK_SOFT, bottom);
             return tip;
         }
-        Quote q = RaceStore.quote(host.nonce(), host.kind(), host.row());
-        settle(q);
         int y = top;
         PageDraw.bold(g, Component.translatable("gui.rotp_twoh.race.now", RaceText.race(d.current(), host.has())), x, y,
                 w, INK);
@@ -201,18 +207,17 @@ final class RaceTab {
         y += 3;
         List<Section> sections = RaceChoices.sections(d, host.self());
         if (sections.isEmpty()) {
-            PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.race.nothing"), x, y, w, INK_SOFT, bottom);
             return tip;
         }
         if (!sections.contains(section)) {
             section = sections.get(0);
         }
         Edit edit = edit(d);
-        sectionNote = limits(sectionOp(section, d, edit));
-        y += sectionChips(g, d, edit, sections, x, y, w) + 4;
+        y += sectionChips(g, sections, x, y, w) + 4;
         preview(edit);
         int detailH = section == Section.ARCHIVE ? 0 : detailHeight(d, edit, q, w);
-        int listBottom = bottom - detailH - (detailH > 0 ? 4 : 0);
+        int dy = detailH > 0 ? PageLayout.detailTop(y, bottom, detailH, ROW_H) : bottom + PageLayout.DETAIL_GAP;
+        int listBottom = Math.max(y, dy - PageLayout.DETAIL_GAP);
         switch (section) {
             case TRAINING -> trainingControls(g, d, x, y, w);
             case RACE -> list(g, raceRows(d), x, y, w, listBottom);
@@ -222,42 +227,16 @@ final class RaceTab {
                 list(g, standRows(d), x, sy, w, listBottom);
             }
             case RESTORE -> list(g, restoreRows(d), x, y, w, listBottom);
-            case ARCHIVE -> archives(g, d, x, y, w, bottom);
+            case ARCHIVE -> archives(g, d, x, y, w, listBottom);
         }
         if (detailH > 0) {
-            int dy = bottom - detailH;
             g.fill(x, dy - 2, x + w, dy - 1, LINE_SOFT);
             detail(g, d, edit, q, x, dy + 2, w, bottom);
         }
         return tip;
     }
 
-    /** The operation a section writes, for its limits: the race's own training, the change, the weakness, a slot's. */
-    @Nullable
-    private ResourceLocation sectionOp(Section s, Details d, @Nullable Edit edit) {
-        return switch (s) {
-            case TRAINING -> d.trainingOperation() != null ? d.trainingOperation().id() : null;
-            case RACE -> ResourceLocation.fromNamespaceAndPath("rotp_twoh", "race_change");
-            case WEAKNESS -> ResourceLocation.fromNamespaceAndPath("rotp_twoh", "race_trait/weakness");
-            case STAND -> s == section ? opId(edit) : null;
-            default -> null;
-        };
-    }
-
-    /** Every limit the Saint's Corpse sets on the operation, with all its steps. */
-    private static List<Component> limits(@Nullable ResourceLocation op) {
-        List<Component> out = new ArrayList<>();
-        if (op != null) {
-            for (CorpseCaps.Cap cap : CorpseCaps.of(op).caps()) {
-                out.add(Component.translatable("gui.rotp_twoh.cap.limit", CorpseCaps.line(cap, CorpsePower.mask(),
-                        CorpseCaps.ALL_STEPS)));
-            }
-        }
-        return out;
-    }
-
-    private int sectionChips(GuiGraphics g, Details d, @Nullable Edit edit, List<Section> sections, int x, int y,
-            int w) {
+    private int sectionChips(GuiGraphics g, List<Section> sections, int x, int y, int w) {
         List<Component> labels = new ArrayList<>();
         List<Boolean> locked = new ArrayList<>();
         for (Section s : sections) {
@@ -271,7 +250,6 @@ final class RaceTab {
             int cy = y + at[i][1];
             int cw = at[i][2];
             PageDraw.filter(g, labels.get(i), cx, cy, cw, CHIP_H, s == section, hover(cx, cy, cw, CHIP_H));
-            hover.zone(g, cx, cy, cw, CHIP_H, s == section ? sectionNote : limits(sectionOp(s, d, edit)));
             if (s != section) {
                 click(cx, cy, cw, CHIP_H, () -> choose(() -> {
                     section = s;
@@ -319,7 +297,6 @@ final class RaceTab {
                 else if (r.line() != null) {
                     PageDraw.fitText(g, r.line(), tx, at + 10, rowW - (tx - x), INK_SOFT);
                 }
-                hover.zone(g, x, at, rowW, ROW_H - 1, sectionNote);
                 if (r.locked() == null) {
                     click(x, at, rowW, ROW_H - 1, top, bottom, () -> {
                         listScroll.showChosenAgain();
@@ -391,13 +368,13 @@ final class RaceTab {
         for (int i = 0; i < races.size(); i++) {
             ResourceLocation r = races.get(i);
             int index = i;
-            rows.add(new Row(RaceText.race(r, host.has()), d.archived(r) ? Component.translatable(
-                    "gui.rotp_twoh.race.returns") : null, null, () -> {
-                        selected = index;
-                        fullVampire = false;
-                        pillarStage = 1;
-                        mode = 0;
-                    }, selected == i, null));
+            rows.add(new Row(RaceText.race(r, host.has()), null, null, () -> {
+                selected = index;
+                fullVampire = false;
+                pillarStage = 1;
+                mode = 0;
+                realm = new RealmAnswer();
+            }, selected == i, null));
         }
         return rows;
     }
@@ -414,12 +391,14 @@ final class RaceTab {
             Component line = null;
             if (wk.current() != null) {
                 Component taken = wk.grades().stream().filter(gr -> gr.id().equals(wk.current())).findFirst()
-                        .map(RaceModel.Grade::name).orElse(Component.literal(wk.current().toString()));
+                        .map(RaceModel.Grade::name)
+                        .orElseGet(() -> Component.literal(OwText.words(wk.current().toString())));
                 line = Component.translatable("gui.rotp_twoh.race.weakness.taken", taken);
             }
             rows.add(new Row(wk.name(), line, null, () -> {
                 selected = index;
                 grade = null;
+                realm = new RealmAnswer();
             }, selected == i, null));
         }
         return rows;
@@ -488,7 +467,8 @@ final class RaceTab {
             case RaceModel.RestoreTraining t -> RaceText.op(t.operation().path);
             case RaceModel.RestoreRace r -> RaceText.op("race_change");
             case RaceModel.RestoreWeakness wk -> d.weaknesses().stream().filter(e -> e.id().equals(wk.weakness()))
-                    .findFirst().map(RaceModel.Weakness::name).orElse(Component.literal(wk.weakness().toString()));
+                    .findFirst().map(RaceModel.Weakness::name)
+                    .orElseGet(() -> Component.literal(OwText.words(wk.weakness().toString())));
             default -> Component.literal("?");
         };
     }
@@ -496,7 +476,6 @@ final class RaceTab {
     /** The reader's own trainings kept aside: each with its values and a discard that asks twice. */
     private void archives(GuiGraphics g, Details d, int x, int y, int w, int bottom) {
         if (d.archives().isEmpty()) {
-            PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.race.archives.none"), x, y + 2, w, INK_SOFT, bottom);
             return;
         }
         if (confirmArchive >= 0 && System.currentTimeMillis() - confirmAt > CONFIRM_MILLIS) {
@@ -626,7 +605,7 @@ final class RaceTab {
             case RACE -> {
                 List<ResourceLocation> races = others(d);
                 yield selected >= 0 && selected < races.size() ? RaceModel.swap(d, races.get(selected), fullVampire,
-                        pillarStage, mode) : null;
+                        pillarStage, mode, realm.lasts()) : null;
             }
             case WEAKNESS -> {
                 if (selected < 0 || selected >= d.weaknesses().size()) {
@@ -634,7 +613,7 @@ final class RaceTab {
                 }
                 RaceModel.Weakness wk = d.weaknesses().get(selected);
                 RaceModel.Grade gr = grade != null && wk.grades().contains(grade) ? grade : firstOpen(wk);
-                yield gr != null ? new RaceModel.Suppress(wk.id(), gr.id()) : null;
+                yield gr != null ? new RaceModel.Suppress(wk.id(), gr.id(), realm.lasts()) : null;
             }
             case STAND -> standEdit(d);
             case RESTORE -> selected >= 0 && selected < d.restores().size() ? d.restores().get(selected) : null;
@@ -686,12 +665,13 @@ final class RaceTab {
 
     /** A new choice is quoted once it settles (never mid-drag); a charge that ended asks for the details again. */
     private void preview(@Nullable Edit edit) {
-        if (sliderDrag || Objects.equals(edit, previewed)) {
+        long now = OwState.now();
+        if (sliderDrag || Objects.equals(edit, previewed) && (edit == null || !RaceStore.lost(now))) {
             return;
         }
         previewed = edit;
         if (edit != null) {
-            RaceStore.previewSent(host.nonce(), host.kind(), host.row());
+            RaceStore.previewSent(host.nonce(), host.kind(), host.row(), now);
             OwRequests.racePreview(host.nonce(), host.kind(), host.row(), edit);
         }
     }
@@ -703,8 +683,13 @@ final class RaceTab {
         lastQuote = q;
         switch (q.phase()) {
             case END, CANCELLED, INTERRUPTED -> {
+                if (q.code() == RaceModel.Code.QUOTE_CHANGED) {
+                    // the price he pressed for is gone: the page asks for the new one, and the reason stands beside it
+                    repriced = RaceText.code(q.code());
+                    previewed = null;
+                }
                 // A refusal stays on show until the next choice: asking again at once would put a fresh quote over it.
-                if (!RaceFeedback.refusal(q.phase(), q.code())) {
+                else if (!RaceFeedback.refusal(q.phase(), q.code())) {
                     viewed = null;
                     previewed = null;
                 }
@@ -714,19 +699,6 @@ final class RaceTab {
     }
 
     // ---------------------------------------------------------------------------------------------- detail
-    @Nullable
-    private static ResourceLocation opId(@Nullable Edit edit) {
-        return switch (edit) {
-            case RaceModel.Train t -> t.operation().id();
-            case RaceModel.Swap s -> ResourceLocation.fromNamespaceAndPath("rotp_twoh", "race_change");
-            case RaceModel.Suppress s -> ResourceLocation.fromNamespaceAndPath("rotp_twoh", "race_trait/weakness");
-            case null, default -> null;
-        };
-    }
-
-    private static boolean oneTime(@Nullable Edit edit) {
-        return edit instanceof RaceModel.Train t && t.operation().stand();
-    }
 
     private int controlsHeight(Details d, int w) {
         return switch (section) {
@@ -750,13 +722,28 @@ final class RaceTab {
                     h += chipsHeight(modeChips(0, true, m -> {}), 0, w, PageDraw.width(Component.translatable(
                             Field.MODE.key())) + 6) + 2;
                 }
-                yield h + 3 * 10 + 2;
+                yield h + switchesHeight() + OUTCOME_H;
             }
             case WEAKNESS -> selected >= 0 && selected < d.weaknesses().size()
-                    ? chipsHeight(gradeChips(d.weaknesses().get(selected)), 0, w, 0) + 3 : 0;
+                    ? chipsHeight(gradeChips(d.weaknesses().get(selected)), 0, w, 0) + 3 + switchesHeight() : 0;
             case STAND -> selected >= 0 ? SLIDER_H + 3 : 0;
             default -> 0;
         };
+    }
+
+    private int switchesHeight() {
+        return realm.switches().size() * (CHIP_H + 2);
+    }
+
+    /** What he can turn over beside a change, as beside any other write; returns their height. */
+    private int switches(GuiGraphics g, int x, int y) {
+        for (Switch each : realm.switches()) {
+            int cw = PageDraw.chipWidth(each.name(), false);
+            PageDraw.filter(g, each.name(), x, y, cw, CHIP_H, each.on(), hover(x, y, cw, CHIP_H));
+            click(x, y, cw, CHIP_H, () -> choose(realm::turn));
+            y += CHIP_H + 2;
+        }
+        return switchesHeight();
     }
 
     private List<Chip> gradeChips(RaceModel.Weakness wk) {
@@ -777,21 +764,23 @@ final class RaceTab {
             return 0;
         }
         h += 11 + 10;
-        if (oneTime(edit)) {
-            h += PageDraw.wrapHeight(Component.translatable("gui.rotp_twoh.race.one_time"), w);
-        }
-        Component why = q != null ? RaceText.code(q.code()) : null;
+        Component why = reason(q);
         if (why != null) {
             h += PageDraw.bandHeight(why, w) + 2;
         }
         return h + 4 + 18;
     }
 
+    /** Why the choice cannot be written, else why his last write of it was not done. */
+    @Nullable
+    private Component reason(@Nullable Quote q) {
+        Component why = q != null ? RaceText.code(q.code()) : null;
+        return why != null ? why : repriced;
+    }
+
     private void detail(GuiGraphics g, Details d, @Nullable Edit edit, @Nullable Quote q, int x, int y, int w,
             int bottom) {
         y += controls(g, d, x, y, w);
-        // the limits wait over the price line
-        hover.zone(g, x, y, w, 10, limits(opId(edit)));
         long souls = host.souls();
         boolean ok = q != null && q.code() == RaceModel.Code.OK;
         if (edit == null) {
@@ -811,33 +800,30 @@ final class RaceTab {
             }
             y += 21;
         }
-        if (oneTime(edit)) {
-            y += PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.race.one_time"), x, y, w, INK_SOFT, bottom);
-        }
-        Component why = q != null ? RaceText.code(q.code()) : null;
+        Component why = reason(q);
         if (why != null) {
-            PageDraw.band(g, x, y, w, why, PaperKit.Glyph.LOCK, INK_SOFT, null);
+            boolean lock = why != repriced;
+            PageDraw.band(g, x, y, w, why, lock ? PaperKit.Glyph.LOCK : PaperKit.Glyph.WARNING, lock ? INK_SOFT : ERROR,
+                    null);
         }
         int by = bottom - 18;
-        boolean armed = q != null && q.phase() == RaceModel.Phase.ARMED;
-        if (armed) {
-            Component cancel = Component.translatable("gui.rotp_twoh.page.cancel");
-            int cw = Math.max(44, PageDraw.buttonWidth(cancel, false));
-            PageDraw.button(g, cancel, x, by, cw, 18, true, hover(x, by, cw, 18), null);
-            click(x, by, cw, 18, () -> choose(() -> OwRequests.raceDisarm(host.nonce(), host.kind(), host.row())));
-            PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.race.armed"), x + cw + 4, by + 5,
-                    w - cw - 4, INK);
-            return;
-        }
         Component label = Component.translatable(section == Section.RESTORE ? "gui.rotp_twoh.race.restore"
                 : "gui.rotp_twoh.page.inscribe");
         int bw = Math.max(44, PageDraw.buttonWidth(label, false));
-        boolean can = edit != null && ok && q.affordable();
+        // what he makes of himself he speaks first, one at a time
+        Component busy = host.self() && section != Section.RESTORE ? OwState.busy() : null;
+        boolean can = edit != null && ok && q.affordable() && busy == null && RaceStore.takes(q, OwState.now());
         PageDraw.button(g, label, x, by, bw, 18, can, can && hover(x, by, bw, 18), null);
+        hover.zone(g, x, by, bw, 18, busy);
         if (can) {
-            Edit armedEdit = edit;
-            click(x, by, bw, 18, () -> choose(() -> OwRequests.raceArm(host.nonce(), host.kind(), host.row(),
-                    armedEdit)));
+            Edit pressed = edit;
+            click(x, by, bw, 18, () -> choose(() -> {
+                long now = OwState.now();
+                if (RaceStore.takes(q, now)) {
+                    RaceStore.pressed(q, now);
+                    OwRequests.raceArm(host.nonce(), host.kind(), host.row(), pressed, q.souls());
+                }
+            }));
         }
     }
 
@@ -866,20 +852,18 @@ final class RaceTab {
                     y += chipRow(g, Component.translatable(Field.MODE.key()), modeChips(mode, open, m -> mode = m), x, y,
                             w) + 2;
                 }
-                Component now = RaceText.race(d.current(), host.has());
-                PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.race.now", now), x, y, w, INK_SOFT);
-                PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.race.after", after(r)), x, y + 10, w, INK);
-                Component third = d.archived(r) ? Component.translatable("gui.rotp_twoh.race.returns")
-                        : RaceModel.HUMAN.equals(d.current()) ? null : Component.translatable("gui.rotp_twoh.race.keeps",
-                                now);
-                if (third != null) {
-                    PageDraw.fitText(g, third, x, y + 20, w, INK_SOFT);
+                y += switches(g, x, y);
+                PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.race.after", after(r)), x, y, w, INK);
+                if (!d.archived(r) && !RaceModel.HUMAN.equals(d.current())) {
+                    PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.race.keeps",
+                            RaceText.race(d.current(), host.has())), x, y + 10, w, INK_SOFT);
                 }
-                y += 3 * 10 + 2;
+                y += OUTCOME_H;
             }
             case WEAKNESS -> {
                 if (selected >= 0 && selected < d.weaknesses().size()) {
                     y += chipRow(g, Component.empty(), gradeChips(d.weaknesses().get(selected)), x, y, w) + 3;
+                    y += switches(g, x, y);
                 }
             }
             case STAND -> {
@@ -928,6 +912,7 @@ final class RaceTab {
         for (int i = boxes.size() - 1; i >= 0; i--) {
             int[] b = boxes.get(i);
             if (mx >= b[0] && my >= b[1] && mx < b[0] + b[2] && my < b[1] + b[3] && my >= b[4] && my < b[5]) {
+                repriced = null;
                 clicks.get(i).run();
                 return true;
             }

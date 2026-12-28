@@ -62,6 +62,11 @@ public final class TwohItemDurability {
         };
     }
 
+    /** The durability a stack has above its item's own. */
+    static int extra(ItemStack stack) {
+        return Math.max(0, stack.getMaxDamage() - stack.getItem().getDefaultInstance().getMaxDamage());
+    }
+
     private static Quote quoteDurability(ItemStack stack, int extra, int maxFactor, Price unbreakable,
             @Nullable ServerPlayer player) {
         int originalMax = stack.getItem().getDefaultInstance().getMaxDamage();
@@ -78,9 +83,10 @@ public final class TwohItemDurability {
         if (extra > (long) originalMax * maxFactor || (long) originalMax + extra > Integer.MAX_VALUE) {
             return new Quote(Code.WRONG_TARGET);
         }
+        // Taking the bonus off gives the item back as it was.
+        if (extra == 0) return new Quote(stack, Operation.DURABILITY, 0, Price.FREE);
         long souls = OverwriteCost.durabilityPrice(unbreakable.souls(), extra, originalMax, maxFactor);
-        int newMax = extra == 0 ? 0 : originalMax + extra;
-        return new Quote(stack, Operation.DURABILITY, newMax, new Price(souls, true));
+        return new Quote(stack, Operation.DURABILITY, originalMax + extra, new Price(souls, true));
     }
 
     private static Quote quoteUnbreakable(ItemStack stack, int value, Price enabledPrice, @Nullable ServerPlayer player) {

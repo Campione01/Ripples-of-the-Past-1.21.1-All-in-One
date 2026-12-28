@@ -1,0 +1,8 @@
+{
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause": "Pausar tirón de uña",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause.short": "Parar tirón",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal": "Sellar ráfaga perforante",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal.short": "Sellar uña",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery": "Interrumpir ráfaga perforante",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery.short": "Detener"
+}

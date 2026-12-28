@@ -1,0 +1,89 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "player_wired_slap_left": {
+      "animation_length": 0.45,
+      "bones": {
+        "head": {
+          "rotation": {
+            "0": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0], "easing": "linear"},
+            "0.07": {"vector": ["query.head_x_rotation - 5", "query.head_y_rotation - 23", -8], "easing": "linear"},
+            "0.18": {"vector": ["query.head_x_rotation + 3", "query.head_y_rotation - 4", -1], "easing": "linear"},
+            "0.31": {"vector": ["query.head_x_rotation + 5", "query.head_y_rotation + 25", 9], "easing": "linear"},
+            "0.39": {"vector": ["query.head_x_rotation - 1", "query.head_y_rotation + 12", 2], "easing": "linear"},
+            "0.45": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0], "easing": "linear"}
+          }
+        },
+        "torso": {
+          "rotation": {
+            "0": {"vector": [0, 0, 0], "easing": "linear"},
+            "0.08": {"vector": [-3, -12, -4], "easing": "linear"},
+            "0.2": {"vector": [3, 3, 0], "easing": "linear"},
+            "0.32": {"vector": [7, 13, 3], "easing": "linear"},
+            "0.45": {"vector": [0, 0, 0], "easing": "linear"}
+          }
+        },
+        "left_arm": {
+          "rotation": {
+            "0": {"vector": [0, 0, 0], "easing": "linear"},
+            "0.1": {"vector": [-34, -18, -32], "easing": "linear"},
+            "0.19": {"vector": [-55, 9, -19], "easing": "linear"},
+            "0.32": {"vector": [-36, 29, 2], "easing": "linear"},
+            "0.45": {"vector": [0, 0, 0], "easing": "linear"}
+          }
+        },
+        "left_arm_bend": {
+          "rotation": {
+            "0": {"vector": [0, 0, 0], "easing": "linear"},
+            "0.09": {"vector": [-37, 0, 0], "easing": "linear"},
+            "0.24": {"vector": [-16, 0, 0], "easing": "linear"},
+            "0.38": {"vector": [-10, 0, 0], "easing": "linear"},
+            "0.45": {"vector": [0, 0, 0], "easing": "linear"}
+          }
+        }
+      }
+    },
+    "player_wired_slap_right": {
+      "animation_length": 0.45,
+      "bones": {
+        "head": {
+          "rotation": {
+            "0": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0], "easing": "linear"},
+            "0.07": {"vector": ["query.head_x_rotation - 5", "query.head_y_rotation + 23", 8], "easing": "linear"},
+            "0.18": {"vector": ["query.head_x_rotation + 3", "query.head_y_rotation + 4", 1], "easing": "linear"},
+            "0.31": {"vector": ["query.head_x_rotation + 5", "query.head_y_rotation - 25", -9], "easing": "linear"},
+            "0.39": {"vector": ["query.head_x_rotation - 1", "query.head_y_rotation - 12", -2], "easing": "linear"},
+            "0.45": {"vector": ["query.head_x_rotation", "query.head_y_rotation", 0], "easing": "linear"}
+          }
+        },
+        "torso": {
+          "rotation": {
+            "0": {"vector": [0, 0, 0], "easing": "linear"},
+            "0.08": {"vector": [-3, 12, 4], "easing": "linear"},
+            "0.2": {"vector": [3, -3, 0], "easing": "linear"},
+            "0.32": {"vector": [7, -13, -3], "easing": "linear"},
+            "0.45": {"vector": [0, 0, 0], "easing": "linear"}
+          }
+        },
+        "right_arm": {
+          "rotation": {
+            "0": {"vector": [0, 0, 0], "easing": "linear"},
+            "0.1": {"vector": [-34, 18, 32], "easing": "linear"},
+            "0.19": {"vector": [-55, -9, 19], "easing": "linear"},
+            "0.32": {"vector": [-36, -29, -2], "easing": "linear"},
+            "0.45": {"vector": [0, 0, 0], "easing": "linear"}
+          }
+        },
+        "right_arm_bend": {
+          "rotation": {
+            "0": {"vector": [0, 0, 0], "easing": "linear"},
+            "0.09": {"vector": [-37, 0, 0], "easing": "linear"},
+            "0.24": {"vector": [-16, 0, 0], "easing": "linear"},
+            "0.38": {"vector": [-10, 0, 0], "easing": "linear"},
+            "0.45": {"vector": [0, 0, 0], "easing": "linear"}
+          }
+        }
+      }
+    }
+  }
+}

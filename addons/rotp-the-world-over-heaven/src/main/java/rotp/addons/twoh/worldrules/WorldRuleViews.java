@@ -31,8 +31,12 @@ public final class WorldRuleViews {
 
     public record PricingSettings(double realmCostFactor, double costMultiplier) {}
 
-    /** A stored personal Heaven inscription outside the active zone list has {@code active == false}. */
-    public record ZoneRestore(long zoneId, long price, Code status, boolean active) {}
+    /**
+     * An own inscription that does not act where its author is has {@code active == false}; {@code dimension} names
+     * the place of one that is bound to a dimension.
+     */
+    public record ZoneRestore(long zoneId, long price, Code status, boolean active,
+            @Nullable ResourceLocation dimension) {}
 
     public record WorldEffect(WorldEffects.Key key, String type, String ownerName,
             @Nullable WorldEffects.Magnitude magnitude, boolean cancelable, boolean alterable,
@@ -113,21 +117,32 @@ public final class WorldRuleViews {
     }
 
     public static WorldZonesPayload payload(ServerLevel level) {
-        var snapshot = WorldRuleCatalog.snapshot();
-        return new WorldZonesPayload(zones(level, snapshot.definitions()), snapshot.revision());
+        return payload(level, null);
+    }
+
+    public static WorldZonesPayload payload(ServerPlayer viewer) {
+        return payload(viewer.serverLevel(), viewer);
+    }
+
+    private static WorldZonesPayload payload(ServerLevel level, @Nullable ServerPlayer viewer) {
+        return new WorldZonesPayload(zones(level, WorldRuleCatalog.definitions(), viewer));
+    }
+
+    private static PricingSettings pricing() {
+        var settings = TwohWorldRules.settings();
+        return new PricingSettings(settings.realmCostFactor(), settings.costMultiplier());
     }
 
     public static OverwriteWire.WorldView view(ServerPlayer player) {
         var snapshot = WorldRuleCatalog.snapshot();
         var rules = snapshot.definitions();
         var level = player.serverLevel();
-        return new OverwriteWire.WorldView(zones(level, rules), availability(player, rules),
+        return new OverwriteWire.WorldView(zones(level, rules, player), availability(player, rules),
                 level.getServer().levelKeys().size(), List.of(), List.of(), 0, new PricingSettings(0.1, 1.0),
                 List.of(), snapshot.revision());
     }
 
-    /** The crosshair target comes from the server's page session and has already passed its reach check. */
-    public static WorldPage worldPage(ServerPlayer player, @Nullable BlockPos validatedTarget) {
+    public static WorldPage worldPage(ServerPlayer player) {
         var snapshot = WorldRuleCatalog.snapshot();
         var rules = snapshot.definitions();
         ServerLevel level = player.serverLevel();
@@ -139,46 +154,39 @@ public final class WorldRuleViews {
             if (zone.realm() != null && !TwohWorldRules.realmContains(level, player.blockPosition(), zone.realm())) {
                 continue;
             }
-            var row = zoneView(zone, rules);
+            var row = zoneView(zone, rules, player);
             if (row == null) continue;
             zones.add(row);
             seen.add(zone.id());
-            if (zone.form() == Form.INSCRIBED) {
-                restores.add(restoreView(player, zone, validatedTarget));
-            }
+            if (zone.form() == Form.INSCRIBED) restores.add(restoreView(player, zone, true));
         }
-        for (WorldRuleZone zone : TwohWorldRules.ownRealmInscriptions(player)) {
+        for (WorldRuleZone zone : TwohWorldRules.ownInscriptions(player)) {
             if (!seen.add(zone.id())) continue;
-            var row = zoneView(zone, rules);
+            var row = zoneView(zone, rules, player);
             // Keep the stored inscription reachable even if its datapack definition disappears.
-            zones.add(row != null ? row : new OverwriteWire.WorldZone(zone.id(), -1, -1,
-                    OverwriteWire.RuleScope.REALM, null, 0, zone.ownerName(), OverwriteWire.RuleForm.INSCRIBED));
-            var quote = TwohWorldRules.quoteRestoreForView(player, zone.id());
-            restores.add(new ZoneRestore(zone.id(), price(quote), quote.status(), false));
+            zones.add(row != null ? row : new OverwriteWire.WorldZone(zone.id(), -1, -1, scope(zone.scope()), null,
+                    zone.radius(), zone.ownerName(), OverwriteWire.RuleForm.INSCRIBED, null, 0, true));
+            restores.add(restoreView(player, zone, false));
         }
-        var settings = TwohWorldRules.settings();
-        var pricing = new PricingSettings(settings.realmCostFactor(), settings.costMultiplier());
-        int ownRules = (int) Math.min(Integer.MAX_VALUE, TwohWorldRules.ownedCount(server, player.getUUID()));
         return new WorldPage(zones, availability(player, rules), server.levelKeys().size(), restores,
-                effects(player), ownRules, pricing, snapshot.revision());
+                effects(player), ownRules(player), pricing(), snapshot.revision());
     }
 
-    private static ZoneRestore restoreView(ServerPlayer player, WorldRuleZone zone, @Nullable BlockPos target) {
-        if (target != null) {
-            var checked = TwohWorldRules.quoteRestore(player, zone.id(), target);
-            if (checked.status() == Code.OK || checked.status() == Code.NO_PERMISSION) {
-                return new ZoneRestore(zone.id(), price(checked), checked.status(), true);
-            }
-            var generic = TwohWorldRules.quoteRestoreForView(player, zone.id());
-            return new ZoneRestore(zone.id(), price(generic), checked.status(), true);
-        }
-        var generic = TwohWorldRules.quoteRestoreForView(player, zone.id());
-        Code status = generic.status() == Code.OK ? Code.TARGET_LOST : generic.status();
-        return new ZoneRestore(zone.id(), price(generic), status, true);
+    /** What prices and limits go by, for a page that does not show the world's rules: its lists are empty. */
+    public static WorldPage worldPageWithoutLists(ServerPlayer player) {
+        return new WorldPage(List.of(), List.of(), player.server.levelKeys().size(), List.of(), List.of(),
+                ownRules(player), pricing(), WorldRuleCatalog.revision());
     }
 
-    private static long price(TwohWorldRules.Quote quote) {
-        return quote.status() == Code.OK || quote.openingSouls() > 0 ? quote.openingSouls() : -1;
+    private static int ownRules(ServerPlayer player) {
+        return (int) Math.min(Integer.MAX_VALUE, TwohWorldRules.ownedCount(player.server, player.getUUID()));
+    }
+
+    private static ZoneRestore restoreView(ServerPlayer player, WorldRuleZone zone, boolean active) {
+        var quote = TwohWorldRules.quoteRestore(player, zone.id());
+        boolean placed = zone.scope() == Scope.AREA || zone.scope() == Scope.DIMENSION;
+        return new ZoneRestore(zone.id(), quote.status() == Code.OK ? quote.openingSouls() : -1, quote.status(), active,
+                placed ? zone.dimension().location() : null);
     }
 
     private static List<WorldEffect> effects(ServerPlayer player) {
@@ -237,16 +245,18 @@ public final class WorldRuleViews {
         return value instanceof GameRules.IntegerValue number ? number.get() : null;
     }
 
-    private static List<OverwriteWire.WorldZone> zones(ServerLevel level, List<WorldRuleDefinition> rules) {
+    private static List<OverwriteWire.WorldZone> zones(ServerLevel level, List<WorldRuleDefinition> rules,
+            @Nullable ServerPlayer viewer) {
         var zones = new ArrayList<OverwriteWire.WorldZone>();
         for (WorldRuleZone zone : TwohWorldRules.zones(level)) {
-            var row = zoneView(zone, rules);
+            var row = zoneView(zone, rules, viewer);
             if (row != null) zones.add(row);
         }
         return zones;
     }
 
-    private static @Nullable OverwriteWire.WorldZone zoneView(WorldRuleZone zone, List<WorldRuleDefinition> rules) {
+    private static @Nullable OverwriteWire.WorldZone zoneView(WorldRuleZone zone, List<WorldRuleDefinition> rules,
+            @Nullable ServerPlayer viewer) {
         var definition = WorldRuleCatalog.get(zone.rule());
         if (definition == null) return null;
         int index = rules.indexOf(definition);
@@ -255,7 +265,8 @@ public final class WorldRuleViews {
         Integer value = definition.gamerule() instanceof DynamicIntegerGamerule
                 ? Integer.valueOf(zone.option()) : null;
         return new OverwriteWire.WorldZone(zone.id(), index, definition.options().indexOf(zone.option()),
-                scope(zone.scope()), center, zone.radius(), zone.ownerName(), form(zone.form()), value);
+                scope(zone.scope()), center, zone.radius(), zone.ownerName(), form(zone.form()), value,
+                zone.holdEndsAt(), viewer != null && zone.owner().equals(viewer.getUUID()));
     }
 
     private static OverwriteWire.RuleScope scope(Scope scope) {

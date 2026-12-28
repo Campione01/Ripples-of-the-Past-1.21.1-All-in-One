@@ -2,6 +2,7 @@ package rotp.addons.heavensdoor.client;
 
 import java.util.List;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ui.marker.MarkerRenderer;
 
@@ -9,6 +10,7 @@ import rotp.addons.heavensdoor.HeavensDoorAddon;
 import rotp.addons.heavensdoor.state.BookState;
 import rotp.addons.heavensdoor.state.BookStateRules;
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -32,9 +34,8 @@ public final class HeavensDoorBookMarkerRenderer
     @Override
     protected void updatePositions(
             List<MarkerInstance> list, float partialTick) {
-        double rangeSquared =
-                BookStateRules.OWNER_RANGE
-                        * BookStateRules.OWNER_RANGE;
+        double rangeSquared = Mth.square(
+                BookStateRules.OWNER_RANGE * StandUserSize.stand(mc.player).rangeScale());
         for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living)
                     || living.distanceToSqr(mc.player)

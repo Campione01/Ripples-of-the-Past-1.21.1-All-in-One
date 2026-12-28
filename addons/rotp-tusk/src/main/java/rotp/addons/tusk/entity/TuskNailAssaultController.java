@@ -81,7 +81,7 @@ final class TuskNailAssaultController {
     void stoppedBarrageHit(LivingEntity target) {
         if (!spinAppliedEarly && target.getUUID().equals(targetId) && TuskTimeStop.slow(stand)) {
             spinAppliedEarly = true;
-            InfiniteSpinEffect.apply(target, stand.getUser(), carrierGolden);
+            InfiniteSpinEffect.applyNail(target, stand.getUser(), carrierGolden);
         }
     }
 

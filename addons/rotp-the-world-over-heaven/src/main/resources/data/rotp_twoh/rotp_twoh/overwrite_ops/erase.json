@@ -10,12 +10,17 @@
     "block",
     "item_entity",
     "projectile",
-    "object"
+    "object",
+    "cell"
   ],
   "beneficial": false,
   "base_cost": 60,
   "options": [],
-  "shapes": [],
+  "shapes": [
+    "single",
+    "sphere4",
+    "sphere8"
+  ],
   "params": {},
   "voice": "erase",
   "category": "living"

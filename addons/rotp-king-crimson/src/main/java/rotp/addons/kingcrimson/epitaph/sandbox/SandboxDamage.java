@@ -3,7 +3,10 @@ package rotp.addons.kingcrimson.epitaph.sandbox;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.Stack;
 
 import javax.annotation.Nullable;
@@ -34,6 +37,7 @@ import net.neoforged.neoforge.common.EffectCures;
 import net.neoforged.neoforge.common.damagesource.DamageContainer;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
+import rotp.addons.kingcrimson.epitaph.replay.EpitaphProtectedItems;
 import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
 
 /**
@@ -276,6 +280,9 @@ public final class SandboxDamage {
         ServerLevel level = room.level();
         boolean byPlayer = state.kingCrimson$lastHurtByPlayerTime() > 0;
         int experience = 0;
+        Set<ItemStack> own = Collections.newSetFromMap(new IdentityHashMap<>());
+        EpitaphProtectedItems.nativeDropStacks(victim).stream().filter(stack -> !stack.isEmpty()).forEach(own::add);
+        List<ItemStack> carried = own.stream().map(ItemStack::copy).toList();
         Collection<ItemEntity> dropped;
         List<Entity> others;
         room.mute();
@@ -302,14 +309,15 @@ public final class SandboxDamage {
         if (dropped != null) {
             for (ItemEntity item : dropped) {
                 room.addLoot(item, phantom.owner);
-                drops.add(new RecordedOp.Drop(ActorKey.of(item), item.getItem().copy(), item.saveWithoutId(new CompoundTag())));
+                drops.add(new RecordedOp.Drop(ActorKey.of(item), item.getItem().copy(), item.saveWithoutId(new CompoundTag()),
+                        own.contains(item.getItem())));
             }
         }
         for (Entity other : others) {
             room.addLoot(other, phantom.owner);
         }
         state.kingCrimson$setDead(true);
-        room.record(new RecordedOp.Death(EpitaphSandbox.actorKey(), phantom.key, source, drops, experience));
+        room.record(new RecordedOp.Death(EpitaphSandbox.actorKey(), phantom.key, source, drops, experience, carried));
         // The dead leave a room at once, and a Stand does not tick with nobody to be the Stand of.
         PhantomStands.leaveWith(victim);
     }

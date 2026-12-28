@@ -4,19 +4,18 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 /**
- * Which dimensions the selector offers, in what order, and under what
- * name. Ids are "namespace:path" strings. Pure Java so the contract check
- * can call it.
+ * Which dimensions the selector offers and in what order. Ids are
+ * "namespace:path" strings. Pure Java so the contract check can call it.
  */
 public final class D4CDimensionRules {
     public static final String OVERWORLD = "minecraft:overworld";
     public static final String NETHER = "minecraft:the_nether";
     public static final String END = "minecraft:the_end";
     public static final String PARALLEL_WORLD = "rotp_d4c:parallel_world";
+    private static final String PARALLEL_PREFIX = "rotp_d4c:parallel/";
     /** The four that always lead the list, in this order. */
     public static final List<String> LEADING =
             List.of(OVERWORLD, NETHER, END, PARALLEL_WORLD);
@@ -121,25 +120,17 @@ public final class D4CDimensionRules {
         return ordered;
     }
 
-    /** The key a dimension's own mod is expected to name it by. */
-    public static String translationKey(String namespace, String path) {
-        return "dimension." + namespace + "." + path.replace('/', '.');
-    }
-
-    /** A readable name made from the id: "deep_darky" -> "Deep Darky". */
-    public static String fallbackName(String path) {
-        String last = path.substring(path.lastIndexOf('/') + 1);
-        StringBuilder name = new StringBuilder();
-        for (String word : last.split("[_\\-.]+")) {
-            if (word.isEmpty()) {
-                continue;
-            }
-            if (name.length() > 0) {
-                name.append(' ');
-            }
-            name.append(word.substring(0, 1).toUpperCase(Locale.ROOT))
-                    .append(word.substring(1));
-        }
-        return name.length() > 0 ? name.toString() : path;
+    /**
+     * The namespace of the mod a dimension comes from, for its tooltip: a
+     * parallel's is the dimension it copies, the Overworld's pair is
+     * Minecraft's.
+     */
+    public static String sourceNamespace(String id) {
+        String parallel = PARALLEL_WORLD.equals(id) ? OVERWORLD
+                : id.startsWith(PARALLEL_PREFIX)
+                        ? id.substring(PARALLEL_PREFIX.length()).replaceFirst("/", ":")
+                        : id;
+        int colon = parallel.indexOf(':');
+        return colon > 0 ? parallel.substring(0, colon) : "minecraft";
     }
 }

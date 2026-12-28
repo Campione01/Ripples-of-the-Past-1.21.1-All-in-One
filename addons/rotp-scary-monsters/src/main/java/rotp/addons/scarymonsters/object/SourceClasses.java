@@ -78,7 +78,9 @@ public final class SourceClasses {
     public static Set<SourceClass> ofBlock(Level level, BlockPos pos, BlockState state) {
         Set<SourceClass> classes = ofState(state);
         BlockEntity entity = level.getBlockEntity(pos);
-        if (entity != null && level.getCapability(Capabilities.ItemHandler.BLOCK, pos, state, entity, null) != null) {
+        // A block sealed by another add-on answers no machine, but it is still a container.
+        if (entity instanceof Container || entity != null
+                && level.getCapability(Capabilities.ItemHandler.BLOCK, pos, state, entity, null) != null) {
             classes.add(SourceClass.CONTAINER);
         }
         return classes;

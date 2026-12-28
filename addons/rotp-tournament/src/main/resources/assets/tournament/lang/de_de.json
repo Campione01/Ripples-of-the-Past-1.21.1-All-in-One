@@ -1,0 +1,16 @@
+{
+  "block.tournament.spikes": "Stacheln",
+  "block.tournament.tile": "Fliese",
+  "block.tournament.light_bulb": "Glühbirne",
+  "block.tournament.fake_spikes": "Falsche Stacheln",
+  "item.tournament.assgore_disc": "Schallplatte",
+  "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
+  "weakness.tournament.spike_undead_drain": "Blut- oder Energieverlust auf Stacheln",
+  "weakness.tournament.grade.full": "Vollständig unterdrückt",
+  "tournament.configuration.title": "Tournament: Konfiguration",
+  "tournament.configuration.section.tournament.common.toml": "Tournament: Allgemeine Einstellungen",
+  "tournament.configuration.section.tournament.common.toml.title": "Tournament: Allgemeine Konfiguration",
+  "tournament.configuration.Tournament compatibility": "Tournament-Kompatibilität",
+  "tournament.configuration.enableCorrectedRecordPlayerList": "Korrigierte Plattenliste",
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Korrigiert die alte Schallplatten-Beuteliste."
+}

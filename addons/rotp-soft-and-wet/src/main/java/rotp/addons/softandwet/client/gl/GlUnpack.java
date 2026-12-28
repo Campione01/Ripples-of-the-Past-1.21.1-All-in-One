@@ -2,6 +2,7 @@ package rotp.addons.softandwet.client.gl;
 
 import static org.lwjgl.opengl.GL33C.*;
 
+import java.lang.ref.Reference;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -26,6 +27,8 @@ import net.neoforged.api.distmarker.OnlyIn;
  * short one is refused, with one WARN per kind of upload, and the texture is left as it was), then runs with no unpack
  * buffer bound and the default unpacking, and puts back the state it found. Uploads of a null pointer (storage only, they
  * read nothing) need none of this and stay where they are; a source contract keeps every other upload inside this class.
+ * The caller's buffer stays reachable until its upload returns: compiled code may let go of it once its address is
+ * taken, and a buffer from ByteBuffer.allocateDirect frees its memory when it is collected.
  */
 @OnlyIn(Dist.CLIENT)
 public final class GlUnpack {
@@ -74,7 +77,11 @@ public final class GlUnpack {
         if (!holds(gl, data, w, h, 1, format, type, alignment, "texImage2D", target)) {
             return false;
         }
-        unpacking(gl, alignment, () -> gl.texImage2D(target, level, internal, w, h, format, type, data));
+        try {
+            unpacking(gl, alignment, () -> gl.texImage2D(target, level, internal, w, h, format, type, data));
+        } finally {
+            Reference.reachabilityFence(data);
+        }
         return true;
     }
 
@@ -83,7 +90,11 @@ public final class GlUnpack {
         if (!holds(gl, data, w, h, 1, format, type, alignment, "texSubImage2D", target)) {
             return false;
         }
-        unpacking(gl, alignment, () -> gl.texSubImage2D(target, level, x, y, w, h, format, type, data));
+        try {
+            unpacking(gl, alignment, () -> gl.texSubImage2D(target, level, x, y, w, h, format, type, data));
+        } finally {
+            Reference.reachabilityFence(data);
+        }
         return true;
     }
 
@@ -92,7 +103,11 @@ public final class GlUnpack {
         if (!holds(gl, data, w, h, d, format, type, alignment, "texImage3D", target)) {
             return false;
         }
-        unpacking(gl, alignment, () -> gl.texImage3D(target, level, internal, w, h, d, format, type, data));
+        try {
+            unpacking(gl, alignment, () -> gl.texImage3D(target, level, internal, w, h, d, format, type, data));
+        } finally {
+            Reference.reachabilityFence(data);
+        }
         return true;
     }
 

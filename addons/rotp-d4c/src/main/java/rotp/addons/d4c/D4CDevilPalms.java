@@ -4,16 +4,16 @@ import org.jetbrains.annotations.Nullable;
 
 import rotp.addons.d4c.world.DevilPalmPiece;
 import rotp.core.api.loot.SuspiciousBlockLootEvent;
+import rotp.core.api.stand.StandAwakeningRolls;
 import rotp.core.init.ModParticles;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
@@ -30,10 +30,9 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 
 /**
- * A player's first entry into each Devil's Palm (R773 corpse design, section 3): natural Palms through the chunk's own
+ * A player's first entry into any Devil's Palm (R773 corpse design, section 3): natural Palms through the chunk's own
  * structure references (no search), Palms the Corpse Finder raised through the registry's short list. Checked in the
- * 20-tick part scan. The first entry rolls {@code devilPalmAwakenChance} to awaken a Stand in a Standless player; the
- * Palms entered are kept in the player's persisted data, so dying grants no new roll.
+ * 20-tick part scan until the player's one lifetime attempt.
  */
 @EventBusSubscriber(modid = D4CAddon.MOD_ID)
 public final class D4CDevilPalms {
@@ -41,17 +40,21 @@ public final class D4CDevilPalms {
     static final ResourceKey<LootTable> ARCHAEOLOGY =
             ResourceKey.create(Registries.LOOT_TABLE, D4CAddon.id("archaeology/devil_palm"));
     static final String ENTERED = "rotp_d4c_palms_entered";
-    private static final int ENTERED_LIMIT = 256;
-    static final double FINDER_PALM_RADIUS = 24.0D;
+    static final ResourceLocation AWAKENING = D4CAddon.id("devil_palm");
 
     private D4CDevilPalms() {}
 
     static void checkEntry(ServerPlayer player) {
-        if (player.isCreative() || player.isSpectator()) {
+        if (player.isCreative() || player.isSpectator() || StandAwakeningRolls.hasRolled(player, AWAKENING)) {
             return;
         }
-        String key = palmAt(player.serverLevel(), player.blockPosition());
-        if (key != null && enter(player, key)
+        CompoundTag persisted = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        if (!persisted.getList(ENTERED, Tag.TAG_STRING).isEmpty()) {
+            StandAwakeningRolls.tryFirstRoll(player, AWAKENING);
+            return;
+        }
+        if (palmAt(player.serverLevel(), player.blockPosition()) != null
+                && StandAwakeningRolls.tryFirstRoll(player, AWAKENING)
                 && player.getRandom().nextDouble() < D4CConfig.palmAwakenChance()) {
             D4CSaintCorpseAwakeningService.awakenRandomStand(player);
         }
@@ -63,7 +66,8 @@ public final class D4CDevilPalms {
         if (start.isValid()) {
             return level.dimension().location() + "@" + start.getChunkPos().toLong();
         }
-        BlockPos finderPalm = D4CCorpseRegistry.get(level.getServer()).finderPalmNear(level, pos, FINDER_PALM_RADIUS);
+        Vec3i size = level.getStructureManager().getOrCreate(DevilPalmPiece.TEMPLATE).getSize();
+        BlockPos finderPalm = finderPalmOrigin(level, pos, D4CCorpseRegistry.get(level.getServer()), size);
         return finderPalm != null ? level.dimension().location() + "@" + finderPalm.asLong() : null;
     }
 
@@ -71,9 +75,10 @@ public final class D4CDevilPalms {
     public static void onArchaeologyLoot(SuspiciousBlockLootEvent event) {
         ServerLevel level = event.getLevel();
         Item arm = D4CAddon.SAINT_CORPSE_LEFT_ARM.get();
-        D4CCorpseRegistry registry = D4CCorpseRegistry.get(level.getServer());
-        boolean mayIssue = event.getLoot().isEmpty() && D4CCorpseRegistry.enforced(level.getServer())
-                && registry.mayIssue(arm, false, level.getServer()) && registry.ordinaryUsed(arm) == 0;
+        boolean unique = D4CCorpseRegistry.enforced(level.getServer());
+        D4CCorpseRegistry registry = unique ? D4CCorpseRegistry.get(level.getServer()) : null;
+        boolean mayIssue = event.getLoot().isEmpty() && (!unique
+                || registry.mayIssue(arm, false, level.getServer()) && registry.ordinaryUsed(arm) == 0);
         boolean beforeArrow = event.getStage() == SuspiciousBlockLootEvent.Stage.BEFORE_STAND_ARROW;
         boolean authoredLoot = ARCHAEOLOGY.equals(event.getLootTable());
         if (!mayIssue && !(authoredLoot && beforeArrow)) {
@@ -91,7 +96,7 @@ public final class D4CDevilPalms {
             return;
         }
         ServerPlayer player = event.getPlayer();
-        if (!palmLoot && D4CSaintCorpse.hasPart(player, D4CSaintCorpse.id(arm))) {
+        if (unique && !palmLoot && D4CSaintCorpse.hasPart(player, D4CSaintCorpse.id(arm))) {
             return;
         }
         double chance = palmLoot ? D4CConfig.get(D4CConfig.DEVIL_PALM_LEFT_ARM_CHANCE, 0.35D)
@@ -100,7 +105,7 @@ public final class D4CDevilPalms {
                 && !(lastUnbrushed && D4CConfig.get(D4CConfig.DEVIL_PALM_LEFT_ARM_PITY, true))) {
             return;
         }
-        ItemStack part = registry.issueArchaeology(arm, level, pos);
+        ItemStack part = unique ? registry.issueArchaeology(arm, level, pos) : new ItemStack(arm);
         if (!part.isEmpty()) {
             event.offerLoot(part);
             level.sendParticles(ModParticles.MENACING.get(), pos.getX() + 0.5D, pos.getY() + 0.8D,
@@ -114,13 +119,20 @@ public final class D4CDevilPalms {
     }
 
     @Nullable
-    private static BlockPos archaeologyPalmOrigin(ServerLevel level, BlockPos pos, D4CCorpseRegistry registry, Vec3i size) {
+    private static BlockPos archaeologyPalmOrigin(ServerLevel level, BlockPos pos, @Nullable D4CCorpseRegistry registry, Vec3i size) {
         StructureStart start = naturalPalmAt(level, pos);
         if (start.isValid()) {
             // Devil's Palm has one unrotated template piece and its minimum corner is the placement origin.
             BoundingBox piece = start.getPieces().getFirst().getBoundingBox();
             return new BlockPos(piece.minX(), piece.minY(), piece.minZ());
         }
+        // Finder geometry is saved independently of item uniqueness.
+        if (registry == null) registry = D4CCorpseRegistry.existing(level.getServer());
+        return registry == null ? null : finderPalmOrigin(level, pos, registry, size);
+    }
+
+    @Nullable
+    private static BlockPos finderPalmOrigin(ServerLevel level, BlockPos pos, D4CCorpseRegistry registry, Vec3i size) {
         if (size.getX() == 0) {
             return null;
         }
@@ -138,23 +150,5 @@ public final class D4CDevilPalms {
                 .map(StructureTemplate.StructureBlockInfo::pos)
                 .toList();
         return D4CPalmArchaeologyData.get(level).recordBrush(level, palm, sites, pos);
-    }
-
-    /** Records the first entry into the Palm; false if he had entered it before. */
-    static boolean enter(Player player, String key) {
-        CompoundTag persisted = player.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-        ListTag entered = persisted.getList(ENTERED, Tag.TAG_STRING);
-        for (int i = 0; i < entered.size(); i++) {
-            if (entered.getString(i).equals(key)) {
-                return false;
-            }
-        }
-        if (entered.size() >= ENTERED_LIMIT) {
-            entered.remove(0);
-        }
-        entered.add(StringTag.valueOf(key));
-        persisted.put(ENTERED, entered);
-        player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persisted);
-        return true;
     }
 }

@@ -175,6 +175,28 @@ public final class DiverDownNullificationGameTests {
         });
     }
 
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = "dd_spare_inside_protection",
+            timeoutTicks = GameTestPlacement.WAIT_TEST_TICKS + 60)
+    public static void removingHarmKeepsInsideProtectionButEndsTheBomb(GameTestHelper helper) {
+        GameTestPlacement.whenTicking(helper, 0, placement -> {
+            Users users = new Users(helper, placement);
+            try {
+                Cow target = users.cow(users.other, users.centre);
+                helper.assertTrue(users.other.stand.setEmbeddedTarget(target), "Diver Down did not enter the cow");
+                bindBomb(helper, target, users.far);
+                StandNullificationEvent.postStandHarm(users.own.owner, target, DISABLER);
+                helper.assertTrue(users.other.stand.getEmbeddedTarget() == target,
+                        "The protecting Diver Down must stay inside the target");
+                helper.assertTrue(!target.hasEffect(DiverDownAddon.BONE_SHARD_BOMB_EFFECT)
+                                && DiverDownAuthority.ownerOf(target, DiverDownAuthority.EffectKind.BONE_SHARD_BOMB) == null,
+                        "The bomb and its authority must end");
+            } finally {
+                users.close();
+            }
+            helper.succeed();
+        });
+    }
+
     private static void bindBomb(GameTestHelper helper, Cow target, DiverDownWallsGameTests.Scene user) {
         helper.assertTrue(DiverDownAuthority.bindEffect(target, user.stand,
                         DiverDownAuthority.EffectKind.BONE_SHARD_BOMB, BoneShardBombAbility.DURATION_TICKS,

@@ -5,6 +5,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.MathUtil;
 
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -51,7 +52,11 @@ public final class LittleFeetCombatSemantics {
     // with the core's factor as its chance.
     public static boolean landsPastBaseReach(
             StandEntity stand, LivingEntity target) {
-        float factor = StandMeleeReach.strikeFactor(stand, target);
+        return landsPastBaseReach(stand, (Entity) target);
+    }
+
+    static boolean landsPastBaseReach(StandEntity stand, Entity contact) {
+        float factor = StandMeleeReach.strikeFactor(stand, contact);
         return factor >= 1.0F || stand.getRandom().nextFloat() < factor;
     }
 

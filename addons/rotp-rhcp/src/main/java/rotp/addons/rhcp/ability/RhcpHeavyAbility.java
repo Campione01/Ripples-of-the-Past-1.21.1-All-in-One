@@ -58,6 +58,8 @@ public final class RhcpHeavyAbility extends StandEntityHeavyPunchAbility
         implements RhcpModeAbility {
     // what the core heavy punch takes
     static final float STAMINA = 50.0F;
+    public static final float ENERGY_BASE = 50.0F;
+    public static final float ENERGY_SCALING = 25.0F;
 
     // 1.16 RHCPComboPunch.isCancelable above potency 3.
     private static final Set<String> COMBO_CANCELS = Set.of(
@@ -338,7 +340,7 @@ public final class RhcpHeavyAbility extends StandEntityHeavyPunchAbility
             }
             if (!level().isClientSide()
                     && getPowerUser() instanceof ServerPlayer player) {
-                RhcpService.consume(player, 50.0F, 25.0F);
+                RhcpService.consume(player, ENERGY_BASE, ENERGY_SCALING);
                 if (performer instanceof RhcpStandEntity stand
                         && (punchedTarget == null
                                 || punchedTarget.getType() != ActionTarget.TargetType.ENTITY)) {

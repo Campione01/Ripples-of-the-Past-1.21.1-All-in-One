@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    { "item": "rotp_rokakaka:cultivation_pot" },
+    { "item": "rotp_rokakaka:rokakaka_branch" }
+  ],
+  "result": {
+    "id": "rotp_rokakaka:potted_rokakaka",
+    "count": 1
+  }
+}

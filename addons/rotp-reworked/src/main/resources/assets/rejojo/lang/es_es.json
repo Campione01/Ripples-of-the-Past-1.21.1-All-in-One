@@ -1,0 +1,15 @@
+{
+  "action.rejojo.the_world_ts_blink_recovery": "Recuperación de Rompetiempo",
+  "action.rejojo.star_platinum_heavy_punch_ts": "Puñetazo rápido",
+  "action.rejojo.star_platinum_uppercut_ts": "Gancho rápido",
+  "rejojo.ability.rejojo_the_world_ts_blink_recovery": "Recuperación de Rompetiempo",
+  "rejojo.ability.rejojo_star_platinum_heavy_punch_ts": "Puñetazo rápido",
+  "rejojo.ability.rejojo_star_platinum_uppercut_ts": "Gancho rápido",
+  "effect.rejojo.slowburn": "Quemadura lenta",
+  "rejojo.config.enableNewTSIcons": "Iconos de Detención del Tiempo por Stand",
+  "rejojo.config.enableTSResolve": "Recompensas de Determinación en Detención del Tiempo",
+  "rejojo.configuration.title": "Configuración de Ripples of the Past Reworked",
+  "rejojo.configuration.Ripples of the Past Reworked": "Reworked",
+  "rejojo.config.enableTSResolve.tooltip": "Otorga Determinación durante y al final de Detención del Tiempo de The World.",
+  "rejojo.config.enableNewTSIcons.tooltip": "Usa iconos distintos de Detención del Tiempo para Star Platinum y The World."
+}

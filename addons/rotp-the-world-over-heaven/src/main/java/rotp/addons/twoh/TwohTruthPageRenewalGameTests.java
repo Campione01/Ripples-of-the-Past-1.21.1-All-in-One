@@ -57,7 +57,12 @@ public final class TwohTruthPageRenewalGameTests {
         var oldOtherBlock = level.getBlockState(otherBlock);
         var firstCow = helper.spawn(EntityType.COW, new BlockPos(2, 1, 2));
         var newerCow = helper.spawn(EntityType.COW, new BlockPos(3, 1, 2));
+        // Both targets must remain marked through two page renewals (10,800 ticks).
+        net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<Integer> duration =
+                TwohConfig.SERVER.getValues().get(List.of("markDuration0Seconds"));
+        int priorDuration = duration.get();
         try {
+            duration.set(600);
             var stand = summonStand(helper, player);
             stand.setManuallyControlled(true);
             level.setBlockAndUpdate(firstBlock, Blocks.STONE.defaultBlockState());
@@ -131,6 +136,7 @@ public final class TwohTruthPageRenewalGameTests {
             dispatch(player, new OverwriteClientPayloads.PageClose(pages.getLast().nonce()));
             helper.assertTrue(data.session == null, "A close carrying the active nonce must still work");
         } finally {
+            duration.set(priorDuration);
             clock.setGameTime(openedAt);
             level.setBlockAndUpdate(firstBlock, oldFirstBlock);
             level.setBlockAndUpdate(otherBlock, oldOtherBlock);
@@ -170,7 +176,7 @@ public final class TwohTruthPageRenewalGameTests {
             long deadline = renewedAt + 6_000;
             keepAlive(helper, clock, player, renewed.nonce(), renewedAt, 5_600);
             clock.setGameTime(deadline - 1);
-            helper.assertTrue(TwohOverwriteRuntime.acceptRequest(player, renewed.nonce()) && renewed.expiresAt() == deadline,
+            helper.assertTrue(TwohOverwriteSession.acceptRequest(player, renewed.nonce()) && renewed.expiresAt() == deadline,
                     "The renewed page must stay usable until one tick before its own 6,000-tick cap");
             clock.setGameTime(deadline);
             tickPage(player);
@@ -246,7 +252,10 @@ public final class TwohTruthPageRenewalGameTests {
                         "The inactive control must close at tick 600 independently of the sender");
             }
             clock.setGameTime(openedAt + 1_400);
-            fillRequestBudget(helper, player);
+            for (int question = 0; question < 10; question++) {
+                // for a page that is not his: it counts, and renews none
+                dispatch(player, new OverwriteQuotes.Request(new SessionNonce(0, 1), question, List.of()));
+            }
             dispatch(player, new OverwriteQuotes.Request(page.nonce(), 1_400, List.of()));
             helper.assertTrue(page.expiresAt() == openedAt + 1_800,
                     "An empty quote must respect the existing request limit");
@@ -298,14 +307,14 @@ public final class TwohTruthPageRenewalGameTests {
             SessionNonce nonce, long openedAt, int throughTick) {
         for (int elapsed = 400; elapsed <= throughTick; elapsed += 400) {
             clock.setGameTime(openedAt + elapsed);
-            helper.assertTrue(TwohOverwriteRuntime.acceptRequest(player, nonce),
+            helper.assertTrue(TwohOverwriteSession.acceptRequest(player, nonce),
                     "Direct page admission failed at elapsed tick " + elapsed);
         }
     }
 
     private static void fillRequestBudget(GameTestHelper helper, TwohMockPlayer player) {
         for (int request = 0; request < 10; request++) {
-            helper.assertTrue(TwohOverwriteRuntime.acceptRequest(player), "Could not fill the request budget");
+            helper.assertTrue(TwohOverwriteSession.acceptRequest(player), "Could not fill the request budget");
         }
     }
 

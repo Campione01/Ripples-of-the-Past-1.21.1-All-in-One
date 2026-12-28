@@ -4,8 +4,6 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 
-import javax.annotation.Nullable;
-
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -35,9 +33,7 @@ import rotp.addons.twoh.net.MorphAbilityPayload;
  * guardian's beam (GuardianRenderer's geometry, colours and texture, its bubbles from Guardian.aiStep, its time the
  * lock's, set again by the server's BEAM_PROGRESS every 5 ticks), the warden's sonic boom (SonicBoom's particle line) and the squid's ink (Squid.spawnInk's thirty
  * particles, glowing for a glow squid). The beam's sound is vanilla's attack loop on the beam (MorphBeamSound); the
- * server plays the others. Where vanilla's view would be the mob's own
- * eye, the caster's first-person view keeps the effect off his eye: his beam starts a little ahead of and below it,
- * and no sonic boom sprite (three blocks wide) comes nearer than SONIC_NEAR. Render thread only.
+ * server plays the others. Only the guardian beam starts ahead of and below the first-person eye. Render thread only.
  */
 @OnlyIn(Dist.CLIENT)
 public final class MorphAbilityFx {
@@ -47,8 +43,6 @@ public final class MorphAbilityFx {
     /** The caster's own beam in first person: from this far ahead of his eye, along the beam, and this far below it. */
     static final double FIRST_PERSON_FORWARD = 1.0;
     static final double FIRST_PERSON_DROP = 0.3;
-    /** The caster's own sonic boom in first person: no sprite nearer his eye than this. */
-    static final double SONIC_NEAR = 3.0;
     /** Squid.spawnInk's particle count. */
     static final int INK_PARTICLES = 30;
 
@@ -94,7 +88,7 @@ public final class MorphAbilityFx {
             case BEAM_START -> startBeam(level, effect);
             case BEAM_PROGRESS -> progress(effect.casterEntityId(), effect.targetEntityId(), effect.to(), effect.durationTicks());
             case BEAM_END -> end(effect.casterEntityId());
-            case SONIC_BOOM -> sonicBoom(level, effect, selfFirstPersonEye(effect.casterEntityId()));
+            case SONIC_BOOM -> sonicBoom(level, effect);
             case INK -> ink(level, effect);
         }
     }
@@ -294,28 +288,14 @@ public final class MorphAbilityFx {
                 .setLight(15728880).setNormal(pose, 0.0F, 1.0F, 0.0F);
     }
 
-    /** The caster's camera position when he is this client's first-person camera, else null. */
-    @Nullable
-    private static Vec3 selfFirstPersonEye(int caster) {
-        Minecraft mc = Minecraft.getInstance();
-        Entity camera = mc.getCameraEntity();
-        return camera != null && camera.getId() == caster && mc.options.getCameraType().isFirstPerson()
-                ? mc.gameRenderer.getMainCamera().getPosition() : null;
-    }
-
     /**
      * SonicBoom.tick's line: one sprite a block from the start, on past the target by seven blocks (to the range's end
-     * when nothing was hit); none nearer than SONIC_NEAR to {@code eye} (the caster's own first-person eye, or null).
+     * when nothing was hit).
      */
-    static void sonicBoom(ClientLevel level, MorphAbilityPayload.Effect effect, @Nullable Vec3 eye) {
-        for (Vec3 point : seen(sonicPoints(effect.from(), effect.to(), effect.targetEntityId() >= 0), eye)) {
+    static void sonicBoom(ClientLevel level, MorphAbilityPayload.Effect effect) {
+        for (Vec3 point : sonicPoints(effect.from(), effect.to(), effect.targetEntityId() >= 0)) {
             level.addParticle(ParticleTypes.SONIC_BOOM, point.x, point.y, point.z, 0.0, 0.0, 0.0);
         }
-    }
-
-    /** The points no nearer than SONIC_NEAR to {@code eye} (all of them when it is null). */
-    static java.util.List<Vec3> seen(java.util.List<Vec3> points, @Nullable Vec3 eye) {
-        return eye == null ? points : points.stream().filter(point -> point.distanceTo(eye) >= SONIC_NEAR).toList();
     }
 
     static java.util.List<Vec3> sonicPoints(Vec3 from, Vec3 to, boolean hit) {

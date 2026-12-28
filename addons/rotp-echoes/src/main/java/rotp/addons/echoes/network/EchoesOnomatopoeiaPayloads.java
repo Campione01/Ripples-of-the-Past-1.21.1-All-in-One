@@ -22,7 +22,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /**
  * R772 F11: ACT2's word choice (master OnomatopoeiaSelectPacket) and the words on living entities that clients
- * draw (master OnomatopoeiaSyncPacket and the attached word entity).
+ * draw (master OnomatopoeiaSyncPacket and the attached word entity), and whether the tail is out, for its user's own
+ * client.
  */
 public final class EchoesOnomatopoeiaPayloads {
     private static Consumer<Mark> clientMarkHandler = payload -> {};
@@ -55,11 +56,25 @@ public final class EchoesOnomatopoeiaPayloads {
         }
     }
 
+    /** Server to the user's own client: whether his ACT2's tail is out, which turns the needle's slot into the recall. */
+    public record Tail(boolean out) implements CustomPacketPayload {
+        public static final Type<Tail> TYPE = new Type<>(RotpEchoes.id("onomatopoeia_tail"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Tail> STREAM_CODEC =
+                StreamCodec.composite(ByteBufCodecs.BOOL, Tail::out, Tail::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
     public static void register(RegisterPayloadHandlersEvent event) {
         event.registrar("1")
                 .playToServer(Select.TYPE, Select.STREAM_CODEC, EchoesOnomatopoeiaPayloads::handleSelect)
                 .playToClient(Mark.TYPE, Mark.STREAM_CODEC,
-                        (payload, context) -> context.enqueueWork(() -> clientMarkHandler.accept(payload)));
+                        (payload, context) -> context.enqueueWork(() -> clientMarkHandler.accept(payload)))
+                .playToClient(Tail.TYPE, Tail.STREAM_CODEC, (payload, context) -> context.enqueueWork(
+                        () -> RotpEchoes.userState(context.player()).setTailOut(payload.out())));
     }
 
     public static void installClientMarkHandler(Consumer<Mark> handler) {
@@ -88,6 +103,10 @@ public final class EchoesOnomatopoeiaPayloads {
         if (EchoesOnomatopoeiaService.markOf(target) != null) {
             PacketDistributor.sendToPlayer(player, markOf(target));
         }
+    }
+
+    public static void sendTail(ServerPlayer player) {
+        PacketDistributor.sendToPlayer(player, new Tail(RotpEchoes.userState(player).tailOut()));
     }
 
     private static Mark markOf(LivingEntity target) {

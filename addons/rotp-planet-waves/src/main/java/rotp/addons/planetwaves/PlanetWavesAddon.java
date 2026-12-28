@@ -45,8 +45,8 @@ public final class PlanetWavesAddon {
     public static final float STAND_HEIGHT = 2.1F;
     public static final double POWER = 17.0D;
     public static final double SPEED = 14.0D;
-    public static final double EFFECTIVE_RANGE = 2.0D;
-    public static final double MAX_RANGE = 10.0D;
+    public static final double EFFECTIVE_RANGE = 17.0D;
+    public static final double MAX_RANGE = 18.0D;
     public static final double DURABILITY = 18.0D;
     public static final double PRECISION = 7.0D;
 

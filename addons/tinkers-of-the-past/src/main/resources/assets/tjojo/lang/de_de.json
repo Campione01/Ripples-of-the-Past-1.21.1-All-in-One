@@ -1,0 +1,23 @@
+{
+  "block.tjojo.stand_arrow_alloy_block": "Stand-Pfeil-Legierungsblock",
+  "block.tjojo.stand_arrow_alloy_block.tooltip": "Als Leuchtfeuer-Basis nutzbar",
+  "item.tjojo.stand_arrow_alloy_nugget": "Stand-Pfeil-Legierungsklumpen",
+  "block.tjojo.meteor_block": "Meteorblock",
+  "block.tjojo.meteor_block.tooltip": "Als Leuchtfeuer-Basis nutzbar",
+  "item.tjojo.meteor_ingot": "Meteorbarren",
+  "item.tjojo.meteor_nugget": "Meteorklumpen",
+  "block.tjojo.molten_stand_arrow_alloy": "Geschmolzene Stand-Pfeil-Legierung",
+  "fluid_type.tjojo.molten_stand_arrow_alloy": "Geschmolzene Stand-Pfeil-Legierung",
+  "item.tjojo.molten_stand_arrow_alloy_bucket": "Eimer mit geschmolzener Stand-Pfeil-Legierung",
+  "block.tjojo.molten_meteor": "Geschmolzener Meteor",
+  "fluid_type.tjojo.molten_meteor": "Geschmolzener Meteor",
+  "item.tjojo.molten_meteor_bucket": "Eimer mit geschmolzenem Meteor",
+  "material.tjojo.stand_arrow_alloy": "Stand-Pfeil-Legierung",
+  "material.tjojo.meteor": "Meteor",
+  "modifier.tjojo.stando_arrow": "Stand-Pfeil",
+  "modifier.tjojo.stando_arrow.flavor": "Glaubst du an Schwerkraft?",
+  "modifier.tjojo.stando_arrow.description": "Schnitte mit diesem Werkzeug können dem Ziel einen Stand verleihen.",
+  "modifier.tjojo.meteor_virus": "Meteorvirus",
+  "modifier.tjojo.meteor_virus.flavor": "Aus Grönland",
+  "modifier.tjojo.meteor_virus.description": "Nicht veredelt, überträgt es das Virus auf das Opfer"
+}

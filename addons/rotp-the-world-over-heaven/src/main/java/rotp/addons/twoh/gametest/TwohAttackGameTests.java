@@ -11,12 +11,19 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohCorpsePartIdsGameTests;
+import rotp.addons.twoh.TwohCorpsePower;
+import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohTuning;
 import rotp.addons.twoh.TwohAttacks;
 import rotp.addons.twoh.TwohErosion;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.timestop.TimeStopBehaviorPolicies;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
+import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
@@ -32,6 +39,7 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.DamageUtil;
 
 import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
@@ -52,6 +60,8 @@ import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.monster.Witch;
@@ -265,6 +275,65 @@ public final class TwohAttackGameTests {
         });
     }
 
+    // The volley test in this batch can share our chunk. Let it finish before stopping time.
+    @GameTest(template = "empty", batch = "twohAttackKnives", setupTicks = 116, timeoutTicks = 125)
+    public static void summonedKnifeResumesFlightAfterAbsoluteStop(GameTestHelper helper) {
+        Scene s = new Scene(helper);
+        var state = s.level.getData(ModDataAttachmentTypes.TIME_STOP.get());
+        s.afterTest = () -> state.endAbsoluteStopForDepartingOwner(s.user);
+        helper.runAtTickTime(READY, () -> {
+            int stopTicks = 80;
+            var stop = TimeStopState.Instance.of(s.user.getId(), stopTicks, stopTicks, s.user.chunkPosition(), 1, s.user,
+                    "the_world_time_stop").withAbsolute(TimeStopBehaviorPolicies.isAbsolute(s.power));
+            helper.assertTrue(state.tryPutInstance(stop) && state.getInstance(stop.id())
+                    .filter(active -> active.absolute() && active.isActive()).isPresent(),
+                    "TWOH did not start an absolute stop");
+
+            s.aim(s.user.getEyePosition().add(24, 0, 0), ActionTarget.EMPTY);
+            s.press("knife_attack");
+            EntityActionInstance attack = s.stand.getCurStandAction();
+            attack.setPhaseStart(ActionPhase.PERFORM);
+            attack._tickAction();
+            var knives = s.level.getEntitiesOfClass(KnifeEntity.class, s.area, knife -> knife.getOwner() == s.user);
+            s.tracked.addAll(knives);
+            helper.assertTrue(knives.size() == 1, "Knife Attack did not summon exactly one knife");
+            KnifeEntity knife = knives.getFirst();
+            helper.assertTrue(!knife.shouldBeSaved() && state.isTimeStopped(knife) && !state.shouldFreeze(knife)
+                    && knife.canMoveInStoppedTime() && knife.getDeltaMovement().x > 1,
+                    "The summoned knife was not flying forward under its owner's absolute stop");
+
+            Vec3[] last = {knife.position()};
+            for (int i = 1; i <= 5; i++) {
+                int tick = i;
+                helper.runAfterDelay(tick, () -> {
+                    helper.assertTrue(knife.isAlive() && state.isTimeStopped(knife) && knife.getX() - last[0].x > 1
+                            && knife.getDeltaMovement().x > 1 && knife.canMoveInStoppedTime() == (tick < 5),
+                            "Expected five clear flight ticks, failed at " + tick + " with " + knife.getDeltaMovement());
+                    last[0] = knife.position();
+                });
+            }
+            boolean[] frozenAfterFlight = {false};
+            helper.runAfterDelay(7, () -> {
+                frozenAfterFlight[0] = state.shouldFreeze(knife);
+                helper.assertTrue(knife.isAlive() && state.isTimeStopped(knife) && knife.position().equals(last[0])
+                                && (frozenAfterFlight[0] || knife.tickCount > 5),
+                        "The knife did not wait in midair after its five free ticks");
+            });
+            helper.runAfterDelay(stopTicks - 10, () -> {
+                helper.assertTrue(knife.isAlive() && state.isTimeStopped(knife) && knife.position().equals(last[0]),
+                        "The suspended knife must outlast its 60-tick flight limit during an absolute stop");
+            });
+            helper.runAfterDelay(stopTicks + 2, () -> {
+                helper.assertTrue(state.getInstance(stop.id()).isEmpty() && !state.isTimeStopped(knife),
+                        "The absolute stop did not expire");
+                helper.assertTrue(knife.isAlive() && knife.getX() - last[0].x > 1 && knife.getDeltaMovement().x > 1,
+                        "Unobstructed TWOH knife lost forward motion on resume: dx=" + (knife.getX() - last[0].x)
+                                + ", velocity=" + knife.getDeltaMovement() + ", frozen at tick 7=" + frozenAfterFlight[0]);
+                helper.succeed();
+            });
+        });
+    }
+
     @GameTest(template = "empty", batch = "twohAttackDarkEnergy", timeoutTicks = 145)
     public static void b20DarkEnergyAndTornadoApplyTheirEffectsForFree(GameTestHelper helper) {
         Scene s = new Scene(helper);
@@ -305,10 +374,68 @@ public final class TwohAttackGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "twohAttackScaledDarkTornado")
+    public static void darkTornadoBurstReachesTheTenPartFogRadius(GameTestHelper helper) {
+        var caster = new TwohMockPlayer(helper);
+        BlockPos anchor = helper.absolutePos(BlockPos.ZERO);
+        var chunk = new ChunkPos(anchor);
+        caster.setPos(chunk.getMinBlockX() + 3.5, anchor.getY() + 9, chunk.getMinBlockZ() + 8.5);
+        caster.setNoGravity(true);
+        helper.assertTrue(helper.getLevel().addFreshEntity(caster), "Could not place the Dark Tornado caster");
+        var power = PowerClass.STAND.attachGet(caster);
+        var type = TheWorldOverHeavenAddon.TWOH.get();
+        helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied()
+                && type.summon(caster, power), "Could not summon TWOH for Dark Tornado");
+        var stand = power.getSummonedStandEntity();
+        power.setStamina(power.getMaxStamina());
+        helper.runAtTickTime(READY, () -> {
+            var caught = helper.spawnWithNoFreeWill(EntityType.COW, 1, 2, 1);
+            var outside = helper.spawnWithNoFreeWill(EntityType.COW, 2, 2, 1);
+            double previousScale = TwohConfig.value(TwohConfig.CORPSE_POWER_SCALE);
+            try {
+                TwohConfig.CORPSE_POWER_SCALE.set(1.0);
+                TwohCorpsePartIdsGameTests.publishHeldParts(caster, TwohCorpsePartIdsGameTests.FULL_CORPSE);
+                var bonus = TwohCorpsePower.of(caster);
+                helper.assertTrue(bonus.parts() == 10 && bonus.darkFogRadius() == 5.0,
+                        "Ten parts should give a five-block fog at scale one");
+                caught.setPos(stand.position().add(4, 0, 0));
+                outside.setPos(stand.position().add(6, 0, 0));
+                caster.lookAt(Anchor.EYES, caught.getBoundingBox().getCenter());
+                var ability = power.getAbility("dark_tornado");
+                var press = BufferingState.clickOnly();
+                AbilityInput.keyPress(Scene.USE_KEY, ability, caster, null, InputMethod.CLICK, 0, press, ability.getAbilityId());
+                AbilityInput.keyRelease(Scene.USE_KEY, caster);
+                var action = stand.getCurStandAction();
+                helper.assertTrue(press.isActionSuccess && action != null, "Dark Tornado did not start");
+                action.setPhaseStart(ActionPhase.PERFORM);
+                action._tickAction();
+                helper.assertTrue(caught.hasEffect(ModStatusEffects.STUN) && !caught.hasEffect(MobEffects.BLINDNESS)
+                                && !outside.hasEffect(ModStatusEffects.STUN),
+                        "Dark Tornado should catch only the four-block target before bursting");
+                for (int step = 0; step < 14 && action.getPhase() == ActionPhase.PERFORM; step++) {
+                    action._tickAction();
+                }
+                helper.assertTrue(action.getPhase() == ActionPhase.RECOVERY && caught.getDeltaMovement().y > 0.1
+                                && caught.hasEffect(MobEffects.POISON) && caught.hasEffect(MobEffects.BLINDNESS),
+                        "Ten-part Dark Tornado failed to launch, poison and blind the four-block target");
+                helper.assertTrue(!outside.hasEffect(MobEffects.POISON) && !outside.hasEffect(MobEffects.BLINDNESS)
+                                && outside.getDeltaMovement().y <= 0.1,
+                        "Dark Tornado burst reached beyond the five-block fog");
+            }
+            finally {
+                TwohConfig.CORPSE_POWER_SCALE.set(previousScale);
+                caught.discard();
+                outside.discard();
+            }
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "twohZeroDarkEnergy")
     public static void a54ZeroDarkEnergyStopsHitsInRegion(GameTestHelper helper) {
         Scene s = new Scene(helper);
         helper.runAtTickTime(READY, () -> {
+            var zeroer = s.zeroer();
             Vec3 at = s.stand.position();
             s.user.lookAt(Anchor.EYES, at.add(4, s.user.getEyeHeight(), 0));
             s.stand.lookAt(Anchor.EYES, at.add(4, s.stand.getEyeHeight(), 0));
@@ -318,12 +445,12 @@ public final class TwohAttackGameTests {
             action._tickAction();
 
             Vec3 outside = at.add(40, 0, 0);
-            helper.assertTrue(TwohAttacks.stopFieldsIn(s.level, new AABB(outside, outside).inflate(1)).isEmpty(),
+            helper.assertTrue(TwohAttacks.stopFieldsIn(s.level, new AABB(outside, outside).inflate(1), zeroer).isEmpty(),
                     "Zeroing stopped a dark field outside the region");
             AABB region = new AABB(at, at).inflate(3);
-            helper.assertValueEqual(TwohAttacks.stopFieldsIn(s.level, region), Set.of(s.user.getUUID()),
+            helper.assertValueEqual(TwohAttacks.stopFieldsIn(s.level, region, zeroer), Set.of(s.user.getUUID()),
                     "Zeroing did not report the stopped Dark Energy caster");
-            helper.assertTrue(TwohAttacks.stopFieldsIn(s.level, region).isEmpty(),
+            helper.assertTrue(TwohAttacks.stopFieldsIn(s.level, region, zeroer).isEmpty(),
                     "Zeroing reported a previous field twice");
             helper.assertTrue(s.stand.getCurStandAction() == action && action.getPhase() == ActionPhase.PERFORM,
                     "Zeroing ended Dark Energy's body action");
@@ -350,7 +477,7 @@ public final class TwohAttackGameTests {
             action._tickAction();
             helper.assertTrue(caught.hasEffect(ModStatusEffects.STUN) && TwohErosion.erodedRemainingTicks(caught) > 0,
                     "Dark Tornado fixture did not queue a burst");
-            helper.assertValueEqual(TwohAttacks.stopFieldsIn(s.level, new AABB(at, at).inflate(3)),
+            helper.assertValueEqual(TwohAttacks.stopFieldsIn(s.level, new AABB(at, at).inflate(3), s.zeroer()),
                     Set.of(s.user.getUUID()), "Zeroing did not report the stopped Dark Tornado caster");
             helper.assertTrue(action.getPhase() == ActionPhase.PERFORM,
                     "Zeroing ended Dark Tornado's body action");
@@ -365,6 +492,53 @@ public final class TwohAttackGameTests {
             helper.succeed();
         });
     }
+    @GameTest(template = "empty", batch = "twohRushDragon")
+    public static void rushStrikesTheVisibleDragonPartOnce(GameTestHelper helper) {
+        Scene s = new Scene(helper);
+        helper.runAtTickTime(READY, () -> {
+            s.aim(s.user.getEyePosition().add(5, 0, 0), ActionTarget.EMPTY);
+            s.press("rush_attack");
+            var dragon = new RushDragon(s.level);
+            try {
+                var action = s.stand.getCurStandAction();
+                action.setPhaseStart(ActionPhase.PERFORM);
+                dragon.setPos(s.origin.add(0, 12, 0));
+                helper.assertTrue(s.level.addFreshEntity(dragon), "Could not add the dragon");
+                for (var part : dragon.getSubEntities()) {
+                    part.setPos(dragon.position());
+                }
+                var eyes = s.stand.getEyePosition();
+                var look = s.stand.getLookAngle();
+                dragon.head.setPos(eyes.add(look.scale(2)).add(0, -0.5, 0));
+                dragon.getSubEntities()[3].setPos(eyes.add(look.scale(3.5)).add(0, -0.5, 0));
+                float before = dragon.getHealth();
+                action.actionTick();
+                helper.assertTrue(dragon.calls == 1 && dragon.hit == dragon.head && dragon.getHealth() < before,
+                        "Rush must land once on the nearer head, got " + dragon.calls + " hits on " + dragon.hit);
+            } finally {
+                dragon.discard();
+                LivingComponentAction.getComponent(s.stand).setAction(null, SyncType.NO_SYNC);
+            }
+            helper.succeed();
+        });
+    }
+
+    private static final class RushDragon extends EnderDragon {
+        private EnderDragonPart hit;
+        private int calls;
+
+        RushDragon(ServerLevel level) {
+            super(EntityType.ENDER_DRAGON, level);
+        }
+
+        @Override
+        public boolean hurt(EnderDragonPart part, DamageSource source, float damage) {
+            hit = part;
+            calls++;
+            return super.hurt(part, source, damage);
+        }
+    }
+
     @GameTest(template = "empty", batch = "twohAttackMelee", timeoutTicks = 125)
     public static void b20RushVulnerableAndTakedownKnockdown(GameTestHelper helper) {
         Scene s = new Scene(helper);
@@ -467,7 +641,15 @@ public final class TwohAttackGameTests {
             // Stand-Bearing Creatures installs its goals during EntityJoinLevelEvent.
             mob.removeFreeWill();
             tracked.add(mob);
+            TwohTestIsolation.of(helper).guard(mob);
             return mob;
+        }
+
+        /** Somebody far away with a part of the Corpse more than the caster. */
+        private Cow zeroer() {
+            Cow zeroer = mob(EntityType.COW, origin.add(0, 40, 0));
+            TwohMockPlayer.holdParts(zeroer, 1);
+            return zeroer;
         }
 
         private void setBlock(BlockPos pos, Block block) {

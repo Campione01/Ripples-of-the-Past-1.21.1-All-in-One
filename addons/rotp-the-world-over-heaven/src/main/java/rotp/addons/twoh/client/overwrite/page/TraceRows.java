@@ -33,11 +33,11 @@ public final class TraceRows {
         return SUMMON.equals(opPath);
     }
 
-    /** The rows tick boxes and batches act on: traces take only the summon, one at a time. */
+    /** Traces and erased marks each have a single operation outside the living batch. */
     public static List<MarkRow> living(List<MarkRow> rows) {
         List<MarkRow> out = new ArrayList<>();
         for (MarkRow row : rows) {
-            if (!row.isTrace()) {
+            if (!row.isTrace() && !row.erased()) {
                 out.add(row);
             }
         }

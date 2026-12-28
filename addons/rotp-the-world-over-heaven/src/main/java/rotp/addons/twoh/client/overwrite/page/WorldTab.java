@@ -5,7 +5,6 @@ import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_FAINT;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_SOFT;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.LINE_SOFT;
-import static rotp.addons.twoh.client.overwrite.page.PageDraw.PENDING;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,18 +16,23 @@ import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
+import rotp.addons.twoh.OptionalText;
 import rotp.addons.twoh.client.hud.CorpsePower;
-import rotp.addons.twoh.client.hud.SoulHud;
 import rotp.addons.twoh.client.overwrite.CorpseCaps;
 import rotp.addons.twoh.client.overwrite.CorpseLimitText;
+import rotp.addons.twoh.client.overwrite.CorpseOps;
+import rotp.addons.twoh.client.overwrite.HoldTime;
+import rotp.addons.twoh.client.overwrite.OwModel;
 import rotp.addons.twoh.client.overwrite.OwCodes.StateCode;
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.client.overwrite.OwModel.Preset;
+import rotp.addons.twoh.client.overwrite.OwFeedback;
 import rotp.addons.twoh.client.overwrite.OwPricing;
 import rotp.addons.twoh.client.overwrite.OwRequests;
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
+import rotp.addons.twoh.client.overwrite.RealmAnswer;
 import rotp.addons.twoh.client.overwrite.RealmSize;
 import rotp.addons.twoh.client.overwrite.WorldChoices;
 import rotp.addons.twoh.client.overwrite.WorldChoices.ScopeChoice;
@@ -42,10 +46,16 @@ import rotp.addons.twoh.client.overwrite.WorldModel.Scope;
 import rotp.addons.twoh.client.overwrite.WorldModel.View;
 import rotp.addons.twoh.client.overwrite.WorldModel.Zone;
 import rotp.addons.twoh.client.overwrite.WorldPricing;
+import rotp.addons.twoh.client.overwrite.WriteReceipts;
+import rotp.addons.twoh.client.overwrite.line.LineControl.Switch;
+import rotp.addons.twoh.net.OverwriteWire.HoldDomain;
+import rotp.addons.twoh.net.OverwriteWire.HoldKey;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
+import rotp.core.api.world.DimensionNames;
 import rotp.core.config.client.screen.PaperKit;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
@@ -78,11 +88,21 @@ final class WorldTab {
 
         List<Preset> presets();
 
+        SlotPicker slots();
+
+        /** The detail of an operation another mod provides; the page's own, shared with its operation column. */
+        ExternalDetail external();
+
+        /** A mod's shown name, by its namespace. */
+        String modName(String namespace);
+
         void sound();
     }
 
     private static final int ROW_H = 22;
     private static final int FOLD_H = 13;
+    /** The header over one mod's own area overwrites. */
+    private static final int OWNER_H = 14;
     private static final int CHIP_H = 16;
     /** A group's button, the gap after it, and the line its name takes when it does not fit beside the buttons. */
     private static final int GROUP_BUTTON = 18;
@@ -91,8 +111,8 @@ final class WorldTab {
     private static final int SLIDER_W_MIN = 60;
     private static final double[] MULTIPLIER_STEPS = {0.05, 0.25, 0.5};
     private static final int MULTIPLIER_STOPS = 40;
-    /** The Heaven size block: from the rule above it to the foot's rule (the slider 16, its line 10, the gaps). */
-    static final int REALM_H = 32;
+    /** The Heaven size block: from its slider's top (16 high) to the count line under the foot's rule. */
+    static final int REALM_H = 22;
 
     private final Host host;
     /** The chosen group's server key; empty until the first frame picks the first group. */
@@ -100,12 +120,52 @@ final class WorldTab {
     private int selRule = -1;
     @Nullable
     private Order order;
+    /** For the chosen rule. */
+    private RealmAnswer realm = new RealmAnswer();
+    /** The last rule he asked for, and when: an answer that refuses it is told while it is still the one on the page. */
+    @Nullable
+    private Order asked;
+    private long askedAt;
     private int selEffect = -1;
+    /** The area overwrite of another mod chosen on the left page, by its catalogue index; -1 for none. */
+    private int selArea = -1;
     /** Which effect the chosen row named; the row naming another one means the list moved (reopen the page). */
     private String selIdentity = "";
     private boolean effectsMoved;
     private int effectOp = -1;
     private double effectMagnitude;
+    /** His last write on another's effect: a refusal is told where that effect stood, also once it is off the list. */
+    @Nullable
+    private EffectWrite effectWrite;
+    private final WrittenChoice effectWrote = new WrittenChoice(OwState::receiptsAfter);
+
+    private record EffectWrite(int row, int op, ResourceLocation glyph, Component heading, long asked) {
+        @Nullable
+        WriteReceipts.Line answer() {
+            return WriteReceipts.lineFor(OwState.receiptsSince(asked), TargetKind.WORLD, row, op);
+        }
+
+        boolean waits() {
+            return OwState.now() - asked < OwRequests.ANSWER_TICKS && answer() == null;
+        }
+    }
+
+    /** The buttons on the rules' own rows, and the last rule he asked to be restored: why it was not stands on its row. */
+    private final RowGuard zoneGuard = new RowGuard();
+    @Nullable
+    private ZoneWrite zoneWrite;
+
+    private record ZoneWrite(long zone, int op, long asked) {
+        @Nullable
+        Component refusal() {
+            WriteReceipts.Line line = WriteReceipts.lineFor(OwState.receiptsSince(asked), TargetKind.WORLD, -1, op);
+            return line == null || line.result().succeeded() ? null : OwFeedback.line(List.of(line.result()));
+        }
+    }
+
+    /** The detail left no room for the group's list: the group's button closes it again. */
+    private boolean rulesHidden;
+
     private boolean pinning;
     private final PaperScroll leftScroll = new PaperScroll();
     private final PaperScroll rulesScroll = new PaperScroll();
@@ -131,11 +191,12 @@ final class WorldTab {
     private List<FormattedCharSequence> tip;
     /** The box a typed rule's number goes in; it lives on the screen and shows only in the detail that needs it. */
     @Nullable
-    private PaperKit.Field numberField;
+    private PageField numberField;
     private boolean shown;
     /** The rule the box's text belongs to, so that choosing another rule starts the box from that rule's own number. */
     private int numberRule = -1;
-    private String numberText = "";
+    /** A held rule's time before it stops by itself (GO P4). */
+    private final HoldField hold = new HoldField();
 
     private final PageHover hover;
 
@@ -146,14 +207,15 @@ final class WorldTab {
 
     // ---------------------------------------------------------------------------------------------- the page's calls
     /** The number box joins the screen's widgets, hidden until a typed rule is shown. */
-    void initFields(Font font, Consumer<PaperKit.Field> add) {
-        numberField = new PaperKit.Field(font, Component.translatable("gui.rotp_twoh.world.option"));
+    void initFields(Font font, Consumer<PageField> add) {
+        numberField = PageField.value(font, Component.translatable("gui.rotp_twoh.world.option"));
         numberField.setMaxLength(11);
         numberField.setFilter(WorldChoices::integerText);
-        numberField.setValue(numberText);
         numberField.setResponder(this::typed);
         numberField.visible = false;
+        numberRule = -1;
         add.accept(numberField);
+        hold.initFields(font, add);
     }
 
     /** The page shows or leaves the tab. */
@@ -164,12 +226,13 @@ final class WorldTab {
             if (numberField != null) {
                 numberField.visible = false;
             }
+            hold.beginFrame();
         }
     }
 
-    /** The number box has the keyboard. */
+    /** The number box or the time box has the keyboard. */
     boolean typing() {
-        return shown && numberField != null && numberField.visible && numberField.isFocused();
+        return shown && (numberField != null && numberField.visible && numberField.isFocused() || hold.typing());
     }
 
     void stopTyping() {
@@ -177,11 +240,20 @@ final class WorldTab {
             numberField.setFocused(false);
             normalise();
         }
+        hold.stopTyping();
+    }
+
+    private static HoldKey holdKey(RuleDef def) {
+        return new HoldKey(HoldDomain.RULE, def.id());
+    }
+
+    /** A held order carries his setting for the rule, as confirmed on this page or as the server's table says. */
+    private Order held(RuleDef def, Order o) {
+        return o.form() == Form.HELD ? o.withHoldSeconds(hold.seconds(holdKey(def))) : o;
     }
 
     /** The text typed so far is the order's number, held within the rule's bounds; no number, no order to write. */
     private void typed(String value) {
-        numberText = value;
         RuleDef def = WorldModel.def(selRule);
         Order o = order;
         if (def != null && o != null && def.integer()) {
@@ -260,8 +332,11 @@ final class WorldTab {
         if (numberField != null) {
             numberField.visible = false;
         }
+        hold.beginFrame();
         View view = WorldModel.view();
-        Effect effect = selEffect >= 0 && selEffect < view.effects().size() ? view.effects().get(selEffect) : null;
+        // the page's row, which stays with its effect while the list around it changes
+        Effect effect = selEffect < 0 ? null
+                : view.effects().stream().filter(e -> e.index() == selEffect).findFirst().orElse(null);
         if (effect != null && !effect.identity().equals(selIdentity)) {
             // main's R8: a request names the row, and this row now holds another effect (TARGET_LOST on the server)
             effect = null;
@@ -270,18 +345,37 @@ final class WorldTab {
         if (effect == null) {
             selEffect = -1;
         }
-        here(g, l, view);
+        List<OpDef> areas = areaOps();
+        OpDef area = effect == null ? areas.stream().filter(op -> op.index() == selArea).findFirst().orElse(null) : null;
+        if (area == null) {
+            selArea = -1;
+        }
+        WriteReceipts.Line ended = effect != null || area != null || effectWrite == null ? null : effectWrite.answer();
+        if (ended != null && ended.result().succeeded()) {
+            // it is off the list, and that says it
+            effectWrite = null;
+            ended = null;
+        }
+        here(g, l, view, areas);
         if (effect != null) {
             effectColumn(g, l, effect);
+        }
+        else if (ended != null) {
+            endedEffect(g, l, effectWrite, ended);
+        }
+        else if (area != null) {
+            host.external().render(g, area, TargetKind.WORLD, -1, l.rightX(), l.top(), l.rightW(), l.bottom(), mouseX,
+                    mouseY, partialTick);
         }
         else {
             ruleColumn(g, l, view);
         }
+        hold.endFrame();
         return tip;
     }
 
     // ---------------------------------------------------------------------------------------------- left: here
-    private void here(GuiGraphics g, PageLayout l, View view) {
+    private void here(GuiGraphics g, PageLayout l, View view, List<OpDef> areas) {
         int x = l.leftX();
         int w = l.leftW();
         int footTop = l.bottom() - 9;
@@ -292,35 +386,34 @@ final class WorldTab {
         }
         int listBottom = listBottom(footTop, realm != null);
         int rowW = w - PaperScroll.BAR_W - 3;
+        zoneGuard.show(TargetKind.WORLD, view.zones().stream().map(Zone::id).toList(), gameTime());
         g.enableScissor(x - PageDraw.POINTER_ROOM, listTop, x + w, listBottom);
         int start = listTop - leftScroll.offset();
         int at = start;
-        List<Zone> zones = view.zones();
-        PageDraw.fold(g, x, at + 2, rowW, Component.translatable("gui.rotp_twoh.world.in_force", zones.size()), -1,
-                true);
-        at += FOLD_H;
-        if (zones.isEmpty()) {
-            PageDraw.text(g, Component.translatable("gui.rotp_twoh.world.in_force.none"), x + 11, at + 2, INK_SOFT);
-            at += 14;
-        }
-        for (Zone zone : zones) {
-            if (at + ROW_H > listTop && at < listBottom) {
-                zoneRow(g, view, zone, x, at, rowW, listTop, listBottom);
+        for (boolean acting : new boolean[] {true, false}) {
+            List<Zone> zones = view.zones(acting);
+            if (!acting && zones.isEmpty()) {
+                continue;
             }
-            at += ROW_H;
+            // an empty fold of the rules here says nothing: its count says it
+            PageDraw.fold(g, x, at + 2, rowW, Component.translatable(acting ? "gui.rotp_twoh.world.in_force"
+                    : "gui.rotp_twoh.world.own_others", zones.size()), -1, true);
+            at += FOLD_H;
+            for (Zone zone : zones) {
+                if (at + ROW_H > listTop && at < listBottom) {
+                    zoneRow(g, view, zone, x, at, rowW, listTop, listBottom);
+                }
+                at += ROW_H;
+            }
+            at += 6;
         }
-        at += 6;
         List<Effect> effects = view.effects();
         PageDraw.fold(g, x, at + 2, rowW, Component.translatable("gui.rotp_twoh.world.others", effects.size()), -1,
                 true);
         at += FOLD_H;
-        if (effects.isEmpty()) {
-            at += PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.world.others.none"), x + 11, at + 2,
-                    rowW - 11, INK_SOFT, Integer.MAX_VALUE) + 4;
-        }
         if (effectsMoved) {
             at += PageDraw.wrap(g, Component.translatableWithFallback("gui.rotp_twoh.world.others.moved",
-                    "These effects changed: reopen the page to choose one"), x + 11, at + 2, rowW - 11, ERROR,
+                    "The effects here have changed; the chosen one is gone."), x + 11, at + 2, rowW - 11, ERROR,
                     Integer.MAX_VALUE) + 4;
         }
         for (Effect e : effects) {
@@ -328,6 +421,26 @@ final class WorldTab {
                 effectRow(g, e, x, at, rowW, listTop, listBottom);
             }
             at += ROW_H;
+        }
+        if (!areas.isEmpty()) {
+            // R775: what is written on the place around him, ours first, then each other mod's under its name
+            at += 6;
+            PageDraw.fold(g, x, at + 2, rowW, Component.translatable("gui.rotp_twoh.external.world"), areas.size(),
+                    true);
+            at += FOLD_H;
+            for (ExternalPageRules.Entry<OpDef> entry : ExternalPageRules.byOwner(areas, op ->
+                    "rotp_twoh".equals(op.id().getNamespace()) ? null : op.id().getNamespace(), host::modName)) {
+                int h = entry.header() ? OWNER_H : ROW_H;
+                if (at + h > listTop && at < listBottom) {
+                    if (entry.header()) {
+                        ownerRow(g, entry.owner(), x, at, rowW);
+                    }
+                    else {
+                        areaRow(g, entry.op(), x, at, rowW, listTop, listBottom);
+                    }
+                }
+                at += h;
+            }
         }
         g.disableScissor();
         list(g, leftScroll, x - 2, listTop, x + w - PaperScroll.BAR_W, listBottom, at - start, ROW_H);
@@ -337,10 +450,7 @@ final class WorldTab {
             realmBlock(g, realm, x, sy, w);
         }
         g.fill(x, footTop - 3, x + w, footTop - 2, LINE_SOFT);
-        int cap = WorldChoices.countCap(corpse());
-        Component count = cap >= 0 ? Component.translatable("gui.rotp_twoh.world.count", view.ownRules(), cap)
-                : Component.translatable("gui.rotp_twoh.world.count.open", view.ownRules());
-        PageDraw.fitText(g, count, x, footTop, w, INK_SOFT);
+        PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.world.count.open", view.ownRules()), x, footTop, w, INK_SOFT);
     }
 
     /** The Heaven size slider's top: its block sits on the foot's rule (3 above the count line). */
@@ -353,7 +463,7 @@ final class WorldTab {
         return (realm ? realmSliderY(footTop) : footTop) - 4;
     }
 
-    /** His Heaven size: its name, the slider (the minimum up to his limit, then max), the limit and his parts. */
+    /** His Heaven size: its name and the slider (the minimum up to his limit, then max). */
     private void realmBlock(GuiGraphics g, RealmSize.Synced realm, int x, int y, int w) {
         Component head = Component.translatable("gui.rotp_twoh.world.realm_size");
         int sx = x + PageDraw.width(head) + 6;
@@ -363,9 +473,6 @@ final class WorldTab {
         boolean over = hover(sx, y, sw, 16);
         PageDraw.slider(g, sx, y, sw, 16, RealmSize.frac(setting, realm.cap(), realm.min()), RealmSize.label(setting).getString(),
                 over || realmDrag);
-        PageDraw.fitText(g, RealmSize.capLine(realm.cap(), realm.parts(), SoulHud.corpseOnServer()), sx, y + 18,
-                x + w - sx, INK_SOFT);
-        hover.zone(g, x, y, w, 27, Component.translatable("gui.rotp_twoh.world.realm_size.desc"));
         realmSlider = new int[] {sx, y, sw, 16};
         click(sx, y, sw, 16, () -> {
             realmDrag = true;
@@ -394,33 +501,37 @@ final class WorldTab {
         boolean active = false;
         Runnable run = null;
         List<Component> why = new ArrayList<>();
+        Component refused = zoneWrite != null && zoneWrite.zone() == zone.id() ? zoneWrite.refusal() : null;
+        if (refused != null) {
+            zoneGuard.refused(zone.id());
+        }
+        long now = gameTime();
+        boolean takes = zoneGuard.takes(zone.id(), now);
+        WorldModel.Restore restore = zone.form() == Form.INSCRIBED ? view.restore(zone.id()) : null;
         if (own && zone.form() == Form.HELD) {
             action = Component.translatable("gui.rotp_twoh.world.end");
-            active = true;
-            why.add(Component.translatable("gui.rotp_twoh.world.end.desc"));
+            active = takes;
             run = () -> {
+                zoneGuard.press(zone.id(), now);
                 OwRequests.endZone(host.nonce(), zone.id());
                 host.sound();
             };
         }
         else if (zone.form() == Form.INSCRIBED) {
-            WorldModel.Restore restore = view.restore(zone.id());
             action = Component.translatable("gui.rotp_twoh.world.restore", OwText.price(restore != null
                     ? restore.price() : -1));
             OpDef op = restoreOp();
-            active = restore != null && restore.status() == StateCode.OK && op != null;
-            if (active) {
+            if (restore != null && restore.status() != StateCode.OK) {
+                why.add(restore.status().label());
+            }
+            else if (restore != null && op != null) {
+                active = takes;
                 run = () -> {
-                    OwRequests.inscribe(host.nonce(), TargetKind.WORLD, -1, op.index(), 0, -1, false, zone.index());
+                    zoneGuard.press(zone.id(), now);
+                    zoneWrite = new ZoneWrite(zone.id(), op.index(), OwState.now());
+                    OwRequests.inscribe(host.nonce(), TargetKind.WORLD, -1, op.index(), 0, zone.index(), restore.price());
                     host.sound();
                 };
-            }
-            else {
-                // the brief's explanation: the page's crosshair block must lie in the zone, within the Stand's reach
-                if (restore != null && restore.status() != StateCode.OK) {
-                    why.add(restore.status().label());
-                }
-                why.add(Component.translatable("gui.rotp_twoh.world.restore.needs_block"));
             }
         }
         int aw = 0;
@@ -432,18 +543,36 @@ final class WorldTab {
             if (y + ROW_H > top && y < bottom) {
                 hover.zone(g, bx, y + 3, aw, 16, why);
             }
-            if (run != null) {
+            if (active) {
                 click(bx, y + 3, aw, 16, top, bottom, run);
             }
             aw += 3;
         }
         Component name = def != null ? def.nameWith(zone.optionIndex(), zone.integerValue()) : Component.literal("?");
         PageDraw.fitText(g, name, x + 20, y + 1, w - 20 - aw, INK);
-        Component owner = own ? Component.translatable("gui.rotp_twoh.world.owner.you") : Component.literal(
-                zone.owner());
+        // under his own rules elsewhere the place says more than his name
+        Component owner = restore != null && !restore.active() && restore.dimension() != null
+                ? DimensionNames.of(restore.dimension())
+                : own ? Component.translatable("gui.rotp_twoh.world.owner.you") : Component.literal(zone.owner());
         Component line = Component.translatable("gui.rotp_twoh.world.zone_line", owner, WorldModel.scopeLabel(
-                zone.scope(), zone.radius(), zone.owner(), own), zone.form().label());
-        PageDraw.fitText(g, line, x + 20, y + 11, w - 20 - aw, INK_SOFT);
+                zone.scope(), zone.radius(), zone.owner(), own), zone.form().state());
+        // the time he set on his held rule, counting down at the line's end; at 0 the server ends it
+        long left = own && zone.form() == Form.HELD ? HoldTime.secondsLeft(zone.ticksLeft(gameTime())) : -1;
+        Component leftLine = left >= 0 ? Component.translatable("gui.rotp_twoh.hold.left", left) : null;
+        int lw = leftLine != null ? PageDraw.width(leftLine) + 4 : 0;
+        PageDraw.fitText(g, refused != null ? refused : line, x + 20, y + 11, w - 20 - aw - lw,
+                refused != null ? ERROR : INK_SOFT);
+        if (refused != null && y + ROW_H > top && y < bottom) {
+            hover.zone(g, x + 20, y, w - 20 - aw, ROW_H - 1, name, refused, line);
+        }
+        if (leftLine != null) {
+            PageDraw.text(g, leftLine, x + w - aw - lw, y + 11, INK);
+        }
+    }
+
+    private static long gameTime() {
+        var level = Minecraft.getInstance().level;
+        return level != null ? level.getGameTime() : 0;
     }
 
     @Nullable
@@ -461,6 +590,54 @@ final class WorldTab {
         return null;
     }
 
+    /** The writes on the place around him that the server offers him now, ours and other mods'. */
+    private static List<OpDef> areaOps() {
+        List<OpDef> out = new ArrayList<>();
+        for (OpDef op : OwState.defs().ops()) {
+            if (op.external() && CorpseOps.listed(op, OwPricing.switchedOff(op.index()), OwModel.T_AREA,
+                    TargetKind.WORLD, -1)) {
+                out.add(op);
+            }
+        }
+        return out;
+    }
+
+    /** One mod's header over its area overwrites: its first Stand's head and its name. */
+    private void ownerRow(GuiGraphics g, @Nullable String owner, int x, int y, int w) {
+        if (owner == null) {
+            return;
+        }
+        int tx = x;
+        if (StandIcons.draw(g, StandIcons.firstOf(owner), x, y + 2, 10)) {
+            tx += 13;
+        }
+        PageDraw.fitText(g, Component.literal(host.modName(owner)), tx, y + 3, x + w - tx, INK_SOFT);
+    }
+
+    private void areaRow(GuiGraphics g, OpDef op, int x, int y, int w, int top, int bottom) {
+        boolean chosen = op.index() == selArea;
+        Component desc = op.desc();
+        boolean second = OptionalText.says(desc);
+        PageDraw.rowBack(g, x - 2, y, w + 2, ROW_H - 1, chosen, hover(x, y, w, ROW_H - 1));
+        g.blitSprite(op.icon(), x, y + 2, 16, 16);
+        PageDraw.name(g, op.name(), x + 20, second ? y + 1 : y + 6, w - 20, chosen, INK);
+        if (second) {
+            PageDraw.fitText(g, desc, x + 20, y + 11, w - 20, INK_SOFT);
+        }
+        if (y + ROW_H > top && y < bottom) {
+            hover.named(g, x, y, w, ROW_H - 1, op.name(), PageDraw.width(op.name()) > w - 20);
+        }
+        click(x, y, w, ROW_H - 1, top, bottom, () -> {
+            selArea = chosen ? -1 : op.index();
+            if (!chosen) {
+                selEffect = -1;
+                host.external().select(op, TargetKind.WORLD, -1);
+            }
+            pinning = false;
+            host.sound();
+        });
+    }
+
     private void effectRow(GuiGraphics g, Effect e, int x, int y, int w, int top, int bottom) {
         boolean chosen = e.index() == selEffect;
         PageDraw.rowBack(g, x - 2, y, w + 2, ROW_H - 1, chosen, hover(x, y, w, ROW_H - 1));
@@ -473,6 +650,7 @@ final class WorldTab {
                 w - 16, INK_SOFT);
         click(x, y, w, ROW_H - 1, top, bottom, () -> {
             selEffect = chosen ? -1 : e.index();
+            selArea = -1;
             selIdentity = e.identity();
             effectsMoved = false;
             effectOp = -1;
@@ -491,6 +669,7 @@ final class WorldTab {
         return switch (unit) {
             case "factor", "multiplier" -> Component.literal("×" + trim(value));
             case "seconds" -> Component.translatable("gui.rotp_twoh.world.effect.left", trim(value));
+            case "ticks" -> Component.translatable("gui.rotp_twoh.world.effect.left", trim(value / 20.0));
             default -> Component.literal(trim(value));
         };
     }
@@ -529,7 +708,7 @@ final class WorldTab {
                 tip(each.label());
             }
             click(gx, y, GROUP_BUTTON, GROUP_BUTTON, () -> {
-                if (!each.key().equals(groupKey)) {
+                if (!each.key().equals(groupKey) || rulesHidden) {
                     groupKey = each.key();
                     selRule = -1;
                     order = null;
@@ -555,8 +734,6 @@ final class WorldTab {
         int w = l.rightW();
         List<Group> groups = WorldModel.groups(WorldModel.defs());
         if (groups.isEmpty()) {
-            PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.world.rules.none"), x, l.top() + 4, w, INK_SOFT,
-                    l.bottom());
             return;
         }
         Group chosen = groups.stream().filter(each -> each.key().equals(groupKey)).findFirst().orElse(groups.get(0));
@@ -574,10 +751,24 @@ final class WorldTab {
             selected = null;
             selRule = -1;
         }
-        int detailTop = selected != null ? Math.max(y + 2 * ROW_H, l.bottom() - detailHeight(selected, view, corpse,
-                w)) : 0;
+        if (selected != null) {
+            order = answered(selected, order);
+        }
         int listTop = y;
-        int listBottom = selected != null ? detailTop - 4 : l.bottom();
+        int detailTop = selected == null ? l.bottom() + PageLayout.DETAIL_GAP
+                : PageLayout.detailTop(listTop, l.bottom(), detailHeight(selected, view, corpse, w), ROW_H);
+        rulesHidden = detailTop == listTop;
+        if (!rulesHidden) {
+            ruleList(g, rules, selected, corpse, x, listTop, w, detailTop - PageLayout.DETAIL_GAP);
+        }
+        if (selected != null) {
+            g.fill(x, detailTop - 2, x + w, detailTop - 1, LINE_SOFT);
+            detail(g, l, selected, view, corpse, x, detailTop + 2, w);
+        }
+    }
+
+    private void ruleList(GuiGraphics g, List<RuleDef> rules, @Nullable RuleDef selected, @Nullable Limits corpse, int x,
+            int listTop, int w, int listBottom) {
         int rowW = w - PaperScroll.BAR_W - 3;
         // the chosen rule whole in view, also when its detail grows and the list's room shrinks under it
         rulesScroll.layout(listTop, listBottom - listTop, rules.size() * ROW_H);
@@ -593,10 +784,6 @@ final class WorldTab {
         }
         g.disableScissor();
         list(g, rulesScroll, x - 2, listTop, x + w - PaperScroll.BAR_W, listBottom, rules.size() * ROW_H, ROW_H);
-        if (selected != null) {
-            g.fill(x, detailTop - 2, x + w, detailTop - 1, LINE_SOFT);
-            detail(g, l, selected, view, corpse, x, detailTop + 2, w);
-        }
     }
 
     private void ruleRow(GuiGraphics g, RuleDef def, @Nullable Limits corpse, int x, int y, int w, boolean chosen,
@@ -617,19 +804,18 @@ final class WorldTab {
             PageDraw.fitText(g, desc, x + 20, y + 11, w - 20, INK_SOFT);
         }
         if (y + ROW_H > top && y < bottom) {
-            List<Component> note = new ArrayList<>();
-            if (locked != null) {
-                note.add(desc);
-            }
-            note.add(limitNote());
-            note.add(Component.translatableWithFallback(def.key() + ".tip", ""));
-            hover.zone(g, x, y, w, ROW_H - 1, note);
+            hover.named(g, x, y, w, ROW_H - 1, def.name(), PageDraw.width(def.name()) > w - 20,
+                    locked != null && PageDraw.width(locked) > w - 31 ? locked : null);
         }
         click(x, y, w, ROW_H - 1, top, bottom, () -> {
             rulesScroll.showChosenAgain();
             if (selRule != def.index()) {
                 selRule = def.index();
-                order = WorldChoices.first(def, host.insideOwnRealm());
+                Order first = WorldChoices.first(def, host.insideOwnRealm());
+                order = first != null ? held(def, first) : null;
+                realm = new RealmAnswer();
+                // the box still holds what he typed for the same rule before
+                numberRule = -1;
                 pinning = false;
                 host.sound();
             }
@@ -637,31 +823,23 @@ final class WorldTab {
     }
 
     // ---------------------------------------------------------------------------------------------- choices
-    /** One choice on a row: its words, chosen, locked with a reason, its hover note, and what choosing it does. */
-    private record Chip(Component label, boolean on, @Nullable Component reason, @Nullable Component note,
-            Runnable pick) {
+    /**
+     * One choice on a row: its words, chosen, locked with a reason, and what choosing it does. One that {@code turns} stands for
+     * itself, and is chosen again to turn it off.
+     */
+    private record Chip(Component label, boolean on, @Nullable Component reason, Runnable pick, boolean turns) {
         Chip(Component label, boolean on, @Nullable Component reason, Runnable pick) {
-            this(label, on, reason, null, pick);
+            this(label, on, reason, pick, false);
         }
     }
 
     /** The chips' places on rows after a heading of {@code headW}, wrapping; [x, y, w] each, and the rows' height. */
     static int[][] place(List<Component> labels, List<Boolean> locked, int x, int w, int headW) {
-        int[][] out = new int[labels.size() + 1][];
-        int left = x + headW;
-        int cx = left;
-        int cy = 0;
-        for (int i = 0; i < labels.size(); i++) {
-            int cw = PageDraw.width(labels.get(i)) + 8 + (locked.get(i) ? 9 : 0);
-            if (cx + cw > x + w && cx > left) {
-                cx = left;
-                cy += CHIP_H + 2;
-            }
-            out[i] = new int[] {cx, cy, cw};
-            cx += cw + 2;
+        int[] widths = new int[labels.size()];
+        for (int i = 0; i < widths.length; i++) {
+            widths[i] = PageDraw.chipWidth(labels.get(i), locked.get(i));
         }
-        out[labels.size()] = new int[] {0, labels.isEmpty() ? 0 : cy + CHIP_H, 0};
-        return out;
+        return ChipRows.place(widths, x, w, headW, CHIP_H);
     }
 
     private int chipsHeight(List<Chip> chips, int x, int w, int headW) {
@@ -694,15 +872,15 @@ final class WorldTab {
             int cw = at[i][2];
             boolean over = hover(cx, cy, cw, CHIP_H);
             boolean locked = !c.on() && c.reason() != null;
-            hover.zone(g, cx, cy, cw, CHIP_H, c.note(), locked ? c.reason() : null);
             if (locked) {
+                hover.zone(g, cx, cy, cw, CHIP_H, c.reason());
                 PageDraw.notch(g, cx, cy, cw, CHIP_H, LINE_SOFT);
                 PaperKit.glyph(g, PaperKit.Glyph.LOCK, cx + 2, cy + 3, INK_FAINT);
                 PageDraw.text(g, c.label(), cx + 12, cy + 4, INK_FAINT);
             }
             else {
                 PageDraw.filter(g, c.label(), cx, cy, cw, CHIP_H, c.on(), over);
-                if (!c.on()) {
+                if (!c.on() || c.turns()) {
                     click(cx, cy, cw, CHIP_H, () -> {
                         c.pick().run();
                         host.sound();
@@ -726,21 +904,32 @@ final class WorldTab {
     private List<Chip> scopeChips(RuleDef def, Order o, View view, @Nullable Limits corpse) {
         List<Chip> out = new ArrayList<>();
         for (ScopeChoice s : WorldChoices.scopes(def, host.insideOwnRealm())) {
-            Component label = s.label(view.dimensionCount());
-            Component note = s.scope() == Scope.UNIVERSE ? label : null;
-            out.add(new Chip(label, s.is(o), WorldChoices.scopeReason(def, s, o.form(), view, corpse),
-                    note, () -> update(current -> current.withScope(s.scope(), s.radius()))));
+            out.add(new Chip(s.label(view.dimensionCount()), s.is(o), WorldChoices.scopeReason(def, s, o.form(), view, corpse),
+                    () -> update(current -> current.withScope(s.scope(), s.radius()))));
         }
         return out;
     }
 
+    /** The forms, and beside them whether it is written for his own Dark Dimension only. */
     private List<Chip> formChips(RuleDef def, Order o, View view, @Nullable Limits corpse) {
         List<Chip> out = new ArrayList<>();
         for (Form f : def.forms()) {
             out.add(new Chip(f.label(), o.form() == f, WorldChoices.formReason(def, f, o.scope(), view, corpse),
-                    f.desc(), () -> update(current -> current.withForm(f))));
+                    () -> update(current -> held(def, current.withForm(f)))));
+        }
+        for (Switch each : switches(def, o)) {
+            out.add(new Chip(each.name(), each.on(), null, realm::turn, true));
         }
         return out;
+    }
+
+    private List<Switch> switches(RuleDef def, Order o) {
+        return def.hasRealmSwitch(o.scope(), o.form()) ? realm.switches() : List.of();
+    }
+
+    /** What he writes, with his answer where he has one to give. */
+    private Order answered(RuleDef def, Order o) {
+        return o.withPermanent(!switches(def, o).isEmpty() && realm.lasts());
     }
 
     private static int headWidth() {
@@ -748,41 +937,15 @@ final class WorldTab {
         for (String k : new String[] {"option", "scope", "form"}) {
             w = Math.max(w, PageDraw.width(Component.translatable("gui.rotp_twoh.world." + k)));
         }
+        w = Math.max(w, PageDraw.width(Component.translatable(HoldField.LABEL)));
         return w + 4;
     }
 
-    @Nullable
-    private static CorpseCaps.Cap limitCap() {
-        CorpseCaps.Entry e = CorpseCaps.of(ResourceLocation.fromNamespaceAndPath("rotp_twoh", WorldChoices.LIMITS));
-        return e.caps().isEmpty() ? null : e.caps().get(0);
+    private static int numberHeight(RuleDef def) {
+        return PaperKit.CONTROL_HEIGHT + 2 + (def.defaultValue() == null ? 0 : 12);
     }
 
-    /** The world rules' limit with every step the Saint's Corpse relaxes, for the hover window; null without one. */
-    @Nullable
-    private static Component limitNote() {
-        CorpseCaps.Cap cap = limitCap();
-        return cap == null ? null : Component.translatable("gui.rotp_twoh.cap.limit",
-                CorpseCaps.line(cap, CorpsePower.mask(), CorpseCaps.ALL_STEPS));
-    }
-
-    /** What the number box's rows say under it: the bounds, and the vanilla default when the server told it. */
-    private static Component numberHint(RuleDef def) {
-        Component bounds = Component.literal(WorldChoices.bounds(def));
-        if (def.defaultValue() == null) {
-            return bounds;
-        }
-        return Component.empty().append(bounds).append("  ")
-                .append(Component.translatable("editGamerule.default", def.defaultValue()));
-    }
-
-    private static int numberHeight(RuleDef def, int w, int headW) {
-        return PaperKit.CONTROL_HEIGHT + 2 + PageDraw.wrapHeight(numberHint(def), w - headW) + 2;
-    }
-
-    /**
-     * A typed rule's number: the box, and under it the bounds and the default; the text is red while it is no number or
-     * lies beyond the bounds (the order holds it within them). Returns the height it took.
-     */
+    /** A typed rule's number: the box, and under it vanilla's default where the server told it. Returns the height it took. */
     private int numberRow(GuiGraphics g, RuleDef def, int x, int y, int w, int headW) {
         PageDraw.text(g, Component.translatable("gui.rotp_twoh.world.option"), x, y + 5, INK_SOFT);
         if (numberRule != def.index() && numberField != null) {
@@ -793,41 +956,51 @@ final class WorldTab {
         int fx = x + headW;
         int fw = Math.min(w - headW, 80);
         if (numberField != null) {
+            if (!numberField.isFocused()) {
+                normalise();
+            }
             numberField.visible = true;
             numberField.place(fx, y, fw, PaperKit.CONTROL_HEIGHT);
             numberField.render(g, mouseX, mouseY, partialTick);
         }
-        Integer typed = WorldChoices.integer(numberText);
-        boolean beyond = typed == null || def.clampInteger(typed) != typed;
-        PageDraw.wrap(g, numberHint(def), fx, y + PaperKit.CONTROL_HEIGHT + 2, w - headW, beyond ? ERROR : INK_SOFT,
-                Integer.MAX_VALUE);
-        return numberHeight(def, w, headW);
+        if (def.defaultValue() != null) {
+            PageDraw.fitText(g, Component.translatable("editGamerule.default", def.defaultValue()), fx,
+                    y + PaperKit.CONTROL_HEIGHT + 2, w - headW, INK_SOFT);
+        }
+        return numberHeight(def);
     }
 
-    /** The detail's height: the chip rows, the price line (11), the warning, the band, the buttons (4 + 18), the slot
-     * picker (30) while pinning. */
+    /** The detail's height: the chip rows, the price line (11), the band, the buttons (4 + 18), the slot picker while
+     * pinning. */
     private int detailHeight(RuleDef def, View view, @Nullable Limits corpse, int w) {
         Order o = order;
         int x = 0;
         int headW = headWidth();
         int h = 0;
         if (def.integer()) {
-            h += numberHeight(def, w, headW);
+            h += numberHeight(def);
         }
         else if (!def.options().isEmpty()) {
             h += chipsHeight(optionChips(def, o, corpse), x, w, headW) + 2;
         }
         h += chipsHeight(scopeChips(def, o, view, corpse), x, w, headW) + 2;
         h += chipsHeight(formChips(def, o, view, corpse), x, w, headW) + 3;
+        if (o.form() == Form.HELD) {
+            h += HoldField.HEIGHT;
+        }
         h += 11;
-        h += WorldChoices.notes(def, o).size() * 10;
+        int pinned = host.slots().answerHeight(w);
+        h += pinned > 0 ? pinned + 2 : 0;
         Component why = WorldChoices.reason(def, o, view, corpse);
+        if (why == null) {
+            why = refused(o);
+        }
         if (why != null) {
             h += PageDraw.bandHeight(why, w) + 2;
         }
         h += 4 + 18;
         if (pinning) {
-            h += 30;
+            h += SlotPicker.HEIGHT;
         }
         return h;
     }
@@ -848,37 +1021,47 @@ final class WorldTab {
                 headW) + 2;
         y += chips(g, Component.translatable("gui.rotp_twoh.world.form"), formChips(def, o, view, corpse), x, y, w,
                 headW) + 3;
+        if (o.form() == Form.HELD) {
+            HoldKey key = holdKey(def);
+            y += hold.draw(g, key, false, -1, o.holdSeconds(), seconds -> {
+                update(current -> current.withHoldSeconds(seconds));
+                hold.send(host.nonce(), key, seconds);
+            }, x, x + headW, y, w, mouseX, mouseY, partialTick);
+        }
         WorldPricing.Quote q = WorldPricing.quote(o, view.dimensionCount());
         long souls = host.souls();
-        boolean short_ = q.known() && q.opening() > souls;
+        long missing = q.missing(souls);
         Component price = price(o, q);
-        Component have = Component.translatable("gui.rotp_twoh.world.price.have", OwText.souls(souls));
+        Component have = missing > 0 ? Component.translatable("gui.rotp_twoh.page.short", OwText.souls(missing))
+                : Component.translatable("gui.rotp_twoh.world.price.have", OwText.souls(souls));
         PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.world.price.line", price, have), x, y, w,
-                short_ ? ERROR : INK);
+                missing > 0 ? ERROR : INK);
         y += 11;
-        for (Component note : WorldChoices.notes(def, o)) {
-            PageDraw.fitText(g, note, x, y, w, ERROR);
-            y += 10;
-        }
+        int pinned = host.slots().answer(g, x, y, w);
+        y += pinned > 0 ? pinned + 2 : 0;
         Component why = WorldChoices.reason(def, o, view, corpse);
+        Component refused = refused(o);
         if (why != null) {
             y += PageDraw.band(g, x, y, w, why, PaperKit.Glyph.LOCK, INK_SOFT, null) + 2;
         }
+        else if (refused != null) {
+            y += PageDraw.band(g, x, y, w, refused, PaperKit.Glyph.WARNING, ERROR, null) + 2;
+        }
         int by = l.bottom() - 18;
         if (pinning) {
-            slotPicker(g, o, x, by - 30, w);
+            slotPicker(g, o, x, by - SlotPicker.HEIGHT, w);
         }
         Component inscribe = Component.translatable("gui.rotp_twoh.page.inscribe");
         int bw = Math.max(44, PageDraw.buttonWidth(inscribe, false));
-        boolean can = why == null && WorldChoices.complete(def, o);
+        boolean can = canWrite(def, o, view, corpse);
         PageDraw.button(g, inscribe, x, by, bw, 18, can, can && hover(x, by, bw, 18), null);
         if (can) {
             click(x, by, bw, 18, () -> {
                 stopTyping();
-                OwRequests.inscribeWorld(host.nonce(), order != null ? order : o);
-                host.sound();
+                write(order != null ? order : o);
             });
         }
+        hover.zone(g, x, by, bw, 18, OwState.busy());
         int px = x + bw + 3;
         Component pin = Component.translatable("gui.rotp_twoh.page.pin");
         int pw = Math.min(x + w - px, PageDraw.buttonWidth(pin, true));
@@ -890,6 +1073,29 @@ final class WorldTab {
                 host.sound();
             });
         }
+    }
+
+    /** Whether he can write the rule now: nothing locks it, his souls cover it, and he is not charging already. */
+    private boolean canWrite(RuleDef def, Order o, View view, @Nullable Limits corpse) {
+        return WorldChoices.complete(def, o) && WorldChoices.reason(def, o, view, corpse) == null
+                && WorldPricing.quote(o, view.dimensionCount()).missing(host.souls()) == 0 && OwState.busy() == null;
+    }
+
+    /** The page closes as he begins to speak; on a refusal it stays and says why. */
+    private void write(Order o) {
+        asked = o;
+        askedAt = OwState.now();
+        OwRequests.inscribeWorld(host.nonce(), o,
+                WorldPricing.quote(o, WorldModel.view().dimensionCount()).opening());
+        host.sound();
+    }
+
+    /** Why the server did not write this very rule; null once anything about it is changed. */
+    @Nullable
+    private Component refused(Order o) {
+        WriteReceipts.Line told = !o.equals(asked) ? null
+                : WriteReceipts.lineFor(OwState.receiptsSince(askedAt), TargetKind.WORLD, -1, -1);
+        return told == null || told.result().succeeded() ? null : OwFeedback.line(List.of(told.result()));
     }
 
     /** A price per second: two decimals at most, none when whole. */
@@ -907,20 +1113,13 @@ final class WorldTab {
     }
 
     /**
-     * The price line's first half: in his own Heaven the realm's price, with its upkeep when the time is held there;
-     * else held (opening and upkeep) or inscribed. The quote already holds the realm factor and the server's multiplier.
+     * The price line's first half: held (opening and upkeep) or inscribed. The quote already holds the realm factor and
+     * the server's multiplier.
      */
     static Component price(Order o, WorldPricing.Quote q) {
         boolean upkeep = o.form() == Form.HELD && q.perSecond() > 0;
         boolean slow = upkeep && q.perSecond() < SLOW_RATE;
         String perSecond = upkeep ? (slow ? secondsPerSoul(q.perSecond()) : rate(q.perSecond())) : "";
-        if (o.scope() == WorldModel.Scope.REALM) {
-            if (!upkeep) {
-                return Component.translatable("gui.rotp_twoh.world.price.realm", OwText.price(q.opening()));
-            }
-            return Component.translatable(slow ? "gui.rotp_twoh.world.price.realm_held_slow"
-                    : "gui.rotp_twoh.world.price.realm_held", OwText.price(q.opening()), perSecond);
-        }
         if (upkeep) {
             return Component.translatable(slow ? "gui.rotp_twoh.world.price.held_slow" : "gui.rotp_twoh.world.price.held",
                     OwText.price(q.opening()), perSecond);
@@ -929,20 +1128,16 @@ final class WorldTab {
     }
 
     private void slotPicker(GuiGraphics g, Order o, int x, int y, int w) {
-        PageDraw.text(g, Component.translatable("gui.rotp_twoh.page.pin_to"), x, y, INK);
-        int sw = Math.max(14, Math.min(20, (w - 7 * 2) / 8));
         List<Preset> presets = host.presets();
-        for (int i = 0; i < 8; i++) {
-            int sx = x + i * (sw + 2);
-            boolean taken = i < presets.size() && !presets.get(i).empty();
-            PageDraw.filter(g, Component.literal(Integer.toString(i + 1)), sx, y + 11, sw, 16, false,
-                    hover(sx, y + 11, sw, 16));
-            if (taken) {
-                g.fill(sx + 2, y + 24, sx + sw - 2, y + 25, PENDING);
-            }
+        SlotPicker.draw(g, presets, x, y, w, mouseX, mouseY);
+        for (int i = 0; i < SlotPicker.SLOTS; i++) {
+            int[] at = SlotPicker.slot(i, x, y, w);
             int slot = i;
-            click(sx, y + 11, sw, 16, () -> {
+            click(at[0], at[1], at[2], at[3], () -> {
+                // an earlier refusal of this rule would stand beside a refusal of the pin
+                asked = null;
                 OwRequests.pinWorld(host.nonce(), o, slot);
+                host.slots().pinned(-1);
                 pinning = false;
                 host.sound();
             });
@@ -950,14 +1145,15 @@ final class WorldTab {
     }
 
     // ---------------------------------------------------------------------------------------------- right: an effect
-    /** Cancel or, when the effect allows it, alter another user's effect (brief 16.3): a flat price, a 2 s charge. */
+    /** Cancel or, when the effect allows it, alter another user's effect (brief 16.3): a flat price, written at once. */
     private void effectColumn(GuiGraphics g, PageLayout l, Effect e) {
         int x = l.rightX();
         int w = l.rightW();
         int y = l.top();
+        Component heading = Component.translatable("gui.rotp_twoh.world.effect.line", e.label(),
+                Component.translatable("gui.rotp_twoh.world.others.owner", e.owner()));
         g.blitSprite(e.glyph(), x, y + 3, 9, 9);
-        PageDraw.bold(g, Component.translatable("gui.rotp_twoh.world.effect.line", e.label(),
-                Component.translatable("gui.rotp_twoh.world.others.owner", e.owner())), x + 12, y + 3, w - 12, INK);
+        PageDraw.bold(g, heading, x + 12, y + 3, w - 12, INK);
         y += 16;
         Component mag = magnitude(e.unit(), e.magnitude());
         if (mag != null) {
@@ -974,21 +1170,19 @@ final class WorldTab {
             ops.add(alter);
         }
         if (ops.isEmpty()) {
-            PageDraw.wrap(g, Component.translatable("gui.rotp_twoh.page.ops.none"), x, y, w, INK_SOFT, l.bottom());
             return;
         }
         OpDef chosen = OwState.defs().op(effectOp).filter(ops::contains).orElse(ops.get(0));
         effectOp = chosen.index();
         int bx = x;
         for (OpDef op : ops) {
-            Component label = Component.translatableWithFallback(op.key() + ".short", op.id().getPath());
+            Component label = Component.translatableWithFallback(op.key() + ".short", OwText.words(op.id().toString()));
             int bw = PageDraw.width(label) + 22;
             boolean on = op == chosen;
             boolean over = hover(bx, y, bw, 18);
             PageDraw.filter(g, Component.empty(), bx, y, bw, 18, on, over);
             g.blitSprite(op.icon(), bx + 2, y + 1, 16, 16);
             PageDraw.text(g, label, bx + 19, y + 5, on ? INK : INK_SOFT);
-            hover.zone(g, bx, y, bw, 18, op.desc());
             click(bx, y, bw, 18, () -> {
                 if (effectOp != op.index()) {
                     effectOp = op.index();
@@ -1038,26 +1232,47 @@ final class WorldTab {
         CorpseCaps.Need lock = CorpseCaps.lock(CorpseCaps.of(chosen.id()), CorpsePower.mask(), List.of());
         StateCode state = OwPricing.availability(q);
         Component why = lock != null ? lock.needs() : state != StateCode.OK ? state.label() : null;
-        if (why != null) {
+        EffectWrite mine = effectWrite != null && effectWrite.row() == e.index() ? effectWrite : null;
+        WriteReceipts.Line told = mine != null && mine.op() == chosen.index() ? mine.answer() : null;
+        if ((told == null || PageDraw.receipt(g, told.result(), x, y, w) == 0) && why != null && !effectWrote.stands(q)) {
             PageDraw.band(g, x, y, w, why, PaperKit.Glyph.LOCK, INK_SOFT, null);
         }
         int by = l.bottom() - 18;
         Component inscribe = Component.translatable("gui.rotp_twoh.page.inscribe");
         int iw = Math.max(44, PageDraw.buttonWidth(inscribe, false));
-        boolean can = why == null;
+        boolean can = why == null && PagePrices.payable(price, souls)
+                && effectWrote.takes(q.target(), q.row(), chosen.index(), OwState.now());
         PageDraw.button(g, inscribe, x, by, iw, 18, can, can && hover(x, by, iw, 18), null);
         if (can) {
-            double mag2 = magnitude;
-            OpDef op = chosen;
             click(x, by, iw, 18, () -> {
-                OwRequests.inscribe(host.nonce(), TargetKind.WORLD, e.index(), op.index(), mag2, -1, false, -1);
+                long now = OwState.now();
+                if (!effectWrote.takes(q.target(), q.row(), chosen.index(), now)) {
+                    return;
+                }
+                effectWrite = new EffectWrite(e.index(), chosen.index(), e.glyph(), heading, now);
+                effectWrote.pressed(q.target(), q.row(), chosen.index(), q, OwState.lastReceipt(), now);
+                OwRequests.inscribe(host.nonce(), q.target(), q.row(), chosen.index(), q.magnitude(), -1, price);
                 host.sound();
             });
         }
+        back(g, x + iw + 3, by);
+    }
+
+    /** Where the effect he wrote on stood, once it is off the list: why it was not his write that took it off. */
+    private void endedEffect(GuiGraphics g, PageLayout l, EffectWrite write, WriteReceipts.Line told) {
+        int x = l.rightX();
+        int w = l.rightW();
+        g.blitSprite(write.glyph(), x, l.top() + 3, 9, 9);
+        PageDraw.bold(g, write.heading(), x + 12, l.top() + 3, w - 12, INK);
+        PageDraw.receipt(g, told.result(), x, l.top() + 18, w);
+        back(g, x, l.bottom() - 18);
+    }
+
+    private void back(GuiGraphics g, int x, int y) {
         Component back = Component.translatable("gui.rotp_twoh.form.back");
-        int kw = Math.max(44, PageDraw.buttonWidth(back, false));
-        PageDraw.button(g, back, x + iw + 3, by, kw, 18, true, hover(x + iw + 3, by, kw, 18), null);
-        click(x + iw + 3, by, kw, 18, () -> {
+        int w = Math.max(44, PageDraw.buttonWidth(back, false));
+        PageDraw.button(g, back, x, y, w, 18, true, hover(x, y, w, 18), null);
+        click(x, y, w, 18, () -> {
             selEffect = -1;
             host.sound();
         });
@@ -1070,9 +1285,13 @@ final class WorldTab {
 
     /**
      * The alter slider's step. A provider's "multiplier" (Neo's bullet time at 0.25, a gravity shift between 0 and 1)
-     * moves by a fraction fine enough to reach a quarter and a half; other units move by whole steps.
+     * moves by a fraction fine enough to reach a quarter and a half; an amount in ticks by whole seconds; other units
+     * move by whole steps.
      */
     static double effectStep(String unit, double min, double max) {
+        if ("ticks".equals(unit)) {
+            return 20;
+        }
         if (!"factor".equals(unit) && !"multiplier".equals(unit)) {
             return 1;
         }
@@ -1097,7 +1316,7 @@ final class WorldTab {
 
     // ---------------------------------------------------------------------------------------------- input
     boolean click(double mx, double my) {
-        if (numberField != null && numberField.visible && numberField.isMouseOver(mx, my)) {
+        if (numberField != null && numberField.visible && numberField.isMouseOver(mx, my) || hold.over(mx, my)) {
             return false;
         }
         stopTyping();
@@ -1113,6 +1332,9 @@ final class WorldTab {
         for (int i = boxes.size() - 1; i >= 0; i--) {
             int[] b = boxes.get(i);
             if (mx >= b[0] && my >= b[1] && mx < b[0] + b[2] && my < b[1] + b[3] && my >= b[4] && my < b[5]) {
+                if (effectWrite != null && !effectWrite.waits()) {
+                    effectWrite = null;
+                }
                 clicks.get(i).run();
                 return true;
             }
@@ -1200,22 +1422,28 @@ final class WorldTab {
 
     /** Enter writes the chosen rule when nothing stops it. */
     boolean enter() {
+        if (selArea >= 0 && selEffect < 0) {
+            OwState.defs().op(selArea).ifPresent(op -> host.external().enter(op, TargetKind.WORLD, -1));
+            return true;
+        }
         RuleDef def = WorldModel.def(selRule);
-        Order o = order;
-        if (selEffect >= 0 || def == null || o == null || !WorldChoices.complete(def, o)
-                || WorldChoices.reason(def, o, WorldModel.view(), corpse()) != null) {
+        Order o = def == null || order == null ? null : answered(def, order);
+        if (selEffect >= 0 || o == null || !canWrite(def, o, WorldModel.view(), corpse())) {
             return false;
         }
-        OwRequests.inscribeWorld(host.nonce(), o);
-        host.sound();
+        write(o);
         return true;
     }
 
-    /** A new page session forgets the picked effect; the rule and its choices stay. */
+    /** A new page session forgets the picked effect; the rule and its choices stay, but not that he wants to pay it in full. */
     void newSession() {
+        realm = new RealmAnswer();
         selEffect = -1;
+        selArea = -1;
         selIdentity = "";
         effectsMoved = false;
+        effectWrite = null;
+        zoneWrite = null;
         pinning = false;
         leftScroll.home();
     }

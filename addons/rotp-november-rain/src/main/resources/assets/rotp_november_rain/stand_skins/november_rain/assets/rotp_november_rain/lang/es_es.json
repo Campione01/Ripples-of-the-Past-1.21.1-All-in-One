@@ -1,0 +1,15 @@
+{
+  "rotp_november_rain.ability.light_rain": "Lluvia ligera",
+  "rotp_november_rain.ability.rain_thread": "Hilo de lluvia",
+  "rotp_november_rain.ability.heavy_rain": "Lluvia intensa",
+  "rotp_november_rain.ability.rain_shield": "Escudo de lluvia",
+  "rotp_november_rain.ability.rain_barrier": "Gran escudo de lluvia",
+  "rotp_november_rain.ability.destroy_item": "Destruir objeto",
+  "rotp_november_rain.ability.barrage_rain": "Lluvia en ráfaga",
+  "rotp_november_rain.ability.rain_at_spot": "Lluvia en un punto",
+  "rotp_november_rain.ability.follow_rain": "Seguir y proteger",
+  "rotp_november_rain.ability.follow_rain.crush": "Seguir y aplastar",
+  "rotp_november_rain.message.follow_out_of_range": "%s está fuera de alcance",
+  "rotp_november_rain.ability.precision_drop": "Gota de precisión",
+  "rotp_november_rain.ability.manual_control": "Control manual"
+}

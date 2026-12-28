@@ -1,5 +1,6 @@
 package rotp.addons.scarymonsters.client;
 
+import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.api.client.time.ClientRegionalTimeDilationPolicies;
 import rotp.core.api.client.time.ClientRegionalTimeDilationQuery;
 import rotp.core.api.client.time.ClientRegionalTimeDilationSurface;
@@ -8,6 +9,10 @@ import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.addons.scarymonsters.client.tool.DinosaurGlint;
 import rotp.addons.scarymonsters.client.tool.TeethOverlays;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudRef;
+import rotp.core.client.ui.hud_layout.HudSpec;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphics;
@@ -31,7 +36,6 @@ import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterRenderBuffersEvent;
-import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.neoforged.neoforge.client.extensions.common.IClientMobEffectExtensions;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
@@ -94,6 +98,7 @@ public final class ScaryMonstersClientEvents {
             ClientRegionalTimeDilationPolicies.register(
                     ScaryMonstersAddon.id("dynamic_vision"),
                     ScaryMonstersClientEvents::dynamicVisionDilation);
+            ClothesLookPolicies.registerCover(ScaryMonstersAddon.id("suit"), ScaryPlayerView::coveredClothes);
             DinosaurFormMorph.register();
         });
     }
@@ -187,11 +192,11 @@ public final class ScaryMonstersClientEvents {
         event.registerAboveAll(
                 ScaryMonstersAddon.id("forms"),
                 new ScaryMonstersOverlay());
-        MotionOutlineRenderer.registerLayer(event);
-    }
-
-    @SubscribeEvent
-    public static void registerShaders(RegisterShadersEvent event) {
-        MotionOutlineRenderer.registerShader(event);
+        HudLayout.register(HudSpec.builder(ScaryMonstersOverlay.CHANNEL_BAR, ScaryMonstersAddon.MOD_ID)
+                .anchor(HudAnchor.above(HudRef.HOTBAR)).xpSlot(6)
+                .box(frame -> ScaryMonstersOverlay.barBox(frame.width(), frame.height()))
+                .visible(() -> ScaryMonstersOverlay.barShown(Minecraft.getInstance()))
+                .preview((graphics, frame, box) -> ScaryMonstersOverlay.previewBar(graphics, box))
+                .tags("any").build());
     }
 }

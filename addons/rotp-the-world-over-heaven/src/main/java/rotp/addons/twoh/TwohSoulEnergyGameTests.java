@@ -14,7 +14,6 @@ import net.minecraft.core.RegistrationInfo;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
@@ -40,6 +39,7 @@ import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -47,9 +47,11 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.net.SoulEnergyPayload;
 import rotp.addons.twoh.overwrite.DisplacedPlayers;
 import rotp.addons.twoh.overwrite.ValueOverwrites;
+import rotp.addons.twoh.overwrite.revive.ReviveService;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
@@ -130,6 +132,8 @@ public final class TwohSoulEnergyGameTests {
         ServerLevel level = helper.getLevel();
         ServerPlayer owner = new TwohMockPlayer(helper);
         giveTwoh(owner);
+        TwohSoulEnergy.grantAscension(owner);
+        TwohSoulEnergy.set(owner, 0);
         var erased = EntityType.WITHER.create(level);
         setAttributes(helper, erased, 500, 0, 30);
         erased.setHealth(125);
@@ -217,7 +221,7 @@ public final class TwohSoulEnergyGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void b3SoulSpawnerEggAndRevivalDiscounts(GameTestHelper helper) {
+    public static void spawnerEggCreatedAndRevivedBodiesGiveTheirFullSouls(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Player owner = mockPlayer(level);
         giveTwoh(owner);
@@ -231,32 +235,19 @@ public final class TwohSoulEnergyGameTests {
                 MobSpawnType.SPAWNER, null, spawner.getSpawner(), false);
         helper.assertTrue(spawnerMob.getSpawnType() == null, "custom-NBT spawner skipped vanilla finalization");
         reportDeath(spawnerMob, spawnerMob.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 7L, "MB12: spawner yield floors 30/4");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 30L, "A spawner's pillager");
 
-        Villager eggMob = EntityType.VILLAGER.spawn(level, pos, MobSpawnType.SPAWN_EGG);
+        Villager eggMob = TwohCreatureTestFixtures.spawnWithoutChanceStand(
+                () -> EntityType.VILLAGER.spawn(level, pos, MobSpawnType.SPAWN_EGG));
         helper.assertTrue(eggMob != null, "ordinary spawn egg produced a villager");
         Villager offspring = null;
         try {
             reportDeath(eggMob, eggMob.damageSources().playerAttack(owner));
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 11L, "ordinary spawn egg pays 16/4");
-
-            var bred = eggMob.getBreedOffspring(level, eggMob);
-            helper.assertValueEqual(bred.getSpawnType(), MobSpawnType.BREEDING, "villager breeding spawn reason");
-            helper.assertValueEqual(TwohSoulEnergy.killValue(bred, false), 16L, "ordinary breeding gives full yield");
-
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 46L, "A villager from an egg");
             var egg = (SpawnEggItem) Items.VILLAGER_SPAWN_EGG;
-            offspring = (Villager) egg.spawnOffspringFromSpawnEgg(owner, eggMob, EntityType.VILLAGER, level,
-                    Vec3.atBottomCenterOf(pos), egg.getDefaultInstance()).orElseThrow();
-            helper.assertValueEqual(offspring.getSpawnType(), MobSpawnType.BREEDING,
-                    "villager offspring produced with an egg retains the vanilla breeding spawn reason");
-            helper.assertValueEqual(TwohSoulEnergy.killValue(offspring, false), 4L,
-                    "the egg-use hook discounts the offspring with the same breeding spawn reason");
-            var restored = EntityType.VILLAGER.create(level);
-            restored.load(offspring.saveWithoutId(new CompoundTag()));
-            helper.assertValueEqual(restored.getSpawnType(), MobSpawnType.BREEDING,
-                    "reload retains the vanilla breeding spawn reason alongside the addon discount");
-            reportDeath(restored, restored.damageSources().playerAttack(owner));
-            helper.assertValueEqual(TwohSoulEnergy.get(owner), 15L, "egg offspring retains its discount after reload");
+            offspring = (Villager) TwohCreatureTestFixtures.spawnWithoutChanceStand(() -> egg.spawnOffspringFromSpawnEgg(owner, eggMob,
+                    EntityType.VILLAGER, level, Vec3.atBottomCenterOf(pos), egg.getDefaultInstance())).orElseThrow();
+            helper.assertValueEqual(TwohSoulEnergy.killValue(offspring, false), 16L, "The child an egg gives a villager");
         } finally {
             if (offspring != null) {
                 offspring.discard();
@@ -266,32 +257,33 @@ public final class TwohSoulEnergyGameTests {
 
         var revived = EntityType.PILLAGER.create(level);
         setAttributes(helper, revived, 24, 0, 5);
-        TwohSoulEnergy.markRevived(revived);
+        markRevived(revived);
+        helper.assertTrue(ReviveService.isRevived(revived), "The fixture's pillager does not count as revived");
         reportDeath(revived, revived.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 22L, "revived victim floors 30/4");
-        var revivedCow = EntityType.COW.create(level);
-        TwohSoulEnergy.markRevived(revivedCow);
-        reportDeath(revivedCow, revivedCow.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 22L, "discount can round a positive base yield to zero");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 76L, "A revived pillager");
 
         var created = EntityType.PILLAGER.create(level);
         setAttributes(helper, created, 24, 0, 5);
         TwohSoulEnergy.markCreated(created, owner.getUUID());
         reportDeath(created, created.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 29L, "Created victim has the same quarter yield");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 106L, "A created pillager");
         TwohSoulEnergy.markRealmBound(created, UUID.randomUUID());
         reportDeath(created, created.damageSources().playerAttack(owner));
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 29L, "Realm-bound victim yields no souls");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 106L, "A Heaven's copy has no soul");
         helper.succeed();
     }
 
+    @SuppressWarnings("unchecked")
+    private static void markRevived(LivingEntity entity) {
+        entity.setData((AttachmentType<Boolean>) NeoForgeRegistries.ATTACHMENT_TYPES
+                .get(TheWorldOverHeavenAddon.id("revived")), true);
+    }
+
     @GameTest(template = "empty")
-    public static void b3SoulSamePlayerVictimCooldown(GameTestHelper helper) {
+    public static void everyKillOfTheSamePlayerGivesItsSouls(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Player owner = mockPlayer(level);
-        Player otherOwner = mockPlayer(level);
         giveTwoh(owner);
-        giveTwoh(otherOwner);
         Player victim = mockPlayer(level);
         DamageSource attack = victim.damageSources().playerAttack(owner);
         reportDeath(victim, attack);
@@ -301,16 +293,7 @@ public final class TwohSoulEnergyGameTests {
         respawned.setUUID(victim.getUUID());
         respawned.copyAttachmentsFrom(victim, true);
         reportDeath(respawned, attack);
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 31L, "MB11: a respawned player's repeat kill is suppressed");
-        reportDeath(respawned, respawned.damageSources().playerAttack(otherOwner));
-        helper.assertValueEqual(TwohSoulEnergy.get(otherOwner), 31L, "a different killer has a separate cooldown");
-
-        long now = level.getServer().overworld().getGameTime();
-        Player atBoundary = mockPlayer(level);
-        helper.assertTrue(TwohSoulEnergy.recordPlayerKill(atBoundary, owner.getUUID(), now - 12_000L),
-                "seed the previous kill at the exact ten-minute boundary");
-        reportDeath(atBoundary, attack);
-        helper.assertValueEqual(TwohSoulEnergy.get(owner), 62L, "credit resumes exactly ten minutes later");
+        helper.assertValueEqual(TwohSoulEnergy.get(owner), 62L, "The same player killed again at once");
         helper.succeed();
     }
 
@@ -340,7 +323,7 @@ public final class TwohSoulEnergyGameTests {
             TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS.set(1);
             TwohConfig.SOUL_GAIN_MULTIPLIER.set(2.0);
             NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(owner));
-            helper.assertValueEqual(received.getLast(), new SoulEnergyPayload(0L, 0L, 0L, -1), "login resync");
+            helper.assertValueEqual(received.getLast(), new SoulEnergyPayload(0L, 0L), "login resync");
             tickPlayer(owner, 20);
             helper.assertValueEqual(TwohSoulEnergy.get(owner), 0L, "ordinary online player earns no passive souls");
             giveTwoh(owner);
@@ -348,18 +331,18 @@ public final class TwohSoulEnergyGameTests {
             helper.assertValueEqual(TwohSoulEnergy.get(owner), 0L, "passive interval must elapse");
             NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(owner));
             helper.assertValueEqual(TwohSoulEnergy.get(owner), 2L, "passive gain applies the configured multiplier");
-            helper.assertValueEqual(received.getLast(), new SoulEnergyPayload(2L, 2L, 0L, -1), "owner sees the gain");
+            helper.assertValueEqual(received.getLast(), new SoulEnergyPayload(2L, 2L), "owner sees the gain");
 
             TwohSoulEnergy.set(owner, Long.MAX_VALUE - 1L);
             TwohSoulEnergy.grant(owner, 1L);
             helper.assertValueEqual(TwohSoulEnergy.get(owner), Long.MAX_VALUE, "balance saturates at long maximum");
-            helper.assertValueEqual(received.getLast(), new SoulEnergyPayload(Long.MAX_VALUE, 1L, 0L, -1),
+            helper.assertValueEqual(received.getLast(), new SoulEnergyPayload(Long.MAX_VALUE, 1L),
                     "owner sees the actual saturated delta");
             var respawned = mockPlayer(level);
             respawned.copyAttachmentsFrom(owner, true);
             helper.assertValueEqual(TwohSoulEnergy.get(respawned), Long.MAX_VALUE, "death keeps the full balance");
             NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerRespawnEvent(owner, false));
-            helper.assertValueEqual(received.getLast(), new SoulEnergyPayload(Long.MAX_VALUE, 0L, 0L, -1), "respawn resync");
+            helper.assertValueEqual(received.getLast(), new SoulEnergyPayload(Long.MAX_VALUE, 0L), "respawn resync");
             helper.assertTrue(TwohSoulEnergy.trySpend(respawned, Long.MAX_VALUE), "full balance can be spent");
             helper.assertFalse(TwohSoulEnergy.trySpend(respawned, 1L), "unaffordable cost is refused");
             helper.assertValueEqual(TwohSoulEnergy.get(respawned), 0L, "spending cannot produce debt");

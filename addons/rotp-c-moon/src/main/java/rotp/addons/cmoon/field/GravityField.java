@@ -10,6 +10,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
@@ -17,6 +18,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravitySource;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.stand.WorldEffects.Bounds;
 import rotp.core.api.stand.WorldEffects.Effect;
 import rotp.core.api.stand.WorldEffects.Magnitude;
@@ -142,7 +144,7 @@ public final class GravityField implements DirectionalGravitySource {
             return;
         }
         Level level = user.level();
-        Direction direction = findSupportDirection(
+        Direction direction = nearestSupport(
                 user.blockPosition(), user.getUUID(), pos -> isSolid(level, pos));
         if (direction == null) {
             // the build started it, found nothing to fall to and ended it within the tick
@@ -163,6 +165,11 @@ public final class GravityField implements DirectionalGravitySource {
      */
     @Nullable
     public static Direction findSupportDirection(BlockPos base, UUID user, Predicate<BlockPos> solid) {
+        return nearestSupport(base, user, solid::test);
+    }
+
+    @Nullable
+    private static Direction nearestSupport(BlockPos base, UUID user, Function<BlockPos, Boolean> solid) {
         List<Direction> nearest = new ArrayList<>();
         int nearestDistance = Integer.MAX_VALUE;
         for (Direction candidate : SUPPORTS) {
@@ -182,17 +189,23 @@ public final class GravityField implements DirectionalGravitySource {
         return nearest.get(new Random(user.hashCode() + nearestDistance * 31).nextInt(nearest.size()));
     }
 
-    private static int distanceTo(BlockPos base, Direction direction, Predicate<BlockPos> solid) {
+    private static int distanceTo(BlockPos base, Direction direction, Function<BlockPos, Boolean> solid) {
         for (int distance = 1; distance <= SUPPORT_RANGE; distance++) {
-            if (solid.test(base.relative(direction, distance))) {
+            Boolean support = solid.apply(base.relative(direction, distance));
+            if (support == null) {
+                break;
+            }
+            if (support) {
                 return distance;
             }
         }
         return -1;
     }
 
-    private static boolean isSolid(Level level, BlockPos pos) {
-        return !level.isEmptyBlock(pos);
+    @Nullable
+    private static Boolean isSolid(Level level, BlockPos pos) {
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        return chunk == null ? null : !chunk.getBlockState(pos).isAir();
     }
 
     /** From the user's own tick, on the server, whether or not his Stand is out. */
@@ -228,7 +241,7 @@ public final class GravityField implements DirectionalGravitySource {
             return;
         }
         unsupportedTicks = 0;
-        Direction found = findSupportDirection(user.blockPosition(), user.getUUID(), pos -> isSolid(level, pos));
+        Direction found = nearestSupport(user.blockPosition(), user.getUUID(), pos -> isSolid(level, pos));
         if (found == null) {
             end();
         }
@@ -336,7 +349,7 @@ public final class GravityField implements DirectionalGravitySource {
     }
 
     private void scan() {
-        AABB area = user.getBoundingBox().inflate(RADIUS);
+        AABB area = user.getBoundingBox().inflate(RADIUS * StandUserSize.stand(user).rangeScale());
         for (Iterator<Entity> iterator = held.iterator(); iterator.hasNext();) {
             Entity entity = iterator.next();
             if (entity.isRemoved()

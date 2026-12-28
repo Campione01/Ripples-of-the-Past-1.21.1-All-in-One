@@ -1,0 +1,16 @@
+{
+  "rotp_zbc.ability.units": "Einheitentyp wählen",
+  "rotp_zbc.ability.shoot": "%s: Ziel verschonen",
+  "rotp_zbc.ability.to_me": "Auf sie schießen",
+  "rotp_zbc.ability.random": "Formation wählen",
+  "rotp_zbc.ability.order_wait": "%s: Warten & schießen",
+  "rotp_zbc.ability.order_no_wait": "%s: Nicht mehr warten",
+  "rotp_zbc.ability.put_mines": "Minen legen",
+  "rotp_zbc.ability.explode_mines": "Minen sprengen",
+  "rotp_zbc.ability.target": "%s: Ziel setzen",
+  "rotp_zbc.ability.missile": "%s Sprengraketen",
+  "rotp_zbc.ability.go_block": "%s: Zur Blockposition",
+  "rotp_zbc.ability.close": "%s: Nah bleiben",
+  "rotp_zbc.ability.closent": "%s: Nicht mehr nah bleiben",
+  "rotp_zbc.ability.summon": "%1$s: %2$s"
+}

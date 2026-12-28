@@ -19,7 +19,8 @@ import org.joml.Vector3f;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.util.Act4AutoTargets;
 import rotp.addons.tusk.util.NailAirSlashMotion;
-import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.powersystem.standpower.StandPower;
@@ -128,7 +129,11 @@ public final class NailAirBladeEntity extends ModdedProjectileEntity {
     }
 
     public float visualScale() {
-        return entityData.get(SCALE);
+        return entityData.get(SCALE) * size();
+    }
+
+    public float size() {
+        return StandUserSize.moveSizeScale(getOwner());
     }
 
     public void setLeapBlade() {
@@ -140,7 +145,7 @@ public final class NailAirBladeEntity extends ModdedProjectileEntity {
     }
 
     public double range() {
-        return switch (entityData.get(MODE)) {
+        return size() * switch (entityData.get(MODE)) {
             case CHARGED_BLADE -> 3.5;
             case SCRATCH_SHEET -> 1.2;
             case LEAP_BLADE -> 3.0;
@@ -214,12 +219,13 @@ public final class NailAirBladeEntity extends ModdedProjectileEntity {
     }
 
     @Override
-    protected boolean hurtTarget(Entity target, LivingEntity owner) {
+    protected boolean hurtTarget(Entity contact, LivingEntity owner) {
+        Entity target = TargetContacts.owner(contact);
         float damage = getDamageAmount();
         if (target instanceof Player || target instanceof HoleBodyEntity body && body.owner() instanceof Player) {
             damage *= getAct() == TuskAddon.ACT_1 ? 0.23333333F : 0.6F;
         }
-        boolean hurt = hurtTarget(target, getDamageSource(owner), damage);
+        boolean hurt = hurtTarget(contact, getDamageSource(owner), damage);
         if (hurt && owner != null && target instanceof LivingEntity living) {
             owner.setLastHurtMob(living);
         }
@@ -241,7 +247,8 @@ public final class NailAirBladeEntity extends ModdedProjectileEntity {
     }
 
     @Override
-    protected boolean canHitEntity(Entity target) {
+    protected boolean canHitEntity(Entity contact) {
+        Entity target = TargetContacts.owner(contact);
         LivingEntity owner = getOwner();
         if (owner == null || target == owner || target instanceof NailAirBladeEntity
                 || target instanceof StandEntity stand && stand.getUser() == owner) {
@@ -253,8 +260,8 @@ public final class NailAirBladeEntity extends ModdedProjectileEntity {
             }
         }
 
-        LivingEntity living = TuskMultipartTargets.living(target);
-        return (living == null || !Act4AutoTargets.protectedTeam(owner, living)) && super.canHitEntity(target);
+        return (!(target instanceof LivingEntity living) || !Act4AutoTargets.protectedTeam(owner, living))
+                && super.canHitEntity(contact);
     }
 
     @Override
@@ -269,19 +276,13 @@ public final class NailAirBladeEntity extends ModdedProjectileEntity {
         BlockHitResult block = level().clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
         boolean hitBlock = block.getType() == HitResult.Type.BLOCK;
         Vec3 limit = hitBlock ? block.getLocation() : end;
-        EntityHitResult nearest = null;
-        double best = start.distanceToSqr(limit);
         double padding = entityData.get(MODE) == CHARGED_BLADE ? NailAirSlashMotion.BLADE_WIDTH * visualScale() * 0.5 : 0.1;
 
         AABB search = getBoundingBox().expandTowards(movement).inflate(Math.max(0.24, padding));
-        for (Entity target : level().getEntities(this, search, this::canHitEntity)) {
-            AABB box = target.getBoundingBox().inflate(padding);
-            Vec3 contact = box.contains(start) ? start : box.clip(start, limit).orElse(null);
-            if (contact != null && start.distanceToSqr(contact) < best) {
-                best = start.distanceToSqr(contact);
-                nearest = new EntityHitResult(target, contact);
-            }
-        }
+        EntityHitResult nearest = TargetContacts.nearestRay(level(), this, start, limit, search, padding,
+                (contact, body) -> canHitEntity(contact))
+                .filter(hit -> hit.distanceSq() < start.distanceToSqr(limit))
+                .map(hit -> new EntityHitResult(hit.contact(), hit.hitPoint())).orElse(null);
 
         if (nearest != null) {
             return new HitResult[]{nearest};
@@ -392,7 +393,7 @@ public final class NailAirBladeEntity extends ModdedProjectileEntity {
         }
 
         blade.setPos(charged ? position().add(direction.scale(0.35)) : position());
-        blade.shoot(direction.x, direction.y, direction.z, (float) NailAirSlashMotion.SPEED, 0.0F);
+        blade.shoot(direction.x, direction.y, direction.z, (float) NailAirSlashMotion.SPEED * size(), 0.0F);
         level().addFreshEntity(blade);
     }
 

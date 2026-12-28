@@ -9,6 +9,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import rotp.addons.thefool.TheFoolAddon;
 import rotp.addons.thefool.TheFoolConfig;
 import rotp.addons.thefool.sand.SandUtil;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 
 /** The user's straight, gravity-free sand shot: physical damage, no Stand damage or debuffs, breaks no block. */
@@ -45,7 +46,8 @@ public class SandBulletEntity extends ModdedProjectileEntity {
 
     @Override
     public int ticksLifespan() {
-        return (int) Math.ceil(TheFoolConfig.COMMON.bulletRangeBlocks.get() / SPEED) + 1;
+        return (int) Math.ceil(TheFoolConfig.COMMON.bulletRangeBlocks.get()
+                * StandUserSize.stand(getOwner()).rangeScale() / SPEED) + 1;
     }
 
     @Override

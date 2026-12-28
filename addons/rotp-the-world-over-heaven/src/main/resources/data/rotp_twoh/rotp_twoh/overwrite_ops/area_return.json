@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "time",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["area"],
+  "beneficial": false,
+  "base_cost": 100,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_twoh:area",
+    "version": 1
+  },
+  "voice": "release",
+  "category": "world",
+  "realm_price": "none"
+}

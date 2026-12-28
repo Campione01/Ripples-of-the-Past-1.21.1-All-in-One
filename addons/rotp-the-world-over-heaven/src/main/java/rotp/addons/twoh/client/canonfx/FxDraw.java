@@ -70,11 +70,12 @@ public final class FxDraw {
     private FxDraw() {}
 
     /**
-     * The translucent type for a texture: the core's Stand translucency queue, no depth write and no culling, as the
-     * beacon beam's translucent type wrote no depth (callers emit only the faces they want seen).
+     * The translucent type for a texture: the core's Stand translucency queue, unlit (the effects give off their own
+     * light), no depth write and no culling, as the beacon beam's translucent type wrote no depth (callers emit only the
+     * faces they want seen).
      */
     public static RenderType translucentType(ResourceLocation texture) {
-        return ModRenderTypes.standTranslucentNoDepthWrite(texture);
+        return ModRenderTypes.standEmissiveNoDepthWrite(texture);
     }
 
     /** The eye in the pose's local coordinates (the pose maps local coordinates to camera-relative ones). */

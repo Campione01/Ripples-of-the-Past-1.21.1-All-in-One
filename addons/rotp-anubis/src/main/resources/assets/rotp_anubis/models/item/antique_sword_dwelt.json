@@ -1,0 +1,19 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold",
+  "loader": "neoforge:separate_transforms",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/scabbard"},
+  "base": {
+    "parent": "rotp_anubis:item/antique_sword/hold",
+    "loader": "neoforge:composite",
+    "textures": {"particle": "rotp_anubis:item/antique_sword/scabbard"},
+    "children": {
+      "hilt": {"parent": "rotp_anubis:item/antique_sword/hilt"},
+      "scabbard": {"parent": "rotp_anubis:item/antique_sword/scabbard"}
+    }
+  },
+  "perspectives": {
+    "ground": {"parent": "rotp_anubis:item/antique_sword/sheathed_lit"},
+    "gui": {"parent": "rotp_anubis:item/antique_sword/sheathed_lit"},
+    "fixed": {"parent": "rotp_anubis:item/antique_sword/sheathed_lit"}
+  }
+}

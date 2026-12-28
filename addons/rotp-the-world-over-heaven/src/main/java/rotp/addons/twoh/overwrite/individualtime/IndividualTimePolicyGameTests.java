@@ -45,11 +45,14 @@ public final class IndividualTimePolicyGameTests {
         helper.assertValueEqual(IndividualTimePolicy.durationTicks(peak, peerFreeze), 300L, "R38 peer freeze");
         helper.assertValueEqual(IndividualTimePolicy.durationTicks(peak, new Params(Target.SELF, 0.125)), 0L,
                 "R38 positive self rate is permanent");
-        helper.assertValueEqual(IndividualTimePolicy.distortionUnits(0.25), IndividualTimePolicy.distortionUnits(4),
-                "R38 reciprocal rates did not cost the same");
         var cost = new OverwriteCost(OverwriteDefinitions.current().tuning());
         helper.assertValueEqual(IndividualTimePolicy.price(cost, 140, 1, 1, 1, 1), 0L, "R38 neutral rate price");
-        helper.assertValueEqual(IndividualTimePolicy.price(cost, 140, 0, 1, 1, 1), 560L, "R38 freeze price");
+        helper.assertValueEqual(IndividualTimePolicy.price(cost, 140, 0, 1, 1, 1), 140L, "R38 freeze price");
+        helper.assertValueEqual(IndividualTimePolicy.price(cost, 100, 0.5, 1, 1, 1), 50L, "half the time taken");
+        helper.assertValueEqual(IndividualTimePolicy.price(cost, 100, 2, 1, 1, 1), 200L, "twice the time given");
+        helper.assertValueEqual(IndividualTimePolicy.price(cost, 100, 8, 1, 1, 1), 1_400L, "eight times the time given");
+        helper.assertValueEqual(IndividualTimePolicy.objectPrice(cost, 100, 2, 1, 1), 25L, "a thing twice as fast");
+        helper.assertValueEqual(IndividualTimePolicy.objectPrice(cost, 100, 0, 1, 1), 100L, "a thing stopped");
         var author = new TwohMockPlayer(helper);
         var operation = OverwriteDefinitions.current().operation(IndividualTimePolicy.ID);
         if (IndividualTimeOverwrite.available()) {

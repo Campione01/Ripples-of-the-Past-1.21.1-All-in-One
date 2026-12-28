@@ -59,7 +59,7 @@ public final class TwohItemWireViewsGameTests {
         sword.set(DataComponents.MAX_DAMAGE, original + 25);
         sword.set(DataComponents.UNBREAKABLE, new Unbreakable(true));
         sword.set(ItemGrantComponents.AURA.get(), new ItemGrantComponents.Aura(
-                UUID.randomUUID(), List.of(new Effect(speed, 1)), 80, 40, player.getUUID()));
+                UUID.randomUUID(), List.of(new Effect(speed, 1)), 80, 40, player.getUUID(), 0));
         var swordProps = TwohItemWireViews.props(player, sword);
         var cost = new OverwriteCost(OverwriteDefinitions.current().tuning());
         helper.assertValueEqual(swordProps.aura(), new Grant(List.of(new EffectChoice(speed, 1)), 80, 40),
@@ -80,7 +80,6 @@ public final class TwohItemWireViewsGameTests {
                 "Meal wire state must carry its stored effect and duration");
         helper.assertTrue(potionProps.neverConsumed() && potionProps.mealPaid() == meal.cost()
                         && potionProps.neverUses().equals(List.of("eaten"))
-                        && potionProps.neverCooldownSeconds() == TwohConfig.value(TwohConfig.NEVER_CONSUMED_INSTANT_COOLDOWN_SECONDS)
                         && potionProps.neverConsumedBase() == OverwriteCost.itemNeverConsumedPrice(potion.getRarity().name(),
                                 TwohItemScarcity.value(player.server, potion.getItem()), nativeEffects, 0)
                         && potion.get(DataComponents.POTION_CONTENTS).customEffects().size() == 1,

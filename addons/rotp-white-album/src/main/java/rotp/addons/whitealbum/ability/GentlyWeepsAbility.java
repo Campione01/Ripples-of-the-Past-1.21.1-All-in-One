@@ -1,6 +1,7 @@
 package rotp.addons.whitealbum.ability;
 
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -82,15 +83,8 @@ public final class GentlyWeepsAbility
                                     : WhiteAlbumAddon.WA_GW_OFF,
                             1.0F,
                             1.0F);
-            user.playSound(
-                    (enabled
-                            ? WhiteAlbumAddon
-                                    .USER_GW_ON
-                            : WhiteAlbumAddon
-                                    .USER_GW_OFF)
-                            .get(),
-                    1.0F,
-                    1.0F);
+            Ability.sayShoutOf(ability, user,
+                    enabled ? WhiteAlbumAddon.USER_GW_ON : WhiteAlbumAddon.USER_GW_OFF);
         }
     }
 }

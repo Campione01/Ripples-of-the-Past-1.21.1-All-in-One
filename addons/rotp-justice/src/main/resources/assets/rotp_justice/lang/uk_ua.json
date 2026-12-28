@@ -1,0 +1,13 @@
+{
+  "entity.rotp_justice.justice": "Justice",
+  "stand.rotp_justice.justice": "Justice",
+  "action.rotp_justice.fog": "Туман",
+  "action.rotp_justice.puppet": "Маріонетка",
+  "action.rotp_justice.illusion": "Ілюзія",
+  "action.rotp_justice.disguise": "Маскування",
+  "rotp_justice.ability.fog": "Туман",
+  "rotp_justice.ability.puppet": "Маріонетка",
+  "rotp_justice.ability.illusion": "Ілюзія",
+  "rotp_justice.ability.disguise": "Маскування",
+  "rotp_justice.ability.manual_control": "Ручне керування"
+}

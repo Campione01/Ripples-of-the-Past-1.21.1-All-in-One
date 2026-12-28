@@ -37,7 +37,6 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.d4c.D4CCorpseRegistry.HolderKind;
 import rotp.addons.d4c.D4CCorpseRegistry.State;
 import rotp.addons.d4c.entity.D4CCorpseRemainsEntity;
-import top.theillusivec4.curios.api.CuriosApi;
 
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -71,18 +70,19 @@ public final class D4CCorpsePublicationGameTests {
             assertHeld(helper, holder, type);
 
             Item ears = D4CAddon.SAINT_CORPSE_EARS.get();
-            var curios = CuriosApi.getCuriosInventory(holder).orElseThrow();
-            curios.setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, new ItemStack(ears));
+            holder.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(ears));
             scanAt(holder, 80);
             assertHeld(helper, holder, type, ears);
-            var activeStates = curios.getCurios().get(D4CCuriosAdapter.SAINT_CORPSE_SLOT).getActiveStates();
-            activeStates.set(0, false);
+            ItemStack tokenedEars = holder.getOffhandItem();
+            helper.assertTrue(registry.activeStack(tokenedEars), "DC1: The offhand must contain genuine ears");
+            holder.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            holder.getEnderChestInventory().setItem(0, tokenedEars);
             scanAt(holder, 100);
             assertHeld(helper, holder, type);
-            activeStates.set(0, true);
+            holder.setItemSlot(EquipmentSlot.OFFHAND, holder.getEnderChestInventory().removeItem(0, 1));
             scanAt(holder, 120);
             assertHeld(helper, holder, type, ears);
-            curios.setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, ItemStack.EMPTY);
+            holder.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
             scanAt(holder, 140);
             assertHeld(helper, holder, type);
 
@@ -304,16 +304,18 @@ public final class D4CCorpsePublicationGameTests {
                 ServerPlayer holder = D4CCorpseTestPlayers.silent(helper, "Dc5Holder", HOLDER_POS);
                 Item carried = D4CAddon.SAINT_CORPSE_HEART.get();
                 Item absorbed = D4CAddon.SAINT_CORPSE_THORAX.get();
-                Item worn = D4CAddon.SAINT_CORPSE_EARS.get();
+                Item offhand = D4CAddon.SAINT_CORPSE_EARS.get();
                 prepareHolder(holder, carried, absorbed);
-                var curios = CuriosApi.getCuriosInventory(holder).orElseThrow();
-                curios.setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, new ItemStack(worn));
+                holder.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(offhand));
+                D4CCorpseEvents.scan(holder);
+                UUID offhandToken = holder.getOffhandItem().get(D4CSaintCorpse.TOKEN.get());
                 writeClaim(holder, receiver.getUUID(), helper.getLevel().getGameTime() + 20);
-                Set<Item> expected = Set.of(carried, absorbed, worn);
+                Set<Item> expected = Set.of(carried, absorbed, offhand);
                 try {
                     die(holder);
                     Set<UUID> firstTokens = registryTokens(registry);
-                    helper.assertTrue(firstTokens.size() == expected.size(),
+                    helper.assertTrue(firstTokens.size() == expected.size() && offhandToken != null
+                                    && offhandToken.equals(inventoryPart(receiver, offhand).get(D4CSaintCorpse.TOKEN.get())),
                             "DC5: The combined hand-over did not issue three distinct tokens");
                     NeoForge.EVENT_BUS.post(new LivingDeathEvent(holder, holder.damageSources().generic()));
                     helper.assertTrue(registryTokens(registry).equals(firstTokens),
@@ -327,7 +329,7 @@ public final class D4CCorpsePublicationGameTests {
                     }
                     helper.assertTrue(remainsNear(holder).isEmpty() && partsNear(holder).isEmpty()
                                     && partsNear(receiver).isEmpty() && D4CSaintCorpse.absorbed(holder).isEmpty()
-                                    && curios.findFirstCurio(worn).isEmpty(),
+                                    && holder.getOffhandItem().isEmpty(),
                             "DC5: A second live copy remained outside the claimant's inventory");
                 }
                 finally {
@@ -401,7 +403,10 @@ public final class D4CCorpsePublicationGameTests {
     }
 
     private static D4CRecordingServerPlayer claimant(GameTestHelper helper, String name) {
-        return new D4CRecordingServerPlayer(helper, name, helper.absoluteVec(CLAIMANT_POS));
+        var claimant = new D4CRecordingServerPlayer(helper, name, helper.absoluteVec(CLAIMANT_POS));
+        // Start each transfer with an empty claimant, including on servers that give login items.
+        claimant.player.getInventory().clearContent();
+        return claimant;
     }
 
     private static void writeClaim(LivingEntity holder, UUID recipient, long until) {

@@ -14,6 +14,7 @@ import com.mojang.logging.LogUtils;
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.api.WhitesnakeDiscShows;
 import rotp.addons.whitesnake.api.WhitesnakeDiscShows.Outcome;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -29,6 +30,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetRange;
 import rotp.core.subsystems.target.AimingEntity;
 
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -121,10 +123,10 @@ public final class WhitesnakeDiscShowAction extends EntityActionInstance {
         if (target.level() != user.level()) {
             return false;
         }
-        double range = WhitesnakeRemoveStandDiscAbility.TARGET_RANGE;
+        double range = WhitesnakeRemoveStandDiscAbility.TARGET_RANGE * StandUserSize.stand(user).rangeScale();
         return target.getBoundingBox().distanceToSqr(user.getEyePosition()) <= range * range
                 && ActionTargetRange.isEntityWithinRange(ActionTargetRange.standPerformer(user), target,
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * Mth.square(StandUserSize.stand(user).reachScale()));
     }
 
     /**

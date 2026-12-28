@@ -1,0 +1,18 @@
+{
+  "stand.rotp_hd.heavens_door": "Хевенс Дор",
+  "ability.rotp_hd.heavens_door_turn_into_a_book": "Перетворити на Книгу",
+  "ability.rotp_hd.heavens_door_barrage": "Серія Ударів Хевенс Дор",
+  "ability.rotp_hd.heavens_door_finisher_punch": "Добиваючий Удар Хевенс Дор",
+  "ability.rotp_hd.heavens_door_block": "Блок",
+  "ability.rotp_hd.heavens_door_open_book": "Прочитати Книгу",
+  "ability.rotp_hd.heavens_door_remove_book": "Прибрати Книгу",
+  "ability.rotp_hd.heavens_door_tear_out_a_page": "Вирвати сторінку",
+  "ability.rotp_hd.heavens_door_return_pages": "Повернути сторінку",
+  "rotp_hd.message.no_owned_book": "Поблизу немає нікого, кого ви відкрили як Книгу",
+  "rotp_hd.message.no_page_to_return": "Тримайте вирвану сторінку поруч із тим, з кого її вирвано",
+  "rotp_hd.message.cannot_tear_page": "Не можна вирвати сторінку з цієї цілі",
+  "jojo.message.action_condition.no_page": "Вам потрібна сторінка у руці.",
+  "rotp_hd.message.book_snapshot": "%1$s | Здоров'я %2$s/%3$s | Вік %4$s с | Розмір %5$s x %6$s | Станд %7$s | Сторінок %8$s | Залишилося %9$s с",
+  "subtitles.rotp_hd.rohan_summon": "Хевенс Дор",
+  "subtitles.rotp_hd.heavens_door_write_command": "Хевенс Дор щось написав"
+}

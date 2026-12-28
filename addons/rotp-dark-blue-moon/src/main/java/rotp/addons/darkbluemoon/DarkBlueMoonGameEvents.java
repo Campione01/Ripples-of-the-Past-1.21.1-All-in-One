@@ -206,8 +206,13 @@ public final class DarkBlueMoonGameEvents {
                     LivingEntity::isAlive);
             if (targets.isEmpty()) {
                 dbm.resetBarnacleTrapDelay();
+                continue;
             }
-            else if (DbmWater.isLiquid(level.getBlockState(trapPos))) {
+            var chunk = level.getChunkSource().getChunkNow(trapPos.getX() >> 4, trapPos.getZ() >> 4);
+            if (chunk == null) {
+                continue;
+            }
+            if (DbmWater.isLiquid(chunk.getBlockState(trapPos))) {
                 applyBind(targets);
             }
             else if (dbm.incBarnacleTrapDelay() >= 10) {

@@ -4,21 +4,20 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.UUIDUtil;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -26,6 +25,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -38,8 +38,14 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import org.jetbrains.annotations.Nullable;
+import rotp.addons.twoh.TwohOperatorOverwrites.Outcome;
+import rotp.addons.twoh.TwohOperatorOverwrites.Query;
+import rotp.addons.twoh.TwohOperatorOverwrites.Row;
 import rotp.addons.twoh.net.ProjectileStasisPayload;
+import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.OverwriteStates.AuthoredRecord;
+import rotp.addons.twoh.overwrite.rewind.OverwriteRewind.Left;
+import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 
 public final class TwohProjectileStasis {
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
@@ -54,6 +60,7 @@ public final class TwohProjectileStasis {
 
     static void register(IEventBus modBus, IEventBus gameBus) {
         ATTACHMENTS.register(modBus);
+        TwohProjectileRelease.registerEvents(gameBus);
         gameBus.addListener(EventPriority.LOWEST, TwohProjectileStasis::onJoin);
         gameBus.addListener(TwohProjectileStasis::onLeave);
         gameBus.addListener(TwohProjectileStasis::startTracking);
@@ -75,7 +82,7 @@ public final class TwohProjectileStasis {
         }
     }
 
-    public record State(UUID id, UUID author, String authorName, ResourceLocation operation, long soulsPaid,
+    public record State(UUID id, UUID author, String authorName, ResourceLocation operation, long soulsPaid, long created,
             Vec3 originalMovement, boolean originalNoGravity, Optional<Anchor> anchor, Optional<UUID> realm) {
         private static final Codec<State> CODEC = RecordCodecBuilder.create(builder -> builder.group(
                 UUIDUtil.CODEC.fieldOf("id").forGetter(State::id),
@@ -83,6 +90,7 @@ public final class TwohProjectileStasis {
                 Codec.STRING.fieldOf("author_name").forGetter(State::authorName),
                 ResourceLocation.CODEC.fieldOf("operation").forGetter(State::operation),
                 Codec.LONG.fieldOf("souls_paid").forGetter(State::soulsPaid),
+                Codec.LONG.optionalFieldOf("created", 0L).forGetter(State::created),
                 Vec3.CODEC.fieldOf("motion").forGetter(State::originalMovement),
                 Codec.BOOL.fieldOf("no_gravity").forGetter(State::originalNoGravity),
                 Anchor.CODEC.optionalFieldOf("anchor").forGetter(State::anchor),
@@ -90,7 +98,7 @@ public final class TwohProjectileStasis {
         ).apply(builder, State::new));
 
         private State withAnchor(@Nullable Anchor next) {
-            return new State(id, author, authorName, operation, soulsPaid, originalMovement, originalNoGravity,
+            return new State(id, author, authorName, operation, soulsPaid, created, originalMovement, originalNoGravity,
                     Optional.ofNullable(next), realm);
         }
     }
@@ -102,6 +110,14 @@ public final class TwohProjectileStasis {
     public static @Nullable State restorable(ServerPlayer player, Entity target) {
         State state = state(target);
         return state != null && state.author().equals(player.getUUID()) ? state : null;
+    }
+
+    static boolean held(Entity target, State state) {
+        Anchor anchor = state.anchor().orElse(null);
+        return anchor != null && anchor.dimension().equals(target.level().dimension().location())
+                && anchor.position().equals(target.position())
+                && (state.realm().isEmpty() || realmActive.test(target, state.realm().get()))
+                && (TwohConfig.enabled() || TwohConfig.disabledKeepsEnforcing());
     }
 
     public static List<AuthoredRecord> authored(ServerPlayer player) {
@@ -118,15 +134,28 @@ public final class TwohProjectileStasis {
             return false;
         }
         State next = new State(UUID.randomUUID(), author.getUUID(), author.getGameProfile().getName(), operation, cost,
-                target.getDeltaMovement(), target.isNoGravity(), Optional.of(Anchor.at(target)), realm);
+                level.getServer().overworld().getGameTime(), target.getDeltaMovement(), target.isNoGravity(),
+                Optional.of(Anchor.at(target)), realm);
         target.setData(STASIS, next);
         Ledger.get(level).put(index(target, next));
+        TwohRewindJournal.recordTouched(level.getServer(), target.getUUID());
         hold(target, next.anchor().orElseThrow().position());
-        syncTnt(target, true);
+        sync(target, true);
         return true;
     }
 
     public static boolean restore(Entity target, UUID id) {
+        if (!restore(target, id, true)) return false;
+        TwohRewindJournal.recordTouched(target.getServer(), target.getUUID());
+        return true;
+    }
+
+    static boolean release(Projectile target, UUID id) {
+        // The shot publishes the new velocity in RELEASED, without an intervening thaw cue.
+        return restore(target, id, false);
+    }
+
+    private static boolean restore(Entity target, UUID id, boolean notify) {
         State state = state(target);
         if (!(target.level() instanceof ServerLevel level) || state == null || !state.id().equals(id)) {
             return false;
@@ -135,20 +164,57 @@ public final class TwohProjectileStasis {
             resume(target, state);
         }
         target.removeData(STASIS);
-        syncTnt(target, false);
         Ledger.get(level).remove(target.getUUID());
+        if (notify) {
+            sync(target, false);
+        }
         return true;
     }
 
     public static boolean restore(MinecraftServer server, UUID id) {
+        AuthoredRecord row = row(server, id);
+        Entity entity = row == null ? null : OverwriteStates.loadedEntityTarget(server, row);
+        return entity != null && restore(entity, id);
+    }
+
+    /** The row of a held projectile, loaded or not; null once it is free or gone. */
+    static @Nullable AuthoredRecord row(MinecraftServer server, UUID id) {
+        return Ledger.get(server.overworld()).entries.values().stream().filter(row -> row.id().equals(id))
+                .findFirst().orElse(null);
+    }
+
+    public static List<Row> operatorRows(Query query) {
+        return Ledger.get(query.server().overworld()).entries.values().stream()
+                .filter(row -> query.asks(row.author(), row.dimension(), Vec3.atCenterOf(row.position())))
+                .map(row -> new Row(row.id(), row.operation(), row.description(), row.author(), row.created(), Set.of())).toList();
+    }
+
+    /** An operator's undo, whoever holds the projectile. */
+    public static Outcome revoke(MinecraftServer server, UUID id) {
+        if (restore(server, id)) return Outcome.DONE;
         for (AuthoredRecord row : Ledger.get(server.overworld()).entries.values()) {
-            if (row.id().equals(id)) {
-                ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, row.dimension()));
-                Entity entity = level == null ? null : level.getEntity(row.target());
-                return entity != null && restore(entity, id);
-            }
+            if (row.id().equals(id)) return Outcome.AWAY;
         }
-        return false;
+        return Outcome.MISSING;
+    }
+
+    /** A projectile that is here tells itself whether it is held. */
+    public static Consumer<Left> beforeRewind(MinecraftServer server) {
+        Ledger before = Ledger.get(server.overworld());
+        return left -> {
+            Ledger now = Ledger.get(server.overworld());
+            if (now == before) return;
+            var targets = new HashSet<>(now.entries.keySet());
+            targets.addAll(before.entries.keySet());
+            for (UUID target : targets) {
+                AuthoredRecord present = before.entries.get(target);
+                Entity body = left.body(target);
+                State state = body == null ? null : state(body);
+                if (state != null) now.put(index(body, state));
+                else if (body == null && present != null && left.being(target)) now.put(present);
+                else if (body != null || left.being(target)) now.remove(target);
+            }
+        };
     }
 
     private static void onJoin(EntityJoinLevelEvent event) {
@@ -183,7 +249,7 @@ public final class TwohProjectileStasis {
 
     private static boolean enforce(Entity entity, State state) {
         if (state.realm().isPresent() && !realmActive.test(entity, state.realm().get())) {
-            restore(entity, state.id());
+            restore(entity, state.id(), true);
             return false;
         }
         var anchor = state.anchor().orElse(null);
@@ -191,14 +257,14 @@ public final class TwohProjectileStasis {
             if (anchor != null) {
                 resume(entity, state);
                 entity.setData(STASIS, state.withAnchor(null));
-                syncTnt(entity, false);
+                sync(entity, false);
             }
             return false;
         }
         if (anchor == null || !anchor.dimension().equals(entity.level().dimension().location())) {
             anchor = Anchor.at(entity);
             entity.setData(STASIS, state.withAnchor(anchor));
-            syncTnt(entity, true);
+            sync(entity, true);
         }
         hold(entity, anchor.position());
         return true;
@@ -212,8 +278,11 @@ public final class TwohProjectileStasis {
         }
     }
 
-    private static void syncTnt(Entity entity, boolean frozen) {
-        if (entity instanceof PrimedTnt tnt && tnt.level() instanceof ServerLevel level) {
+    private static void sync(Entity entity, boolean frozen) {
+        if (entity instanceof Projectile projectile) {
+            TwohProjectileRelease.stasisChanged(projectile, frozen);
+        }
+        else if (entity instanceof PrimedTnt tnt && tnt.level() instanceof ServerLevel level) {
             var players = new java.util.LinkedHashSet<ServerPlayer>();
             TwohPayloads.addTrackingPlayers(level, tnt, players);
             players.forEach(viewer -> sendTnt(viewer, tnt, frozen));
@@ -247,19 +316,11 @@ public final class TwohProjectileStasis {
 
     private static AuthoredRecord index(Entity target, State state) {
         return new AuthoredRecord(state.id(), state.author(), state.operation(), target.getUUID(),
-                target.getName(), target.level().dimension().location(), target.blockPosition());
+                target.getName(), target.level().dimension().location(), target.blockPosition(), state.created());
     }
 
     static final class Ledger extends SavedData {
-        private static final Codec<List<AuthoredRecord>> CODEC = RecordCodecBuilder.<AuthoredRecord>create(builder -> builder.group(
-                UUIDUtil.CODEC.fieldOf("id").forGetter(AuthoredRecord::id),
-                UUIDUtil.CODEC.fieldOf("author").forGetter(AuthoredRecord::author),
-                ResourceLocation.CODEC.fieldOf("operation").forGetter(AuthoredRecord::operation),
-                UUIDUtil.CODEC.fieldOf("target").forGetter(AuthoredRecord::target),
-                ComponentSerialization.CODEC.fieldOf("description").forGetter(AuthoredRecord::description),
-                ResourceLocation.CODEC.fieldOf("dimension").forGetter(AuthoredRecord::dimension),
-                BlockPos.CODEC.fieldOf("position").forGetter(AuthoredRecord::position)
-        ).apply(builder, AuthoredRecord::new)).listOf();
+        private static final Codec<List<AuthoredRecord>> CODEC = AuthoredRecord.CODEC.listOf();
         private static final Factory<Ledger> FACTORY = new Factory<>(Ledger::new, Ledger::load);
         private final Map<UUID, AuthoredRecord> entries = new HashMap<>();
         private final Map<UUID, Map<UUID, AuthoredRecord>> byAuthor = new HashMap<>();

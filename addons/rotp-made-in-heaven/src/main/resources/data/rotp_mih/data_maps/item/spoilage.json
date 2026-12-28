@@ -1,0 +1,25 @@
+{
+  "values": {
+    "minecraft:beef": "minecraft:rotten_flesh",
+    "minecraft:cooked_beef": "minecraft:rotten_flesh",
+    "minecraft:porkchop": "minecraft:rotten_flesh",
+    "minecraft:cooked_porkchop": "minecraft:rotten_flesh",
+    "minecraft:chicken": "minecraft:rotten_flesh",
+    "minecraft:cooked_chicken": "minecraft:rotten_flesh",
+    "minecraft:mutton": "minecraft:rotten_flesh",
+    "minecraft:cooked_mutton": "minecraft:rotten_flesh",
+    "minecraft:rabbit": "minecraft:rotten_flesh",
+    "minecraft:cooked_rabbit": "minecraft:rotten_flesh",
+    "minecraft:cod": "minecraft:rotten_flesh",
+    "minecraft:cooked_cod": "minecraft:rotten_flesh",
+    "minecraft:salmon": "minecraft:rotten_flesh",
+    "minecraft:cooked_salmon": "minecraft:rotten_flesh",
+    "minecraft:tropical_fish": "minecraft:rotten_flesh",
+    "minecraft:pufferfish": "minecraft:rotten_flesh",
+    "minecraft:potato": "minecraft:poisonous_potato",
+    "minecraft:baked_potato": "minecraft:poisonous_potato",
+    "minecraft:mushroom_stew": "minecraft:suspicious_stew",
+    "minecraft:rabbit_stew": "minecraft:suspicious_stew",
+    "minecraft:beetroot_soup": "minecraft:suspicious_stew"
+  }
+}

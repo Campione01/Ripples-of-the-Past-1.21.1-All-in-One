@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import javax.annotation.Nullable;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import org.joml.Vector3f;
@@ -47,13 +48,14 @@ public final class NailAirSlashEffects {
 
     public static void hand(PoseStack stack, MultiBufferSource buffers, SpinningNailModel nails, float time, int act,
             int mask) {
+        RenderType glow = TuskRenderTypes.glow();
         for (int finger = 0; finger < 5; finger++) {
             if ((mask & 1 << finger) == 0) {
                 continue;
             }
             stack.pushPose();
             emitterPose(stack, finger);
-            rings(stack, buffers, time, finger);
+            rings(stack, buffers.getBuffer(glow), time, finger);
             nailPose(stack, finger, time, act);
             nails.renderNail(stack, buffers, time, finger, act != TuskAddon.ACT_1, false, false);
             stack.popPose();
@@ -62,13 +64,14 @@ public final class NailAirSlashEffects {
 
     public static void firstPersonHand(PoseStack stack, MultiBufferSource buffers, SpinningNailModel nails,
             float time, int act, int mask, boolean right) {
+        RenderType glow = TuskRenderTypes.glow();
         for (int finger = 0; finger < 5; finger++) {
             if ((mask & 1 << finger) == 0) {
                 continue;
             }
             stack.pushPose();
             firstPersonEmitterPose(stack, finger, right);
-            rings(stack, buffers, time, finger);
+            rings(stack, buffers.getBuffer(glow), time, finger);
             nailPose(stack, finger, time, act);
             nails.renderNail(stack, buffers, time, finger, act != TuskAddon.ACT_1, false, false);
             stack.popPose();
@@ -93,8 +96,7 @@ public final class NailAirSlashEffects {
         }
     }
 
-    private static void rings(PoseStack stack, MultiBufferSource buffers, float time, int finger) {
-        VertexConsumer consumer = buffers.getBuffer(TuskRenderTypes.GLOW);
+    private static void rings(PoseStack stack, VertexConsumer consumer, float time, int finger) {
         for (int ring = 0; ring < 4; ring++) {
             ring(stack, consumer, time, finger, ring);
         }

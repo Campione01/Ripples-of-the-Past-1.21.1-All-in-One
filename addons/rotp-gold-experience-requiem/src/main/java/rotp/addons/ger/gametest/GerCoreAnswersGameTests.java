@@ -52,6 +52,14 @@ public final class GerCoreAnswersGameTests {
                 scene.level.getGameTime(), 100, kind)).isCanceled();
     }
 
+    private static void blockedDetonation(GameTestHelper helper, Actor actor, Husk bomber) {
+        try (var ignored = GerBlockedDimension.block(helper.getLevel())) {
+            helper.assertTrue(BitesTheDustDetonateEvent.postOutcome(bomber, actor.user(), null)
+                            == BitesTheDustDetonateEvent.Outcome.DETONATE,
+                    "Requiem held or defused Bites the Dust where zeroing is blocked");
+        }
+    }
+
     /** The owner: the bomb is gone at the moment it would go off, and nothing happens. */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_answers_bomb")
@@ -61,6 +69,7 @@ public final class GerCoreAnswersGameTests {
             boolean step() {
                 Actor actor = scene.actor();
                 Husk bomber = husk(scene, scene.origin.add(0, 0, 3));
+                blockedDetonation(helper, actor, bomber);
                 BitesTheDustDetonateEvent.Outcome summoned =
                         BitesTheDustDetonateEvent.postOutcome(bomber, actor.user(), null);
                 scene.log("summoned: " + summoned);

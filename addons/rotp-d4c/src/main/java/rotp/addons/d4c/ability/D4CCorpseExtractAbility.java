@@ -1,10 +1,13 @@
 package rotp.addons.d4c.ability;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.ArrayList;
 import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -106,11 +109,12 @@ public final class D4CCorpseExtractAbility extends StandEntityAbility {
     /** A player with absorbed parts within reach in the look direction. */
     @Nullable
     public static ServerPlayer findTarget(ServerPlayer user) {
-        LivingEntity looked = D4CPhase2BService.findLookTarget(user, D4CConfig.extractRange(), true);
+        double range = D4CConfig.extractRange() * StandUserSize.stand(user).reachScale();
+        LivingEntity looked = D4CPhase2BService.findLookTarget(user, range, true);
         return looked instanceof ServerPlayer target && target != user && target.isAlive()
                 && !D4CSaintCorpse.absorbed(target).isEmpty()
                 && user.getEyePosition().distanceTo(target.getBoundingBox().getCenter())
-                        <= D4CConfig.extractRange() + target.getBbWidth()
+                        <= range + target.getBbWidth()
                 ? target : null;
     }
 
@@ -136,14 +140,13 @@ public final class D4CCorpseExtractAbility extends StandEntityAbility {
         StandPower power = StandPower.get(user);
         try (var running = StandDamageContext.enter(
                 power != null && power.getPowerType() == D4CAddon.D4C.get() ? power : null)) {
-            target.hurt(level.damageSources().magic(), D4CConfig.extractDamage());
+            Elements.hurtAs(target, DamageTypes.MAGIC, D4CConfig.extractDamage(), user,
+                    power != null && power.getSummonedStandEntity() != null ? power.getSummonedStandEntity() : user);
         }
         level.playSound(null, target.getX(), target.getY(), target.getZ(), D4CAddon.D4C_MELT_HEART.get(),
                 SoundSource.PLAYERS, 1.0F, 1.0F);
         level.sendParticles(D4CAddon.GOLD_LIGHT.get(), target.getX(), target.getY(1.0D), target.getZ(),
                 30, 0.3D, 0.5D, 0.3D, 0.05D);
-        user.displayClientMessage(Component.translatable("message.rotp_d4c.corpse_extract.taken",
-                stack.getHoverName(), target.getDisplayName()), true);
         target.displayClientMessage(Component.translatable("message.rotp_d4c.corpse_extract.lost",
                 stack.getHoverName()), true);
         return true;

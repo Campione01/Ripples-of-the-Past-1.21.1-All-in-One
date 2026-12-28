@@ -5,6 +5,8 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.twoh.client.overwrite.OwText;
+
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 
@@ -48,8 +50,8 @@ public final class MorphRowText {
 
     /** "Form: Blaze": the species by its vanilla entity name (entity.&lt;namespace&gt;.&lt;path&gt;). */
     public static Component title(ResourceLocation species) {
-        return Component.translatable("gui.rotp_twoh.morph.row", Component.translatableWithFallback(
-                "entity." + species.getNamespace() + "." + species.getPath().replace('/', '.'), species.toString()));
+        return Component.translatable("gui.rotp_twoh.morph.row", Component.translatableWithFallback("entity."
+                + species.getNamespace() + "." + species.getPath().replace('/', '.'), OwText.words(species.toString())));
     }
 
     /** The ability's name; shoot_projectile by the projectile this species fires when the table knows it. */
@@ -60,7 +62,7 @@ public final class MorphRowText {
         if (projectile != null) {
             key = key + "." + projectile;
         }
-        return Component.translatableWithFallback(key, type);
+        return Component.translatableWithFallback(key, OwText.words(type));
     }
 
     /** The slot's 16 x 16 texture: the species' own, else the ability type's, else a book. */

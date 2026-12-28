@@ -52,8 +52,8 @@ final class RealmSeamlessTransfer {
                 delivery.announced = true;
             }
             if (player.isSleeping()) player.stopSleepInBed(true, true);
-            Entity moved = player.changeDimension(new DimensionTransition(level, at, velocity, yaw, pitch,
-                    DimensionTransition.DO_NOTHING));
+            Entity moved = RealmArrivalChunks.offHisBlock(player, () -> player.changeDimension(
+                    new DimensionTransition(level, at, velocity, yaw, pitch, DimensionTransition.DO_NOTHING)));
             if (moved != player || player.level() != level || !player.isAddedToLevel()) return null;
             level.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, center, 1, player.getId());
             player.setYHeadRot(yaw);

@@ -16,11 +16,13 @@ import net.minecraft.world.item.SpawnEggItem;
 import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.net.OverwriteCreatablePayload;
+import rotp.addons.twoh.overwrite.FormTrials;
 import rotp.addons.twoh.overwrite.OverwriteCost;
 
-final class ItemCreation {
+public final class ItemCreation {
     // The picker packet still carries an interval and a count for older clients.
     private static final int PICKER_WINDOW_MINUTES = 20;
+    /** Things of the story that are there once. An enchanted book is none he can have: only plain things are made (R773). */
     static final TagKey<Item> NOT_CREATABLE =
             TagKey.create(Registries.ITEM, TheWorldOverHeavenAddon.id("overwrite/not_creatable"));
     static final TagKey<Item> FORM_FORBIDDEN =
@@ -43,11 +45,20 @@ final class ItemCreation {
         if (stack.getRarity() == Rarity.EPIC) {
             return Refusal.TOO_RARE;
         }
-        if (stack.is(NOT_CREATABLE) || stack.is(SPAWN_EGGS)
-                || (item instanceof SpawnEggItem && BuiltInRegistries.ITEM.getTag(SPAWN_EGGS).isEmpty())) {
+        if (stack.is(NOT_CREATABLE) || spawnEgg(stack)) {
             return Refusal.SPECIAL;
         }
-        return stack.is(FORM_FORBIDDEN) ? Refusal.FORM_FORBIDDEN : null;
+        return stack.is(FORM_FORBIDDEN) || !FormTrials.makes(player.server, item) ? Refusal.FORM_FORBIDDEN : null;
+    }
+
+    private static boolean spawnEgg(ItemStack stack) {
+        return stack.is(SPAWN_EGGS) || stack.getItem() instanceof SpawnEggItem && BuiltInRegistries.ITEM.getTag(SPAWN_EGGS).isEmpty();
+    }
+
+    /** Whether it is no thing of a world but a tool of its makers, as a spawn egg or an operator's block: nobody makes one. Both sides. */
+    public static boolean technical(Item item) {
+        ItemStack stack = item.getDefaultInstance();
+        return stack.is(FORM_FORBIDDEN) || spawnEgg(stack);
     }
 
     static @Nullable Refusal releaseRefusal(ServerPlayer player, Item item, int count) {
@@ -60,7 +71,7 @@ final class ItemCreation {
     }
 
     static ItemStack releaseStack(ServerPlayer player, Item item, int count) {
-        return releaseRefusal(player, item, count) == null ? new ItemStack(item, count) : ItemStack.EMPTY;
+        return releaseRefusal(player, item, count) == null ? item.getDefaultInstance().copyWithCount(count) : ItemStack.EMPTY;
     }
 
     /** The same item key serves both form routes. Itemless blocks retain their separate form rules and price. */

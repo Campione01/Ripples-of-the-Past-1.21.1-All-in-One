@@ -2,6 +2,7 @@ package rotp.addons.darkbluemoon.ability;
 
 import rotp.addons.darkbluemoon.entity.MiniTornadoEntity;
 import rotp.addons.darkbluemoon.util.DbmWater;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.powersystem.ability.AbilityId;
@@ -62,10 +63,11 @@ public class DbmMiniTornadoAbility extends StandEntityHeavyPunchAbility {
             }
             else {
                 Vec3 start = stand.position().add(0.0, stand.getBbHeight() * 0.5, 0.0);
-                for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, stand.getBoundingBox().inflate(3.0),
+                double radius = 3.0 * StandUserSize.of(stand).moveSizeScale();
+                for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, stand.getBoundingBox().inflate(radius),
                         e -> e != user && e != stand && e.isAlive())) {
                     Vec3 toTarget = target.position().subtract(start);
-                    if (toTarget.length() <= 3.0 && toTarget.normalize().dot(look) >= 0.5) {
+                    if (toTarget.length() <= radius && toTarget.normalize().dot(look) >= 0.5) {
                         target.hurt(user.damageSources().mobAttack(user), LAND_BONUS_DAMAGE);
                         break;
                     }

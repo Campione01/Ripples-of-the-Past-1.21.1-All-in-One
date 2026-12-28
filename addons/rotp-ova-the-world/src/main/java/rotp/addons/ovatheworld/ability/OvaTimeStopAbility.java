@@ -21,9 +21,19 @@ public final class OvaTimeStopAbility extends TimeStopAbility {
     }
 
     @Override
+    public float getStaminaCost(Power<?> context) {
+        return LEGACY_INITIAL_STAMINA;
+    }
+
+    @Override
     protected int getRequiredResolveLevelToUnlock(
             Power<?> context) {
         return 2;
+    }
+
+    @Override
+    protected boolean skipsStandFromResolveThree(StandPower power) {
+        return true;
     }
 
     // 1.16 TheWorldTimeStop: from Resolve 4 the charge is two thirds of the core's timeStopChargeSeconds setting.

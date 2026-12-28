@@ -22,11 +22,6 @@
                                       "rotp_cm:cm_barrage"
                                   ]
                    },
-    "cm_heavy_punch":  {
-                           "sounds":  [
-
-                                      ]
-                       },
     "cm_heart_inversion":  {
                                "sounds":  [
                                               "rotp_cm:cm_heart_inversion"

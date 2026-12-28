@@ -1,0 +1,12 @@
+{
+  "gui_light": "front",
+  "display": {
+    "thirdperson_righthand": {"rotation": [0.0, 90.0, -6.2], "translation": [0.0, -8.07, 1.91], "scale": [1.0, 1.0, 1.0]},
+    "thirdperson_lefthand": {"rotation": [0.0, -90.0, 6.2], "translation": [0.0, -8.07, 1.91], "scale": [1.0, 1.0, 1.0]},
+    "firstperson_righthand": {"rotation": [179.5, 32.8, 133.2], "translation": [2.62, -1.97, -3.39], "scale": [0.5, 0.5, 0.5]},
+    "firstperson_lefthand": {"rotation": [-0.5, -32.8, 46.8], "translation": [2.62, -1.97, -3.39], "scale": [0.5, 0.5, 0.5]},
+    "gui": {"rotation": [0, 0, -56.0], "translation": [-10.87, -9.67, 0], "scale": [1.502, 1.502, 1.502]},
+    "ground": {"rotation": [0, 0, -56.0], "translation": [-7.7, -3.85, 0], "scale": [1.064, 1.064, 1.064]},
+    "fixed": {"rotation": [0, 180, -56.0], "translation": [13.58, -12.09, 0], "scale": [1.877, 1.877, 1.877]}
+  }
+}

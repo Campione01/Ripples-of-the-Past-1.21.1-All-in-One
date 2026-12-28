@@ -1,0 +1,8 @@
+{
+  "type": "rotp_rokakaka:site",
+  "site": "morioh_wall_eyes",
+  "biomes": "#rotp_rokakaka:has_structure/morioh_wall_eyes",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

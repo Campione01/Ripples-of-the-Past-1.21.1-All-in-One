@@ -23,11 +23,13 @@ import rotp.addons.softandwet.SoftAndWetConfig;
 import rotp.addons.softandwet.SoftAndWetTargets;
 import rotp.addons.softandwet.shooting.Shooting;
 import rotp.addons.softandwet.shooting.ShootingDamage;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.init.ModStatusEffects;
 
 public final class GoBeyondEntity extends Entity {
     private UUID ownerId;
     private UUID targetId;
+    private UUID targetPartId;
 
     public GoBeyondEntity(EntityType<? extends GoBeyondEntity> type, Level level) {
         super(type, level);
@@ -37,8 +39,14 @@ public final class GoBeyondEntity extends Entity {
     }
 
     public void launch(LivingEntity owner, LivingEntity target) {
+        launch(owner, (Entity) target);
+    }
+
+    public void launch(LivingEntity owner, Entity contact) {
+        Entity target = TargetContacts.owner(contact);
         ownerId = owner.getUUID();
         targetId = target.getUUID();
+        targetPartId = target == contact ? null : contact.getUUID();
         Vec3 left = Vec3.directionFromRotation(0, owner.yBodyRot - 90);
         setPos(owner.getEyePosition().add(left.scale(owner.getBbWidth() * 0.5))
                 .subtract(0, owner.getBbHeight() * GO_BEYOND_SHOULDER_DROP, 0));
@@ -65,20 +73,27 @@ public final class GoBeyondEntity extends Entity {
             return;
         }
 
+        Entity aim = trackedContact(target);
+        if (aim == null) {
+            discard();
+            return;
+        }
         Vec3 before = position();
-        Vec3 direction = target.getEyePosition().subtract(before).normalize();
+        Vec3 point = aim == target ? target.getEyePosition() : aim.getBoundingBox().getCenter();
+        Vec3 direction = point.subtract(before).normalize();
         if (direction.lengthSqr() == 0) {
             direction = getDeltaMovement().normalize();
         }
         Vec3 velocity = direction.scale(GO_BEYOND_SPEED);
         Vec3 after = before.add(velocity);
         setDeltaMovement(velocity);
-        AABB targetBounds = target.getBoundingBox().inflate(getBbWidth() * 0.5);
-        if (tickCount >= GO_BEYOND_ARM_TICKS && (targetBounds.contains(before)
-                || targetBounds.clip(before, after).isPresent())) {
-            hit(level, owner, target, direction);
-            discard();
-            return;
+        if (tickCount >= GO_BEYOND_ARM_TICKS) {
+            Entity contact = impact(target, before, after);
+            if (contact != null) {
+                hit(level, owner, target, contact, direction);
+                discard();
+                return;
+            }
         }
         setPos(after);
         if (tickCount % GO_BEYOND_PARTICLE_INTERVAL == 0) {
@@ -86,8 +101,37 @@ public final class GoBeyondEntity extends Entity {
         }
     }
 
-    private void hit(ServerLevel level, LivingEntity owner, LivingEntity target, Vec3 direction) {
-        if (target.hurt(ShootingDamage.withoutKnockback(ShootingDamage.GO_BEYOND, this, owner),
+    @Nullable
+    private Entity trackedContact(LivingEntity target) {
+        if (targetPartId == null) {
+            return target;
+        }
+        var parts = target.getParts();
+        if (parts != null) {
+            for (var part : parts) {
+                if (part != null && targetPartId.equals(part.getUUID()) && TargetContacts.owner(part) == target
+                        && part.level() == level() && !part.isRemoved() && part.isPickable()) {
+                    return part;
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private Entity impact(LivingEntity target, Vec3 before, Vec3 after) {
+        double radius = getBbWidth() * 0.5;
+        if (!target.isMultipartEntity()) {
+            AABB bounds = target.getBoundingBox().inflate(radius);
+            return bounds.contains(before) || bounds.clip(before, after).isPresent() ? target : null;
+        }
+        // A different part of the same target may cross the path before the tracked part.
+        return TargetContacts.nearestRay(level(), this, before, after, new AABB(before, after).inflate(radius),
+                radius, (contact, body) -> body == target).map(hit -> hit.contact()).orElse(null);
+    }
+
+    private void hit(ServerLevel level, LivingEntity owner, LivingEntity target, Entity contact, Vec3 direction) {
+        if (contact.hurt(ShootingDamage.withoutKnockback(ShootingDamage.GO_BEYOND, this, owner),
                 (float) SoftAndWetConfig.goBeyondDamage())) {
             target.addEffect(new MobEffectInstance(ModStatusEffects.BLEEDING,
                     GO_BEYOND_BLEEDING_TICKS, GO_BEYOND_BLEEDING_AMPLIFIER), owner);
@@ -110,6 +154,7 @@ public final class GoBeyondEntity extends Entity {
     protected void readAdditionalSaveData(CompoundTag tag) {
         ownerId = tag.hasUUID("Owner") ? tag.getUUID("Owner") : null;
         targetId = tag.hasUUID("Target") ? tag.getUUID("Target") : null;
+        targetPartId = tag.hasUUID("TargetPart") ? tag.getUUID("TargetPart") : null;
         tickCount = tag.getInt("Age");
     }
 
@@ -120,6 +165,9 @@ public final class GoBeyondEntity extends Entity {
         }
         if (targetId != null) {
             tag.putUUID("Target", targetId);
+        }
+        if (targetPartId != null) {
+            tag.putUUID("TargetPart", targetPartId);
         }
         tag.putInt("Age", tickCount);
     }

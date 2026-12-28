@@ -59,11 +59,11 @@ public final class MarkSelection {
         ticked.clear();
     }
 
-    /** After a new snapshot: rows no longer listed drop out. */
+    /** After a new snapshot: rows no longer listed drop out, and those that have no box to untick them. */
     public void keepListed(List<MarkRow> rows) {
         Set<Integer> listed = new LinkedHashSet<>();
         for (MarkRow r : rows) {
-            listed.add(r.row());
+            if (!r.erased() && !r.isTrace()) listed.add(r.row());
         }
         ticked.retainAll(listed);
     }
@@ -72,7 +72,7 @@ public final class MarkSelection {
     public List<MarkRow> targets(List<MarkRow> rows, boolean skipFavourites) {
         List<MarkRow> out = new ArrayList<>();
         for (MarkRow r : rows) {
-            if (ticked.contains(r.row()) && !(skipFavourites && r.favourite())) {
+            if (!r.erased() && !r.isTrace() && ticked.contains(r.row()) && !(skipFavourites && r.favourite())) {
                 out.add(r);
             }
         }

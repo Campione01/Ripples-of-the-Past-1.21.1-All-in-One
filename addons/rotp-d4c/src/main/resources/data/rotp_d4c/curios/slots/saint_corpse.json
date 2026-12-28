@@ -1,8 +1,0 @@
-{
-  "size": 10,
-  "order": 500,
-  "icon": "rotp_d4c:slot/gold_slot",
-  "validators": [
-    "curios:tag"
-  ]
-}

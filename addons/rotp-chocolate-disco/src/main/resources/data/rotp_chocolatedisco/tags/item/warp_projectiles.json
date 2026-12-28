@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:arrow",
+    "minecraft:spectral_arrow",
+    "minecraft:tipped_arrow",
+    "minecraft:splash_potion",
+    "minecraft:lingering_potion",
+    "minecraft:fire_charge",
+    "minecraft:snowball",
+    {
+      "id": "ripples_balls:explosive",
+      "required": false
+    }
+  ]
+}

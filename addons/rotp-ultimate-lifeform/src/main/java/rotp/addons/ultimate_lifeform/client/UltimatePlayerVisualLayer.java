@@ -3,6 +3,9 @@ package rotp.addons.ultimate_lifeform.client;
 import java.util.Collections;
 import java.util.List;
 
+import rotp.core.api.client.render.BodyJoints;
+import rotp.core.api.client.render.SkinOverlays;
+import rotp.core.api.client.render.WornPose;
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
@@ -176,13 +179,7 @@ public final class UltimatePlayerVisualLayer
                     poseStack,
                     buffer,
                     packedLight,
-                    player,
-                    limbSwing,
-                    limbSwingAmount,
-                    partialTick,
-                    ageInTicks,
-                    netHeadYaw,
-                    headPitch);
+                    player);
             UltimateLifeformClientAcceptance.recordPlayerVisual(
                     player, ClientReceipt.FEATHERS_MODEL);
         }
@@ -211,16 +208,18 @@ public final class UltimatePlayerVisualLayer
             case FIRE -> FIRE_ARMOR;
             case NONE -> null;
         };
-        FirstPersonModelLayer.defaultRender(
-                side,
-                poseStack,
-                buffer,
-                light,
-                player,
-                entityRenderer,
-                getParentModel(),
-                armorTexture,
-                partialTick);
+        if (armorTexture != null) {
+            FirstPersonModelLayer.defaultRender(
+                    side,
+                    poseStack,
+                    buffer,
+                    light,
+                    player,
+                    getParentModel(),
+                    SkinOverlays.translucent(armorTexture),
+                    partialTick,
+                    0xFFFFFFFF);
+        }
         // 1.16 UltimateStoneFormLayer.renderHandFirstPerson: the stone skin
         // on the first-person arm in stone form
         if (data.isStoneForm()) {
@@ -230,10 +229,10 @@ public final class UltimatePlayerVisualLayer
                     buffer,
                     light,
                     player,
-                    entityRenderer,
                     getParentModel(),
-                    STONE_FORM,
-                    partialTick);
+                    SkinOverlays.translucent(STONE_FORM),
+                    partialTick,
+                    0xFFFFFFFF);
         }
     }
 
@@ -244,7 +243,7 @@ public final class UltimatePlayerVisualLayer
             AbstractClientPlayer player,
             ResourceLocation texture) {
         VertexConsumer vertices = buffer.getBuffer(
-                RenderType.entityTranslucent(texture));
+                SkinOverlays.translucent(texture));
         getParentModel().renderToBuffer(
                 poseStack,
                 vertices,
@@ -291,6 +290,7 @@ public final class UltimatePlayerVisualLayer
                         ? WINGS_SMALL
                         : WINGS_BIG;
         poseStack.pushPose();
+        BodyJoints.toChest(getParentModel(), poseStack);
         poseStack.translate(0.0D, 0.0D, 0.125D);
         getParentModel().copyPropertiesTo(wingsModel);
         wingsModel.setupAnim(
@@ -313,26 +313,8 @@ public final class UltimatePlayerVisualLayer
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight,
-            AbstractClientPlayer player,
-            float limbSwing,
-            float limbSwingAmount,
-            float partialTick,
-            float ageInTicks,
-            float netHeadYaw,
-            float headPitch) {
-        feathersModel.prepareMobModel(
-                player,
-                limbSwing,
-                limbSwingAmount,
-                partialTick);
-        getParentModel().copyPropertiesTo(feathersModel);
-        feathersModel.setupAnim(
-                player,
-                limbSwing,
-                limbSwingAmount,
-                ageInTicks,
-                netHeadYaw,
-                headPitch);
+            AbstractClientPlayer player) {
+        WornPose.copy(getParentModel(), feathersModel);
         feathersModel.renderToBuffer(
                 poseStack,
                 buffer.getBuffer(

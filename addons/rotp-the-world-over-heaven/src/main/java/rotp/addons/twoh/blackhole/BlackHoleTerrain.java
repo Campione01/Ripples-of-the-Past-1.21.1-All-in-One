@@ -31,8 +31,10 @@ import rotp.addons.twoh.StandProof;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.overwrite.OverwriteTuning;
+import rotp.addons.twoh.overwrite.conversion.VesselBlockTrail;
 import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -92,6 +94,7 @@ final class BlackHoleTerrain {
         Vec3 centre = hole.position();
         double strength = BlackHolePhysics.strength(hole.age());
         boolean fromNeighbors = !neighbors.isEmpty();
+        LongOpenHashSet cracked = null;
         while (allowed > 0 && removed < cap && active.getAsBoolean() && budget.canProbe()) {
             BlockPos pos = fromNeighbors && !neighbors.isEmpty()
                     ? BlockPos.of(neighbors.removeFirstLong()) : next(limit);
@@ -118,11 +121,20 @@ final class BlackHoleTerrain {
             if (!BlackHoleTerrainProtection.allows(level, pos, state, owner, hole) || !active.getAsBoolean()
                     || !budget.canWrite(level, section) || loadedState(level, pos) != state
                     || level.getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(new ChunkPos(pos))
-                    || !safeNeighbors(level, pos) || !visible(level, centre, pos)) {
+                    || !safeNeighbors(level, pos) || !visible(level, centre, pos)
+                    || !StandBlockBreaking.canBreak(level, pos, owner)) {
                 continue;
             }
-            if (level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS)) {
-                TwohRewindJournal.recordBlock(level, pos, TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES));
+            if (!StandBlockBreaking.hit(level, pos, owner)) {
+                // Spend this pull on the cracked block and keep it in the next scan.
+                allowed--;
+                if (cracked == null) cracked = new LongOpenHashSet();
+                cracked.add(pos.asLong());
+                continue;
+            }
+            if (VesselBlockTrail.whileBroken(level, pos, owner, () -> level.setBlock(pos, Blocks.AIR.defaultBlockState(),
+                    Block.UPDATE_ALL | Block.UPDATE_SUPPRESS_DROPS))) {
+                TwohRewindJournal.recordBlock(level, pos, TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES), owner.getUUID());
                 budget.written(level, section);
                 allowed--;
                 removed++;
@@ -135,6 +147,11 @@ final class BlackHoleTerrain {
                     }
                 }
                 ripped.accept(pos, state);
+            }
+        }
+        if (cracked != null) {
+            for (long pos : cracked) {
+                if (neighbors.size() < MAX_NEIGHBORS) neighbors.add(pos);
             }
         }
     }

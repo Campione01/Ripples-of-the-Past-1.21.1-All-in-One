@@ -45,7 +45,7 @@ public final class ManualHeldInput {
             String abilityName,
             int sinceTick) {}
 
-    // A range of its own: the core's pseudo keys for a mob's goal count up from 1.
+    // A range of its own: the core's presses without a key have negative ids.
     private static final AtomicInteger KEY_IDS = new AtomicInteger();
 
     private static short nextKeyId() {
@@ -62,14 +62,14 @@ public final class ManualHeldInput {
         }
         // 1.16 setHeldAction let go of the previous hold first.
         release(user);
+        PowerClass<?> powerClass = ability.abilityId.powerClass();
+        Power<?> power = powerClass != null ? powerClass.get(user) : null;
         // 1.16 UseRandomAction pressed at AddonUtil.getActionTarget.
         ActionTarget aim = AbstractPowerMobGoal.aimAlong(
-                user, AbstractPowerMobGoal.lookTarget(user));
+                user, AbstractPowerMobGoal.lookTarget(user, power));
         // There 1.16 clickAction's checkRequirements refused a move its
         // conditions or target refused, and the first held tick stopped a
         // setHeldAction one; the core asks nothing of a mob's press.
-        PowerClass<?> powerClass = ability.abilityId.powerClass();
-        Power<?> power = powerClass != null ? powerClass.get(user) : null;
         ConditionCheck check = power != null
                 ? ability.checkConditions(power)
                 : ConditionCheck.NEGATIVE;

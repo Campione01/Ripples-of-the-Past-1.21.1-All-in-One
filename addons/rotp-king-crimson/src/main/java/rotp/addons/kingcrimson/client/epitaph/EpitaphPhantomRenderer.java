@@ -47,8 +47,9 @@ public final class EpitaphPhantomRenderer extends EntityRenderer<KingCrimsonPhan
         // A phantom that no frame moves any more stands at its last pose, not between its last two.
         float part = EpitaphClientSession.isResting() ? 1.0F : partialTick;
         Minecraft minecraft = Minecraft.getInstance();
-        // In first person the faces over the camera turn to outline: the player's own phantom does not fill his screen.
-        PhantomLook.Near near = minecraft.options.getCameraType().isFirstPerson() && minecraft.getCameraEntity() == minecraft.player
+        // In every view of the player the faces over the camera turn to outline: his own phantom does not fill his screen,
+        // not even when a third-person camera passes through it.
+        PhantomLook.Near near = minecraft.getCameraEntity() == minecraft.player
                 ? PhantomLook.Near.OUTLINE : PhantomLook.Near.KEEP;
         PoseStack own = new PoseStack();
         own.last().pose().set(pose.last().pose());

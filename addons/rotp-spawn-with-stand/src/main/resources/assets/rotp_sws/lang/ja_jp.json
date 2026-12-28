@@ -1,0 +1,12 @@
+{
+  "rotp_ss.stand_granted_pog": "§6神秘的な力があなたの内に目覚めた！",
+  "rotp_sws.configuration.title": "RotP 初期スタンド付与設定",
+  "rotp_sws.configuration.section.rotp.sws.common.toml": "共通設定",
+  "rotp_sws.configuration.section.rotp.sws.common.toml.title": "初期スタンド付与設定",
+  "rotp_sws.configuration.Stand Spawn Settings": "スタンド付与",
+  "rotp_sws.configuration.standChance": "スタンド確率",
+  "rotp_sws.configuration.standChance.tooltip": "ワールド初回参加時にスタンドを得る確率（%）。",
+  "rotp_sws.configuration.useStandOrder": "付与順を使用",
+  "rotp_sws.configuration.standOrder": "スタンド付与順",
+  "rotp_sws.configuration.standOrder.tooltip": "ワールド初回参加時に順番で付与されるスタンドID。"
+}

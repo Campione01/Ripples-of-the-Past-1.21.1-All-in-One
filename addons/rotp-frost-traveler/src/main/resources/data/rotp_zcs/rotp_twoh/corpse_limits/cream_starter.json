@@ -1,0 +1,5 @@
+{
+  "rotp_zcs:sbr/spray_charges": {"base": {"min": 0, "max": 60, "max_targets": 1}},
+  "rotp_zcs:sbr/heal_window": {"base": {"max": 20, "max_total_ticks": 60, "max_targets": 1}},
+  "rotp_zcs:sbr/deform_entry": {"base": {"duration_ticks": 15, "max_targets": 1}}
+}

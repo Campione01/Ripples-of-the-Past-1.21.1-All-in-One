@@ -30,8 +30,6 @@ public final class DinosaurToolPage {
     /** The page asks as it opens and every 2 s while open; the server answers a player at most every 10 ticks. */
     public static final int REFRESH_TICKS = 40;
     public static final int CONFIRM_TICKS = 60;
-    /** The prefix on paper (approved mockup 03): the theme cyan of the dark item tooltip is too light on it. */
-    public static final int PAPER_PREFIX_RGB = 0x0E7490;
     public static final int TABS = 2;
 
     private DinosaurToolPage() {}
@@ -46,10 +44,13 @@ public final class DinosaurToolPage {
         return nextRise < 0 ? null : Component.translatable(TEXT + "next_rise", nextRise);
     }
 
-    /** "Dinosaurized" in deep teal, then the item's own name, a custom one too, in the line's ink. */
-    public static Component name(ToolRow row) {
+    /**
+     * "Dinosaurized" in {@code prefixRgb} (the window's heading colour, which reads on its inside), then the item's own
+     * name, a custom one too, in the line's colour.
+     */
+    public static Component name(ToolRow row, int prefixRgb) {
         return Component.translatable(DinosaurizedNames.NAME_KEY,
-                Component.translatable(DinosaurizedNames.PREFIX_KEY).withColor(PAPER_PREFIX_RGB), plainName(row));
+                Component.translatable(DinosaurizedNames.PREFIX_KEY).withColor(prefixRgb), plainName(row));
     }
 
     public static Component plainName(ToolRow row) {

@@ -31,6 +31,9 @@ import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.Act4AutoTargets;
 import rotp.addons.tusk.util.MountedBarrageSector;
 import rotp.addons.tusk.util.TuskParticleEmitter;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -291,13 +294,15 @@ final class TuskMountedAssaultController {
             Vec3 eye = stand.getEyePosition();
             Vec3 origin = stand.position().add(0, 0.8, 0);
             Vec3 look = stand.getLookAngle();
-            List<LivingEntity> sector = stand.level().getEntitiesOfClass(LivingEntity.class,
-                    stand.getBoundingBox().inflate(MountedBarrageSector.RANGE),
-                    target -> valid(user, target) && MountedBarrageSector.intersects(origin, look, target.getBoundingBox())
-                            && SurfacePath.clear(stand.level(), eye, target.getBoundingBox().getCenter()));
-            sector.sort(nearestFirst());
-            for (LivingEntity victim : sector) {
-                if (!action.strike(stand, victim)) {
+            double size = StandUserSize.moveSizeScale(user);
+            List<TargetContact> sector = TargetContacts.partContacts(stand.level(),
+                    stand.getBoundingBox().inflate(MountedBarrageSector.RANGE * size), origin,
+                    (contact, body) -> eligibleContact(user, contact, body)
+                            && MountedBarrageSector.intersects(origin, look, contact.getBoundingBox(), size)
+                            && SurfacePath.clear(stand.level(), eye, contact.getBoundingBox().getCenter()));
+            for (TargetContact strike : sector.stream().sorted(nearestFirst()).toList()) {
+                LivingEntity victim = (LivingEntity) strike.owner();
+                if (!action.strikeContact(stand, strike)) {
                     continue;
                 }
                 hit = true;
@@ -316,14 +321,15 @@ final class TuskMountedAssaultController {
             if (valid(user, focused)) {
                 Vec3 center = focused.getBoundingBox().getCenter();
                 Vec3 eye = stand.getEyePosition();
-                List<LivingEntity> nearby = stand.level().getEntitiesOfClass(LivingEntity.class,
-                        focused.getBoundingBox().inflate(PRONE_SWEEP_RANGE), target -> target != focused
-                                && valid(user, target)
-                                && SurfacePath.distanceToBox(center, target.getBoundingBox()) <= PRONE_SWEEP_RANGE
-                                && SurfacePath.clear(stand.level(), eye, target.getBoundingBox().getCenter()));
+                double sweep = PRONE_SWEEP_RANGE * StandUserSize.moveSizeScale(user);
+                List<TargetContact> nearby = TargetContacts.partContacts(stand.level(),
+                        focused.getBoundingBox().inflate(sweep), center,
+                        (contact, body) -> body != focused && eligibleContact(user, contact, body)
+                                && SurfacePath.distanceToBox(center, contact.getBoundingBox()) <= sweep
+                                && SurfacePath.clear(stand.level(), eye, contact.getBoundingBox().getCenter()));
                 hit = action.strike(stand, focused);
-                for (LivingEntity victim : nearby) {
-                    hit = action.strike(stand, victim) || hit;
+                for (TargetContact strike : nearby) {
+                    hit = action.strikeContact(stand, strike) || hit;
                 }
                 if (focused.isAlive()) {
                     hold(focused);
@@ -337,11 +343,13 @@ final class TuskMountedAssaultController {
 
     private boolean retarget(LivingEntity user) {
         Vec3 eye = stand.getEyePosition();
-        LivingEntity next = stand.level().getEntitiesOfClass(LivingEntity.class,
-                stand.getBoundingBox().inflate(MountedBarrageSector.RANGE), target -> valid(user, target)
-                        && SurfacePath.distanceToBox(eye, target.getBoundingBox()) <= MountedBarrageSector.RANGE
-                        && SurfacePath.clear(stand.level(), eye, target.getBoundingBox().getCenter()))
-                .stream().min(nearestFirst()).orElse(null);
+        double range = MountedBarrageSector.RANGE * StandUserSize.moveSizeScale(user);
+        LivingEntity next = TargetContacts.partContacts(stand.level(),
+                stand.getBoundingBox().inflate(range), eye,
+                (contact, body) -> eligibleContact(user, contact, body)
+                        && SurfacePath.distanceToBox(eye, contact.getBoundingBox()) <= range
+                        && SurfacePath.clear(stand.level(), eye, contact.getBoundingBox().getCenter()))
+                .stream().min(nearestFirst()).map(hit -> (LivingEntity) hit.owner()).orElse(null);
         if (next == null) {
             return false;
         }
@@ -359,9 +367,13 @@ final class TuskMountedAssaultController {
         return true;
     }
 
-    private Comparator<LivingEntity> nearestFirst() {
-        return Comparator.<LivingEntity>comparingDouble(target -> target.distanceToSqr(stand))
-                .thenComparing(target -> target.getUUID().toString());
+    private boolean eligibleContact(LivingEntity user, Entity contact, Entity body) {
+        return body instanceof LivingEntity victim && (contact == body || contact.isPickable()) && valid(user, victim);
+    }
+
+    private Comparator<TargetContact> nearestFirst() {
+        return Comparator.<TargetContact>comparingDouble(hit -> hit.contact().distanceToSqr(stand))
+                .thenComparing(hit -> hit.owner().getUUID().toString());
     }
 
     private void trackTarget(LivingEntity target) {

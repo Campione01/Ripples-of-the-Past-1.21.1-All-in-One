@@ -28,14 +28,17 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ChunkLevel;
+import net.minecraft.server.level.ChunkTaskPriorityQueueSorter;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.Ticket;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.util.thread.ProcessorHandle;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
@@ -181,6 +184,30 @@ public final class BdthGameTests {
         }
         finally {
             GhostCracks.close(owner);
+            scene.close();
+        }
+        helper.succeed();
+    }
+
+    // A crack opens in a wall within 10 blocks at size 1; the user's body size scales that reach.
+    @GameTest(template = "empty", templateNamespace = BdthAddon.MOD_ID, timeoutTicks = 40)
+    public static void openCrackReachesByTheUsersBodySize(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        try {
+            ServerPlayer owner = scene.user("bdth-size", true);
+            BlockPos wall = scene.wall(1, 3);
+            scene.aim(owner, new ActionTarget(wall, Direction.NORTH));
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                owner.moveTo(Vec3.atBottomCenterOf(wall).add(0.0D, 7.5D, 0.0D));
+                boolean near = scene.gateAdmits(owner, BdthAddon.OPEN_CRACK);
+                owner.moveTo(Vec3.atBottomCenterOf(wall).add(0.0D, 12.5D, 0.0D));
+                boolean far = scene.gateAdmits(owner, BdthAddon.OPEN_CRACK);
+                check(helper, near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                        + " Open Crack took a wall about 8 blocks off: " + near + ", about 13 blocks off: " + far);
+            }
+        }
+        finally {
             scene.close();
         }
         helper.succeed();
@@ -495,7 +522,12 @@ public final class BdthGameTests {
         var blockedChunks = roomChunks(blocked.getOrigin());
         var arrivalChunks = roomChunks(destination.getOrigin());
         Runnable releaseEntityData = delayEntityLoad(ghost, farCorner);
-        helper.testInfo.addListener(new SceneCleanup(scene, releaseEntityData));
+        var delayed = new ArrayList<ChunkTaskPriorityQueueSorter.Message<Runnable>>();
+        Runnable resumeTickets = delayPlayerTickets(ghost, delayed);
+        helper.testInfo.addListener(new SceneCleanup(scene, () -> {
+            releaseEntityData.run();
+            resumeTickets.run();
+        }));
 
         check(helper, blockedChunks.stream().noneMatch(chunk -> full(ghost, chunk)), "The blocked room is already warm");
         openAndEnter(helper, scene, waiting, 1);
@@ -531,25 +563,69 @@ public final class BdthGameTests {
                     }
                     check(helper, arriving.level() == ghost && destination.isBuilt() && destination.getEntry(arriving.getUUID()) != null,
                             "The prepared player never entered the finished room");
+                })
+                .thenExecuteFor(GhostTransitions.EXPAND_TICKS, () -> {
                     check(helper, arrivalChunks.stream().allMatch(chunk -> full(ghost, chunk) && ghost.areEntitiesLoaded(chunk.toLong())),
                             "Entry completed without the whole floor and its entities");
+                })
+                .thenExecute(() -> {
+                    check(helper, !delayed.isEmpty(), "The arrival did not queue native player tickets");
+                    resumeTickets.run();
+                })
+                .thenWaitUntil(() -> {
+                    check(helper, roomTickets(ghost).isEmpty(), "Successful entry leaked room tickets");
+                })
+                .thenExecute(() -> {
                     BlockPos origin = destination.getOrigin();
                     AABB bounds = GhostRoomBuilder.getBounds(origin);
                     check(helper, ghost.getBlockState(origin.offset(16, 0, 16)).is(BdthAddon.GHOST_FLOOR_A.get())
                                     && ghost.getEntitiesOfClass(GhostObjectEntity.class, bounds).size() == 15
                                     && ghost.getEntitiesOfClass(GhostCrackEntity.class, bounds, GhostCrackEntity::isRoomExit).size() == 1,
                             "Entry did not build the far corner, furniture and exit");
-                    check(helper, roomTickets(ghost).isEmpty(), "Successful entry leaked room tickets");
                 })
                 .thenExecute(() -> checkGhostRoomComputer(helper, arriving, waiting))
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", templateNamespace = BdthAddon.MOD_ID, batch = "bdth_built_room", timeoutTicks = 160)
+    public static void builtRoomEntryWaitsForCornerEntities(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ServerLevel source = helper.getLevel();
+        ServerLevel ghost = BdthCreatureVisitGameTests.fixtureGhostLevel(source);
+        ServerPlayer owner = scene.user("bdth-revisit", true);
+        var room = distantRoom(ghost, owner, 8100);
+        BlockPos origin = room.getOrigin();
+        ChunkPos corner = new ChunkPos(origin.offset(16, 0, 16));
+        helper.testInfo.addListener(new SceneCleanup(scene, delayEntityLoad(ghost, corner)));
+        GhostRoomBuilder.build(ghost, origin, owner.getUUID());
+        room.setBuilt();
+        openAndEnter(helper, scene, owner, 1);
+        helper.startSequence()
+                .thenIdle(GhostTransitions.SQUASH_TICKS + 2)
+                .thenWaitUntil(() -> {
+                    ChunkPos entry = new ChunkPos(origin);
+                    if (!full(ghost, entry) || !ghost.areEntitiesLoaded(entry.toLong())) {
+                        LockSupport.parkNanos(25_000_000L);
+                    }
+                    check(helper, full(ghost, entry) && ghost.areEntitiesLoaded(entry.toLong()),
+                            "The built room's entry chunk never loaded");
+                })
+                .thenExecute(() -> check(helper, !ghost.areEntitiesLoaded(corner.toLong())
+                                && owner.level() == source && roomTickets(ghost).equals(roomChunks(origin)),
+                        "A built room admitted entry with corner entity data pending"))
+                .thenWaitUntil(() -> check(helper, !GhostTransitions.isInTransition(owner) && roomTickets(ghost).isEmpty(),
+                        "Timed-out revisit leaked room tickets"))
+                .thenExecute(() -> check(helper, owner.level() == source && room.getEntry(owner.getUUID()) == null,
+                        "Timed-out revisit moved the player or recorded an entry"))
+                .thenSucceed();
+    }
+
     private static void checkGhostRoomComputer(GameTestHelper helper, ServerPlayer inside, ServerPlayer outside) {
         check(helper, matchesComputerLine(GhostComputerService.answer(inside, "help"), "help"), "Ghost Room help did not answer");
+        String exterior = GhostComputerService.playerLine(outside.getGameProfile().getName(),
+                outside.level().dimension().location()).getString();
         check(helper, GhostComputerService.answer(inside, "players").stream().anyMatch(line ->
-                line.getString().equals(outside.getGameProfile().getName() + " - " + outside.level().dimension().location())),
-                "Ghost Room player list excluded the exterior dimension");
+                line.getString().equals(exterior)), "Ghost Room player list excluded the exterior dimension");
         check(helper, matchesComputerLine(GhostComputerService.answer(inside, "stand " + inside.getGameProfile().getName()), "stand")
                 && matchesComputerLine(GhostComputerService.answer(inside, "stand " + outside.getGameProfile().getName()), "no_player"),
                 "Ghost Room Stand scans changed dimension scope");
@@ -611,6 +687,30 @@ public final class BdthGameTests {
             }
         }
         return false;
+    }
+
+    // Hold the ghost level's player ticket submissions, without slowing room preparation or entity IO.
+    @SuppressWarnings("unchecked")
+    private static Runnable delayPlayerTickets(ServerLevel level, List<ChunkTaskPriorityQueueSorter.Message<Runnable>> delayed) {
+        DistanceManager manager = level.getChunkSource().chunkMap.getDistanceManager();
+        Field input = field(DistanceManager.class, "ticketThrottlerInput");
+        try {
+            var original = (ProcessorHandle<ChunkTaskPriorityQueueSorter.Message<Runnable>>) input.get(manager);
+            input.set(manager, ProcessorHandle.<ChunkTaskPriorityQueueSorter.Message<Runnable>>of("delayed arrival", delayed::add));
+            return () -> {
+                try {
+                    input.set(manager, original);
+                    delayed.forEach(original::tell);
+                    delayed.clear();
+                }
+                catch (IllegalAccessException failure) {
+                    throw new IllegalStateException("Could not restore the player ticket queue", failure);
+                }
+            };
+        }
+        catch (IllegalAccessException failure) {
+            throw new IllegalStateException("Could not delay the player ticket queue", failure);
+        }
     }
 
     @SuppressWarnings("unchecked")

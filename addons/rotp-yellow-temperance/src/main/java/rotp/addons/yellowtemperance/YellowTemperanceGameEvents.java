@@ -78,6 +78,15 @@ public final class YellowTemperanceGameEvents {
             YellowTemperanceDisguiseState.end(living);
             return;
         }
+        // Only the owner gets the preference. Publish a changed profile to trackers at most once per tick.
+        if (living instanceof Player player && state.profile().isPresent()) {
+            boolean enabled = player.getData(YellowTemperanceAddon.SEARCH_HELPER);
+            if (state.searchHelper() != enabled) {
+                state = state.withPlayer(state.profile().orElseThrow(), state.typedName(), enabled);
+                YellowTemperanceDisguiseState.put(player, state);
+                player.refreshDisplayName();
+            }
+        }
         if (!standOut && !state.protection()) {
             return;
         }

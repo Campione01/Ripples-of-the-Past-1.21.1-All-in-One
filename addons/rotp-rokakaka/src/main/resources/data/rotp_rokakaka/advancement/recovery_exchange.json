@@ -1,0 +1,12 @@
+{
+  "parent": "jojo_ripples:jojo/root",
+  "display": {
+    "icon": { "id": "rotp_rokakaka:new_rokakaka_fruit" },
+    "title": { "translate": "advancements.rotp_rokakaka.recovery_exchange.title" },
+    "description": { "translate": "advancements.rotp_rokakaka.recovery_exchange.description" },
+    "frame": "goal",
+    "announce_to_chat": false
+  },
+  "criteria": { "recovered": { "trigger": "minecraft:impossible" } },
+  "rewards": { "experience": 30 }
+}

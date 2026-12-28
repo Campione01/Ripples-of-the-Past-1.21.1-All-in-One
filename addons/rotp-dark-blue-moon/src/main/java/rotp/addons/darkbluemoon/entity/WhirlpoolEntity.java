@@ -1,5 +1,7 @@
 package rotp.addons.darkbluemoon.entity;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -7,6 +9,7 @@ import javax.annotation.Nullable;
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
 import rotp.addons.darkbluemoon.DarkBlueMoonConfig;
 import rotp.addons.darkbluemoon.util.DbmWater;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -28,6 +31,8 @@ import net.minecraft.world.phys.Vec3;
 public class WhirlpoolEntity extends Entity {
     private static final EntityDataAccessor<Integer> WATER_COUNT =
             SynchedEntityData.defineId(WhirlpoolEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Float> SIZE =
+            SynchedEntityData.defineId(WhirlpoolEntity.class, EntityDataSerializers.FLOAT);
     @Nullable
     private UUID ownerUUID;
     private int ticks;
@@ -41,6 +46,7 @@ public class WhirlpoolEntity extends Entity {
     public WhirlpoolEntity(Level level, LivingEntity owner, Vec3 center) {
         this(DarkBlueMoonAddon.WHIRLPOOL.get(), level);
         ownerUUID = owner.getUUID();
+        entityData.set(SIZE, StandUserSize.stand(owner).moveSizeScale());
         setPos(center.x, center.y, center.z);
         if (!level.isClientSide()) {
             setWaterCount(countWater(level, blockPosition()));
@@ -50,6 +56,12 @@ public class WhirlpoolEntity extends Entity {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         builder.define(WATER_COUNT, 0);
+        builder.define(SIZE, 1.0F);
+    }
+
+    /** The owner's size: what is drawn is as large as what is pulled. */
+    public float getSize() {
+        return entityData.get(SIZE);
     }
 
     /** The whirlpool's own age, counted on each side as in 1.16; the renderer turns it by this. */
@@ -86,11 +98,12 @@ public class WhirlpoolEntity extends Entity {
             return;
         }
         int chargeTime = DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.WHIRLPOOL_CHARGE_TIME);
-        int lifespan = DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.WHIRLPOOL_LIFESPAN);
+        // a lifespan set at or under the charge would end the whirlpool before its first pull
+        int lifespan = Math.max(Math.max(chargeTime, 1) + 1, DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.WHIRLPOOL_LIFESPAN));
         double radius = DarkBlueMoonConfig.getDouble(DarkBlueMoonConfig.WHIRLPOOL_RADIUS);
         double pullSpeed = DarkBlueMoonConfig.getDouble(DarkBlueMoonConfig.WHIRLPOOL_PULL_SPEED);
         double minDamage = DarkBlueMoonConfig.getDouble(DarkBlueMoonConfig.WHIRLPOOL_MIN_DAMAGE);
-        double maxDamage = DarkBlueMoonConfig.getDouble(DarkBlueMoonConfig.WHIRLPOOL_MAX_DAMAGE);
+        double maxDamage = Math.max(minDamage, DarkBlueMoonConfig.getDouble(DarkBlueMoonConfig.WHIRLPOOL_MAX_DAMAGE));
         if (ticks >= lifespan) {
             discard();
             return;
@@ -109,22 +122,31 @@ public class WhirlpoolEntity extends Entity {
             discard();
             return;
         }
+        entityData.set(SIZE, StandUserSize.stand(owner).moveSizeScale());
+        radius *= getSize();
+        if (radius <= 0.0) {
+            return;
+        }
         for (Entity entity : level().getEntitiesOfClass(Entity.class, getBoundingBox().inflate(radius),
-                e -> e != owner && e.isAlive())) {
+                e -> e != owner && e.isAlive() && !e.isSpectator())) {
             if (entity == this || isImmune(entity)) {
                 continue;
             }
             Vec3 toCenter = position().subtract(entity.position());
             double dist = toCenter.length();
-            if (dist < 0.5) {
+            // The box's corners lie past the radius, where the damage falls below the least and then below zero.
+            if (dist > radius) {
                 continue;
             }
-            entity.setDeltaMovement(entity.getDeltaMovement().add(toCenter.normalize().scale(pullSpeed)));
-            entity.hurtMarked = true;
+            // only the pull needs a way to the centre; the centre itself is hurt the most
+            if (dist >= 0.5) {
+                entity.setDeltaMovement(entity.getDeltaMovement().add(toCenter.normalize().scale(pullSpeed)));
+                entity.hurtMarked = true;
+            }
             if (entity instanceof LivingEntity living) {
                 double ratio = 1.0 - dist / radius;
                 float damage = (float) (minDamage + ratio * (maxDamage - minDamage));
-                living.hurt(damageSources().magic(), damage);
+                Elements.hurtAs(living, DamageTypes.MAGIC, damage, owner, this);
             }
         }
     }

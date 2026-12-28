@@ -14,7 +14,7 @@ import rotp.core.subsystems.timestop.TimeStopState;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
-import rotp.addons.kingcrimson.mixin.LivingLastHurtAccessor;
+import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState.EraseKind;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -230,7 +230,7 @@ public final class KingCrimsonReflexErase {
             amount *= 0.75F;
         }
         if (body.invulnerableTime > 10 && !source.is(DamageTypeTags.BYPASSES_COOLDOWN)) {
-            float last = ((LivingLastHurtAccessor) body).kingCrimson$lastHurt();
+            float last = ((LivingStateAccessor) body).kingCrimson$lastHurt();
             if (amount <= last) {
                 return 0.0F;
             }

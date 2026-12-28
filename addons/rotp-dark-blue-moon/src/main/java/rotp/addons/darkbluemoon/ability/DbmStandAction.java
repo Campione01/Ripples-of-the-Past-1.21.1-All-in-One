@@ -2,6 +2,7 @@ package rotp.addons.darkbluemoon.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -22,6 +23,7 @@ import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTargetAim;
 import rotp.core.subsystems.target.ActionTargetRange;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
@@ -111,13 +113,14 @@ public abstract class DbmStandAction extends StandEntityAbility {
         StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
         LivingEntity performer = stand != null ? stand : user;
         ActionTarget target = getAimedTarget(performer, user);
+        double reachSq = Mth.square(StandUserSize.stand(user).reachScale());
         switch (targetRequirement) {
             case ENTITY -> {
                 Entity aimed = target.getType() == ActionTarget.TargetType.ENTITY ? target.getMainEntity() : null;
                 if (aimed == null) {
                     return ConditionCheck.NEGATIVE;
                 }
-                if (!ActionTargetRange.isEntityWithinRange(performer, aimed, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                if (!ActionTargetRange.isEntityWithinRange(performer, aimed, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * reachSq)) {
                     return ConditionCheck.createNegative("target_too_far");
                 }
                 return stand == null ? ConditionCheck.POSITIVE
@@ -129,7 +132,7 @@ public abstract class DbmStandAction extends StandEntityAbility {
                     return ConditionCheck.NEGATIVE;
                 }
                 if (!ActionTargetRange.isBlockWithinRange(performer, performer.level(), target.getBlockPos(),
-                        ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ)) {
+                        ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ * reachSq)) {
                     return ConditionCheck.createNegative("target_too_far");
                 }
                 return ConditionCheck.POSITIVE;

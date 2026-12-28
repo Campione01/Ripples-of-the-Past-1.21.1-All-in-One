@@ -19,6 +19,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -32,6 +33,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.softandwet.SoftAndWetAddon;
+import rotp.addons.softandwet.SoftAndWetTuning;
 import rotp.addons.softandwet.encasement.Encasement;
 import rotp.addons.softandwet.entity.EncasementBubbleEntity;
 import rotp.addons.softandwet.ladder.BubbleLadders;
@@ -337,6 +339,27 @@ public final class ProtectionGameTests {
             }
             helper.succeed();
         });
+    }
+
+    // The placed bubble is 1.2 blocks wide for a user of size 1; the user's body size scales it.
+    @GameTest(template = "empty", batch = "sw_encasement_size")
+    public static void aPlacedBubbleIsAsWideAsTheUsersBodySize(GameTestHelper helper) {
+        FakePlayer user = player(helper, sceneOrigin(helper));
+        grantStand(helper, user);
+        try {
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                double expected = SoftAndWetTuning.ENCASE_PLACED_SIZE * Math.pow(size, 0.75D);
+                double width = placeBubble(helper, user).getBoundingBox().getXsize();
+                helper.assertTrue(Math.abs(width - expected) < 1.0E-3D,
+                        "At size " + size + " the placed bubble must be " + expected + " wide, it is " + width);
+            }
+        }
+        finally {
+            Encasement.popOwned(user);
+            user.discard();
+        }
+        helper.succeed();
     }
 
     private static BlockPos sceneOrigin(GameTestHelper helper) {

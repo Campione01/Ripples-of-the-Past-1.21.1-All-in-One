@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import rotp.addons.d4c.D4CAddon;
+import rotp.core.api.entity.TargetContacts;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -53,6 +54,7 @@ public final class D4CSummonKickEntity extends PathfinderMob {
 
     private int phaseTicks;
     private boolean attacked;
+    private UUID targetPart;
 
     public D4CSummonKickEntity(
             EntityType<? extends D4CSummonKickEntity> type,
@@ -87,6 +89,12 @@ public final class D4CSummonKickEntity extends PathfinderMob {
     }
 
     public void initialize(ServerPlayer owner, LivingEntity target) {
+        initialize(owner, (Entity) target);
+    }
+
+    public void initialize(ServerPlayer owner, Entity contact) {
+        Entity target = TargetContacts.owner(contact);
+        targetPart = contact == target ? null : contact.getUUID();
         entityData.set(OWNER, Optional.of(owner.getUUID()));
         entityData.set(TARGET, Optional.of(target.getUUID()));
         entityData.set(
@@ -123,6 +131,20 @@ public final class D4CSummonKickEntity extends PathfinderMob {
         return entityData.get(PHASE);
     }
 
+    // Part ids are not ordinary entity ids. A missing part ends the kick, even if the body is still tracked.
+    private Entity contact(ServerLevel level, Entity target) {
+        if (targetPart == null || target == null) {
+            return target;
+        }
+        for (Entity part : level.getPartEntities()) {
+            if (targetPart.equals(part.getUUID()) && TargetContacts.owner(part) == target
+                    && !part.isRemoved() && part.isPickable()) {
+                return part;
+            }
+        }
+        return null;
+    }
+
     @Override
     public void tick() {
         super.tick();
@@ -138,7 +160,9 @@ public final class D4CSummonKickEntity extends PathfinderMob {
         Entity rawTarget = entityData.get(TARGET)
                 .map(level::getEntity)
                 .orElse(null);
+        Entity contact = contact(level, rawTarget);
         if (owner == null
+                || contact == null
                 || !(rawTarget instanceof LivingEntity target)
                 || !target.isAlive()
                 || life > 60) {
@@ -169,9 +193,9 @@ public final class D4CSummonKickEntity extends PathfinderMob {
             return;
         }
 
-        Vec3 difference = target.position().subtract(position());
+        Vec3 difference = contact.position().subtract(position());
         if (difference.length() < 2.0D) {
-            hit(level, owner, target);
+            hit(level, contact, target);
             return;
         }
         Vec3 step = difference.normalize().scale(0.6D);
@@ -197,7 +221,7 @@ public final class D4CSummonKickEntity extends PathfinderMob {
 
     private void hit(
             ServerLevel level,
-            ServerPlayer owner,
+            Entity contact,
             LivingEntity target) {
         if (attacked) {
             return;
@@ -205,8 +229,8 @@ public final class D4CSummonKickEntity extends PathfinderMob {
         attacked = true;
         entityData.set(PHASE, IMPACT);
         phaseTicks = 0;
-        target.hurt(damageSources().mobAttack(this), 12.0F);
-        Vec3 push = target.position()
+        contact.hurt(damageSources().mobAttack(this), 12.0F);
+        Vec3 push = contact.position()
                 .subtract(position())
                 .normalize()
                 .scale(2.0D);
@@ -224,16 +248,16 @@ public final class D4CSummonKickEntity extends PathfinderMob {
                 true));
         level.playSound(
                 null,
-                target.blockPosition(),
+                contact.blockPosition(),
                 SoundEvents.PLAYER_ATTACK_KNOCKBACK,
                 target.getSoundSource(),
                 1.5F,
                 0.8F);
         level.sendParticles(
                 ParticleTypes.CRIT,
-                target.getX(),
-                target.getY(0.5D),
-                target.getZ(),
+                contact.getX(),
+                contact.getY(0.5D),
+                contact.getZ(),
                 20,
                 0.5D,
                 0.5D,
@@ -241,9 +265,9 @@ public final class D4CSummonKickEntity extends PathfinderMob {
                 0.1D);
         level.sendParticles(
                 D4CAddon.ANNIHILATE.get(),
-                target.getX(),
-                target.getY(0.5D),
-                target.getZ(),
+                contact.getX(),
+                contact.getY(0.5D),
+                contact.getZ(),
                 12,
                 0.35D,
                 0.5D,
@@ -309,6 +333,9 @@ public final class D4CSummonKickEntity extends PathfinderMob {
                 .ifPresent(uuid -> tag.putUUID("Owner", uuid));
         entityData.get(TARGET)
                 .ifPresent(uuid -> tag.putUUID("Target", uuid));
+        if (targetPart != null) {
+            tag.putUUID("TargetPart", targetPart);
+        }
         tag.putString("ProfileName", entityData.get(PROFILE_NAME));
         tag.putInt("Phase", entityData.get(PHASE));
         tag.putInt("Life", entityData.get(LIFE));
@@ -329,6 +356,7 @@ public final class D4CSummonKickEntity extends PathfinderMob {
                 tag.hasUUID("Target")
                         ? Optional.of(tag.getUUID("Target"))
                         : Optional.empty());
+        targetPart = tag.hasUUID("TargetPart") ? tag.getUUID("TargetPart") : null;
         entityData.set(PROFILE_NAME, tag.getString("ProfileName"));
         entityData.set(PHASE, tag.getInt("Phase"));
         entityData.set(LIFE, tag.getInt("Life"));

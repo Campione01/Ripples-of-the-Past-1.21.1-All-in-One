@@ -1,7 +1,10 @@
 package rotp.addons.frosttraveler.ability;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.Optional;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.modcompat.ModInteractionUtil;
@@ -13,6 +16,8 @@ import rotp.core.util.functions.DamageUtil;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands.crazydiamond.CrazyDEyeOfEnderInsideEntity;
+import rotp.core.api.stand.StandStaminaCostFactors;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -38,7 +43,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.StructureTags;
-import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -53,30 +57,29 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.FenceBlock;
-import net.minecraft.world.level.block.IceBlock;
-import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.common.EffectCures;
-import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class CreamOperations {
     public static final double TARGET_RANGE = 4.5D;
+    private static final double DEFORM_RANGE = 3.0D;
     public static final double FILL_RANGE = 3.0D;
-    public static final float SELF_HEAL_STAMINA = 10.0F;
+    public static final float SELF_HEAL_STAMINA = 8.0F;
+    public static final int SELF_HEAL_AMMO = 5;
     public static final float SELF_HEAL_AMOUNT = 0.25F;
-    // 1.16 Healing healed while the user had more than 9 stamina.
-    public static final float SELF_HEAL_STAMINA_FLOOR = 9.0F;
     public static final int SELF_HEAL_MAX_TICKS = 60;
     public static final float ITEM_INJECTION_STAMINA = 100.0F;
     public static final int DISGUISE_ITEM_AMMO = 50;
@@ -85,6 +88,10 @@ public final class CreamOperations {
             ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
 
     private CreamOperations() {}
+
+    private static double reach(Player player, double blocks) {
+        return blocks * StandUserSize.stand(player).reachScale();
+    }
 
     public static boolean canBegin(
             Player player, Operation operation) {
@@ -111,10 +118,10 @@ public final class CreamOperations {
         return switch (operation) {
             case GIVE -> true;
             case SWITCH -> !held.isEmpty();
+            case PUT_EFFECT, HEAL -> sprayCheck(player, operation, held).isPositive();
             case DEFORM ->
                     !held.isEmpty()
                             && findDeformDestination(player) != null;
-            case HEAL -> !held.isEmpty() && state.ammo() > 0;
             case ITEM_FILL, ENTITY_FILL ->
                     !held.isEmpty()
                             && state.ammo()
@@ -164,37 +171,67 @@ public final class CreamOperations {
                 player, sprayer);
     }
 
-    /**
-     * 1.16 Healing.standTickPerform, on every perform tick of cs_heal's task: one cream is used if there is any, and
-     * while the user has more than 9 stamina it heals a quarter heart with the spray at the Stand. StandEntityTask then
-     * paid staminaCostTick(10) whatever the bar held; a short bar drops to 0 and the hold goes on.
-     */
-    public static void selfHealTick(
-            Player player,
-            StandEntity stand,
-            StandPower power,
-            EntityActionType ability) {
-        if (power == null) {
+    private static ItemStack oppositeHand(Player player, ItemStack sprayer) {
+        return sprayer == player.getMainHandItem() ? player.getOffhandItem() : player.getMainHandItem();
+    }
+
+    static ConditionCheck sprayCheck(Player player, Operation operation, ItemStack sprayer) {
+        if (sprayer.isEmpty() || !FrostTravelerAddon.isActiveUser(player)) {
+            return ConditionCheck.createNegative("no_cream");
+        }
+        int ammo = player.level().isClientSide() ? sprayer.get(FrostTravelerAddon.SPRAYER_DATA).ammo()
+                : CreamStarterService.state(player).ammo();
+        if (ammo < (operation == Operation.HEAL ? SELF_HEAL_AMMO : 1)) {
+            return ConditionCheck.createNegative("no_meat");
+        }
+        if (operation == Operation.PUT_EFFECT) {
+            ItemStack other = oppositeHand(player, sprayer);
+            return other.is(Items.POTION) && !isStandProof(other)
+                    && other.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY).hasEffects()
+                    ? ConditionCheck.POSITIVE : ConditionCheck.createNegative(Component.translatableWithFallback(
+                            "rotp_zcs.condition.potion", "Hold a drinkable potion in your other hand"));
+        }
+        if (player.getHealth() >= player.getMaxHealth()) {
+            return ConditionCheck.createNegative("full_health");
+        }
+        StandPower power = StandPower.get(player);
+        float cost = StandStaminaCostFactors.apply(power.getAbility(FrostTravelerAddon.CS_HEAL_NAME),
+                power, SELF_HEAL_STAMINA, false);
+        return power.isStaminaInfinite() || power.getStamina() >= power.getStaminaCostShare(cost)
+                ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("not_enough_stamina");
+    }
+
+    /** Check both hands again after the windup. Commit the dose and bottle together, once. */
+    public static void loadPotion(Player player) {
+        ItemStack sprayer = CreamStarterService.heldOwnedSprayer(player);
+        if (!sprayCheck(player, Operation.PUT_EFFECT, sprayer).isPositive()) {
             return;
         }
-        CreamStarterState state =
-                CreamStarterService.state(player);
-        if (state.consumeAmmo(1)) {
-            syncHeld(player);
+        ItemStack other = oppositeHand(player, sprayer);
+        CreamStarterService.state(player).infuse(other.get(DataComponents.POTION_CONTENTS));
+        other.shrink(1);
+        ItemStack bottle = new ItemStack(Items.GLASS_BOTTLE);
+        if (!player.getInventory().add(bottle)) {
+            player.spawnAtLocation(bottle);
         }
-        if (power.isStaminaInfinite()
-                || power.getStamina() > SELF_HEAL_STAMINA_FLOOR) {
-            player.heal(SELF_HEAL_AMOUNT);
-            player.level().playSound(
-                    null,
-                    stand.blockPosition(),
-                    FrostTravelerAddon.CS_SHOT.get(),
-                    SoundSource.PLAYERS,
-                    1.0F,
-                    1.0F);
+        CreamStarterService.syncStateToStack(player, sprayer);
+    }
+
+    /** Pay immediately so the last affordable graft ends the hold in this tick. */
+    public static boolean selfHealTick(Player player, StandEntity stand, EntityActionType ability) {
+        ItemStack sprayer = CreamStarterService.heldOwnedSprayer(player);
+        if (!sprayCheck(player, Operation.HEAL, sprayer).isPositive()) {
+            return false;
         }
-        StandAbilityStamina.consume(
-                ability, power, SELF_HEAL_STAMINA, true);
+        StandPower power = StandPower.get(player);
+        StandAbilityStamina.consume(ability, power, SELF_HEAL_STAMINA, false);
+        CreamStarterService.state(player).consumeAmmo(SELF_HEAL_AMMO);
+        CreamStarterService.syncStateToStack(player, sprayer);
+        power.addExp(0.1F);
+        player.heal(SELF_HEAL_AMOUNT);
+        player.level().playSound(null, stand.blockPosition(), FrostTravelerAddon.CS_SHOT.get(),
+                SoundSource.PLAYERS, 1.0F, 1.0F);
+        return sprayCheck(player, Operation.HEAL, sprayer).isPositive();
     }
 
     public static boolean fillFromItem(Player player) {
@@ -242,11 +279,12 @@ public final class CreamOperations {
             return false;
         }
         LivingEntity controller = FrostTravelerAddon.controller(player);
+        double range = reach(player, FILL_RANGE);
         ActionTarget clipped = HitResultUtil.clip(
                 player.getEyePosition(),
                 player.getLookAngle(),
-                FILL_RANGE,
-                FILL_RANGE,
+                range,
+                range,
                 player.level(),
                 entity -> entity != player && entity != controller,
                 player,
@@ -258,7 +296,7 @@ public final class CreamOperations {
         if (clipped == null || clipped.isEmpty(player.level())) {
             target = player;
         } else if (HitResultUtil.isTargetWithinRange(
-                clipped, player, player.level(), FILL_RANGE, FILL_RANGE)
+                clipped, player, player.level(), range, range)
                 && clipped.getMainEntity() instanceof LivingEntity living
                 && living.isAlive()) {
             target = living;
@@ -277,42 +315,21 @@ public final class CreamOperations {
         CreamStarterService.syncStateToStack(player, sprayer);
         if (rawAmmo <= CreamStarterState.MAX_AMMO
                 && player.getRandom().nextFloat() < 0.3F) {
-            target.hurt(target.damageSources().generic(), 1.0F);
+            Player attacker = target != player ? player : null;
+            Elements.hurtAs(target, DamageTypes.GENERIC, 1.0F, attacker, attacker);
         }
         return true;
     }
 
-    /** 1.16 DeformAction.standPerform: through the block its task holds, along the user's facing now. */
-    public static boolean deform(Player player, BlockPos source) {
-        BlockPos destination = deformDestination(player, source);
-        if (destination == null) {
+    /** Recheck the original opening and the full landing volume at perform time. */
+    public static boolean deform(Player player, DeformEntry entry) {
+        DeformLanding landing = deformDestination(player, entry);
+        if (landing == null) {
             return false;
         }
-        BlockState head =
-                player.level().getBlockState(destination.above());
-        if (head.isSolid()) {
-            player.setPose(Pose.CROUCHING);
-        }
-        BlockState below =
-                player.level().getBlockState(destination.below());
-        double yOffset = 0.0D;
-        if (!below.isSolid()) {
-            yOffset -= 1.0D;
-            BlockState lower = player.level().getBlockState(
-                    destination.below(2));
-            if (lower.getBlock() instanceof FenceBlock
-                    || lower.getBlock() instanceof WallBlock) {
-                yOffset += 0.5D;
-            }
-        }
-        if (below.getBlock() instanceof FenceBlock
-                || below.getBlock() instanceof WallBlock) {
-            yOffset += 0.5D;
-        }
-        player.teleportTo(
-                destination.getX() + 0.5D,
-                destination.getY() + yOffset,
-                destination.getZ() + 0.5D);
+        Vec3 feet = landing.feet();
+        player.setPose(landing.pose());
+        player.teleportTo(feet.x, feet.y, feet.z);
         return true;
     }
 
@@ -444,7 +461,7 @@ public final class CreamOperations {
 
     /** The entity cs_item is pressed at. */
     public static LivingEntity injectionTarget(Player player) {
-        return findLivingTarget(player, TARGET_RANGE);
+        return findLivingTarget(player, reach(player, TARGET_RANGE));
     }
 
     /** The entity cs_def is pressed at. */
@@ -502,18 +519,28 @@ public final class CreamOperations {
                 1.0D);
     }
 
-    private static BlockPos findDeformDestination(Player player) {
-        BlockHitResult hit = deformSource(player);
-        return hit != null
-                ? deformDestination(player, hit.getBlockPos())
-                : null;
+    private static DeformLanding findDeformDestination(Player player) {
+        return deformDestination(player, deformSource(player));
     }
 
-    /** The block cs_deform is pressed at. */
-    public static BlockHitResult deformSource(Player player) {
-        return FrostTravelerAddon.isActiveUser(player)
-                ? aimedBlock(player)
-                : null;
+    /** A top or bottom hit on a horizontal-only opening needs the user's facing at the press. */
+    public record DeformEntry(BlockHitResult hit, Direction through) {
+        boolean matches(ActionTarget target) {
+            return hit.getBlockPos().equals(target.getBlockPos()) && hit.getDirection() == target.getFace();
+        }
+    }
+
+    public static DeformEntry deformSource(Player player) {
+        BlockHitResult hit = FrostTravelerAddon.isActiveUser(player) ? aimedBlock(player) : null;
+        if (hit == null) {
+            return null;
+        }
+        Direction face = hit.getDirection();
+        BlockState state = player.level().getBlockState(hit.getBlockPos());
+        Direction through = face.getAxis().isVertical() && !state.is(FrostTravelerTags.VERTICAL)
+                ? player.getDirection()
+                : face.getOpposite();
+        return new DeformEntry(hit, through);
     }
 
     /**
@@ -522,7 +549,7 @@ public final class CreamOperations {
      * took its place, and a BLOCK action refused the press without a message.
      */
     public static BlockHitResult aimedBlock(Player player) {
-        if (!(player.pick(TARGET_RANGE, 1.0F, false)
+        if (!(player.pick(reach(player, DEFORM_RANGE), 1.0F, false)
                         instanceof BlockHitResult hit)
                 || hit.getType() != HitResult.Type.BLOCK) {
             return null;
@@ -543,59 +570,93 @@ public final class CreamOperations {
                 : null;
     }
 
-    /**
-     * 1.16 DeformAction.checkTarget and getTargetBlock: the space past the block along the user's facing now, if
-     * the block lets a user through that way and the space is free. The sprayer is checked by the caller.
-     */
-    public static BlockPos deformDestination(
-            Player player, BlockPos source) {
-        if (!FrostTravelerAddon.isActiveUser(player)) {
-            return null;
+    public record DeformLanding(Vec3 feet, Pose pose) {}
+
+    private static final Pose[] DEFORM_POSES = {Pose.STANDING, Pose.CROUCHING, Pose.SWIMMING};
+
+    /** Check the line to the pressed opening even if the camera is now pointed elsewhere. */
+    private static boolean canReachDeformEntry(Player player, BlockHitResult hit) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 toEntry = hit.getLocation().subtract(eye);
+        if (toEntry.lengthSqr() > Mth.square(reach(player, DEFORM_RANGE))) {
+            return false;
         }
-        BlockState sourceState =
-                player.level().getBlockState(source);
-        float pitch = player.getXRot();
-        if (Math.abs(pitch) == 75.0F) {
-            return null;
-        }
-        Direction through;
-        if (Math.abs(pitch) > 75.0F) {
-            if (!sourceState.is(FrostTravelerTags.VERTICAL)) {
-                return null;
-            }
-            through = pitch > 0.0F
-                    ? Direction.DOWN
-                    : Direction.UP;
-        } else {
-            if (!sourceState.is(FrostTravelerTags.HORIZONTAL)) {
-                return null;
-            }
-            through = player.getDirection();
-        }
-        BlockPos destination = source.relative(through);
-        return hasDeformSpace(player.level().getBlockState(destination))
-                ? destination
-                : null;
+        BlockHitResult obstruction = player.level().clip(new ClipContext(
+                eye, hit.getLocation(), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player));
+        return (obstruction.getType() == HitResult.Type.MISS || obstruction.getBlockPos().equals(hit.getBlockPos()))
+                && HitResultUtil.clipMultipleEntities(eye, toEntry, toEntry.length(), player.level(), player,
+                        null, 0.0D, 0.0D).isEmpty();
     }
 
-    private static boolean hasDeformSpace(BlockState state) {
-        return !state.blocksMotion()
-                || state.liquid()
-                || state.is(Tags.Blocks.GLASS_BLOCKS)
-                || state.is(Tags.Blocks.GLASS_PANES)
-                || state.is(BlockTags.LEAVES)
-                || state.getBlock() instanceof IceBlock;
+    /** Validate the entire body in its actual landing pose. */
+    public static DeformLanding deformDestination(
+            Player player, DeformEntry entry) {
+        Level level = player.level();
+        if (entry == null || !FrostTravelerAddon.isActiveUser(player)) {
+            return null;
+        }
+        BlockPos source = entry.hit().getBlockPos();
+        Direction through = entry.through();
+        if (!level.hasChunkAt(source) || !level.getBlockState(source).is(through.getAxis().isHorizontal()
+                ? FrostTravelerTags.HORIZONTAL : FrostTravelerTags.VERTICAL)
+                || !canReachDeformEntry(player, entry.hit())) {
+            return null;
+        }
+        Vec3 exit = Vec3.atBottomCenterOf(source.relative(through));
+        if (through.getAxis().isHorizontal()) {
+            // Preserve the one-block drop through a high opening and the half-block lift over a fence.
+            // Sweep the actual footprint so slabs and other partial blocks support the same feet we check below.
+            double lift = 0.5D;
+            AABB body = player.getDimensions(Pose.STANDING).makeBoundingBox(exit.add(0, lift, 0));
+            AABB sole = new AABB(body.minX, body.minY, body.minZ, body.maxX, body.minY + 1.0E-4D, body.maxZ);
+            if (!loaded(level, sole)) {
+                return null;
+            }
+            // A top slab can block the raised start while leaving a clear passage underneath.
+            if (level.getBlockCollisions(player, sole).iterator().hasNext()) {
+                sole = sole.move(0, -lift, 0);
+                lift = 0.0D;
+                if (level.getBlockCollisions(player, sole).iterator().hasNext()) {
+                    return null;
+                }
+            }
+            double fall = -1.0D - lift;
+            AABB sweep = sole.expandTowards(0, fall, 0);
+            if (!loaded(level, sweep)) {
+                return null;
+            }
+            double drop = Shapes.collide(Direction.Axis.Y, sole, level.getBlockCollisions(player, sweep), fall);
+            exit = exit.add(0, lift + drop, 0);
+        }
+        for (Pose pose : DEFORM_POSES) {
+            var dimensions = player.getDimensions(pose);
+            Vec3 feet = through == Direction.DOWN
+                    ? Vec3.atBottomCenterOf(source).subtract(0, dimensions.height(), 0)
+                    : exit;
+            AABB box = dimensions.makeBoundingBox(feet).deflate(1.0E-7D);
+            if (loaded(level, box) && level.noCollision(player, box)) {
+                return new DeformLanding(feet, pose);
+            }
+        }
+        return null;
+    }
+
+    private static boolean loaded(Level level, AABB box) {
+        BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
+        BlockPos max = BlockPos.containing(box.maxX, box.maxY, box.maxZ);
+        return level.isInWorldBounds(min) && level.isInWorldBounds(max) && level.hasChunksAt(min, max);
     }
 
     private static Impairment findImpairment(Player player) {
+        double range = reach(player, TARGET_RANGE);
         LivingEntity target =
-                findLivingTarget(player, TARGET_RANGE);
+                findLivingTarget(player, range);
         if (target == null) {
             return null;
         }
         Vec3 start = player.getEyePosition();
         Vec3 end = start.add(
-                player.getLookAngle().scale(TARGET_RANGE));
+                player.getLookAngle().scale(range));
         Vec3 hit = target.getBoundingBox()
                 .clip(start, end)
                 .orElse(target.getBoundingBox().getCenter());

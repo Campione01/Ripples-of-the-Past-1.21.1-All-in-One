@@ -27,7 +27,7 @@ public final class RealmRadius {
     private static final int MIN_STORED_RADIUS = 16;
     private static final Codec<Integer> CODEC = Codec.INT.validate(value ->
             (value == MAXIMUM || value >= MIN_STORED_RADIUS) ? DataResult.success(value)
-                    : DataResult.error(() -> "Invalid Heaven radius: " + value));
+                    : DataResult.error(() -> "Invalid Dark Dimension radius: " + value));
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, TheWorldOverHeavenAddon.MOD_ID);
     private static final Supplier<AttachmentType<Integer>> PREFERENCE = ATTACHMENTS.register("realm_radius",

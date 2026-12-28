@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.locks.LockSupport;
 
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
@@ -21,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.twoh.realm.RealmArrivalFixtures;
 import rotp.addons.twoh.realm.RealmEvolution;
 import rotp.addons.twoh.realm.RealmRecovery;
 import rotp.addons.twoh.realm.RealmService;
@@ -80,7 +80,6 @@ public final class TwohRealityCopyChunkGameTests {
         helper.assertTrue(ticket.contains("rotp_twoh_copy_preparation") && ticket.contains(" 33 "),
                 "A cold copy must request FULL data without a broad entity-ticking arena ticket: " + ticket);
         int started = level.getServer().getTickCount();
-        long startedAt = System.nanoTime();
         var logger = LogUtils.getLogger();
         helper.onEachTick(() -> {
             int elapsed = level.getServer().getTickCount() - started;
@@ -96,12 +95,7 @@ public final class TwohRealityCopyChunkGameTests {
                 helper.fail("The cold Reality Copy was cancelled at tick " + elapsed + " before entering Heaven");
             }
             if (progress.isPresent() && progress.get().processed() == 0) {
-                // GameTestServer runs as fast as it can. Give async generation the normal 20 TPS preparation window.
-                long due = startedAt + elapsed * 50_000_000L;
-                for (long left = due - System.nanoTime(); left > 0 && !Thread.currentThread().isInterrupted();
-                        left = due - System.nanoTime()) {
-                    LockSupport.parkNanos(left);
-                }
+                RealmArrivalFixtures.waitWhileChunksComeIn(level, heaven);
             }
         });
         helper.startSequence()

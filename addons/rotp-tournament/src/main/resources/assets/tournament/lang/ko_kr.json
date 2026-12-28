@@ -1,0 +1,16 @@
+{
+  "block.tournament.spikes": "가시",
+  "block.tournament.tile": "타일",
+  "block.tournament.light_bulb": "전구",
+  "block.tournament.fake_spikes": "가짜 가시",
+  "item.tournament.assgore_disc": "음반",
+  "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
+  "weakness.tournament.spike_undead_drain": "가시 위 혈액 또는 에너지 손실",
+  "weakness.tournament.grade.full": "완전 억제됨",
+  "tournament.configuration.title": "Tournament 설정",
+  "tournament.configuration.section.tournament.common.toml": "Tournament 공통 설정",
+  "tournament.configuration.section.tournament.common.toml.title": "Tournament 공통 설정",
+  "tournament.configuration.Tournament compatibility": "Tournament 호환성",
+  "tournament.configuration.enableCorrectedRecordPlayerList": "수정된 음반 목록",
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "구버전 음반 드롭 목록을 수정합니다."
+}

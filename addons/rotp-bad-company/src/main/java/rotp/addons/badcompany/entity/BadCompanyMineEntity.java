@@ -166,6 +166,11 @@ public final class BadCompanyMineEntity
                 .orElse(null);
     }
 
+    @Nullable
+    public UUID ownerId() {
+        return entityData.get(OWNER_UUID).orElse(null);
+    }
+
     @Override
     public boolean isOwnedBy(UUID ownerUuid) {
         return ownerUuid != null

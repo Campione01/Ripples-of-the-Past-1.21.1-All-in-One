@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import javax.annotation.Nullable;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -43,15 +44,17 @@ public final class ExecutionVisuals {
 
     /**
      * 0.8.0 GoldenSpinEffects.poseRings: while the executioner hangs in the air, spinning gold rings run round his
-     * torso and limbs, each tilting on its own; four arcs a ring, on a pixel grid. Draws into TuskRenderTypes.GLOW.
+     * torso and limbs, each tilting on its own; four arcs a ring, on a pixel grid.
+     *
+     * @param glow the caller's {@link TuskRenderTypes#glow()}, whose batch the caller ends
      */
-    public static boolean poseRings(PoseStack stack, MultiBufferSource buffers, Vec3 at, float yaw, float age,
-            float time, int seed) {
+    public static boolean poseRings(PoseStack stack, MultiBufferSource buffers, RenderType glow, Vec3 at, float yaw,
+            float age, float time, int seed) {
         if (age < 16.0F || age >= MountedExecutionAnimation.READY) {
             return false;
         }
         float alpha = Math.min(1.0F, (age - 16.0F) / 2.0F) * (1.0F - MountedExecutionAnimation.ready(age));
-        VertexConsumer out = buffers.getBuffer(TuskRenderTypes.GLOW);
+        VertexConsumer out = buffers.getBuffer(glow);
         stack.pushPose();
         stack.translate(at.x, at.y, at.z);
         stack.mulPose(ExecutionShot.playerRoot(yaw, age));

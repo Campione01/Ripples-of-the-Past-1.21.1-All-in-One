@@ -1,0 +1,20 @@
+{
+  "entity.rotp_tl.the_lock": "ザ・ロック",
+  "stand.rotp_tl.the_lock": "ザ・ロック",
+  "item.rotp_tl.the_lock": "ザ・ロック",
+  "effect.rotp_tl.lock_effect": "ザ・ロック",
+  "action.rotp_tl.the_lock_set_lock": "錠前をかける",
+  "action.rotp_tl.the_lock_remove_lock": "錠前を外す",
+  "action.rotp_tl.the_lock_check_target": "相手を調べる",
+  "rotp_tl.ability.the_lock_set_lock": "錠前をかける",
+  "rotp_tl.ability.the_lock_remove_lock": "錠前を外す",
+  "rotp_tl.ability.the_lock_check_target": "相手を調べる",
+  "rotp_tl.message.no_target": "届く範囲に対象がいない",
+  "rotp_tl.message.target_locked": "相手にはすでに錠前がついている",
+  "rotp_tl.message.no_locked_target": "近くに錠前をかけた相手がいない",
+  "rotp_tl.message.player_target_required": "調べられるのはプレイヤーだけだ",
+  "rotp_tl.message.valuable_slots": "%1$s は貴重品を %2$s スタック持っている",
+  "jojo.message.action_condition.the_lock_not_summoned": "先にザ・ロックを召喚する必要がある",
+  "death.attack.self.harm.lock": "%1$sは%1$s自身に殺された",
+  "death.attack.self.harm.lock.item": "%1$sは%1$s自身の%3$sによって殺された"
+}

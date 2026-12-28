@@ -1,0 +1,13 @@
+{
+  "rotp_harvest.subtitle.hv_step": "Pasos de Harvest",
+  "message.rotp_harvest.harvesting": "Pulsa %s para salir",
+  "death.attack.rotp_harvest_punch": "%1$s murió a puñetazos",
+  "death.attack.rotp_harvest_punch.player": "%s murió por los puñetazos de %s",
+  "death.attack.rotp_harvest_stab": "%1$s murió apuñalado",
+  "death.attack.rotp_harvest_stab.player": "%s fue apuñalado por %s",
+  "death.attack.rotp_harvest_bite": "%1$s murió a mordiscos",
+  "death.attack.rotp_harvest_bite.player": "%s murió por los mordiscos de %s",
+  "entity.rotp_harvest.harvest": "Harvest",
+  "entity.rotp_harvest.harvest_stand": "Harvest",
+  "stand.rotp_harvest.harvest_stand": "Harvest"
+}

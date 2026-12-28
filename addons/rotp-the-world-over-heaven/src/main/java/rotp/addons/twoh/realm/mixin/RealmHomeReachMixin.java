@@ -12,8 +12,11 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 /** G6-D12: the home field's unbound range widens the core's one Stand reach, only in TWOH's own realm. */
 @Mixin(value = StandEntityPunchAbility.class, remap = false)
 public abstract class RealmHomeReachMixin {
-    @Inject(method = "userAimReach", at = @At("RETURN"), cancellable = true)
-    private static void twoh$unboundInOwnRealm(LivingEntity user, StandEntity stand, CallbackInfoReturnable<Double> info) {
+    // Both the public two-argument entry and StandMeleeReach use the scaled implementation.
+    @Inject(method = "userAimReach(Lnet/minecraft/world/entity/LivingEntity;Lrotp/core/powersystem/standpower/entity/StandEntity;D)D",
+            at = @At("RETURN"), cancellable = true)
+    private static void twoh$unboundInOwnRealm(LivingEntity user, StandEntity stand, double reachScale,
+            CallbackInfoReturnable<Double> info) {
         double reach = info.getReturnValueD();
         double widened = RealmReach.userAimReach(user, stand, reach);
         if (widened != reach) info.setReturnValue(widened);

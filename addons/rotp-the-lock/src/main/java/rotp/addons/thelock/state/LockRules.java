@@ -1,8 +1,11 @@
 package rotp.addons.thelock.state;
 
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.neoforged.neoforge.common.Tags;
+import rotp.core.api.stand.StandUserSize;
 
 public final class LockRules {
     public static final float MAX_GUILT = 1000.0F;
@@ -11,6 +14,12 @@ public final class LockRules {
     public static final float OTHER_ATTACK_GUILT = 50.0F;
     public static final float CHAT_GUILT = 100.0F;
     public static final double OWNER_RANGE = 50.0D;
+
+    public static double ownerRangeSq(LivingEntity owner) {
+        return OWNER_RANGE * OWNER_RANGE
+                * Mth.square(StandUserSize.stand(owner).rangeScale());
+    }
+
     public static final double CHAT_RANGE = 16.0D;
     public static final int EFFECT_REFRESH_INTERVAL = 30;
     public static final int EFFECT_DURATION = 40;

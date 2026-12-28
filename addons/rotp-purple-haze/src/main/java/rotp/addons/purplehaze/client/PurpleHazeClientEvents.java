@@ -33,5 +33,6 @@ public final class PurpleHazeClientEvents {
                         .PURPLE_HAZE_VIRUS_PARTICLE
                         .get(),
                 PurpleHazeVirusParticle.Provider::new);
+        event.registerSpriteSet(PurpleHazeAddon.PURPLE_HAZE_BREATH.get(), PurpleHazeBreathParticle.Provider::new);
     }
 }

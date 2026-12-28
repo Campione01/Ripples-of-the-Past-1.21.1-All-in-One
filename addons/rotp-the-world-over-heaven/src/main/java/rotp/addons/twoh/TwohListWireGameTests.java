@@ -10,6 +10,7 @@ import com.mojang.logging.LogUtils;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
@@ -19,6 +20,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -60,6 +62,10 @@ public final class TwohListWireGameTests {
                 row < 500 ? DeadCategory.GENERAL : row < 800 ? DeadCategory.FOLLOWER : DeadCategory.PLAYER,
                 0, 400L + row, OVERWORLD, BlockPos.ZERO, new DeadSnapshot(20, 20, List.of(), null, null),
                 125, Code.OK, null)).toList();
+        var registered = dead.stream().map(row -> new RegisteredRow(3000 + row.row(), row.name(), row.type(),
+                RegistrationState.FALLEN, true, row.row())).toList();
+        var restorable = IntStream.range(2000, 3100).mapToObj(row -> new RestorableRow(row,
+                Component.literal("Vessel " + row), ZOMBIE, OVERWORLD, new BlockPos(row, 10, 0), row, Code.OK)).toList();
         var stands = IntStream.range(0, 300).mapToObj(row -> new StandRow(row, -1,
                 TheWorldOverHeavenAddon.STAND_ID, Component.literal("Stand"), Component.literal(LONG_NAME), 1, 4, false, null, List.of())).toList();
         var zones = IntStream.range(1, 4201).mapToObj(row -> new WorldZone(row, 0, 1, RuleScope.RADIUS,
@@ -71,20 +77,21 @@ public final class TwohListWireGameTests {
         var self = new SelfRow(facts, living, null);
         var authored = authored(4097);
         var open = new OverwritePagePayload(NONCE, 829, OVERWORLD, new TargetRef(TargetKind.MARK, 999),
-                marks, dead, null, false, self, null, null, world, authored, List.of(), List.of(), null, 10, stands);
+                marks, dead, null, false, self, null, null, world, authored, List.of(), List.of(), null, 10, stands,
+                false, registered, restorable);
         measure(helper, open, "open");
         var removedMarks = IntStream.range(1000, 2000).boxed().toList();
         var update = new OverwritePageUpdatePayload(NONCE, marks, removedMarks, dead, List.of(1101), null,
                 false, self, null, null, world, List.of(), List.of(), List.of(), null, 10, stands,
-                List.of(301), 930, false);
+                List.of(301), 930, false, registered, List.of(4100), restorable, List.of(3100));
         measure(helper, update, "update");
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_large_wire")
     public static void largeLedgerAndMarksPreserveTheLastRow(GameTestHelper helper) {
-        var ledger = new OverwritesPayload(authored(4097),
-                IntStream.range(0, 500).mapToObj(index -> new StateOnSelf(OP, LONG_NAME)).toList(), List.of());
+        var ledger = new OverwritesPayload(
+                IntStream.range(0, 4097).mapToObj(index -> new StateOnSelf(OP, "move", LONG_NAME)).toList());
         var pages = measure(helper, ledger, "ledger");
         try {
             new OverwriteListPayload.Receiver().accept(pages.get(1));
@@ -106,6 +113,15 @@ public final class TwohListWireGameTests {
         } finally {
             buf.release();
         }
+        var timed = new TouchMarksV2Payload(IntStream.range(0, 10_000)
+                .mapToObj(id -> new TouchMarksV2Payload.Mark(id, id % 2 == 0, false, 3_000_000_000L + id)).toList());
+        measure(helper, timed, "timed marks");
+        var last = timed.marks().getLast();
+        helper.assertTrue(last.remainingTicks(last.expiresAt() - 1) == 1
+                        && last.remainingTicks(last.expiresAt()) == 0
+                        && last.remainingTicks(last.expiresAt() + 1) == 0
+                        && marks.marks().getFirst().remainingTicks(3_000_000_000L) == Long.MAX_VALUE,
+                "Timed marks must stop at their deadline and permanent marks must never count down");
         helper.succeed();
     }
 
@@ -210,8 +226,8 @@ public final class TwohListWireGameTests {
     }
 
     private static List<AuthoredState> authored(int count) {
-        return IntStream.range(0, count).mapToObj(row -> new AuthoredState(row, OP,
-                new TargetDescriptor(TargetRef.NONE, -1, Component.literal(LONG_NAME), null))).toList();
+        return IntStream.range(0, count).mapToObj(row -> new AuthoredState(row, OP, Component.literal(LONG_NAME),
+                GlobalPos.of(Level.OVERWORLD, new BlockPos(row, 64, -row)), row % 7 == 0)).toList();
     }
 
     private static List<OverwriteListPayload> measure(GameTestHelper helper, CustomPacketPayload truth, String channel) {

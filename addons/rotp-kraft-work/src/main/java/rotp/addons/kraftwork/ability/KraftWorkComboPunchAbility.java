@@ -107,7 +107,7 @@ public final class KraftWorkComboPunchAbility
             }
             ActionTarget resolved = target.resolveEntityId(stand.level());
             Entity entity = resolved.getType() == ActionTarget.TargetType.ENTITY
-                    ? resolved.getMainEntity()
+                    ? resolved.getEntity()
                     : null;
             return entity != null
                     && StandMeleeReach.fliesOutTo(stand, entity, 0.5D);

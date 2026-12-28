@@ -1,0 +1,4 @@
+{
+  "rotp_zcs:sbr/attack_dose": {"base": {"duration_ticks": 20, "max_targets": 1}},
+  "rotp_zcs:sbr/healing_dose": {"base": {"duration_ticks": 20, "max_targets": 1}}
+}

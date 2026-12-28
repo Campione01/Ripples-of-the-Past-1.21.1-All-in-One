@@ -1,9 +1,10 @@
 package rotp.addons.twoh.client.overwrite.page;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import javax.annotation.Nullable;
+
+import rotp.addons.twoh.OptionalText;
 
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
@@ -12,7 +13,8 @@ import net.minecraft.network.chat.Component;
 /**
  * One screen's hover window (ui-text TEXT-RULES): each frame the screen names the small lines that have more to say
  * ({@link #zone}), the last one under the pointer wins, and {@link #end} draws its window over everything once the
- * pointer has stayed there {@link HoverClock#DELAY_MS}. A zone outside the clip a list draws in does not count.
+ * pointer has stayed there {@link HoverClock#DELAY_MS}. A zone outside the clip a list draws in does not count, nor
+ * does a line without words ({@link OptionalText}).
  */
 public final class PageHover {
     private final HoverClock clock = new HoverClock();
@@ -43,18 +45,25 @@ public final class PageHover {
         take(x + "," + y + "," + w + "," + h, text);
     }
 
+    /**
+     * A place that shows {@code name} itself. Its window says the name again over the rest, and opens for the name
+     * alone only where the place shows it {@code cut}.
+     */
+    public void named(GuiGraphics g, int x, int y, int w, int h, Component name, boolean cut, Component... rest) {
+        List<Component> text = OptionalText.said(java.util.Arrays.asList(rest));
+        if (cut || !text.isEmpty()) {
+            text.add(0, name);
+            zone(g, x, y, w, h, text);
+        }
+    }
+
     /** A place under the pointer the screen tells apart itself (a wheel's sector), named by {@code id}. */
     public void here(String id, List<? extends Component> text) {
         take(id, text);
     }
 
     private void take(String place, List<? extends Component> text) {
-        List<Component> kept = new ArrayList<>();
-        for (Component c : text) {
-            if (c != null && !c.getString().isBlank()) {
-                kept.add(c);
-            }
-        }
+        List<Component> kept = OptionalText.said(text);
         if (!kept.isEmpty()) {
             lines = kept;
             key = place + "|" + kept.get(0).getString();

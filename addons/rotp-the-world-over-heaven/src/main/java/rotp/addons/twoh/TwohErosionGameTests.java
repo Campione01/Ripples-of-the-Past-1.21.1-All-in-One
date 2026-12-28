@@ -99,6 +99,20 @@ public final class TwohErosionGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "twohA54ErosionStill")
+    public static void a54ErosionPulseLeavesItsVictimInPlace(GameTestHelper helper) {
+        var caster = caster(helper);
+        var victim = witness(helper, EntityType.COW, 2);
+        var start = victim.position();
+        TwohErosion.apply(caster, victim, null);
+        helper.runAfterDelay(16, () -> {
+            assertAmount(helper, victim.getHealth(), 99, "health after first pulse");
+            helper.assertTrue(victim.position().equals(start) && victim.getDeltaMovement().horizontalDistanceSqr() == 0,
+                    "A54 erosion pulse pushed its victim from " + start + " to " + victim.position());
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "twohA54ErosionTiers")
     public static void a54ErosionUsesAllFourTiersAndSnapshotsTheLatestTouch(GameTestHelper helper) {
         var defaults = TwohErosion.Settings.DEFAULTS;

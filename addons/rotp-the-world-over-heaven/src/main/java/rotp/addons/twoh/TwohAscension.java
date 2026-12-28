@@ -34,6 +34,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID)
 public final class TwohAscension {
+    static final int DURATION_TICKS = 60;
     private static final ResourceLocation ASCENSION_SOURCE = TheWorldOverHeavenAddon.id("dio_diary");
     private static final Map<LivingDeathEvent, ServerPlayer> LEGACY_STAND_KILLS = new WeakHashMap<>();
 
@@ -132,22 +133,28 @@ public final class TwohAscension {
         }
         preserveTimeStopTraining(power, trained);
         TwohSoulEnergy.grantAscension(player);
+        StandEntity stand = summon(player, power);
+        if (stand != null) {
+            TwohPayloads.sendAscension(player, stand.getId(), false);
+        }
+        TwohVoice.ascensionFlash(player);
+
+        broadcast(player, "message.rotp_twoh.ascension.broadcast");
+        return true;
+    }
+
+    private static StandEntity summon(ServerPlayer player, StandPower power) {
+        if (power.isSummoned()) {
+            return power.getSummonedStandEntity();
+        }
         var twoh = TheWorldOverHeavenAddon.TWOH.get();
         twoh.summon(player, power, entity -> {}, false);
         StandEntity stand = power.getSummonedStandEntity();
         if (stand != null) {
             // The ascension sound takes the place of the ordinary character summon shout.
             twoh.finalizeStandSummonFromAction(player, power, stand, true);
-            TwohPayloads.sendAscension(player, stand.getId());
         }
-        TwohVoice.ascensionFlash(player);
-        if (stand != null) {
-            TwohUtilityAbilities.playAscension(stand);
-        }
-
-        player.displayClientMessage(Component.translatable("message.rotp_twoh.ascension.success"), true);
-        broadcast(player, "message.rotp_twoh.ascension.broadcast");
-        return true;
+        return stand;
     }
 
     static java.util.Optional<Component> announcement(ServerPlayer player, String key) {
@@ -200,7 +207,14 @@ public final class TwohAscension {
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            TwohAscensionRite.loggedOut(player);
+            TwohAscensionRite.abandoned(player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onClone(PlayerEvent.Clone event) {
+        if (event.getOriginal() instanceof ServerPlayer player) {
+            TwohAscensionRite.abandoned(player);
         }
     }
 }

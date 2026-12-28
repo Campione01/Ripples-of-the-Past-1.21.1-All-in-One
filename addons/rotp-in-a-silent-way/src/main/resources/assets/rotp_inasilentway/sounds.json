@@ -1,0 +1,4 @@
+{
+  "summon": {"sounds": ["rotp_inasilentway:silent_way/summon"]},
+  "unsummon": {"sounds": ["rotp_inasilentway:silent_way/unsummon"]}
+}

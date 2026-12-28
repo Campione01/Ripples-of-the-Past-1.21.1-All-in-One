@@ -33,7 +33,6 @@ import rotp.addons.softandwet.entity.CombatBubbleEntity;
 import rotp.addons.softandwet.entity.EncasementBubbleEntity;
 import rotp.addons.softandwet.entity.GoBeyondEntity;
 import rotp.addons.softandwet.entity.PlunderBubbleEntity;
-import rotp.addons.softandwet.entity.SoftAndWetBubbleEntity;
 import rotp.addons.softandwet.ladder.BubbleScaffoldBlock;
 import rotp.addons.softandwet.ladder.BubbleScaffoldBlockEntity;
 import rotp.addons.softandwet.plunder.PlunderedState;
@@ -128,8 +127,6 @@ public final class SoftAndWetAddon {
                     key -> EntityType.Builder.<StandEntity>of(StandEntity::new, MobCategory.MISC)
                             .noSave().noSummon().sized(0.66F, 2.0F)
                             .clientTrackingRange(32).updateInterval(2).build(key.toString()));
-    public static final DeferredHolder<EntityType<?>, EntityType<SoftAndWetBubbleEntity>> BUBBLE_ENTITY =
-            bubble("soft_and_wet_bubble", SoftAndWetBubbleEntity::new, 0.15F, false);
     public static final DeferredHolder<EntityType<?>, EntityType<PlunderBubbleEntity>> PLUNDER_BUBBLE =
             bubble("plunder_bubble", PlunderBubbleEntity::new, SoftAndWetTuning.PLUNDER_SIZE, true);
     public static final DeferredHolder<EntityType<?>, EntityType<CombatBubbleEntity>> EXPLOSIVE_BUBBLE =
@@ -154,7 +151,8 @@ public final class SoftAndWetAddon {
             ATTACHMENTS.register("plunder_selection", () -> AttachmentType
                     .builder(() -> SoftAndWetTuning.DEFAULT_PLUNDER_INDEX).serialize(Codec.INT).copyOnDeath().build());
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<Shooting.State>> SHOOTING =
-            ATTACHMENTS.register("shooting", () -> AttachmentType.builder(Shooting.State::new).build());
+            ATTACHMENTS.register("shooting", () -> AttachmentType.builder(Shooting.State::new)
+                    .serialize(Shooting.State.CODEC, Shooting.State::isStrained).copyOnDeath().build());
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<PlunderedState>> PLUNDERED =
             ATTACHMENTS.register("plundered", () -> AttachmentType
                     .builder(() -> PlunderedState.EMPTY).serialize(PlunderedState.CODEC).build());
@@ -163,9 +161,6 @@ public final class SoftAndWetAddon {
     public static final DeferredHolder<SoundEvent, SoundEvent> JOSUKE_BUBBLE_SHOOT = sound("josuke_bubble_shoot");
     public static final DeferredHolder<SoundEvent, SoundEvent> JOSUKE_PUNCH_HEAVY = sound("josuke_punch_heavy");
     public static final DeferredHolder<SoundEvent, SoundEvent> SOFT_AND_WET_PUNCH = sound("soft_and_wet_punch");
-    public static final DeferredHolder<SoundEvent, SoundEvent> SOFT_AND_WET_BUBBLE_SOUND = sound("soft_and_wet_bubbles");
-    public static final DeferredHolder<SoundEvent, SoundEvent> SOFT_AND_WET_SHIELD_UNSUMMON = sound("soft_and_wet_shield_unsummon");
-    public static final DeferredHolder<SoundEvent, SoundEvent> SOFT_AND_WET_SHIELD = sound("soft_and_wet_shield");
     public static final DeferredHolder<SoundEvent, SoundEvent> SOFT_AND_WET_BARRAGE = sound("soft_and_wet_barrage");
     public static final DeferredHolder<SoundEvent, SoundEvent> SOFT_AND_WET_PUNCH_HEAVY = sound("soft_and_wet_punch_heavy");
     public static final DeferredHolder<SoundEvent, SoundEvent> SOFT_AND_WET_SUMMON = sound("soft_and_wet_summon");
@@ -178,7 +173,6 @@ public final class SoftAndWetAddon {
     public static final DeferredHolder<SoundEvent, SoundEvent> BUBBLE_POP_SOUND = sound("bubble_pop");
     public static final DeferredHolder<SoundEvent, SoundEvent> EXPLOSIVE_SHOT_SOUND = sound("explosive_shot");
     public static final DeferredHolder<SoundEvent, SoundEvent> EXPLOSIVE_POP_SOUND = sound("explosive_pop");
-    public static final DeferredHolder<SoundEvent, SoundEvent> OVERHEAT_SOUND = sound("overheat");
     public static final DeferredHolder<SoundEvent, SoundEvent> EXPLOSIVE_SPIN_SOUND = sound("explosive_spin");
     public static final DeferredHolder<SoundEvent, SoundEvent> GO_BEYOND_LAUNCH_SOUND = sound("go_beyond_launch");
     public static final DeferredHolder<SoundEvent, SoundEvent> GO_BEYOND_HIT_SOUND = sound("go_beyond_hit");

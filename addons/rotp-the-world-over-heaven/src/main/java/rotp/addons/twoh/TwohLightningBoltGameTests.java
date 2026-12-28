@@ -47,6 +47,7 @@ public final class TwohLightningBoltGameTests {
         var previousCopper = helper.getBlockState(copperPos);
         var previousRod = helper.getBlockState(rodPos);
         var villager = helper.spawnWithNoFreeWill(EntityType.VILLAGER, new BlockPos(1, 1, 2));
+        TwohTestIsolation.of(helper).guard(villager);
         var creeper = helper.spawnWithNoFreeWill(EntityType.CREEPER, new BlockPos(2, 1, 1));
         try {
             helper.setBlock(copperPos, Blocks.OXIDIZED_COPPER);

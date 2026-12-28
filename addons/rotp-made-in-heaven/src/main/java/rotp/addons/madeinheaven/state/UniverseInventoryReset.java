@@ -36,11 +36,12 @@ final class UniverseInventoryReset {
         MinecraftServer server = owner.getServer();
         server.getPlayerList().broadcastSystemMessage(Component.translatable("rotp_mih.inventory_reset.notice"), false);
         ServerLevel overworld = server.overworld();
-        long rewindPoint = overworld.getGameTime();
+        long rewindPoint = data.criticalPoint();
         // Merged crossings leave the legacy rewind epoch alone and count this reset at the end of WHITE.
         int resetNumber = data.resetCount() + 1;
         int generation = data.nextInventoryResetGeneration();
         UUID ownerId = owner.getUUID();
+        TimeImmunities.Rewinder rewinder = UniverseSavedData.rewinder(ownerId);
         Set<UUID> online = new HashSet<>();
         online.add(ownerId);
         for (ServerPlayer player : List.copyOf(server.getPlayerList().getPlayers())) {
@@ -48,7 +49,7 @@ final class UniverseInventoryReset {
                 continue;
             }
             try {
-                if (TimeImmunities.exemptFromRewind(player, rewindPoint)) {
+                if (TimeImmunities.exemptFromRewind(player, rewindPoint, rewinder)) {
                     UniverseResetExemptionEvent.post(player, MadeInHeavenAddon.id(MadeInHeavenAddon.UNIVERSE_RESET_NAME),
                             resetNumber, rewindPoint, ownerId, owner.getDisplayName());
                 }
@@ -63,7 +64,7 @@ final class UniverseInventoryReset {
         for (UUID player : knownPlayers) {
             if (!online.contains(player)) {
                 try {
-                    if (!TimeImmunities.exemptFromRewind(overworld, player, rewindPoint)) {
+                    if (!TimeImmunities.exemptFromRewind(overworld, player, rewindPoint, rewinder)) {
                         data.queueInventoryReset(player, generation);
                     }
                 }
@@ -78,12 +79,26 @@ final class UniverseInventoryReset {
         int generation = data.consumeInventoryReset(player.getUUID());
         try {
             if (generation > 0 && MadeInHeavenServerConfig.resetOtherPlayersInventory()) {
-                clearOnce(player, generation);
+                // at the crossing a rule had only their id to go by
+                if (data.exemptFromCrossing(player)) {
+                    tellSpared(player, data);
+                }
+                else {
+                    clearOnce(player, generation);
+                }
             }
         }
         catch (RuntimeException | LinkageError error) {
             logFailure(player.getUUID(), generation, error);
         }
+    }
+
+    private static void tellSpared(ServerPlayer player, UniverseSavedData data) {
+        UUID ownerId = data.criticalOwner();
+        ServerPlayer owner = ownerId == null ? null : player.server.getPlayerList().getPlayer(ownerId);
+        int resetNumber = data.resetCount() + (data.criticalInProgress() ? 1 : 0);
+        UniverseResetExemptionEvent.post(player, MadeInHeavenAddon.id(MadeInHeavenAddon.UNIVERSE_RESET_NAME),
+                resetNumber, data.criticalPoint(), ownerId, owner == null ? null : owner.getDisplayName());
     }
 
     private static void clearOnce(ServerPlayer player, int generation) {
@@ -99,7 +114,7 @@ final class UniverseInventoryReset {
         player.getPersistentData().put(Player.PERSISTED_NBT_TAG, persistent);
         Inventory inventory = player.getInventory();
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-            if (!inventory.getItem(slot).is(MadeInHeavenAddon.STAND_PROOF)) {
+            if (!ItemAging.standItem(inventory.getItem(slot))) {
                 inventory.setItem(slot, ItemStack.EMPTY);
             }
         }
@@ -108,7 +123,7 @@ final class UniverseInventoryReset {
         InventoryMenu inventoryMenu = player.inventoryMenu;
         for (int slot = InventoryMenu.CRAFT_SLOT_START; slot < InventoryMenu.CRAFT_SLOT_END; slot++) {
             var input = inventoryMenu.getSlot(slot);
-            if (!input.getItem().is(MadeInHeavenAddon.STAND_PROOF)) {
+            if (!ItemAging.standItem(input.getItem())) {
                 input.set(ItemStack.EMPTY);
             }
         }
@@ -124,7 +139,7 @@ final class UniverseInventoryReset {
     }
 
     private static void clearCarried(AbstractContainerMenu menu) {
-        if (!menu.getCarried().is(MadeInHeavenAddon.STAND_PROOF)) {
+        if (!ItemAging.standItem(menu.getCarried())) {
             menu.setCarried(ItemStack.EMPTY);
         }
         menu.broadcastChanges();

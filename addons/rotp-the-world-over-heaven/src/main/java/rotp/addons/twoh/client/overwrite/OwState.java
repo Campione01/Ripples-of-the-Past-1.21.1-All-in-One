@@ -1,8 +1,6 @@
 package rotp.addons.twoh.client.overwrite;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Set;
 
@@ -11,27 +9,34 @@ import javax.annotation.Nullable;
 import rotp.addons.twoh.client.overwrite.OwModel.Armed;
 import rotp.addons.twoh.client.overwrite.OwModel.Charge;
 import rotp.addons.twoh.client.overwrite.OwModel.Defs;
-import rotp.addons.twoh.client.overwrite.OwModel.Overtime;
 import rotp.addons.twoh.client.overwrite.OwModel.Page;
 import rotp.addons.twoh.client.overwrite.OwModel.Preset;
 import rotp.addons.twoh.client.overwrite.OwModel.Result;
 import rotp.addons.twoh.client.overwrite.OwModel.StateOnMe;
+import rotp.addons.twoh.client.overwrite.inplace.TargetLines;
+import rotp.addons.twoh.client.overwrite.page.PageLines;
 import rotp.addons.twoh.client.overwrite.page.TruthPageScreen;
+import rotp.addons.twoh.net.FormKindsPayload;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.phys.Vec3;
 
 /**
  * Everything the server has told this client about Reality Overwrite, kept for the screens and the HUD to read. The
  * payload adapters write it on the render thread. Reset rules (brief 11): all on disconnect; on a dimension change the
- * marks, the assignments and the page; on respawn only what the server sends again.
+ * marks and the page; on respawn only what the server sends again.
  */
 public final class OwState {
     private static Defs defs = Defs.EMPTY;
-    private static Set<ResourceLocation> excludedEntityKinds = Set.of();
+    /** Null before the server has said anything. */
+    @Nullable
+    private static FormKindsPayload formKinds;
     @Nullable
     private static Page page;
     @Nullable
@@ -40,12 +45,8 @@ public final class OwState {
     private static WorldPick worldPick;
     @Nullable
     private static Charge charge;
-    private static final Deque<ResultFlash> RESULTS = new ArrayDeque<>();
-    @Nullable
-    private static WriteReceipts.Receipt receipt;
-    private static final List<Overtime> OVERTIME = new ArrayList<>();
+    private static final SpokenShown SPOKEN = new SpokenShown();
     private static final List<StateOnMe> STATES_ON_ME = new ArrayList<>();
-    private static long processPerSecond;
     private static boolean twohDisabled;
     @Nullable
     private static Vec3 targetedFrom;
@@ -59,14 +60,13 @@ public final class OwState {
     /** The record the wheel's revive preset would bring back: the most recent death (brief 6). */
     public record LatestDead(Component name, long price) {}
 
-    /** A result shown for a moment around the crosshair; {@code at} is client game time. */
-    public record ResultFlash(Result result, long at) {}
-
-    public static final int RESULT_TICKS = 24;
+    /** How long the page tells an answer: ten seconds. */
+    public static final int RECEIPT_TICKS = 200;
+    private static final ReceiptBook RECEIPTS = new ReceiptBook(RECEIPT_TICKS);
 
     private OwState() {}
 
-    static long now() {
+    public static long now() {
         Minecraft minecraft = Minecraft.getInstance();
         return minecraft.level != null ? minecraft.level.getGameTime() : 0L;
     }
@@ -89,17 +89,43 @@ public final class OwState {
     }
 
     public static Set<ResourceLocation> excludedEntityKinds() {
-        return excludedEntityKinds;
+        return formKinds().standProducts();
     }
 
-    public static void acceptExcludedEntityKinds(List<ResourceLocation> kinds) {
-        excludedEntityKinds = Set.copyOf(kinds);
+    /** What the server says a change of form ends in; the same object until it says something else. */
+    public static FormKindsPayload formKinds() {
+        return formKinds != null ? formKinds : FormKindsPayload.NONE;
+    }
+
+    /** Whether a kind is a creature, by what the game and the server say of it. */
+    public static boolean isCreature(EntityType<?> type) {
+        return type.getCategory() != MobCategory.MISC || formKinds().creatures().contains(EntityType.getKey(type));
+    }
+
+    public static void acceptFormKinds(FormKindsPayload kinds) {
+        formKinds = kinds;
     }
 
     /** A new catalogue (or scarcity) closes the page: its rows may name operations that moved (brief 5.6). */
     public static void acceptDefs(Defs newDefs) {
-        defs = newDefs;
+        TargetLines.close();
         TruthPageScreen.closeIfOpen();
+        if (defs.catalogRevision() != newDefs.catalogRevision()) {
+            WorldModel.acceptView(WorldModel.View.EMPTY);
+        }
+        if (defs.operationRevision() != newDefs.operationRevision()) {
+            OwItems.acceptScarcity(new double[0], new double[0], new double[0]);
+            corpseLimits = new rotp.addons.twoh.overwrite.limits.CorpseLimitsPayload(java.util.Map.of());
+            CorpseLimitText.accept(corpseLimits.operations());
+        }
+        defs = newDefs;
+        page = null;
+        armed = null;
+        worldPick = null;
+        PRESETS.clear();
+        latestDead = null;
+        OwQuotes.reset();
+        OwRows.clear();
     }
 
     // ---------------------------------------------------------------------------------------------- the page
@@ -116,21 +142,26 @@ public final class OwState {
         }
     }
 
-    /** H5-D2 part 2: the session the server last opened to renew another, and that other. */
-    @Nullable
-    private static SessionNonce renewedFrom;
+    /** H5-D2 part 2: the session the server last opened to renew another, and all that it goes on from. */
+    private static final List<SessionNonce> renewedFrom = new ArrayList<>();
     @Nullable
     private static SessionNonce renewedTo;
 
     public static void renewed(@Nullable SessionNonce from, SessionNonce to) {
-        renewedFrom = from;
+        // two can come before a view has looked at the first
+        if (from == null || renewedTo == null || !OwModel.sameSession(renewedTo, from)) {
+            renewedFrom.clear();
+        }
+        if (from != null) {
+            renewedFrom.add(from);
+        }
         renewedTo = to;
     }
 
-    /** Whether {@code now} is the session the server opened to renew {@code before}. */
+    /** Whether {@code now} is the session the server opened to renew {@code before}, or one that went on from that. */
     public static boolean renewalOf(SessionNonce now, SessionNonce before) {
-        return renewedFrom != null && renewedTo != null && OwModel.sameSession(renewedFrom, before)
-                && OwModel.sameSession(renewedTo, now);
+        return renewedTo != null && OwModel.sameSession(renewedTo, now)
+                && renewedFrom.stream().anyMatch(from -> OwModel.sameSession(from, before));
     }
 
     public static void endPage(SessionNonce nonce) {
@@ -173,7 +204,7 @@ public final class OwState {
         armed = newArmed;
     }
 
-    /** The world write a hold of X casts now, for the HUD; null when none is chosen. */
+    /** What a tap of X writes into the world now, for the HUD; null when it writes nothing there. */
     @Nullable
     public static WorldPick worldPick() {
         return worldPick;
@@ -189,7 +220,26 @@ public final class OwState {
     }
 
     public static void chargeStarted(Charge started) {
-        charge = started;
+        show(started);
+    }
+
+    private static void show(@Nullable Charge next) {
+        if (charge != null && next == null) {
+            OwHud.chargeOver();
+        }
+        charge = next;
+        SPOKEN.show(next != null && !next.batch(), Util.getMillis());
+    }
+
+    /** Whether a press of the key now is meant to stop the write he speaks. For any thread. */
+    public static boolean speaking() {
+        return SPOKEN.stops(Util.getMillis());
+    }
+
+    /** Why a write that he speaks first has to wait now, for its button: one charge at a time. Null when none runs. */
+    @Nullable
+    public static Component busy() {
+        return charge != null ? Component.translatable("message.rotp_twoh.overwrite.charge_running") : null;
     }
 
     /**
@@ -197,62 +247,50 @@ public final class OwState {
      * said as the end of a charge says them (US-D27).
      */
     public static void startRefused(List<Result> results) {
-        charge = null;
+        show(null);
         OwFeedback.announce(results);
     }
 
     /**
-     * A write's answer: a write is real at once and its END comes with no START; a charged END whose charge is already
-     * gone is dropped quietly (brief 11, {@link WriteReceipts#shown}).
+     * A write's answer: a plain write is real at once and its END comes with no START, so a charge he speaks meanwhile
+     * runs on; a charged END whose charge is already gone is dropped quietly (brief 11, {@link WriteReceipts#shown}).
      */
     public static void chargeEnded(List<WriteReceipts.Line> lines, boolean batch, int requiredTicks) {
         if (!WriteReceipts.shown(charge != null, requiredTicks)) {
             return;
         }
-        charge = null;
+        if (WriteReceipts.endsCharge(requiredTicks)) {
+            show(null);
+        }
         long at = now();
-        List<Result> results = new ArrayList<>();
+        List<Result> untold = new ArrayList<>();
         for (WriteReceipts.Line line : lines) {
-            results.add(line.result());
-            RESULTS.add(new ResultFlash(line.result(), at));
+            // the sentence he pressed says itself what came of it
+            if (!(TargetLines.source() instanceof PageLines pressed && pressed.awaits(line))) {
+                untold.add(line.result());
+            }
+            if (line.result().reason() == OwCodes.StateCode.PRICE_CHANGED) {
+                // what the page shows is the price he pressed for: it has to ask anew
+                OwQuotes.invalidate(line.kind(), line.row());
+            }
         }
-        while (RESULTS.size() > 8) {
-            RESULTS.poll();
-        }
-        receipt = new WriteReceipts.Receipt(lines, batch, at, receipt != null ? receipt.seq() + 1 : 1);
-        OwFeedback.announce(results);
+        RECEIPTS.add(lines, batch, at);
+        OwFeedback.announce(untold);
     }
 
-    /** The last answer to a write, for the page to tell on its row or its batch. */
-    @Nullable
-    public static WriteReceipts.Receipt receipt() {
-        return receipt;
+    /** The number of the newest answer to a write; one with a higher number came later. */
+    public static long lastReceipt() {
+        return RECEIPTS.last();
     }
 
-    /** The flashes still showing, oldest first. */
-    public static List<ResultFlash> results() {
-        long t = now();
-        RESULTS.removeIf(f -> t - f.at() > RESULT_TICKS || t < f.at());
-        return List.copyOf(RESULTS);
+    /** The answers that came after that one, oldest first. */
+    public static List<WriteReceipts.Receipt> receiptsAfter(long seq) {
+        return RECEIPTS.after(seq);
     }
 
-    public static List<Overtime> overtime() {
-        return List.copyOf(OVERTIME);
-    }
-
-    /** The full set of running overtime readouts, dearer first (brief 7). */
-    public static void acceptOvertime(List<Overtime> lines) {
-        OVERTIME.clear();
-        OVERTIME.addAll(lines);
-        OVERTIME.sort((a, b) -> Long.compare(b.costNow(), a.costNow()));
-    }
-
-    public static long processPerSecond() {
-        return processPerSecond;
-    }
-
-    public static void acceptProcesses(long perSecond) {
-        processPerSecond = Math.max(0, perSecond);
+    /** The answers that are still fresh to what he asked for at {@code asked} (game time), newest first. */
+    public static List<WriteReceipts.Receipt> receiptsSince(long asked) {
+        return RECEIPTS.since(asked, now());
     }
 
     public static List<StateOnMe> statesOnMe() {
@@ -262,6 +300,7 @@ public final class OwState {
     public static void acceptStatesOnMe(List<StateOnMe> states) {
         STATES_ON_ME.clear();
         STATES_ON_ME.addAll(states);
+        OwHudState.received(states);
     }
 
     /** The host's switch (brief 4): the TWOH user's tools hide; what everyone sees stays. */
@@ -275,7 +314,7 @@ public final class OwState {
             TruthPageScreen.closeIfOpen();
             armed = null;
             worldPick = null;
-            charge = null;
+            show(null);
         }
     }
 
@@ -294,16 +333,15 @@ public final class OwState {
     public static void reset() {
         corpseLimits = new rotp.addons.twoh.overwrite.limits.CorpseLimitsPayload(java.util.Map.of());
         defs = Defs.EMPTY;
-        excludedEntityKinds = Set.of();
+        formKinds = null;
         page = null;
         armed = null;
         worldPick = null;
-        charge = null;
-        RESULTS.clear();
-        receipt = null;
-        OVERTIME.clear();
+        show(null);
+        RECEIPTS.clear();
+        WorldModel.acceptView(WorldModel.View.EMPTY);
         STATES_ON_ME.clear();
-        processPerSecond = 0;
+        OwPrefs.owner("");
         twohDisabled = false;
         targetedFrom = null;
         targetedUntil = Long.MIN_VALUE;
@@ -315,12 +353,15 @@ public final class OwState {
 
     /** A dimension change: the marks go with the old level; the server re-sends what still holds. */
     public static void changedDimension() {
+        TargetLines.close();
+        OwQuotes.reset();
+        OwRows.clear();
+        WorldModel.acceptView(WorldModel.View.EMPTY);
         page = null;
         armed = null;
         worldPick = null;
-        charge = null;
-        RESULTS.clear();
-        receipt = null;
+        show(null);
+        RECEIPTS.clear();
         selectedMarkEntity = -1;
         TruthPageScreen.closeIfOpen();
     }

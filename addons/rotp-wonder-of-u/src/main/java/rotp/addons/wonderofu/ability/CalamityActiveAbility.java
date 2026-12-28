@@ -1,5 +1,6 @@
 package rotp.addons.wonderofu.ability;
 
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -15,8 +16,6 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.wonderofu.WonderOfUAddon;
 import rotp.addons.wonderofu.entity.WonderOfUStandEntity;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.world.entity.LivingEntity;
 
 public final class CalamityActiveAbility extends StandEntityAbility {
@@ -45,16 +44,10 @@ public final class CalamityActiveAbility extends StandEntityAbility {
     }
 
     @Override
-    public void renderAbilityIcon(
+    public void drawAbilityIcon(
             Power<?> context,
-            GuiGraphics guiGraphics,
-            TextureAtlasSprite sprite,
-            float x,
-            float y,
-            int color) {
-        super.renderAbilityIcon(
-                context, guiGraphics, sprite, x, y,
-                iconColor(context, color));
+            AbilityIconCanvas canvas) {
+        canvas.icon(iconColor(context, canvas.color()));
     }
 
     public static boolean drainStamina(StandPower power) {

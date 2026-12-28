@@ -12,6 +12,7 @@ import io.netty.buffer.Unpooled;
 import rotp.addons.d4c.ability.D4CPhase2BAbility.Mode;
 import rotp.addons.d4c.api.D4CLoveTrainVessel;
 import rotp.addons.d4c.api.D4CLoveTrainVessel.Reason;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.Status;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
@@ -41,6 +42,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.KeybindContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -51,12 +53,15 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -66,7 +71,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * D4C's Love Train in manga mode (R773, owner 2026-11-25; SBR 74-90), in D4C's own run: Ticket to Ride is not loaded
- * here, so each batch turns manga mode on as if it were and lets Star Platinum stand in for Ticket to Ride (the real one
+ * here, so each batch turns manga mode on as if it were and lets Crazy Diamond stand in for Ticket to Ride (the real one
  * is tested where both add-ons load: Ticket to Ride's compat suite). Mob vessels are husks, which the sun leaves alone.
  * Every batch holds one test, so no vessel search reaches another test's entities, and its after-batch hook turns the
  * stand-ins off however the test ended.
@@ -75,7 +80,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class D4CLoveTrainMangaGameTests {
     private static final ResourceLocation STAND_IN = ResourceLocation.fromNamespaceAndPath("jojo_ripples",
-            "star_platinum");
+            "crazy_diamond");
     private static final String TEST_MAID = "rotp_d4c_test_maid";
     private static final String STAND_SLOTS = "rotp.core.api.stand.StandSlots";
     private static final boolean HAS_STAND_SLOTS = hasStandSlots();
@@ -366,6 +371,10 @@ public final class D4CLoveTrainMangaGameTests {
                 test.fail("the press beside a maid never allowed says " + said + " (she is refused for " + reason
                         + ")");
             }
+            if (!scene.namesThePanelKey()) {
+                scene.finish();
+                test.fail("the refusal beside a maid never allowed does not name the key of the panel that allows her");
+            }
             test.onEachTick(scene::tick);
             test.startSequence()
                     .thenWaitUntil(() -> test.assertTrue(scene.done, "Love Train beside the maid is still at step "
@@ -399,6 +408,8 @@ public final class D4CLoveTrainMangaGameTests {
             ServerPlayer other = D4CCorpseTestPlayers.silent(helper, "lt-why-other", spot(helper));
             Wolf owned = tamedStandIn(helper, other, user, 3.0D);
             assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_OWNED_BY_ANOTHER, "beside another's tamed one");
+            owned.addTag(TEST_MAID);
+            assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_OWNED_BY_ANOTHER, "beside another's maid never allowed");
             Husk maid = husk(helper, user, 5.0D, false, STAND_IN);
             maid.addTag(TEST_MAID);
             assertRefusal(helper, user, D4CLoveTrainManga.MSG_VESSEL_OWNED_BY_ANOTHER,
@@ -466,6 +477,14 @@ public final class D4CLoveTrainMangaGameTests {
         @Nullable
         private String press() {
             return pressRefusal(power, loveTrain);
+        }
+
+        private boolean namesThePanelKey() {
+            Component warning = power.recomputeAvailableMoves().getContextVariationContainer(loveTrain)
+                    .conditionCheck.getWarning();
+            return warning.getContents() instanceof TranslatableContents line && line.getArgs().length == 1
+                    && line.getArgs()[0] instanceof Component key && key.getContents() instanceof KeybindContents bind
+                    && bind.getName().equals("rotp_d4c.key.corpse_panel");
         }
 
         private Reason maidsReason() {
@@ -600,6 +619,7 @@ public final class D4CLoveTrainMangaGameTests {
                             && D4CLoveTrainVessel.servingUser(vessel).filter(user.getUUID()::equals).isPresent()
                             && vessel.getUUID().equals(D4CLoveTrainManga.vesselOf(user)),
                     "the player beside the user was not made the vessel");
+            assertCorpseIsOnlyThatOf(helper, user, vessel);
             helper.assertTrue(D4CLoveTrainManga.tracked(vessel), "the vessel is not tracked for mummification");
             helper.assertTrue(stop(helper, user), "Love Train did not stop");
             helper.assertTrue(carries(user) && !carries(vessel) && !D4CPhase2BService.ownsLoveTrainCorpse(user),
@@ -607,6 +627,12 @@ public final class D4CLoveTrainMangaGameTests {
             helper.assertTrue(!D4CLoveTrainVessel.isCarrying(vessel) && D4CLoveTrainManga.vesselOf(user) == null
                             && !vessel.getPersistentData().hasUUID(D4CLoveTrainManga.SERVING),
                     "the vessel was not set free");
+
+            helper.assertTrue(start(helper, user), "Love Train did not start again");
+            // Love Train leads a blow away, so the death comes without one
+            user.setHealth(0.0F);
+            user.die(user.damageSources().generic());
+            assertDeathCostOnePart(helper, user, user);
             helper.succeed();
         });
     }
@@ -631,6 +657,7 @@ public final class D4CLoveTrainMangaGameTests {
             helper.assertTrue(start(helper, user), "Love Train did not start with the corpse in the vessel's body");
             helper.assertTrue(D4CSaintCorpse.absorbed(vessel).isEmpty() && !carries(user),
                     "Love Train did not take the absorbed corpse from the vessel");
+            assertCorpseIsOnlyThatOf(helper, vessel, user);
             helper.assertTrue(stop(helper, user), "Love Train did not stop");
             helper.assertTrue(D4CSaintCorpse.absorbedAll(vessel) && !carries(user)
                             && D4CSaintCorpse.absorbed(user).isEmpty(),
@@ -645,9 +672,72 @@ public final class D4CLoveTrainMangaGameTests {
             helper.assertTrue(stop(helper, user), "Love Train did not stop");
             helper.assertTrue(husk.getMainHandItem().is(D4CAddon.COMPLETE_SAINT_CORPSE.get()) && !carries(user),
                     "the corpse did not go back into the mob's hand: " + husk.getMainHandItem());
+
+            helper.assertTrue(start(helper, user), "Love Train did not start again with the corpse in the mob's hand");
+            assertCorpseIsOnlyThatOf(helper, husk, user);
+            husk.hurt(husk.damageSources().generic(), 1000.0F);
+            assertDeathCostOnePart(helper, husk, user);
             husk.discard();
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "d4c_lt_manga_occupied")
+    public static void aVesselWithItsOldHandFullKeepsNineParts(GameTestHelper helper) {
+        run(helper, () -> {
+            mangaOn();
+            try {
+                D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+                    ServerPlayer user = d4cUser(helper, "lt-full-hand");
+                    Husk husk = husk(helper, user, 3.0D, false, STAND_IN);
+                    try {
+                        husk.setItemSlot(EquipmentSlot.MAINHAND, D4CWholeCorpseGameTests.issued(helper, registry, user));
+                        helper.assertTrue(start(helper, user), "setup: the hand did not lend the corpse");
+                        husk.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.STICK));
+                        husk.hurt(husk.damageSources().generic(), 1000.0F);
+                        helper.assertTrue(husk.getMainHandItem().is(Items.STICK) && D4CNpcCustody.countParts(husk) == 9,
+                                "the loan displaced the stick or lost the nine parts");
+                        assertDeathCostOnePart(helper, husk, user);
+                    } finally {
+                        husk.discard();
+                        helper.getLevel().getEntitiesOfClass(ItemEntity.class, husk.getBoundingBox().inflate(4),
+                                drop -> D4CSaintCorpse.isCorpse(drop.getItem())).forEach(Entity::discard);
+                    }
+                });
+            } finally {
+                mangaOff();
+            }
+            helper.succeed();
+        });
+    }
+
+    // Love Train is over, and whoever its corpse was from lives with nine parts.
+    private static void assertDeathCostOnePart(GameTestHelper helper, LivingEntity holder, ServerPlayer user) {
+        List<ItemEntity> fallen = helper.getLevel().getEntitiesOfClass(ItemEntity.class,
+                holder.getBoundingBox().inflate(4.0D), drop -> D4CSaintCorpse.isCorpse(drop.getItem()));
+        List<ItemStack> carried = new ArrayList<>();
+        if (holder instanceof ServerPlayer player) {
+            carried.addAll(player.getInventory().items);
+        }
+        else {
+            holder.getHandSlots().forEach(carried::add);
+        }
+        long kept = D4CSaintCorpse.absorbed(holder).size()
+                + carried.stream().filter(stack -> D4CSaintCorpse.isPart(stack.getItem())).count();
+        helper.assertTrue(holder.isAlive() && !user.hasEffect(D4CAddon.LOVE_TRAIN) && !carries(user)
+                        && fallen.size() == 1 && kept == D4CSaintCorpse.parts().size() - 1,
+                "the death did not cost " + holder.getName().getString() + " one part of the corpse: alive "
+                        + holder.isAlive() + ", kept " + kept + ", fallen " + fallen + ", Love Train "
+                        + user.hasEffect(D4CAddon.LOVE_TRAIN));
+        fallen.forEach(ItemEntity::discard);
+    }
+
+    // One corpse, one holder (R775): whoever Love Train took it from.
+    private static void assertCorpseIsOnlyThatOf(GameTestHelper helper, LivingEntity holder, LivingEntity other) {
+        helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(holder) && !SaintCorpseHolders.isStandUserWithAll(other),
+                "the corpse of the running Love Train counts for " + holder.getName().getString() + ": "
+                        + SaintCorpseHolders.isStandUserWithAll(holder) + ", for " + other.getName().getString() + ": "
+                        + SaintCorpseHolders.isStandUserWithAll(other));
     }
 
     // ------------------------------------------------------------------ the tether (SBR 81)

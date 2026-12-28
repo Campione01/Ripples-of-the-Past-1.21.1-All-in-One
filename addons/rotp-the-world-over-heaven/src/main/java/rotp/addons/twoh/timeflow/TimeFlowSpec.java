@@ -15,10 +15,16 @@ import net.minecraft.world.entity.player.Player;
 import rotp.addons.twoh.overwrite.OverwriteEntityCatalogue;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
 
-/** A fixed-rate edit. Explicit UUID choices take precedence over entity types and defaults. */
+/**
+ * A fixed-rate edit. Explicit UUID choices take precedence over entity types and defaults.
+ *
+ * @param permanent he pays the full price for a place in his own Dark Dimension, where it ends with it all the same; it says
+ *                  nothing of any other place and is not saved
+ */
 public record TimeFlowSpec(Scope scope, int radiusChunks, float multiplier, Thought thought,
-        Map<UUID, Boolean> entities, Map<ResourceLocation, Boolean> types) {
-    public static final float MIN_MULTIPLIER = 0.125F;
+        Map<UUID, Boolean> entities, Map<ResourceLocation, Boolean> types, boolean permanent) {
+    public static final float MIN_MULTIPLIER = 0;
+    public static final float FIRST_MOVING_RATE = 0.125F;
     public static final float MAX_MULTIPLIER = 8.0F;
     public static final int MAX_TYPE_ID_LENGTH = 256;
     public static final int MAX_RADIUS_CHUNKS = Integer.MAX_VALUE / 16;
@@ -36,6 +42,11 @@ public record TimeFlowSpec(Scope scope, int radiusChunks, float multiplier, Thou
         types = index(types);
     }
 
+    public TimeFlowSpec(Scope scope, int radiusChunks, float multiplier, Thought thought, Map<UUID, Boolean> entities,
+            Map<ResourceLocation, Boolean> types) {
+        this(scope, radiusChunks, multiplier, thought, entities, types, false);
+    }
+
     private static <K> Map<K, Boolean> index(Map<K, Boolean> choices) {
         if (choices.isEmpty()) return Map.of();
         var index = HashMap.<K, Boolean>newHashMap(choices.size());
@@ -45,6 +56,10 @@ public record TimeFlowSpec(Scope scope, int radiusChunks, float multiplier, Thou
 
     public boolean thoughtEnabled() {
         return multiplier > 1 && thought != Thought.DISABLED;
+    }
+
+    public boolean still() {
+        return multiplier == 0;
     }
 
     boolean validChoices() {
@@ -59,7 +74,7 @@ public record TimeFlowSpec(Scope scope, int radiusChunks, float multiplier, Thou
 
     boolean validShape() {
         return scope != Scope.SERVER && (scope == Scope.AREA ? radiusChunks > 0 : radiusChunks == 0)
-                && multiplier >= MIN_MULTIPLIER && multiplier <= MAX_MULTIPLIER
+                && (still() || multiplier >= FIRST_MOVING_RATE) && multiplier <= MAX_MULTIPLIER
                 && (multiplier > 1 || thought != Thought.ENABLED);
     }
 

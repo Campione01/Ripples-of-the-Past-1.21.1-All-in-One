@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.stand.StandSlots;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.powersystem.ability.Ability;
@@ -141,9 +142,19 @@ public final class StandPowerMobGoal
 
     @Override
     protected double maximumTargetRange(StandPower power) {
-        return MobPowerUtil.isLongRange(power.getPowerType())
-                ? 32.0D
-                : 12.5D;
+        double base = MobPowerUtil.isLongRange(power.getPowerType()) ? 32.0D : 12.5D;
+        return base * StandUserSize.mobTargetScale(scaleSource(power));
+    }
+
+    @Override
+    protected double comboScale(StandPower power) {
+        return StandUserSize.comboScale(scaleSource(power));
+    }
+
+    // Both core rulers use the specified Stand's exemption, or the active slot before summon.
+    private LivingEntity scaleSource(StandPower power) {
+        StandEntity stand = power.getSummonedStandEntity();
+        return stand != null ? stand : mob;
     }
 
     @Override

@@ -171,11 +171,14 @@ public final class SilverChariotRequiemEvents {
                 triggerItem,
                 beetleArrow,
                 player.level().getGameTime());
-        player.displayClientMessage(
-                Component.translatable(
-                        "rotp_silver_chariot_requiem"
-                                + ".evolution.complete"),
-                true);
+        // with the Stand away nothing else shows the change
+        if (!wasSummoned) {
+            player.displayClientMessage(
+                    Component.translatable(
+                            "rotp_silver_chariot_requiem"
+                                    + ".evolution.complete"),
+                    true);
+        }
     }
 
     // A hit while the dark aura is held is the core held-action rule
@@ -224,7 +227,8 @@ public final class SilverChariotRequiemEvents {
         if (event.getEntity()
                         instanceof LivingEntity living
                 && !(living instanceof StandEntity)
-                && !living.level().isClientSide()) {
+                && !living.level().isClientSide()
+                && living.hasData(SilverChariotRequiemAddon.SOUL_STATE)) {
             RequiemSoulService.tickTarget(living);
         }
     }

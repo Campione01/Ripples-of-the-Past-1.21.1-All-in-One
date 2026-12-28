@@ -12,12 +12,15 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 
 public final class GerStandModelValidator {
     // Cube inventory of the default geraddon:ger_stand skin, not a runtime geometry
-    // limit: the anime build of the new model (rig 2), the default since 2026-11-14.
-    // The manga build (ger_manga) has 72 cubes. The player's "Model Optimization"
+    // limit: the R775 model (rig 2), the default since 2026-12-16, in its manga build;
+    // ger_anime shares its geometry. The model it replaced (71 cubes; 72 for the manga build)
+    // is kept as the skins ger_stand_previous and ger_manga_previous. The player's "Model Optimization"
     // pack (ger_pack, 75 cubes, migration/pack-model-optimization) was the default
     // from 2026-11-05 to 2026-11-14; earlier skins are backed up, see
     // SOURCE_AND_LICENSE.md.
-    public static final int DEFAULT_SKIN_CUBE_COUNT = 71;
+    public static final int DEFAULT_SKIN_CUBE_COUNT = 90;
+    public static final int PREVIOUS_SKIN_CUBE_COUNT = 71;
+    public static final int PREVIOUS_MANGA_SKIN_CUBE_COUNT = 72;
     public static final int DEFAULT_SKIN_BONE_COUNT = 29;
     private static final float TRANSFORM_EPSILON = 0.00001F;
     public static final List<String> REQUIRED_BONES = List.of(
@@ -59,6 +62,11 @@ public final class GerStandModelValidator {
     // 2026-11-21 slimmer limbs (2.5-unit forearms), -1.5 before.
     private static final List<BoneRest> RIG_2 =
             humanoidRig(10.0F, 7.0F, PACK_LEG_X, -1.25F);
+    // The R775 model (the default since 2026-12-16) keeps rig 2 but its 4-unit fists reach z -2,
+    // so its item points sit on their front face, z -2. A model takes one of the two item
+    // anchors for both hands, never one each.
+    private static final List<BoneRest> RIG_2_FRONT_ITEMS =
+            humanoidRig(10.0F, 7.0F, PACK_LEG_X, -2.0F);
     private static final List<BoneRest> DONOR_RIG = decoratedRig(12.0F, 6.0F);
     private static final List<BoneRest> LEGACY_RIG = decoratedRig(10.0F, 7.0F);
     public static final List<String> APPROVED_BONES = APPROVED_RIG.stream()
@@ -141,7 +149,7 @@ public final class GerStandModelValidator {
         }
         else if (near(body.y, 10.0F)) {
             rig = maskOf(body).children.containsKey("spike") ? LEGACY_RIG
-                    : RIG_2;
+                    : usesFrontItemAnchors(body) ? RIG_2_FRONT_ITEMS : RIG_2;
         }
         else {
             throw new IllegalStateException(
@@ -162,6 +170,11 @@ public final class GerStandModelValidator {
             throw new IllegalStateException(
                     "GER Stand mixes approved and legacy rig bones: " + found);
         }
+    }
+
+    private static boolean usesFrontItemAnchors(ModelPart body) {
+        ModelPart item = findDescendant(body, "right_item");
+        return item != null && near(item.z, -2.0F);
     }
 
     // Baked parent-relative poses. GENERIC flips X/Y positions and X/Y rotations;

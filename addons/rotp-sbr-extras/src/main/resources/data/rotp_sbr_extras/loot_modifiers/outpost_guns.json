@@ -1,0 +1,6 @@
+{
+  "type": "rotp_sbr_extras:outpost_guns",
+  "conditions": [
+    { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/pillager_outpost" }
+  ]
+}

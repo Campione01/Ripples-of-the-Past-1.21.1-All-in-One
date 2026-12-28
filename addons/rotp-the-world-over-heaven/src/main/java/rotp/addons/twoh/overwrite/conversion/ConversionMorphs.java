@@ -14,7 +14,9 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.overwrite.OverwriteEntityCatalogue;
 import rotp.addons.twoh.overwrite.conversion.traits.MorphTraits;
+import rotp.addons.twoh.overwrite.conversion.species.MorphSpecies;
 import rotp.addons.twoh.overwrite.conversion.species.MorphSpeciesSync;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.TagKey;
@@ -28,7 +30,6 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
-import net.minecraft.world.entity.decoration.ArmorStand;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -41,11 +42,9 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import rotp.addons.twoh.overwrite.conversion.relations.MorphRelations;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.sinner.SinnerVessels;
-import rotp.core.powersystem.standpower.entity.StandEntity;
-import rotp.core.util.mc.entitysubtype.EntitySubtype;
-import rotp.core.util.mc.entitysubtype.EntityTypeToInstance;
 
 import static net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_BASE;
 import static net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL;
@@ -61,8 +60,8 @@ import static rotp.addons.twoh.overwrite.conversion.ConversionMorphTraits.Trait.
 public final class ConversionMorphs {
     public static final ResourceLocation SOURCE = id("conversion");
 
+    /** Empty by itself; for data packs. */
     private static final TagKey<EntityType<?>> FORBIDDEN = TagKey.create(Registries.ENTITY_TYPE, id("overwrite/morph_forbidden"));
-    private static final TagKey<EntityType<?>> OBJECTS = TagKey.create(Registries.ENTITY_TYPE, id("overwrite/objects"));
     private static final List<Holder<Attribute>> FORM_ATTRIBUTES = List.of(Attributes.MAX_HEALTH, Attributes.MOVEMENT_SPEED,
             Attributes.ATTACK_DAMAGE, Attributes.ARMOR, Attributes.KNOCKBACK_RESISTANCE, Attributes.STEP_HEIGHT,
             Attributes.FLYING_SPEED, Attributes.SCALE);
@@ -86,6 +85,12 @@ public final class ConversionMorphs {
         return ownedForm(player) != null;
     }
 
+    /** Whether the body's form sets this attribute itself, so that another write on it does not last a tick. */
+    public static boolean decides(LivingEntity body, ResourceLocation attribute, boolean flat) {
+        return body instanceof ServerPlayer player && hasForm(player) && FORM_ATTRIBUTES.stream().anyMatch(set ->
+                set.is(attribute) && (flat || !UNDER_MULTIPLIERS.contains(set)));
+    }
+
     public static boolean canApply(ServerPlayer player, EntityType<?> type) {
         return prepare(player, type) != null;
     }
@@ -97,6 +102,7 @@ public final class ConversionMorphs {
         }
         float healthFraction = healthFraction(player);
         install(modifiers);
+        FormReach.fit(player);
         updateTraits(player, type);
         MorphTraits.onFormChanged(player);
         MorphSpeciesSync.refresh(player);
@@ -137,11 +143,12 @@ public final class ConversionMorphs {
 
     @Nullable
     private static List<ModifierChange> prepare(ServerPlayer player, EntityType<?> type) {
-        if (!player.isAlive() || type == EntityType.PLAYER || !type.canSummon() || type.is(FORBIDDEN) || type.is(OBJECTS)
+        if (!player.isAlive() || type == EntityType.PLAYER || !type.canSummon() || type.is(FORBIDDEN)
+                || OverwriteEntityCatalogue.isPuppet(type, player.server.overworld())
                 || PlayerForms.form(player).filter(form -> !SOURCE.equals(form.source())).isPresent()) {
             return null;
         }
-        if (!rotp.addons.twoh.overwrite.conversion.species.MorphSpecies.resolve(player.serverLevel(), type).allowed()) {
+        if (!MorphSpecies.resolve(player.serverLevel(), type).allowed()) {
             return null;
         }
         return plan(player, type);
@@ -166,6 +173,7 @@ public final class ConversionMorphs {
                 player.refreshDimensions();
             }
         }
+        FormReach.fit(player);
         updateTraits(player, type);
     }
 
@@ -187,6 +195,12 @@ public final class ConversionMorphs {
                     && type.is(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE,
                         ResourceLocation.parse("c:bosses")))) {
                 desired = Math.min(desired, bossCap);
+            }
+            if (attribute == Attributes.ATTACK_DAMAGE) {
+                // Of the kind that is asked for: while the form is only being taken, the player still wears the one before.
+                double own = desired;
+                desired = MorphSpecies.resolve(player.serverLevel(), type).trait("attack")
+                        .map(value -> value.number("damage", own)).orElse(own);
             }
             desired = MorphTraits.formAttribute(player, attribute, desired);
             var key = modifierId(attribute);
@@ -265,7 +279,7 @@ public final class ConversionMorphs {
         return closeEnough(desired, probe.getValue()) ? modifier : null;
     }
 
-    private static boolean closeEnough(double expected, double actual) {
+    static boolean closeEnough(double expected, double actual) {
         return Math.abs(expected - actual) <= Math.max(1.0e-12, Math.ulp(expected) * 8.0);
     }
 
@@ -285,6 +299,7 @@ public final class ConversionMorphs {
             var instance = player.getAttribute(attribute);
             changed |= instance != null && instance.removeModifier(modifierId(attribute));
         }
+        changed |= FormReach.remove(player);
         updateFlight(player, false, DEFAULT_PLAYER_FLIGHT_SPEED);
         return changed;
     }
@@ -360,7 +375,7 @@ public final class ConversionMorphs {
         return attribute.value().getDefaultValue();
     }
 
-    private static ResourceLocation modifierId(Holder<Attribute> attribute) {
+    static ResourceLocation modifierId(Holder<Attribute> attribute) {
         return id("form/" + attribute.unwrapKey().orElseThrow().location().getPath());
     }
 
@@ -414,7 +429,7 @@ public final class ConversionMorphs {
 
     @SubscribeEvent
     public static void onMobTick(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide()) {
+        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide() || !MorphRelations.anyoneTransformed()) {
             return;
         }
         if (deniesTarget(mob, mob.getTarget())) {

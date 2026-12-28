@@ -1,0 +1,13 @@
+{
+  "entity.rotp_justice.justice": "Justice",
+  "stand.rotp_justice.justice": "Justice",
+  "action.rotp_justice.fog": "Туман",
+  "action.rotp_justice.puppet": "Взять под контроль",
+  "action.rotp_justice.illusion": "Иллюзия",
+  "action.rotp_justice.disguise": "Маскировка",
+  "rotp_justice.ability.fog": "Туман",
+  "rotp_justice.ability.puppet": "Взять под контроль",
+  "rotp_justice.ability.illusion": "Иллюзия",
+  "rotp_justice.ability.disguise": "Маскировка",
+  "rotp_justice.ability.manual_control": "Ручное управление"
+}

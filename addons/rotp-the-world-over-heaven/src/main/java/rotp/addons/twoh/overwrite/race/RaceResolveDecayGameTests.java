@@ -23,6 +23,7 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.IndividualTimeOverwrite;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.OverwriteStates;
@@ -450,6 +451,7 @@ public final class RaceResolveDecayGameTests {
             NetworkRegistry.configureMockConnection(connection);
             var cookie = new CommonListenerCookie(getGameProfile(), 0, ClientInformation.createDefault(), false, ConnectionType.NEOFORGE);
             server.getPlayerList().placeNewPlayer(connection, this, cookie);
+            TwohTestIsolation.of(helper).guard(this);
             setGameMode(GameType.SURVIVAL);
             setPos(helper.absoluteVec(new Vec3(1.5, 2, 1.5)));
         }

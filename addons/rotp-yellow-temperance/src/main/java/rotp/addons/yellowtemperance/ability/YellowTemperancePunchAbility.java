@@ -11,6 +11,8 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 
 import rotp.addons.yellowtemperance.effect.ErosionService;
+import net.minecraft.core.Holder;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -46,12 +48,20 @@ public final class YellowTemperancePunchAbility
             }
         }
 
+        // The donor's punchPerform only dispatched living hits, even on a block pick.
+        @Override
+        protected void hitBlock(ActionTarget target, Level level, StandEntity stand) {}
+
+        @Override
+        protected Holder<SoundEvent> getPunchImpactSound(ActionTarget target) {
+            return target.getMainEntity() instanceof LivingEntity ? super.getPunchImpactSound(target) : null;
+        }
+
         @Override
         protected void hitEntity(
                 ActionTarget target, Level level, StandEntity stand) {
             if (!(target.getMainEntity()
                     instanceof LivingEntity living)) {
-                super.hitEntity(target, level, stand);
                 return;
             }
             // 1.16 punchPerform hurt the target directly, so the Stand
@@ -64,7 +74,7 @@ public final class YellowTemperancePunchAbility
                             stand.guardCounter(), 1.0F);
             float damage = StandStatFormulas.getLightAttackDamage(
                     stand.getAttackDamage());
-            boolean hurt = standEntityAttack(stand, living, source, damage);
+            boolean hurt = standEntityAttack(stand, target.getEntity(), source, damage);
             impactSoundDue = hurt;
             if (hurt) {
                 stand.addFinisherMeter(0.1F);

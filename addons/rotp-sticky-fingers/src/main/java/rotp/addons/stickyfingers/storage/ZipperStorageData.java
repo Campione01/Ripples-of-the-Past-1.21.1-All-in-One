@@ -19,6 +19,7 @@ import rotp.addons.stickyfingers.menu.BlockZipperStorageMenu;
 import rotp.addons.stickyfingers.menu.EntityZipperStorageMenu;
 import rotp.addons.stickyfingers.state.ZipperLeaseData;
 import rotp.addons.stickyfingers.state.ZipperLeaseRecord;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -30,6 +31,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.Containers;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.entity.LivingEntity;
@@ -497,7 +499,8 @@ public final class ZipperStorageData extends SavedData {
                 && target.getBoundingBox().distanceToSqr(
                         viewer.getEyePosition())
                         <= StickyFingersPhase1Spec
-                                .STORAGE_RANGE_SQR;
+                                .STORAGE_RANGE_SQR
+                                * Mth.square(StandUserSize.stand(viewer).reachScale());
     }
 
     private static boolean validBlockOpen(
@@ -509,7 +512,8 @@ public final class ZipperStorageData extends SavedData {
                 && new AABB(position).distanceToSqr(
                         viewer.getEyePosition())
                         <= StickyFingersPhase1Spec
-                                .STORAGE_RANGE_SQR;
+                                .STORAGE_RANGE_SQR
+                                * Mth.square(StandUserSize.stand(viewer).reachScale());
     }
 
     private static void playOpen(ServerPlayer viewer) {

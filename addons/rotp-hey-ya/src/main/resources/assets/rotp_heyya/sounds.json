@@ -1,0 +1,5 @@
+{
+  "stand_summon": { "sounds": ["rotp_heyya:hey_ya/summon1", "rotp_heyya:hey_ya/summon2"] },
+  "stand_unsummon": { "sounds": ["rotp_heyya:hey_ya/unsummon1", "rotp_heyya:hey_ya/unsummon2"] },
+  "cheer": { "subtitle": "rotp_heyya.subtitle.cheer", "sounds": ["rotp_heyya:hey_ya/summon1", "rotp_heyya:hey_ya/summon2"] }
+}

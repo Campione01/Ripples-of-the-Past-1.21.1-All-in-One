@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.mixin.seal",
+  "plugin": "rotp.addons.twoh.compat.SealHookGuard",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "CopperGolemSealMixin",
+    "BambooBeeSealMixin",
+    "RaccoonSealMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

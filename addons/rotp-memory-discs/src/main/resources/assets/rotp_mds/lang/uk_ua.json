@@ -1,0 +1,19 @@
+{
+  "item.rotp_mds.memory_disc": "Диск пам'яті: %1$s",
+  "item.rotp_mds.memory_remover": "Прибрати пам'ять",
+  "item.rotp_mds.memory_remover_one_time": "Прибрати пам'ять (одноразово)",
+  "item.rotp_mds.memory_eject": "Вилучити пам'ять",
+  "item.rotp_mds.memory_eject_one_time": "Вилучити пам'ять (одноразово)",
+  "item.rotp_mds.empty_memory_disc": "Порожній диск пам'яті",
+  "item.rotp_mds.empty_memory_disc.tooltip": "Порожньо",
+  "item.rotp_mds.invalid_memory_disc": "Недійсний диск пам'яті",
+  "item.rotp_mds.invalid_memory_disc.tooltip": "Сили на цьому диску більше не існує",
+  "item.rotp_mds.transition.not_server": "Зараз сили не можна змінювати",
+  "item.rotp_mds.transition.invalid_target": "Немає на кому застосувати",
+  "item.rotp_mds.transition.power_unavailable": "Ця істота не може утримувати таку силу",
+  "item.rotp_mds.transition.invalid_disc": "Це недійсний диск пам'яті",
+  "item.rotp_mds.transition.invalid_power_id": "Сили на цьому диску більше не існує",
+  "item.rotp_mds.transition.no_active_power": "Немає сили для видалення",
+  "item.rotp_mds.transition.rejected": "Не вдалося змінити силу",
+  "item.jojo.creative_only_tooltip": "Лише в режимі Творчості"
+}

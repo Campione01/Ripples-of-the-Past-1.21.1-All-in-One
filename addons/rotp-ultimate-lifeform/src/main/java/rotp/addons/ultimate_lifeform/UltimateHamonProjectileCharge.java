@@ -9,7 +9,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySelector;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.projectile.AbstractArrow;
@@ -31,7 +30,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.ultimate_lifeform.entity.UltimateScaleProjectileEntity;
 import rotp.addons.ultimate_lifeform.network.UltimateHamonProjectileChargePayload;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.MolotovEntity;
 import rotp.core.impl.powers.hamon.HamonUtil;
@@ -130,7 +131,7 @@ public final class UltimateHamonProjectileCharge {
             if (hasCharge(egg)) {
                 LivingEntity thrower = egg.getOwner() instanceof LivingEntity living ? living : null;
                 UltimateHamonEntityCharge.get(chicken).setHamonCharge(
-                        getHamonDamage(egg) * 2.0F, Integer.MAX_VALUE, thrower, 0.0F);
+                        getHamonDamage(egg) * 2.0F * userSize(egg).statScale(), Integer.MAX_VALUE, thrower, 0.0F);
             }
         });
     }
@@ -149,18 +150,21 @@ public final class UltimateHamonProjectileCharge {
         if (projectile instanceof ThrownPotion potion) {
             if (HamonUtil.isWaterBottle(potion)) {
                 Vec3 pos = projectile.getBoundingBox().getCenter();
-                AABB waterSplashArea = projectile.getBoundingBox().inflate(4.0D, 2.0D, 4.0D);
-                for (LivingEntity splashed : level.getEntitiesOfClass(LivingEntity.class, waterSplashArea,
-                        EntitySelector.ENTITY_STILL_ALIVE.and(EntitySelector.NO_SPECTATORS)
-                                .and(entity -> !entity.is(potion.getOwner())))) {
+                StandUserSize.Snapshot size = userSize(projectile);
+                double radius = 4.0D * size.moveSizeScale();
+                double radiusSqr = radius * radius;
+                AABB waterSplashArea = projectile.getBoundingBox().inflate(radius, radius * 0.5D, radius);
+                for (var hit : TargetContacts.partContacts(level, waterSplashArea, pos,
+                        (contact, body) -> body instanceof LivingEntity && body.isAlive() && !body.isSpectator()
+                                && !body.is(potion.getOwner()) && contact.distanceToSqr(pos) < radiusSqr)) {
+                    Entity splashed = hit.contact();
                     double distSqr = splashed.distanceToSqr(pos);
-                    if (distSqr < 16.0D) {
-                        dealHamonDamage(projectile, splashed, getHamonDamage(projectile) * (1.0F - (float) (distSqr / 16.0D)));
-                    }
+                    dealHamonDamage(projectile, splashed, getHamonDamage(projectile) * (1.0F - (float) (distSqr / radiusSqr)));
                 }
                 level.playSound(null, pos.x, pos.y, pos.z, ModSoundEvents.HAMON_SPARK.get(),
                         SoundSource.AMBIENT, 0.1F, 1.0F + (level.random.nextFloat() - 0.5F) * 0.15F);
-                level.sendParticles(ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z, 32, 0.75D, 0.05D, 0.75D, 0.25D);
+                level.sendParticles(ModParticles.HAMON_SPARK.get(), pos.x, pos.y, pos.z,
+                        32, 0.75D * size.fxScale(), 0.05D * size.fxScale(), 0.75D * size.fxScale(), 0.25D);
             }
             return;
         }
@@ -183,7 +187,13 @@ public final class UltimateHamonProjectileCharge {
             // 1.16 hurt() knocked back only from a source entity; 1.21 pushes in a random direction without one
             modified.jojo_ripples$modifyKnockback(0.0F, 0.0F);
         }
-        DamageUtil.hurtThroughInvulTicks(target, source, damage);
+        DamageUtil.hurtThroughInvulTicks(target, source, damage * StandUserSize.power(owner).statScale());
+    }
+
+    /** The size counts only for the charge a user puts in with their own strength. */
+    private static StandUserSize.Snapshot userSize(Projectile projectile) {
+        return savedCharge(projectile).getBoolean(MULTIPLY) && projectile.getOwner() instanceof LivingEntity user
+                ? StandUserSize.power(user) : StandUserSize.IDENTITY;
     }
 
     @SubscribeEvent

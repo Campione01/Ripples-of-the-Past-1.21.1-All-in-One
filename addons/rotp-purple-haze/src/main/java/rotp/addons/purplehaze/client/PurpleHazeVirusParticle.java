@@ -8,13 +8,13 @@ import org.joml.Vector3f;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
+import rotp.core.client.shader.StandParticleBatch;
 import rotp.core.client.util.functions.ClientUtil;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import rotp.addons.purplehaze.PurpleHazeAddon;
 import rotp.addons.purplehaze.particle.PurpleHazeVirusParticleOptions;
 import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleProvider;
@@ -22,7 +22,6 @@ import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.SingleQuadParticle;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -103,21 +102,27 @@ public final class PurpleHazeVirusParticle
             return;
         }
 
-        MultiBufferSource.BufferSource root =
-                Minecraft.getInstance()
-                        .renderBuffers()
-                        .bufferSource();
-        MultiBufferSource alphaBuffer =
-                AlphaMultiBufferSource.wrap(
-                        root,
-                        context.effectiveAlpha());
-        RenderType renderType =
-                ModRenderTypes.standTranslucentCull(TEXTURE);
-        super.render(
-                alphaBuffer.getBuffer(renderType),
+        renderInto(
+                StandParticleBatch.buffers(),
+                context.effectiveAlpha(),
                 camera,
                 partialTick);
-        root.endBatch(renderType);
+    }
+
+    // A capsule keeps over a thousand of these alive: they share one mesh,
+    // which the core ends after the level's particles.
+    void renderInto(
+            MultiBufferSource buffers,
+            float alpha,
+            Camera camera,
+            float partialTick) {
+        MultiBufferSource alphaBuffer =
+                AlphaMultiBufferSource.wrap(buffers, alpha);
+        super.render(
+                alphaBuffer.getBuffer(
+                        ModRenderTypes.standEmissiveQuads(TEXTURE)),
+                camera,
+                partialTick);
     }
 
     @Override

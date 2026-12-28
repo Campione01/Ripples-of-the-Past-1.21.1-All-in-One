@@ -6,8 +6,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.RegisterSpawnPlacementsEvent;
-import rotp.addons.spin.entity.GyroTeacherEntity;
-import rotp.addons.spin.world.GyroSpawns;
+import rotp.addons.spin.entity.SpinMasterEntity;
+import rotp.addons.spin.world.SpinMasterSpawns;
 import rotp.core.api.creature.LifeformKindRule;
 import rotp.core.api.creature.LifeformKindRules;
 import rotp.core.init.ModItems;
@@ -16,9 +16,9 @@ public final class SpinModEvents {
     private SpinModEvents() {}
 
     public static void registerAttributes(EntityAttributeCreationEvent event) {
-        event.put(SpinAddon.GYRO_TEACHER.get(), GyroTeacherEntity.createAttributes().build());
+        event.put(SpinAddon.SPIN_MASTER.get(), SpinMasterEntity.createAttributes().build());
         event.put(SpinAddon.ILLUSION.get(), Mob.createMobAttributes().build());
-        LifeformKindRules.register(SpinAddon.GYRO_TEACHER.get(), new LifeformKindRule() {
+        LifeformKindRules.register(SpinAddon.SPIN_MASTER.get(), new LifeformKindRule() {
             @Override
             public boolean bornWithAbility() {
                 return true;
@@ -27,8 +27,8 @@ public final class SpinModEvents {
     }
 
     public static void spawnPlacement(RegisterSpawnPlacementsEvent event) {
-        event.register(SpinAddon.GYRO_TEACHER.get(), SpawnPlacementTypes.ON_GROUND,
-                Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, GyroSpawns::canSpawn, RegisterSpawnPlacementsEvent.Operation.REPLACE);
+        event.register(SpinAddon.SPIN_MASTER.get(), SpawnPlacementTypes.ON_GROUND,
+                Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, SpinMasterSpawns::canSpawn, RegisterSpawnPlacementsEvent.Operation.REPLACE);
     }
 
     public static void creativeTab(BuildCreativeModeTabContentsEvent event) {

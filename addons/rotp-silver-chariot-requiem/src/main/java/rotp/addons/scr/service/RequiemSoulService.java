@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -58,7 +59,7 @@ public final class RequiemSoulService {
         List<LivingEntity> candidates =
                 new ArrayList<>(level.getEntitiesOfClass(
                         LivingEntity.class,
-                        stand.getBoundingBox().inflate(FIELD_RADIUS),
+                        stand.getBoundingBox().inflate(fieldRadius(stand)),
                         target -> canEnterField(
                                 stand, owner, target)));
         candidates.sort(
@@ -96,6 +97,9 @@ public final class RequiemSoulService {
                 SilverChariotRequiemAddon.soulState(target);
         state.tickPhase();
         if (!state.isActive()) {
+            if (state.cooldownTicks() <= 0) {
+                target.removeData(SilverChariotRequiemAddon.SOUL_STATE);
+            }
             return;
         }
 
@@ -158,9 +162,16 @@ public final class RequiemSoulService {
 
     public static void clearOnDeparture(
             LivingEntity target, ServerLevel level) {
+        if (!target.hasData(SilverChariotRequiemAddon.SOUL_STATE)) {
+            return;
+        }
         RequiemSoulState state =
                 SilverChariotRequiemAddon.soulState(target);
         clearStateAndPartner(target, state, level);
+    }
+
+    private static double fieldRadius(SilverChariotRequiemEntity stand) {
+        return FIELD_RADIUS * StandUserSize.of(stand).rangeScale();
     }
 
     public static void clearBySource(
@@ -170,8 +181,9 @@ public final class RequiemSoulService {
         List<LivingEntity> targets =
                 level.getEntitiesOfClass(
                         LivingEntity.class,
-                        stand.getBoundingBox().inflate(FIELD_RADIUS),
+                        stand.getBoundingBox().inflate(Math.max(FIELD_RADIUS, fieldRadius(stand))),
                         target -> !(target instanceof StandEntity)
+                                && target.hasData(SilverChariotRequiemAddon.SOUL_STATE)
                                 && sourceId.equals(
                                         SilverChariotRequiemAddon
                                                 .soulState(target)
@@ -221,7 +233,7 @@ public final class RequiemSoulService {
                 || target.isRemoved()
                 || target.isSpectator()
                 || stand.distanceToSqr(target)
-                        > FIELD_RADIUS * FIELD_RADIUS) {
+                        > Mth.square(fieldRadius(stand))) {
             return false;
         }
         return !(target instanceof Player player)

@@ -22,7 +22,7 @@ import rotp.core.config.editor.ConfigEntry;
 
 /**
  * King Crimson's settings on the core's settings screen: the screen is built from CommonConfigEditor.entries(), so
- * every value of the module's file has its row there, under a name and a tooltip of the language file, and the
+ * every value of the module's file has its row there, under a name of the language file, and the
  * settings this round added are among them. The three switches 1.16 stored and never applied stay in the file and
  * off the screen.
  */
@@ -59,16 +59,16 @@ public final class KingCrimsonConfigCatalogGameTests {
             if (row.side() != ConfigEntry.Side.SERVER || !(LABEL + name).equals(row.translationKey())) {
                 broken.add(name + " is a row of the " + row.side() + " side named by " + row.translationKey());
             }
-            if (!AddonConfigKeys.isHidden(key) && !(language.has(LABEL + name) && language.has(LABEL + name + ".tooltip"))) {
-                broken.add(name + " has no name or no tooltip in the language file");
+            if (!AddonConfigKeys.isHidden(key) && !language.has(LABEL + name)) {
+                broken.add(name + " has no name in the language file");
             }
         }
         if (rows.size() != values.size()) {
             broken.add("the screen has " + rows.size() + " rows for the file's " + values.size() + " values");
         }
         for (String section : sections) {
-            if (!(language.has(LABEL + section) && language.has(LABEL + section + ".tooltip"))) {
-                broken.add("the section '" + section + "' has no name or no tooltip in the language file");
+            if (!language.has(LABEL + section)) {
+                broken.add("the section '" + section + "' has no name in the language file");
             }
         }
         // What this round added, each by its name in the file; what it replaced is gone.

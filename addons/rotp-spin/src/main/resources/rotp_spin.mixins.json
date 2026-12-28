@@ -5,6 +5,7 @@
   "plugin": "rotp.addons.spin.compat.SpinMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "ChollaStandPunchMixin",
     "SpinBracePlayerMixin",
     "SpinLoveTrainDamageMixin",
     "SpinLoveTrainEffectsMixin",

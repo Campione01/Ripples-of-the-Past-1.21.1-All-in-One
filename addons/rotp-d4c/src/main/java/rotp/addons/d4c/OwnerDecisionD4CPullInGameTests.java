@@ -79,6 +79,10 @@ public final class OwnerDecisionD4CPullInGameTests {
                 helper, overworld, overworld, mob, parallel);
         assertPortalDestination(helper, overworld, overworld, item, null);
         assertPortalDestination(helper, overworld, nether, mob, nether);
+        // A block collision can name a limb. Only the actual creature may change dimensions.
+        var dragon = EntityType.ENDER_DRAGON.create(level);
+        assertPortalDestination(helper, overworld, nether, dragon.head, null);
+        assertPortalDestination(helper, overworld, nether, dragon, nether);
         assertPortalDestination(helper, nether, overworld, mob, overworld);
         assertPortalDestination(helper, nether, nether, mob, null);
         assertPortalDestination(helper, parallel, parallel, mob, null);

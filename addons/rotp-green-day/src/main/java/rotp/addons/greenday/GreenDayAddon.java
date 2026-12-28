@@ -3,12 +3,16 @@ package rotp.addons.greenday;
 import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
+import java.util.Collections;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStandAbilities;
+import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputKey;
@@ -37,6 +41,7 @@ import rotp.addons.greenday.state.GreenDayMoldState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.entity.EntityType;
@@ -44,6 +49,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -254,8 +260,14 @@ public final class GreenDayAddon {
         ATTACHMENT_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         MOB_EFFECTS.register(modEventBus);
+        modEventBus.addListener(FMLCommonSetupEvent.class, event ->
+                event.enqueueWork(() -> Collections.addAll(ModStatusEffects.TRACKED_EFFECTS,
+                        MOLD, LEFT_ARMLESS, RIGHT_ARMLESS)));
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
+        LivingHandUseBlockers.registerItemUse(id("missing_arm"), (entity, hand) -> hand == InteractionHand.MAIN_HAND
+                && GreenDayGameEvents.dominantArmMissing(entity)
+                && !(entity.getItemInHand(hand).getItem() instanceof StandDiscItem));
     }
 
     public static ResourceLocation id(String path) {

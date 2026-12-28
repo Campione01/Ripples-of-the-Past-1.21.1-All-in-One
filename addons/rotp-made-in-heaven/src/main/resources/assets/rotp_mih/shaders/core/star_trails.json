@@ -1,0 +1,16 @@
+{
+  "vertex": "rotp_mih:universe_sky",
+  "fragment": "rotp_mih:star_trails",
+  "attributes": ["Position"],
+  "samplers": [
+    {"name": "Stars"}
+  ],
+  "uniforms": [
+    {"name": "InvViewProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "AngleNow", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Reach", "type": "float", "count": 1, "values": [1.0]},
+    {"name": "Even", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Light", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Glare", "type": "float", "count": 1, "values": [0.0]}
+  ]
+}

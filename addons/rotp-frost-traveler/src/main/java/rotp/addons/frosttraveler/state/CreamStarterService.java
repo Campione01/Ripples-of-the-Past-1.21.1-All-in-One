@@ -46,6 +46,7 @@ public final class CreamStarterService {
                         state.mode(),
                         state.standSkin(),
                         0));
+        syncInfusion(stack, state);
         return stack;
     }
 
@@ -58,6 +59,15 @@ public final class CreamStarterService {
             stack.set(
                     FrostTravelerAddon.SPRAYER_DATA,
                     old.withState(state(owner)));
+            syncInfusion(stack, state(owner));
+        }
+    }
+
+    private static void syncInfusion(ItemStack stack, CreamStarterState state) {
+        if (state.infusion() != null) {
+            stack.set(FrostTravelerAddon.SPRAY_INFUSION, state.infusion());
+        } else {
+            stack.remove(FrostTravelerAddon.SPRAY_INFUSION.get());
         }
     }
 

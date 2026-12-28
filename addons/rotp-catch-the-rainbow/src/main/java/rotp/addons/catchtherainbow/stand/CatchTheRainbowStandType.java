@@ -9,6 +9,9 @@ import com.google.gson.JsonElement;
 
 import rotp.addons.catchtherainbow.entity.CatchTheRainbowEntity;
 import rotp.addons.catchtherainbow.CatchTheRainbowCleanup;
+import rotp.addons.catchtherainbow.CatchTheRainbowAddon;
+import rotp.addons.catchtherainbow.effect.RainPrisonEffect;
+import rotp.addons.catchtherainbow.effect.RainShieldEffect;
 import rotp.addons.catchtherainbow.item.CatchTheRainbowMaskItem;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
@@ -49,6 +52,9 @@ public final class CatchTheRainbowStandType extends EntityStandType {
     public void forceUnsummon(
             LivingEntity user, StandPower standPower) {
         if (!user.level().isClientSide()) {
+            standPower.userStandEffects.getEffectsOfType(CatchTheRainbowAddon.SHIELD.get())
+                    .forEach(RainShieldEffect::remove);
+            RainPrisonEffect.releaseAll(standPower);
             CatchTheRainbowEntity controller =
                     standPower.getSummonedStandEntity()
                             instanceof CatchTheRainbowEntity summoned

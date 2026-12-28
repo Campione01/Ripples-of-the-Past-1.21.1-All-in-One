@@ -307,8 +307,8 @@
       "source_bytes": 348,
       "source_sha256": "A4B2DE228ACB7FD7EE4A788113F5B0334D7BDA434E3ACDFBDF264B8638D4A599",
       "destination": "assets/rotp_tl/lang/en_us.json",
-      "destination_bytes": 995,
-      "destination_sha256": "59780DEEE936976D18402285065AE643DA62B6088A20E9205017970E1BAC6ED5",
+      "destination_bytes": 1059,
+      "destination_sha256": "6AEE51443CE7278A3B6169E91E4C896BF9865F6922166E08F7293364B209CFC4",
       "changes": [
         "retain all canonical keys",
         "add current ability, effect, condition, and actionbar keys"

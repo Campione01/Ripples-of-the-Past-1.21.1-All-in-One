@@ -1,13 +1,24 @@
 package rotp.addons.stonefree.ability;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -15,6 +26,7 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.stonefree.StoneFreeAddon;
@@ -134,6 +146,77 @@ public final class StoneFreeUnlockGameTests {
             creativeUnlocks(helper);
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_sf_barrier_review", timeoutTicks = 40)
+    public static void mobiusCountersAllTaggedInversions(GameTestHelper helper) {
+        TagKey<MobEffect> tag = TagKey.create(Registries.MOB_EFFECT, StoneFreeAddon.id("mobius_counters"));
+        Map<TagKey<MobEffect>, List<Holder<MobEffect>>> original = new IdentityHashMap<>();
+        BuiltInRegistries.MOB_EFFECT.getTags().forEach(pair ->
+                original.put(pair.getFirst(), pair.getSecond().stream().toList()));
+        helper.assertTrue(original.containsKey(tag), "The Mobius counter tag was not loaded");
+        List<Holder<MobEffect>> inversions = new ArrayList<>(original.get(tag));
+        // The module-only server has neither C-Moon. Supply just the missing effects for this synchronous test.
+        boolean needsFixtures = inversions.size() < 2;
+        try {
+            if (needsFixtures) {
+                if (inversions.isEmpty()) {
+                    inversions.add(MobEffects.GLOWING);
+                }
+                inversions.add(MobEffects.MOVEMENT_SLOWDOWN);
+                Map<TagKey<MobEffect>, List<Holder<MobEffect>>> temporary = new IdentityHashMap<>(original);
+                temporary.put(tag, inversions);
+                BuiltInRegistries.MOB_EFFECT.bindTags(temporary);
+            }
+            for (Holder<MobEffect> inversion : inversions) {
+                checkMobiusCounter(helper, List.of(inversion));
+            }
+            checkMobiusCounter(helper, inversions);
+        }
+        finally {
+            if (needsFixtures) {
+                BuiltInRegistries.MOB_EFFECT.bindTags(original);
+            }
+        }
+        helper.succeed();
+    }
+
+    private static void checkMobiusCounter(GameTestHelper helper, List<Holder<MobEffect>> inversions) {
+        Cow user = user(helper);
+        try {
+            StandPower power = stoneFree(helper, user);
+            StoneFreeState.get(user).setMobiusMode(user, true);
+            float full = power.getStamina();
+            float activationCost = power.getStaminaCostShare(50.0F);
+            float counterCost = power.getStaminaCostShare(20.0F);
+            helper.assertTrue(!power.isStaminaInfinite() && full > activationCost + counterCost
+                            && activationCost > 0 && counterCost > 0, "setup: expected a finite stamina bar");
+            helper.assertTrue(user.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 120)),
+                    "setup: could not apply ordinary Weakness");
+            for (Holder<MobEffect> inversion : inversions) {
+                helper.assertTrue(user.addEffect(new MobEffectInstance(inversion, 120, 1)),
+                        "setup: could not apply " + inversion);
+            }
+            StoneFreeGameEvents.onEntityTick(new EntityTickEvent.Post(user));
+            MobEffectInstance strip = user.getEffect(StoneFreeAddon.MOBIUS_STRIP);
+            helper.assertTrue(strip != null && strip.getDuration() == 200
+                            && power.getStamina() == full - activationCost,
+                    "Level two inversion must start Mobius once at 25 stamina per level: " + inversions);
+            StoneFreeAddon.MOBIUS_STRIP.get().applyEffectTick(user, 0);
+            for (Holder<MobEffect> inversion : inversions) {
+                helper.assertTrue(!user.hasEffect(inversion), "Mobius left a tagged inversion: " + inversion);
+            }
+            float remaining = full - activationCost - counterCost;
+            helper.assertTrue(user.hasEffect(MobEffects.WEAKNESS) && strip.getDuration() == 240
+                            && power.getStamina() == remaining,
+                    "Mobius must spare Weakness, extend once by 40 ticks and charge 10 per level");
+            StoneFreeAddon.MOBIUS_STRIP.get().applyEffectTick(user, 0);
+            helper.assertTrue(strip.getDuration() == 240 && power.getStamina() == remaining,
+                    "Mobius must not extend or charge again without an inversion");
+        }
+        finally {
+            user.discard();
+        }
     }
 
     private static void specialUnlockRefused(GameTestHelper helper, Cow user, StandPower power, StoneFreeState state,

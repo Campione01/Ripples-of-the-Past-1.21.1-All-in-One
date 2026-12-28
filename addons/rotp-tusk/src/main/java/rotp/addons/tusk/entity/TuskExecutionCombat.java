@@ -1,6 +1,5 @@
 package rotp.addons.tusk.entity;
 
-import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.resources.ResourceLocation;
@@ -22,9 +21,13 @@ import rotp.addons.tusk.util.ExecutionCombatMotion;
 import rotp.addons.tusk.util.ExecutionCombatTiming;
 import rotp.addons.tusk.util.ExecutionDeathLock;
 import rotp.addons.tusk.util.ExecutionVoiceTimeline;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 final class TuskExecutionCombat {
     private final TuskEntity stand;
@@ -141,7 +144,7 @@ final class TuskExecutionCombat {
         stand.setPos(eye.add(0.0, -stand.getEyeHeight(), 0.0));
         stand.setDeltaMovement(Vec3.ZERO);
         face(stand, direction());
-        if (!released) {
+        if (!released && !TimeStopState.shouldFreezeOnServer(victim)) {
             Vec3 aim = stand.getExecutionTargetLookAt(victim).subtract(victim.getEyePosition());
             if (aim.horizontalDistanceSqr() < 0.001) {
                 aim = forward.reverse();
@@ -173,7 +176,8 @@ final class TuskExecutionCombat {
         }
         boolean breach = stand.isBreachExecution();
 
-        if (stage == ExecutionCombatTiming.WINDUP) {
+        boolean frozen = TimeStopState.shouldFreezeOnServer(target);
+        if (stage == ExecutionCombatTiming.WINDUP && !frozen) {
             target.setDeltaMovement(0.0, target.getDeltaMovement().y, 0.0);
             target.hurtMarked = true;
         } else if (stage == ExecutionCombatTiming.BARRAGE) {
@@ -186,8 +190,10 @@ final class TuskExecutionCombat {
         if (stage == ExecutionCombatTiming.HEAVY_HIT && age == 1) {
             Vec3 velocity = target.getDeltaMovement();
             action.strikeHeavy(stand, target);
-            target.setDeltaMovement(velocity);
-            target.hurtMarked = true;
+            if (!frozen) {
+                target.setDeltaMovement(velocity);
+                target.hurtMarked = true;
+            }
             postHitOrigin = target.position();
         }
         if (breach && ExecutionCombatTiming.cueTicks(stage, age, true) >= ExecutionCombatTiming.bubbleBurst(true)) {
@@ -248,26 +254,29 @@ final class TuskExecutionCombat {
         Vec3 direction = direction();
         Vec3 side = forward.cross(new Vec3(0.0, 1.0, 0.0)).normalize();
         Vec3 localUp = side.cross(direction).normalize();
-        List<LivingEntity> candidates = new ArrayList<>(
-                stand.level().getEntitiesOfClass(LivingEntity.class, stand.getBoundingBox().inflate(6.0), this::valid));
-        if (!candidates.contains(primary)) {
-            candidates.add(primary);
-        }
+        double size = StandUserSize.of(stand).moveSizeScale();
+        List<TargetContact> bystanders = TargetContacts.partContacts(stand.level(),
+                stand.getBoundingBox().inflate(6.0 * size), origin, (contact, body) -> {
+                    if (body == primary || !(body instanceof LivingEntity target) || !valid(target)
+                            || contact != body && !contact.isPickable()) {
+                        return false;
+                    }
+                    Vec3 center = contact.getBoundingBox().getCenter();
+                    Vec3 delta = center.subtract(origin);
+                    double along = delta.dot(direction);
+                    double across = delta.dot(side);
+                    double height = delta.dot(localUp);
+                    return along >= -0.3 && along * along + across * across <= 25.0 * size * size
+                            && Math.abs(across) <= Math.max(0.3, along * Math.tan(Math.PI / 3))
+                            && Math.abs(height) <= 2.0 * size && SurfacePath.clear(stand.level(), origin, center);
+                });
 
-        boolean hurt = false;
-        for (LivingEntity target : candidates) {
-            Vec3 center = target.getBoundingBox().getCenter();
-            Vec3 delta = center.subtract(origin);
-            double along = delta.dot(direction);
-            double across = delta.dot(side);
-            double height = delta.dot(localUp);
-            boolean inFan = along >= -0.3 && along * along + across * across <= 25.0
-                    && Math.abs(across) <= Math.max(0.3, along * Math.tan(Math.PI / 3))
-                    && Math.abs(height) <= 2.0;
-            if ((target == primary || (inFan && SurfacePath.clear(stand.level(), origin, center)))
-                    && action.strike(stand, target)) {
+        boolean hurt = action.strike(stand, primary);
+        for (TargetContact strike : bystanders) {
+            if (action.strikeContact(stand, strike)) {
                 hurt = true;
-                if (target != primary) {
+                LivingEntity target = (LivingEntity) strike.owner();
+                if (!TimeStopState.shouldFreezeOnServer(target)) {
                     pushBystander(target);
                 }
             }
@@ -315,6 +324,10 @@ final class TuskExecutionCombat {
     }
 
     private static void place(LivingEntity target, Vec3 position) {
+        // Frozen bodies keep the velocity stacked by the core until time resumes.
+        if (TimeStopState.shouldFreezeOnServer(target)) {
+            return;
+        }
         if (target instanceof ServerPlayer player) {
             player.connection.teleport(position.x, position.y, position.z, player.getYRot(), player.getXRot());
         } else {
@@ -333,8 +346,10 @@ final class TuskExecutionCombat {
                 if (gravity != null) {
                     gravity.removeModifier(gravityModifierId());
                 }
-                victim.setDeltaMovement(Vec3.ZERO);
-                victim.hurtMarked = true;
+                if (!TimeStopState.shouldFreezeOnServer(victim)) {
+                    victim.setDeltaMovement(Vec3.ZERO);
+                    victim.hurtMarked = true;
+                }
                 gravityOwned = false;
             }
             ExecutionDeathLock.release(victim, stand);

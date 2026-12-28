@@ -6,6 +6,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
@@ -114,10 +115,10 @@ public final class SoftAreaIndexState {
     }
 
     public int removeOthersIn(
-            AABB region, UUID keepOwner) {
+            AABB region, Predicate<UUID> keepOwner) {
         int before = entries.size();
         entries.removeIf(entry ->
-                !entry.ownerUuid().equals(keepOwner)
+                !keepOwner.test(entry.ownerUuid())
                         && region.contains(Vec3.atCenterOf(
                                 BlockPos.of(entry.blockPosition()))));
         return before - entries.size();
@@ -256,8 +257,8 @@ public final class SoftAreaIndexState {
             return removed;
         }
 
-        // The leases of every owner but keepOwner whose block is in the region, found by the chunks it covers.
-        public int removeOthersIn(AABB region, UUID keepOwner) {
+        // The leases of every owner but those kept whose block is in the region, found by the chunks it covers.
+        public int removeOthersIn(AABB region, Predicate<UUID> keepOwner) {
             int removed = 0;
             for (int chunkX = Mth.floor(region.minX) >> 4;
                     chunkX <= Mth.floor(region.maxX) >> 4;

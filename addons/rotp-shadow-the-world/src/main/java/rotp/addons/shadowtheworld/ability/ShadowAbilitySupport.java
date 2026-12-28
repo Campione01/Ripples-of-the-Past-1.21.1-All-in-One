@@ -3,6 +3,7 @@ package rotp.addons.shadowtheworld.ability;
 import rotp.addons.shadowtheworld.ShadowTheWorldAddon;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -39,7 +40,7 @@ final class ShadowAbilitySupport {
                     ShadowTheWorldAddon
                             .SHADOW_WORLD_TIME_STOP_BLINK
                             .get(),
-                    user.getSoundSource(),
+                    SoundSource.AMBIENT,
                     1.0F,
                     0.9F);
             // The core keeps the Stand HUD after a forced unsummon, as the

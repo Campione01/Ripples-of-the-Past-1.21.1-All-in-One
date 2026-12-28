@@ -23,6 +23,7 @@ import rotp.core.api.creature.OrderBehaviour;
 import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
+import rotp.core.api.stand.StandBlockBreaking;
 
 public final class SelfDestructOrder implements OrderBehaviour {
     private static final int MAX_RUN_TICKS = 400;
@@ -95,7 +96,8 @@ public final class SelfDestructOrder implements OrderBehaviour {
         float power = ExplosivePower.of(dinosaur, level);
         Level.ExplosionInteraction interaction = ScaryMonstersConfig.SELF_DESTRUCT_BREAKS_BLOCKS.get()
                 ? Level.ExplosionInteraction.MOB : Level.ExplosionInteraction.NONE;
-        level.explode(dinosaur, dinosaur.getX(), dinosaur.getY(), dinosaur.getZ(), power, interaction);
+        StandBlockBreaking.blast(issuer, () -> level.explode(
+                dinosaur, dinosaur.getX(), dinosaur.getY(), dinosaur.getZ(), power, interaction));
         dinosaur.discardConsumedSource();
         return OrderEndReason.COMPLETED;
     }

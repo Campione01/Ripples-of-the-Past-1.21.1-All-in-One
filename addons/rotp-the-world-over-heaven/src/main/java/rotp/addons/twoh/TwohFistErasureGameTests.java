@@ -2,11 +2,12 @@ package rotp.addons.twoh;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -14,19 +15,14 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
-import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
-import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
-import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -44,8 +40,11 @@ import rotp.addons.twoh.api.EraseProbe;
 import rotp.addons.twoh.blackhole.BlackHoleAim;
 import rotp.addons.twoh.blackhole.BlackHoleEntity;
 import rotp.addons.twoh.blackhole.BlackHoleRuntime;
-import rotp.addons.twoh.net.SoulEnergyPayload;
-import rotp.addons.twoh.net.TwohOvertimePayload;
+import rotp.addons.twoh.net.OverwriteWire.ResultCode;
+import rotp.addons.twoh.net.OverwriteWire.TargetKind;
+import rotp.addons.twoh.net.OverwriteWire.TargetMode;
+import rotp.addons.twoh.net.OverwriteWire.TargetRef;
+import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.realm.RealmArrivalFixtures;
 import rotp.addons.twoh.realm.RealmService;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
@@ -67,10 +66,9 @@ public final class TwohFistErasureGameTests {
     private TwohFistErasureGameTests() {}
 
     @GameTest(template = "empty", batch = "twohFistErasurePrices", timeoutTicks = 1250)
-    public static void overtimeSoulHudSumsTwoFlatPaidProcesses(GameTestHelper helper) {
+    public static void twoPaidProcessesStandSideBySideInHisList(GameTestHelper helper) {
         var player = new TwohMockPlayer(helper);
         var stand = giveTwoh(helper, player, true);
-        var snapshots = capture(player, SoulEnergyPayload.class, payload -> true);
         var level = helper.getLevel();
         var centre = helper.absoluteVec(new Vec3(1.5, 5, 1.5));
         onTestEnd(helper, () -> {
@@ -80,17 +78,14 @@ public final class TwohFistErasureGameTests {
         });
         TwohSoulEnergy.set(player, 1000);
         start(helper, player);
-        helper.assertTrue(snapshots.getLast().drainPerSecond() == 3 && snapshots.getLast().ticksToDoubling() == -1,
-                "A flat fist should contribute three souls per second");
+        assertRunning(helper, player, Map.of("fist_erase", 3L));
         helper.assertTrue(BlackHoleRuntime.open(player, stand, new BlackHoleAim.Target(centre, false, 2), 0) == null,
                 "Could not open the second paid process");
-        helper.assertTrue(snapshots.getLast().drainPerSecond() == 13 && snapshots.getLast().ticksToDoubling() == -1,
-                "The soul HUD did not sum the active black-hole and fist drains");
-        helper.assertTrue(BlackHoleRuntime.collapse(player) && snapshots.getLast().drainPerSecond() == 3,
-                "Collapse did not immediately remove only the black-hole drain");
+        assertRunning(helper, player, Map.of("fist_erase", 3L, "black_hole", 10L));
+        helper.assertTrue(BlackHoleRuntime.collapse(player), "The black hole did not collapse");
+        assertRunning(helper, player, Map.of("fist_erase", 3L));
         end(player);
-        helper.assertTrue(snapshots.getLast().drainPerSecond() == 0,
-                "Finishing both processes left an active soul drain in the HUD");
+        assertRunning(helper, player, Map.of());
         helper.succeed();
     }
 
@@ -131,12 +126,11 @@ public final class TwohFistErasureGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohFistErasurePrices", timeoutTicks = 1250)
-    public static void o67PaysThirtyAndSixtySecondPricesAndClosesFlatHud(GameTestHelper helper) {
+    public static void o67PaysThirtyAndSixtySecondPricesThenStops(GameTestHelper helper) {
         var overworld = new TwohMockPlayer(helper);
         var other = new TwohMockPlayer(helper);
         giveTwoh(helper, overworld, false);
         giveTwoh(helper, other, false);
-        var overworldHud = captureHud(overworld);
         onTestEnd(helper, () -> {
             end(overworld);
             end(other);
@@ -154,7 +148,7 @@ public final class TwohFistErasureGameTests {
                         && TwohFistErasure.pageProcess(overworld).id() == TwohFistErasure.processId(overworld),
                 "O67 a different holder's process id must not end the fist");
         end(other);
-        assertHud(helper, overworldHud.getLast(), true, 3, false);
+        assertRunning(helper, overworld, Map.of("fist_erase", 3L));
 
         helper.runAfterDelay(600, () -> helper.assertValueEqual(TwohSoulEnergy.get(overworld), 1896L,
                 "O67 thirty paid seconds must cost 104 souls"));
@@ -162,20 +156,15 @@ public final class TwohFistErasureGameTests {
             helper.assertTrue(TwohFistErasure.processId(overworld) == -1
                             && TwohFistErasure.pageProcess(overworld) == null && TwohSoulEnergy.get(overworld) == 1806,
                     "O67 the sixty-second cap must stop at 194 souls");
-            assertHud(helper, overworldHud.getLast(), false, 0, false);
-            helper.assertTrue(overworldHud.getLast().secondsInOvertime() == 60,
-                    "O67 the final HUD payload must report the elapsed sixty seconds");
             helper.succeed();
         });
     }
 
     @GameTest(template = "empty", batch = "twohFistErasureRealmPrice", timeoutTicks = 100)
-    public static void fistErasureChargesOwnHeavenPriceAndPublishesIt(GameTestHelper helper) throws IOException {
+    public static void fistErasureChargesOwnHeavenPrice(GameTestHelper helper) throws IOException {
         TwohRealmGameTests.heavenLevel(helper.getLevel());
         var outside = new TwohMockPlayer(helper);
         var inside = new TwohMockPlayer(helper);
-        var outsideHud = captureHud(outside);
-        var insideHud = captureHud(inside);
         giveTwoh(helper, outside, false);
         giveTwoh(helper, inside, false);
 
@@ -198,16 +187,14 @@ public final class TwohFistErasureGameTests {
         start(helper, inside);
         helper.assertValueEqual(TwohSoulEnergy.get(outside), 183L, "C5 opening outside Heaven costs 17 souls");
         helper.assertValueEqual(TwohSoulEnergy.get(inside), 199L, "C5 opening in own Heaven debits one soul");
-        assertHud(helper, outsideHud.getLast(), true, 3, false);
-        assertHud(helper, insideHud.getLast(), true, 1, true);
+        assertRunning(helper, outside, Map.of("fist_erase", 3L));
+        assertRunning(helper, inside, Map.of("fist_erase", 1L));
 
         helper.runAfterDelay(22, () -> {
             helper.assertValueEqual(TwohSoulEnergy.get(outside), 180L, "C5 renewal outside Heaven costs three souls");
             helper.assertValueEqual(TwohSoulEnergy.get(inside), 198L, "C5 renewal in own Heaven debits its carried soul");
-            helper.assertTrue(outsideHud.size() == 2 && insideHud.size() == 2,
-                    "C5 first renewal must publish an updated overtime payload in both places");
-            assertHud(helper, outsideHud.getLast(), true, 3, false);
-            assertHud(helper, insideHud.getLast(), true, 0, true);
+            assertRunning(helper, outside, Map.of("fist_erase", 3L));
+            assertRunning(helper, inside, Map.of("fist_erase", 0L));
             end(outside);
             end(inside);
             helper.assertTrue(RealmService.back(inside), "C5 fixture could not return from Heaven");
@@ -231,6 +218,7 @@ public final class TwohFistErasureGameTests {
         var ironGolem = helper.spawn(EntityType.IRON_GOLEM, ENTITY_POSITION);
         var snowGolem = helper.spawn(EntityType.SNOW_GOLEM, ENTITY_POSITION);
         var wolf = helper.spawn(EntityType.WOLF, ENTITY_POSITION);
+        TwohTestIsolation.of(helper).guard(villager, ironGolem, snowGolem).allow(zombie, wolf);
         wolf.tame(owner);
         var ownArrow = helper.spawn(EntityType.ARROW, ENTITY_POSITION);
         ownArrow.setOwner(owner);
@@ -426,15 +414,14 @@ public final class TwohFistErasureGameTests {
         var owner = new TwohMockPlayer(helper);
         giveTwoh(helper, unpaid, false);
         giveTwoh(helper, owner, false);
-        var unpaidHud = captureHud(unpaid);
         onTestEnd(helper, () -> {
             end(owner);
             end(unpaid);
         });
         TwohSoulEnergy.set(unpaid, 16);
         helper.assertTrue(TwohFistErasure.start(unpaid) == TwohFistErasure.Start.NO_SOULS
-                        && TwohSoulEnergy.get(unpaid) == 16 && unpaidHud.isEmpty(),
-                "O67 an unpaid opening must not start or publish a HUD");
+                        && TwohSoulEnergy.get(unpaid) == 16 && TwohFistErasure.pageProcess(unpaid) == null,
+                "O67 an unpaid opening must not start the process");
         TwohSoulEnergy.set(unpaid, 17);
         start(helper, unpaid);
         TwohSoulEnergy.set(owner, 400);
@@ -453,9 +440,114 @@ public final class TwohFistErasureGameTests {
         helper.runAfterDelay(22, () -> {
             helper.assertTrue(TwohFistErasure.processId(unpaid) == -1 && TwohSoulEnergy.get(unpaid) == 0,
                     "O67 the first unpaid second must stop the process without a negative balance");
-            assertHud(helper, unpaidHud.getLast(), false, 0, false);
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", batch = "twohFistErasureLifetime", timeoutTicks = 50)
+    public static void fistStopsAtPaidBoundary(GameTestHelper helper) {
+        var one = new TwohMockPlayer(helper);
+        var two = new TwohMockPlayer(helper);
+        var stand = giveTwoh(helper, one, true);
+        giveTwoh(helper, two, true);
+        onTestEnd(helper, () -> {
+            end(one);
+            end(two);
+        });
+        checkStrikeLimit(helper, one, stand, 2, 40);
+        checkStrikeLimit(helper, one, stand, Integer.MAX_VALUE, 1200);
+
+        TwohSoulEnergy.set(one, 100);
+        TwohSoulEnergy.set(two, 100);
+        writeTimedProcess(helper, one, "fist_erase", 1);
+        writeTimedProcess(helper, two, "fist_erase", 2);
+        long id = TwohFistErasure.processId(two);
+        helper.assertTrue(TwohSoulEnergy.get(one) == 83 && TwohSoulEnergy.get(two) == 83,
+                "Opening either fist must cost exactly 17 souls");
+        assertFistSample(helper, two, id, 40);
+        helper.runAfterDelay(21, () -> {
+            helper.assertTrue(TwohFistErasure.pageProcess(one) == null && TwohSoulEnergy.get(one) == 83,
+                    "The one-second fist must end in LevelTick.Post without buying another second");
+            helper.assertTrue(TwohFistErasure.processId(two) == id, "The two-second fist ended one second early");
+        });
+        helper.runAfterDelay(41, () -> {
+            helper.assertTrue(TwohFistErasure.pageProcess(two) == null && TwohSoulEnergy.get(two) == 80,
+                    "The two-second fist must end after exactly one renewal");
+            helper.succeed();
+        });
+    }
+
+    private static void checkStrikeLimit(GameTestHelper helper, ServerPlayer owner, StandEntity stand,
+            int holdSeconds, int lastTick) {
+        TwohSoulEnergy.set(owner, 1000);
+        writeTimedProcess(helper, owner, "fist_erase", holdSeconds);
+        var clock = owner.server.getWorldData().overworldData();
+        long now = clock.getGameTime();
+        var target = new ItemEntity(owner.level(), 0, 0, 0, new ItemStack(Items.STICK));
+        try {
+            clock.setGameTime(now + lastTick);
+            helper.assertTrue(TwohFistErasure.canEraseTarget(stand, target), "The last paid tick must permit a strike");
+            long balance = TwohSoulEnergy.get(owner);
+            clock.setGameTime(now + lastTick + 1);
+            helper.assertTrue(!TwohFistErasure.canEraseTarget(stand, target) && TwohSoulEnergy.get(owner) == balance
+                            && TwohFistErasure.pageProcess(owner) == null,
+                    "A strike past tick " + lastTick + " must neither erase nor renew before LevelTick.Post");
+        } finally {
+            clock.setGameTime(now);
+            end(owner);
+        }
+    }
+
+    @GameTest(template = "empty", batch = "twohFistErasureLifetime", timeoutTicks = 50)
+    public static void fistLeavesDimension(GameTestHelper helper) {
+        var owner = new TwohMockPlayer(helper);
+        giveTwoh(helper, owner, true);
+        onTestEnd(helper, () -> end(owner));
+        TwohSoulEnergy.set(owner, 100);
+        writeTimedProcess(helper, owner, "fist_erase", 2);
+        long first = TwohFistErasure.processId(owner);
+        helper.assertTrue(TwohFistErasure.end(owner, first), "The owner must be able to stop a timed fist early");
+        writeTimedProcess(helper, owner, "fist_erase", 2);
+        long second = TwohFistErasure.processId(owner);
+        helper.assertTrue(!TwohFistErasure.end(owner, first) && TwohFistErasure.processId(owner) == second,
+                "An earlier process ID must not stop a new timed fist");
+        NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerChangedDimensionEvent(owner, Level.OVERWORLD, Level.NETHER));
+        helper.assertTrue(TwohFistErasure.pageProcess(owner) == null, "A timed fist followed its owner across dimensions");
+        start(helper, owner);
+        assertFistSample(helper, owner, TwohFistErasure.processId(owner), -1);
+        NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerChangedDimensionEvent(owner, Level.NETHER, Level.OVERWORLD));
+        helper.assertTrue(TwohFistErasure.pageProcess(owner) == null, "An untimed fist survived the return trip");
+        helper.runAfterDelay(22, () -> {
+            helper.assertTrue(TwohSoulEnergy.get(owner) == 49, "An early stop charged more than the three openings");
+            helper.succeed();
+        });
+    }
+
+    static void writeTimedProcess(GameTestHelper helper, ServerPlayer owner, String operation, int seconds) {
+        var definition = OverwriteDefinitions.current().operation(TheWorldOverHeavenAddon.id(operation));
+        TwohOverwriteOrder.store(owner, new TwohOverwriteOrder(definition.id(), TargetMode.SELF,
+                definition.defaultMagnitude(), "", definition.defaultOption(), false, null), -1);
+        var loadout = TwohOvertimePreferences.get(owner).loadout();
+        loadout.getCompound("armed").putInt("hold_seconds", seconds);
+        TwohOvertimePreferences.setLoadout(owner, loadout);
+        var order = TwohOverwriteOrder.armed(owner);
+        helper.assertTrue(order != null, "The saved process order could not be loaded");
+        var result = TwohOverwriteWrites.write(owner, new TwohOverwriteRuntime.Bound(TargetKind.SELF, null, false),
+                new TargetRef(TargetKind.SELF, -1), order);
+        helper.assertValueEqual(result.code(), ResultCode.SUCCESS, "Failed to activate " + operation);
+    }
+
+    private static void assertFistSample(GameTestHelper helper, ServerPlayer owner, long id, long ticks) {
+        var row = TwohFistErasure.pageProcess(owner);
+        helper.assertTrue(row != null && row.id() == id && row.remainingTicks() == ticks,
+                "The fist's row lost its cast identity or remaining duration: " + row);
+    }
+
+    /** What the player's list of running processes says each takes a second. */
+    private static void assertRunning(GameTestHelper helper, ServerPlayer owner, Map<String, Long> souls) {
+        var rows = new HashMap<String, Long>();
+        TwohOverwriteView.processes(owner).forEach(row -> rows.put(row.kind().getPath(), row.costPerSecond()));
+        helper.assertValueEqual(rows, souls, "O67 the running processes and what each takes a second");
     }
 
     private static StandEntity giveTwoh(GameTestHelper helper, ServerPlayer owner, boolean summon) {
@@ -476,34 +568,6 @@ public final class TwohFistErasureGameTests {
 
     private static void end(ServerPlayer owner) {
         TwohFistErasure.end(owner, TwohFistErasure.processId(owner));
-    }
-
-    private static void assertHud(GameTestHelper helper, TwohOvertimePayload hud, boolean active, long cost, boolean realm) {
-        helper.assertTrue(hud.kind() == TwohOvertimePayload.Kind.FIST_ERASE && hud.active() == active
-                        && hud.costPerSecond() == cost && hud.realmPrice() == realm && hud.doublingPeriodSeconds() == 0
-                        && hud.secondsToDoubling() == 0 && hud.refund() == 0,
-                "O67 the fist HUD did not report a flat active or ended rate: " + hud);
-    }
-
-    private static List<TwohOvertimePayload> captureHud(ServerPlayer player) {
-        return capture(player, TwohOvertimePayload.class, hud -> hud.kind() == TwohOvertimePayload.Kind.FIST_ERASE);
-    }
-
-    private static <P extends CustomPacketPayload> List<P> capture(ServerPlayer player, Class<P> type, Predicate<P> filter) {
-        var result = new ArrayList<P>();
-        player.connection = new ServerGamePacketListenerImpl(player.server, player.connection.getConnection(), player,
-                CommonListenerCookie.createInitial(player.getGameProfile(), false)) {
-            @Override
-            public void send(Packet<?> packet, PacketSendListener listener) {
-                if (packet instanceof ClientboundCustomPayloadPacket custom && type.isInstance(custom.payload())) {
-                    P payload = type.cast(custom.payload());
-                    if (filter.test(payload)) {
-                        result.add(payload);
-                    }
-                }
-            }
-        };
-        return result;
     }
 
     private static void onTestEnd(GameTestHelper helper, Runnable cleanup) {

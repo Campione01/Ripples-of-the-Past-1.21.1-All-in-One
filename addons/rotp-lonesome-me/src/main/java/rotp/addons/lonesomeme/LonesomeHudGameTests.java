@@ -16,8 +16,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.lonesomeme.client.LonesomeHudRules;
 
 /**
- * R774: the rope gauge shows only with a rope out, right of the hotbar and under the subtitles; Arm View says how to
- * go back; the detached arm leaves pick-block to the body; a blocked destination has its refusal in every language.
+ * R774: the rope gauge shows only with a rope out, right of the hotbar and under the subtitles; the detached arm leaves
+ * pick-block to the body; a blocked destination has its refusal in every language.
  */
 @GameTestHolder(LonesomeMeAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -45,23 +45,13 @@ public final class LonesomeHudGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = LonesomeMeAddon.MOD_ID, timeoutTicks = 20)
-    public static void armViewAndClicksAreExplained(GameTestHelper helper) {
+    public static void theArmTakesClicksAndABlockedDestinationIsExplained(GameTestHelper helper) {
         helper.assertTrue(!LonesomeHudRules.cancelsClick(false, true, true), "the arm takes pick-block");
         helper.assertTrue(LonesomeHudRules.cancelsClick(false, true, false), "the arm lets attack and use through");
         helper.assertTrue(LonesomeHudRules.cancelsClick(true, false, true), "travel lets pick-block through");
-        helper.assertTrue(LonesomeHudRules.showArmView(false, true, 0), "Arm View is not announced");
-        helper.assertTrue(!LonesomeHudRules.showArmView(true, true, 1)
-                        && LonesomeHudRules.showArmView(true, true, LonesomeHudRules.REPEAT_TICKS)
-                        && !LonesomeHudRules.showArmView(true, false, 100),
-                "the Arm View line is not resent at its pace");
         for (String locale : LOCALES) {
-            JsonObject lang = lang(locale);
-            for (String key : List.of("rotp_lonesomeme.hud.arm_view.return_key", "rotp_lonesomeme.hud.arm_view.return_bar")) {
-                helper.assertTrue(lang.has(key) && lang.get(key).getAsString().contains("%s"), locale + " " + key);
-            }
-            helper.assertTrue(lang.has("rotp_lonesomeme.hud.arm_view.return")
-                            && lang.has("jojo.message.action_condition.lonesome_me_destination_blocked"),
-                    locale + " lacks the Arm View line or the blocked-destination refusal");
+            helper.assertTrue(lang(locale).has("jojo.message.action_condition.lonesome_me_destination_blocked"),
+                    locale + " lacks the blocked-destination refusal");
         }
         helper.succeed();
     }

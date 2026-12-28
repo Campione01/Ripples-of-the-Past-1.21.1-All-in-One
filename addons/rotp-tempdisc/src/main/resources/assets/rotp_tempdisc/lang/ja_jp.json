@@ -1,0 +1,7 @@
+{
+  "rotp_tempdisc.configuration.title": "RotP 一時借用スタンドのDISC設定",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "共通設定",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "一時借用スタンドのDISC設定",
+  "rotp_tempdisc.configuration.durationSeconds": "借用時間（秒）",
+  "rotp_tempdisc.configuration.cooldownSeconds": "借用後のクールダウン（秒）"
+}

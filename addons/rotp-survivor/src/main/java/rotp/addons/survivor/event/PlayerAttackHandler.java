@@ -5,6 +5,7 @@ import java.util.List;
 import rotp.addons.survivor.SurvivorAddon;
 import rotp.addons.survivor.util.AngerHelper;
 import rotp.addons.survivor.util.WetHelper;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
@@ -33,13 +34,13 @@ public final class PlayerAttackHandler {
             return;
         }
         double survivorRange = player.level().isRaining() ? RAIN_SURVIVOR_RANGE : BASE_SURVIVOR_RANGE;
-        boolean nearSurvivor = !player.level().getEntitiesOfClass(
-                Player.class, player.getBoundingBox().inflate(survivorRange), SurvivorAddon::isSurvivorUser).isEmpty();
+        boolean nearSurvivor = !SurvivorAddon.usersInRange(Player.class, player, survivorRange).isEmpty();
         if (!nearSurvivor) {
             return;
         }
         List<LivingEntity> targets = player.level().getEntitiesOfClass(
-                LivingEntity.class, player.getBoundingBox().inflate(TARGET_RANGE), e -> e != player && e.isAlive());
+                LivingEntity.class, player.getBoundingBox().inflate(TARGET_RANGE),
+                e -> e != player && e.isAlive() && !(e instanceof StandEntity));
         if (!targets.isEmpty()) {
             LivingEntity newTarget = targets.get(player.level().random.nextInt(targets.size()));
             event.setCanceled(true);

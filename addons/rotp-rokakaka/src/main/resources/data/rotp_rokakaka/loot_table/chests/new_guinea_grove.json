@@ -1,0 +1,29 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        { "type": "minecraft:item", "name": "rotp_rokakaka:grafting_tape" }
+      ]
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        { "condition": "rotp_rokakaka:site_loot", "roll": "crateSecondTapeChance" }
+      ],
+      "entries": [
+        { "type": "minecraft:item", "name": "rotp_rokakaka:grafting_tape" }
+      ]
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        { "condition": "rotp_rokakaka:site_loot", "roll": "grovePitChance" }
+      ],
+      "entries": [
+        { "type": "minecraft:item", "name": "rotp_rokakaka:rokakaka_pit" }
+      ]
+    }
+  ]
+}

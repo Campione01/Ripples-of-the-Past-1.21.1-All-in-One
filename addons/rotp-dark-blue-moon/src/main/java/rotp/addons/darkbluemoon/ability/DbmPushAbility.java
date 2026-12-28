@@ -3,6 +3,7 @@ package rotp.addons.darkbluemoon.ability;
 import javax.annotation.Nullable;
 
 import rotp.addons.darkbluemoon.util.DbmWater;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -51,7 +52,7 @@ public class DbmPushAbility extends DbmStandAction {
 
     /** Pushes what is around the Stand away from it; returns how many were pushed. */
     public static int push(Level level, StandEntity stand, LivingEntity user) {
-        AABB box = stand.getBoundingBox().inflate(RADIUS);
+        AABB box = stand.getBoundingBox().inflate(RADIUS * StandUserSize.of(stand).moveSizeScale());
         int pushed = 0;
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box)) {
             if (target == user || target instanceof StandEntity) {

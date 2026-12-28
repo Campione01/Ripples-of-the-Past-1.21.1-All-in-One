@@ -59,11 +59,35 @@ public final class YellowTemperanceNullificationGameTests {
         Cow nobody = cow(level, centre, null);
         Cow own = cow(level, centre, caster.getUUID());
         Cow outside = cow(level, far, UUID.randomUUID());
+        Cow layered = cow(level, centre, null);
+        Zombie second = EntityType.ZOMBIE.create(level);
+        FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "YTEroded"));
         try {
+            player.setPos(centre);
+            level.addNewPlayer(player);
+            ErosionService.applyPunch(player, caster);
+            ErosionService.remove(layered);
+            PowerClass.STAND.attachGet(caster).setStand(YellowTemperanceAddon.YELLOW_TEMPERANCE.get());
+            PowerClass.STAND.attachGet(second).setStand(YellowTemperanceAddon.YELLOW_TEMPERANCE.get());
+            ErosionService.applyPunch(layered, caster);
+            int first = layered.getEffect(YellowTemperanceAddon.EROSION).getAmplifier();
+            ErosionService.applyPunch(layered, second);
+            helper.assertTrue(layered.getEffect(YellowTemperanceAddon.EROSION).getAmplifier() > first
+                            && second.getUUID().equals(ErosionService.casterId(layered)),
+                    "Fixture: the second user's punch did not raise erosion");
+            var before = player.getEffect(YellowTemperanceAddon.EROSION);
+            helper.assertTrue(before != null, "Fixture: no erosion from the caster on the player");
             helper.assertTrue(another.hasEffect(YellowTemperanceAddon.EROSION)
                             && own.hasEffect(YellowTemperanceAddon.EROSION),
                     "Fixture: the erosion did not go on");
             StandNullificationEvent.post(caster, centre, 2.0D, DISABLER);
+            helper.assertTrue(layered.hasEffect(YellowTemperanceAddon.EROSION)
+                            && layered.getEffect(YellowTemperanceAddon.EROSION).getAmplifier() == first
+                            && caster.getUUID().equals(ErosionService.casterId(layered)),
+                    "The protected erosion did not return to its strength and owner");
+            helper.assertTrue(player.getEffect(YellowTemperanceAddon.EROSION) == before
+                            && caster.getUUID().equals(ErosionService.casterId(player)),
+                    "The generic clear took the caster's erosion from the player");
             helper.assertTrue(!another.hasEffect(YellowTemperanceAddon.EROSION)
                             && !another.getPersistentData().contains(ErosionService.CASTER_KEY),
                     "Another user's erosion in the box is still on");
@@ -77,10 +101,57 @@ public final class YellowTemperanceNullificationGameTests {
             LogUtils.getLogger().info("R773_YT_NULLIFY_PASS erosion");
         }
         finally {
+            PowerClass.STAND.attachGet(caster).setStand(null);
+            PowerClass.STAND.attachGet(second).setStand(null);
             another.discard();
             nobody.discard();
             own.discard();
+            layered.discard();
             outside.discard();
+            level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+        }
+        helper.succeed();
+    }
+
+    // A nullification of one target takes another's erosion off that target, whoever nullifies, itself too; the erosion
+    // the target put on somebody else stays.
+    @GameTest(template = "empty", templateNamespace = YellowTemperanceAddon.MOD_ID, batch = "yt_nullification_target",
+            timeoutTicks = 40)
+    public static void aFreedTargetLosesTheErosionAndKeepsItsOwnOnOthers(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        Zombie caster = EntityType.ZOMBIE.create(level);
+        caster.moveTo(centre.x, centre.y, centre.z, 0.0F, 0.0F);
+        Cow target = cow(level, centre, UUID.randomUUID());
+        Cow held = cow(level, centre, target.getUUID());
+        Cow self = null;
+        try {
+            helper.assertTrue(target.hasEffect(YellowTemperanceAddon.EROSION)
+                            && held.hasEffect(YellowTemperanceAddon.EROSION),
+                    "Fixture: the erosion did not go on");
+            StandNullificationEvent.postStandTarget(caster, target, DISABLER);
+            helper.assertTrue(!target.hasEffect(YellowTemperanceAddon.EROSION)
+                            && !target.getPersistentData().contains(ErosionService.CASTER_KEY),
+                    "The target of another user's nullification is still eroded");
+            helper.assertTrue(held.hasEffect(YellowTemperanceAddon.EROSION)
+                            && held.getPersistentData().hasUUID(ErosionService.CASTER_KEY),
+                    "The target's own erosion on another creature ended");
+
+            self = cow(level, centre, UUID.randomUUID());
+            held.getPersistentData().putUUID(ErosionService.CASTER_KEY, self.getUUID());
+            helper.assertTrue(self.hasEffect(YellowTemperanceAddon.EROSION), "Fixture: the second erosion did not go on");
+            StandNullificationEvent.postStandTarget(self, self, DISABLER);
+            helper.assertTrue(!self.hasEffect(YellowTemperanceAddon.EROSION),
+                    "One who nullifies for itself is still eroded");
+            helper.assertTrue(held.hasEffect(YellowTemperanceAddon.EROSION),
+                    "The nullifier's own erosion on another creature ended");
+        }
+        finally {
+            target.discard();
+            held.discard();
+            if (self != null) {
+                self.discard();
+            }
         }
         helper.succeed();
     }

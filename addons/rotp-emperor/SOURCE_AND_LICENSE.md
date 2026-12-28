@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-emperor`, mod id `rotp_zemperor`, version `1.3-port.18`.
+- Module: `rotp-emperor`, mod id `rotp_zemperor`, version `1.3-port.19`.
 - Original 1.16.5 add-on: `RotP-皇帝-1.2.0.jar` (RotP The Emperor, mod id `rotp_zemperor`), by Makuta Zeml, StandoByte; declared license: GNU GPL v3.0; SHA-256 `1304F3619295043672FD17C4A8AE6C6A737FB3000E1D1DBA7826EBEF950CDEC1`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-11); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -47,3 +47,37 @@ creative-tab surface.
 The full static blocker ledger is empty. Dedicated-server, two-client
 late-tracker, visibility/alpha, Iris, and Shoulder Surfing validation remain
 manual runtime checks and are not represented as static migration blockers.
+
+### Makuta Zeml's 1.21.1 Emperor (R775)
+
+At the owner's request the gun, its Stand icon and HUD icons, and the shooting
+poses are Makuta Zeml's own 1.21.1 Emperor, from his
+`ROTP Hermit Purple Addon-1.21.1-0.1.0.jar` (mod `ripplez_hp`), read as data
+and installed by `migration/author-1211-model/install_author_model.py`, which
+records every input and output:
+
+- the 17-element gun model, its display transforms and its 64×64 texture as
+  the Emperor item (his parent entry names no model and is dropped; the
+  override that hides the gun with the Stand stays this module's);
+- his Stand icon and the icons of the moves this module has (shot, burst,
+  the four target modes, set and clear target);
+- his shot and burst poses, played when a player fires the gun
+  (`EmperorShotAction`) and when a mob shoots or barrages
+  (`EmperorMobShotAbility`).
+
+Makuta Zeml also designed guided shots, guided rapid fire, bullet piloting,
+target selection in both directions, the manual lock and the firing-mode
+switch. This module implements those designs independently with its own
+Emperor item, controller, projectile and ROTP APIs. The pilot looks through
+the lead shot while the player stays in place. The existing Set Target and
+Clear Target actions share one lock. The exact ray takes priority over the
+older aim assist.
+
+The same GPL-3.0 reference JAR supplies the seven guided, mode and reverse
+target icons and the two shot sounds. The guided sound event uses mono
+44.1 kHz mixes of both recordings. The guided actions reuse the single and
+burst poses above.
+
+The donor rows of the replaced 1.16 copies
+stay in `META-INF/emperor-source-manifest.json` under
+`replaced_by_author_1211`, beside the files that replaced them.

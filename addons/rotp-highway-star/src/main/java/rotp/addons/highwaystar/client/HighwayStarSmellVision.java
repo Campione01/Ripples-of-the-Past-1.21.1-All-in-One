@@ -107,7 +107,7 @@ public final class HighwayStarSmellVision {
             return;
         }
         LivingEntity stand = findLivingByUuid(mc.level, standUuid);
-        float r = Math.max(currentRadius, MIN_RADIUS);
+        float r = Math.max(currentRadius, Math.min(MIN_RADIUS, maxRadius));
         boolean inRange = caster.distanceToSqr(entity) <= (double) r * r;
         if (!inRange && stand != null) {
             inRange = stand.distanceToSqr(entity) <= (double) r * r;

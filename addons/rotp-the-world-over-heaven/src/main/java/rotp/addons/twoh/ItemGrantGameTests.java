@@ -63,26 +63,56 @@ public final class ItemGrantGameTests {
 
     private ItemGrantGameTests() {}
 
+    @GameTest(template = "empty", batch = "twohItemGrants")
+    public static void aLastingEffectOnAnItemCostsAQuarterMoreThanTheLongestTimedOne(GameTestHelper helper) {
+        var server = ItemGrantService.serverSettings();
+        var ring = new ItemStack(Items.STICK);
+        var speed = List.of(effect("speed", 1));
+        helper.assertValueEqual(ItemGrantService.prepare(ring, Mode.AURA, speed, server.maxSeconds() * 20, server).cost(),
+                80L, "Ten minutes of Speed on an item");
+        helper.assertValueEqual(ItemGrantService.prepare(ring, Mode.AURA, speed, -1, server).cost(), 100L,
+                "Lasting Speed on an item");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", batch = "twohItems")
-    public static void b48DrinkGrantParticipatesInNeverConsumedCooldown(GameTestHelper helper) {
+    public static void b48ProtectedDrinkAppliesRewrittenGrantWithoutExtraCooldown(GameTestHelper helper) {
+        var cooldowns = new ItemCooldownTrace(helper);
+        var player = cooldowns.player;
         var potion = new ItemStack(Items.POTION);
         potion.set(DataComponents.POTION_CONTENTS, new PotionContents(Potions.SWIFTNESS));
-        potion.set(NeverConsumed.TYPE.get(), new NeverConsumed(UUID.randomUUID(), AUTHOR));
-        int original = NeverConsumedUse.potionCooldown(potion);
+        var grant = new NeverConsumed(UUID.randomUUID(), AUTHOR);
+        potion.set(NeverConsumed.TYPE.get(), grant);
         apply(helper, potion, Mode.MEAL, 12_000, effect("night_vision", 1));
-        helper.assertTrue(original < 12_000, "B48 the fixture's native drink effect is already the longest");
-        helper.assertValueEqual(NeverConsumedUse.potionCooldown(potion), 12_000,
-                "B48 preserved drink cooldown lost the longer meal grant");
         helper.assertValueEqual(potion.get(ItemGrantComponents.MEAL.get()).paidPerItem(), 280L,
                 "B48 a protected potion must charge the native permanent-price increase");
         helper.assertValueEqual(ItemGrantService.permanentUsePrice(potion, FULL), 600L,
                 "B48 retained native drink content must count its meal exactly once");
-        var rewrite = ItemGrantService.prepare(potion, Mode.MEAL, List.of(effect("regeneration", 1)), 600, FULL);
+        var expected = potion.copy();
+        eat(helper, player, potion);
+        var retained = player.getMainHandItem();
+        var nightVision = player.getEffect(MobEffects.NIGHT_VISION);
+        helper.assertTrue(ItemStack.matches(expected, retained) && player.hasEffect(MobEffects.MOVEMENT_SPEED)
+                        && nightVision != null && nightVision.getDuration() == 12_000,
+                "B48 the protected drink lost its stack, native effect or meal grant");
+        cooldowns.assertNone(Items.POTION);
+
+        var rewrite = ItemGrantService.prepare(retained, Mode.MEAL, List.of(effect("regeneration", 1)), 600, FULL);
         helper.assertTrue(rewrite.result() == Result.OK && rewrite.cost() == 1080
-                        && rewrite.plan().apply(potion, AUTHOR),
+                        && rewrite.plan().apply(retained, AUTHOR),
                 "B48 a protected potion rewrite must quote against its original native content");
-        helper.assertValueEqual(NeverConsumedUse.potionCooldown(potion), original,
-                "B48 a protected potion rewrite must remove the old meal from its cooldown");
+        player.removeEffect(MobEffects.MOVEMENT_SPEED);
+        player.removeEffect(MobEffects.NIGHT_VISION);
+        expected = retained.copy();
+        eat(helper, player, retained);
+        var regeneration = player.getEffect(MobEffects.REGENERATION);
+        helper.assertTrue(ItemStack.matches(expected, player.getMainHandItem())
+                        && grant.equals(player.getMainHandItem().get(NeverConsumed.TYPE.get()))
+                        && player.hasEffect(MobEffects.MOVEMENT_SPEED) && !player.hasEffect(MobEffects.NIGHT_VISION)
+                        && regeneration != null && regeneration.getDuration() == 600
+                        && !player.getInventory().contains(Items.GLASS_BOTTLE.getDefaultInstance()),
+                "B48 the rewrite must replace only the old effect and retain one protected potion without a bottle");
+        cooldowns.assertNone(Items.POTION);
         helper.succeed();
     }
 
@@ -192,7 +222,7 @@ public final class ItemGrantGameTests {
                 "The vanilla use entry point did not apply and consume the granted meal");
 
         var removed = ItemGrantService.prepare(stack, Mode.MEAL, List.of(), 0, FULL);
-        helper.assertTrue(removed.result() == Result.OK && removed.cost() == 1 && removed.plan().apply(stack, AUTHOR)
+        helper.assertTrue(removed.result() == Result.OK && removed.cost() == 0 && removed.plan().apply(stack, AUTHOR)
                         && ItemProperties.meal(stack).isEmpty() && !stack.has(DataComponents.FOOD)
                         && stack.getComponentsPatch().isEmpty(),
                 "Removing the grant did not restore the stick's absent FOOD and default patch");
@@ -648,8 +678,9 @@ public final class ItemGrantGameTests {
 
     private static void apply(GameTestHelper helper, ItemStack stack, Mode mode, int ticks, Effect... effects) {
         var edit = ItemGrantService.prepare(stack, mode, List.of(effects), ticks, FULL);
-        helper.assertTrue(edit.result() == Result.OK && edit.cost() >= 1 && edit.plan().apply(stack, AUTHOR),
-                "Could not apply an ordinary grant: " + edit.result());
+        boolean priced = effects.length == 0 ? edit.cost() == 0 : edit.cost() >= 1;
+        helper.assertTrue(edit.result() == Result.OK && priced && edit.plan().apply(stack, AUTHOR),
+                "Could not apply an ordinary grant: " + edit.result() + " for " + edit.cost());
     }
 
     private static void refuse(GameTestHelper helper, ItemStack stack, Mode mode, int ticks, Settings settings,

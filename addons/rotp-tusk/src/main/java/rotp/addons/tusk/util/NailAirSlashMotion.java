@@ -36,10 +36,6 @@ public final class NailAirSlashMotion {
     }
 
     public static int readyMask(LivingEntity player, TuskState state, HumanoidArm arm) {
-        if (state.getAct() == TuskAddon.ACT_1) {
-            return arm == HumanoidArm.RIGHT ? 31 : 0;
-        }
-
         int base = arm == player.getMainArm() ? 0 : 5;
         int mask = 0;
         for (int finger = 0; finger < 5; finger++) {

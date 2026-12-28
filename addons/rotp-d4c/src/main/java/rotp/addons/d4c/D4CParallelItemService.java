@@ -1,5 +1,8 @@
 package rotp.addons.d4c;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -399,7 +402,7 @@ public final class D4CParallelItemService {
                     D4CPhase2BSpec.ANNIHILATION_KILL_THRESHOLD,
                     D4CPhase2BSpec.ANNIHILATION_DAMAGE_FRACTION);
             // 1.16 GENERIC: armor bypassed, Resistance and creative apply
-            living.hurt(level.damageSources().generic(), damage);
+            Elements.hurtAs(living, DamageTypes.GENERIC, damage, null, null);
         }
     }
 }

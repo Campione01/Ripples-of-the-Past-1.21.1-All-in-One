@@ -49,10 +49,14 @@ public final class BeachBoyNullification {
         BeachBoyCollapse.effect().ifPresent(collapse -> clearEffect(event, collapse));
     }
 
-    /** Takes one effect off the creatures in range that are not players and not the caster's own. */
+    /**
+     * Takes one effect off the creatures in range that are not players and not the caster's own, and off the target of a
+     * target nullification, a player too (the core clears no players there).
+     */
     public static void clearEffect(StandNullificationEvent event, Holder<MobEffect> effect) {
         for (LivingEntity living : event.getLevel().getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                living -> !(living instanceof Player) && !event.isCastersOwn(living) && living.hasEffect(effect))) {
+                living -> (living == event.getTarget() || !(living instanceof Player) && !event.isCastersOwn(living))
+                        && living.hasEffect(effect))) {
             living.removeEffect(effect);
         }
     }

@@ -21,6 +21,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
@@ -69,11 +70,16 @@ public final class UltimateLiquidWalking {
         Double highestDistance = null;
         for (Vec3 point : points) {
             BlockPos corner = BlockPos.containing(point);
+            BlockGetter column = entity.level().isClientSide() ? entity.level() : entity.level().getChunkSource()
+                    .getChunkNow(corner.getX() >> 4, corner.getZ() >> 4);
+            if (column == null) {
+                continue;
+            }
             for (int i = 0; ; --i) {
                 // 1.16 new BlockPos(corner).add(0, i + fluidStepHeight, 0)
                 BlockPos landingPos = BlockPos.containing(
                         corner.getX(), corner.getY() + i + fluidStepHeight, corner.getZ());
-                FluidState landingState = entity.level().getFluidState(landingPos);
+                FluidState landingState = column.getFluidState(landingPos);
                 double distanceToFluidSurface =
                         landingPos.getY() + landingState.getOwnHeight() - entity.getY();
                 if (distanceToFluidSurface < originalDisplacement.y
@@ -104,9 +110,13 @@ public final class UltimateLiquidWalking {
             for (int x = minX; x < maxX; ++x) {
                 for (int y = minY; y < maxY; ++y) {
                     for (int z = minZ; z < maxZ; ++z) {
+                        BlockGetter column = level.isClientSide() ? level : level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                        if (column == null) {
+                            continue;
+                        }
                         mutable.set(x, y, z);
-                        FluidState fluidState = level.getFluidState(mutable);
-                        if (!fluidState.isEmpty() && fluidState.getHeight(level, mutable) + y >= box.minY) {
+                        FluidState fluidState = column.getFluidState(mutable);
+                        if (!fluidState.isEmpty() && fluidState.getHeight(column, mutable) + y >= box.minY) {
                             return true;
                         }
                     }

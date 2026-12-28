@@ -1,8 +1,13 @@
 package rotp.addons.catchtherainbow.util;
 
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.interplay.InterplayConfig;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 public final class RainExposure {
@@ -17,9 +22,16 @@ public final class RainExposure {
     private RainExposure() {}
 
     public static boolean isExposedToRain(Entity entity) {
-        if (entity == null
-                || entity.level() == null
-                || !entity.level().isRaining()) {
+        if (entity == null || entity.level() == null) {
+            return false;
+        }
+        // Local showers do not change the weather. The vanilla shoulder samples
+        // below must not extend a narrow field into a neighbouring block.
+        if (InterplayConfig.enabled("catch_rain_field")
+                && Interplay.fieldAt(entity.level(), entity.blockPosition(), Element.WATER)) {
+            return true;
+        }
+        if (!entity.level().isRaining()) {
             return false;
         }
 
@@ -32,7 +44,7 @@ public final class RainExposure {
                     Mth.floor(entity.getX() + offset[0]),
                     topY,
                     Mth.floor(entity.getZ() + offset[1]));
-            if (entity.level().isRainingAt(sample)) {
+            if (isRainingAt(entity.level(), sample)) {
                 return true;
             }
         }
@@ -41,6 +53,12 @@ public final class RainExposure {
                 Mth.floor(entity.getX()),
                 Mth.floor(bounds.minY),
                 Mth.floor(entity.getZ()));
-        return entity.level().isRainingAt(sample);
+        return isRainingAt(entity.level(), sample);
+    }
+
+    private static boolean isRainingAt(Level level, BlockPos sample) {
+        return (!(level instanceof ServerLevel server)
+                || server.getChunkSource().getChunkNow(sample.getX() >> 4, sample.getZ() >> 4) != null)
+                && level.isRainingAt(sample);
     }
 }

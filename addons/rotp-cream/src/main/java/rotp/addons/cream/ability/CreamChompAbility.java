@@ -1,5 +1,7 @@
 package rotp.addons.cream.ability;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModStatusEffects;
@@ -36,6 +38,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
@@ -81,6 +84,10 @@ public final class CreamChompAbility extends StandEntityAbility {
                         context, ".chompy", target.getName().getString());
     }
 
+    private static double chompRange(@Nullable LivingEntity user) {
+        return CreamSpec.CHOMP_RANGE * StandUserSize.stand(user).reachScale();
+    }
+
     // 1.16 getTranslatedName: the first living entity other than the user on a 4-block ray from the user's eyes,
     // whatever the Stand's reach, canAttack, teams or the void state; blocks do not hide it. The user's own Stand
     // is never pickable on its own client.
@@ -89,8 +96,9 @@ public final class CreamChompAbility extends StandEntityAbility {
         StandEntity ownStand = summonedStand(user);
         List<ActionTarget> hits = HitResultUtil.clipMultipleEntities(
                 user,
-                CreamSpec.CHOMP_RANGE,
-                entity -> entity instanceof LivingEntity && entity != user && entity != ownStand,
+                chompRange(user),
+                entity -> TargetContacts.owner(entity) instanceof LivingEntity living
+                        && living != user && living != ownStand,
                 0.0D,
                 0.0D);
         return hits.isEmpty() ? null : hits.get(0).getMainEntity();
@@ -151,10 +159,20 @@ public final class CreamChompAbility extends StandEntityAbility {
     @Nullable
     private Entity aimedEntity(
             LivingEntity user, @Nullable StandEntity stand) {
+        // Use the same synced limb for the condition and the task. The ordinary crosshair can miss
+        // a part that was still under the player's cursor when the press was sent.
+        LivingEntity observer = stand != null && ChompAction.hasAimTarget(stand) ? stand : user;
+        var aim = LivingComponentAction.getAim(observer);
+        if (aim != null && aim.isClientEntityMissing()) {
+            ActionTarget contact = aim.standAttackTarget(observer);
+            if (contact.getEntity() != contact.getMainEntity()) {
+                return contact.getEntity();
+            }
+        }
         ActionTarget aimed = overridePressedTarget(
                 user, crosshairTarget(user, stand));
         return aimed.getType() == ActionTarget.TargetType.ENTITY
-                ? aimed.getMainEntity()
+                ? aimed.getEntity()
                 : null;
     }
 
@@ -164,11 +182,12 @@ public final class CreamChompAbility extends StandEntityAbility {
         if (!ActionTargetRange.isEntityWithinRange(
                 stand != null ? stand : user,
                 entity,
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                        * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return ConditionCheck.createNegative("target_too_far");
         }
-        if (!(entity instanceof LivingEntity living)
-                || user.distanceTo(living) > CreamSpec.CHOMP_RANGE) {
+        if (!(TargetContacts.owner(entity) instanceof LivingEntity living)
+                || user.distanceTo(entity) > chompRange(user)) {
             return ConditionCheck.createNegative("no_target_chomp");
         }
         return ConditionCheck.noMessage(
@@ -213,26 +232,38 @@ public final class CreamChompAbility extends StandEntityAbility {
     protected boolean keepsTaskTargetType(
             StandEntity standEntity, ActionTarget target) {
         return target.getType() == ActionTarget.TargetType.ENTITY
-                && target.getEntity() instanceof LivingEntity;
+                && target.getMainEntity() instanceof LivingEntity
+                && withinChompRange(standEntity, target.getEntity());
     }
 
     @Override
-    protected boolean keepsTaskTargetEntity(
-            StandEntity standEntity, Entity entity) {
+    public boolean takesPressedTarget(StandEntity standEntity, ActionTarget target) {
+        return super.takesPressedTarget(standEntity, target)
+                && (target.getType() != ActionTarget.TargetType.ENTITY
+                        || withinChompRange(standEntity, target.getEntity()));
+    }
+
+    private static boolean withinChompRange(StandEntity standEntity, Entity entity) {
         LivingEntity user = standEntity.getUser();
         return user != null
                 && !CreamEntity.isInVoidState(user)
-                && user.distanceTo(entity) <= CreamSpec.CHOMP_RANGE
-                && super.keepsTaskTargetEntity(standEntity, entity);
+                && (entity == TargetContacts.owner(entity) || entity.isPickable())
+                && user.distanceTo(entity) <= chompRange(user);
     }
 
     public static final class ChompAction extends EntityActionInstance {
-        private LivingEntity target;
+        private Entity target;
         private boolean armed;
         private boolean chomped;
+        private float partPayment;
 
         public ChompAction(EntityActionType ability) {
             super(ability);
+        }
+
+        @Override
+        protected boolean usesStandAttackContacts() {
+            return true;
         }
 
         @Override
@@ -251,7 +282,7 @@ public final class CreamChompAbility extends StandEntityAbility {
                     actionTarget,
                     Math.min(0.5D, stand.getEffectiveRange()),
                     Math.min(
-                            CreamSpec.CHOMP_RANGE,
+                            chompRange(user),
                             stand.getMaxRange()));
             keepStandAimedAtTarget(actionTarget);
             aimAs = AimingEntity.STAND;
@@ -274,24 +305,39 @@ public final class CreamChompAbility extends StandEntityAbility {
             // 1.16 CreamChomp.standPerform stunned only the task's target, which StandEntityTask.keepTarget had
             // dropped for good on any tick it failed CreamChomp.checkTarget (4 blocks from the user), the windup's too
             Entity entity = getTaskTarget(level()).getEntity();
-            if (entity instanceof LivingEntity living
+            if (entity != null && TargetContacts.owner(entity) instanceof LivingEntity living
                     && canBeChomped(user, stand, living)) {
-                target = living;
+                target = entity;
                 armed = true;
-                target.addEffect(new MobEffectInstance(
+                living.addEffect(new MobEffectInstance(
                         ModStatusEffects.STUN,
                         CreamSpec.CHOMP_STUN_TICKS,
                         0,
                         false,
                         false));
+                // Chomp pays as soon as it arms a target, even if that target refuses the bite.
+                float before = power.getStamina();
+                StandAbilityStamina.consume(
+                        ability, power, CreamSpec.CHOMP_STAMINA, false);
+                if (entity != living) {
+                    partPayment = before - power.getStamina();
+                }
                 // 1.16 registered cream_chomp_start without a sounds.json
                 // entry and never played it: the bite is Chomp's one sound.
             }
-            // 1.16 StandEntityTask paid staminaCost(340) after standPerform,
-            // with or without a target; a short bar just drops to 0. With
-            // nothing armed the 20 perform ticks still ran, doing nothing
-            StandAbilityStamina.consume(
-                    ability, power, CreamSpec.CHOMP_STAMINA, false);
+            // An empty perform still runs its full duration without paying.
+        }
+
+        private void refundLostPart() {
+            if (chomped || partPayment <= 0.0F) {
+                return;
+            }
+            LivingEntity user = getPowerUser();
+            StandPower power = user != null ? StandPower.get(user) : null;
+            if (power != null) {
+                // A short bar may have paid less than the cost. Keep any regeneration since then.
+                power.setStamina(power.getStamina() + partPayment);
+            }
         }
 
         @Override
@@ -305,6 +351,7 @@ public final class CreamChompAbility extends StandEntityAbility {
             // 1.16 standTickPerform moved and bit only the task's target: one the task dropped is neither
             if (!level().isClientSide()
                     && getTaskTarget(level()).getEntity() != target) {
+                refundLostPart();
                 armed = false;
                 target = null;
                 return;
@@ -334,8 +381,8 @@ public final class CreamChompAbility extends StandEntityAbility {
                         stand.getSoundSource(),
                         1.0F,
                         1.0F);
-                // 1.16 CreamChomp.onTaskStopped set it only for a user not in Creative
                 StandPower power = StandPower.get(getPowerUser());
+                // 1.16 CreamChomp.onTaskStopped set it only for a user not in Creative
                 if (power != null && !power.isUserCreative()) {
                     power.setAbilityCooldown(
                             CreamAddon.CREAM_CHOMP_NAME,
@@ -346,8 +393,8 @@ public final class CreamChompAbility extends StandEntityAbility {
 
         private static boolean hasAimTarget(LivingEntity entity) {
             var aim = LivingComponentAction.getAim(entity);
-            return aim != null && aim.getTarget() != null
-                    && aim.getTarget().getType() != ActionTarget.TargetType.EMPTY;
+            return aim != null
+                    && aim.standAttackTarget(entity).getType() != ActionTarget.TargetType.EMPTY;
         }
 
         // The charge keeps its own timeline phase, so the windup after it
@@ -417,7 +464,7 @@ public final class CreamChompAbility extends StandEntityAbility {
         }
 
         private static void moveCream(
-                StandEntity stand, LivingEntity target) {
+                StandEntity stand, Entity target) {
             double distance = Math.max(
                     0.75D, target.getBbWidth() * 0.65D);
             stand.setPos(

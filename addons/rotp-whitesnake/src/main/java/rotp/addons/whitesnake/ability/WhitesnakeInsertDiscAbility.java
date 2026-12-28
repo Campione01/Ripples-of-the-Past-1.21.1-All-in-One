@@ -2,6 +2,7 @@ package rotp.addons.whitesnake.ability;
 
 import java.util.Iterator;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.powersystem.Power;
@@ -31,6 +32,7 @@ import rotp.core.util.functions.ItemUtil;
 
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.buffdisc.DiscItem;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -155,7 +157,7 @@ public final class WhitesnakeInsertDiscAbility extends StandEntityAbility {
         }
         if (!WhitesnakeRemoveMemoryDiscAbility.standMayTarget(
                 user, aimed.getEntity())) {
-            return ConditionCheck.NEGATIVE;
+            return ConditionCheck.createNegative("whitesnake_protected_effect");
         }
         return ConditionCheck.POSITIVE;
     }
@@ -205,8 +207,8 @@ public final class WhitesnakeInsertDiscAbility extends StandEntityAbility {
         target = HitResultUtil.clip(
                 user.getEyePosition(),
                 user.getLookAngle(),
-                TARGET_RANGE,
-                TARGET_RANGE,
+                targetRange(user),
+                targetRange(user),
                 level,
                 entity -> canUseAsTarget(entity, user),
                 user,
@@ -241,7 +243,11 @@ public final class WhitesnakeInsertDiscAbility extends StandEntityAbility {
             return false;
         }
         return target.getEntity().getBoundingBox().distanceToSqr(
-                user.getEyePosition()) <= TARGET_RANGE * TARGET_RANGE;
+                user.getEyePosition()) <= Mth.square(targetRange(user));
+    }
+
+    private static double targetRange(LivingEntity user) {
+        return TARGET_RANGE * StandUserSize.stand(user).rangeScale();
     }
 
     private static boolean isInStandRange(
@@ -252,7 +258,8 @@ public final class WhitesnakeInsertDiscAbility extends StandEntityAbility {
                 && ActionTargetRange.isEntityWithinRange(
                         ActionTargetRange.standPerformer(user),
                         target.getEntity(),
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(user).reachScale()));
     }
 
     public static final class InsertDiscAction
@@ -355,6 +362,10 @@ public final class WhitesnakeInsertDiscAbility extends StandEntityAbility {
             Iterator<MobEffectInstance> effects =
                     victim.getActiveEffects().iterator();
             if (!effects.hasNext()) {
+                if (user instanceof net.minecraft.world.entity.player.Player player) {
+                    player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
+                            "message.rotp_whitesnake.no_buff_to_extract"), true);
+                }
                 return;
             }
             MobEffectInstance effect = effects.next();

@@ -98,7 +98,8 @@ public final class RemoteBubbleAbility extends Ability {
             return;
         }
         var target = SoftAndWetPopTargeting.pick(
-                user.getEyePosition(), user.getLookAngle(), SoftAndWetPopTargeting.candidates(user));
+                user.getEyePosition(), user.getLookAngle(), SoftAndWetPopTargeting.candidates(user),
+                SoftAndWetPopTargeting.range(user));
         Entity entity = target.isPresent() ? level.getEntity(target.get().entityId()) : null;
         if (entity == null || !user.getUUID().equals(SoftAndWetPopTargeting.ownerOf(entity))) {
             return;

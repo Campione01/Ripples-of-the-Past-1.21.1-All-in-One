@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.purplehaze.PurpleHazeAddon;
@@ -74,7 +75,7 @@ public final class PurpleHazeCloudEntity extends Entity {
                 controller != null ? controller.getId() : -1);
         cloud.entityData.set(
                 SPREAD_SPEED,
-                Math.max(0.05F, spreadSpeed));
+                Math.max(0.05F, spreadSpeed) * StandUserSize.stand(owner).moveSizeScale());
         level.addFreshEntity(cloud);
         return cloud;
     }
@@ -82,7 +83,9 @@ public final class PurpleHazeCloudEntity extends Entity {
     @Override
     public void tick() {
         super.tick();
+        // 1.16 added the cloud's particles on the client, where it ticks too: no 16 packets a tick per watcher
         if (!(level() instanceof ServerLevel serverLevel)) {
+            addParticles();
             return;
         }
 
@@ -108,7 +111,18 @@ public final class PurpleHazeCloudEntity extends Entity {
                     field.id());
         }
 
+        int lifetime = serverLevel.isDay()
+                ? DAY_LIFETIME_TICKS
+                : NIGHT_LIFETIME_TICKS;
+        if (age >= lifetime) {
+            discard();
+        }
+    }
+
+    private void addParticles() {
+        UUID ownerUuid = getOwnerUuid();
         if (ownerUuid != null) {
+            double radius = getRadius();
             double horizontal =
                     radius
                             * (random.nextDouble()
@@ -118,25 +132,14 @@ public final class PurpleHazeCloudEntity extends Entity {
                     new PurpleHazeVirusParticleOptions(
                             getControllerId(),
                             ownerUuid);
-            serverLevel.sendParticles(
-                    particles,
-                    getX() + horizontal,
-                    getY() + vertical,
-                    getZ() + radius
-                            * (random.nextDouble()
-                                    - random.nextDouble()),
-                    8,
-                    0.12D,
-                    0.12D,
-                    0.12D,
-                    0.0D);
-        }
-
-        int lifetime = serverLevel.isDay()
-                ? DAY_LIFETIME_TICKS
-                : NIGHT_LIFETIME_TICKS;
-        if (age >= lifetime) {
-            discard();
+            double x = getX() + horizontal;
+            double y = getY() + vertical;
+            double z = getZ() + radius * (random.nextDouble() - random.nextDouble());
+            // Sample the old packet spread once per pair so the two particles start together.
+            for (int i = 0; i < 8; i++) {
+                particles.addPair(level(), x + random.nextGaussian() * 0.12D,
+                        y + random.nextGaussian() * 0.12D, z + random.nextGaussian() * 0.12D);
+            }
         }
     }
 

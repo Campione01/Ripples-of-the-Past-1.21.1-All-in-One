@@ -151,23 +151,42 @@ public final class WorldRuleCatalog extends SimplePreparableReloadListener<Map<R
                 .sorted(Comparator.comparing(file -> RULE_FILES.fileToId(file).toString()))
                 .toList();
         Map<ResourceLocation, WorldRuleDefinition> definitions = new LinkedHashMap<>();
+        Map<ResourceLocation, JsonObject> healing = new LinkedHashMap<>();
         for (ResourceLocation file : files) {
-            if (definitions.size() == MAX_DEFINITIONS) {
+            if (definitions.size() + healing.size() == MAX_DEFINITIONS) {
                 LOGGER.warn("[TWOH-WORLD-RULES] Skipping remaining rule files after {} definitions", MAX_DEFINITIONS);
                 break;
             }
             ResourceLocation id = RULE_FILES.fileToId(file);
             try {
-                WorldRuleDefinition rule = read(id, stacks.get(file));
-                if (rule != null) {
-                    definitions.put(id, rule);
+                JsonObject json = read(stacks.get(file));
+                if (json == null) {
+                    continue;
+                }
+                if (WorldRuleDefinition.heals(json)) {
+                    healing.put(id, json);
+                }
+                else {
+                    definitions.put(id, WorldRuleDefinition.fromJson(id, json, definitions));
                 }
             }
             catch (IOException | RuntimeException error) {
-                LOGGER.error("[TWOH-WORLD-RULES] Cannot load {}: {}", file, error.getMessage());
+                notLoaded(file, error);
             }
         }
+        healing.forEach((id, json) -> {
+            try {
+                definitions.put(id, WorldRuleDefinition.fromJson(id, json, definitions));
+            }
+            catch (RuntimeException error) {
+                notLoaded(RULE_FILES.idToFile(id), error);
+            }
+        });
         return java.util.Collections.unmodifiableMap(definitions);
+    }
+
+    private static void notLoaded(ResourceLocation file, Exception error) {
+        LOGGER.error("[TWOH-WORLD-RULES] Cannot load {}: {}", file, error.getMessage());
     }
 
     @Override
@@ -181,7 +200,7 @@ public final class WorldRuleCatalog extends SimplePreparableReloadListener<Map<R
     }
 
     @Nullable
-    private static WorldRuleDefinition read(ResourceLocation id, List<Resource> stack) throws IOException {
+    private static JsonObject read(List<Resource> stack) throws IOException {
         boolean disabled = false;
         for (Resource resource : stack.reversed()) {
             JsonObject json;
@@ -200,7 +219,7 @@ public final class WorldRuleCatalog extends SimplePreparableReloadListener<Map<R
             if (disabled) {
                 json.addProperty("enabled", false);
             }
-            return WorldRuleDefinition.fromJson(id, json);
+            return json;
         }
         return null;
     }

@@ -11,7 +11,9 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.world.ContainerHelper;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -111,6 +113,34 @@ public final class ScarySourceAbilityInputGameTests {
                 });
             });
         });
+    }
+
+    // An order aims within 32 blocks at size 1; the user's body size scales it.
+    @GameTest(template = "empty", batch = "scary_order_aim_size", timeoutTicks = GameTestChunkTickets.WAIT_TICKS + 40)
+    public static void anOrderAimsByTheUsersBodySize(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            Fixture f = new Fixture(h, "OrderAimSize");
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                f.owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean near = orderTakes(f, 27);
+                boolean far = orderTakes(f, 38);
+                h.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                        + " the order aimed at a cow 27 blocks up: " + near + ", 38 blocks up: " + far);
+            }
+            h.succeed();
+        });
+    }
+
+    private static boolean orderTakes(Fixture f, double up) {
+        var cow = EntityType.COW.create(f.level);
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        cow.setPos(f.owner.getEyePosition().add(0, up, 0));
+        f.helper.assertTrue(f.level.addFreshEntity(cow), "Could not add the aimed cow");
+        ScaryMakeDinosaurGameTests.aim(f, cow.getBoundingBox().getCenter());
+        boolean taken = OrderAim.entity(f.owner, LivingEntity.class::isInstance) == cow;
+        cow.discard();
+        return taken;
     }
 
     private static ScaryDinosaurEntity chestDinosaur(Fixture f, BlockPos pos) {

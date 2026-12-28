@@ -28,6 +28,7 @@ import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.entity.SteelBallEntity;
 import rotp.addons.spin.power.SpinCharge;
 import rotp.addons.spin.power.SpinData;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.ChatFormatting;
 
@@ -84,7 +85,7 @@ public class SteelBallItem extends Item {
     public static boolean throwFromHand(ServerLevel level, Player player, InteractionHand hand, double charge,
             BallTechnique technique) {
         ItemStack held = player.getItemInHand(hand);
-        if (!(held.getItem() instanceof SteelBallItem) || held.isEmpty()) {
+        if (!(held.getItem() instanceof SteelBallItem) || held.isEmpty() || TimeStopRestrictions.isHeldByAbsoluteStop(player)) {
             return false;
         }
         if (!throwBall(level, player, held.copyWithCount(1), false, charge, technique)) {

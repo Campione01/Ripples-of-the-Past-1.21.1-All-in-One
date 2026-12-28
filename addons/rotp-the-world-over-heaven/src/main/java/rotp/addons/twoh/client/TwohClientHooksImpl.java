@@ -3,11 +3,18 @@ package rotp.addons.twoh.client;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import javax.annotation.Nullable;
+
+import com.mojang.logging.LogUtils;
+
+import org.slf4j.Logger;
 
 import rotp.addons.twoh.client.canonfx.armament.ArmamentFx;
 import rotp.addons.twoh.client.canonfx.blink.StandBlinkFx;
@@ -20,9 +27,7 @@ import rotp.addons.twoh.client.env.EnvSync;
 import rotp.addons.twoh.client.fx.AscensionFx;
 import rotp.addons.twoh.client.fx.TimeInteractionFx;
 import rotp.addons.twoh.client.hud.Armament;
-import rotp.addons.twoh.client.hud.CorpseLines;
 import rotp.addons.twoh.client.hud.CorpsePower;
-import rotp.addons.twoh.client.hud.TimeImmunityHud;
 import rotp.addons.twoh.client.morph.ui.MorphRowState;
 import rotp.addons.twoh.client.overwrite.BlackHoleForward;
 import rotp.addons.twoh.client.overwrite.BlackHoleText;
@@ -32,18 +37,17 @@ import rotp.addons.twoh.client.overwrite.CorpseCaps;
 import rotp.addons.twoh.client.overwrite.CorpseLimitText;
 import rotp.addons.twoh.client.overwrite.ItemPricing;
 import rotp.addons.twoh.client.overwrite.MarkToggle;
+import rotp.addons.twoh.client.overwrite.EnchantmentChoice;
+import rotp.addons.twoh.client.overwrite.OwCells;
 import rotp.addons.twoh.client.overwrite.OwCodes;
 import rotp.addons.twoh.client.overwrite.OwCodes.CrosshairKind;
 import rotp.addons.twoh.client.overwrite.OwCodes.DeadCategory;
 import rotp.addons.twoh.client.overwrite.OwCodes.Group;
 import rotp.addons.twoh.client.overwrite.OwCodes.Kind;
-import rotp.addons.twoh.client.overwrite.OwCodes.OvertimeKind;
 import rotp.addons.twoh.client.overwrite.OwCodes.ResultCode;
 import rotp.addons.twoh.client.overwrite.OwCodes.StateCode;
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
-import rotp.addons.twoh.client.overwrite.OwHud;
 import rotp.addons.twoh.client.overwrite.OwPrefs;
-import rotp.addons.twoh.client.overwrite.OwInput;
 import rotp.addons.twoh.client.overwrite.OwItems;
 import rotp.addons.twoh.client.overwrite.BodySize;
 import rotp.addons.twoh.client.overwrite.OwModel;
@@ -52,6 +56,7 @@ import rotp.addons.twoh.client.overwrite.OwQuotes;
 import rotp.addons.twoh.client.overwrite.OwRequests;
 import rotp.addons.twoh.client.overwrite.OwRows;
 import rotp.addons.twoh.client.overwrite.OwState;
+import rotp.addons.twoh.client.overwrite.OwText;
 import rotp.addons.twoh.client.overwrite.RacePageState;
 import rotp.addons.twoh.client.overwrite.WriteReceipts;
 import rotp.addons.twoh.client.overwrite.RealmSize;
@@ -59,12 +64,23 @@ import rotp.addons.twoh.client.overwrite.StartRefusal;
 import rotp.addons.twoh.client.overwrite.WorldModel;
 import rotp.addons.twoh.client.overwrite.WorldPricing;
 import rotp.addons.twoh.client.overwrite.fx.OwFx;
+import rotp.addons.twoh.client.overwrite.inplace.OverwritePress;
+import rotp.addons.twoh.client.overwrite.inplace.QuickStrip;
+import rotp.addons.twoh.client.overwrite.inplace.TargetLines;
+import rotp.addons.twoh.client.overwrite.page.PageLines;
 import rotp.addons.twoh.client.overwrite.page.PageRenewal;
 import rotp.addons.twoh.client.overwrite.page.StandIcons;
 import rotp.addons.twoh.client.overwrite.page.StandOps;
+import rotp.addons.twoh.client.overwrite.page.TruthPageScreen;
+import rotp.addons.twoh.client.overwrite.past.KnownPast;
+import rotp.addons.twoh.client.overwrite.past.PastSentences;
+import rotp.addons.twoh.client.overwrite.placed.PlacedLooks;
+import rotp.addons.twoh.client.overwrite.quick.QuickWrites;
 import rotp.addons.twoh.client.overwrite.race.RaceModel;
 import rotp.addons.twoh.client.overwrite.race.RaceStore;
 import rotp.addons.twoh.client.realm.HeavenRealmReceiver;
+import rotp.addons.twoh.client.selfoverwrite.SelfOverwriteShows;
+import rotp.addons.twoh.net.AnnihilationPayload;
 import rotp.addons.twoh.net.ArmamentPayload;
 import rotp.addons.twoh.net.AscensionFxPayload;
 import rotp.addons.twoh.net.AuraArmorPayload;
@@ -73,10 +89,13 @@ import rotp.addons.twoh.net.ConversionCarrierPayload;
 import rotp.addons.twoh.net.CorpsePowerPayload;
 import rotp.addons.twoh.net.DiaryCuePayload;
 import rotp.addons.twoh.net.DiaryStatusPayload;
+import rotp.addons.twoh.net.FormKindsPayload;
 import rotp.addons.twoh.net.GrabBlinkPositionPayload;
 import rotp.addons.twoh.net.GrabInPlacePayload;
 import rotp.addons.twoh.net.InitialMarkFxPayload;
+import rotp.addons.twoh.net.ItemPicture;
 import rotp.addons.twoh.net.OverwriteArmedPayload;
+import rotp.addons.twoh.net.OverwriteCellPayloads;
 import rotp.addons.twoh.net.OverwriteChargeV2Payload;
 import rotp.addons.twoh.net.OverwriteClientPayloads;
 import rotp.addons.twoh.net.OverwriteCreatablePayload;
@@ -89,23 +108,30 @@ import rotp.addons.twoh.net.OverwriteWire;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
 import rotp.addons.twoh.net.OverwriteZoneStopPayload;
 import rotp.addons.twoh.net.OverwritesPayload;
+import rotp.addons.twoh.net.PastPayloads;
+import rotp.addons.twoh.net.PressUnderWay;
 import rotp.addons.twoh.net.ProjectileStasisPayload;
 import rotp.addons.twoh.net.RaceOverwritePayloads;
 import rotp.addons.twoh.net.RealmFxPayload;
 import rotp.addons.twoh.net.RealmRadiusPayload;
 import rotp.addons.twoh.net.ScarcityPayload;
+import rotp.addons.twoh.net.SelfOverwritePayload;
+import rotp.addons.twoh.net.SlotPricesPayload;
 import rotp.addons.twoh.net.SoulEnergyPayload;
 import rotp.addons.twoh.net.StandFullPowerPayload;
-import rotp.addons.twoh.net.TimeImmunityPayload;
 import rotp.addons.twoh.net.TouchMarksPayload;
 import rotp.addons.twoh.net.TouchMarksV2Payload;
+import rotp.addons.twoh.net.TouchPress;
 import rotp.addons.twoh.net.TrueHitPayload;
 import rotp.addons.twoh.net.TwohClientHooks;
-import rotp.addons.twoh.net.TwohOvertimePayload;
 import rotp.addons.twoh.net.WorldZonesPayload;
+import rotp.addons.twoh.overwrite.Looks;
 import rotp.addons.twoh.overwrite.OverwriteAvailability;
 import rotp.addons.twoh.overwrite.OverwriteCost;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
+import rotp.addons.twoh.overwrite.block.ChunkLooks;
+import rotp.addons.twoh.overwrite.conversion.ConversionResult;
+import rotp.addons.twoh.overwrite.conversion.FormAnswers;
 import rotp.addons.twoh.overwrite.limits.CorpseLimitsPayload;
 import rotp.addons.twoh.overwrite.race.RaceChange;
 import rotp.addons.twoh.overwrite.race.RaceJobs;
@@ -115,19 +141,35 @@ import rotp.addons.twoh.worldrules.WorldRuleDefinition;
 import rotp.addons.twoh.worldrules.WorldRuleEnvironmentPayload;
 import rotp.addons.twoh.worldrules.WorldRulePreview;
 import rotp.addons.twoh.worldrules.WorldRuleViews;
+import rotp.core.api.stand.StandSlots;
+import rotp.core.api.world.DimensionNames;
+import rotp.core.client.input.InputHandler;
+import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 
@@ -138,21 +180,20 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * here into the client's own model (OwModel, OwState).
  */
 final class TwohClientHooksImpl implements TwohClientHooks {
-    /** The definitions' wire version (overwrite_defs, overwrite_arm and the page at 5 or above). */
-    private static final int WIRE_VERSION = 5;
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int WIRE_VERSION = 8;
+    private static final ResourceLocation FORBID = rotp.addons.twoh.TheWorldOverHeavenAddon.id("will_forbid");
+    private static final ResourceLocation FORM = rotp.addons.twoh.TheWorldOverHeavenAddon.id("form");
+    private static final ResourceLocation ENCHANT = rotp.addons.twoh.TheWorldOverHeavenAddon.id("item_enchant");
 
-    // the synced catalogue as the server's shared classes read it: availability, charge time and world prices
+    // the synced catalogue as the server's shared classes read it: availability and world prices
     private static List<OverwriteOperationDefinition> definitions = List.of();
     private static OverwriteAvailability.Rules rules = OverwriteAvailability.Rules.DEFAULT;
-    private static OverwriteCost cost = OverwriteCost.DEFAULT;
     private static Map<ResourceLocation, WorldRuleViews.PriceDefinition> worldPrices = Map.of();
-    private static WorldRuleViews.PricingSettings worldPricing = new WorldRuleViews.PricingSettings(0.1, 1.0);
-    /** The latest overwrite_armed: the waiting assignments, which the rows' waiting tags and prices read. */
-    private static List<OwModel.Assignment> assignments = List.of();
-    private static boolean assignmentsKnown;
-    private static int armedSlot = -1;
-    /** touch_marks as the server keeps them: a reset replaces them, a delta removes ids, then upserts. */
-    private static final Map<Integer, TouchMarksV2Payload.Mark> MARKS = new LinkedHashMap<>();
+    /** What the prices of world rules go by besides the rule, as the page last told it: he is in his own Heaven, the settings. */
+    private static boolean inOwnHeaven;
+    private static WorldRuleViews.PricingSettings pricing = new WorldRuleViews.PricingSettings(0.1, 1.0);
+    private static final PressUnderWay TOUCH = new PressUnderWay();
     /** This session's Stand rows by index, kept after a row goes so a late TARGET_LOST can still name it. */
     private static final Map<Integer, Component> STAND_NAMES = new HashMap<>();
 
@@ -169,6 +210,12 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             return true;
         });
         OwQuotes.quotable(TwohClientHooksImpl::quotable);
+        OwCells.install((kind, row) -> {
+            var page = OwState.page();
+            var connection = Minecraft.getInstance().getConnection();
+            if (page == null || connection == null || !connection.hasChannel(OverwriteCellPayloads.Watch.TYPE)) return;
+            PacketDistributor.sendToServer(new OverwriteCellPayloads.Watch(page.nonce(), wireRef(kind, row)));
+        });
         OwPricing.install(new Pricer());
         ItemPricing.install(new ItemPricer());
         WorldPricing.install(new WorldPricer());
@@ -182,6 +229,21 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             PacketDistributor.sendToServer(new rotp.addons.twoh.net.AttributeEditorPayloads.Query(nonce, requestId,
                     wireRef(kind, row)));
             return true;
+        });
+        KnownPast.install((nonce, requestId, kind, row, whole) -> {
+            ClientPacketListener connection = Minecraft.getInstance().getConnection();
+            if (connection != null && connection.hasChannel(PastPayloads.Query.TYPE)) {
+                PacketDistributor.sendToServer(new PastPayloads.Query(nonce, requestId, wireRef(kind, row), whole));
+            }
+        });
+    }
+
+    @Override
+    public void overwritePast(PastPayloads.Past payload) {
+        onMain(() -> {
+            if (Minecraft.getInstance().player != null) {
+                KnownPast.accept(payload, Minecraft.getInstance().player.getUUID());
+            }
         });
     }
 
@@ -213,8 +275,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     // ---------------------------------------------------------------------------------------------- existing
     @Override
     public void soulEnergy(SoulEnergyPayload payload) {
-        onMain(() -> TwohClientState.acceptSoulEnergy(payload.value(), payload.delta(), payload.drainPerSecond(),
-                payload.ticksToDoubling()));
+        onMain(() -> TwohClientState.acceptSoulEnergy(payload.value(), payload.delta()));
     }
 
     @Override
@@ -228,29 +289,9 @@ final class TwohClientHooksImpl implements TwohClientHooks {
      */
     @Override
     public void touchMarks(TouchMarksV2Payload payload) {
-        boolean enabled = payload.marksEnabled();
-        boolean reset = payload.reset();
-        List<Integer> removed = List.copyOf(payload.removedIds());
-        List<TouchMarksV2Payload.Mark> marks = List.copyOf(payload.marks());
         onMain(() -> {
-            MarkToggle.received(enabled, reset);
-            if (reset) {
-                MARKS.clear();
-            }
-            removed.forEach(MARKS::remove);
-            for (TouchMarksV2Payload.Mark m : marks) {
-                MARKS.put(m.entityId(), m);
-            }
-            int[] ids = new int[MARKS.size()];
-            boolean[] waiting = new boolean[ids.length];
-            boolean[] realm = new boolean[ids.length];
-            int i = 0;
-            for (TouchMarksV2Payload.Mark m : MARKS.values()) {
-                ids[i] = m.entityId();
-                waiting[i] = m.pending();
-                realm[i++] = m.realmBound();
-            }
-            TwohClientState.acceptMarks(ids, waiting, realm);
+            MarkToggle.received(payload.marksEnabled());
+            TwohClientState.acceptMarks(payload);
         });
     }
 
@@ -263,7 +304,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     @Override
     public void ascensionFx(AscensionFxPayload payload) {
         onMain(() -> AscensionFx.start(payload.userId(), payload.standId(), payload.startGameTime(),
-                payload.durationTicks()));
+                payload.durationTicks(), payload.rite()));
     }
 
     @Override
@@ -273,8 +314,38 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
     /** Called inside the core's key handling on this thread: the key it just pressed must be read now. */
     @Override
-    public void quickWheel() {
-        OwInput.quickWheelPressed();
+    public void quickWheel(LivingEntity user) {
+        if (user == Minecraft.getInstance().player) {
+            QuickStrip.pressed(InputHandler.lastActionKey);
+        }
+    }
+
+    @Override
+    public void overwriteKey(LivingEntity user) {
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer player = minecraft.player;
+        if (player != null && user == player) {
+            // the core sends the packet right after this call, and the network thread keeps the order it is given
+            var network = player.connection.getConnection().channel().eventLoop();
+            TOUCH.made(OverwritePress.PRESS.key(OwState.speaking()),
+                    gone -> minecraft.tell(() -> network.execute(gone)));
+        }
+    }
+
+    @Override
+    public TouchPress touchPress(LivingEntity user) {
+        TouchPress pressed = TOUCH.read();
+        return pressed != null ? pressed : TwohClientHooks.super.touchPress(user);
+    }
+
+    @Override
+    public void slotPrices(SlotPricesPayload payload) {
+        onMain(() -> QuickWrites.answered(payload));
+    }
+
+    @Override
+    public boolean speaking(LivingEntity user) {
+        return user == Minecraft.getInstance().player && OwState.speaking();
     }
 
     /**
@@ -298,29 +369,21 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     }
 
     /**
-     * Backend 12.2 and ADDENDUM-50 3.4: the Saint's Corpse parts he has, for the pips beside the soul count and the
-     * action-bar line when one comes or goes; at full power, his rifts. The workspace's own state keeps it too.
+     * Backend 12.2 and ADDENDUM-50 3.4: the Saint's Corpse parts he has, for the pips beside the soul count; at full
+     * power, his rifts. The workspace's own state keeps it too.
      */
     @Override
     public void corpsePower(CorpsePowerPayload payload) {
         onMain(() -> {
             TwohClientState.acceptCorpsePower(payload);
-            int before = CorpsePower.mask();
-            CorpsePower.Change change = CorpsePower.accept(payload.parts(), payload.fullPower(), payload.partMask());
-            if (change != null) {
-                // changes a moment apart make one line (pass H1-D11)
-                CorpsePower.Change line = CorpseLines.merge(before, CorpsePower.mask(), net.minecraft.Util.getMillis());
-                if (line != null) {
-                    OwHud.say(line.line(), false);
-                }
-            }
+            CorpsePower.accept(payload.parts(), payload.fullPower(), payload.partMask());
             CanonForward.corpse(payload.fullPower(), CanonForward.STATE);
         });
     }
 
     /**
      * ADDENDUM-50 section 4: a holder's Heaven Armament: its picture (the effects lane's ArmamentFx) for everyone, and
-     * for the local player the HUD's icon and lines.
+     * for the local player the HUD's icon.
      */
     @Override
     public void armament(ArmamentPayload payload) {
@@ -332,14 +395,13 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                         payload.remainingTicks(), now);
                 TwohCastPoses.armament(payload, minecraft.level);
             }
-            boolean local = minecraft.player != null && minecraft.player.getId() == payload.userEntityId();
-            String line = Armament.accept(payload.userEntityId(), payload.active(), payload.permanent(),
-                    payload.remainingTicks(), now, local);
-            if (line != null) {
-                Armament.Entry entry = Armament.of(payload.userEntityId(), now);
-                OwHud.say(Component.translatable(line, entry != null ? entry.secondsLeft(now) : 0), false);
-            }
+            Armament.accept(payload.userEntityId(), payload.active(), payload.permanent(), payload.remainingTicks(), now);
         });
+    }
+
+    @Override
+    public void annihilation(AnnihilationPayload payload) {
+        onMain(() -> rotp.addons.twoh.client.overwrite.fx.EraseFx.accept(payload));
     }
 
     @Override
@@ -376,6 +438,11 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     }
 
     @Override
+    public void placedLooks(LevelChunk chunk, ChunkLooks before, ChunkLooks now) {
+        PlacedLooks.changed(chunk, before, now);
+    }
+
+    @Override
     public void morphSpecies(rotp.addons.twoh.overwrite.conversion.species.MorphSpeciesPayload payload) {
         onMain(() -> rotp.addons.twoh.client.morph.MorphClientState.accept(payload));
     }
@@ -404,17 +471,14 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         onMain(() -> ProjectileStasisClient.accept(payload));
     }
 
-    /** Batch 4: other users' time powers he is immune to, read out beside the soul count. */
-    @Override
-    public void timeImmunity(TimeImmunityPayload payload) {
-        onMain(() -> TimeImmunityHud.accept(payload.effects()));
-    }
-
     /** C8: the server's own overtime and Heaven choices (at login, on respawn and after each change). */
     @Override
     public void overwritePrefsState(rotp.addons.twoh.net.OverwritePrefsStatePayload payload) {
-        onMain(() -> rotp.addons.twoh.client.overwrite.page.PrefsPanel.serverState(payload.autoOvertime(),
-                payload.autoRealmOvertime(), payload.realmPermanent()));
+        onMain(() -> {
+            rotp.addons.twoh.client.overwrite.page.PrefsPanel.serverState(payload.autoOvertime(),
+                    payload.autoRealmOvertime());
+            OwPrefs.acceptHolds(payload.holds());
+        });
     }
 
     /** The black hole's terrain debris (black_hole_debris v1): into the view the opaque stage draws. */
@@ -433,29 +497,39 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     @Override
     public void corpseLimits(CorpseLimitsPayload payload) {
         onMain(() -> {
+            if (!payload.equals(OwState.corpseLimits())) OwQuotes.invalidate();
             OwState.acceptCorpseLimits(payload);
             CorpseLimitText.accept(payload.operations());
         });
     }
 
-    /** ADDENDUM-57: the race details of the page's target (race-details-2). */
+    /** ADDENDUM-57: the race details of the page's target (race-details-3). */
     @Override
     public void raceDetails(RaceOverwritePayloads.Details payload) {
-        RaceModel.Details details = raceDetails(payload.data());
         OwCodes.TargetKind kind = kind(payload.target().kind());
         int row = row(payload.target());
         onMain(() -> {
             RacePageState.accept(payload);
-            RaceStore.acceptDetails(payload.nonce(), kind, row, details);
+            RaceStore.acceptDetails(payload.nonce(), kind, row, raceDetails(payload.data(), raceBody(payload.target())));
         });
     }
 
-    /** ADDENDUM-57: a quote, an arming or a charge step for the page's target. */
+    /** Whose details these are, if he is here: they are asked for oneself or for a mark. */
+    @Nullable
+    private static Entity raceBody(OverwriteWire.TargetRef target) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (target.kind() == OverwriteWire.TargetKind.SELF) return minecraft.player;
+        var page = OwState.page();
+        return page == null || minecraft.level == null ? null
+                : page.mark(target.row()).map(mark -> minecraft.level.getEntity(mark.entityId())).orElse(null);
+    }
+
+    /** ADDENDUM-57: a quote for the page's target, or the answer to a write on it. */
     @Override
     public void raceStatus(RaceOverwritePayloads.Status payload) {
         RaceModel.Quote quote = new RaceModel.Quote(RaceModel.Phase.valueOf(payload.phase().name()),
-                RaceModel.Code.valueOf(payload.code().name()), payload.souls(), payload.ticks(), payload.held(),
-                payload.affordable(), payload.archived(), payload.beneficial(), fields(payload.values()));
+                RaceModel.Code.valueOf(payload.code().name()), payload.souls(), payload.affordable(), payload.archived(),
+                payload.beneficial(), fields(payload.values()));
         OwCodes.TargetKind kind = kind(payload.target().kind());
         int row = row(payload.target());
         onMain(() -> {
@@ -465,12 +539,12 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     }
 
     /**
-     * race-details-2 in the page's shape: the race now and its live
+     * race-details-3 in the page's shape: the race now and its live
      * training (currentTraining), the races it may become, the reader's kept-aside trainings, its weaknesses, the
      * reader's own writes he may restore, and each occupied Stand slot (standSlots: slot, power, xp, resolve and the
-     * moves with their trainingKey, name, percent and writable).
+     * moves with their trainingKey, percent and writable, named here by moveName).
      */
-    static RaceModel.Details raceDetails(RaceJobs.TargetData data) {
+    private static RaceModel.Details raceDetails(RaceJobs.TargetData data, @Nullable Entity body) {
         List<RaceModel.Archive> archives = new ArrayList<>();
         for (RaceJobs.Archive a : data.archives()) {
             archives.add(new RaceModel.Archive(a.power(), fields(a.values())));
@@ -496,15 +570,39 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         }
         List<RaceModel.StandSlot> stands = new ArrayList<>();
         for (RaceJobs.StandTraining s : data.standSlots()) {
+            StandPower power = body instanceof LivingEntity user ? StandSlots.power(user, s.slot()) : null;
+            boolean known = power != null && power.getPowerType() != null && power.getPowerType().getId().equals(s.power());
             List<RaceModel.Skill> skills = new ArrayList<>();
             for (RaceJobs.AbilityTraining a : s.abilities()) {
-                skills.add(new RaceModel.Skill(a.ability(), a.trainingKey(), a.name(), a.percent(), a.writable()));
+                skills.add(new RaceModel.Skill(a.ability(), a.trainingKey(), moveName(known ? power : null, s.power(), a),
+                        a.percent(), a.writable()));
             }
             stands.add(new RaceModel.StandSlot(s.slot(), s.power(), s.xp(), s.resolve() == null ? null
                     : new RaceModel.Resolve(s.resolve().level(), s.resolve().gaugePercent()), skills));
         }
         return new RaceModel.Details(data.current(), List.copyOf(data.destinations()), archives, weaknesses, restores,
                 fields(data.currentTraining()), stands);
+    }
+
+    /**
+     * A move's name as its user's own skill bar has it, in the look he wears; in its Stand's first look when this client
+     * does not have him. How long another's time stop lasts is only known from the server.
+     */
+    private static Component moveName(@Nullable StandPower user, ResourceLocation stand, RaceJobs.AbilityTraining row) {
+        boolean stopsTime = row.timeStopTicks() > 0;
+        String seconds = String.format(Locale.ROOT, "%.2f", row.timeStopTicks() / 20F);
+        if (user != null && user.getMoveset().getAbility(row.ability()) instanceof Ability move) {
+            Component name = move.getName(user);
+            return stopsTime && name.getContents() instanceof TranslatableContents text && text.getArgs().length == 1
+                    ? Component.translatable(text.getKey(), seconds) : name;
+        }
+        StandType type = StandType.fromId(stand);
+        Ability move = type != null ? type.getBaseMoveset().getAbility(row.ability()) : null;
+        if (move == null) return Component.literal(row.ability());
+        StandSkin look = StandSkinsLoader.getInstance().getDefaultSkin(stand);
+        Object[] numbers = stopsTime ? new Object[]{seconds} : new Object[0];
+        return look != null ? look.translatable(move.getTranslationKey(), numbers)
+                : Component.translatable(move.getTranslationKey(), numbers);
     }
 
     private static Map<RaceModel.Field, Double> fields(Map<RaceOrder.Field, Double> values) {
@@ -525,8 +623,8 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             case RaceModel.Train t -> new RaceJobs.Train(new RaceOrder(RaceOrder.Operation.valueOf(t.operation().name()),
                     t.powerId(), t.slot(), t.ability(), wireFields(t.values())));
             case RaceModel.Swap s -> new RaceJobs.Swap(new RaceChange.Order(s.expected(), s.destination(),
-                    s.fullVampire(), s.pillarStage(), PillarmanMode.values()[s.mode()]));
-            case RaceModel.Suppress s -> new RaceJobs.Suppress(new RaceWeaknesses.Order(s.weakness(), s.grade()));
+                    s.fullVampire(), s.pillarStage(), PillarmanMode.values()[s.mode()], s.permanent()));
+            case RaceModel.Suppress s -> new RaceJobs.Suppress(new RaceWeaknesses.Order(s.weakness(), s.grade(), s.permanent()));
             case RaceModel.RestoreTraining r -> new RaceJobs.RestoreTraining(
                     RaceOrder.Operation.valueOf(r.operation().name()));
             case RaceModel.RestoreRace r -> new RaceJobs.RestoreRace();
@@ -557,6 +655,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             case MARK -> new OverwriteWire.TargetRef(OverwriteWire.TargetKind.MARK, row);
             case DEAD -> new OverwriteWire.TargetRef(OverwriteWire.TargetKind.DEAD, row);
             case STAND -> new OverwriteWire.TargetRef(OverwriteWire.TargetKind.STAND, row);
+            case CELL -> new OverwriteWire.TargetRef(OverwriteWire.TargetKind.CELL, row);
             // a world effect's row (main's R8: TargetRef(WORLD, effectIndex)); rules, restores and time flow send -1
             case WORLD -> new OverwriteWire.TargetRef(OverwriteWire.TargetKind.WORLD, row);
             case HELD -> new OverwriteWire.TargetRef(row == 1 ? OverwriteWire.TargetKind.HELD_OFF
@@ -573,7 +672,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     @Override
     public void realmRadius(RealmRadiusPayload payload) {
         int setting = RealmSize.fromWire(payload.preferredRadius());
-        onMain(() -> RealmSize.accept(setting, payload.maxRadius(), payload.absorbedParts(), payload.minRadius()));
+        onMain(() -> RealmSize.accept(setting, payload.maxRadius(), payload.minRadius()));
     }
 
     /** Backend 12.8: another holder's full-power bit, for the rifts at his feet (CANON-FX 3.7). */
@@ -597,10 +696,10 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     @Override
     public void overwriteDefs(OverwriteDefsPayload payload) {
         onMain(() -> {
+            OverwritePress.PRESS.choose(TouchPress.NO_SLOT);
             definitions = List.copyOf(payload.operations());
-            OwState.acceptExcludedEntityKinds(payload.forbidden().entities());
             rules = payload.rules();
-            cost = new OverwriteCost(payload.tuning());
+            OwRows.rules(rules);
             Map<ResourceLocation, WorldRuleViews.PriceDefinition> prices = new HashMap<>();
             for (WorldRuleViews.PriceDefinition p : payload.priceDefinitions()) {
                 prices.put(p.rule(), p);
@@ -615,18 +714,23 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                                 BodySize.unitFor(op.id(), m.unit())) : null;
                 List<OwModel.Option> options = new ArrayList<>();
                 for (String o : op.options()) {
-                    options.add(new OwModel.Option(o, optionName(op.id(), o)));
+                    options.add(new OwModel.Option(o, op.handler() == OverwriteOperationDefinition.Handler.EXTERNAL
+                            ? Component.translatableWithFallback(op.nameKey() + ".option." + o, o) : optionName(op.id(), o)));
                 }
                 ops.add(new OwModel.OpDef(i, op.id(), OwCodes.parse(Group.class, op.group(), Group.VITAL),
-                        OwCodes.parse(Kind.class, op.kind().name(), Kind.EVENT), targetBits(op.targets()), magnitude,
-                        options, shapeNames(op)));
+                        OwCodes.parse(Kind.class, op.kind().name(), Kind.EVENT), OwRows.targetBits(op), magnitude,
+                        options, shapeNames(op), op));
             }
-            OwState.acceptDefs(new OwModel.Defs(WIRE_VERSION, ops));
+            OwState.acceptDefs(new OwModel.Defs(WIRE_VERSION, ops, payload.catalogRevision(), payload.operationRevision()));
             WorldModel.acceptDefs(worldRules(payload.worldRules()));
-            CorpseLimitText.rebuild();
             OwItems.acceptRules(payload.itemRules() != null ? rules(payload.itemRules()) : OwItems.Rules.EMPTY);
             OwState.acceptDisabled(!payload.rules().enabled());
         });
+    }
+
+    @Override
+    public void formKinds(FormKindsPayload payload) {
+        onMain(() -> OwState.acceptFormKinds(payload));
     }
 
     /** The catalogue's shapes in its order, by their names (a request names a shape by its place in this list). */
@@ -646,7 +750,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         String part = rotp.addons.twoh.client.overwrite.CorpseOps.part(option);
         if (part != null) {
             // a Saint's Corpse part by its own name, whether or not the corpse's add-on is loaded
-            return Component.translatableWithFallback("gui.rotp_twoh.corpse.part." + part, option);
+            return Component.translatableWithFallback("gui.rotp_twoh.corpse.part." + part, OwText.words(part));
         }
         ResourceLocation id = option.indexOf(':') > 0 ? ResourceLocation.tryParse(option) : null;
         MobEffect effect = id != null ? BuiltInRegistries.MOB_EFFECT.get(id) : null;
@@ -658,27 +762,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         }
         String own = "overwrite.rotp_twoh.op." + op.getNamespace() + "." + op.getPath() + ".option." + option;
         return net.minecraft.locale.Language.getInstance().has(own) ? Component.translatable(own)
-                : Component.translatableWithFallback("overwrite.rotp_twoh.option." + option, option);
-    }
-
-    private static int targetBits(List<OverwriteOperationDefinition.Target> targets) {
-        int bits = 0;
-        for (OverwriteOperationDefinition.Target t : targets) {
-            bits |= switch (t) {
-                case SELF -> OwModel.T_SELF;
-                case LIVING -> OwModel.T_LIVING | OwModel.T_PLAYER;
-                case MOB, STAND_USER -> OwModel.T_LIVING;
-                case PLAYER -> OwModel.T_PLAYER;
-                case DEAD -> OwModel.T_DEAD;
-                case BLOCK -> OwModel.T_BLOCK | OwModel.T_FLUID;
-                case EMPTY -> OwModel.T_FRONT;
-                case ITEM_ENTITY, PROJECTILE, OBJECT -> OwModel.T_OBJECT;
-                case HELD_ITEM -> OwModel.T_ITEM;
-                case STAND -> OwModel.T_STAND;
-                case AREA -> 0;
-            };
-        }
-        return bits;
+                : Component.translatableWithFallback("overwrite.rotp_twoh.option." + option, OwText.words(option));
     }
 
     private static int opIndex(ResourceLocation id) {
@@ -692,7 +776,7 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
     private static Component opName(ResourceLocation id) {
         return Component.translatableWithFallback("overwrite.rotp_twoh.op." + id.getNamespace() + "." + id.getPath(),
-                id.toString());
+                OwText.words(id.toString()));
     }
 
     private static Group group(int opIndex) {
@@ -701,10 +785,14 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
     /** A refusal code of the server's as the page's; a threshold name is CORPSE_THRESHOLD. */
     private static StateCode state(@Nullable OverwriteAvailability.Code code) {
+        return state(code, null);
+    }
+
+    private static StateCode state(@Nullable OverwriteAvailability.Code code, @Nullable String path) {
         if (code == null) {
             return StateCode.OK;
         }
-        StateCode state = OwCodes.state(code.name());
+        StateCode state = OwCodes.state(code.name(), path);
         return state != null ? state : StateCode.WRONG_TARGET;
     }
 
@@ -712,27 +800,39 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     @Override
     public void overwritePage(OverwritePagePayload p) {
         onMain(() -> {
+            if (!OwState.defs().matches(p.world())) return;
+            boolean book = p.touch() == TouchPress.NO_FACTS;
+            if (!book && !p.renewal() && !TargetLines.awaits(p.touch())) {
+                // the server keeps one session, and this one has taken the place of theirs
+                TargetLines.close();
+                OwRequests.pageClose(p.nonce());
+                return;
+            }
             long now = now();
             OwRows.clear();
-            // a new session: the server sends its assignments right after the page (syncArmed after open)
-            assignments = List.of();
-            assignmentsKnown = false;
             List<OwModel.MarkRow> marks = new ArrayList<>();
+            List<OwModel.MarkRow> held = new ArrayList<>();
             for (OverwriteWire.MarkRow m : p.marks()) {
                 OwModel.MarkRow row = mark(m, now);
                 if (row != null) {
-                    marks.add(row);
+                    (m.held() ? held : marks).add(row);
                 }
             }
             List<OwModel.DeadRow> dead = new ArrayList<>();
             for (OverwriteWire.DeadRow d : p.dead()) {
                 dead.add(dead(d, now));
             }
-            OwRows.put(TargetKind.SELF, -1, p.self().facts().availability());
+            OwRows.self(p.self());
+            OwRows.realm(p.self().facts().insideOwnRealm(), p.world().pricing().realmCostFactor());
             OwModel.CrosshairRow crosshair = null;
             if (p.crosshair() != null) {
                 OwRows.put(TargetKind.CROSSHAIR, -1, p.crosshair().facts().availability());
                 crosshair = crosshair(p.crosshair());
+                BlockPos pos = crosshair.pos();
+                if (pos != null) {
+                    OwRows.block(TargetKind.CROSSHAIR, -1, () -> Minecraft.getInstance().level == null
+                            ? Blocks.AIR.defaultBlockState() : Minecraft.getInstance().level.getBlockState(pos));
+                }
             }
             List<OwModel.StandRow> stands = new ArrayList<>();
             STAND_NAMES.clear();
@@ -743,71 +843,119 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                     STAND_NAMES.put(row.row(), row.standName());
                 }
             }
-            OwQuotes.session(p.nonce());
+            // a page that goes on with what its target became asks for all of its prices anew
+            if (p.renewal() && p.initialRow().kind() == OverwriteWire.TargetKind.NONE) OwQuotes.renewed(p.nonce(), now);
+            else OwQuotes.session(p.nonce());
             OwModel.Page page = new OwModel.Page(p.nonce(), p.expiresAt(), kind(p.initialRow().kind()),
                     row(p.initialRow()), marks, dead, crosshair, p.ownRealm(), selfName(p.self().snapshot()),
-                    truth(p.self().snapshot()), ledger(p.authored()), processes(p.processes()), presets(p.presets()),
-                    armedSlot, p.souls(), assignments, stands);
-            page = rebuild(page);
+                    truth(p.self().snapshot()), ledger(p.authored()), processes(p.processes(), now), presets(p.presets()),
+                    OverwritePress.PRESS.chosen(), p.souls(), stands, p.registered(),
+                    p.restorable().stream().map(TwohClientHooksImpl::restorable).toList(), p.armedHoldSeconds(), held);
+            acceptPricing(p.ownRealm(), p.world().pricing());
             WorldModel.acceptView(worldView(p.nonce(), p.world()));
             // H5-D2 part 2: a renewal replaces the open page's session in place and never opens a closed page
             OwModel.Page shown = OwState.page();
             if (p.renewal()) {
                 OwState.renewed(shown != null ? shown.nonce() : null, p.nonce());
             }
-            OwState.acceptPage(page, !p.renewal());
+            OwState.acceptPage(page, book && !p.renewal());
+            if (!p.renewal()) OwCells.reset();
             PageRenewal.opened(p.nonce(), p.expiresAt());
             OwState.acceptPresets(page.presets(), latestDead(page));
             OwItems.acceptHeld(held(p.mainHand(), 0), held(p.offHand(), 1));
+            if (!book && !p.renewal()) {
+                PageLines touched = new PageLines(page);
+                if (!TargetLines.open(touched)) {
+                    touched.close();
+                }
+            }
         });
     }
 
-    /** Mark, dead and Stand rows are upserts by their row index, with the removed rows listed; the rest replaces. */
+    /** Each indexed list receives only the changed window and the row numbers to remove. */
     @Override
     public void overwritePageUpdate(OverwritePageUpdatePayload p) {
         onMain(() -> {
             OwModel.Page old = OwState.page();
-            if (old == null || !OwModel.sameSession(old.nonce(), p.nonce())) {
+            if (old == null || !OwModel.sameSession(old.nonce(), p.nonce()) || !OwState.defs().matches(p.world())) {
                 return;
             }
             long now = now();
             Map<Integer, OwModel.MarkRow> marks = new LinkedHashMap<>();
             old.marks().forEach(m -> marks.put(m.row(), m));
+            Map<Integer, OwModel.MarkRow> held = new LinkedHashMap<>();
+            old.held().forEach(m -> held.put(m.row(), m));
             for (int removed : p.removedMarks()) {
                 marks.remove(removed);
+                held.remove(removed);
                 OwRows.remove(TargetKind.MARK, removed);
+                OwQuotes.invalidate(TargetKind.MARK, removed);
             }
             for (OverwriteWire.MarkRow m : p.marks()) {
+                boolean wasTooFar = OwRows.tooFar(TargetKind.MARK, m.row());
                 OwModel.MarkRow row = mark(m, now);
                 if (row != null) {
-                    marks.put(row.row(), row);
+                    var left = (m.held() ? marks : held).remove(row.row());
+                    var shown = (m.held() ? held : marks).put(row.row(), row);
+                    var before = shown != null ? shown : left;
+                    boolean near = !OwRows.tooFar(TargetKind.MARK, row.row());
+                    if (before != null && (before.erased() != row.erased() || before.restoreStatus() != row.restoreStatus())
+                            || wasTooFar && near) {
+                        OwQuotes.invalidate(TargetKind.MARK, row.row());
+                    }
+                    if (near && (wasTooFar || m.held())) RaceStore.nearAgain(old.nonce(), TargetKind.MARK, row.row(), now);
                 }
             }
             Map<Integer, OwModel.DeadRow> dead = new LinkedHashMap<>();
             old.dead().forEach(d -> dead.put(d.row(), d));
-            p.removedDead().forEach(dead::remove);
+            for (int removed : p.removedDead()) {
+                dead.remove(removed);
+                OwQuotes.invalidate(TargetKind.DEAD, removed);
+            }
             for (OverwriteWire.DeadRow d : p.dead()) {
                 dead.put(d.row(), dead(d, now));
             }
+            Map<Integer, OverwriteWire.RegisteredRow> registered = new LinkedHashMap<>();
+            old.registered().forEach(r -> registered.put(r.row(), r));
+            p.removedRegistered().forEach(registered::remove);
+            p.registered().forEach(r -> registered.put(r.row(), r));
+            Map<Integer, OwModel.RestorableRow> restorable = new LinkedHashMap<>();
+            old.restorable().forEach(r -> restorable.put(r.row(), r));
+            for (int removed : p.removedRestorable()) {
+                restorable.remove(removed);
+                OwQuotes.invalidate(TargetKind.DEAD, removed);
+            }
+            for (var r : p.restorable()) {
+                var row = restorable(r);
+                var before = restorable.put(row.row(), row);
+                if (before != null && (before.status() != row.status() || before.restorePrice() != row.restorePrice())) {
+                    OwQuotes.invalidate(TargetKind.DEAD, row.row());
+                }
+            }
             List<OwModel.StandRow> stands = mergeStands(old.stands(), p.removedStands(), p.stands(),
                     TwohClientHooksImpl::stand);
+            p.removedStands().forEach(row -> OwQuotes.invalidate(TargetKind.STAND, row));
             stands.forEach(s -> STAND_NAMES.put(s.row(), s.standName()));
             OwQuotes.pageChanged(now);
-            OwRows.put(TargetKind.SELF, -1, p.self().facts().availability());
+            OwRows.self(p.self());
+            OwRows.realm(p.self().facts().insideOwnRealm(), p.world().pricing().realmCostFactor());
             OwModel.CrosshairRow crosshair = old.crosshair();
             if (crosshair != null && p.crosshair() != null) {
                 OverwriteWire.CrosshairStatus c = p.crosshair();
-                crosshair = new OwModel.CrosshairRow(crosshair.kind(), crosshair.name(), crosshair.pos(), c.distance(),
-                        crosshair.reach(), c.present(), crosshair.truth(), rowPending(c.pending()), null);
+                crosshair = new OwModel.CrosshairRow(crosshair.kind(), crosshair.name(), crosshair.pos(),
+                        crosshair.entityId(), c.distance(), crosshair.reach(), c.present(), written(c.states()),
+                        rowPending(c.pending()), null, crosshair.stack());
             }
             // the server renews the session on each accepted request and sends the new end with the update (v9)
             long expiresAt = p.expiresAt() > 0 ? p.expiresAt() : old.expiresAt();
             OwModel.Page page = new OwModel.Page(old.nonce(), expiresAt, old.openKind(), old.openRow(),
                     new ArrayList<>(marks.values()), new ArrayList<>(dead.values()), crosshair, p.ownRealm(),
                     old.selfName(), truth(p.self().snapshot()), p.replaceAuthored() ? ledger(p.authored()) : old.ledger(),
-                    processes(p.processes()),
-                    presets(p.presets()), armedSlot, p.souls(), assignments, stands);
-            page = rebuild(page);
+                    processes(p.processes(), now),
+                    presets(p.presets()), OverwritePress.PRESS.chosen(), p.souls(), stands,
+                    List.copyOf(registered.values()), List.copyOf(restorable.values()), p.armedHoldSeconds(),
+                    List.copyOf(held.values()));
+            acceptPricing(p.ownRealm(), p.world().pricing());
             WorldModel.acceptView(worldView(old.nonce(), p.world()));
             OwState.acceptPage(page, false);
             OwState.acceptPresets(page.presets(), latestDead(page));
@@ -815,47 +963,12 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         });
     }
 
-    /**
-     * The page with each row's waiting tag and price from the latest assignments (overwrite_armed is the truth once it
-     * came; before it, the row's own pending operation with its price unknown), and the front's from them alone.
-     */
-    private static OwModel.Page rebuild(OwModel.Page page) {
-        List<OwModel.MarkRow> marks = new ArrayList<>();
-        for (OwModel.MarkRow m : page.marks()) {
-            marks.add(new OwModel.MarkRow(m.row(), m.entityId(), m.name(), m.type(), m.player(), m.distance(),
-                    m.truth(), pending(TargetKind.MARK, m.row(), m.pending()), m.realmBound(), m.favourite(),
-                    m.trace()));
-        }
-        List<OwModel.DeadRow> dead = new ArrayList<>();
-        for (OwModel.DeadRow d : page.dead()) {
-            dead.add(new OwModel.DeadRow(d.row(), d.name(), d.type(), d.category(), d.secondsAgo(), d.receivedAt(),
-                    d.dimension(), d.pos(), d.record(), d.price(), d.state(), pending(TargetKind.DEAD, d.row(),
-                            d.pending())));
-        }
-        OwModel.CrosshairRow c = page.crosshair();
-        if (c != null) {
-            c = new OwModel.CrosshairRow(c.kind(), c.name(), c.pos(), c.distance(), c.reach(), c.present(), c.truth(),
-                    pending(TargetKind.CROSSHAIR, -1, c.pending()), pending(TargetKind.CROSSHAIR_FRONT, -1, null));
-        }
-        List<OwModel.StandRow> stands = new ArrayList<>();
-        for (OwModel.StandRow s : page.stands()) {
-            stands.add(new OwModel.StandRow(s.row(), s.standEntityId(), s.standId(), s.standName(), s.userName(),
-                    s.resolveLevel(), s.maxResolveLevel(), s.summoned(), pending(TargetKind.STAND, s.row(),
-                            s.pending()), s.states()));
-        }
-        return new OwModel.Page(page.nonce(), page.expiresAt(), page.openKind(), page.openRow(), marks, dead, c,
-                page.insideOwnRealm(), page.selfName(), page.self(), page.ledger(), page.processes(), page.presets(),
-                armedSlot, page.souls(), assignments, stands);
-    }
-
-    @Nullable
-    private static OwModel.Pending pending(TargetKind kind, int row, @Nullable OwModel.Pending fromRow) {
-        for (OwModel.Assignment a : assignments) {
-            if (a.target() == kind && a.row() == row) {
-                return new OwModel.Pending(a.opIndex(), a.cost());
-            }
-        }
-        return assignmentsKnown ? null : fromRow;
+    /** The page with the quick-write chosen since it came. */
+    private static OwModel.Page rebuild(OwModel.Page page, int armedHoldSeconds) {
+        return new OwModel.Page(page.nonce(), page.expiresAt(), page.openKind(), page.openRow(), page.marks(),
+                page.dead(), page.crosshair(), page.insideOwnRealm(), page.selfName(), page.self(), page.ledger(),
+                page.processes(), page.presets(), OverwritePress.PRESS.chosen(), page.souls(), page.stands(), page.registered(),
+                page.restorable(), armedHoldSeconds, page.held());
     }
 
     @Nullable
@@ -881,14 +994,13 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         OverwriteWire.LivingSnapshot s = m.snapshot();
         return new OwModel.MarkRow(m.row(), m.entityId(), s.name(), s.type(), m.facts().player(),
                 m.distance(), truth(s), rowPending(m.pending()), m.entityId() >= 0
-                && TwohClientState.markRealmBound(m.entityId()), m.favorite(), trace);
+                && TwohClientState.markRealmBound(m.entityId()), m.favorite(), trace, m.erased(), state(m.restoreStatus()));
     }
 
     private static OwModel.DeadRow dead(OverwriteWire.DeadRow d, long now) {
         DeadCategory category = switch (d.category()) {
             case FOLLOWER -> DeadCategory.FOLLOWER;
             case PLAYER -> DeadCategory.PLAYER;
-            case ERASED -> DeadCategory.ERASED;
             case GENERAL -> DeadCategory.OTHER;
         };
         OverwriteWire.DeadSnapshot s = d.snapshot();
@@ -896,15 +1008,25 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                 Float.NaN, effects(s.effects()), s.standName() != null ? Component.literal(s.standName()) : null,
                 s.ownerName() != null ? Component.literal(s.ownerName()) : null, -1, List.of());
         return new OwModel.DeadRow(d.row(), d.name(), d.type(), category, d.secondsAgo(), now,
-                d.deathDimension(), d.deathPosition(), record, d.revivePrice(), state(d.status()),
-                rowPending(d.pending()));
+                d.deathDimension(), d.deathPosition(), record, d.revivePrice(), state(d.status(), "revive"),
+                rowPending(d.pending()), d.deathGameTime());
+    }
+
+    private static OwModel.RestorableRow restorable(OverwriteWire.RestorableRow r) {
+        return new OwModel.RestorableRow(r.row(), r.name(), r.type(), r.dimension(), r.position(), r.restorePrice(),
+                state(r.status()), null);
     }
 
     private static OwModel.CrosshairRow crosshair(OverwriteWire.CrosshairRow c) {
-        OwModel.Truth truth = new OwModel.Truth(Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, List.of(), null,
-                null, -1, states(c.snapshot().states()));
-        return new OwModel.CrosshairRow(CrosshairKind.valueOf(c.kind().name()), c.name(),
-                c.position(), c.distance(), c.reachLimit(), c.present(), truth, rowPending(c.pending()), null);
+        return new OwModel.CrosshairRow(CrosshairKind.valueOf(c.kind().name()), c.name(), c.position(), c.entityId(),
+                c.distance(), c.reachLimit(), c.present(), written(c.snapshot().states()), rowPending(c.pending()),
+                null, held(c.snapshot().item(), -1));
+    }
+
+    /** A block's or object's truth: only what is written on it. */
+    private static OwModel.Truth written(List<OverwriteWire.StateRow> states) {
+        return new OwModel.Truth(Float.NaN, Float.NaN, Float.NaN, Float.NaN, Float.NaN, List.of(), null, null, -1,
+                states(states));
     }
 
     /**
@@ -924,10 +1046,10 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     /** The wire's Stand row in the page's shape; {@code localName} is this client's name for its type, if it has one. */
     static OwModel.StandRow standRow(OverwriteWire.StandRow s, @Nullable Component localName) {
         Component name = localName != null ? localName : Component.empty().equals(s.standName())
-                ? Component.literal(s.standId().toString()) : s.standName();
+                ? Component.literal(OwText.words(s.standId().toString())) : s.standName();
         return new OwModel.StandRow(s.row(), s.standEntityId(), s.standId(), name, s.userName(),
                 Math.max(0, s.resolveLevel()), Math.max(0, s.maxResolveLevel()), s.summoned(),
-                rowPending(s.assignment()), states(s.states()));
+                rowPending(s.assignment()), states(s.states()), s.markExpiresAt(), s.held());
     }
 
     /**
@@ -956,7 +1078,8 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                 : s.standName() != null ? Component.literal(s.standName()) : null;
         return new OwModel.Truth((float) s.health(), (float) s.maxHealth(), (float) s.armor(), (float) s.attack(),
                 (float) s.speed(), effects(s.effects()), stand,
-                s.ownerName() != null ? Component.literal(s.ownerName()) : null, s.soulValue(), states(s.states()));
+                s.ownerName() != null ? Component.literal(s.ownerName()) : null, s.soulValue(), states(s.states()),
+                s.relations(), (float) s.absorption());
     }
 
     private static List<OwModel.EffectView> effects(List<OverwriteWire.Effect> wire) {
@@ -967,27 +1090,64 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         return out;
     }
 
+    /**
+     * Several bans stand on one being, so each says what it forbids. A look says what it shows, and of a being's past each
+     * says what is told now.
+     */
+    private static Component stateName(ResourceLocation op, String option) {
+        return op.equals(FORBID) && !option.isEmpty()
+                ? Component.translatable("gui.rotp_twoh.page.ledger.at", opName(op), optionName(op, option))
+                : op.equals(FORM) ? ConversionResult.read(option).map(Looks::label).orElseGet(() -> opName(op))
+                : PastSentences.row(op, option).orElseGet(() -> opName(op));
+    }
+
+    private static Component stateName(ResourceLocation op, OverwriteWire.Operation order, String option) {
+        if (order.result() != null) return Looks.label(shown(order.result()));
+        var enchantments = op.equals(ENCHANT) ? EnchantmentChoice.registry() : null;
+        var enchantment = enchantments == null ? null : enchantments.byId(order.optionIndex());
+        return enchantment == null ? stateName(op, option)
+                : Component.translatable("gui.rotp_twoh.page.ledger.at", opName(op), enchantment.description());
+    }
+
+    private static Component shown(OverwriteWire.ResultRef look) {
+        int raw = look.registryIndex();
+        return switch (look.kind()) {
+            case BLOCK -> BuiltInRegistries.BLOCK.byId(raw).getName();
+            case ITEM -> BuiltInRegistries.ITEM.byId(raw).getDescription();
+            case ENTITY -> BuiltInRegistries.ENTITY_TYPE.byId(raw).getDescription();
+        };
+    }
+
     /** The states written on a target; only one TWOH exists, so the author is never shown (owner, 2026-11-26). */
     private static List<OwModel.StateRecord> states(List<OverwriteWire.StateRow> rows) {
         List<OwModel.StateRecord> out = new ArrayList<>();
         for (OverwriteWire.StateRow r : rows) {
             int op = r.parameters().operationIndex() >= 0 ? r.parameters().operationIndex() : opIndex(r.operation());
+            int option = r.parameters().optionIndex();
+            String chosen = OwState.defs().op(op).filter(def -> option >= 0 && option < def.options().size())
+                    .map(def -> def.options().get(option).id()).orElse("");
             Component label = rotp.addons.twoh.client.overwrite.IndividualTime.is(r.operation())
                     ? rotp.addons.twoh.client.overwrite.IndividualTime.stateLabel(opName(r.operation()),
-                            r.parameters().magnitude()) : opName(r.operation());
-            out.add(new OwModel.StateRecord(r.index(), op, label, r.restorePrice(), r.realmBound(),
-                    Math.max(0, r.expiresGameTime())));
+                            r.parameters().magnitude()) : stateName(r.operation(), r.parameters(), chosen);
+            // the page's list of records says of which thing in the target each is, as his own list does
+            out.add(new OwModel.StateRecord(r.index(), op, r.thing() == null ? label
+                    : Component.translatable("gui.rotp_twoh.page.ledger.at", label, r.thing()), r.restorePrice(), r.realmBound(),
+                    Math.max(0, r.expiresGameTime()), chosen, r.parameters().magnitude(), r.thing(), r.former()));
         }
         return out;
+    }
+
+    private static Component where(GlobalPos place) {
+        BlockPos pos = place.pos();
+        return Component.translatable("gui.rotp_twoh.page.where", DimensionNames.of(place.dimension().location()),
+                pos.getX(), pos.getY(), pos.getZ());
     }
 
     private static List<OwModel.LedgerEntry> ledger(List<OverwriteWire.AuthoredState> wire) {
         List<OwModel.LedgerEntry> out = new ArrayList<>();
         for (OverwriteWire.AuthoredState a : wire) {
-            BlockPos pos = a.target().position();
-            out.add(new OwModel.LedgerEntry(a.id(), opIndex(a.operation()), a.target().name(),
-                    pos != null ? Component.literal(pos.getX() + ", " + pos.getY() + ", " + pos.getZ()) : null,
-                    false));
+            out.add(new OwModel.LedgerEntry(a.id(), opIndex(a.operation()), a.target(),
+                    a.place() == null ? null : where(a.place()), a.waiting()));
         }
         return out;
     }
@@ -996,13 +1156,14 @@ final class TwohClientHooksImpl implements TwohClientHooks {
      * A process: its operation's name, or its own key for one that is not an operation (the erasing fist); its upkeep
      * for the next second and how long it has run (the v7 wire's elapsedSeconds).
      */
-    private static List<OwModel.ProcessEntry> processes(List<OverwriteWire.Process> wire) {
+    private static List<OwModel.ProcessEntry> processes(List<OverwriteWire.Process> wire, long receivedAt) {
         List<OwModel.ProcessEntry> out = new ArrayList<>();
         for (OverwriteWire.Process p : wire) {
             Component name = opIndex(p.kind()) >= 0 ? opName(p.kind())
                     : Component.translatableWithFallback("overwrite.rotp_twoh.process." + p.kind().getNamespace() + "."
-                            + p.kind().getPath(), p.kind().toString());
-            out.add(new OwModel.ProcessEntry(p.id(), name, p.costPerSecond(), p.elapsedSeconds()));
+                            + p.kind().getPath(), OwText.words(p.kind().toString()));
+            out.add(new OwModel.ProcessEntry(p.id(), name, p.costPerSecond(), p.elapsedSeconds(), p.kind(),
+                    p.remainingTicks(), receivedAt));
         }
         return out;
     }
@@ -1010,12 +1171,16 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     private static List<OwModel.Preset> presets(List<OverwriteWire.Preset> wire) {
         List<OwModel.Preset> out = new ArrayList<>();
         for (int slot = 0; slot < OverwriteWire.PRESET_SLOTS; slot++) {
-            OwModel.Preset found = new OwModel.Preset(slot, -1, 0, -1, -1);
+            OwModel.Preset found = new OwModel.Preset(slot, -1, 0, -1);
             for (OverwriteWire.Preset p : wire) {
                 if (p.slot() == slot) {
                     OverwriteWire.Operation op = p.operation();
-                    found = new OwModel.Preset(slot, op.operationIndex(), op.magnitude(), op.optionIndex(), -1,
-                            p.worldRule() != null ? order(p.worldRule()) : null, op.positionInput());
+                    var def = OwState.defs().op(op.operationIndex()).orElse(null);
+                    var external = def != null && def.external() ? OwModel.ExternalPreset.from(def, op) : null;
+                    if (def != null && def.external() && external == null) continue;
+                    found = new OwModel.Preset(slot, op.operationIndex(), op.magnitude(), op.optionIndex(),
+                            p.worldRule() != null ? order(p.worldRule()).withPermanent(op.permanent()) : null, op.positionInput(), external,
+                            p.holdSeconds(), Math.max(0, op.shapeIndex()));
                 }
             }
             out.add(found);
@@ -1023,25 +1188,9 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         return out;
     }
 
-    private static List<OwModel.Assignment> assignments(List<OverwriteWire.Assignment> wire) {
-        List<OwModel.Assignment> out = new ArrayList<>();
-        for (OverwriteWire.Assignment a : wire) {
-            OverwriteWire.TargetDescriptor t = a.target();
-            out.add(new OwModel.Assignment(kind(t.target().kind()), row(t.target()), t.name(),
-                    a.operation().operationIndex(), a.cost(), a.worldRule() != null ? order(a.worldRule()) : null));
-        }
-        return out;
-    }
-
     @Nullable
     private static OwState.LatestDead latestDead(OwModel.Page page) {
-        OwModel.DeadRow latest = null;
-        for (OwModel.DeadRow row : page.dead()) {
-            if (row.category() != DeadCategory.ERASED && (latest == null || row.secondsAgo() < latest.secondsAgo())) {
-                latest = row;
-            }
-        }
-        return latest != null ? new OwState.LatestDead(latest.name(), latest.price()) : null;
+        return page.latestRevivable().map(row -> new OwState.LatestDead(row.name(), row.price())).orElse(null);
     }
 
     @Nullable
@@ -1056,9 +1205,11 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         OverwriteWire.ItemProps p = h.props();
         OwItems.Props props = p == null ? OwItems.Props.NONE : new OwItems.Props(grant(p.aura()), grant(p.meal()),
                 p.mealPaid(), p.originalMax(), p.extraDurability(), p.unbreakable(), p.unbreakablePrice(),
-                p.neverConsumed(), List.copyOf(p.neverUses()), p.neverConsumedBase(), p.neverCooldownSeconds());
+                p.neverConsumed(), List.copyOf(p.neverUses()), p.neverConsumedBase());
+        ClientPacketListener connection = Minecraft.getInstance().getConnection();
         return new OwItems.Held(h.name(), h.type(), h.count(), h.damage(), h.maxDamage(),
-                h.rarity(), enchantments, h.scarcity(), pending(TargetKind.HELD, hand, rowPending(h.pending())), props);
+                h.rarity(), enchantments, h.scarcity(), rowPending(h.pending()), props,
+                ItemPicture.stack(h, connection == null ? RegistryAccess.EMPTY : connection.registryAccess()));
     }
 
     private static OwItems.Rules rules(OverwriteWire.ItemRules r) {
@@ -1086,63 +1237,53 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         return new OwItems.Grant(effects, g.ticks(), g.remainingTicks());
     }
 
-    /**
-     * overwrite_quote_result v1: the server's prices for the rows asked, each with its echoed selection; OwQuotes keeps
-     * only what answers this session's request in flight, entry by entry.
-     */
+    @Override
+    public void overwriteCells(OverwriteCellPayloads.Held held) {
+        onMain(() -> OwCells.accept(new OwCells.Inside(held.nonce(), kind(held.holder().kind()), row(held.holder()),
+                state(held.state(), kind(held.holder().kind()), -1), held.unopened(), held.whole(), held.free(),
+                held.cells().stream().map(cell -> new OwCells.Row(cell.row(), cell.part(), cell.place(), held(cell.item(), 0),
+                        state(cell.against(), TargetKind.CELL, -1))).toList())));
+    }
+
     @Override
     public void overwriteQuotes(OverwriteQuotes.Reply r) {
-        List<OverwriteQuotes.Selection> echoed = new ArrayList<>();
-        List<StateCode> states = new ArrayList<>();
-        List<Long> souls = new ArrayList<>();
-        for (OverwriteQuotes.Quote q : r.quotes()) {
-            echoed.add(q.selection());
-            states.add(state(q.status(), kind(q.selection().target().kind()), q.selection().operation()
-                    .operationIndex()));
-            souls.add(q.souls());
-        }
-        onMain(() -> OwQuotes.accept(r.nonce(), r.requestId(), echoed, states, souls, now()));
+        onMain(() -> OwQuotes.accept(r, r.quotes().stream().map(q -> state(q.status(),
+                kind(q.selection().target().kind()), q.refusedOperation() >= 0 ? q.refusedOperation()
+                        : q.selection().operation().operationIndex())).toList(), now()));
     }
 
     /** The quote request on the wire: each key as the same TargetRef and Operation an Arm of it sends. */
     static List<OverwriteQuotes.Selection> selections(List<OwQuotes.Key> keys) {
         List<OverwriteQuotes.Selection> out = new ArrayList<>(keys.size());
         for (OwQuotes.Key k : keys) {
+            if (k.external() != null) {
+                out.add(k.externalSelection());
+                continue;
+            }
             out.add(new OverwriteQuotes.Selection(wireRef(k.target(), k.row()), operation(k.target(), k.row(),
-                    k.opIndex(), k.magnitude(), k.shape(), k.option(), false, k.result() != null
-                            ? formResult(k.result(), k.resultIndex(), k.resultCount()) : null, k.recordIndex(),
-                    k.position(), k.secondRow())));
+                    k.opIndex(), k.magnitude(), k.shape(), k.option(), k.permanent(), k.result() != null
+                            ? formResult(k.result(), k.resultIndex(), k.resultCount(), k.answers()) : null, k.recordIndex(),
+                    k.position(), k.secondRow()), k.edit() != null ? itemEdit(k.edit()) : null));
         }
         return out;
     }
 
-    /** A form's result as the wire's ResultRef: a count only for an item (a block or an entity is one). */
-    static OverwriteWire.ResultRef formResult(OwCodes.FormKind kind, int registryIndex, int count) {
-        return new OverwriteWire.ResultRef(OverwriteWire.FormKind.valueOf(kind.name()), registryIndex,
-                kind == OwCodes.FormKind.ITEM ? Math.max(1, count) : 1);
+    private static OverwriteWire.ItemEdit itemEdit(OwRequests.ItemEdit edit) {
+        return new OverwriteWire.ItemEdit(edit.mode(), edit.effects().stream()
+                .map(e -> new OverwriteWire.EffectChoice(e.effect(), e.level())).toList(), edit.ticks(),
+                edit.permanent(), edit.removeGrant(), edit.extraDurability(), edit.unbreakable(), edit.neverConsumed());
     }
 
-    /**
-     * Which rows the page asks the server to price (OVERWRITE-V3 per-row quotes): every row a selection names and every
-     * operation whose whole order a selection carries. Not the world rules (the World tab prices its own), not a
-     * form without its result (the picker asks with one), not the effect editor's grants (an ItemEdit rides only the
-     * Arm), not a restore (each written state carries its own price) and not the time flow (its own channel).
-     */
+    /** A form's result as the wire's ResultRef: a count only for an item (a block or an entity is one). */
+    static OverwriteWire.ResultRef formResult(OwCodes.FormKind kind, int registryIndex, int count, FormAnswers answers) {
+        return new OverwriteWire.ResultRef(OverwriteWire.FormKind.valueOf(kind.name()), registryIndex,
+                kind == OwCodes.FormKind.ITEM ? Math.max(1, count) : 1, answers);
+    }
+
+    /** Which rows the page asks the server to price, by the operation the row names. */
     static boolean quotable(OwQuotes.Key k) {
-        if (k.target() == TargetKind.NONE || k.opIndex() < 0 || k.opIndex() >= definitions.size()) {
-            return false;
-        }
-        if (k.target() == TargetKind.WORLD) {
-            // only a world effect's row is quoted (cancel or alter it); rules and restores have their own prices
-            var handler = definitions.get(k.opIndex()).handler();
-            return k.row() >= 0 && (handler == OverwriteOperationDefinition.Handler.WORLD_EFFECT_CANCEL
-                    || handler == OverwriteOperationDefinition.Handler.WORLD_EFFECT_ALTER);
-        }
-        return switch (definitions.get(k.opIndex()).handler()) {
-            case FORM -> k.result() != null;
-            case ITEM_AURA, ITEM_MEAL, ITEM_DURABILITY, ITEM_NEVER_CONSUMED, RESTORE_TRUTH, TIME_FLOW -> false;
-            default -> k.result() == null;
-        };
+        return k.target() != TargetKind.NONE && k.opIndex() >= 0 && k.opIndex() < definitions.size()
+                && OwQuotes.asks(OwState.page(), definitions.get(k.opIndex()), k);
     }
 
     /**
@@ -1151,10 +1292,11 @@ final class TwohClientHooksImpl implements TwohClientHooks {
      */
     static StateCode state(@Nullable OverwriteAvailability.Code code, TargetKind target, int opIndex) {
         String path = opIndex >= 0 && opIndex < definitions.size() ? definitions.get(opIndex).id().getPath() : null;
+        if ("revive".equals(path)) return state(code, path);
         return OwCodes.inContext(state(code), target, path);
     }
 
-    /** The optional quote channels (version 1): asked only of a server that has both. */
+    /** The optional quote channels are used only when negotiated in both directions. */
     private static final class QuoteWire implements OwQuotes.Wire {
         @Override
         public boolean ready() {
@@ -1168,9 +1310,11 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         public List<?> send(SessionNonce nonce, int requestId, List<OwQuotes.Key> keys) {
             try {
                 List<OverwriteQuotes.Selection> selections = selections(keys);
-                PacketDistributor.sendToServer(new OverwriteQuotes.Request(nonce, requestId, selections));
-                return selections;
+                var request = OverwriteQuotes.Request.fitting(nonce, requestId, selections);
+                PacketDistributor.sendToServer(request);
+                return request.selections();
             } catch (IllegalArgumentException e) {
+                LogOnce.debug(LOGGER, null, "A price request could not be written and is dropped", e);
                 return null;
             }
         }
@@ -1197,27 +1341,24 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
     // ---------------------------------------------------------------------------------------------- the HUD
     /**
-     * The armed preset or the waiting assignments, with their total: the chip, and the page's waiting rows and prices
-     * (the server sends it after the page opens and after every change). Entries it refused at arming flash as refusals.
+     * The chosen quick-write and what a tap of X costs, for the chip (the server sends it after the page opens and after
+     * every change). What it refused to keep flashes as a refusal.
      */
     @Override
     public void overwriteArmed(OverwriteArmedPayload p) {
-        List<OwModel.Assignment> mapped = assignments(p.assignments());
         onMain(() -> {
-            assignments = mapped;
-            assignmentsKnown = true;
-            armedSlot = p.presetSlot();
-            boolean affordable = !TwohClientState.soulsKnown() || p.total() <= TwohClientState.souls();
+            OverwritePress.PRESS.choose(p.presetSlot());
             OwState.acceptArmed(new OwModel.Armed(p.armed() != null ? p.armed().operationIndex() : -1, p.presetSlot(),
-                    -1, mapped.size(), p.total(), affordable, false));
+                    p.armedHoldSeconds()));
             OwModel.Page page = OwState.page();
             if (page != null) {
-                OwModel.Page rebuilt = rebuild(page);
+                OwModel.Page rebuilt = rebuild(page, p.armedHoldSeconds());
                 OwState.acceptPage(rebuilt, false);
                 OwState.acceptPresets(rebuilt.presets(), latestDead(rebuilt));
             }
+            if (p.presets() != null) OwState.acceptPresets(presets(p.presets()), OwState.latestDead());
             OwState.acceptWorldPick(rotp.addons.twoh.client.overwrite.WorldPick.of(p.presetSlot(), p.total(),
-                    OwState.presets(), mapped));
+                    OwState.presets()));
             long now = now();
             for (OverwriteWire.ArmSkip skip : p.skipped()) {
                 StateCode code = state(skip.code(), kind(skip.target().kind()), -1);
@@ -1242,9 +1383,21 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                     OwState.chargeStarted(new OwModel.Charge(p.batch(), p.entries().size(), p.cost(),
                             p.requiredTicks(), p.heldTicks(), p.affordable(), !p.batch() && first != null
                             ? targetName(first.target()) : null, group, now(), false));
+                    if (p.phase() == OverwriteWire.ChargePhase.START && !p.batch()) {
+                        // he speaks and the world is about to change: nothing of the page is needed for it
+                        TruthPageScreen.closeIfOpen();
+                    }
                 }
                 case END -> {
                     List<WriteReceipts.Line> results = new ArrayList<>();
+                    StartRefusal.Op asked = StartRefusal.Op.of(p.entries().isEmpty() ? -1
+                            : p.entries().get(0).operationIndex());
+                    for (OverwriteWire.ChargeSkip skip : p.skipped()) {
+                        OverwriteWire.TargetRef target = skip.target().target();
+                        results.add(new WriteReceipts.Line(kind(target.kind()), row(target), StartRefusal.result(skip,
+                                kind(target.kind()), targetName(skip.target()), asked.on(kind(target.kind())),
+                                CorpsePower.mask())));
+                    }
                     for (OverwriteWire.ChargeResult r : p.results()) {
                         int op = -1;
                         for (OverwriteWire.ChargeEntry e : p.entries()) {
@@ -1254,19 +1407,16 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                         }
                         String path = op >= 0 && op < definitions.size() ? definitions.get(op).id().getPath() : null;
                         ResultCode code = OwCodes.parse(ResultCode.class, r.code().name(), null);
-                        if (OwCodes.sameRate(code, path)) {
+                        if (OwCodes.alreadySo(code, path)) {
                             code = null;
                         }
-                        StateCode reason = code == null ? OwCodes.state(r.code().name()) : null;
+                        StateCode reason = code == null ? OwCodes.state(r.code().name(), path) : null;
                         if (reason != null) {
                             reason = OwCodes.inContext(reason, kind(r.target().target().kind()), path);
                         }
-                        CorpseCaps.Need need = reason == StateCode.CORPSE_THRESHOLD && op >= 0
-                                ? OwState.defs().op(op).map(def -> CorpseCaps.lock(CorpseCaps.of(def.id()),
-                                        CorpsePower.mask(), List.of())).orElse(null)
-                                : code == ResultCode.CLAMPED && op >= 0
-                                ? OwState.defs().op(op).map(def -> CorpseCaps.raise(CorpseCaps.of(def.id()),
-                                        CorpsePower.mask())).orElse(null) : null;
+                        CorpseCaps.Need need = reason == StateCode.CORPSE_THRESHOLD
+                                ? StartRefusal.need(OverwriteAvailability.Code.valueOf(r.code().name()),
+                                        StartRefusal.Op.of(op).on(kind(r.target().target().kind())), CorpsePower.mask()) : null;
                         results.add(new WriteReceipts.Line(kind(r.target().target().kind()), row(r.target().target()),
                                 new OwModel.Result(code != null ? code : ResultCode.REFUSED, reason, op,
                                         targetName(r.target()), r.number() != null ? r.number() : 0, group(op), 0,
@@ -1288,19 +1438,10 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                 continue;
             }
             OwCodes.TargetKind kind = kind(skip.target().target().kind());
-            int op = p.batch() ? assignedOp(kind, row(skip.target().target())) : armed != null ? armed.opIndex() : -1;
-            results.add(StartRefusal.result(skip, kind, targetName(skip.target()), StartRefusal.Op.of(op), mask));
+            int op = p.batch() || armed == null ? -1 : armed.opIndex();
+            results.add(StartRefusal.result(skip, kind, targetName(skip.target()), StartRefusal.Op.of(op).on(kind), mask));
         }
         return results;
-    }
-
-    private static int assignedOp(OwCodes.TargetKind kind, int row) {
-        for (OwModel.Assignment a : assignments) {
-            if (a.target() == kind && a.row() == row) {
-                return a.opIndex();
-            }
-        }
-        return -1;
     }
 
     /**
@@ -1325,6 +1466,9 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     public void overwriteFx(OverwriteFxPayload p) {
         onMain(() -> {
             TimeInteractionFx.play(p);
+            if (Minecraft.getInstance().level != null) {
+                TwohCastPoses.world(p, Minecraft.getInstance().level);
+            }
             List<Integer> ids = new ArrayList<>(p.targets().size());
             for (OverwriteWire.TargetDescriptor t : p.targets()) {
                 ids.add(t.entityId());
@@ -1344,93 +1488,51 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                 OwState.targeted(direction.lengthSqr() > 1e-6 ? eye.add(direction.normalize().scale(16)) : eye, 40);
             }
             int[] opOf = new int[p.targets().size()];
-            int[] raiseOf = new int[p.targets().size()];
             java.util.Arrays.fill(opOf, -1);
             List<Integer> drops = new ArrayList<>();
             for (OverwriteFxPayload.OperationFx o : p.operations()) {
                 opOf[o.targetIndex()] = opIndex(o.operationId());
-                raiseOf[o.targetIndex()] = switch (o.attributeDelta()) {
-                    case INCREASE -> 1;
-                    case DECREASE -> -1;
-                    case NONE -> 0;
-                };
                 drops.addAll(o.returningDropEntityIds());
             }
             List<OwFx.Spot> spots = new ArrayList<>();
             for (int i = 0; i < p.targets().size(); i++) {
-                OverwriteWire.TargetDescriptor t = p.targets().get(i);
-                boolean dead = t.target().kind() == OverwriteWire.TargetKind.DEAD;
-                spots.add(new OwFx.Spot(t.entityId(), t.position(), dead, opOf[i], raiseOf[i]));
+                spots.add(OwFx.Spot.of(p.targets().get(i), opOf[i]));
             }
             int held = p.startGameTime() > 0 ? (int) Math.max(0, Math.min(p.totalTicks(), now() - p.startGameTime()))
                     : 0;
-            OwFx.accept(new OwFx.Event(phase, p.group(), p.casterEntityId(), spots, p.sizeHint(), p.totalTicks(), held,
-                    drops.stream().mapToInt(Integer::intValue).toArray()));
+            OwFx.accept(new OwFx.Event(phase, p.group(), p.casterEntityId(), spots, p.totalTicks(), held,
+                    drops.stream().mapToInt(Integer::intValue).toArray(), p.pose() != OverwriteFxPayload.Pose.NONE));
         });
     }
 
-    /** The Aura Armor flash on the body that was hit; the payload does not say where the hit came from yet. */
     @Override
-    public void auraArmor(AuraArmorPayload p) {
-        onMain(() -> OwFx.auraArmor(p.entityId(), p.blocked(), null));
+    public void selfOverwrite(SelfOverwritePayload p) {
+        onMain(() -> {
+            if (p.run().brokenOff()) {
+                SelfOverwriteShows.breakOff(p.userEntityId(), p.run().breakGameTime());
+            } else {
+                SelfOverwriteShows.begin(p.userEntityId(), p.run());
+            }
+        });
     }
 
-    /** The states written on this player (only another user's TWOH could) and his running processes' rate. */
+    /** The Aura Armor flash on the body that was hit, towards where the hit came from. */
+    @Override
+    public void auraArmor(AuraArmorPayload p) {
+        onMain(() -> OwFx.auraArmor(p.entityId(), p.blocked(), p.hitDirection()));
+    }
+
+    /** The states written on this player (only another user's TWOH could). */
     @Override
     public void overwrites(OverwritesPayload p) {
         onMain(() -> {
             List<OwModel.StateOnMe> onMe = new ArrayList<>();
             for (OverwriteWire.StateOnSelf s : p.onSelf()) {
-                onMe.add(new OwModel.StateOnMe(opIndex(s.operation()), opName(s.operation()),
+                onMe.add(new OwModel.StateOnMe(opIndex(s.operation()), stateName(s.operation(), s.option()),
                         Component.literal(s.authorName()), false));
             }
             OwState.acceptStatesOnMe(onMe);
-            long perSecond = 0;
-            for (OverwriteWire.Process proc : p.processes()) {
-                perSecond += proc.costPerSecond();
-            }
-            OwState.acceptProcesses(perSecond);
         });
-    }
-
-    /** One overtime line per kind (TwohOvertimePayload): it replaces that kind's line, or ends it. */
-    @Override
-    public void overtime(TwohOvertimePayload p) {
-        onMain(() -> {
-            OvertimeKind kind = OvertimeKind.valueOf(p.kind().name());
-            List<OwModel.Overtime> lines = new ArrayList<>();
-            for (OwModel.Overtime o : OwState.overtime()) {
-                if (o.kind() != kind) {
-                    lines.add(o);
-                }
-            }
-            if (p.active()) {
-                lines.add(new OwModel.Overtime(kind, p.costPerSecond(), p.secondsInOvertime(),
-                        p.doublingPeriodSeconds(), p.secondsToDoubling(), secondsLeft(p.souls(), p.costPerSecond(),
-                        p.doublingPeriodSeconds(), p.secondsToDoubling()), p.realmPrice(), now()));
-            }
-            OwState.acceptOvertime(lines);
-        });
-    }
-
-    /** How long his souls pay this line at its rate, doubling on schedule; -1 when it costs nothing. */
-    static int secondsLeft(long soulsNow, long rateNow, int period, int secondsToDoubling) {
-        long souls = soulsNow;
-        long rate = rateNow;
-        if (rate <= 0) {
-            return -1;
-        }
-        int toDoubling = secondsToDoubling > 0 ? secondsToDoubling : period;
-        int seconds = 0;
-        while (souls >= rate && seconds < 24 * 60 * 60) {
-            souls -= rate;
-            seconds++;
-            if (period > 0 && --toDoubling <= 0) {
-                rate = rate > Long.MAX_VALUE / 2 ? Long.MAX_VALUE : rate * 2;
-                toDoubling = period;
-            }
-        }
-        return seconds;
     }
 
     // ---------------------------------------------------------------------------------------------- the realm
@@ -1464,32 +1566,21 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             var level = Minecraft.getInstance().level;
             if (level != null) {
                 MarkCrackFx.firstMark(level, payload.targetEntityId(), payload.hitPosition().x,
-                        payload.hitPosition().y, payload.hitPosition().z);
+                        payload.hitPosition().y, payload.hitPosition().z, payload.seed());
             }
         });
     }
 
     // ---------------------------------------------------------------------------------------------- the black hole
     /**
-     * The black hole's picture and sound belong to the effects lane (client/blackhole, BlackHoleState); the caster's
-     * action-bar lines are the frontend's.
+     * The black hole's picture and sound belong to the effects lane (client/blackhole, BlackHoleState); why a press opened
+     * none is the frontend's line.
      */
     @Override
     public void blackHoleFx(BlackHoleFxPayload p) {
         onMain(() -> {
-            switch (p.phase()) {
-                case "REFUSED" -> BlackHoleText.refused(p.code(), p.number());
-                case "OPEN" -> {
-                    if (p.clamped()) {
-                        BlackHoleText.clamped();
-                    }
-                }
-                case "END" -> {
-                    if ("FIZZLE".equals(p.endKind()) && BlackHoleFxPayload.UNPAID.equals(p.code())) {
-                        BlackHoleText.fizzled();
-                    }
-                }
-                default -> {}
+            if ("REFUSED".equals(p.phase())) {
+                BlackHoleText.refused(p.code(), p.number());
             }
             BlackHoleForward.route(BlackHoleForward.Event.of(p), BlackHoleForward.STATE);
         });
@@ -1523,15 +1614,11 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
     /**
      * The option as the server reads it (TwohOverwriteOrder.fromWire): an index past the definition's options is a
-     * bad order, so an operation without options sends -1 (its default). Enchanting and the single-skill seal pick
-     * from lists of their own (the registry, the target's skills) and keep the index.
+     * bad order, so an operation without options sends -1 (its default). One that picks from a list which is not in its
+     * file (the registry's enchantments, the target's skills, the server's slots) keeps the index.
      */
     static int optionIndex(@Nullable OverwriteOperationDefinition def, int option) {
-        if (def == null || def.handler() == OverwriteOperationDefinition.Handler.ITEM_ENCHANT
-                || def.handler() == OverwriteOperationDefinition.Handler.SEAL_ABILITY) {
-            return option;
-        }
-        return def.options().isEmpty() ? -1 : option;
+        return def == null || def.takesOption() ? option : -1;
     }
 
     static OverwriteWire.TargetMode mode(TargetKind target, int row, @Nullable OverwriteOperationDefinition def) {
@@ -1560,26 +1647,40 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
     private static final class Sender implements OwRequests.Sender {
         @Override
+        public void external(OverwriteClientPayloads.Arm request) {
+            PacketDistributor.sendToServer(request);
+        }
+
+        @Override
         public void arm(SessionNonce nonce, TargetKind target, int row, int opIndex, double magnitude, int shape,
                 int option, boolean permanent, int recordIndex, int presetSlot) {
+            arm(nonce, target, row, opIndex, magnitude, shape, option, permanent, recordIndex, presetSlot, 0, -1);
+        }
+
+        @Override
+        public void arm(SessionNonce nonce, TargetKind target, int row, int opIndex, double magnitude, int shape,
+                int option, boolean permanent, int recordIndex, int presetSlot, int holdSeconds, long shownSouls) {
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Arm(nonce, wireRef(target, row), operation(target,
-                    row, opIndex, magnitude, shape, option, permanent, null, recordIndex), presetSlot));
+                    row, opIndex, magnitude, shape, option, permanent, null, recordIndex), presetSlot)
+                    .withHoldSeconds(holdSeconds).withShownTotal(shownSouls));
         }
 
         @Override
         public void armPosition(SessionNonce nonce, TargetKind target, int row, int opIndex, double magnitude,
                 int option, @Nullable rotp.addons.twoh.overwrite.position.PositionInput position, int secondRow,
-                int presetSlot) {
+                int presetSlot, long shownSouls) {
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Arm(nonce, wireRef(target, row), operation(target,
-                    row, opIndex, magnitude, 0, option, false, null, -1, position, secondRow), presetSlot));
+                    row, opIndex, magnitude, 0, option, false, null, -1, position, secondRow), presetSlot)
+                    .withShownTotal(shownSouls));
         }
 
         @Override
-        public void pin(SessionNonce nonce, int opIndex, double magnitude, int option, int slot, boolean onSelf) {
+        public void pin(SessionNonce nonce, TargetKind target, int row, int opIndex, double magnitude, int shape,
+                int option, boolean permanent, int slot, int holdSeconds) {
             // the wheel names no target: the mode says whom it acts on, the tab it was pinned from (coordinator 12-03)
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Arm(nonce, wireRef(TargetKind.NONE, -1),
-                    operation(onSelf ? TargetKind.SELF : TargetKind.NONE, -1, opIndex, magnitude, 0, option, false,
-                            null, -1), slot));
+                    operation(target, row, opIndex, magnitude, shape, option, permanent, null, -1), slot)
+                    .withHoldSeconds(holdSeconds));
         }
 
         @Override
@@ -1594,9 +1695,10 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
         @Override
         public void armRows(SessionNonce nonce, List<Integer> rows, int opIndex, double magnitude, int option,
-                boolean permanent) {
+                boolean permanent, int holdSeconds, Map<Integer, Long> shownSouls) {
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Arm(nonce, List.copyOf(rows), operation(
-                    TargetKind.MARK, -1, opIndex, magnitude, 0, option, permanent, null, -1), -1));
+                    TargetKind.MARK, -1, opIndex, magnitude, 0, option, permanent, null, -1), -1)
+                    .withHoldSeconds(holdSeconds).withShownRows(shownSouls));
         }
 
         @Override
@@ -1616,6 +1718,8 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
         @Override
         public void presetPick(int slot) {
+            // a press that follows at once is meant for it; whatever the server says to it comes with overwrite_armed
+            OverwritePress.PRESS.choose(slot);
             PacketDistributor.sendToServer(new OverwriteClientPayloads.PresetPick(slot));
         }
 
@@ -1635,42 +1739,44 @@ final class TwohClientHooksImpl implements TwohClientHooks {
          */
         @Override
         public void armForm(SessionNonce nonce, TargetKind target, int row, int opIndex, int shape,
-                OwCodes.FormKind kind, int registryIndex, int count) {
-            OverwriteWire.ResultRef result = formResult(kind, registryIndex, count);
+                OwCodes.FormKind kind, int registryIndex, int count, FormAnswers answers, boolean permanent,
+                long shownSouls) {
+            OverwriteWire.ResultRef result = formResult(kind, registryIndex, count, answers);
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Arm(nonce, wireRef(target, row), operation(target,
-                    row, opIndex, 0, shape, -1, false, result, -1), -1));
+                    row, opIndex, 0, shape, -1, permanent, result, -1), -1).withShownTotal(shownSouls));
         }
 
-        /** Canon 9: the editor's entry; the server answers DISABLED until its executor is wired (the handoff). */
+        /** Canon 9: the editor's changes, as the quote of the same key asked for them ({@link #selections}). */
         @Override
-        public void armItemEdit(SessionNonce nonce, TargetKind target, int row, int opIndex, OwRequests.ItemEdit edit) {
-            List<OverwriteWire.EffectChoice> effects = new ArrayList<>();
-            for (OwItems.Effect e : edit.effects()) {
-                effects.add(new OverwriteWire.EffectChoice(e.effect(), e.level()));
-            }
+        public void armItemEdit(SessionNonce nonce, TargetKind target, int row, int opIndex, OwRequests.ItemEdit edit,
+                boolean permanent, long shownTotal) {
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Arm(nonce, wireRef(target, row), operation(target,
-                    row, opIndex, 0, 0, -1, edit.permanent(), null, -1), -1, List.of(), new OverwriteWire.ItemEdit(
-                            edit.mode(), effects, edit.ticks(), edit.permanent(), edit.removeGrant(),
-                            edit.extraDurability(), edit.unbreakable(), edit.neverConsumed())));
+                    row, opIndex, 0, 0, -1, permanent, null, -1), -1, List.of(), itemEdit(edit))
+                    .withShownTotal(shownTotal));
         }
 
         /** The marks toggle rides along as it is now (the handoff: Prefs carries the current marksEnabled). */
         @Override
-        public void prefs(boolean autoOvertime, boolean autoRealmOvertime, boolean realmPermanent) {
+        public void prefs(boolean autoOvertime, boolean autoRealmOvertime) {
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Prefs(autoOvertime, autoRealmOvertime,
-                    realmPermanent, MarkToggle.enabled()));
+                    MarkToggle.enabled()));
         }
 
-        /** The marks switch rides on Prefs with the other three as they are now. */
+        @Override
+        public void setHold(SessionNonce nonce, OverwriteWire.HoldKey key, int holdSeconds) {
+            PacketDistributor.sendToServer(new OverwriteClientPayloads.SetHold(nonce, key, holdSeconds));
+        }
+
+        /** The marks switch rides on Prefs with the other two as they are now. */
         @Override
         public void marks(boolean enabled) {
             OwPrefs.Values now = OwPrefs.values();
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Prefs(now.autoOvertime(),
-                    now.autoRealmOvertime(), now.realmPermanent(), enabled));
+                    now.autoRealmOvertime(), enabled));
         }
 
         /**
-         * His own written state, restored free and at once. Rides on EndProcess with the authored state's id until a
+         * His own written state, restored free; on himself he speaks first. Rides on EndProcess with the authored state's id until a
          * payload of its own exists: the server tries the id as his authored state after its processes.
          */
         @Override
@@ -1678,15 +1784,15 @@ final class TwohClientHooksImpl implements TwohClientHooks {
             PacketDistributor.sendToServer(new OverwriteClientPayloads.EndProcess(id));
         }
 
-        /** A world rule: as an assignment on WORLD, or pinned to a quick-wheel slot with no target. */
+        /** A world rule: written on WORLD, or pinned to a quick-wheel slot with no target. */
         @Override
-        public void armWorld(SessionNonce nonce, WorldModel.Order order, int presetSlot) {
+        public void armWorld(SessionNonce nonce, WorldModel.Order order, int presetSlot, long shownSouls) {
             OverwriteWire.TargetRef target = presetSlot >= 0 ? OverwriteWire.TargetRef.NONE
                     : new OverwriteWire.TargetRef(OverwriteWire.TargetKind.WORLD, -1);
             OverwriteWire.Operation op = new OverwriteWire.Operation(-1, OverwriteWire.TargetMode.WORLD, 0, -1, -1,
-                    false, null, -1);
+                    order.permanent(), null, -1);
             PacketDistributor.sendToServer(new OverwriteClientPayloads.Arm(nonce, target, op, presetSlot, List.of(), null,
-                    worldOrder(order)));
+                    worldOrder(order)).withHoldSeconds(order.holdSeconds()).withShownTotal(shownSouls));
         }
 
         @Override
@@ -1697,9 +1803,10 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         /** ADDENDUM-57: the page's race request for its target row, as rotp_twoh:overwrite_race_request. */
         @Override
         public void race(SessionNonce nonce, OwCodes.TargetKind target, int row, RaceModel.Action action,
-                @Nullable RaceModel.Edit edit, @Nullable ResourceLocation archive) {
+                @Nullable RaceModel.Edit edit, @Nullable ResourceLocation archive, long shownSouls) {
             PacketDistributor.sendToServer(new RaceOverwritePayloads.Request(nonce, wireRef(target, row),
-                    RaceOverwritePayloads.Action.valueOf(action.name()), edit == null ? null : raceEdit(edit), archive));
+                    RaceOverwritePayloads.Action.valueOf(action.name()), edit == null ? null : raceEdit(edit), archive,
+                    shownSouls));
         }
 
         /** Optional channels (the realm lane's HANDOFF): sent only to a server that has both of them. */
@@ -1764,14 +1871,25 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         return out;
     }
 
-    private static WorldModel.View worldView(SessionNonce nonce, OverwriteWire.WorldView w) {
-        worldPricing = w.pricing();
+    /** {@code rows}: the page's row for each zone, which a restore names; empty, the zone's place. */
+    private static List<WorldModel.Zone> worldZones(List<OverwriteWire.WorldZone> wire, List<Integer> rows) {
         List<WorldModel.Zone> zones = new ArrayList<>();
-        for (int i = 0; i < w.zones().size(); i++) {
-            OverwriteWire.WorldZone z = w.zones().get(i);
-            zones.add(new WorldModel.Zone(i, z.id(), z.ruleIndex(), z.optionIndex(), scope(z.scope()), z.center(),
-                    z.radius(), z.ownerName(), form(z.form()), z.integerValue()));
+        for (int i = 0; i < wire.size(); i++) {
+            OverwriteWire.WorldZone z = wire.get(i);
+            int row = rows.isEmpty() ? i : rows.get(i);
+            zones.add(new WorldModel.Zone(row, z.id(), z.ruleIndex(), z.optionIndex(), scope(z.scope()), z.center(),
+                    z.radius(), z.ownerName(), form(z.form()), z.integerValue(), z.holdEndsAt(), z.owned()));
         }
+        return zones;
+    }
+
+    private static void acceptPricing(boolean ownHeaven, WorldRuleViews.PricingSettings settings) {
+        inOwnHeaven = ownHeaven;
+        pricing = settings;
+    }
+
+    private static WorldModel.View worldView(SessionNonce nonce, OverwriteWire.WorldView w) {
+        List<WorldModel.Zone> zones = worldZones(w.zones(), w.zoneRows());
         List<WorldModel.Availability> rules = new ArrayList<>();
         for (OverwriteWire.WorldRuleAvailability a : w.rules()) {
             rules.add(new WorldModel.Availability(a.ruleIndex(), scope(a.scope()), form(a.form()), state(a.status()),
@@ -1779,12 +1897,13 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         }
         Map<Long, WorldModel.Restore> restores = new HashMap<>();
         for (WorldRuleViews.ZoneRestore r : w.restores()) {
-            restores.put(r.zoneId(), new WorldModel.Restore(r.price(), state(r.status())));
+            restores.put(r.zoneId(), new WorldModel.Restore(r.price(), state(r.status()), r.active(), r.dimension()));
         }
         List<WorldModel.Effect> effects = new ArrayList<>();
         for (int i = 0; i < w.effects().size(); i++) {
             WorldRuleViews.WorldEffect e = w.effects().get(i);
-            effects.add(new WorldModel.Effect(i, i, e.type(), e.ownerName(), e.magnitude() != null
+            int row = w.effectRow(i);
+            effects.add(new WorldModel.Effect(row, row, e.type(), e.ownerName(), e.magnitude() != null
                     ? e.magnitude().value() : 0, e.magnitude() != null ? e.magnitude().unit() : "", e.alterable(),
                     e.bounds() != null ? e.bounds().min() : 0, e.bounds() != null ? e.bounds().max() : 0,
                     i < w.effectNames().size() ? w.effectNames().get(i) : null,
@@ -1795,6 +1914,9 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
     /** The world-rules lane's shared price (WorldRulePreview) with the synced definitions and settings. */
     private static final class WorldPricer implements WorldPricing.Pricer {
+        /** The rules the log has named already: a price is asked for in every frame. */
+        private final Set<ResourceLocation> unpriced = new HashSet<>();
+
         @Override
         public WorldPricing.Quote quote(WorldModel.Order order, int dimensionCount) {
             WorldModel.RuleDef def = WorldModel.def(order.ruleIndex());
@@ -1810,14 +1932,18 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                 case DIMENSION -> WorldRuleDefinition.Scope.DIMENSION;
                 case UNIVERSE -> WorldRuleDefinition.Scope.UNIVERSE;
             };
+            WorldRuleDefinition.Form form = order.form().server();
             try {
                 WorldRulePreview.Quote q = WorldRulePreview.quote(def.baseCost(), price.globalBaseCost(),
-                        price.handler(), option, scope, order.form() == WorldModel.Form.HELD
-                                ? WorldRuleDefinition.Form.HELD : WorldRuleDefinition.Form.INSCRIBED,
-                        scope == WorldRuleDefinition.Scope.AREA ? order.radius() : 0, dimensionCount,
-                        worldPricing.realmCostFactor(), worldPricing.costMultiplier());
-                return new WorldPricing.Quote(q.openingSouls(), q.soulsPerSecond(), q.ritualTicks());
-            } catch (RuntimeException e) {
+                        price.handler(), option, scope, form, scope == WorldRuleDefinition.Scope.AREA ? order.radius() : 0,
+                        inOwnHeaven, dimensionCount, WorldRulePreview.realmFactor(price.handler(), scope, form, inOwnHeaven,
+                                order.permanent(), pricing.realmCostFactor()), pricing.costMultiplier());
+                return new WorldPricing.Quote(q.openingSouls(), q.soulsPerSecond());
+            } catch (IllegalArgumentException e) {
+                // the shared code refuses an option or a radius it does not know
+                if (unpriced.add(def.id())) {
+                    LOGGER.warn("No price for the world rule {} here: {}", def.id(), e.getMessage());
+                }
                 return WorldPricing.Quote.UNKNOWN;
             }
         }
@@ -1860,9 +1986,8 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     }
 
     /**
-     * The operation lists' charge time (the synced tuning) and refusals (OverwriteAvailability on each row's synced
-     * facts). A price shows once the server quotes it: per row through overwrite_quote (OwQuotes), else the waiting
-     * assignment's cost, a trace's summon, a state's restore, a dead row's revive.
+     * The operation lists' refusals (OverwriteAvailability on each row's synced facts). A price shows once the server
+     * quotes it: per row through overwrite_quote (OwQuotes), else a trace's summon, a state's restore, a dead row's revive.
      */
     private static final class Pricer implements OwPricing.Pricer {
         @Nullable
@@ -1874,12 +1999,14 @@ final class TwohClientHooksImpl implements TwohClientHooks {
         @Override
         public long price(OwPricing.Query q) {
             OwQuotes.Answer answer = quoted(q);
-            return answer != null && answer.priced() ? answer.souls() : -1;
-        }
-
-        @Override
-        public int chargeTicks(long total) {
-            return cost.requiredTicks(total);
+            if (answer != null) return answer.priced() ? answer.souls() : -1;
+            var page = OwState.page();
+            if (page != null && q.target() == TargetKind.DEAD && q.op().source() != null
+                    && q.op().source().handler() == OverwriteOperationDefinition.Handler.RESTORE_TRUTH) {
+                return page.restorableRow(q.row()).filter(r -> r.status() == StateCode.OK)
+                        .map(OwModel.RestorableRow::restorePrice).orElse(-1L);
+            }
+            return -1;
         }
 
         @Override
@@ -1891,39 +2018,8 @@ final class TwohClientHooksImpl implements TwohClientHooks {
 
         @Override
         public StateCode availability(OwPricing.Query q) {
-            int index = q.op().index();
-            if (index < 0 || index >= definitions.size()) {
-                return StateCode.OK;
-            }
-            OverwriteOperationDefinition def = definitions.get(index);
             OwQuotes.Answer answer = quoted(q);
-            if (q.target() == TargetKind.STAND) {
-                // no facts come with a Stand row: the server's quote says whether it can be written now
-                return answer != null ? answer.state() : StateCode.OK;
-            }
-            // the server's own refusal of this very order wins over the synced facts' reading of it
-            if (answer != null && answer.state() != StateCode.OK) {
-                return answer.state();
-            }
-            if (q.target() == TargetKind.DEAD) {
-                OwModel.Page page = OwState.page();
-                OwModel.DeadRow row = page != null ? page.deadRow(q.row()).orElse(null) : null;
-                if (row == null) {
-                    return StateCode.OK;
-                }
-                // an erased player comes back by restoring his truth, never by a revive
-                if (row.category() == DeadCategory.ERASED
-                        && def.handler() != OverwriteOperationDefinition.Handler.RESTORE_TRUTH) {
-                    return StateCode.WRONG_TARGET;
-                }
-                return row.state();
-            }
-            try {
-                // a row without synced facts reads as OK: the server decides
-                return state(OwRows.check(def, rules, q.target(), q.row(), q.magnitude(), q.option()));
-            } catch (RuntimeException e) {
-                return StateCode.OK;
-            }
+            return OwRows.availability(OwState.page(), q, answer != null ? answer.state() : null);
         }
     }
 }

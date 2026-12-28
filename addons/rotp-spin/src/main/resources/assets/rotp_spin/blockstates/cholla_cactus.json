@@ -1,0 +1,33 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "rotp_spin:block/cholla_cactus"
+      }
+    },
+    {
+      "apply": {
+        "model": "rotp_spin:block/cholla_cactus_barbs_1"
+      },
+      "when": {
+        "barbs": "1|2|3"
+      }
+    },
+    {
+      "apply": {
+        "model": "rotp_spin:block/cholla_cactus_barbs_2"
+      },
+      "when": {
+        "barbs": "2|3"
+      }
+    },
+    {
+      "apply": {
+        "model": "rotp_spin:block/cholla_cactus_barbs_3"
+      },
+      "when": {
+        "barbs": "3"
+      }
+    }
+  ]
+}

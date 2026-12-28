@@ -4,12 +4,17 @@ import static net.minecraft.commands.Commands.argument;
 import static net.minecraft.commands.Commands.literal;
 
 import java.util.Comparator;
-import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.ToIntBiFunction;
 
+import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import rotp.core.api.sinner.SinnerSoulLedger;
@@ -21,16 +26,15 @@ import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.commands.arguments.item.ItemArgument;
 import net.minecraft.commands.arguments.UuidArgument;
 import net.minecraft.resources.ResourceKey;
-import rotp.addons.twoh.overwrite.OverwriteStates;
-import rotp.addons.twoh.overwrite.block.BlockOverwrites;
-import rotp.addons.twoh.overwrite.conversion.ConversionService;
+import rotp.addons.twoh.TwohOperatorOverwrites.Outcome;
+import rotp.addons.twoh.TwohOperatorOverwrites.Query;
 import rotp.addons.twoh.overwrite.revive.ReviveRecords;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
 import rotp.addons.twoh.worldrules.WorldRuleZone;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.GameProfileCache;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
@@ -41,6 +45,8 @@ import org.jetbrains.annotations.Nullable;
 
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID)
 public final class TwohCommands {
+    private static final int LIST_RANGE_BLOCKS = 16;
+
     private TwohCommands() {}
 
     @SubscribeEvent
@@ -95,18 +101,18 @@ public final class TwohCommands {
                     var rows = ReviveRecords.get(source.getServer()).deadFor(player.getUUID());
                     source.sendSuccess(() -> message("revive.list", player.getName(), rows.size()), false);
                     for (var row : rows) {
-                        source.sendSuccess(() -> message("revive.entry", row.id(), row.snapshot().name()), false);
+                        source.sendSuccess(() -> message("revive.entry", row.id().toString(), row.snapshot().name()), false);
                     }
                     return rows.size();
                 })))
                 .then(literal("forget").then(argument("record", UuidArgument.uuid()).executes(context -> {
                     var source = context.getSource();
                     var id = UuidArgument.getUuid(context, "record");
-                    if (!ReviveRecords.get(source.getServer()).forget(id)) {
-                        source.sendFailure(message("revive.no_record", id));
+                    if (!ReviveRecords.get(source.getServer()).forgetDead(id)) {
+                        source.sendFailure(message("revive.no_record", id.toString()));
                         return 0;
                     }
-                    source.sendSuccess(() -> message("revive.forgotten", id), true);
+                    source.sendSuccess(() -> message("revive.forgotten", id.toString()), true);
                     return 1;
                 }))));
 
@@ -122,35 +128,15 @@ public final class TwohCommands {
         root.then(rules);
 
         root.then(literal("overwrites")
-                .then(literal("list")
-                        .then(literal("here").executes(context -> listStates(context.getSource(), null)))
-                        .then(argument("player", EntityArgument.player()).executes(context ->
-                                listStates(context.getSource(), EntityArgument.getPlayer(context, "player")))))
-                .then(literal("revert").then(argument("id", UuidArgument.uuid()).executes(context -> {
-                    var source = context.getSource();
-                    var id = UuidArgument.getUuid(context, "id");
-                    if (!OverwriteStates.restore(source.getServer(), id)
-                            && !ConversionService.restoreAsAdmin(source.getServer(), id).success()
-                            && !BlockOverwrites.revoke(source.getServer(), id)) {
-                        source.sendFailure(message("overwrites.restore_missing", id.toString()));
-                        return 0;
-                    }
-                    source.sendSuccess(() -> message("overwrites.restored", id.toString()), true);
-                    return 1;
-                })))
-                .then(literal("clear").then(argument("player", EntityArgument.player()).executes(context -> {
-                    var source = context.getSource();
-                    var player = EntityArgument.getPlayer(context, "player");
-                    int cleared = 0;
-                    for (var record : OverwriteStates.authored(player)) {
-                        if (OverwriteStates.restore(source.getServer(), record.id())) {
-                            cleared++;
-                        }
-                    }
-                    int count = cleared;
-                    source.sendSuccess(() -> message("overwrites.cleared", player.getName(), count), true);
-                    return count;
-                }))));
+                .then(ofAuthor("list", (source, author) -> listOverwrites(source, Query.by(source.getServer(), author.getId())))
+                        .then(literal("here").executes(context -> {
+                            var source = context.getSource();
+                            var area = new AABB(source.getPosition(), source.getPosition()).inflate(LIST_RANGE_BLOCKS);
+                            return listOverwrites(source, Query.around(source.getLevel(), area));
+                        })))
+                .then(literal("revert").then(argument("id", UuidArgument.uuid()).executes(context ->
+                        revertOverwrite(context.getSource(), UuidArgument.getUuid(context, "id")))))
+                .then(ofAuthor("clear", TwohCommands::clearOverwrites)));
 
         root.then(literal("overwrite").then(literal("reload").executes(context -> {
             var source = context.getSource();
@@ -189,6 +175,76 @@ public final class TwohCommands {
         root.then(owned);
 
         event.getDispatcher().register(root);
+    }
+
+    /** What somebody wrote stays when he leaves, so he is also known by his id, or by his name if the server remembers it. */
+    private static LiteralArgumentBuilder<CommandSourceStack> ofAuthor(String command,
+            ToIntBiFunction<CommandSourceStack, GameProfile> action) {
+        return literal(command)
+                .then(argument("player", EntityArgument.player()).executes(context ->
+                        action.applyAsInt(context.getSource(), namedPlayer(context))))
+                .then(argument("id", UuidArgument.uuid()).executes(context -> {
+                    var id = UuidArgument.getUuid(context, "id");
+                    return action.applyAsInt(context.getSource(), remembered(context, cache -> cache.get(id))
+                            .orElseGet(() -> new GameProfile(id, id.toString())));
+                }));
+    }
+
+    private static GameProfile namedPlayer(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        try {
+            return EntityArgument.getPlayer(context, "player").getGameProfile();
+        } catch (CommandSyntaxException absent) {
+            String name = context.getNodes().getLast().getRange().get(context.getInput());
+            if (name.startsWith("@")) {
+                throw absent;
+            }
+            return remembered(context, cache -> cache.get(name)).orElseThrow(() -> absent);
+        }
+    }
+
+    private static Optional<GameProfile> remembered(CommandContext<CommandSourceStack> context,
+            Function<GameProfileCache, Optional<GameProfile>> ask) {
+        return Optional.ofNullable(context.getSource().getServer().getProfileCache()).flatMap(ask);
+    }
+
+    private static int listOverwrites(CommandSourceStack source, Query query) {
+        var rows = TwohOperatorOverwrites.list(query);
+        if (rows.isEmpty()) {
+            source.sendSuccess(() -> message("overwrites.none"), false);
+        }
+        for (var row : rows) {
+            source.sendSuccess(() -> message("overwrites.entry", row.id().toString(), row.operation().toString(), row.target()), false);
+        }
+        return rows.size();
+    }
+
+    private static int revertOverwrite(CommandSourceStack source, UUID id) {
+        var outcome = TwohOperatorOverwrites.revert(source.getServer(), id);
+        var answer = switch (outcome) {
+            case DONE -> message("overwrites.restored", id.toString());
+            case WAITS -> message("overwrites.waits", id.toString());
+            case AWAY -> message("overwrites.away", id.toString());
+            case REFUSED -> message("overwrites.refused", id.toString());
+            case MISSING -> message("overwrites.restore_missing", id.toString());
+        };
+        if (outcome != Outcome.DONE && outcome != Outcome.WAITS) {
+            source.sendFailure(answer);
+            return 0;
+        }
+        source.sendSuccess(() -> answer, true);
+        return 1;
+    }
+
+    private static int clearOverwrites(CommandSourceStack source, GameProfile author) {
+        var outcomes = TwohOperatorOverwrites.clear(source.getServer(), author.getId());
+        int cleared = outcomes.getOrDefault(Outcome.DONE, 0);
+        int waiting = outcomes.getOrDefault(Outcome.WAITS, 0);
+        int left = outcomes.getOrDefault(Outcome.AWAY, 0) + outcomes.getOrDefault(Outcome.REFUSED, 0);
+        source.sendSuccess(() -> message("overwrites.cleared", Component.literal(author.getName()), cleared), true);
+        if (waiting + left > 0) {
+            source.sendSuccess(() -> message("overwrites.left", waiting, left), true);
+        }
+        return cleared;
     }
 
     private static int updateOwnedItem(CommandContext<CommandSourceStack> context, boolean add)
@@ -251,45 +307,6 @@ public final class TwohCommands {
 
     private static Component ruleMessage(String key, String fallback, Object... values) {
         return Component.translatableWithFallback("commands.rotp_twoh.rules." + key, fallback, values);
-    }
-
-    private static int listStates(CommandSourceStack source, ServerPlayer author) {
-        int count = 0;
-        if (author != null) {
-            for (var record : OverwriteStates.authored(author)) {
-                source.sendSuccess(() -> message("overwrites.entry", record.id().toString(), record.operation().toString(),
-                        record.description()), false);
-                count++;
-            }
-            for (var record : ConversionService.recordsFor(author)) {
-                source.sendSuccess(() -> message("overwrites.entry", record.id().toString(),
-                        TheWorldOverHeavenAddon.id("form").toString(), TwohOverwriteView.conversionName(record)), false);
-                count++;
-            }
-            for (var level : source.getServer().getAllLevels()) {
-                count += listBlocks(source, BlockOverwrites.list(level, author.getUUID(), null));
-            }
-        }
-        else {
-            var area = new AABB(source.getPosition(), source.getPosition()).inflate(16);
-            for (var entity : source.getLevel().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, area)) {
-                for (var record : OverwriteStates.records(entity)) {
-                    source.sendSuccess(() -> message("overwrites.entry", record.id().toString(), record.operation().toString(),
-                            entity.getDisplayName()), false);
-                    count++;
-                }
-            }
-            count += listBlocks(source, BlockOverwrites.list(source.getLevel(), null, area));
-        }
-        return count;
-    }
-
-    private static int listBlocks(CommandSourceStack source, List<BlockOverwrites.ListedWrite> rows) {
-        for (var row : rows) {
-            source.sendSuccess(() -> message("overwrites.entry", row.id().toString(), row.operation().toString(),
-                    row.dimension() + " " + row.position().toShortString()), false);
-        }
-        return rows.size();
     }
 
     private static int setDiary(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

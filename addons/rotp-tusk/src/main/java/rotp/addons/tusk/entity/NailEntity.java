@@ -38,12 +38,18 @@ import rotp.addons.tusk.ability.Act2Nails;
 import rotp.addons.tusk.ability.Act4Nails;
 import rotp.addons.tusk.ability.TuskShockwave;
 import rotp.addons.tusk.compat.TuskGoldenSpin;
+import rotp.addons.tusk.compat.TuskSpinApi;
+import rotp.addons.tusk.overwrite.BarrageSeals;
 import rotp.addons.tusk.time.TuskTimeStop;
 import rotp.addons.tusk.util.Act4AutoTargets;
 import rotp.addons.tusk.util.ExecutionDeathLock;
 import rotp.addons.tusk.util.ExecutionShot;
 import rotp.addons.tusk.util.TuskMultipartTargets;
 import rotp.addons.tusk.util.TuskParticleEmitter;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.powersystem.standpower.StandPower;
@@ -83,9 +89,12 @@ public final class NailEntity extends ModdedProjectileEntity {
     private final List<Vec3> trail = new ArrayList<>();
     private final Set<UUID> piercedTargets = new HashSet<>();
     private UUID homingTarget;
+    private Entity homingPart;
+    private Entity impactContact;
     private boolean executionSpinEligible;
     // A fully charged ordinary nail also has GOLDEN, but carries no mounted Spin.
     private boolean carrierGolden;
+    private boolean blockBarrage;
 
     public NailEntity(EntityType<? extends NailEntity> type, Level level) {
         super(type, level);
@@ -116,6 +125,23 @@ public final class NailEntity extends ModdedProjectileEntity {
 
     public int getAct() {
         return entityData.get(ACT);
+    }
+
+    @Override
+    public void shoot(double x, double y, double z, float velocity, float inaccuracy) {
+        super.shoot(x, y, z, velocity, inaccuracy);
+        if (getAct() >= TuskAddon.ACT_2) {
+            addTag(TuskSpinApi.SPIN_NAIL_TAG);
+            if (!level().isClientSide()) {
+                LivingEntity owner = getOwner();
+                int strength = isInfiniteNail() ? 3 : isGolden() || carrierGolden ? 2 : 1;
+                Interplay.charge(this, Element.SPIN, strength, ticksLifespan(),
+                        owner != null ? owner.getUUID() : getUUID());
+            }
+        }
+        if (carrierGolden) {
+            addTag(TuskSpinApi.GOLDEN_SPIN_TAG);
+        }
     }
 
     public boolean isPointShot() {
@@ -164,6 +190,14 @@ public final class NailEntity extends ModdedProjectileEntity {
         return entityData.get(INFINITE);
     }
 
+    public void setBlockBarrage(boolean blockBarrage) {
+        this.blockBarrage = blockBarrage;
+    }
+
+    public boolean hasBlockBarrageTrigger() {
+        return getAct() == TuskAddon.ACT_4 && blockBarrage && carrierGolden && isInfiniteNail();
+    }
+
     public boolean carrierGolden() {
         return carrierGolden;
     }
@@ -200,6 +234,9 @@ public final class NailEntity extends ModdedProjectileEntity {
                 ExecutionShot.Aim aim = execution != null ? execution
                         : ExecutionShot.directAim(owner, eye != null ? eye : owner.getEyePosition());
                 setHomingTarget(aim.target() != null ? aim.target() : nearestHomingTarget(owner, aim.eye()));
+                if (aim.contact() != aim.target()) {
+                    homingPart = aim.contact();
+                }
             } else {
                 setHomingTarget(null);
             }
@@ -207,7 +244,16 @@ public final class NailEntity extends ModdedProjectileEntity {
     }
 
     public int getHomingTargetId() {
-        return entityData.get(HOMING_TARGET);
+        int id = entityData.get(HOMING_TARGET);
+        // Stopped time checks the lock before the first steering tick can sync a reloaded target.
+        if (id < 0 && isExecutionNail() && homingTarget != null && level() instanceof ServerLevel server
+                && server.getEntity(homingTarget) instanceof LivingEntity target) {
+            LivingEntity owner = getOwner();
+            if (owner != null && validHomingTarget(owner, target)) {
+                return target.getId();
+            }
+        }
+        return id;
     }
 
     public boolean tracks(LivingEntity target) {
@@ -215,6 +261,7 @@ public final class NailEntity extends ModdedProjectileEntity {
     }
 
     private void setHomingTarget(LivingEntity target) {
+        homingPart = null;
         homingTarget = target != null ? target.getUUID() : null;
         entityData.set(HOMING_TARGET, target != null ? target.getId() : -1);
     }
@@ -222,9 +269,10 @@ public final class NailEntity extends ModdedProjectileEntity {
     private LivingEntity nearestHomingTarget(LivingEntity owner, Vec3 eye) {
         Vec3 look = owner.getLookAngle().normalize();
         LivingEntity nearest = null;
-        double closest = HOMING_SEARCH_RANGE * HOMING_SEARCH_RANGE;
-        for (LivingEntity candidate : level().getEntitiesOfClass(LivingEntity.class,
-                new AABB(eye, eye).inflate(HOMING_SEARCH_RANGE), target -> validHomingTarget(owner, target))) {
+        double range = HOMING_SEARCH_RANGE * StandUserSize.stand(owner).rangeScale();
+        double closest = range * range;
+        for (LivingEntity candidate : TuskMultipartTargets.livingIn(level(),
+                new AABB(eye, eye).inflate(range), target -> validHomingTarget(owner, target))) {
             Vec3 center = candidate.getBoundingBox().getCenter();
             Vec3 direction = center.subtract(eye);
             double distance = direction.lengthSqr();
@@ -250,12 +298,18 @@ public final class NailEntity extends ModdedProjectileEntity {
             setHomingTarget(null);
             return;
         }
-        if (getHomingTargetId() != target.getId()) {
+        if (entityData.get(HOMING_TARGET) != target.getId()) {
             entityData.set(HOMING_TARGET, target.getId());
         }
 
+        if (homingPart != null && (homingPart.isRemoved() || homingPart.level() != server || !homingPart.isPickable()
+                || TargetContacts.owner(homingPart) != target)) {
+            setHomingTarget(null);
+            return;
+        }
+        Entity aim = homingPart != null ? homingPart : target;
         Vec3 movement = getDeltaMovement();
-        Vec3 desired = target.getBoundingBox().getCenter().subtract(position()).normalize();
+        Vec3 desired = aim.getBoundingBox().getCenter().subtract(position()).normalize();
         double speed = movement.length();
         if (speed < 1.0E-4 || desired.lengthSqr() < 1.0E-8) {
             return;
@@ -326,13 +380,9 @@ public final class NailEntity extends ModdedProjectileEntity {
         return getAct() != TuskAddon.ACT_1 && !isInfiniteNail() && !isMountedConduit();
     }
 
-    private static UUID hitIdentity(Entity target) {
-        LivingEntity living = TuskMultipartTargets.living(target);
-        return living != null ? living.getUUID() : target.getUUID();
-    }
-
     @Override
-    protected boolean canHitEntity(Entity target) {
+    protected boolean canHitEntity(Entity contact) {
+        Entity target = TargetContacts.owner(contact);
         if (protectedAlly(target)) {
             return false;
         }
@@ -349,8 +399,8 @@ public final class NailEntity extends ModdedProjectileEntity {
         }
 
         return (!(target instanceof HoleBodyEntity body) || body.owner() != owner)
-                && (!piercesEntities() || !piercedTargets.contains(hitIdentity(target)))
-                && super.canHitEntity(target);
+                && (!piercesEntities() || !piercedTargets.contains(target.getUUID()))
+                && super.canHitEntity(contact);
     }
 
     @Override
@@ -370,7 +420,7 @@ public final class NailEntity extends ModdedProjectileEntity {
         double limitDistance = start.distanceToSqr(limit);
         List<HitResult> hits = new ArrayList<>();
         AABB search = getBoundingBox().expandTowards(limit.subtract(start)).inflate(1.0);
-        for (Entity target : level().getEntities(this, search, this::canHitEntity)) {
+        for (Entity target : TargetContacts.candidates(level(), this, search, this::canHitEntity)) {
             AABB box = target.getBoundingBox().inflate(HIT_PADDING);
             Vec3 hit = box.contains(start) ? start : box.clip(start, limit).orElse(null);
             if (hit != null && (!hitBlock || start.distanceToSqr(hit) < limitDistance)) {
@@ -390,11 +440,17 @@ public final class NailEntity extends ModdedProjectileEntity {
 
     @Override
     protected void onHitEntity(EntityHitResult hit) {
-        if (protectedAlly(hit.getEntity())) {
+        Entity target = TargetContacts.owner(hit.getEntity());
+        if (protectedAlly(target) || piercesEntities() && !piercedTargets.add(target.getUUID())) {
             return;
         }
-        if (!piercesEntities() || piercedTargets.add(hitIdentity(hit.getEntity()))) {
+        // The core reports the body to afterEntityHit. The nail ride attaches to the part actually struck.
+        Entity previous = impactContact;
+        impactContact = hit.getEntity();
+        try {
             super.onHitEntity(hit);
+        } finally {
+            impactContact = previous;
         }
     }
 
@@ -410,16 +466,17 @@ public final class NailEntity extends ModdedProjectileEntity {
         if (hurt && isInfiniteNail() && getAct() == TuskAddon.ACT_4) {
             LivingEntity owner = getOwner();
             if (owner != null) {
+                Entity contact = impactContact != null ? impactContact : hit.getEntity();
                 if (isExecutionNail()) {
                     TuskEntity stand = Act4Nails.stand(owner);
-                    if (stand != null && !stand.beginNailImpact(this, hit.getEntity(), false)) {
+                    if (stand != null && !stand.beginNailImpact(this, contact, false)) {
                         LivingEntity victim = TuskMultipartTargets.living(hit.getEntity());
                         if (victim != null) {
                             ExecutionDeathLock.release(victim, stand);
                         }
                     }
                 } else {
-                    Act4Nails.impact(owner, this, hit.getEntity());
+                    Act4Nails.impact(owner, this, contact);
                 }
             }
         }
@@ -449,7 +506,8 @@ public final class NailEntity extends ModdedProjectileEntity {
     }
 
     @Override
-    protected boolean hurtTarget(Entity target, LivingEntity owner) {
+    protected boolean hurtTarget(Entity contact, LivingEntity owner) {
+        Entity target = TargetContacts.owner(contact);
         Vec3 before = target.getDeltaMovement();
         float damage = getDamageAmount();
         if (target instanceof Player || target instanceof HoleBodyEntity body && body.owner() instanceof Player) {
@@ -461,7 +519,7 @@ public final class NailEntity extends ModdedProjectileEntity {
         if (held) {
             ExecutionDeathLock.acquire(victim, stand);
         }
-        boolean hurt = hurtTarget(target, getDamageSource(owner), isExecutionNail() ? 1.0F : damage);
+        boolean hurt = hurtTarget(contact, getDamageSource(owner), isExecutionNail() ? 1.0F : damage);
         if (held && !hurt) {
             ExecutionDeathLock.release(victim, stand);
         }
@@ -493,6 +551,13 @@ public final class NailEntity extends ModdedProjectileEntity {
         LivingEntity owner = getOwner();
         int act = getAct();
         if (act != TuskAddon.ACT_1 && owner != null && !isRemoved()) {
+            if (hasBlockBarrageTrigger() && !BarrageSeals.blocksBarrage(server, this)) {
+                TuskEntity stand = Act4Nails.stand(owner);
+                if (stand != null && stand.beginBlockBarrage(this, hit.getBlockPos())) {
+                    discard();
+                    return;
+                }
+            }
             NailHoleEntity hole = new NailHoleEntity(owner, hit, isGolden(), getDamageAmount());
             if (act == TuskAddon.ACT_4) {
                 hole.setAct4(isInfiniteNail());
@@ -521,6 +586,9 @@ public final class NailEntity extends ModdedProjectileEntity {
     @Override
     public void remove(RemovalReason reason) {
         if (!level().isClientSide() && isInfiniteNail()) {
+            if (blockBarrage && reason.shouldDestroy()) {
+                BarrageSeals.spent((ServerLevel) level(), getUUID());
+            }
             TuskEntity.onNailCarrierRemoved(getOwner(), this);
         }
         super.remove(reason);
@@ -625,6 +693,7 @@ public final class NailEntity extends ModdedProjectileEntity {
         if (isInfiniteNail()) {
             tag.putBoolean("InfiniteNail", true);
             tag.putBoolean("CarrierGolden", carrierGolden);
+            tag.putBoolean("BlockBarrage", blockBarrage);
             tag.putBoolean("ExecutionNail", isExecutionNail());
             tag.putBoolean("ExecutionSpinEligible", executionSpinEligible);
             tag.putInt("FlightTicks", tickCount);
@@ -649,7 +718,9 @@ public final class NailEntity extends ModdedProjectileEntity {
         setSpinCharge(tag.getInt("SpinCharge"));
         entityData.set(INFINITE, getAct() == TuskAddon.ACT_4 && tag.getBoolean("InfiniteNail"));
         carrierGolden = isInfiniteNail() && tag.getBoolean("CarrierGolden");
+        blockBarrage = carrierGolden && tag.getBoolean("BlockBarrage");
         setExecutionNail(isInfiniteNail() && tag.getBoolean("ExecutionNail"), tag.getBoolean("ExecutionSpinEligible"));
+        homingPart = null;
         homingTarget = isInfiniteNail() && tag.hasUUID("HomingTarget") ? tag.getUUID("HomingTarget") : null;
         entityData.set(HOMING_TARGET, -1);
         if (isInfiniteNail()) {

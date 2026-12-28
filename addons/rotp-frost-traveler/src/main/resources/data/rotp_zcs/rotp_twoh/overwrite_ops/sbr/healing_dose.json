@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["projectile", "player", "mob"],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 1,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_zcs:spray_dose"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "none"
+}

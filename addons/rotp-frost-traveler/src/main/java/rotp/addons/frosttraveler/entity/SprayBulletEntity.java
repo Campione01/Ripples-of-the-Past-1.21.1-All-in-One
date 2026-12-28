@@ -1,5 +1,6 @@
 package rotp.addons.frosttraveler.entity;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 
 import rotp.addons.frosttraveler.FrostTravelerAddon;
@@ -7,32 +8,50 @@ import rotp.addons.frosttraveler.FrostTravelerDamageTypes;
 import rotp.addons.frosttraveler.FrostTravelerTags;
 import rotp.addons.frosttraveler.particle.MeatParticleOptions;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.EntityHitResult;
 
 public final class SprayBulletEntity
         extends ModdedProjectileEntity {
     public static final int LIFETIME_TICKS = 20;
     public static final float BASE_DAMAGE = 0.85F;
     public static final double MAX_OWNER_DISTANCE = 10.0D;
+    final SprayDose dose;
 
     public SprayBulletEntity(
             EntityType<? extends SprayBulletEntity> type,
             Level level) {
         super(type, level);
+        dose = new SprayDose(PotionContents.EMPTY, false);
         setNoGravity(true);
     }
 
     public SprayBulletEntity(
             LivingEntity shooter, Level level) {
+        this(shooter, level, PotionContents.EMPTY);
+    }
+
+    public SprayBulletEntity(LivingEntity shooter, Level level, PotionContents dose) {
         super(
                 FrostTravelerAddon.SPRAY_BULLET_ENTITY.get(),
                 shooter,
                 level);
+        this.dose = new SprayDose(dose, false);
         setNoGravity(true);
+    }
+
+    @Override
+    protected void afterEntityHit(EntityHitResult hit, boolean entityHurt) {
+        // Like a tipped arrow, the dose goes in only with a hit that hurts: a shield or a refused hit keeps it out.
+        if (entityHurt && hit.getEntity() instanceof LivingEntity target) {
+            dose.apply(getUUID(), getOwner(), target);
+        }
     }
 
     @Override
@@ -43,8 +62,8 @@ public final class SprayBulletEntity
         if (!level().isClientSide()
                 && (owner == null
                         || distanceToSqr(owner)
-                                > MAX_OWNER_DISTANCE
-                                        * MAX_OWNER_DISTANCE)) {
+                                > Mth.square(MAX_OWNER_DISTANCE
+                                        * StandUserSize.stand(owner).rangeScale()))) {
             discard();
         }
     }

@@ -1,5 +1,6 @@
 package rotp.addons.diegosworld.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -32,6 +33,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
@@ -98,7 +100,8 @@ public final class DiegoBarbedWireTrapAbility
             return ConditionCheck.createNegative("target_entity");
         }
         if (!ActionTargetRange.isEntityWithinRange(performer, target,
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                        * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         if (!(target instanceof LivingEntity living)

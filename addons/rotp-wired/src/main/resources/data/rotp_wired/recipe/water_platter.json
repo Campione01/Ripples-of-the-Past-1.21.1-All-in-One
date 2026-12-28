@@ -1,0 +1,13 @@
+{
+  "type": "rotp_wired:water_platter",
+  "category": "misc",
+  "pattern": [
+    "IWI",
+    " I "
+  ],
+  "key": {
+    "I": { "item": "minecraft:iron_ingot" },
+    "W": { "item": "minecraft:water_bucket" }
+  },
+  "result": { "id": "rotp_wired:water_platter", "count": 1 }
+}

@@ -45,7 +45,8 @@ public final class KraftWorkNullification {
             marker.discard();
         }
         List<Entity> held = level.getEntitiesOfClass(Entity.class, region,
-                entity -> entity.isAlive() && !event.isCaster(entity) && heldByAnother(event, entity));
+                entity -> entity.isAlive() && (entity == event.getTarget() || !event.isCaster(entity))
+                        && heldByAnother(event, entity));
         for (Entity entity : held) {
             if (!KraftWorkLockService.releaseHeld(entity) && entity instanceof LivingEntity living) {
                 KraftWorkLockService.clearLockEffects(living);

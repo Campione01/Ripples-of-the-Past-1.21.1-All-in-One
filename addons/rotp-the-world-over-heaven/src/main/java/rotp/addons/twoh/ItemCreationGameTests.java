@@ -126,27 +126,27 @@ public final class ItemCreationGameTests {
         quote(helper, 1, "COMMON", 0, 64, 6);
         quote(helper, 8, "COMMON", 0, 1, 1);
         quote(helper, 8, "COMMON", 0, 64, 51);
-        quote(helper, 40, "COMMON", 0, 1, 2);
-        quote(helper, 40, "COMMON", 0, 64, 254);
-        quote(helper, 40, "COMMON", 64, 64, 510);
-        quote(helper, 288, "COMMON", 0, 1, 14);
-        quote(helper, 288, "COMMON", 0, 16, 284);
-        quote(helper, 150, "UNCOMMON", 0, 1, 15);
-        quote(helper, 600, "RARE", 0, 1, 120);
-        quote(helper, 290, "COMMON", 0, 1, 15);
-        quote(helper, 360, "COMMON", 0, 1, 18);
-        quote(helper, 360, "COMMON", 1, 1, 19);
+        quote(helper, 40, "COMMON", 0, 1, 4);
+        quote(helper, 40, "COMMON", 0, 64, 568);
+        quote(helper, 40, "COMMON", 64, 64, 1_140);
+        quote(helper, 288, "COMMON", 0, 1, 86);
+        quote(helper, 288, "COMMON", 0, 16, 1_706);
+        quote(helper, 150, "UNCOMMON", 0, 1, 65);
+        quote(helper, 600, "RARE", 0, 1, 1_039);
+        quote(helper, 290, "COMMON", 0, 1, 87);
+        quote(helper, 360, "COMMON", 0, 1, 121);
+        quote(helper, 360, "COMMON", 1, 1, 125);
         quote(helper, 1, "COMMON", 0, 1, 1);
         quote(helper, 1, "COMMON", 0, 125, 18);
-        helper.assertTrue(OverwriteCost.itemCreationPrice(0.10, 40, "COMMON", 0, 1) == 4,
+        helper.assertTrue(OverwriteCost.itemCreationPrice(0.10, 40, "COMMON", 0, 1) == 9,
                 "The supplied server pricing unit was ignored");
 
         var cost = OverwriteCost.DEFAULT;
-        long zombie = cost.eraseLiving(LivingKind.MONSTER, 20, 20, 1).souls();
-        long player = cost.eraseLiving(LivingKind.PLAYER, 20, 20, 1).souls();
-        helper.assertTrue(zombie + OverwriteCost.itemCreationPrice(360, "COMMON", 0, 1) == 30
-                && player + OverwriteCost.itemCreationPrice(1, "COMMON", 0, 1) == 241,
-                "A living source's erase price was not additive");
+        long zombie = cost.lifePrice(LivingKind.MONSTER, 20, 20, 1).souls();
+        long player = cost.lifePrice(LivingKind.PLAYER, 20, 20, 1).souls();
+        helper.assertTrue(zombie + OverwriteCost.itemCreationPrice(360, "COMMON", 0, 1) == 166
+                && player + OverwriteCost.itemCreationPrice(1, "COMMON", 0, 1) == 361,
+                "A living source's life was not additive");
         helper.succeed();
     }
 

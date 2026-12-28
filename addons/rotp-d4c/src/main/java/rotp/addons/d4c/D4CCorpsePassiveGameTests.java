@@ -4,13 +4,13 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import top.theillusivec4.curios.api.CuriosApi;
 
 /**
  * The parts' own effects (R773 corpse A1, A6): the heart's Regeneration III heals, adds to a weaker Regeneration and to
@@ -22,7 +22,7 @@ public final class D4CCorpsePassiveGameTests {
     private D4CCorpsePassiveGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_eye_sight")
-    public static void theEyesDoNotGrantNightVisionInInventoryCuriosOrAbsorbed(GameTestHelper helper) {
+    public static void theEyesDoNotGrantNightVisionInInventoryOffhandOrAbsorbed(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
             ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-eye-sight", new Vec3(1.5D, 2.0D, 1.5D));
             ItemStack left = new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
@@ -33,11 +33,14 @@ public final class D4CCorpsePassiveGameTests {
             D4CCorpseService.tickPlayer(player);
             helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "D4C_EYES_CARRIED_LEFT_NO_NIGHT_VISION");
             player.getInventory().setItem(0, ItemStack.EMPTY);
-            var curios = CuriosApi.getCuriosInventory(player).orElseThrow();
-            curios.setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, right);
+            player.setItemInHand(InteractionHand.OFF_HAND, right);
             D4CCorpseService.tickPlayer(player);
-            helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "D4C_EYES_WORN_RIGHT_NO_NIGHT_VISION");
-            helper.assertTrue(D4CCorpseEvents.absorb(player, left).isEmpty(), "D4C_EYES_LEFT_ABSORB_CONTROL");
+            helper.assertTrue(D4CCorpseEyes.hasRightEyeGuidance(player) && !player.hasEffect(MobEffects.NIGHT_VISION),
+                    "D4C_EYES_OFFHAND_RIGHT_NO_NIGHT_VISION");
+            player.setItemInHand(InteractionHand.MAIN_HAND, left);
+            helper.assertTrue(D4CCorpseEvents.absorb(player, player.getMainHandItem()).isEmpty()
+                            && D4CSaintCorpse.hasAbsorbed(player, D4CAddon.SAINT_CORPSE_LEFT_EYE.get()),
+                    "D4C_EYES_LEFT_ABSORB_CONTROL");
             D4CCorpseService.tickPlayer(player);
             helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "D4C_EYES_ABSORBED_LEFT_NO_NIGHT_VISION");
         });

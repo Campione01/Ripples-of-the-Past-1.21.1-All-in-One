@@ -20,6 +20,7 @@ import net.minecraft.Util;
 import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
@@ -112,8 +113,8 @@ public final class OverwriteMarksGameTests {
             float initialHealth = target.getHealth();
             helper.assertTrue(target.hurt(source, 2) && OverwriteMarks.hasMark(author, target),
                     "A landed TWOH Stand melee did not mark");
-            helper.assertTrue(scene.snapshot(author, target).health() == initialHealth && target.getHealth() < initialHealth,
-                    "The mark did not capture the state before the damage");
+            helper.assertTrue(scene.snapshot(author, target) == null && target.getHealth() < initialHealth,
+                    "A landed hit registered a revival or failed to deal damage");
 
             LivingEntity guarded = scene.mob();
             LivingEntity cancelled = scene.mob();
@@ -244,7 +245,7 @@ public final class OverwriteMarksGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void o3AndO4TouchLifetimeAndSnapshotRefresh(GameTestHelper helper) {
+    public static void o3AndO4TouchLifetimeWithoutRegistration(GameTestHelper helper) {
         try (var scene = new Scene(helper)) {
             ServerPlayer author = scene.player();
             StandEntity stand = scene.summon(author, TheWorldOverHeavenAddon.TWOH.get());
@@ -252,41 +253,45 @@ public final class OverwriteMarksGameTests {
             LivingEntity target = scene.mob();
             float health = target.getHealth();
             var movement = target.getDeltaMovement();
-            helper.assertTrue(OverwriteMarks.contact(author, target) && OverwriteMarks.hasMark(author, target)
+            // A permanent mark must stay independent of the revival ledger.
+            net.neoforged.neoforge.common.ModConfigSpec.ConfigValue<Integer> duration =
+                    TwohConfig.SERVER.getValues().get(List.of("markDuration0Seconds"));
+            int old = duration.get();
+            try {
+                duration.set(-1);
+                helper.assertTrue(OverwriteMarks.contact(author, target), "Could not create a permanent mark");
+            } finally {
+                duration.set(old);
+            }
+            helper.assertTrue(OverwriteMarks.hasMark(author, target)
                     && target.getHealth() == health && target.getDeltaMovement().equals(movement),
                     "A non-damaging contact failed or changed the target's health or motion");
-            helper.assertTrue(scene.snapshot(author, target).health() == health, "Touch did not save the target's state");
+            helper.assertTrue(scene.snapshot(author, target) == null, "Touch created a revival registration");
 
             target.setHealth(health - 2);
-            helper.assertTrue(OverwriteMarks.contact(author, target) && scene.snapshot(author, target).health() == health - 2,
-                    "Explicit touch did not refresh the snapshot in the same tick");
+            helper.assertTrue(OverwriteMarks.contact(author, target) && scene.snapshot(author, target) == null,
+                    "A repeated touch registered a revival");
             var clock = scene.level.getServer().getWorldData().overworldData();
             long start = clock.getGameTime();
-            int refresh = OverwriteDefinitions.current().tuning().revive().snapshotRefreshTicks();
-            helper.assertTrue(refresh == 6000, "The default hit snapshot window is no longer five minutes");
             try {
-                clock.setGameTime(start + refresh - 1);
+                clock.setGameTime(start + 6000);
                 target.invulnerableTime = 0;
-                helper.assertTrue(target.hurt(source, 2) && scene.snapshot(author, target).health() == health - 2,
-                        "A hit inside the five-minute window refreshed the snapshot");
-                float preHitHealth = target.getHealth();
-                clock.setGameTime(start + refresh);
-                target.invulnerableTime = 0;
-                helper.assertTrue(target.hurt(source, 2) && scene.snapshot(author, target).health() == preHitHealth,
-                        "A hit at five minutes did not refresh the pre-hit snapshot");
+                helper.assertTrue(target.hurt(source, 2) && scene.snapshot(author, target) == null
+                                && OverwriteMarks.marks(author).getFirst().contactGameTime() == start + 6000,
+                        "A later hit failed to refresh the contact independently of revival");
                 clock.setGameTime(start + 24_021);
                 helper.assertTrue(OverwriteMarks.hasMark(author, target), "The mark expired after 20 minutes");
             } finally {
                 clock.setGameTime(start);
             }
             helper.assertTrue(OverwriteMarks.forget(author, target.getUUID()) && !OverwriteMarks.hasMark(author, target)
-                    && scene.snapshot(author, target) == null, "Forget left a mark or its general snapshot");
+                    && scene.snapshot(author, target) == null, "Forget left a mark or registered a revival");
 
             LivingEntity removed = scene.mob();
             helper.assertTrue(OverwriteMarks.contact(author, removed), "Could not mark the departing mob");
             removed.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);
             helper.assertTrue(!OverwriteMarks.hasMark(author, removed) && scene.snapshot(author, removed) == null,
-                    "An unloaded target kept its mark or general snapshot");
+                    "An unloaded target kept its mark or acquired a revival registration");
             var object = scene.add(EntityType.ARMOR_STAND.create(scene.level));
             helper.assertTrue(!OverwriteMarks.contact(author, object), "An armor stand received a creature mark");
 
@@ -321,10 +326,16 @@ public final class OverwriteMarksGameTests {
                 helper.assertTrue(pressTouch(author), "The touch did not swing at a block");
                 swingOut(stand);
                 helper.assertTrue(OverwriteMarks.marks(author).isEmpty(), "Using the touch action on a block left a mark");
-                aim(author, stand, author.getEyePosition().add(6, 0, 0), ActionTarget.EMPTY);
+                // Straight up into the open sky: a level aim reached the next test's bodies 6 blocks along x in a
+                // shared batch, which the fist rightly marked (final-green, 2026-12-17).
+                aim(author, stand, author.getEyePosition().add(0, 6, 0), ActionTarget.EMPTY);
+                OverwriteReach.Target onRay = OverwriteReach.contact(scene.level, author, stand);
+                helper.assertTrue(onRay == null, "Fixture: the empty-space aim is not empty but meets " + (onRay == null
+                        ? "" : onRay.kind() + " " + onRay.type() + " at " + onRay.hit()));
                 helper.assertTrue(pressTouch(author), "The touch did not swing at empty space");
                 swingOut(stand);
-                helper.assertTrue(OverwriteMarks.marks(author).isEmpty(), "Using the touch action on empty space left a mark");
+                helper.assertTrue(OverwriteMarks.marks(author).isEmpty(),
+                        "Using the touch action on empty space left a mark on " + marked(scene.level, author));
             } finally {
                 scene.level.setBlockAndUpdate(block, previousBlock);
             }
@@ -337,11 +348,22 @@ public final class OverwriteMarksGameTests {
             EntityActionInstance action = stand.getCurStandAction();
             helper.assertTrue(action != null, "Touch did not install its Stand action");
             action._tickAction();
-            helper.assertTrue(OverwriteMarks.hasMark(author, target) && scene.snapshot(author, target).health() == health
+            helper.assertTrue(OverwriteMarks.hasMark(author, target) && scene.snapshot(author, target) == null
                     && target.getHealth() == health && target.getDeltaMovement().equals(movement),
-                    "Touch did not mark and photograph the living target harmlessly");
+                    "Touch failed, changed the target, or registered a revival");
         }
         helper.succeed();
+    }
+
+    /** The author's marked bodies as type, id and position, for a failure message. */
+    private static String marked(ServerLevel level, ServerPlayer author) {
+        List<String> out = new ArrayList<>();
+        for (OverwriteMarks.Mark mark : OverwriteMarks.marks(author)) {
+            Entity body = level.getEntity(mark.targetId());
+            out.add(body == null ? mark.targetId() + " (not loaded)"
+                    : BuiltInRegistries.ENTITY_TYPE.getKey(body.getType()) + " " + body.getId() + " at " + body.position());
+        }
+        return out.toString();
     }
 
     private static void aim(ServerPlayer author, StandEntity stand, Vec3 point, ActionTarget target) {
@@ -373,45 +395,42 @@ public final class OverwriteMarksGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void o44FirstLethalHitPreservesPreHitSnapshot(GameTestHelper helper) {
+    public static void o44FirstLethalHitClearsDirectAndLinkedMarks(GameTestHelper helper) {
         try (var scene = new Scene(helper)) {
             ServerPlayer author = scene.player();
             StandEntity stand = scene.summon(author, TheWorldOverHeavenAddon.TWOH.get());
             DamageSource source = DamageUtil.make(scene.level, ModDamageTypes.STAND_ATTACK, stand);
             LivingEntity slain = scene.mob();
-            float before = slain.getHealth();
+            var records = ReviveRecords.get(scene.level.getServer());
             helper.assertTrue(slain.hurt(source, 80) && !slain.isAlive(), "The first hit was not lethal");
-            helper.assertTrue(!OverwriteMarks.hasMark(author, slain) && scene.deadSnapshot(author, slain).health() == before,
-                    "A first-hit kill did not leave the pre-hit death snapshot");
+            helper.assertTrue(!OverwriteMarks.hasPositionHistoryMark(slain) && !records.hasSnapshots(slain.getUUID())
+                            && !records.hasDeadForIdentity(slain.getUUID()),
+                    "A first-hit kill left a mark or a revival record");
 
             LivingEntity linked = scene.mob();
             StandEntity linkedStand = scene.summon(linked, ModStands.THE_WORLD.get());
-            float linkedBefore = linked.getHealth();
             linkedStand.hurt(source, 240);
-            helper.assertTrue(!linked.isAlive() && !OverwriteMarks.hasMark(author, linked)
-                    && scene.deadSnapshot(author, linked).health() == linkedBefore,
-                    "A first-hit kill through a Stand's health link lost its pre-hit snapshot");
+            helper.assertTrue(!linked.isAlive() && !OverwriteMarks.hasPositionHistoryMark(linked)
+                            && !records.hasSnapshots(linked.getUUID()) && !records.hasDeadForIdentity(linked.getUUID()),
+                    "A lethal hit through a Stand's health link left a mark or a revival record");
         }
         helper.succeed();
     }
 
     @GameTest(template = "empty")
-    public static void rangeRemovalErasesMarkedFollowerSnapshot(GameTestHelper helper) {
+    public static void rangeRemovalForgetsOnlyTheEnclosedMark(GameTestHelper helper) {
         try (Scene scene = new Scene(helper)) {
             ServerPlayer author = scene.player();
             scene.summon(author, TheWorldOverHeavenAddon.TWOH.get());
-            var follower = scene.add(EntityType.WOLF.create(scene.level));
-            follower.setOwnerUUID(author.getUUID());
-            follower.setTame(true, false);
+            var enclosed = scene.mob();
             var survivor = scene.mob();
-            survivor.setPos(follower.position().add(5, 0, 0));
-            helper.assertTrue(OverwriteMarks.contact(author, follower) && OverwriteMarks.contact(author, survivor)
-                    && scene.snapshot(author, follower) != null && scene.snapshot(author, survivor) != null,
-                    "Could not capture both marked targets");
-            int removed = OverwriteMarks.forgetInRange(scene.level, follower.getBoundingBox().inflate(0.5));
-            helper.assertTrue(removed == 1 && !OverwriteMarks.hasMark(author, follower)
-                    && scene.snapshot(author, follower) == null && OverwriteMarks.hasMark(author, survivor)
-                    && scene.snapshot(author, survivor) != null, "Range removal did not remove exactly the contact and its snapshot");
+            survivor.setPos(enclosed.position().add(5, 0, 0));
+            helper.assertTrue(OverwriteMarks.contact(author, enclosed) && OverwriteMarks.contact(author, survivor)
+                    && scene.snapshot(author, enclosed) == null && scene.snapshot(author, survivor) == null,
+                    "Could not mark both targets independently of revival");
+            int removed = OverwriteMarks.forgetInRange(scene.level, enclosed.getBoundingBox().inflate(0.5));
+            helper.assertTrue(removed == 1 && !OverwriteMarks.hasMark(author, enclosed)
+                    && OverwriteMarks.hasMark(author, survivor), "Range removal did not remove exactly the enclosed mark");
         }
         helper.succeed();
     }
@@ -469,19 +488,20 @@ public final class OverwriteMarksGameTests {
                     helper.assertTrue(entry.getCounters().getLong("markLookups") == BARRAGE_TARGETS * BARRAGE_TICKS
                             && entry.getCount() == 2L * BARRAGE_TARGETS * BARRAGE_TICKS,
                             "The workload did not execute both mark hooks for all 76,800 landed barrage hits");
-                    helper.assertTrue(entry.getCounters().getLong("snapshotCaptures") == BARRAGE_TARGETS
+                    helper.assertTrue(entry.getCounters().getLong("snapshotCaptures") == 0
                             && OverwriteMarks.marks(author).size() == BARRAGE_TARGETS
-                            && targets.stream().allMatch(target -> scene.snapshot(author, target) != null),
-                            "The barrage recaptured or lost a snapshot for one of the 32 marks");
-                    helper.assertTrue(entry.getCounters().getLong("markDifferences") == BARRAGE_TARGETS
-                            && author.markPackets == BARRAGE_TARGETS
+                            && targets.stream().allMatch(target -> scene.snapshot(author, target) == null),
+                            "The barrage registered a revival or lost one of the 32 marks");
+                    // The last tick's refresh is still waiting for ServerTickEvent.Post.
+                    helper.assertTrue(entry.getCounters().getLong("markDifferences") == BARRAGE_TARGETS * BARRAGE_TICKS
+                            && author.markPackets == BARRAGE_TARGETS + BARRAGE_TICKS - 2
                             && author.addedMarks.size() == BARRAGE_TARGETS
                             && targets.stream().allMatch(target -> author.addedMarks.contains(target.getId())),
-                            "The first contacts did not send exactly one addition each, or later hits sent more packets");
+                            "Expected one initial packet per target and one batch of deadline updates per subsequent tick");
                     Arrays.sort(wallTicks);
                     int p99 = BARRAGE_TICKS * 99 / 100 - 1;
                     long cpuMax = Arrays.stream(cpuTicks).max().orElseThrow();
-                    LOGGER.info("O64 marks: {} hits over {} world ticks, {} captures, {} packets, "
+                    LOGGER.info("O64 marks: {} hits over {} world ticks, {} marks, {} packets, "
                                     + "wall p99={} ns, wall max={} ns, CPU max={} ns",
                             BARRAGE_TARGETS * BARRAGE_TICKS, BARRAGE_TICKS, BARRAGE_TARGETS, author.markPackets,
                             wallTicks[p99], wallTicks[BARRAGE_TICKS - 1], cpuMax);
@@ -510,8 +530,8 @@ public final class OverwriteMarksGameTests {
             var expected = targets.stream().map(Entity::getUUID).toList();
             helper.assertValueEqual(OverwriteMarks.marks(author).stream().map(OverwriteMarks.Mark::targetId).toList(),
                     expected, "The live list lost a mark or reordered its initial contacts");
-            helper.assertTrue(targets.stream().allMatch(target -> scene.snapshot(author, target) != null),
-                    "An old general live snapshot was lost while keeping the mark");
+            helper.assertTrue(targets.stream().allMatch(target -> scene.snapshot(author, target) == null),
+                    "A mark registered a revival in the large list");
             var first = targets.getFirst();
             var second = targets.get(1);
             long initialVersion = OverwriteMarks.version(author);
@@ -524,7 +544,7 @@ public final class OverwriteMarksGameTests {
                             && !OverwriteMarks.isVisible(author, second.getUUID())
                             && OverwriteMarks.isVisible(author, first.getUUID())
                             && OverwriteMarks.marks(author).size() == 999,
-                    "Forgetting one indexed contact changed unrelated marks or kept its snapshot");
+                    "Forgetting one indexed contact changed unrelated marks or registered a revival");
 
             TwohConfig.MAX_ENTITY_MARKS.set(1_000);
             var oldest = targets.get(2);
@@ -590,9 +610,8 @@ public final class OverwriteMarksGameTests {
                 helper.assertTrue(OverwriteMarks.contact(author, killed) && killed.hurt(source, 80),
                         "Could not mark and kill the test creature");
                 helper.assertTrue(!OverwriteMarks.forget(author, killed.getUUID())
-                        && !records.hasSnapshots(killed.getUUID()) && records.hasDeadForIdentity(killed.getUUID()),
-                        "Death did not synchronously move the live snapshot and remove its mark");
-                records.dropDeadForIdentity(killed.getUUID());
+                        && !records.hasSnapshots(killed.getUUID()) && !records.hasDeadForIdentity(killed.getUUID()),
+                        "A death kept the mark or registered a revival");
 
                 LivingEntity unloaded = scene.mob();
                 helper.assertTrue(OverwriteMarks.contact(author, unloaded), "Could not mark the creature to unload");
@@ -628,7 +647,7 @@ public final class OverwriteMarksGameTests {
 
     @GameTest(template = "empty")
     public static void o64MarksSwitchIsAPreferenceNotASkill(GameTestHelper helper) {
-        // owner decision 10: the marks switch left the skill bar for the quick-write preferences
+        // the skill bar needs its slots for moves, so the marks switch is with the quick-write preferences
         try (var scene = new Scene(helper)) {
             ServerPlayer author = scene.player();
             var power = PowerClass.STAND.attachGet(author);
@@ -689,7 +708,7 @@ public final class OverwriteMarksGameTests {
             helper.assertTrue(pressTouch(author) && stand.getCurStandAction() != null,
                     "The mark toggle blocked the overwrite_touch input");
             stand.getCurStandAction()._tickAction();
-            helper.assertTrue(OverwriteMarks.hasMark(author, target) && scene.snapshot(author, target) != null
+            helper.assertTrue(OverwriteMarks.hasMark(author, target) && scene.snapshot(author, target) == null
                     && author.markPackets == 1 && author.addedMarks.contains(target.getId()),
                     "Explicit touch with hits disabled did not create and sync a mark");
         }
@@ -827,12 +846,6 @@ public final class OverwriteMarksGameTests {
 
         private ReviveSnapshot snapshot(ServerPlayer author, LivingEntity target) {
             return ReviveRecords.get(level.getServer()).live(author.getUUID(), target.getUUID());
-        }
-
-        private ReviveSnapshot deadSnapshot(ServerPlayer author, LivingEntity target) {
-            return ReviveRecords.get(level.getServer()).deadFor(author.getUUID()).stream()
-                    .map(ReviveRecords.DeadRecord::snapshot).filter(snapshot -> snapshot.identity().equals(target.getUUID()))
-                    .findFirst().orElseThrow(() -> new AssertionError("No death record for " + target));
         }
 
         private void actionHit(ServerPlayer author, PlayerPower power, String name,

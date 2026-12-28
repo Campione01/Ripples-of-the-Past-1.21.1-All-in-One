@@ -1,25 +1,32 @@
 package rotp.addons.tusk.util;
 
-import net.minecraft.world.damagesource.DamageSource;
+import java.util.List;
+import java.util.function.Predicate;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.entity.PartEntity;
-import rotp.core.util.functions.DamageUtil;
+import rotp.core.api.entity.TargetContacts;
 
 public final class TuskMultipartTargets {
     private TuskMultipartTargets() {}
 
-    public static LivingEntity living(Entity hit) {
-        if (hit instanceof LivingEntity living) {
-            return living;
-        }
-        return hit instanceof PartEntity<?> part && part.getParent() instanceof LivingEntity living ? living : null;
+    /** Body searches keep the original volume even when a limb extends into it. */
+    public static List<LivingEntity> livingIn(Level level, AABB box, Predicate<LivingEntity> eligible) {
+        return TargetContacts.ownerIntersects(level, box, box.getCenter(),
+                body -> body instanceof LivingEntity living && eligible.test(living))
+                .stream().map(hit -> (LivingEntity) hit.owner()).toList();
     }
 
-    /** Where a Stand's punch on {@code victim} lands: the dragon's head, otherwise as {@link #bodyPart}. */
-    public static Entity hitEntity(LivingEntity victim) {
-        return victim instanceof EnderDragon dragon ? dragon.head : bodyPart(victim);
+    public static LivingEntity living(Entity hit) {
+        return TargetContacts.owner(hit) instanceof LivingEntity living ? living : null;
+    }
+
+    /** Scripted punches have an authored target. Physical hits use their own contact instead. */
+    public static Entity dragonHeadOrFirstBodyPart(LivingEntity victim) {
+        return victim instanceof EnderDragon dragon ? dragon.head : firstBodyPart(victim);
     }
 
     /**
@@ -27,35 +34,18 @@ public final class TuskMultipartTargets {
      * Twilight Forest's Hydra refuses every hurt of its body entity that does not bypass invulnerability. The dragon's
      * own hurt already lands on its body part.
      */
-    public static Entity bodyPart(LivingEntity victim) {
+    public static Entity firstBodyPart(LivingEntity victim) {
         if (victim instanceof EnderDragon || victim.isPickable() || !victim.isMultipartEntity()) {
             return victim;
         }
         PartEntity<?>[] parts = victim.getParts();
         if (parts != null) {
             for (PartEntity<?> part : parts) {
-                if (part != null && !part.isRemoved()) {
+                if (part != null && part.getParent() == victim && !part.isRemoved()) {
                     return part;
                 }
             }
         }
         return victim;
-    }
-
-    /** DamageUtil.hurtThroughInvulTicks on {@link #bodyPart}; through a part the body's own hurt cooldown is skipped too. */
-    public static boolean hurtThroughInvulTicks(LivingEntity victim, DamageSource source, float amount) {
-        Entity struck = bodyPart(victim);
-        if (struck == victim) {
-            return DamageUtil.hurtThroughInvulTicks(victim, source, amount);
-        }
-        int invulnerableTime = victim.invulnerableTime;
-        float lastHurt = victim.lastHurt;
-        victim.invulnerableTime = 0;
-        try {
-            return DamageUtil.hurtThroughInvulTicks(struck, source, amount);
-        } finally {
-            victim.invulnerableTime = invulnerableTime;
-            victim.lastHurt = lastHurt;
-        }
     }
 }

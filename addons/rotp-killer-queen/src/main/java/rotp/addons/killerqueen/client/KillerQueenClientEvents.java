@@ -90,6 +90,7 @@ public final class KillerQueenClientEvents {
                 VanillaGuiLayers.HOTBAR,
                 KillerQueenAddon.id("bites_the_dust_host"),
                 new BtdHostHudLayer());
+        BtdHostHudLayer.registerLayout();
         // the rewind of the one who remembers covers everything, the HUD included
         event.registerAboveAll(
                 KillerQueenAddon.id("bites_the_dust_sequence"),

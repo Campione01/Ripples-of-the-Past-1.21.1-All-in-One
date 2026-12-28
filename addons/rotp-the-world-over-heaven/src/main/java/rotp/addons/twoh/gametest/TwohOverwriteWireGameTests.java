@@ -1,5 +1,6 @@
 package rotp.addons.twoh.gametest;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -9,17 +10,22 @@ import java.util.stream.IntStream;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.net.AuraArmorPayload;
+import rotp.addons.twoh.net.FormKindsPayload;
+import rotp.addons.twoh.net.ItemPicture;
 import rotp.addons.twoh.net.OverwriteArmedPayload;
 import rotp.addons.twoh.net.OverwriteChargePayload;
 import rotp.addons.twoh.net.OverwriteChargeV2Payload;
@@ -35,15 +41,21 @@ import rotp.addons.twoh.net.OverwriteWire;
 import rotp.addons.twoh.net.OverwriteWire.*;
 import rotp.addons.twoh.net.OverwriteWire.Process;
 import rotp.addons.twoh.net.OverwritesPayload;
+import rotp.addons.twoh.net.PositionEchoPayloads;
 import rotp.addons.twoh.net.ScarcityPayload;
+import rotp.addons.twoh.net.SlotPricesPayload;
+import rotp.addons.twoh.net.SlotPricesPayload.On;
+import rotp.addons.twoh.net.SlotPricesPayload.Price;
 import rotp.addons.twoh.net.TouchMarksPayload;
 import rotp.addons.twoh.net.TouchMarksV2Payload;
+import rotp.addons.twoh.net.TouchPress;
 import rotp.addons.twoh.net.TwohClientHooks;
 import rotp.addons.twoh.net.WorldZonesPayload;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Facts;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Rules;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
+import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Target;
 import rotp.addons.twoh.worldrules.WorldRuleViews.PriceDefinition;
 import rotp.addons.twoh.worldrules.WorldRuleViews.PricingSettings;
@@ -118,7 +130,7 @@ public final class TwohOverwriteWireGameTests {
                 new OverwriteClientPayloads.EndProcess(3_000_000_000L));
         roundTrip(helper, OverwriteClientPayloads.PageClose.STREAM_CODEC, new OverwriteClientPayloads.PageClose(NONCE));
         roundTrip(helper, OverwriteClientPayloads.Prefs.STREAM_CODEC,
-                new OverwriteClientPayloads.Prefs(true, false, true, false));
+                new OverwriteClientPayloads.Prefs(true, false, false));
         helper.assertTrue(new OverwriteClientPayloads.Prefs(true, false, true).marksEnabled(),
                 "Legacy preferences must keep marking enabled by default");
 
@@ -156,15 +168,55 @@ public final class TwohOverwriteWireGameTests {
     }
 
     @GameTest(template = "empty")
+    public static void aPressAndItsAnswersKeepWhatTheySay(GameTestHelper helper) {
+        var being = new TouchPress.Met(CrosshairKind.ENTITY, new UUID(5, 7), null, null, new Vec3(1.5, 70.25, -3));
+        var water = new TouchPress.Met(CrosshairKind.FLUID, null, new BlockPos(4, -60, 9), Direction.UP, new Vec3(4.5, -59.1, 9.5));
+        for (var met : Arrays.asList(null, being, water)) {
+            roundTrip(helper, OverwriteClientPayloads.Press.STREAM_CODEC, new OverwriteClientPayloads.Press(7, 0, met));
+            roundTrip(helper, OverwriteClientPayloads.Press.STREAM_CODEC,
+                    new OverwriteClientPayloads.Press(TouchPress.NO_SLOT, 829, met));
+            roundTrip(helper, OverwriteClientPayloads.SlotPricesAsk.STREAM_CODEC, new OverwriteClientPayloads.SlotPricesAsk(31, met));
+            for (var press : List.of(new TouchPress(true, false, TouchPress.NO_FACTS, null, met), new TouchPress(false, true, 829, null, met),
+                    new TouchPress(false, false, 829, 7, met), new TouchPress(false, false, 1, TouchPress.NO_SLOT, met))) {
+                var buffer = new FriendlyByteBuf(Unpooled.buffer());
+                try {
+                    press.write(buffer);
+                    // the press reads it, and then the strike
+                    helper.assertValueEqual(List.of(TouchPress.read(buffer), TouchPress.read(buffer)), List.of(press, press), "The press");
+                } finally {
+                    buffer.release();
+                }
+            }
+        }
+        helper.assertValueEqual(TouchPress.read(null), TouchPress.PLAIN, "A press that says nothing");
+        roundTrip(helper, SlotPricesPayload.STREAM_CODEC, new SlotPricesPayload(829, List.of(new Price(0, On.TARGET, 0),
+                new Price(3, On.HIMSELF, SlotPricesPayload.NOT_NOW), new Price(7, On.ELSE, 3_000_000_829L))));
+        for (int[] slotAndNumber : new int[][] {{OverwriteWire.PRESET_SLOTS, 0}, {-2, 0}, {0, -1}}) {
+            rejects(helper, OverwriteClientPayloads.Press.STREAM_CODEC, buf -> {
+                buf.writeVarInt(slotAndNumber[0]);
+                buf.writeVarInt(slotAndNumber[1]);
+                buf.writeBoolean(false);
+            });
+        }
+        rejects(helper, OverwriteClientPayloads.SlotPricesAsk.STREAM_CODEC, buf -> {
+            buf.writeVarInt(-1);
+            buf.writeBoolean(false);
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
     public static void overwriteServerWireRoundTripsTypedPageAndResults(GameTestHelper helper) {
         var facts = new TargetFacts(new Facts(Target.MOB, true, false, true, Code.OK,
                 false, false, Set.of(HARM), Set.of(HARM)), false, true, true, 2.1, true);
         var effects = List.of(new Effect(ResourceLocation.withDefaultNamespace("speed"), 1));
         var indefinite = new StateRow(6, HARM, OPERATION, "Author", 25, false);
         helper.assertTrue(indefinite.expiresGameTime() == 0, "A state without a deadline must default to zero");
-        var states = List.of(new StateRow(4, HARM, OPERATION, "Author", 65, true, 7_000_000_321L), indefinite);
+        var states = List.of(new StateRow(4, HARM, OPERATION, "Author", 65, true, 7_000_000_321L, null,
+                Component.translatable("entity.minecraft.cow")), indefinite);
         var living = new LivingSnapshot(Component.translatable("entity.minecraft.zombie"), ZOMBIE, 10, 20, 2, 3, 0.2, effects,
-                "Stand display name", "Owner", states, 11, TheWorldOverHeavenAddon.STAND_ID);
+                "Stand display name", "Owner", states, 11, TheWorldOverHeavenAddon.STAND_ID, List.of(),
+                new Relations(new Somebody(new UUID(7, 9), Component.literal("Owner")), null, true), 4.5);
         var legacyLiving = new LivingSnapshot(Component.literal("Self"), ResourceLocation.withDefaultNamespace("player"), 20, 20,
                 0, 1, 0.1, List.of(), "Legacy stand name", null, List.of(), 31);
         helper.assertTrue(legacyLiving.standTypeId() == null && "Legacy stand name".equals(legacyLiving.standName()),
@@ -175,24 +227,40 @@ public final class TwohOverwriteWireGameTests {
         var seal = TheWorldOverHeavenAddon.id("seal_all");
         var standStates = List.of(new StateRow(5, seal, OPERATION, "Author", 75, false, 7_000_001_200L));
         var stand = new StandRow(STAND.row(), 58, TheWorldOverHeavenAddon.STAND_ID,
-                Component.translatable("fixture.stand"), Component.literal("Owner"), 2, 4, true, OPERATION, standStates);
+                Component.translatable("fixture.stand"), Component.literal("Owner"), 2, 4, true, OPERATION, standStates, 7_000_000_600L);
         var retracted = new StandRow(STAND.row(), -1, stand.standId(), stand.standName(), stand.userName(),
                 3, stand.maxResolveLevel(), false, null, standStates);
         var dead = new DeadRow(13, Component.literal("Companion"), ZOMBIE, DeadCategory.FOLLOWER, 120, 600, OVERWORLD,
                 new BlockPos(5, 13, 29), new DeadSnapshot(15, 20, effects, "Owner", null), 425, Code.OFFLINE, null);
-        var erased = new DeadRow(14, Component.literal("Visitor"), ResourceLocation.withDefaultNamespace("player"), DeadCategory.ERASED,
-                15, 750, OVERWORLD, new BlockPos(6, 13, 29), new DeadSnapshot(20, 20, List.of(), null, null),
-                100, Code.OFFLINE, OPERATION);
+        var erased = new MarkRow(14, -1, 0, Vec3.ZERO, facts, living, null, true,
+                java.util.Optional.empty(), 0, -1, true, Code.NO_PERMISSION);
+        helper.assertTrue(!mark.erased() && !trace.erased() && "LIVING".equals(mark.kind())
+                        && "TRACE".equals(trace.kind()) && "ERASED".equals(erased.kind()),
+                "Missing bodies must distinguish an erasure from a trace");
+        var registered = List.of(
+                new RegisteredRow(24, living.name(), ZOMBIE, RegistrationState.ALIVE, false),
+                new RegisteredRow(25, dead.name(), dead.type(), RegistrationState.FALLEN, false, dead.row()),
+                new RegisteredRow(26, erased.snapshot().name(), ZOMBIE, RegistrationState.ERASED, false));
+        var vessel = new RestorableRow(16, Component.translatable("block.minecraft.stone"),
+                ResourceLocation.withDefaultNamespace("falling_block"), OVERWORLD, new BlockPos(6, 13, 29),
+                3_000_000_001L, Code.OK);
+        helper.assertValueEqual(vessel.target(), new TargetRef(TargetKind.DEAD, 16), "Vessel session target");
+        roundTrip(helper, PositionEchoPayloads.Request.STREAM_CODEC,
+                PositionEchoPayloads.Request.restore(NONCE, 1, new TargetRef(TargetKind.MARK, erased.row()), -1));
+        roundTrip(helper, PositionEchoPayloads.Request.STREAM_CODEC,
+                PositionEchoPayloads.Request.restore(NONCE, 2, vessel.target(), -1));
         var aura = new Grant(List.of(new EffectChoice(HARM, 2)), 600, 321);
-        var props = new ItemProps(aura, null, 23, 125, 125, true, 600, true, List.of("fuel"), 608, 30);
+        var props = new ItemProps(aura, null, 23, 125, 125, true, 600, true, List.of("fuel"), 608);
         var item = new ItemSnapshot(Component.translatable("item.minecraft.iron_sword"), ResourceLocation.withDefaultNamespace("iron_sword"), 1, 2, 250,
                 "common", List.of(new Enchantment(ResourceLocation.withDefaultNamespace("sharpness"), 20)), 200,
-                null, props);
+                null, props, new ItemPicture(new byte[] {1, 0, 7}));
         var block = ResourceLocation.withDefaultNamespace("stone");
-        var crosshair = new CrosshairRow(CrosshairKind.BLOCK, Component.translatable("block.minecraft.stone"), new BlockPos(8, 9, 10), 1.5, 2, true,
+        var crosshair = new CrosshairRow(CrosshairKind.BLOCK, Component.translatable("block.minecraft.stone"), new BlockPos(8, 9, 10), -1, 1.5, 2, true,
                 new TargetFacts(new Facts(Target.BLOCK)), new ObjectSnapshot(block, 1.5, 6, 42, false, states, null),
                 OPERATION);
-        var authored = List.of(new AuthoredState(1, HARM, TARGET));
+        var authored = List.of(new AuthoredState(1, HARM, Component.translatable("entity.minecraft.zombie"),
+                GlobalPos.of(Level.NETHER, new BlockPos(-70, 11, 129)), true),
+                new AuthoredState(2, HARM, Component.literal("Carried"), null, false));
         var processes = List.of(new Process(2, HARM, 30, 41));
         var presets = List.of(
                 new Preset(7, OPERATION, new WorldOrder(3, -1, RuleScope.REALM, RuleForm.INSCRIBED, 0), null),
@@ -208,22 +276,24 @@ public final class TwohOverwriteWireGameTests {
                 new WorldRuleAvailability(0, RuleScope.REALM, RuleForm.MAINTAINED, Code.OK),
                 new WorldRuleAvailability(1, RuleScope.UNIVERSE, RuleForm.INSCRIBED, Code.OK, Integer.MIN_VALUE),
                 new WorldRuleAvailability(2, RuleScope.UNIVERSE, RuleForm.INSCRIBED, Code.NO_PERMISSION, 0));
-        var world = new WorldView(zones, availability, 4, List.of(new ZoneRestore(5, 15, Code.OK, true)),
+        var world = new WorldView(zones, availability, 4, List.of(new ZoneRestore(5, 15, Code.OK, true, null),
+                        new ZoneRestore(6, 0, Code.OK, false, OVERWORLD)),
                 List.of(new WorldEffect(new WorldEffects.Key("jojo_ripples", "time_stop"), "time_stop", "Fixture",
                         new WorldEffects.Magnitude(1.25, "multiplier"), true, true, new WorldEffects.Bounds(0.25, 2))),
                 2, new PricingSettings(0.25, 1.4), List.of(Component.literal("Fixture Stopped Time")), CATALOG_REVISION);
 
         roundTrip(helper, OverwritePagePayload.STREAM_CODEC,
-                new OverwritePagePayload(NONCE, 829, OVERWORLD, STAND, List.of(mark, trace), List.of(dead, erased),
-                        crosshair, true, self, item, null, world, authored, processes, presets, OPERATION,
-                        Long.MAX_VALUE, List.of(stand)));
+                new OverwritePagePayload(NONCE, 829, OVERWORLD, STAND, List.of(mark.stillHeld(Code.OK), mark, trace, erased),
+                        List.of(dead), crosshair, true, self, item, null, world, authored, processes, presets, OPERATION,
+                        Long.MAX_VALUE, List.of(stand.stillHeld(), stand), true, registered, List.of(vessel)));
         roundTrip(helper, OverwritePageUpdatePayload.STREAM_CODEC,
-                new OverwritePageUpdatePayload(NONCE, List.of(mark, trace), List.of(12), List.of(erased), List.of(13),
-                        new CrosshairStatus(3.5, false, OPERATION), true, self, null, item, world, authored, processes,
-                        presets, null, 500, List.of(retracted), List.of(18), 3_000_000_829L));
+                new OverwritePageUpdatePayload(NONCE, List.of(mark.stillHeld(Code.OUT_OF_REACH), mark, trace, erased), List.of(12),
+                        List.of(dead), List.of(15), new CrosshairStatus(3.5, false, OPERATION, states), true, self, null, item,
+                        world, authored, processes, presets, null, 500, List.of(retracted.stillHeld(), retracted), List.of(18),
+                        3_000_000_829L, false, registered, List.of(27), List.of(vessel), List.of(17)));
         roundTrip(helper, OverwriteArmedPayload.STREAM_CODEC,
-                new OverwriteArmedPayload(OPERATION, -1, List.of(new Assignment(TARGET, OPERATION, 125)), 125,
-                        List.of(new ArmSkip(new TargetRef(TargetKind.MARK, 1400), Code.WRONG_TARGET))));
+                new OverwriteArmedPayload(OPERATION, -1, 125,
+                        List.of(new ArmSkip(new TargetRef(TargetKind.MARK, 1400), Code.WRONG_TARGET)), 7, presets));
         roundTrip(helper, OverwriteChargeV2Payload.STREAM_CODEC,
                 new OverwriteChargeV2Payload(ChargePhase.START, true, List.of(new ChargeEntry(1, 125, TARGET)),
                         125, 55, 0, true, List.of(new ChargeSkip(TARGET, Code.OUT_OF_REACH, 3.5)), List.of()));
@@ -232,8 +302,8 @@ public final class TwohOverwriteWireGameTests {
                         125, 55, 120, true, List.of(), List.of(new ChargeResult(TARGET, ResultCode.OUT_OF_REACH, 3.5),
                                 new ChargeResult(TARGET, ResultCode.CLAMPED, (double) Integer.MIN_VALUE))));
         roundTrip(helper, OverwritesPayload.STREAM_CODEC,
-                new OverwritesPayload(authored, List.of(new StateOnSelf(HARM, "Author")), processes));
-        roundTrip(helper, WorldZonesPayload.STREAM_CODEC, new WorldZonesPayload(zones, CATALOG_REVISION));
+                new OverwritesPayload(List.of(new StateOnSelf(HARM, "move", "Author"))));
+        roundTrip(helper, WorldZonesPayload.STREAM_CODEC, new WorldZonesPayload(zones));
         var markReset = new TouchMarksV2Payload(IntStream.range(0, OverwriteWire.MAX_MARKS)
                 .mapToObj(id -> new TouchMarksV2Payload.Mark(id, id % 2 == 0, id % 3 == 0)).toList());
         helper.assertTrue(markReset.reset() && markReset.marksEnabled(),
@@ -242,6 +312,8 @@ public final class TwohOverwriteWireGameTests {
         roundTrip(helper, TouchMarksV2Payload.STREAM_CODEC,
                 new TouchMarksV2Payload(List.of(new TouchMarksV2Payload.Mark(35, true, false)),
                         List.of(19, 22), false, false));
+        roundTrip(helper, FormKindsPayload.STREAM_CODEC, new FormKindsPayload(Set.of(HARM), Set.of(), Set.of(ZOMBIE),
+                Set.of(ResourceLocation.withDefaultNamespace("giant"), ResourceLocation.withDefaultNamespace("cow")), Set.of(HARM)));
         roundTrip(helper, ScarcityPayload.STREAM_CODEC,
                 new ScarcityPayload(List.of(1.3), List.of(1.0, 30.0), List.of(), List.of(20.0)));
         roundTrip(helper, OverwriteDefsPayload.STREAM_CODEC, definitions(helper, block));
@@ -254,7 +326,6 @@ public final class TwohOverwriteWireGameTests {
         rejects(helper, OverwriteArmedPayload.STREAM_CODEC, buf -> {
             buf.writeBoolean(false);
             buf.writeVarInt(-1);
-            buf.writeVarInt(0);
             buf.writeVarLong(0);
             buf.writeVarInt(OverwriteWire.MAX_BATCH_MARKS + 1);
         });
@@ -287,7 +358,7 @@ public final class TwohOverwriteWireGameTests {
                                 new OperationFx(2, attribute, AttributeDelta.INCREASE, List.of()))));
         roundTrip(helper, OverwriteFxPayload.STREAM_CODEC,
                 new OverwriteFxPayload(FxKind.CHARGE_START, "living", 47, List.of(TARGET), 1.0, null, false,
-                        Vec3.ZERO, List.of(), 73, 4_294_967_318L));
+                        Vec3.ZERO, List.of(), 73, 4_294_967_318L, OverwriteFxPayload.Pose.WORLD));
         roundTrip(helper, AuraArmorPayload.STREAM_CODEC, new AuraArmorPayload(47, false, 2.5F));
         roundTrip(helper, AuraArmorPayload.STREAM_CODEC, new AuraArmorPayload(47, true, 3.5F, new Vec3(0, 0, -1)));
 
@@ -319,6 +390,7 @@ public final class TwohOverwriteWireGameTests {
             buf.writeVarInt(0);
             buf.writeVarInt(0);
             buf.writeVarLong(0);
+            buf.writeVarInt(OverwriteFxPayload.Pose.NONE.ordinal());
         });
         rejects(helper, AuraArmorPayload.STREAM_CODEC, buf -> {
             buf.writeVarInt(47);
@@ -423,8 +495,7 @@ public final class TwohOverwriteWireGameTests {
         var itemEffect = new EffectRule(HARM, 3, 9);
         var prices = List.of(new PriceDefinition(HARM, rotp.addons.twoh.worldrules.WorldRuleDefinition.Handler.DENY, 80));
         return new OverwriteDefsPayload(List.of(harm, revive), List.of(rule, integerRule, booleanRule, fixedRule),
-                catalogue.tuning(), Rules.DEFAULT,
-                new ForbiddenForms(List.of(block), List.of(), List.of(ZOMBIE)), prices,
+                Rules.DEFAULT, prices,
                 new ItemRules(List.of(itemEffect), List.of(itemEffect), 600, 3, 4.0, 10), CATALOG_REVISION);
     }
 

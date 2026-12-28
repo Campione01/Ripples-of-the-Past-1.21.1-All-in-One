@@ -39,7 +39,7 @@ public final class SandSpikeRenderer extends EntityRenderer<SandSpikeEntity> {
             rise *= Math.max((SandSpikeEntity.LIFETIME - e.tickCount) / 6.0F, 0.0F);
         }
         ms.pushPose();
-        ms.scale(1.0F, -1.0F, -1.0F);
+        ms.scale(e.getSize(), -e.getSize(), -e.getSize());
         ms.translate(0.0, -0.02 - (1.0F - rise) * 1.4, 0.0);
         VertexConsumer vb = buf.getBuffer(RenderType.entityCutoutNoCull(TEX));
         layers.render(ms, vb, light, OverlayTexture.NO_OVERLAY);

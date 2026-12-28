@@ -22,9 +22,9 @@ import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * The Maid in Heaven job: offered to a maid whose Stand is in jobStands (Whitesnake's family by default). It does no
- * work of its own (her AI is her idle AI); it is where her panel lives, and its one behaviour puts her back to idle when
- * her Stand leaves the family.
+ * The Maid in Heaven job: listed for every maid, taken by one whose Stand is in jobStands (Whitesnake's family by
+ * default). It does no work of its own (her AI is her idle AI); it is where her panel lives, and its one behaviour puts
+ * her back to idle when her Stand leaves the family.
  */
 public final class MihTask implements IMaidTask {
     public static final ResourceLocation UID = MaidInHeavenAddon.id("maid_in_heaven");
@@ -66,10 +66,10 @@ public final class MihTask implements IMaidTask {
         return MihMaids.hasJobStand(maid);
     }
 
-    // the client's job list
+    // the client's job list shows it to every maid, off and with its condition until her Stand suits it
     @Override
     public boolean isHidden(EntityMaid maid) {
-        return !MihMaids.hasJobStand(maid);
+        return false;
     }
 
     @Override

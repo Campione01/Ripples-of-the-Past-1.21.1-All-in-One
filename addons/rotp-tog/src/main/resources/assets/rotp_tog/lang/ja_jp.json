@@ -1,0 +1,19 @@
+{
+  "entity.rotp_tog.tower_of_gray": "タワー・オブ・グレー",
+  "stand.rotp_tog.tower_of_gray": "タワー・オブ・グレー",
+  "action.rotp_tog.dash": "タワーニードル",
+  "action.rotp_tog.fly": "飛行",
+  "action.rotp_tog.quick_reposition": "高速帰還",
+  "action.rotp_tog.needle_pursuit": "針の追撃",
+  "action.rotp_tog.gray_stinger": "グレースティンガー",
+  "action.rotp_tog.gray_swarm": "グレースウォーム",
+  "action.rotp_tog.dodge": "回避",
+  "rotp_tog.ability.dash": "タワーニードル",
+  "rotp_tog.ability.fly": "飛行",
+  "rotp_tog.ability.quick_reposition": "高速帰還",
+  "rotp_tog.ability.needle_pursuit": "針の追撃",
+  "rotp_tog.ability.gray_stinger": "グレースティンガー",
+  "rotp_tog.ability.gray_swarm": "グレースウォーム",
+  "rotp_tog.ability.dodge": "回避",
+  "rotp_tog.ability.manual_control": "手動操作"
+}

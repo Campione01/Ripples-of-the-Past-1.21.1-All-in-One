@@ -1,0 +1,16 @@
+{
+  "item.rotp_bb.blood_bottle": "Пляшка крові",
+  "rotp_bb.ability.vampirism_blood_refill": "Поповнення крові",
+  "jojo_ripples.ability.vampirism_blood_refill": "Поповнення крові",
+  "action.jojo.vampirism_blood_refill": "Поповнення крові",
+  "jojo.message.action_condition.no_volume": "У вас немає посудини для зберігання крові",
+  "jojo.config.bottleDrinkPenalty": "Штраф ресурсу пляшки",
+  "jojo.config.fillBottleMultiplier": "Множник цінності пляшки",
+  "jojo.config.maxBottleHungerValue": "Макс. ресурс для пиття (%)",
+  "rotp_bb.configuration.title": "Налаштування Пляшки крові",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml": "Загальні налаштування",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml.title": "Загальні налаштування Пляшки крові",
+  "rotp_bb.configuration.Blood Bottle Configuration": "Пляшка крові",
+  "jojo.config.bottleDrinkPenalty.tooltip": "Відсоткова різниця між витратою на наповнення та обсягом ресурсу в пляшці крові.",
+  "jojo.config.fillBottleMultiplier.tooltip": "Запасена кров у відсотках."
+}

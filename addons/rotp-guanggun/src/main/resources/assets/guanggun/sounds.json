@@ -1,11 +1,8 @@
 {
   "guanggun_summon": {
     "category": "neutral",
-    "subtitle": "stand.guanggun.guanggun_summon"
-  },
-  "guanggun_ost": {
-    "category": "music",
-    "subtitle": "stand.guanggun.guanggun_ost"
+    "subtitle": "stand.guanggun.guanggun_summon",
+    "sounds": []
   },
   "guanggun_ost_30": {
     "sounds": []

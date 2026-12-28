@@ -18,7 +18,7 @@
   "action.rotp_bnrwk.bnrwk_entity_bomb": "Entity Bomb",
   "action.rotp_bnrwk.bnrwk_entity_bomb.desc": "Plant a clock pin on the mob, player or item you are looking at, up to 3.5 blocks away. Walls block the aim.",
   "action.rotp_bnrwk.bnrwk_entity_bomb.no_target": "No target",
-  "tooltip.rotp_bnrwk.armed_item": "Armed with a clock pin - the fuse is ticking",
+  "tooltip.rotp_bnrwk.armed_item": "Armed with a clock pin",
   "tooltip.rotp_bnrwk.armed_item.hint": "Hold it in your hand with the right mouse button pressed to delay the explosion",
   "subtitles.rotp_bnrwk.summon": "Clockwork winds up",
   "subtitles.rotp_bnrwk.barrage": "Clockwork rhythm",
@@ -43,8 +43,15 @@
   "rotp_bnrwk.ability.bnrwk_entity_bomb.desc": "Plant a clock pin on the mob, player or item you are looking at, up to 3.5 blocks away. Walls block the aim.",
   "rotp_bnrwk.ability.manual_control": "Manual control",
   "death.attack.bnrwk_bomb.player.item": "%1$s was blown up by %2$s's clock pin using %3$s",
-  "hud.rotp_bnrwk.fuse_hint": "Clock pin on you: empty both hands and hold %s to stop its fuse",
-  "hud.rotp_bnrwk.fuse_held": "Fuse held",
-  "action.rotp_bnrwk.bnrwk_plant_bomb.pin_cap": "Too many active clock pins.",
-  "action.rotp_bnrwk.bnrwk_item_bomb.no_item": "Hold an item that can be armed."
+  "action.rotp_bnrwk.bnrwk_plant_bomb.pin_cap": "Too many active clock pins",
+  "action.rotp_bnrwk.bnrwk_item_bomb.no_item": "Hold an item you can arm",
+  "action.rotp_bnrwk.bnrwk_inventory_item_bomb": "Inventory Item Bomb",
+  "rotp_bnrwk.ability.bnrwk_inventory_item_bomb": "Inventory Item Bomb",
+  "rotp_bnrwk.ability.bnrwk_inventory_item_bomb.select_item": "Select an item you can arm in your inventory",
+  "rotp_bnrwk.ability.bnrwk_inventory_item_bomb.pin_cap": "This item cannot hold more clock pins",
+  "rotp_bnrwk.ability.bnrwk_inventory_item_bomb.no_room": "Your inventory is full",
+  "overwrite.rotp_twoh.op.rotp_bnrwk.sbr/held_pin_pause": "Pause a player's clock pin",
+  "overwrite.rotp_twoh.op.rotp_bnrwk.sbr/held_pin_pause.short": "Player pin",
+  "overwrite.rotp_twoh.op.rotp_bnrwk.sbr/clock_pin_pause": "Pause an item's clock pin",
+  "overwrite.rotp_twoh.op.rotp_bnrwk.sbr/clock_pin_pause.short": "Item pin"
 }

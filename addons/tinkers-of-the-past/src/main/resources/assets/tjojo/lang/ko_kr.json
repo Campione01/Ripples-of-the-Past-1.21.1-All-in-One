@@ -1,0 +1,23 @@
+{
+  "block.tjojo.stand_arrow_alloy_block": "스탠드 화살 합금 블록",
+  "block.tjojo.stand_arrow_alloy_block.tooltip": "신호기 기반 블록으로 사용할 수 있음",
+  "item.tjojo.stand_arrow_alloy_nugget": "스탠드 화살 합금 조각",
+  "block.tjojo.meteor_block": "운석 블록",
+  "block.tjojo.meteor_block.tooltip": "신호기 기반 블록으로 사용할 수 있음",
+  "item.tjojo.meteor_ingot": "운석 주괴",
+  "item.tjojo.meteor_nugget": "운석 조각",
+  "block.tjojo.molten_stand_arrow_alloy": "녹은 스탠드 화살 합금",
+  "fluid_type.tjojo.molten_stand_arrow_alloy": "녹은 스탠드 화살 합금",
+  "item.tjojo.molten_stand_arrow_alloy_bucket": "녹은 스탠드 화살 합금 양동이",
+  "block.tjojo.molten_meteor": "녹은 운석",
+  "fluid_type.tjojo.molten_meteor": "녹은 운석",
+  "item.tjojo.molten_meteor_bucket": "녹은 운석 양동이",
+  "material.tjojo.stand_arrow_alloy": "스탠드 화살 합금",
+  "material.tjojo.meteor": "운석",
+  "modifier.tjojo.stando_arrow": "스탠드 화살",
+  "modifier.tjojo.stando_arrow.flavor": "당신은 인력을 믿나요?",
+  "modifier.tjojo.stando_arrow.description": "도구로 베면 대상에게 스탠드를 부여할 수 있습니다.",
+  "modifier.tjojo.meteor_virus": "운석 바이러스",
+  "modifier.tjojo.meteor_virus.flavor": "그린란드에서 유래",
+  "modifier.tjojo.meteor_virus.description": "정제되지 않아 피해자에게 바이러스를 옮깁니다"
+}

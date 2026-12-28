@@ -29,6 +29,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -48,7 +50,10 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.init.ModItems;
 import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.standarrow.StandArrowItem;
+import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -79,7 +84,7 @@ public final class CheapTrickGameTests {
             ServerPlayer player = scene.player(profile("CTRegistration"), 0);
             CheapTrickManager.assign(scene.server, player);
             StandPower power = PowerClass.STAND.attachGet(player);
-            helper.assertTrue(power.getPowerType() == type, "Could not prepare the registered Stand for summoning");
+            helper.assertTrue(!power.hasPower() && CheapTrickManager.isCarrier(player), "The rider occupied a Stand slot");
             helper.assertTrue(!type.summon(player, power) && !power.isSummoned(),
                     "The registered Cheap Trick Stand can be summoned");
         }
@@ -87,7 +92,7 @@ public final class CheapTrickGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_acquisition")
-    public static void acquisitionClaimsCarrierAndClearRevokesAnOfflineMirror(GameTestHelper helper) {
+    public static void acquisitionAndOfflineClearSurviveLogin(GameTestHelper helper) {
         try (Scene scene = new Scene(helper)) {
             GameProfile profile = profile("CTAcquisition");
             ServerPlayer player = scene.player(profile, 0);
@@ -95,14 +100,14 @@ public final class CheapTrickGameTests {
             StandPower power = PowerClass.STAND.attachGet(player);
             helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied(),
                     "Could not grant Cheap Trick through the core Stand transition");
-            helper.assertTrue(scene.data.isCarrier(player.getUUID()) && power.getPowerType() == type,
+            helper.assertTrue(scene.data.isCarrier(player.getUUID()) && !power.hasPower() && CheapTrickManager.isCarrier(player),
                     "Acquiring Cheap Trick did not immediately claim the world carrier");
 
             CheapTrickManager.assign(scene.server, null);
             helper.assertTrue(scene.data.getCarrier() == null && !power.hasPower(),
                     "Clearing the online carrier did not remove the Cheap Trick attachment");
             CheapTrickManager.assign(scene.server, player);
-            helper.assertTrue(scene.data.isCarrier(player.getUUID()) && power.getPowerType() == type,
+            helper.assertTrue(scene.data.isCarrier(player.getUUID()) && !power.hasPower() && CheapTrickManager.isCarrier(player),
                     "Reassigning Cheap Trick did not restore the attachment");
             scene.disconnect(player);
             helper.assertTrue(scene.server.getPlayerList().getPlayer(profile.getId()) == null,
@@ -111,57 +116,147 @@ public final class CheapTrickGameTests {
             CheapTrickManager.assign(scene.server, null);
             CheapTrickData reloaded = CheapTrickData.load(
                     scene.data.save(new CompoundTag(), scene.level.registryAccess()), scene.level.registryAccess());
-            helper.assertTrue(reloaded.getCarrier() == null && reloaded.isMirrorRevoked(profile.getId()),
-                    "Clearing an offline carrier did not persist the mirror revocation");
+            helper.assertTrue(reloaded.getCarrier() == null,
+                    "Offline clear did not persist");
+            // A Cheap Trick Stand saved by an earlier build must not take the curse back at the next login.
+            helper.assertTrue(reloaded.isMirrorRevoked(profile.getId()),
+                    "Offline clear did not revoke a Cheap Trick Stand saved by an earlier build");
             ServerPlayer returning = scene.player(profile, 0);
             helper.assertTrue(scene.data.getCarrier() == null && !PowerClass.STAND.attachGet(returning).hasPower(),
                     "The returning player's stale attachment resurrected the cleared curse");
-            helper.assertTrue(!scene.data.isMirrorRevoked(profile.getId()),
-                    "Login did not acknowledge the offline mirror revocation");
+            helper.assertTrue(!scene.data.isMirrorRevoked(profile.getId()), "Login did not settle the revocation");
+            helper.assertTrue(!CheapTrickManager.isCarrier(returning),
+                    "Login brought back the rider");
             helper.assertTrue(scene.data.getTransfers() == 0, "Acquisition or administrative clear counted as a transfer");
         }
         helper.succeed();
     }
 
-    // The curse lives in the world record, not in the Stand slot (donor CheapTrickManager.reconcilePlayer gave a carrier
-    // without a Stand the mirror again; the port's coexistence setting lets a carrier hold any other Stand). Losing the
-    // Stand, as /stand remove does, therefore never ends the carrier state: only gaze, a dispel or /cheaptrick do.
-    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_stand_loss")
-    public static void losingTheStandNeverEndsTheCurseAndTheMirrorComesBack(GameTestHelper helper) {
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_grace_relog")
+    public static void aRelogKeepsTheNewCarriersProtection(GameTestHelper helper) {
         try (Scene scene = new Scene(helper)) {
-            ServerPlayer player = scene.player(profile("CTStandLoss"), 0);
-            StandType type = CheapTrickAddon.CHEAP_TRICK.get();
+            GameProfile profile = profile("CTGraceRelog");
+            ServerPlayer player = scene.player(profile, 0);
+            CheapTrickManager.assign(scene.server, player);
+            long deadline = player.getData(CheapTrickAddon.RIDER);
+            helper.assertTrue(deadline > CheapTrickManager.now(scene.server), "setup: the new carrier has no protection");
+            scene.disconnect(player);
+            CheapTrickData reloaded = CheapTrickData.load(
+                    scene.data.save(new CompoundTag(), scene.level.registryAccess()), scene.level.registryAccess());
+            ServerPlayer returning = scene.player(profile, 0);
+            helper.assertTrue(CheapTrickManager.isCarrier(returning) && returning.getData(CheapTrickAddon.RIDER) == deadline
+                            && reloaded.getGraceUntil() == deadline,
+                    "Logging back in right after a transfer lost the protection from the next one: "
+                            + returning.getData(CheapTrickAddon.RIDER) + " instead of " + deadline);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_awaken")
+    public static void riderLeavesTheArrowSlotFree(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer player = scene.player(profile("CTArrow"), 0);
             StandPower power = PowerClass.STAND.attachGet(player);
-            helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied()
-                            && scene.data.isCarrier(player.getUUID()),
-                    "Could not make the player the carrier through the core Stand transition");
+            helper.assertTrue(StandArrowItem.giveStand(scene.level, player, CheapTrickAddon.CHEAP_TRICK.get())
+                    && !power.hasPower() && CheapTrickManager.isCarrier(player), "Arrow did not attach a separate rider");
+            helper.assertTrue(StandArrowItem.giveStand(scene.level, player, ModStands.THE_WORLD.get())
+                    && power.getPowerType() == ModStands.THE_WORLD.get() && CheapTrickManager.isCarrier(player),
+                    "Rider blocked awakening or left the host on awakening");
+            helper.assertTrue(StandPowerTransitions.extract(power, ModStands.THE_WORLD.getId()).applied()
+                    && !CheapTrickManager.isCarrier(player), "Legacy extraction left the rider behind");
+        }
+        helper.succeed();
+    }
 
-            power.applyDestructiveTransition(true);
-            helper.assertTrue(!power.hasPower() && scene.data.isCarrier(player.getUUID())
-                            && CheapTrickManager.getOnlineCarrier(scene.server) == player,
-                    "Removing the Stand by command ended the carrier state; the curse lives in the world record");
-            CheapTrickManager.reconcilePlayer(scene.server, player);
-            helper.assertTrue(power.getPowerType() == type && scene.data.isCarrier(player.getUUID()),
-                    "The next reconcile did not give the carrier's mirror back");
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_commands")
+    public static void commandsRemoveTheRider(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer player = scene.player(profile("CTCommands"), 0);
+            for (String command : List.of("cheaptrick clear", "jojo_ripples stand remove @s",
+                    "jojo_ripples stand give @s jojo_ripples:star_platinum true",
+                    "jojo_ripples stand random @s true")) {
+                PowerClass.STAND.attachGet(player).setStand(null);
+                scene.seedCarrier(player);
+                scene.run(player, command);
+                scene.assertCleared(player, command);
+            }
+        }
+        helper.succeed();
+    }
 
-            power.applyDestructiveTransition(true);
-            helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(ModStands.THE_WORLD.get())).applied(),
-                    "Could not give the carrier a different Stand after the mirror was removed");
-            CheapTrickManager.reconcilePlayer(scene.server, player);
-            helper.assertTrue(scene.data.isCarrier(player.getUUID()) && power.getPowerType() == ModStands.THE_WORLD.get(),
-                    "A different Stand ended the carrier state or was replaced by the mirror");
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_tools")
+    public static void allRemovalItemsWorkWithOnlyARider(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer player = scene.player(profile("CTTools"), 0);
+            for (var tool : List.of(ModItems.STAND_REMOVER, ModItems.STAND_REMOVER_ONE_TIME,
+                    ModItems.STAND_FULL_CLEAR, ModItems.STAND_FULL_CLEAR_ONE_TIME,
+                    ModItems.STAND_EJECT, ModItems.STAND_EJECT_ONE_TIME)) {
+                scene.seedCarrier(player);
+                player.getInventory().clearContent();
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(tool.get()));
+                helper.assertTrue(tool.get().use(scene.level, player, InteractionHand.MAIN_HAND).getResult().consumesAction(),
+                        "Item failed: " + tool.getId());
+                scene.assertCleared(player, tool.getId().toString());
+                if (tool == ModItems.STAND_EJECT || tool == ModItems.STAND_EJECT_ONE_TIME) {
+                    helper.assertTrue(player.getInventory().items.stream().anyMatch(stack -> stack.is(ModItems.STAND_DISC.get())
+                            && StandDiscItem.isPutOut(stack)
+                            && StandDiscItem.getStandInstance(stack).getStandType() == CheapTrickAddon.CHEAP_TRICK.get()),
+                            "Missing ejected Cheap Trick disc");
+                    player.getInventory().items.stream().filter(StandDiscItem::isPutOut)
+                            .forEach(stack -> StandDiscItem.takePutOut(player, stack));
+                }
+            }
+        }
+        helper.succeed();
+    }
 
-            power.applyDestructiveTransition(true);
-            CheapTrickManager.reconcilePlayer(scene.server, player);
-            helper.assertTrue(scene.data.isCarrier(player.getUUID()) && power.getPowerType() == type
-                            && scene.data.getTransfers() == 0,
-                    "Losing the different Stand did not bring the carrier's mirror back, or counted as a transfer");
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_disc")
+    public static void commandDiscAndDispenserClearOnlyOnSuccess(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer player = scene.player(profile("CTDisc"), 0);
+            scene.seedCarrier(player);
+            StandPower power = StandPower.get(player);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.STAND_DISC.get()));
+            ModItems.STAND_DISC.get().use(scene.level, player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(CheapTrickManager.isCarrier(player), "A refused disc cleared the rider");
+            player.getInventory().clearContent();
+            scene.run(player, "standdisc give @s jojo_ripples:star_platinum");
+            ModItems.STAND_DISC.get().use(scene.level, player, InteractionHand.MAIN_HAND);
+            scene.assertCleared(player, "command disc");
+            helper.assertTrue(power.getPowerType() == ModStands.STAR_PLATINUM.get(), "Disc failed to grant the new Stand");
+            player.setItemInHand(InteractionHand.MAIN_HAND, StandDiscItem.withStand(new StandInstance(CheapTrickAddon.CHEAP_TRICK.get())));
+            ModItems.STAND_DISC.get().use(scene.level, player, InteractionHand.MAIN_HAND);
+            helper.assertTrue(CheapTrickManager.isCarrier(player) && power.getPowerType() == ModStands.STAR_PLATINUM.get(),
+                    "A rider disc displaced the host's own Stand");
+            player.setItemInHand(InteractionHand.MAIN_HAND, StandDiscItem.withStand(new StandInstance(ModStands.THE_WORLD.get())));
+            ModItems.STAND_DISC.get().use(scene.level, player, InteractionHand.MAIN_HAND);
+            scene.assertCleared(player, "disc swap");
+            power.setStand(null);
+            scene.seedCarrier(player);
+            helper.assertTrue(StandDiscItem.giveStandFromDisc(player, StandDiscItem.withStand(new StandInstance(ModStands.THE_WORLD.get()))),
+                    "Dispenser insertion failed");
+            scene.assertCleared(player, "dispenser");
+
+            CheapTrickManager.assign(scene.server, player);
+            var context = new StandPowerTransitions.TransitionContext(
+                    ResourceLocation.fromNamespaceAndPath("rotp_tempdisc", "temporary_disc"), player);
+            var loan = StandPowerTransitions.beginTemporaryLoan(power, new StandInstance(ModStands.STAR_PLATINUM.get()), context);
+            helper.assertTrue(loan.applied() && !CheapTrickManager.isCarrier(player), "Temporary disc left the rider");
+            helper.assertTrue(StandPowerTransitions.restoreTemporaryLoan(power, loan.token(), context).applied()
+                    && power.getPowerType() == ModStands.THE_WORLD.get(), "The loan did not restore the host's Stand");
+            scene.assertCleared(player, "loan return");
+
+            player.setGameMode(GameType.CREATIVE);
+            CheapTrickManager.assign(scene.server, player);
+            player.setItemInHand(InteractionHand.MAIN_HAND, StandDiscItem.withStand(new StandInstance(ModStands.STAR_PLATINUM.get())));
+            ModItems.STAND_DISC.get().use(scene.level, player, InteractionHand.MAIN_HAND);
+            scene.assertCleared(player, "creative disc");
         }
         helper.succeed();
     }
 
     @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_mob_gaze")
-    public static void wallBlocksMobGazeAndAnUnblockedGazeKillsWithoutTransfer(GameTestHelper helper) {
+    public static void wallBlocksMobGazeAndAnUnblockedGazeTransfers(GameTestHelper helper) {
         try (Scene scene = new Scene(helper)) {
             ServerPlayer carrier = scene.player(profile("CTMobCarrier"), 0);
             scene.seedCarrier(carrier);
@@ -183,8 +278,13 @@ public final class CheapTrickGameTests {
                 scene.level.setBlockAndUpdate(wall, Blocks.AIR.defaultBlockState());
                 ServerEvents.checkGaze(scene.server, carrier);
                 helper.assertTrue(!carrier.isAlive(), "The mob's unblocked back gaze did not kill the carrier");
-                helper.assertTrue(scene.data.isCarrier(carrier.getUUID()) && scene.data.getTransfers() == 0,
-                        "A mob gaze changed the world carrier or counted as a transfer");
+                helper.assertTrue(scene.data.isCarrier(observer.getUUID()) && scene.data.getTransfers() == 1
+                                && CheapTrickManager.getOnlineCarrier(scene.server) == observer
+                                && !CheapTrickManager.isCarrier(carrier),
+                        "A mob gaze did not move the rider to the living observer");
+                var extraction = StandPowerTransitions.extract(StandPower.get(observer), CheapTrickAddon.CHEAP_TRICK.getId());
+                helper.assertTrue(extraction.applied() && extraction.previous().orElseThrow().getStandType() == CheapTrickAddon.CHEAP_TRICK.get()
+                        && !CheapTrickManager.isCarrier(observer), "Empty-slot extraction did not free the mob");
             }
             finally {
                 observer.discard();
@@ -337,6 +437,7 @@ public final class CheapTrickGameTests {
                     "Could not give the target an independent Stand");
             StandInstance ownStand = carrierPower.getStandInstance().orElseThrow();
             scene.data.setCarrier(carrier.getUUID(), carrier.getGameProfile().getName(), true);
+            CheapTrickManager.restoreHost(scene.server, carrier);
             helper.assertTrue(carrier.getBoundingBox().intersects(bystander.getBoundingBox()),
                     "Target fixture did not overlap both bodies");
 
@@ -425,8 +526,23 @@ public final class CheapTrickGameTests {
         void seedCarrier(ServerPlayer player) {
             data.setCarrier(player.getUUID(), player.getGameProfile().getName(), false);
             CheapTrickManager.reconcilePlayer(server, player);
-            helper.assertTrue(PowerClass.STAND.attachGet(player).getPowerType() == CheapTrickAddon.CHEAP_TRICK.get(),
+            helper.assertTrue(!PowerClass.STAND.attachGet(player).hasPower() && CheapTrickManager.isCarrier(player),
                     "Could not restore the seeded carrier's Cheap Trick attachment");
+        }
+
+        void run(ServerPlayer player, String command) {
+            try {
+                var source = server.createCommandSourceStack().withEntity(player).withLevel(level)
+                        .withPermission(4).withSuppressedOutput();
+                helper.assertTrue(server.getCommands().getDispatcher().execute(command, source) > 0, command);
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException error) {
+                throw new AssertionError(command, error);
+            }
+        }
+
+        void assertCleared(ServerPlayer player, String route) {
+            CheapTrickManager.reconcilePlayer(server, player);
+            helper.assertTrue(!data.hasCarrier() && !CheapTrickManager.isCarrier(player), route + " left the rider behind");
         }
 
         void disconnect(ServerPlayer player) {

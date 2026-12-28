@@ -29,12 +29,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -217,6 +220,55 @@ public final class WonderOfUStaminaGameTests {
                     LOGGER.info("R769_WOU_STAMINA_PASS {} stamina={}", name, stamina);
                 })
                 .thenSucceed();
+    }
+
+    // Active calamity strikes players within 6 blocks of a user of size 1; the user's body size scales it.
+    @GameTest(template = "empty", batch = "wou_size_active", timeoutTicks = 40)
+    public static void activeCalamityReachesByTheUsersBodySize(GameTestHelper helper) {
+        Fixture fixture = new Fixture(helper, () -> {});
+        double top = fixture.owner.getBoundingBox().maxY;
+        for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+            fixture.owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+            boolean near = calamityStrikes(fixture, top + 4.8D);
+            boolean far = calamityStrikes(fixture, top + 8.0D);
+            helper.assertTrue(near == size >= 1.0D && far == size > 1.0D, "At size " + size
+                    + " the calamity struck a player 4.8 blocks away: " + near + ", 8 blocks away: " + far);
+        }
+        LOGGER.info("R775_WOU_SIZE_PASS active_radius ");
+        helper.succeed();
+    }
+
+    private static boolean calamityStrikes(Fixture fixture, double y) {
+        MinecraftServer server = fixture.level.getServer();
+        boolean pvp = server.isPvpAllowed();
+        ServerPlayer target = makeServerPlayer(fixture.level, fixture.owner.blockPosition());
+        try {
+            server.setPvpAllowed(true);
+            target.setGameMode(GameType.SURVIVAL);
+            target.setNoGravity(true);
+            target.setPos(fixture.owner.getX(), y, fixture.owner.getZ());
+            clearSpawnProtection(target);
+            fixture.power.setStamina(fixture.power.getMaxStamina());
+            fixture.stand.setActiveEnabled(true);
+            EventHooks.firePlayerTickPost(fixture.owner);
+            return target.hasEffect(MobEffects.CONFUSION);
+        }
+        finally {
+            server.setPvpAllowed(pvp);
+            target.discard();
+        }
+    }
+
+    // A fresh survival player ignores harm for 60 ticks.
+    private static void clearSpawnProtection(ServerPlayer player) {
+        try {
+            var protection = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+            protection.setAccessible(true);
+            protection.setInt(player, 0);
+        }
+        catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Could not clear the target's spawn protection", e);
+        }
     }
 
     // A GameTest listener, so a failed or timed-out test still unregisters its event listeners.

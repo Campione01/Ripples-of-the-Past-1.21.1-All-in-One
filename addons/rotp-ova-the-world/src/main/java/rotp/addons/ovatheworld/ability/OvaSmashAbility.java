@@ -1,5 +1,7 @@
 package rotp.addons.ovatheworld.ability;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -70,9 +72,9 @@ public final class OvaSmashAbility
                 DamageSource damageSource,
                 float damage,
                 float explosionRadius) {
-            Entity primaryEntity = target.getMainEntity();
+            Entity primaryEntity = target.getEntity();
             LivingEntity primary =
-                    primaryEntity instanceof LivingEntity living
+                    target.getMainEntity() instanceof LivingEntity living
                             ? living
                             : null;
             // 1.16 punchEntity takes the chance from the bounding box of
@@ -139,31 +141,28 @@ public final class OvaSmashAbility
             // any beyond the Stand's reach from its eyes.
             double reach = stand.getAttributeValue(
                     Attributes.ENTITY_INTERACTION_RANGE);
-            for (LivingEntity target :
-                    level.getEntitiesOfClass(
-                            LivingEntity.class,
-                            primary.getBoundingBox()
-                                    .inflate(0.5D, 0.0D, 0.5D),
-                            candidate ->
-                                    candidate != primary
-                                            && candidate != stand
-                                            && candidate != user
-                                            && candidate.isAlive()
-                                            && !candidate.isSpectator()
-                                            && candidate.isPickable()
-                                            && ActionTargetRange.getDistance(
-                                                    stand,
-                                                    candidate.getBoundingBox())
-                                                    < reach
-                                            && stand.canAttackEntity(
-                                                    candidate))) {
+            Entity primaryOwner = TargetContacts.owner(primary);
+            for (TargetContact hit : TargetContacts.partContacts(
+                    level, primary.getBoundingBox().inflate(0.5D, 0.0D, 0.5D),
+                    stand.getEyePosition(1.0F),
+                    (contact, owner) -> owner instanceof LivingEntity
+                            && owner != primaryOwner
+                            && owner != stand
+                            && owner != user
+                            && owner.isAlive()
+                            && !owner.isSpectator()
+                            && contact.isPickable()
+                            && ActionTargetRange.getDistance(
+                                    stand, contact.getBoundingBox()) < reach
+                            && stand.canAttackEntity(owner))) {
+                LivingEntity target = (LivingEntity) hit.owner();
                 disableStandBlocking(stand, target, blockChance);
                 DamageSource sweepSource = makePunchDamageSource();
                 ((DamageSourceModified) sweepSource)
                         .jojo_ripples$setStandInvulTicks(10);
                 boolean hurt = attemptHeavyPunch(
                         stand,
-                        target,
+                        hit.contact(),
                         primary,
                         sweepSource,
                         damage,

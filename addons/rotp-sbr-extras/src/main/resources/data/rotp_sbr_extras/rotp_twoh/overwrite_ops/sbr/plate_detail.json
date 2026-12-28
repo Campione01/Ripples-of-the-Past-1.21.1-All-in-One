@@ -1,0 +1,35 @@
+{
+  "enabled": true,
+  "handler": "external",
+  "wave": 2,
+  "kind": "event",
+  "group": "item",
+  "category": "item",
+  "targets": [
+    "held_item",
+    "item_entity",
+    "mob"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 3,
+  "options": [
+    "number",
+    "color"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_sbr_extras:plate_detail",
+    "version": 1,
+    "option_costs": {
+      "number": 3,
+      "color": 3
+    },
+    "option_intents": {
+      "number": "neutral",
+      "color": "neutral"
+    }
+  },
+  "voice": "release",
+  "realm_price": "none"
+}

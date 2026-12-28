@@ -1,0 +1,22 @@
+{
+  "rotp_zhp.ability.hp_vine_attack": "Удар лозою",
+  "rotp_zhp.ability.hp_vine_shift": "Сковувальний удар лозою",
+  "rotp_zhp.ability.hp_grab": "Схопити істоту",
+  "rotp_zhp.ability.hp_grab_od": "Овердрайв схопленої цілі",
+  "rotp_zhp.ability.hp_grab_sc": "Яскраво-червоний Овердрайв на цілі",
+  "rotp_zhp.ability.hp_grab_heal": "Цілюща лоза",
+  "rotp_zhp.ability.hp_block": "Терни Відлюдника",
+  "rotp_zhp.ability.hp_vine": "Лоза",
+  "rotp_zhp.ability.hp_vine_entity": "Захоплення лозою",
+  "rotp_zhp.ability.hp_barrier": "Лоза Hermit Purple (%s/%s)",
+  "rotp_zhp.ability.hp_unbarrier": "Прибрати бар'єри",
+  "rotp_zhp.ability.hp_breath": "Дихання Хамону",
+  "rotp_zhp.ability.hp_doxx": "Віщування місця",
+  "rotp_zhp.ability.hp_camera": "Фотографічне віщування",
+  "rotp_zhp.ability.hp_target": "Вибір цілі",
+  "rotp_zhp.ability.hp_beat": "Ритм Хамону",
+  "rotp_zhp.ability.hp_doxx.s": "Віщування місця: %s",
+  "rotp_zhp.ability.hp_doxx.stand": "Віщування користувача %s",
+  "rotp_zhp.ability.hp_camera.s": "Фотографічне віщування: %s",
+  "rotp_zhp.ability.hp_camera.stand": "Фотовіщування користувача %s"
+}

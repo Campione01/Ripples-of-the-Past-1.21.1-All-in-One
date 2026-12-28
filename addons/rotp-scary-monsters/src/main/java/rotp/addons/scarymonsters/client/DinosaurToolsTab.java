@@ -8,13 +8,12 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.locale.Language;
@@ -27,31 +26,34 @@ import rotp.addons.scarymonsters.network.DinosaurToolActionPayload.Action;
 import rotp.addons.scarymonsters.network.DinosaurToolsPayload;
 import rotp.addons.scarymonsters.network.DinosaurToolsRequestPayload;
 import rotp.addons.scarymonsters.tool.ToolRow;
-import rotp.core.client.ui.utils.tooltip.TooltipParams;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonWindow;
+import rotp.core.client.ui.utils.ScrollPaging;
 import rotp.core.config.client.screen.PaperKit;
 
 /**
- * The Dinosaurized Tools tab of the Dinosaur Orders panel (design 7.2): the user's tools where the server found them as
- * the page asked, each with its icon (glint and teeth), place, durability, kills and one button, Remove when it is on
- * him and Revoke otherwise, which wants a second press. The core's paper list scrolls them (drag, track and keys page,
- * the wheel glides); the search shows once they fill more than a page. The page asks the server as it opens, after a
- * button and every 2 s, and each answer replaces the rows, so a tool that broke or was ground back is gone within 2 s.
+ * The Dinosaurized Tools tab of the Dinosaur Orders panel (design 7.2) in the Hamon window: the user's tools where the
+ * server found them as the page asked, each with its icon (glint and teeth), place, durability, kills and one button,
+ * Remove when it is on him and Revoke otherwise, which wants a second press. The core's list scrolls them (drag, track and
+ * keys page, the wheel glides) with the window's bar; the search shows once they fill more than a page. The page asks the
+ * server as it opens, after a button and every 2 s, and each answer replaces the rows, so a tool that broke or was ground
+ * back is gone within 2 s.
  */
 final class DinosaurToolsTab {
     private static final String TEXT = DinosaurToolPage.TEXT;
-    private static final int GAP = 4;
     private static final int BUTTON_MIN = 54;
+    /** The core list keeps its rows this far in from its left; the list starts that far left of the page's text. */
     private static final int LIST_INSET = 6;
-    private static final int TOOLTIP_WIDTH = 170;
+    /** The core list's drag and track maths take a thumb at least this tall; its bar is drawn by the same. */
+    private static final int LIST_MIN_THUMB = 18;
     private static String searchText = "";
 
     private final DinosaurOrderScreen screen;
     private final DinosaurToolPage.View view = new DinosaurToolPage.View();
     private ToolList list;
-    private PaperKit.Field search;
-    private PaperKit.Action clearSearch;
+    private DinosaurSearch search;
+    private DinosaurPanelLayout.Tools layout;
     private int left;
-    private int top;
     private int width;
     private int listTopPlain;
     private int listTopSearch;
@@ -59,7 +61,7 @@ final class DinosaurToolsTab {
     private int perPage;
     private int buttonWidth;
     private int statsWidth;
-    // the server's answer to a button comes with the list that follows it; the panel covers the action bar
+    // why the server refused a button comes with the list that follows it; the panel covers the action bar
     @Nullable private DinosaurToolsPayload answered;
     @Nullable private Component reply;
     private long replyUntil;
@@ -71,34 +73,23 @@ final class DinosaurToolsTab {
         DinosaurToolsPayload.clear();
     }
 
-    void init(int left, int top, int width, int height) {
+    void init(DinosaurPanelLayout.Tools layout) {
         Font font = screen.font();
-        this.left = left;
-        this.top = top;
-        this.width = width;
+        this.layout = layout;
+        left = layout.left();
+        width = layout.width();
         Component refreshText = Component.translatable("scary_monsters.orders.refresh");
         int refreshWidth = Math.max(68, font.width(refreshText) + 16);
-        int refreshY = top + height - 8 - PaperKit.CONTROL_HEIGHT;
-        screen.add(new PaperKit.Action(left + width - 12 - refreshWidth, refreshY, refreshWidth, PaperKit.CONTROL_HEIGHT,
-                refreshText, this::request));
-        listBottom = refreshY - 30;
-        int searchY = top + 36;
-        listTopPlain = top + 38;
-        listTopSearch = searchY + PaperKit.CONTROL_HEIGHT + 6;
+        screen.add(Button.builder(refreshText, pressed -> request())
+                .bounds(left + width - refreshWidth, layout.refreshY(), refreshWidth, DinosaurPanelLayout.CONTROL).build());
+        listBottom = layout.listBottom();
+        listTopPlain = layout.listTopPlain();
+        listTopSearch = layout.listTopSearch();
         perPage = DinosaurToolPage.perPage(listBottom - listTopPlain);
-        int clearX = left + width - 12 - PaperKit.CONTROL_HEIGHT;
-        search = new PaperKit.Field(font, Component.translatable(ChooseDinosaurScreen.SEARCH));
-        search.setMaxLength(80);
-        search.setHint(Component.translatable(ChooseDinosaurScreen.SEARCH).withColor(PaperKit.INK_FAINT & 0xFFFFFF));
-        search.place(left + 12, searchY, clearX - GAP - left - 12, PaperKit.CONTROL_HEIGHT);
-        search.setValue(searchText);
-        search.setTooltip(Tooltip.create(Component.translatable(TEXT + "search.tip")));
-        search.setResponder(this::searched);
-        screen.add(search);
-        clearSearch = screen.add(new PaperKit.Action(clearX, searchY, PaperKit.CONTROL_HEIGHT, PaperKit.CONTROL_HEIGHT,
-                Component.literal("×"), () -> search.setValue("")));
-        clearSearch.setTooltip(Tooltip.create(Component.translatable(ChooseDinosaurScreen.SEARCH + ".clear")));
-        list = screen.add(new ToolList(screen.minecraft(), left + LIST_INSET, listTopPlain, width - 2 * LIST_INSET, listBottom - listTopPlain));
+        search = new DinosaurSearch(font, left, layout.searchY(), width, searchText, this::searched);
+        screen.add(search.field);
+        list = screen.add(new ToolList(screen.minecraft(), left - LIST_INSET, listTopPlain, width + LIST_INSET,
+                listBottom - listTopPlain));
         buttonWidth = BUTTON_MIN;
         for (String key : List.of("remove", "revoke", "revoke.confirm")) {
             buttonWidth = Math.max(buttonWidth, font.width(Component.translatable(TEXT + key)) + 12);
@@ -133,7 +124,9 @@ final class DinosaurToolsTab {
     // the server answers an action with a fresh list, so a button needs no request of its own
     private void press(ToolRow row) {
         Action action = view.press(row, ticks);
-        if (action != null) PacketDistributor.sendToServer(new DinosaurToolActionPayload(row.id(), action));
+        if (action == null) return;
+        reply = null;
+        PacketDistributor.sendToServer(new DinosaurToolActionPayload(row.id(), action));
     }
 
     private void searched(String value) {
@@ -150,15 +143,13 @@ final class DinosaurToolsTab {
                     font.width(DinosaurToolPage.kills(row))));
         }
         boolean searching = DinosaurToolPage.searchShown(view.rows().size(), perPage, searchText);
-        search.visible = searching;
-        clearSearch.visible = searching;
-        clearSearch.active = !searchText.isEmpty();
-        if (!searching && screen.getFocused() == search) screen.setFocused(null);
+        search.field.visible = searching;
+        if (!searching && screen.getFocused() == search.field) screen.setFocused(null);
         int listTop = searching ? listTopSearch : listTopPlain;
         if (list.getY() != listTop) {
-            list.updateSizeAndPosition(width - 12, listBottom - listTop, listTop);
+            list.updateSizeAndPosition(width + LIST_INSET, listBottom - listTop, listTop);
             // the resize puts the list's left edge at 0
-            list.setX(left + LIST_INSET);
+            list.setX(left - LIST_INSET);
         }
         list.show(view.shown(searchText));
     }
@@ -168,36 +159,43 @@ final class DinosaurToolsTab {
         return list.pageKey(keyCode, screen.getFocused());
     }
 
+    boolean mouseClicked(double mouseX, double mouseY, int button) {
+        return search.clicked(mouseX, mouseY, button);
+    }
+
+    /** Under the widgets: the count line, the search's field, a word while the list loads, why a button was refused. */
     void render(GuiGraphics graphics, int mouseX, int mouseY) {
         Font font = screen.font();
+        HamonTheme theme = screen.theme();
         int listTop = list.getY();
         if (view.loaded()) {
-            PaperKit.text(graphics, font, DinosaurToolPage.header(view.used(), view.cap()), left + 12, top + 24, PaperKit.INK);
+            HamonWindow.text(graphics, font, theme, DinosaurToolPage.header(view.used(), view.cap()), left, layout.headerY(),
+                    theme.text);
             Component rise = DinosaurToolPage.nextRise(view.nextRise());
             if (rise != null) {
-                PaperKit.text(graphics, font, rise, left + width - 12 - font.width(rise), top + 24, PaperKit.INK_FAINT);
+                HamonWindow.text(graphics, font, theme, rise, left + width - font.width(rise), layout.headerY(), theme.soft);
             }
         }
-        graphics.fill(left + 8, listTop - 3, left + width - 8, listTop - 2, PaperKit.LINE_SOFT);
-        graphics.fill(left + 8, listBottom + 2, left + width - 8, listBottom + 3, PaperKit.LINE_SOFT);
-        String empty = !view.loaded() ? "loading" : view.rows().isEmpty() ? "empty" : list.children().isEmpty() ? "no_match" : null;
-        if (empty != null) {
-            PaperKit.text(graphics, font, Component.translatable(TEXT + empty), left + 14, listTop + 4, PaperKit.INK_SOFT);
+        search.render(graphics, mouseX, mouseY);
+        if (!view.loaded()) {
+            HamonWindow.text(graphics, font, theme, Component.translatable(TEXT + "loading"), left + 2, listTop + 6, theme.soft);
         }
-        // the server's answer to a button, which the action bar behind the panel would hide, in place of the note
+        // why a button was refused, which the action bar behind the panel would hide
         Component reply = Util.getMillis() < replyUntil ? this.reply : null;
-        List<FormattedCharSequence> note = PaperKit.fit(font,
-                (reply != null ? reply : Component.translatable(TEXT + "note")).getString(), width - 24, 2);
-        for (int line = 0; line < note.size(); line++) {
-            PaperKit.text(graphics, font, note.get(line), left + 12, listBottom + 7 + 10 * line,
-                    reply != null ? PaperKit.INK : PaperKit.INK_FAINT);
+        if (reply != null) {
+            List<FormattedCharSequence> answer = PaperKit.fit(font, reply.getString(), width, DinosaurPanelLayout.NOTE_LINES);
+            for (int line = 0; line < answer.size(); line++) {
+                HamonWindow.text(graphics, font, theme, answer.get(line), left, layout.noteY() + 10 * line, theme.text);
+            }
         }
+    }
+
+    /** Over the widgets: where a missing tool was last seen. */
+    void renderTooltip(int mouseX, int mouseY) {
+        Font font = screen.font();
         ToolRow under = list.rowAt(mouseX, mouseY);
-        Component seen = under == null ? null : DinosaurToolPage.lastSeen(under);
-        if (seen != null && mouseX < buttonX()) {
-            screen.setTooltipForNextRenderPass(font.split(seen.copy().withStyle(ChatFormatting.BLACK), TOOLTIP_WIDTH));
-            TooltipParams.set(TooltipParams.paperStyle());
-        }
+        Component tip = under != null && mouseX < buttonX() ? DinosaurToolPage.lastSeen(under) : null;
+        if (tip != null) screen.setTooltipForNextRenderPass(font.split(tip, ChooseDinosaurScreen.TOOLTIP_WRAP));
     }
 
     private int buttonX() {
@@ -242,34 +240,46 @@ final class DinosaurToolsTab {
         int barX() {
             return getScrollbarPosition();
         }
+
+        // the window's bar in place of the paper's, and no paper shade at the ends
+        @Override
+        protected void renderDecorations(GuiGraphics graphics, int mouseX, int mouseY) {
+            int max = getMaxScroll();
+            if (max <= 0) return;
+            int thumb = Math.min(ScrollPaging.thumb(height, height, getMaxPosition(), LIST_MIN_THUMB), height - 4);
+            HamonWindow.scrollBar(graphics, screen.theme(), getScrollbarPosition(), getY(), height,
+                    getY() + ScrollPaging.thumbTop(height, thumb, getScrollAmount(), max), thumb);
+        }
     }
 
     private final class Row extends ContainerObjectSelectionList.Entry<Row> {
         private ToolRow row;
-        private final PaperKit.Action button;
+        private final Button button;
 
         private Row(ToolRow row) {
             this.row = row;
-            button = new PaperKit.Action(0, 0, buttonWidth, PaperKit.CONTROL_HEIGHT, Component.empty(), () -> press(this.row));
+            button = Button.builder(Component.empty(), pressed -> press(this.row))
+                    .bounds(0, 0, buttonWidth, DinosaurPanelLayout.CONTROL).build();
         }
 
         @Override
         public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
                 int mouseX, int mouseY, boolean hovering, float partialTick) {
             Font font = screen.font();
+            HamonTheme theme = screen.theme();
             int barX = DinosaurToolsTab.this.list.barX();
             int buttonX = barX - 4 - buttonWidth;
             int statsX = buttonX - 6 - statsWidth;
             int textX = left + 20;
-            if (hovering) graphics.fill(left - 4, top - 2, barX - 2, top + DinosaurToolPage.ROW_HEIGHT - 2, PaperKit.HOVER);
-            graphics.renderItem(row.icon(), left, top + 1);
-            PaperKit.text(graphics, font, fit(font, DinosaurToolPage.name(row), statsX - 6 - textX), textX, top, PaperKit.INK);
+            graphics.renderItem(row.icon(), left, top + 2);
+            HamonWindow.text(graphics, font, theme, fit(font, DinosaurToolPage.name(row, theme.heading), statsX - 6 - textX),
+                    textX, top + 1, theme.text);
             String place = PaperKit.oneLine(font, DinosaurToolPage.place(row).getString(), statsX - 6 - textX);
-            PaperKit.text(graphics, font, Component.literal(place), textX, top + 10,
-                    DinosaurToolPage.lost(row) ? PaperKit.ERROR : PaperKit.INK_SOFT);
-            PaperKit.text(graphics, font, DinosaurToolPage.durability(row), statsX, top, PaperKit.INK_SOFT);
-            PaperKit.text(graphics, font, DinosaurToolPage.kills(row), statsX, top + 10, PaperKit.INK_SOFT);
-            button.setRectangle(buttonWidth, PaperKit.CONTROL_HEIGHT, buttonX, top);
+            HamonWindow.text(graphics, font, theme, Component.literal(place), textX, top + 11,
+                    DinosaurToolPage.lost(row) ? theme.bad : theme.soft);
+            HamonWindow.text(graphics, font, theme, DinosaurToolPage.durability(row), statsX, top + 1, theme.soft);
+            HamonWindow.text(graphics, font, theme, DinosaurToolPage.kills(row), statsX, top + 11, theme.soft);
+            button.setRectangle(buttonWidth, DinosaurPanelLayout.CONTROL, buttonX, top);
             button.setMessage(view.label(row, ticks));
             button.render(graphics, mouseX, mouseY, partialTick);
         }

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.JsonOps;
@@ -22,6 +23,8 @@ import net.minecraft.util.valueproviders.IntProvider;
 import net.minecraft.util.valueproviders.UniformInt;
 import net.minecraft.util.valueproviders.WeightedListInt;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
 import net.minecraft.world.level.levelgen.placement.CountPlacement;
@@ -61,18 +64,23 @@ public final class OverwriteOreScarcity {
      * Use after the server's biome modifiers have been applied. The item map names the ore block's own item
      * equivalent. Materials obtainable through its loot table are a separate layer integration.
      */
-    public static Estimates estimate(RegistryAccess registries, OverwriteTuning tuning, Consumer<String> reportSkipped) {
+    public static Estimates estimate(RegistryAccess registries, OverwriteTuning tuning, Consumer<Supplier<String>> reportSkipped) {
+        return estimate(registries, tuning, reportSkipped, Runnable::run).get();
+    }
+
+    public static Supplier<Estimates> estimate(RegistryAccess registries, OverwriteTuning tuning,
+            Consumer<Supplier<String>> reportSkipped, Consumer<Runnable> work) {
         var biomes = registries.registry(Registries.BIOME);
         if (biomes.isEmpty()) {
-            reportSkipped.accept("Cannot estimate ore scarcity: no biome registry");
-            return new Estimates(Map.of(), Map.of(), Map.of());
+            reportSkipped.accept(() -> "Cannot estimate ore scarcity: no biome registry");
+            return () -> new Estimates(Map.of(), Map.of(), Map.of());
         }
 
         var rates = new TreeMap<ResourceLocation, Double>(IDS);
         var seen = new HashSet<Holder<PlacedFeature>>();
         var orderedBiomes = biomes.get().holders()
                 .sorted(Comparator.comparing(biome -> biome.key().location(), IDS)).toList();
-        for (var biome : orderedBiomes) {
+        orderedBiomes.forEach(biome -> work.accept(() -> {
             var steps = biome.value().getGenerationSettings().features();
             for (int step = 0; step < steps.size(); step++) {
                 var placements = steps.get(step);
@@ -85,12 +93,34 @@ public final class OverwriteOreScarcity {
                     }
                 }
             }
+        }));
+        return () -> estimates(registries, tuning, rates);
+    }
+
+    private static Estimates estimates(RegistryAccess registries, OverwriteTuning tuning, TreeMap<ResourceLocation, Double> rates) {
+        // Keep the complete measurement, including ordinary rock placed in veins. Only
+        // economic seeds can propagate to drops or block a cheaper recipe.
+        var defaults = new HashSet<Block>();
+        registries.registry(Registries.NOISE_SETTINGS).ifPresent(settings ->
+                settings.forEach(noise -> defaults.add(noise.defaultBlock().getBlock())));
+        var deposits = new TreeMap<>(rates);
+        deposits.keySet().removeIf(id -> hostRock(BuiltInRegistries.BLOCK.get(id), defaults));
+        return seeds(deposits, rates, new OverwriteCost(tuning));
+    }
+
+    private static boolean hostRock(Block block, Set<Block> defaults) {
+        // These four vanilla decorative deposits have established worldgen prices.
+        if (block == Blocks.GRANITE || block == Blocks.DIORITE || block == Blocks.ANDESITE || block == Blocks.TUFF) {
+            return false;
         }
-        return seeds(rates, new OverwriteCost(tuning));
+        return defaults.contains(block) || block.defaultBlockState().getTags().anyMatch(tag -> {
+            String path = tag.location().getPath();
+            return path.equals("base_stone") || path.startsWith("base_stone_") || path.endsWith("_ore_replaceables");
+        });
     }
 
     private static void accumulate(Holder<PlacedFeature> holder, String label, Map<ResourceLocation, Double> rates,
-            Consumer<String> reportSkipped) {
+            Consumer<Supplier<String>> reportSkipped) {
         PlacedFeature placed;
         OreConfiguration ore;
         boolean scattered;
@@ -103,12 +133,12 @@ public final class OverwriteOreScarcity {
             ore = config;
             scattered = configured.feature() == Feature.SCATTERED_ORE;
             if (!scattered && configured.feature() != Feature.ORE) {
-                reportSkipped.accept("Skipped ore placement " + label + " for " + outputIds(ore)
+                reportSkipped.accept(() -> "Skipped ore placement " + label + " for " + outputIds(ore)
                         + ": unsupported feature type " + BuiltInRegistries.FEATURE.getKey(configured.feature()));
                 return;
             }
         } catch (RuntimeException problem) {
-            reportSkipped.accept("Cannot resolve placed feature " + label + ": " + problem.getMessage());
+            reportSkipped.accept(() -> "Cannot resolve placed feature " + label + ": " + problem.getMessage());
             return;
         }
 
@@ -137,7 +167,7 @@ public final class OverwriteOreScarcity {
                 }
             });
         } catch (RuntimeException problem) {
-            reportSkipped.accept("Skipped ore placement " + label + " for " + outputIds(ore) + ": " + problem.getMessage());
+            reportSkipped.accept(() -> "Skipped ore placement " + label + " for " + outputIds(ore) + ": " + problem.getMessage());
         }
     }
 
@@ -214,7 +244,8 @@ public final class OverwriteOreScarcity {
         return field.parse(JsonOps.INSTANCE, value).getOrThrow(IllegalArgumentException::new);
     }
 
-    private static Estimates seeds(Map<ResourceLocation, Double> rates, OverwriteCost cost) {
+    private static Estimates seeds(Map<ResourceLocation, Double> rates,
+            Map<ResourceLocation, Double> measured, OverwriteCost cost) {
         var blockItems = new TreeMap<ResourceLocation, ResourceLocation>(IDS);
         var itemRates = new TreeMap<ResourceLocation, Double>(IDS);
         rates.forEach((id, rate) -> {
@@ -233,7 +264,7 @@ public final class OverwriteOreScarcity {
             var item = blockItems.get(block);
             blocks.put(block, item == null ? cost.oreScarcity(rate) : items.get(item));
         });
-        return new Estimates(blocks, items, rates);
+        return new Estimates(blocks, items, measured);
     }
 
     private static Map<ResourceLocation, Double> orderedCopy(Map<ResourceLocation, Double> values) {

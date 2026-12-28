@@ -1,0 +1,16 @@
+{
+  "entity.rotp_aqua_necklace.aqua_necklace": "アクア・ネックレス",
+  "stand.rotp_aqua_necklace.aqua_necklace": "アクア・ネックレス",
+  "rotp_aqua_necklace.ability.change_to_liquid": "液体化",
+  "rotp_aqua_necklace.ability.change_to_liquid.undo": "通常形態に戻る",
+  "rotp_aqua_necklace.ability.change_to_gaseous": "気体化",
+  "rotp_aqua_necklace.ability.change_to_gaseous.undo": "通常形態に戻る",
+  "rotp_aqua_necklace.ability.enter_entity": "体内へ侵入",
+  "rotp_aqua_necklace.ability.leave_entity": "体内から脱出",
+  "rotp_aqua_necklace.ability.drown_host": "肺への侵入",
+  "rotp_aqua_necklace.ability.host_pressure": "体内圧迫",
+  "rotp_aqua_necklace.ability.host_pressure.out": "打撃",
+  "rotp_aqua_necklace.ability.host_crush": "強打撃",
+  "rotp_aqua_necklace.ability.brain_attack": "脳への攻撃",
+  "rotp_aqua_necklace.ability.fluid_guard": "流体ガード"
+}

@@ -1,0 +1,5 @@
+{
+  "rotp_tl.ability.the_lock_set_lock": "Poser un cadenas",
+  "rotp_tl.ability.the_lock_remove_lock": "Retirer le cadenas",
+  "rotp_tl.ability.the_lock_check_target": "Vérifier la cible"
+}

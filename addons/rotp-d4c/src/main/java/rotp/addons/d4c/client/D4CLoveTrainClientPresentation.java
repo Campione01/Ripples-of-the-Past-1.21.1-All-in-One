@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import rotp.addons.d4c.D4CAddon;
+import rotp.addons.d4c.D4CCorpseService;
 import rotp.addons.d4c.D4CLoveTrainPresentationSpec;
 import rotp.addons.d4c.D4CLoveTrainVisualHooks;
 import rotp.addons.d4c.D4CLoveTrainPresentationSpec.Phase;
@@ -718,13 +719,14 @@ public final class D4CLoveTrainClientPresentation {
         Vec3 horizontal = new Vec3(
                 look.x, 0.0D, look.z).normalize();
         Vec3 center = owner.position();
+        int range = D4CCorpseService.lightWallRange(owner);
         int count = 0;
         int previousEmitter = LightWallEmitter.begin(owner.getId());
         try {
             for (Vec3 direction : new Vec3[] {
                     horizontal, horizontal.scale(-1.0D)}) {
                 for (double distance = 0.5D;
-                        distance <= 40.0D;
+                        distance <= range;
                         distance += 2.0D) {
                     Vec3 base = center.add(
                             direction.scale(distance));

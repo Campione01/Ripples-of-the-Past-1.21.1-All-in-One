@@ -2,6 +2,7 @@ package rotp.addons.twoh.client.gl;
 
 import static org.lwjgl.opengl.GL33C.*;
 
+import java.lang.ref.Reference;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -25,6 +26,8 @@ import net.neoforged.api.distmarker.OnlyIn;
  * first checks that its buffer holds every byte the given size, format, type and row alignment read (a short one is
  * refused, with one WARN per kind of upload, and the texture is left as it was), then runs with no unpack buffer bound
  * and the default unpacking, and puts back the state it found. Plain LWJGL: an offline check runs it on its own context.
+ * The caller's buffer stays reachable until its upload returns: compiled code may let go of it once its address is
+ * taken, and a buffer from ByteBuffer.allocateDirect frees its memory when it is collected.
  */
 @OnlyIn(Dist.CLIENT)
 public final class GlUnpack {
@@ -40,7 +43,11 @@ public final class GlUnpack {
             return false;
         }
         long pixels = MemoryUtil.memAddress(data);
-        unpacking(alignment, () -> nglTexImage2D(target, level, internal, w, h, 0, format, type, pixels));
+        try {
+            unpacking(alignment, () -> nglTexImage2D(target, level, internal, w, h, 0, format, type, pixels));
+        } finally {
+            Reference.reachabilityFence(data);
+        }
         return true;
     }
 
@@ -51,7 +58,11 @@ public final class GlUnpack {
             return false;
         }
         long pixels = MemoryUtil.memAddress(data);
-        unpacking(alignment, () -> nglTexSubImage2D(target, level, x, y, w, h, format, type, pixels));
+        try {
+            unpacking(alignment, () -> nglTexSubImage2D(target, level, x, y, w, h, format, type, pixels));
+        } finally {
+            Reference.reachabilityFence(data);
+        }
         return true;
     }
 
@@ -62,7 +73,11 @@ public final class GlUnpack {
             return false;
         }
         long pixels = MemoryUtil.memAddress(data);
-        unpacking(alignment, () -> nglTexImage3D(target, level, internal, w, h, d, 0, format, type, pixels));
+        try {
+            unpacking(alignment, () -> nglTexImage3D(target, level, internal, w, h, d, 0, format, type, pixels));
+        } finally {
+            Reference.reachabilityFence(data);
+        }
         return true;
     }
 

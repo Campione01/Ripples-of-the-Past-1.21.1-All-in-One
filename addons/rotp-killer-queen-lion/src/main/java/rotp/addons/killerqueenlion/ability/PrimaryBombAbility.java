@@ -1,6 +1,7 @@
 package rotp.addons.killerqueenlion.ability;
 
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.powersystem.Power;
@@ -34,6 +35,7 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -105,14 +107,15 @@ public final class PrimaryBombAbility extends StandEntityAbility {
         Entity entity = pressed.getType() == ActionTarget.TargetType.ENTITY
                 ? pressed.getMainEntity()
                 : null;
-        if (entity == null || entity.isRemoved()) {
+        if (entity == null || pressed.isEmpty(level)) {
             return ConditionCheck.NEGATIVE;
         }
         LivingEntity performer = stand != null ? stand : user;
         if (!reachingOut && !ActionTargetRange.isEntityWithinRange(
                 performer,
                 pressed.getEntity(),
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                        * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         if (entity == user) {
@@ -216,14 +219,15 @@ public final class PrimaryBombAbility extends StandEntityAbility {
                 ? target.resolveEntityId(standEntity.level())
                 : ActionTarget.EMPTY;
         Entity entity = kept.getType() == ActionTarget.TargetType.ENTITY
-                ? kept.getEntity()
+                ? kept.getMainEntity()
                 : null;
         return entity != null
+                && !kept.isEmpty(standEntity.level())
                 && entity != standEntity
                 && !(entity instanceof LivingEntity living
                         && living.deathTime >= 20)
                 && keepsTaskTargetEntity(standEntity, entity)
-                && StandMeleeReach.reachable(standEntity, entity);
+                && StandMeleeReach.reachable(standEntity, kept.getEntity());
     }
 
     // 1.16 PunchBomb: the ENTITY requirement passes an entity and
@@ -428,7 +432,7 @@ public final class PrimaryBombAbility extends StandEntityAbility {
                 KillerQueenStateService.markPrimaryBomb(user, living);
                 DamageSource damageSource = makePunchDamageSource();
                 if (standEntityAttack(
-                        stand, living, damageSource, 1.0F)) {
+                        stand, freshTarget.getEntity(), damageSource, 1.0F)) {
                     StandUtil.playStandEntitySound(
                             stand,
                             KillerQueenLionAddon.KILLER_QUEEN_PUNCH,

@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "rotp_rokakaka:block/wall_eyes_ridge",
+    "up": "rotp_rokakaka:block/wall_eyes_ridge_top",
+    "down": "rotp_rokakaka:block/wall_eyes_soil",
+    "north": "rotp_rokakaka:block/wall_eyes_ridge",
+    "east": "rotp_rokakaka:block/wall_eyes_ridge_1",
+    "south": "rotp_rokakaka:block/wall_eyes_ridge_2",
+    "west": "rotp_rokakaka:block/wall_eyes_ridge_3"
+  }
+}

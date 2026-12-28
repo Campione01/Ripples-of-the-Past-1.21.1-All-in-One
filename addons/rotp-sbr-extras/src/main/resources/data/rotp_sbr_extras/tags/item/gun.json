@@ -1,0 +1,10 @@
+{
+  "values": [
+    "rotp_sbr_extras:revolver",
+    "rotp_sbr_extras:shotgun",
+    "rotp_sbr_extras:winchester_rifle",
+    { "id": "rotp_sex_pistols:revolver", "required": false },
+    { "id": "rotp_ctr:revolver", "required": false },
+    { "id": "rotp_theworld:revolver", "required": false }
+  ]
+}

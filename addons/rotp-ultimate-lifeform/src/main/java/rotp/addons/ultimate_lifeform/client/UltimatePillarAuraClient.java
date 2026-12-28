@@ -1,5 +1,6 @@
 package rotp.addons.ultimate_lifeform.client;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.init.ModParticles;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -26,12 +27,14 @@ public final class UltimatePillarAuraClient {
             case LIGHT_FLASH -> {
                 if (charging && action.getPhaseTick() > 10) {
                     RandomSource random = user.getRandom();
+                    StandUserSize.Snapshot size = StandUserSize.power(user);
+                    double spread = size.fxScale() / 4.0D;
                     for (int i = 0; i <= 24; i++) {
                         user.level().addParticle(ModParticles.LIGHT_SPARK.get(), true,
-                                user.getX(), user.getY() + 0.8D, user.getZ(),
-                                (random.nextDouble() - 0.5D) / 4.0D,
-                                (random.nextDouble() - 0.5D) / 4.0D,
-                                (random.nextDouble() - 0.5D) / 4.0D);
+                                user.getX(), user.getY() + 0.8D * size.visualScale(), user.getZ(),
+                                (random.nextDouble() - 0.5D) * spread,
+                                (random.nextDouble() - 0.5D) * spread,
+                                (random.nextDouble() - 0.5D) * spread);
                     }
                 }
             }
@@ -54,11 +57,12 @@ public final class UltimatePillarAuraClient {
                 }
                 else if (action.getPhase() == ActionPhase.PERFORM) {
                     RandomSource random = user.getRandom();
+                    double spread = auraWidth(user);
                     for (int i = 0; i < 3; i++) {
                         user.level().addParticle(ModParticles.BLOOD.get(),
-                                user.getX() + (random.nextDouble() - 0.5D) * (user.getBbWidth() + 0.5D),
+                                user.getX() + (random.nextDouble() - 0.5D) * spread,
                                 user.getY() + random.nextDouble() * user.getBbHeight(),
-                                user.getZ() + (random.nextDouble() - 0.5D) * (user.getBbWidth() + 0.5D),
+                                user.getZ() + (random.nextDouble() - 0.5D) * spread,
                                 (random.nextDouble() - 0.5D) / 2.0D,
                                 (random.nextDouble() - 0.5D) / 2.0D,
                                 (random.nextDouble() - 0.5D) / 2.0D);
@@ -83,14 +87,19 @@ public final class UltimatePillarAuraClient {
         }
     }
 
+    private static double auraWidth(LivingEntity user) {
+        return user.getBbWidth() + 0.5D * StandUserSize.power(user).fxScale();
+    }
+
     // 1.16 PillarmanDivineSandstorm.auraEffect (the core port's PillarmanActionAbility.auraEffect is protected)
     private static void auraEffect(LivingEntity user, ParticleOptions particles, int intensity) {
         RandomSource random = user.getRandom();
+        double spread = auraWidth(user);
         for (int i = 0; i < intensity; i++) {
             CustomParticlesHelper.createHamonAuraParticle(particles, user,
-                    user.getX() + (random.nextDouble() - 0.5D) * (user.getBbWidth() + 0.5D),
+                    user.getX() + (random.nextDouble() - 0.5D) * spread,
                     user.getY() + random.nextDouble() * (user.getBbHeight() * 0.5D),
-                    user.getZ() + (random.nextDouble() - 0.5D) * (user.getBbWidth() + 0.5D));
+                    user.getZ() + (random.nextDouble() - 0.5D) * spread);
         }
         if (user == Minecraft.getInstance().getCameraEntity()) {
             // integer division as 1.16: no arm particles below 5

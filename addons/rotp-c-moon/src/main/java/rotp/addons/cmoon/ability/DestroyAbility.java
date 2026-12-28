@@ -1,5 +1,7 @@
 package rotp.addons.cmoon.ability;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.powersystem.Power;
@@ -21,6 +23,7 @@ import rotp.core.subsystems.target.ActionTargetAim;
 import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.cmoon.entity.CMoonStandEntity;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -105,15 +108,17 @@ public final class DestroyAbility
             return ConditionCheck.NEGATIVE;
         }
         if (!ActionTargetRange.isEntityWithinRange(performer, aimed,
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return ConditionCheck.createNegative("target_too_far");
         }
-        ConditionCheck destroyCheck = checkDestroyTarget(aimed, user);
-        if (!destroyCheck.isPositive() || stand == null) {
+        Entity owner = TargetContacts.owner(aimed);
+        ConditionCheck destroyCheck = checkDestroyTarget(owner, user);
+        if (!destroyCheck.isPositive()) {
             return destroyCheck;
         }
-        return ConditionCheck.noMessage(aimed instanceof LivingEntity living
-                && stand.canAttack(living));
+        return ConditionCheck.noMessage(CMoonStandEntity.isDestroyContact(aimed, owner)
+                && (stand == null || owner instanceof LivingEntity living
+                        && stand.canAttack(living)));
     }
 
     // 1.16 PowerBaseImpl.checkTarget first ran StandEntityAction
@@ -133,13 +138,12 @@ public final class DestroyAbility
                         ? ClientsideAim.playerAim
                         : ClientsideAim.standAim
                 : LivingComponentAction.getAim(performer);
-        ActionTarget target = aim != null ? aim.getTarget() : null;
-        if (target == null) {
+        if (aim == null) {
             return null;
         }
-        target = target.resolveEntityId(performer.level());
+        ActionTarget target = aim.standAttackTarget(performer);
         return (user != null ? overridePressedTarget(user, target) : target)
-                .getMainEntity();
+                .getEntity();
     }
 
     @Override
@@ -162,6 +166,11 @@ public final class DestroyAbility
             extends EntityActionInstance {
         public DestroyAction(EntityActionType ability) {
             super(ability);
+        }
+
+        @Override
+        protected boolean usesStandAttackContacts() {
+            return true;
         }
 
         @Override
@@ -201,9 +210,10 @@ public final class DestroyAbility
             }
             ActionTarget target = getActionTargetSnapshot(level());
             LivingEntity user = getPowerUser();
-            if (target.getMainEntity() instanceof LivingEntity
+            if (target.getMainEntity() instanceof LivingEntity living
                     && checkDestroyTarget(target.getMainEntity(), user)
                             .isPositive()
+                    && CMoonStandEntity.isDestroyContact(target.getEntity(), living)
                     && user != null
                     && ability instanceof DestroyAbility destroy) {
                 destroy.setCooldownOnUse(StandPower.get(user));
@@ -223,9 +233,9 @@ public final class DestroyAbility
             if (!checkCapturedTarget(target)) {
                 return;
             }
-            if (target.getMainEntity()
-                    instanceof LivingEntity living) {
-                stand.setAutoAttackTarget(living);
+            if (target.getMainEntity() instanceof LivingEntity living
+                    && CMoonStandEntity.isDestroyContact(target.getEntity(), living)) {
+                stand.setAutoAttackTarget(living, target.getEntity());
             }
         }
 

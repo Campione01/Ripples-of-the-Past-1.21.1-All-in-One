@@ -23,6 +23,7 @@ import rotp.addons.stand_bearing_creatures.entity.goal.MobCreatureAIGameTests;
 import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.entity.tactic.FriendlyStandSupport.Kind;
 import rotp.addons.stand_bearing_creatures.gametest.TemplateChunkLayout;
+import rotp.addons.stand_bearing_creatures.gametest.MobStandPoolGameTests;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.MobStandAI;
@@ -467,7 +468,7 @@ public final class FriendlySupportSwitchGameTests {
             check(CreatureBonds.isBondedTo(wolf, owner.getUUID()), "Fixture wolf did not inherit its owner's bond");
             check(wolf.goalSelector.getAvailableGoals().stream().anyMatch(goal -> goal.getGoal() instanceof StandPowerMobGoal),
                     "Fixture wolf is missing its installed Stand goal");
-            check(MobPowerUtil.grantStand(wolf, JojoRegistries.DEFAULT_STANDS_REG.get(firstId), true),
+            check(MobStandPoolGameTests.grantForTest(wolf, JojoRegistries.DEFAULT_STANDS_REG.get(firstId)),
                     "Fixture could not give the primary Stand " + firstId);
             first = StandPower.get(wolf);
             first.setStamina(first.getMaxStamina());

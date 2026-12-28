@@ -19,6 +19,7 @@ import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
@@ -77,8 +78,7 @@ public final class RemoveBookAbility
                 || owner.level() != target.level()
                 || !target.isAlive()
                 || owner.distanceToSqr(target)
-                        > BookStateRules.ACTION_RANGE
-                                * BookStateRules.ACTION_RANGE
+                        > Mth.square(BookStateRules.actionRange(owner))
                 || !target.hasData(HeavensDoorAddon.BOOK_STATE)) {
             return null;
         }

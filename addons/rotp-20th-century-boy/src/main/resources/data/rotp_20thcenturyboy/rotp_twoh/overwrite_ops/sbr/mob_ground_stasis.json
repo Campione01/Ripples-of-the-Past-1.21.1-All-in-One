@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "group": "will",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "mob"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 15,
+  "options": [
+    "stasis",
+    "strip"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_20thcenturyboy:mob_ground_stasis",
+    "version": 1,
+    "option_intents": {
+      "stasis": "hostile",
+      "strip": "hostile"
+    }
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

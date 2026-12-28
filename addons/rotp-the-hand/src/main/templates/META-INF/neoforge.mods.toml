@@ -6,8 +6,8 @@ license="GPL-3.0-only"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="DanielGamer321, StandoByte"
-credits="Bounded 1.21.1 split and port from RotP Extra Stands"
+authors="Makuta Zeml"
+credits="Bounded 1.21.1 split and port from RotP Extra Stands; StandoByte; Extra Stands by DanielGamer321"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

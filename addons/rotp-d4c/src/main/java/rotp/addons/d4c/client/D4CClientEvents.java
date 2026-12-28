@@ -3,6 +3,7 @@ package rotp.addons.d4c.client;
 import java.util.OptionalInt;
 
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.VariationKey;
 
@@ -229,7 +230,7 @@ public final class D4CClientEvents {
 
     private static boolean hasAimedOwnedMinion(
             LivingEntity user) {
-        double range = 20.0D;
+        double range = 20.0D * StandUserSize.stand(user).rangeScale();
         double halfRange = range / 2.0D;
         Vec3 origin = user.position();
         Vec3 look = user.getLookAngle();

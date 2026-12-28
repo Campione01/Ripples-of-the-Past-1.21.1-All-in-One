@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-bnrwk`, mod id `rotp_bnrwk`, version `1.0.0-port.2`.
+- Module: `rotp-bnrwk`, mod id `rotp_bnrwk`, version `1.0.0-port.3`.
 - Original 1.16.5 add-on: `RotP-BNRWK-1.0.0.jar` (RotP: Boku no Rhythm wo Kiitekure, mod id `rotp_bnrwk`), by Gocimenya, inkegg; declared license: GPL-3.0; SHA-256 `319B351A59B3B6EA0B355E819B4894CA57543C6DA406A925AE323F88846D9AE1`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -14,12 +14,26 @@ The donor is Gocimenya and inkegg's `RotP-BNRWK-1.0.0.jar` for Forge 1.16.5
 (180,316 bytes, SHA-256 `319B351A59B3B6EA0B355E819B4894CA57543C6DA406A925AE323F88846D9AE1`),
 from the owner's `mods (2).zip`. Its `META-INF/mods.toml` declares `GPL-3.0`,
 manifest version `1`; the JAR has no separate licence text. The port's version
-`1.0.0-port.2` follows the donor's file name.
+`1.0.0-port.3` follows the donor's file name.
 
 This NeoForge 1.21.1 port carries the donor's Stand, numbers, English and Russian
 text, textures, sounds and model geometry. Registry ids (`rotp_bnrwk:bnrwk`,
 `rotp_bnrwk:clock_bomb`, the five `bnrwk_*` actions, the nine sounds), the
 `BnrwkPins` item record and every donor lang key are unchanged.
+
+### Inventory Item Bomb
+
+The inventory action adapts the sbraddon team's GPL-3.0 code from sbraddon
+0.1.2 (F13wrEII), in particular `BNRWKPlaceBombOnInventoryItemAbility` and
+`BNRWKPlaceBombOnItemAbility`. Credit goes to Weever (Weever1337),
+TiltoZavrium (HK47Bit), MakutaZeml, DikiyTechies, StandoByte and the other
+sbraddon contributors.
+
+The action uses the core's inventory controls and unlocks with Item Bomb.
+It arms one item in the selected slot of the user's own inventory. The
+remaining items stay unarmed, and the original BNRWK pin records drive the
+fuse, ownership, detonation and removal. This change reuses the existing
+Item Bomb icon and planting sound. It imports no sbraddon visuals or audio.
 
 ### Changes forced by 1.21.1 or the 1.21.1 core
 

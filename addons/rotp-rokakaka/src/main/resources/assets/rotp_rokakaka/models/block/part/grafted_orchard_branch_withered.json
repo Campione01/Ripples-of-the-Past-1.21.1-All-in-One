@@ -1,0 +1,210 @@
+{
+  "texture_size": [
+    32,
+    32
+  ],
+  "textures": {
+    "all": "rotp_rokakaka:block/grafted_orchard_branch",
+    "particle": "rotp_rokakaka:block/grafted_orchard_branch"
+  },
+  "elements": [
+    {
+      "name": "wrap",
+      "from": [
+        6,
+        6,
+        13
+      ],
+      "to": [
+        10,
+        10,
+        16
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            0.0,
+            0.0,
+            2.0,
+            2.0
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            2.0,
+            0.0,
+            3.5,
+            2.0
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            2.0,
+            0.0,
+            3.5,
+            2.0
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            3.5,
+            0.0,
+            5.5,
+            1.5
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            3.5,
+            0.0,
+            5.5,
+            1.5
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "stub",
+      "from": [
+        7,
+        7,
+        6
+      ],
+      "to": [
+        9,
+        9,
+        13
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.5,
+            1.0,
+            6.5,
+            2.0
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            0.0,
+            3.0,
+            3.5,
+            4.0
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            0.0,
+            3.0,
+            3.5,
+            4.0
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            8.5,
+            0.0,
+            9.5,
+            3.5
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            9.5,
+            0.0,
+            10.5,
+            3.5
+          ],
+          "texture": "#all"
+        }
+      },
+      "rotation": {
+        "angle": -22.5,
+        "axis": "x",
+        "origin": [
+          8,
+          8,
+          13
+        ]
+      }
+    },
+    {
+      "name": "dry_leaf",
+      "from": [
+        7,
+        2,
+        6
+      ],
+      "to": [
+        9,
+        5,
+        7
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            3.0,
+            7.0,
+            4.0,
+            8.0
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            3.0,
+            7.0,
+            4.0,
+            8.0
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            4.0,
+            7.0,
+            4.5,
+            8.0
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            4.0,
+            7.0,
+            4.5,
+            8.0
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            4.0,
+            7.0,
+            5.0,
+            7.5
+          ],
+          "texture": "#all"
+        },
+        "down": {
+          "uv": [
+            4.0,
+            7.5,
+            5.0,
+            8.0
+          ],
+          "texture": "#all"
+        }
+      }
+    }
+  ]
+}

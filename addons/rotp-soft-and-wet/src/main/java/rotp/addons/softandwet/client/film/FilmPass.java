@@ -2,6 +2,10 @@ package rotp.addons.softandwet.client.film;
 
 import static org.lwjgl.opengl.GL33C.*;
 
+import java.util.stream.Stream;
+
+import javax.annotation.Nullable;
+
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
@@ -11,8 +15,10 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.Camera;
+import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
@@ -138,7 +144,7 @@ public final class FilmPass {
         RenderLevelStageEvent.Stage stage = event.getStage();
         if (stage == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
             if (QUEUE.count() > 0 || POPS.any() || FilmLadders.any()) {
-                guarded("the depth after the opaque scene", () -> haveA = copyDepth(true));
+                guarded("the depth after the opaque scene", () -> haveA = copyDepth(true, false));
             }
         } else if (stage == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
             guarded("the frame", () -> draw(level, event));
@@ -148,7 +154,7 @@ public final class FilmPass {
     /** The core's hook before a shader pack's composites: the whole frame's depth, the hand included. */
     public static void beforeComposites() {
         if (!failed && haveA) {
-            guarded("the depth before the composites", () -> haveB = copyDepth(false));
+            guarded("the depth before the composites", () -> haveB = copyDepth(false, false));
         }
     }
 
@@ -174,12 +180,13 @@ public final class FilmPass {
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         build();
         targets(main.width, main.height);
+        boolean finished = !ClientRenderCompatibility.snapshot().irisShaderPackInUse();
         if (!haveA) {
-            haveA = copyDepth(true);
+            haveA = copyDepth(true, finished);
         }
         if (!haveB) {
             // a vanilla frame: the end of the level holds everything but the hand, which comes after us
-            haveB = copyDepth(false);
+            haveB = copyDepth(false, finished);
         }
         QUEUE.sortFarToNear();
         Matrix4f viewProj = new Matrix4f(event.getProjectionMatrix()).mul(event.getModelViewMatrix());
@@ -347,13 +354,17 @@ public final class FilmPass {
         height = h;
     }
 
-    /** Copies the frame's raw depth into copy A or B (R32F); false when it cannot be read now. */
-    private static boolean copyDepth(boolean first) {
+    /**
+     * Copies the frame's raw depth into copy A or B (R32F); false when it cannot be read now. {@code finished}: the level
+     * is drawn to its end, and no shader pack is in use.
+     */
+    private static boolean copyDepth(boolean first, boolean finished) {
         RenderSystem.assertOnRenderThread();
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         if (main.getDepthTextureId() <= 0) {
             return false;
         }
+        int[] depths = finished ? finished(main) : new int[] {main.getDepthTextureId()};
         build();
         targets(main.width, main.height);
         try (FilmGl.Saved saved = new FilmGl.Saved()) {
@@ -364,10 +375,39 @@ public final class FilmPass {
             glUseProgram(copyProgram);
             glBindVertexArray(copyVao);
             glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, main.getDepthTextureId());
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+            for (int i = 0; i < depths.length; i++) {
+                if (i == 1) {
+                    glEnable(GL_BLEND);
+                    glBlendEquation(GL_MIN);
+                }
+                glBindTexture(GL_TEXTURE_2D, depths[i]);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+            }
         }
         return true;
+    }
+
+    /**
+     * The depth textures whose nearest is a finished level's depth: the main target's, but with "Fabulous!" graphics those of
+     * the game's layers. There the game has put the layers together by a picture over the whole screen, and the main target
+     * holds that picture's own depth, nearer than every film. The layers keep theirs, the translucent one on top of the
+     * opaque scene's.
+     */
+    private static int[] finished(RenderTarget main) {
+        Minecraft mc = Minecraft.getInstance();
+        LevelRenderer level = mc.levelRenderer;
+        RenderTarget translucent = level.getTranslucentTarget();
+        if (!Minecraft.useShaderTransparency() || !fits(translucent, main)) {
+            return new int[] {main.getDepthTextureId()};
+        }
+        // without clouds the game leaves an old picture of them in their layer
+        RenderTarget clouds = mc.options.getCloudsType() == CloudStatus.OFF ? null : level.getCloudsTarget();
+        return Stream.of(translucent, level.getItemEntityTarget(), level.getParticlesTarget(), clouds)
+                .filter(layer -> fits(layer, main)).mapToInt(RenderTarget::getDepthTextureId).toArray();
+    }
+
+    private static boolean fits(@Nullable RenderTarget layer, RenderTarget main) {
+        return layer != null && layer.width == main.width && layer.height == main.height && layer.getDepthTextureId() > 0;
     }
 
     private static void releaseTargets() {

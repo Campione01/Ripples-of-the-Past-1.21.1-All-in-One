@@ -1,0 +1,68 @@
+{
+  "rotp_20thcenturyboy:sbr/20thcb_mobile_guard": {
+    "base": {
+      "speed": 0.4,
+      "duration_ticks": 200
+    },
+    "parts": {
+      "legs": {
+        "speed": 0.75,
+        "duration_ticks": 400
+      }
+    },
+    "peak": {
+      "speed": 1,
+      "duration_ticks": 600
+    }
+  },
+  "rotp_20thcenturyboy:sbr/20thcb_ground_break": {
+    "base": {
+      "ban_ticks": 100,
+      "kneel_ticks": 100
+    },
+    "parts": {
+      "right_eye": {
+        "ban_ticks": 240
+      },
+      "left_eye": {
+        "kneel_ticks": 200
+      }
+    }
+  },
+  "rotp_20thcenturyboy:sbr/mob_ground_stasis": {
+    "base": {
+      "duration_ticks": 300,
+      "max_targets": 1,
+      "radius": 0
+    },
+    "parts": {
+      "head": {
+        "duration_ticks": 600,
+        "max_targets": 6,
+        "radius": 12
+      }
+    }
+  },
+  "rotp_20thcenturyboy:sbr/ground_conduction_zone": {
+    "base": {
+      "radius": 8,
+      "duration_ticks": 900
+    },
+    "parts": {
+      "head": {
+        "radius": 12
+      }
+    },
+    "tiers": [
+      {
+        "require": {
+          "part": "spine",
+          "minimum_parts": 3
+        },
+        "values": {
+          "duration_ticks": 2400
+        }
+      }
+    ]
+  }
+}

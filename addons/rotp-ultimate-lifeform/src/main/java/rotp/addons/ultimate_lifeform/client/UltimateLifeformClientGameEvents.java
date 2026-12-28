@@ -2,6 +2,7 @@ package rotp.addons.ultimate_lifeform.client;
 
 import java.util.OptionalInt;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.particle.CustomParticlesHelper;
@@ -243,7 +244,8 @@ public final class UltimateLifeformClientGameEvents {
         if (ticks >= GLOW_DURATION_TICKS && ticks % 20 != 0) {
             return;
         }
-        double radius = Math.min((double) ticks, MAX_SCAN_RADIUS);
+        double radius = Math.min((double) ticks, MAX_SCAN_RADIUS)
+                * StandUserSize.power(player).rangeScale();
         Vec3 center = player.getBoundingBox().getCenter();
         AABB area = new AABB(center, center).inflate(radius);
         for (LivingEntity target : player.level().getEntitiesOfClass(

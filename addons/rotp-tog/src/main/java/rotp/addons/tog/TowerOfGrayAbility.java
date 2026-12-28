@@ -114,7 +114,9 @@ final class TowerOfGrayAbility extends StandEntityAbility {
     }
 
     private ActionTarget pursuitAim(LivingEntity user) {
-        return overridePressedTarget(user, LivingComponentAction.getAimTarget(user)).resolveEntityId(user.level());
+        var aim = LivingComponentAction.getAim(user);
+        ActionTarget target = aim != null ? aim.standAttackTarget(user) : ActionTarget.EMPTY;
+        return overridePressedTarget(user, target).forStandAttack().resolveEntityId(user.level());
     }
 
     private static final class Action extends EntityActionInstance {
@@ -124,6 +126,11 @@ final class TowerOfGrayAbility extends StandEntityAbility {
         Action(TowerOfGrayAbility ability) {
             super(ability);
             this.moveAbility = ability;
+        }
+
+        @Override
+        protected boolean usesStandAttackContacts() {
+            return moveAbility.isNeedlePursuit();
         }
 
         @Override
@@ -137,7 +144,7 @@ final class TowerOfGrayAbility extends StandEntityAbility {
                     pressTarget = target.copy();
                     entity = target.getEntity();
                 }
-                stand.pursue(entity instanceof LivingEntity living ? living : null);
+                stand.pursue(entity);
             }
         }
 
@@ -167,9 +174,21 @@ final class TowerOfGrayAbility extends StandEntityAbility {
             }
         }
 
+        private boolean hasPursuitTarget(TowerOfGrayEntity stand) {
+            ActionTarget target = getTaskTarget(stand.level());
+            return moveAbility.keepsTaskTarget(stand, target) && stand.isPursuing(target.getEntity());
+        }
+
         @Override
         public void actionPerformStart() {
             if (getPerformer() instanceof TowerOfGrayEntity stand && !stand.level().isClientSide()) {
+                // The pressed contact can disappear between release and the first perform tick.
+                if (moveAbility.isNeedlePursuit() && !hasPursuitTarget(stand)) {
+                    forceStop();
+                    syncPhaseChanges();
+                    return;
+                }
+                // Pursuit pays once at perform start, even if the needle takes time to reach the target or is refused.
                 StandAbilityStamina.consume(ability, stand.getUserPower(), moveAbility.move.stamina, false);
             }
         }
@@ -186,7 +205,8 @@ final class TowerOfGrayAbility extends StandEntityAbility {
                 return;
             }
             if (moveAbility.move == Move.NEEDLE_PURSUIT && getPhase() == ActionPhase.BUTTON_CHARGE
-                    && getPhaseTick() >= PURSUIT_RELEASE_TICKS && moveAbility.canFireReleasedHold(this)) {
+                    && getPhaseTick() >= PURSUIT_RELEASE_TICKS && getPerformer() instanceof TowerOfGrayEntity stand
+                    && hasPursuitTarget(stand) && moveAbility.canFireReleasedHold(this)) {
                 setPhaseStart(ActionPhase.PERFORM);
                 moveAbility.setCooldownOnUse(StandPower.get(getPowerUser()));
             }

@@ -1,0 +1,7 @@
+{
+  "rotp_tempdisc.configuration.title": "Configuración de Disco de Stand temporal de RotP",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "Ajustes comunes",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "Ajustes de Disco de Stand temporal",
+  "rotp_tempdisc.configuration.durationSeconds": "Duración del préstamo (segundos)",
+  "rotp_tempdisc.configuration.cooldownSeconds": "Enfriamiento tras un préstamo (segundos)"
+}

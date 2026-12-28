@@ -21,8 +21,11 @@ import rotp.core.util.sound.OstSoundList;
 import rotp.addons.emperor.ability.EmperorClearTargetAbility;
 import rotp.addons.emperor.ability.EmperorGiveCompatibilityAbility;
 import rotp.addons.emperor.ability.EmperorMobShotAbility;
+import rotp.addons.emperor.ability.EmperorGuideAbility;
+import rotp.addons.emperor.network.EmperorPilotInput;
 import rotp.addons.emperor.ability.EmperorSetTargetAbility;
 import rotp.addons.emperor.ability.EmperorTargetModeAbility;
+import rotp.addons.emperor.action.EmperorShotAction;
 import rotp.addons.emperor.action.EmperorSummonAction;
 import rotp.addons.emperor.entity.EmperorBulletEntity;
 import rotp.addons.emperor.entity.EmperorStandEntity;
@@ -51,6 +54,10 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 public final class EmperorAddon {
     public static final String MOD_ID = "rotp_zemperor";
     public static final String TARGET_MODE_NAME = "target";
+    public static final String D_TARGET_NAME = "emp_d_target";
+    public static final String GUIDE_NAME = "guide_emp";
+    public static final String GUIDED_BURST_NAME = "guide_barrage_emp";
+    public static final String MODE_NAME = "emp_mode";
     public static final String SET_TARGET_NAME = "stand_target";
     public static final String CLEAR_TARGET_NAME = "no_stand_target";
     public static final String GIVE_EMPEROR_NAME = "give_emp";
@@ -73,6 +80,15 @@ public final class EmperorAddon {
     public static final DeferredRegister<SpecialEntityActionType>
             SPECIAL_ACTIONS = DeferredRegister.create(
                     JojoRegistries.NON_POWER_ACTIONS_REG, MOD_ID);
+    public static final DeferredHolder<AbilityType<?>, AbilityType<EmperorTargetModeAbility>> D_TARGET =
+            ABILITY_TYPES.register(D_TARGET_NAME, key -> new AbilityType<>(key, EmperorTargetModeAbility::new));
+    public static final DeferredHolder<AbilityType<?>, AbilityType<EmperorGuideAbility>> GUIDE =
+            ABILITY_TYPES.register(GUIDE_NAME, key -> new AbilityType<>(key, EmperorGuideAbility::new));
+    public static final DeferredHolder<AbilityType<?>, AbilityType<EmperorGuideAbility>> GUIDED_BURST =
+            ABILITY_TYPES.register(GUIDED_BURST_NAME, key -> new AbilityType<>(key, EmperorGuideAbility::new));
+    public static final DeferredHolder<AbilityType<?>, AbilityType<EmperorGuideAbility>> MODE =
+            ABILITY_TYPES.register(MODE_NAME, key -> new AbilityType<>(key, EmperorGuideAbility::new));
+
     public static final DeferredRegister<EntityType<?>> ENTITY_TYPES =
             DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);
     public static final DeferredRegister<Item> ITEMS =
@@ -98,6 +114,16 @@ public final class EmperorAddon {
             SpecialEntityActionType, EmperorSummonAction>
             EMPEROR_SUMMON_ACTION = SPECIAL_ACTIONS.register(
                     "emperor_summon", EmperorSummonAction::new);
+
+    public static final DeferredHolder<
+            SpecialEntityActionType, EmperorShotAction>
+            EMPEROR_SHOT_ACTION = SPECIAL_ACTIONS.register(
+                    "emperor_shot", EmperorShotAction::single);
+
+    public static final DeferredHolder<
+            SpecialEntityActionType, EmperorShotAction>
+            EMPEROR_BURST_ACTION = SPECIAL_ACTIONS.register(
+                    "emperor_burst", EmperorShotAction::burst);
 
     public static final DeferredHolder<
             AbilityType<?>, AbilityType<EmperorTargetModeAbility>>
@@ -179,6 +205,8 @@ public final class EmperorAddon {
             sound("void");
     public static final DeferredHolder<SoundEvent, SoundEvent> EMP_SHOT =
             sound("emp_shot");
+    public static final DeferredHolder<SoundEvent, SoundEvent> EMP_GUIDED_SHOT =
+            sound("emp_guided_shot");
     public static final DeferredHolder<SoundEvent, SoundEvent> EMP_SUMMON =
             sound("emp_summon");
     public static final DeferredHolder<SoundEvent, SoundEvent> EMP_UNSUMMON =
@@ -251,13 +279,18 @@ public final class EmperorAddon {
             PacketDistributor.sendToPlayer(
                     serverPlayer,
                     new EmperorModeSyncPayload(
-                            modeState(player).mode().ordinal()));
+                            modeState(player).mode().ordinal(),
+                            modeState(player).flight().guided(),
+                            modeState(player).flight().cameraId(),
+                            modeState(player).flight().inSequence()));
         }
     }
 
     private static void registerPayloads(
             RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(
+        event.registrar("3").playToServer(
+                EmperorPilotInput.TYPE, EmperorPilotInput.STREAM_CODEC, EmperorPilotInput::handle)
+                .playToClient(
                 EmperorModeSyncPayload.TYPE,
                 EmperorModeSyncPayload.STREAM_CODEC,
                 EmperorModeSyncPayload::handle);
@@ -272,6 +305,10 @@ public final class EmperorAddon {
     private static EmperorStandType createStand(ResourceLocation id) {
         MovesetBuilder moveset = new MovesetBuilder()
                 .addAbility(TARGET_MODE_NAME, TARGET_MODE)
+                .addAbility(D_TARGET_NAME, D_TARGET)
+                .addAbility(GUIDE_NAME, GUIDE)
+                .addAbility(GUIDED_BURST_NAME, GUIDED_BURST)
+                .addAbility(MODE_NAME, MODE)
                 .addAbility(SET_TARGET_NAME, SET_TARGET)
                 .addAbility(CLEAR_TARGET_NAME, CLEAR_TARGET)
                 .addAbility(GIVE_EMPEROR_NAME, GIVE_EMPEROR)
@@ -284,13 +321,20 @@ public final class EmperorAddon {
                         TARGET_MODE_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(
                         SET_TARGET_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(D_TARGET_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(GUIDE_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(GUIDED_BURST_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(MODE_NAME, 0, InputMethod.CLICK)
                 .finalizeControlScheme();
         moveset.makeControlScheme("keybinds")
                 .finalizeControlScheme();
 
         moveset
                 .addSkill(StandUnlockableSkill.startingAbility(
-                        TARGET_MODE_NAME))
+                        TARGET_MODE_NAME).withAbility(D_TARGET_NAME))
+                .addSkill(StandUnlockableSkill.unlockableAbility(GUIDE_NAME, 100)
+                        .withAbility(GUIDED_BURST_NAME, MODE_NAME)
+                        .prerequisiteSkill(SET_TARGET_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
                         SET_TARGET_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
@@ -298,9 +342,9 @@ public final class EmperorAddon {
                 .addSkill(StandUnlockableSkill.startingAbility(
                         GIVE_EMPEROR_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
-                        MOB_SHOT_NAME))
+                        MOB_SHOT_NAME).setHidden())
                 .addSkill(StandUnlockableSkill.startingAbility(
-                        MOB_BARRAGE_NAME));
+                        MOB_BARRAGE_NAME).setHidden());
 
         return new EmperorStandType(
                 new StandStats.Builder()

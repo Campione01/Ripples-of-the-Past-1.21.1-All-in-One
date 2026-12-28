@@ -1,0 +1,459 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.rotp_sbr_extras.gyro_zeppeli",
+        "texture_width": 128,
+        "texture_height": 64,
+        "visible_bounds_width": 3,
+        "visible_bounds_height": 3.5,
+        "visible_bounds_offset": [0, 1.25, 0]
+      },
+      "bones": [
+        {
+          "name": "head",
+          "pivot": [0, 24, 0]
+        },
+        {
+          "name": "body",
+          "pivot": [0, 24, 0]
+        },
+        {
+          "name": "left_arm",
+          "pivot": [5, 22, 0]
+        },
+        {
+          "name": "left_arm_slim",
+          "pivot": [5, 22, 0]
+        },
+        {
+          "name": "right_arm",
+          "pivot": [-5, 22, 0]
+        },
+        {
+          "name": "right_arm_slim",
+          "pivot": [-5, 22, 0]
+        },
+        {
+          "name": "left_leg",
+          "pivot": [2, 12, 0]
+        },
+        {
+          "name": "right_leg",
+          "pivot": [-2, 12, 0]
+        },
+        {
+          "name": "slot0_hat",
+          "parent": "head",
+          "pivot": [0, 24, 0]
+        },
+        {
+          "name": "slot1_body",
+          "parent": "body",
+          "pivot": [0, 24, 0],
+          "cubes": [
+            {
+              "origin": [-4.0, 12.0, -2.0],
+              "size": [8, 12, 4],
+              "inflate": 0.09,
+              "uv": [24, 0]
+            },
+            {
+              "origin": [-4.0, 19.0, -2.0],
+              "size": [8, 5, 4],
+              "inflate": 0.2,
+              "uv": [0, 28]
+            },
+            {
+              "origin": [-2.0, 21.0, -2.8],
+              "size": [1, 1, 1],
+              "inflate": -0.1,
+              "uv": [70, 37]
+            },
+            {
+              "origin": [1.0, 21.0, -2.8],
+              "size": [1, 1, 1],
+              "inflate": -0.1,
+              "uv": [70, 37]
+            },
+            {
+              "origin": [-3.0, 17.0, -2.8],
+              "size": [1, 1, 1],
+              "inflate": -0.1,
+              "uv": [70, 37]
+            },
+            {
+              "origin": [2.0, 17.0, -2.8],
+              "size": [1, 1, 1],
+              "inflate": -0.1,
+              "uv": [70, 37]
+            },
+            {
+              "origin": [-2.0, 14.0, -2.8],
+              "size": [1, 1, 1],
+              "inflate": -0.1,
+              "uv": [70, 37]
+            },
+            {
+              "origin": [1.0, 14.0, -2.8],
+              "size": [1, 1, 1],
+              "inflate": -0.1,
+              "uv": [70, 37]
+            },
+            {
+              "origin": [-4.0, 19.35, 2.05],
+              "size": [8, 4, 1],
+              "inflate": -0.1,
+              "uv": [0, 37]
+            },
+            {
+              "origin": [-2.0, 8.3, 2.11],
+              "size": [4, 12, 1],
+              "inflate": -0.11,
+              "pivot": [0, 20.3, 2.61],
+              "rotation": [2, 0, 0],
+              "uv": [64, 0]
+            },
+            {
+              "origin": [-4.97, 4.25, 2.48],
+              "size": [5, 16, 1],
+              "inflate": -0.09,
+              "pivot": [-2.47, 20.25, 2.98],
+              "rotation": [4, 0, 6.5],
+              "uv": [0, 0]
+            },
+            {
+              "origin": [-0.03, 4.25, 2.48],
+              "size": [5, 16, 1],
+              "inflate": -0.09,
+              "pivot": [2.47, 20.25, 2.98],
+              "rotation": [4, 0, -6.5],
+              "uv": [12, 0]
+            }
+          ]
+        },
+        {
+          "name": "slot1_left_arm",
+          "parent": "left_arm",
+          "pivot": [5, 22, 0],
+          "cubes": [
+            {
+              "origin": [4.0, 20.0, -2.0],
+              "size": [4, 4, 4],
+              "inflate": 0.2,
+              "uv": [24, 28]
+            },
+            {
+              "origin": [4.0, 13.0, -2.0],
+              "size": [4, 7, 4],
+              "inflate": 0.095,
+              "uv": [0, 17]
+            },
+            {
+              "origin": [7.8, 21.0, -1.0],
+              "size": [1, 2, 2],
+              "inflate": -0.2,
+              "uv": [62, 37]
+            }
+          ]
+        },
+        {
+          "name": "slot1_left_arm_slim",
+          "parent": "left_arm_slim",
+          "pivot": [5, 22, 0],
+          "cubes": [
+            {
+              "origin": [4.0, 20.0, -2.0],
+              "size": [3, 4, 4],
+              "inflate": 0.2,
+              "uv": [40, 28]
+            },
+            {
+              "origin": [4.0, 13.0, -2.0],
+              "size": [3, 7, 4],
+              "inflate": 0.095,
+              "uv": [16, 17]
+            },
+            {
+              "origin": [6.8, 21.0, -1.0],
+              "size": [1, 2, 2],
+              "inflate": -0.2,
+              "uv": [62, 37]
+            }
+          ]
+        },
+        {
+          "name": "slot2_left_leg",
+          "parent": "left_leg",
+          "pivot": [2, 12, 0],
+          "cubes": [
+            {
+              "origin": [0.0, 0.0, -2.0],
+              "size": [4, 12, 4],
+              "inflate": 0.07,
+              "mirror": true,
+              "uv": [48, 0]
+            }
+          ]
+        },
+        {
+          "name": "slot3_left_leg",
+          "parent": "left_leg",
+          "pivot": [2, 12, 0],
+          "cubes": [
+            {
+              "origin": [0.0, 0.0, -2.8],
+              "size": [4, 6, 5],
+              "inflate": 0.13,
+              "uv": [106, 0]
+            },
+            {
+              "origin": [1.5, 1.06, 1.92],
+              "size": [1, 1, 2],
+              "inflate": -0.05,
+              "uv": [74, 37]
+            }
+          ]
+        },
+        {
+          "name": "slot1_right_arm",
+          "parent": "right_arm",
+          "pivot": [-5, 22, 0],
+          "cubes": [
+            {
+              "origin": [-8.0, 20.0, -2.0],
+              "size": [4, 4, 4],
+              "inflate": 0.2,
+              "uv": [24, 28]
+            },
+            {
+              "origin": [-8.0, 13.0, -2.0],
+              "size": [4, 7, 4],
+              "inflate": 0.095,
+              "uv": [0, 17]
+            },
+            {
+              "origin": [-8.8, 21.0, -1.0],
+              "size": [1, 2, 2],
+              "inflate": -0.2,
+              "uv": [62, 37]
+            }
+          ]
+        },
+        {
+          "name": "slot1_right_arm_slim",
+          "parent": "right_arm_slim",
+          "pivot": [-5, 22, 0],
+          "cubes": [
+            {
+              "origin": [-7.0, 20.0, -2.0],
+              "size": [3, 4, 4],
+              "inflate": 0.2,
+              "uv": [40, 28]
+            },
+            {
+              "origin": [-7.0, 13.0, -2.0],
+              "size": [3, 7, 4],
+              "inflate": 0.095,
+              "uv": [16, 17]
+            },
+            {
+              "origin": [-7.8, 21.0, -1.0],
+              "size": [1, 2, 2],
+              "inflate": -0.2,
+              "uv": [62, 37]
+            }
+          ]
+        },
+        {
+          "name": "slot2_right_leg",
+          "parent": "right_leg",
+          "pivot": [-2, 12, 0],
+          "cubes": [
+            {
+              "origin": [-4.0, 0.0, -2.0],
+              "size": [4, 12, 4],
+              "inflate": 0.07,
+              "uv": [48, 0]
+            }
+          ]
+        },
+        {
+          "name": "slot3_right_leg",
+          "parent": "right_leg",
+          "pivot": [-2, 12, 0],
+          "cubes": [
+            {
+              "origin": [-4.0, 0.0, -2.8],
+              "size": [4, 6, 5],
+              "inflate": 0.13,
+              "uv": [106, 0]
+            },
+            {
+              "origin": [-2.5, 1.06, 1.92],
+              "size": [1, 1, 2],
+              "inflate": -0.05,
+              "uv": [74, 37]
+            }
+          ]
+        },
+        {
+          "name": "crown",
+          "parent": "slot0_hat",
+          "pivot": [0, 29.78, 0],
+          "rotation": [-2, 2, 2],
+          "cubes": [
+            {
+              "origin": [-4.0, 29.12, -4.0],
+              "size": [8, 4, 8],
+              "inflate": 0.24,
+              "uv": [74, 0]
+            },
+            {
+              "origin": [-4.5, 29.55, -4.5],
+              "size": [9, 1, 9],
+              "inflate": -0.1,
+              "uv": [30, 17]
+            },
+            {
+              "origin": [-6.0, 28.5, -4.0],
+              "size": [12, 1, 8],
+              "inflate": -0.23,
+              "uv": [66, 17]
+            },
+            {
+              "origin": [-7.0, 28.7, -7.36],
+              "size": [14, 1, 4],
+              "inflate": -0.24,
+              "pivot": [0.0, 29.2, -5.36],
+              "rotation": [8, 0, 0],
+              "uv": [88, 28]
+            },
+            {
+              "origin": [-3.05, 29.1, -5.14],
+              "size": [3, 3, 1],
+              "inflate": -0.08,
+              "pivot": [-1.55, 30.6, -4.64],
+              "rotation": [0, 6, -5],
+              "uv": [40, 37]
+            },
+            {
+              "origin": [-7.0, 28.7, 3.36],
+              "size": [14, 1, 4],
+              "inflate": -0.24,
+              "pivot": [0.0, 29.2, 5.36],
+              "rotation": [-8, 0, 0],
+              "uv": [88, 28]
+            },
+            {
+              "origin": [0.05, 29.1, -5.14],
+              "size": [3, 3, 1],
+              "inflate": -0.08,
+              "pivot": [1.55, 30.6, -4.64],
+              "rotation": [0, -6, 5],
+              "uv": [40, 37]
+            },
+            {
+              "origin": [-0.5, 29.95, -5.25],
+              "size": [1, 1, 1],
+              "inflate": -0.1,
+              "uv": [88, 37]
+            },
+            {
+              "origin": [-8.0, 28.5, -2.5],
+              "size": [3, 1, 5],
+              "inflate": -0.24,
+              "uv": [0, 48]
+            },
+            {
+              "origin": [5.0, 28.5, -2.5],
+              "size": [3, 1, 5],
+              "inflate": -0.24,
+              "uv": [0, 48],
+              "mirror": true
+            }
+          ]
+        },
+        {
+          "name": "gyro_belt",
+          "parent": "slot1_body",
+          "pivot": [0, 24, 0],
+          "cubes": [
+            {
+              "origin": [-4, 11.4, -2],
+              "size": [8, 2, 4],
+              "inflate": 0.32,
+              "uv": [54, 28]
+            }
+          ]
+        },
+        {
+          "name": "buckle",
+          "parent": "gyro_belt",
+          "pivot": [0, 24, 0],
+          "cubes": [
+            {
+              "origin": [-2, 11.5, -2.8],
+              "size": [4, 2, 1],
+              "inflate": -0.1,
+              "uv": [48, 37]
+            },
+            {
+              "origin": [-1, 10.65, -2.8],
+              "size": [2, 1, 1],
+              "inflate": -0.1,
+              "uv": [58, 37]
+            }
+          ]
+        },
+        {
+          "name": "holster_ball_right",
+          "parent": "slot1_body",
+          "pivot": [-5.85, 10.3, 0.3]
+        },
+        {
+          "name": "cup_right",
+          "parent": "gyro_belt",
+          "pivot": [0, 24, 0],
+          "cubes": [
+            {
+              "origin": [-7.35, 8.4, -1.2],
+              "size": [3, 2, 3],
+              "uv": [22, 37]
+            },
+            {
+              "origin": [-5.2, 9.6, -0.7],
+              "size": [1, 2, 2],
+              "inflate": 0.05,
+              "uv": [34, 37]
+            }
+          ]
+        },
+        {
+          "name": "holster_ball_left",
+          "parent": "slot1_body",
+          "pivot": [5.85, 10.3, 0.3]
+        },
+        {
+          "name": "cup_left",
+          "parent": "gyro_belt",
+          "pivot": [0, 24, 0],
+          "cubes": [
+            {
+              "origin": [4.35, 8.4, -1.2],
+              "size": [3, 2, 3],
+              "uv": [22, 37]
+            },
+            {
+              "origin": [4.2, 9.6, -0.7],
+              "size": [1, 2, 2],
+              "inflate": 0.05,
+              "uv": [34, 37]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

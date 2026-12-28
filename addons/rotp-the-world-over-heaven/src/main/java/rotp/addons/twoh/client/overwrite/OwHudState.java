@@ -7,21 +7,20 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.twoh.client.overwrite.OwModel.Charge;
 import rotp.addons.twoh.client.overwrite.OwModel.StateOnMe;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 
 /**
- * What the vanilla-way HUD keeps between frames beyond {@link OwState}: the other users' time effects this player is
- * immune to (frontend brief 16.4, payload {@code time_immunity}, wave 4: its adapter fills this), the states on him
- * already announced, and the action-bar line last sent, so a line is sent again only when it changes or fades.
+ * What the vanilla-way HUD keeps between frames beyond {@link OwState}: the states on this player already announced, and
+ * the action-bar line last sent, so a line is sent again only when it changes or fades.
  */
 public final class OwHudState {
-    /** One of another user's time effects covering this player: its kind (a world-effect glyph name), owner, rate. */
-    public record Immunity(String kind, Component owner, @Nullable String rate) {}
-
-    private static final List<Immunity> IMMUNITIES = new ArrayList<>();
     private static final Set<String> ANNOUNCED = new HashSet<>();
+    private static boolean hasFirst;
     @Nullable
     private static String lastLine;
     private static long lastLineAt = Long.MIN_VALUE;
@@ -30,25 +29,17 @@ public final class OwHudState {
 
     private OwHudState() {}
 
-    public static List<Immunity> immunities() {
-        return List.copyOf(IMMUNITIES);
-    }
-
-    /** The full set of time effects this player is immune to now. */
-    public static void acceptImmunities(List<Immunity> now) {
-        List<String> before = IMMUNITIES.stream().map(i -> i.kind() + "|" + i.owner().getString()).toList();
-        IMMUNITIES.clear();
-        IMMUNITIES.addAll(now);
-        for (Immunity i : now) {
-            if (!before.contains(i.kind() + "|" + i.owner().getString())) {
-                OwHud.say(Component.translatable("hud.rotp_twoh.immune", i.owner()), false);
-                break;
-            }
-        }
-    }
-
     static String key(StateOnMe s) {
         return s.opIndex() + "|" + s.label().getString() + "|" + s.author().getString();
+    }
+
+    /** The server sends them as he comes into the game, and after that only when they change: the first ones are no news. */
+    static void received(List<StateOnMe> states) {
+        if (hasFirst) {
+            return;
+        }
+        hasFirst = true;
+        states.forEach(state -> ANNOUNCED.add(key(state)));
     }
 
     /** The states on the player that were not there at the last look; the look is remembered. */
@@ -80,6 +71,24 @@ public final class OwHudState {
         return null;
     }
 
+    /**
+     * The action-bar line during a charge of Over Heaven: how many and how much, in red when souls are short. None for a
+     * single write: he has just ordered it, and saw its price.
+     */
+    @Nullable
+    static Component chargeLine(Charge charge) {
+        if (!charge.batch()) {
+            return null;
+        }
+        String total = OwText.souls(charge.total());
+        MutableComponent line = Component.translatable("hud.rotp_twoh.charge.over_heaven", charge.count(), total);
+        if (!charge.affordable()) {
+            line.append(" · ").append(Component.translatable(OwCodes.ResultCode.NO_SOULS.key(), total));
+            return line.withStyle(ChatFormatting.RED);
+        }
+        return line;
+    }
+
     /** Whether a line should go to the action bar now: when it changed, or when the last one is about to fade. */
     static boolean shouldSend(String line, long now) {
         if (line.equals(lastLine) && now >= lastLineAt && now - lastLineAt < RESEND_TICKS) {
@@ -90,9 +99,14 @@ public final class OwHudState {
         return true;
     }
 
+    /** What the last line told of is over: the next one goes out at once, even if it reads the same. */
+    static void forgetLine() {
+        lastLine = null;
+    }
+
     public static void reset() {
-        IMMUNITIES.clear();
         ANNOUNCED.clear();
+        hasFirst = false;
         lastLine = null;
         lastLineAt = Long.MIN_VALUE;
     }

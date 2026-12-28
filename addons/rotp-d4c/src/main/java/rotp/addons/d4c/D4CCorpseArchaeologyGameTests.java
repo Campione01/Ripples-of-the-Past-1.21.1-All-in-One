@@ -170,6 +170,31 @@ public final class D4CCorpseArchaeologyGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "d4c_plain_palm")
+    public static void plainPalmArmDoesNotUseTheRegistry(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var player = D4CCorpseTestPlayers.silent(helper, "PlainArm", new Vec3(1.5, 2, 1.5));
+        var registry = D4CCorpseRegistry.get(level.getServer());
+        long revision = registry.revision();
+        boolean unique = D4CConfig.CORPSE_UNIQUENESS.get();
+        double chance = D4CConfig.DEVIL_PALM_LEFT_ARM_CHANCE.get();
+        try (var ignored = D4CCorpseRegistry.enforceForGameTest()) {
+            D4CConfig.CORPSE_UNIQUENESS.set(false);
+            D4CConfig.DEVIL_PALM_LEFT_ARM_CHANCE.set(1.0D);
+            var brush = placePalmSite(level, helper.absolutePos(new BlockPos(1, 2, 1)));
+            brush.unpackLootTable(player);
+            helper.assertTrue(brush.getItem().is(D4CAddon.SAINT_CORPSE_LEFT_ARM.get())
+                            && !brush.getItem().has(D4CSaintCorpse.TOKEN.get()) && registry.revision() == revision,
+                    "The Palm did not give an ordinary Left Arm with uniqueness disabled");
+        }
+        finally {
+            D4CConfig.DEVIL_PALM_LEFT_ARM_CHANCE.set(chance);
+            D4CConfig.CORPSE_UNIQUENESS.set(unique);
+            player.discard();
+        }
+        helper.succeed();
+    }
+
     private static void withBrusher(GameTestHelper helper, BiConsumer<ServerPlayer, D4CCorpseRegistry> test) {
         var level = helper.getLevel();
         var saved = ServerSavedData.get(level.getServer());

@@ -14,7 +14,6 @@ import rotp.addons.d4c.D4CConfig;
 import rotp.addons.d4c.D4CSaintCorpse;
 
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -29,6 +28,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 
 /**
  * What stays where a player with absorbed Saint Corpse parts died (R773 corpse design, section 2): an invisible spot
@@ -107,7 +108,9 @@ public final class D4CCorpseRemainsEntity extends Entity {
         if (!(player instanceof ServerPlayer drawer)) {
             return InteractionResult.SUCCESS;
         }
-        if (owner == null || owner.equals(drawer.getUUID()) || drawer.isSpectator()) {
+        // the registry looks for a part's holder by their id: borrowed hands it never finds, and the part becomes a replica
+        if (owner == null || owner.equals(drawer.getUUID()) || drawer.isSpectator()
+                || drawer instanceof EntityAsPlayerWrapper) {
             return InteractionResult.PASS;
         }
         long now = level().getGameTime();
@@ -119,8 +122,11 @@ public final class D4CCorpseRemainsEntity extends Entity {
         drawing.put(drawer.getUUID(), progress);
         int needed = D4CConfig.remainsDrawTicks();
         if (now - progress[0] < needed) {
-            drawer.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.drawing",
-                    (int) ((now - progress[0]) * 100 / needed)), true);
+            // the light moves from the remains to the one who draws, and is there when the part comes out
+            Vec3 light = position().lerp(drawer.position().add(0.0D, drawer.getBbHeight() * 0.6D, 0.0D),
+                    (double) (now - progress[0]) / needed);
+            ((ServerLevel) level()).sendParticles(D4CAddon.GOLD_LIGHT.get(), light.x, light.y, light.z,
+                    3, 0.05D, 0.05D, 0.05D, 0.0D);
             return InteractionResult.CONSUME;
         }
         drawing.remove(drawer.getUUID());
@@ -149,8 +155,6 @@ public final class D4CCorpseRemainsEntity extends Entity {
                         SoundSource.PLAYERS, 1.0F, 0.8F);
                 level.sendParticles(D4CAddon.GOLD_LIGHT.get(), getX(), getY() + 0.3D, getZ(),
                         25, 0.3D, 0.3D, 0.3D, 0.03D);
-                drawer.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.drawn",
-                        stack.getHoverName()), true);
                 return true;
             }
         }

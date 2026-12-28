@@ -1,10 +1,15 @@
 package rotp.addons.khnum.disguise;
 
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.util.mod.LogOnce;
 
 import rotp.addons.khnum.KhnumConfig;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
@@ -14,10 +19,16 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 
 public final class DisguisePolicy {
+    private static final Logger LOGGER = LogUtils.getLogger();
     public static final float MIN_HEIGHT = 1.0F;
     public static final float MAX_HEIGHT = 3.0F;
     public static final float MIN_WIDTH = 0.5F;
     public static final float MAX_WIDTH = 2.0F;
+
+    /** Types a mod marks as no disguise, such as D4C's clones and summons (Whitesnake's list reads it too). */
+    public static final TagKey<EntityType<?>> EXCLUDED = TagKey.create(
+            Registries.ENTITY_TYPE,
+            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "disguise_excluded"));
 
     private DisguisePolicy() {}
 
@@ -26,6 +37,7 @@ public final class DisguisePolicy {
         if (type == null || level == null
                 || type == EntityType.PLAYER
                 || type == EntityType.ENDER_DRAGON
+                || type.is(EXCLUDED)
                 || !hasDisguiseCategory(type)) {
             return false;
         }
@@ -52,7 +64,9 @@ public final class DisguisePolicy {
                     && !(created instanceof Player)
                     && !(created instanceof StandEntity);
         }
-        catch (RuntimeException | LinkageError ignored) {
+        catch (RuntimeException | LinkageError broken) {
+            LogOnce.warn(LOGGER, type, "{} cannot be created and is not offered as a disguise",
+                    EntityType.getKey(type), broken);
             return false;
         }
         finally {

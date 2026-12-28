@@ -46,6 +46,7 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactics;
 import rotp.addons.stand_bearing_creatures.api.MobStandTacticContext;
+import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.gametest.TemplateChunkLayout;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
@@ -150,6 +151,15 @@ public final class MobStandAdapterGameTests {
                     "The egg thought out of combat");
             scene.mob().getPersistentData().putLong(EchoesAct0MobTactic.SINCE,
                     scene.mob().level().getGameTime() - EchoesAct0MobTactic.GUARANTEE_TICKS);
+            var checklist = MobPowerConfig.ALLOWED_STANDS_FOR_MOBS;
+            var before = checklist.get();
+            try {
+                checklist.set(List.of(CRAZY_DIAMOND.toString()));
+                helper.assertFalse(egg.think(scene.fight()), "An unchecked form replaced the egg");
+            }
+            finally {
+                checklist.set(before);
+            }
             scene.power().setStamina(0.0F);
             try (Wall wall = Wall.place(helper.getLevel(), scene.mob().position().add(1, 1, 0));
                     Observer viewer = observer(helper, "mwp-hatch", scene.mob().position().add(0, 0, 1))) {

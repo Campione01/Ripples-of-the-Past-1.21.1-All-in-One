@@ -1,0 +1,36 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": [
+    "self",
+    "player",
+    "mob",
+    "stand"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 1,
+  "options": [
+    "single",
+    "group"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_ctr:rain",
+    "inputs": {
+      "caster": {
+        "kind": "choice",
+        "required": false
+      }
+    },
+    "option_intents": {
+      "single": "hostile",
+      "group": "beneficial"
+    }
+  },
+  "voice": "release",
+  "category": "living"
+}

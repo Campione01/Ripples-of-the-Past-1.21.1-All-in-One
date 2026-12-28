@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Slice;
 import rotp.addons.twoh.net.AttributeEditorPayloads;
@@ -25,11 +26,17 @@ import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 
 @Pseudo
 @Mixin(targets = "top.theillusivec4.curios.common.inventory.CurioStacksHandler", remap = false)
-abstract class CuriosSlotResizeMixin {
+abstract class CuriosSlotResizeMixin implements CuriosSlotCompat.NaturalSlots {
     @Shadow @Final private ICuriosItemHandler itemHandler;
     @Shadow @Final private Map<ResourceLocation, AttributeModifier> modifiers;
     @Shadow @Final private IDynamicStackHandler cosmeticStackHandler;
     @Shadow @Final private String identifier;
+    @Unique private int twoh$naturalSlots;
+
+    @Override
+    public int twoh$naturalSlots() {
+        return twoh$naturalSlots;
+    }
 
     @WrapMethod(method = "resize(I)V", remap = false)
     private void twoh$publishOwnedResize(int size, Operation<Void> original) {
@@ -58,6 +65,7 @@ abstract class CuriosSlotResizeMixin {
     @ModifyExpressionValue(method = "update()V", at = @At(value = "INVOKE", target = "Ljava/lang/Math;max(DD)D",
             remap = false), require = 1, allow = 1, remap = false)
     private double twoh$applyFlatDelta(double nativeSize) {
+        twoh$naturalSlots = (int) nativeSize;
         var own = modifiers.get(CuriosSlotOverwrites.ID);
         // Use the count after Curios applies all of its own modifiers, including for later equipment changes.
         return own == null ? nativeSize : Math.clamp(nativeSize + own.amount(), 0, Integer.MAX_VALUE);

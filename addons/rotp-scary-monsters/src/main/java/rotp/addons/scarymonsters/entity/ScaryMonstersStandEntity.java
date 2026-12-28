@@ -36,6 +36,11 @@ public final class ScaryMonstersStandEntity extends StandEntity {
         }
     }
 
+    @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
     // 1.16 GeoExampleStandEntity.actuallyHurt (func_70665_d) replaced the
     // core's without its BLOCK_STAND_ENTITY line, so the idle Stand never
     // auto-guarded; the held example_stand_block still blocks.

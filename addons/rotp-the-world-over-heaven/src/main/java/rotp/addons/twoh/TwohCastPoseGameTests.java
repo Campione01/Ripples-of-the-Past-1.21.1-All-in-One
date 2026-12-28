@@ -16,6 +16,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
@@ -29,9 +30,14 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.addons.twoh.net.TouchPress;
+import rotp.addons.twoh.realm.RealmArrivalFixtures;
+import rotp.addons.twoh.realm.RealmService;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -50,8 +56,9 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 
 /**
- * The casts' clips (lane TWOH-ANIMS, owner 2026-12-03 「超越天堂釋放包括黑洞在內的各種技能時應該要有合適的對應動作」): every cast
- * asks for a clip the default skin ships and Heaven Peerless's flare is in the add-on's own clip file.
+ * The casts' clips (lane TWOH-ANIMS, owner 2026-12-03: when The World Over Heaven uses any of its abilities, the black
+ * hole included, it should have a fitting motion for it): every cast asks for a clip the default skin ships; Heaven
+ * Peerless's flare and the pose of a world write are in the add-on's own clip file.
  * Reality Overwrite uses a strike on click. An Over Heaven release that wrote something plays a recovery that any
  * other move can take over at once.
  */
@@ -91,22 +98,24 @@ public final class TwohCastPoseGameTests {
     }
 
     /**
-     * The touch strikes on its first PERFORM tick, so its reach is the clip's first frame; the world hold's loop
-     * (0.6 to 1.6) meets itself with no jump of the head.
+     * The touch strikes on its first PERFORM tick, so its reach is the clip's first frame; the loop of a world write's
+     * pose (0.6 to 1.6) meets itself with no jump of the head.
      */
     @GameTest(template = "empty", batch = "twohCastClips")
-    public static void touchReachesOnItsFirstFrameAndTheWorldHoldLoopsClean(GameTestHelper helper) {
+    public static void touchReachesOnItsFirstFrameAndTheWorldPoseLoopsClean(GameTestHelper helper) {
         JsonObject clips = clips(SKIN_CLIPS);
         helper.assertTrue(clips != null, "The default skin's clip file is missing");
         float reach = channel(clips, "overwrite_touch", "right_arm").getAsJsonObject("0.0").getAsJsonArray("vector")
                 .get(0).getAsFloat();
         helper.assertTrue(reach < -60F, "The touch's arm must be out on its first frame, when it lands: " + reach);
-        JsonObject head = channel(clips, "overwrite_cast", "head");
+        JsonObject casts = clips(CAST_CLIPS);
+        helper.assertTrue(casts != null, "The add-on's cast clip file is missing");
+        JsonObject head = channel(casts, "overwrite_cast", "head");
         var from = head.getAsJsonObject("0.6").getAsJsonArray("vector");
         var to = head.getAsJsonObject("1.6").getAsJsonArray("vector");
         for (int i = 0; i < 3; i++) {
             helper.assertTrue(Math.abs(from.get(i).getAsFloat() - to.get(i).getAsFloat()) < 0.01F,
-                    "The world hold's head jumps at its loop: " + from + " / " + to);
+                    "The head jumps at the loop of the world write's pose: " + from + " / " + to);
         }
         helper.succeed();
     }
@@ -118,7 +127,6 @@ public final class TwohCastPoseGameTests {
         helper.assertTrue(!shipped.isEmpty(), "The default skin's clip file is missing");
         Map<String, String> expected = new LinkedHashMap<>();
         expected.put("overwrite_touch", "overwrite_touch");
-        expected.put("reality_overwrite", "overwrite_cast");
         expected.put("over_heaven", "over_heaven_cast");
         expected.put(TwohRealm.ABILITY_NAME, "realm_cast");
         expected.put(TwohRealm.COPY_ABILITY_NAME, "realm_cast");
@@ -142,8 +150,8 @@ public final class TwohCastPoseGameTests {
         for (String clip : List.of("black_hole_charge", "black_hole_release", "black_hole_collapse")) {
             helper.assertTrue(shipped.contains(clip), "The default skin lacks " + clip);
         }
-        helper.assertTrue(clipNames(CAST_CLIPS).contains("heaven_peerless_cast"),
-                "The add-on's cast clips lack heaven_peerless_cast");
+        helper.assertTrue(clipNames(CAST_CLIPS).containsAll(Set.of("heaven_peerless_cast", "overwrite_cast")),
+                "The add-on's cast clips lack one of its two casts: " + clipNames(CAST_CLIPS));
         helper.succeed();
     }
 
@@ -157,7 +165,7 @@ public final class TwohCastPoseGameTests {
                 .findFirst().orElse(null);
         helper.assertTrue(bar != null, "No TWOH skill bar");
         List<String> order = List.of("time_stop", "ts_punch", "rush_attack", "knife_attack", "dark_energy",
-                "lightning_strike", "heaven_peerless", "overwrite_touch", "over_heaven", TwohRealm.ABILITY_NAME);
+                "lightning_strike", "heaven_peerless", "overwrite_touch", "over_heaven", TwohRealm.ABILITY_NAME, "ascension");
         helper.assertTrue(bar.slots.size() == order.size(), "The bar has " + bar.slots.size() + " slots");
         for (int i = 0; i < order.size(); i++) {
             var base = bar.slots.get(i).get(null);
@@ -198,6 +206,58 @@ public final class TwohCastPoseGameTests {
             caster.clearSlot();
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", batch = "twohCastAscension")
+    public static void theUserStandsStillWhileTheyAscend(GameTestHelper helper) throws IOException {
+        TwohRealmGameTests.heavenLevel(helper.getLevel());
+        var caster = new TwohMockPlayer(helper);
+        NetworkRegistry.configureMockConnection(caster.connection.getConnection());
+        helper.getLevel().addNewPlayer(caster);
+        var power = PowerClass.STAND.attachGet(caster);
+        var type = TheWorldOverHeavenAddon.TWOH.get();
+        power.setStand(type);
+        helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(caster), 45), "The caster did not enter the realm");
+        try {
+            helper.assertTrue(type.summon(caster, power), "The caster could not summon TWOH");
+            var stand = power.getSummonedStandEntity();
+            for (var id : CorpsePower.PART_IDS) {
+                caster.getInventory().add(new ItemStack(BuiltInRegistries.ITEM.getOptional(id).orElseThrow()));
+            }
+            caster.yBodyRot = 17;
+            caster.yHeadRot = 38;
+            caster.setYRot(41);
+            Ability ability = power.getAbility("ascension");
+            var press = BufferingState.clickOnly();
+            AbilityInput.keyPress(USE_KEY, ability, caster, null, InputMethod.CLICK, 0, press, ability.getAbilityId());
+            var action = LivingComponentAction.getCurEntityAction(stand);
+            helper.assertTrue(press.isActionSuccess && action != null && "ascension".equals(action.getEntityAnim().name()),
+                    "No ascension began");
+            assertAscensionYaw(helper, caster, stand);
+            for (int tick = 0; tick < 60; tick++) {
+                helper.assertTrue(!action.isOver() && stand.getUserWalkSpeed(action.userWalkSpeed) == 0.0F,
+                        "At tick " + tick + " of the ascension the user can walk");
+                caster.yBodyRotO = caster.yBodyRot;
+                caster.yHeadRotO = caster.yHeadRot;
+                caster.yRotO = caster.getYRot();
+                caster.yBodyRot += 1;
+                caster.yHeadRot += 1;
+                caster.setYRot(caster.yRotO + 1);
+                action._tickAction();
+                assertAscensionYaw(helper, caster, stand);
+            }
+            helper.assertTrue(action.isOver(), "The ascension holds its user longer than its 60 ticks");
+        } finally {
+            type.forceUnsummon(caster, power);
+            RealmService.back(caster);
+        }
+        helper.succeed();
+    }
+
+    private static void assertAscensionYaw(GameTestHelper helper, ServerPlayer user, StandEntity stand) {
+        helper.assertTrue(stand.yBodyRot == user.yBodyRot && stand.yBodyRotO == user.yBodyRotO
+                && stand.yHeadRot == user.yHeadRot && stand.yHeadRotO == user.yHeadRotO
+                && stand.getYRot() == user.getYRot() && stand.yRotO == user.yRotO, "The rite lost the user's turn");
     }
 
     @GameTest(template = "empty", batch = "twohCastClick")
@@ -280,8 +340,8 @@ public final class TwohCastPoseGameTests {
             LivingComponentAction.getComponent(this, PowerClass.STAND).setAction(null, SyncType.NO_SYNC);
         }
 
-        @Override public ActionTarget strikeTarget(ServerPlayer player) { return ActionTarget.EMPTY; }
-        @Override public void strike(ServerPlayer player) { if (player == this) strikes++; }
+        @Override public ActionTarget strikeTarget(ServerPlayer player, TouchPress press) { return ActionTarget.EMPTY; }
+        @Override public void strike(ServerPlayer player, TouchPress press) { if (player == this) strikes++; }
         @Override public boolean openPage(ServerPlayer player) { return false; }
         @Override public boolean startOverHeaven(ServerPlayer player) { return player == this; }
         @Override public boolean tickCharge(ServerPlayer player) { return player == this; }

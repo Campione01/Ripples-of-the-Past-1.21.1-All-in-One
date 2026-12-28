@@ -1,10 +1,5 @@
 package rotp.addons.kingcrimson.ability;
 
-import java.util.List;
-
-import javax.annotation.Nullable;
-
-import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -53,11 +48,6 @@ public final class KingCrimsonBloodThrowAbility extends Ability {
     @Override
     public boolean canSelectHotbarSlotAsVariation() {
         return true;
-    }
-
-    @Override
-    public void appendWarnings(List<Component> tooltip, @Nullable Power<?> context, Player user) {
-        tooltip.add(Component.translatable(getTranslationKey(".desc"), VariationKeyName.get()));
     }
 
     @Override

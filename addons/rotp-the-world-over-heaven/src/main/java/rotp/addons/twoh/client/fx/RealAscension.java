@@ -6,19 +6,22 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.client.canonfx.FxDraw;
+import rotp.addons.twoh.client.canonfx.overwrite.real.AuraFlames;
+import rotp.addons.twoh.client.canonfx.overwrite.real.FlameStance;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
 import rotp.addons.twoh.client.canonfx.real.RealFxItem;
 
 /**
- * The realistic version of the ascension's relics (REALM-FX.md 11.5): the relics as the same gold geometry in the
- * world pass, their glows, the injected gold light (6 blocks in the hand, 12 at the press and the burst), the ribbons
- * the orbiting ones leave and the burst's ring and embers through the shared pipeline. What and where:
- * AscensionRelics.realistic.
+ * The realistic version of the ascension (REALM-FX.md 11.5): the parts of the corpse with the world's solid things, the glows
+ * behind them, the injected gold light (6 blocks in the hand, 12 at the press and the burst), the ribbons the orbiting ones
+ * leave and the burst's embers through the shared pipeline (what and where: AscensionRelics.realistic), the rising
+ * gold motes, and the user's aura as it breaks out.
  */
 @OnlyIn(Dist.CLIENT)
 public final class RealAscension implements RealFxItem {
     public static final RealAscension INSTANCE = new RealAscension();
+    private static final float[] MOTE_GOLD = linear(AscensionRelics.GOLD);
 
     private RealAscension() {}
 
@@ -37,22 +40,34 @@ public final class RealAscension implements RealFxItem {
         return AscensionFx.running();
     }
 
+    /** The parts of the corpse, in the depth that is copied after this: what is behind them lights them no more. */
     @Override
-    public void world(FxDraw.Ctx ctx, ClientLevel level, float now, float partial) {
-        for (AscensionFx.Live live : AscensionFx.live(partial)) {
-            AscensionClassic.render(ctx, AscensionRelics.realistic(live.tick(), live.pose()).stream()
-                    .filter(p -> p.kind() == AscensionRelics.Kind.RELIC).toList());
-        }
+    public void solids(FxDraw.Ctx ctx, ClientLevel level, float partial) {
+        AscensionFx.renderRelics(ctx, partial, false);
+    }
+
+    /** Whether the user's aura stands larger than usual in this frame ({@link AuraFlames}). */
+    public boolean stands(int entityId, float partial) {
+        return AscensionFx.auraStance(entityId, partial) != null;
     }
 
     @Override
     public void collect(RealFxFrame f) {
         for (AscensionFx.Live live : AscensionFx.live(f.partial())) {
-            emit(f, AscensionRelics.realistic(live.tick(), live.pose()));
+            emit(f, AscensionRelics.realistic(live.tick(), live.pose(), f.camera(), live.rite()));
+            FlameStance larger = AscensionFx.auraStance(live.user().getId(), f.partial());
+            // it is not up for the user's own eyes, nor where the setting has it off
+            if (larger != null && AuraFlames.auraIsUp(live.user().getId())) {
+                AuraFlames.stand(f, live.user(), larger);
+            }
+        }
+        for (AscensionFx.Mote mote : AscensionFx.motes(f.camera(), f.partial())) {
+            f.glow(mote.at(), mote.large() ? 0.035F : 0.025F, MOTE_GOLD, 2.2F * mote.much());
+            f.glow(mote.at(), 0.09F, MOTE_GOLD, 0.3F * mote.much());
         }
     }
 
-    /** The glows, lights and ribbons of one frame's list (the relics are drawn in the world pass). */
+    /** The glows, lights and ribbons of one frame's list. */
     static void emit(RealFxFrame f, List<AscensionRelics.Prim> prims) {
         for (AscensionRelics.Prim p : prims) {
             switch (p.kind()) {

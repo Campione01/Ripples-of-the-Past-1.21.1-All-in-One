@@ -6,6 +6,7 @@ import java.util.Set;
 
 import rotp.addons.metallica.MetallicaAddon;
 import rotp.addons.metallica.MetallicaPhase1Spec;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.component.DataComponents;
@@ -13,6 +14,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
@@ -114,7 +116,8 @@ public final class MetallicaCompassService {
             }
             double distanceSqr =
                     candidate.distanceToSqr(target);
-            if (distanceSqr > maxDistanceSqr) {
+            if (distanceSqr > maxDistanceSqr
+                    * Mth.square(StandUserSize.stand(candidate).rangeScale())) {
                 continue;
             }
             if (nearest == null

@@ -1,5 +1,7 @@
 package rotp.addons.twoh;
 
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -13,11 +15,15 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.core.powersystem.standpower.StandPower;
 
 public final class TwohMockPlayer extends ServerPlayer implements GameTestListener {
@@ -43,6 +49,7 @@ public final class TwohMockPlayer extends ServerPlayer implements GameTestListen
             }
         };
         setPos(helper.absoluteVec(new Vec3(0.5, 1.0, 0.5)));
+        TwohTestIsolation.of(helper).guard(this);
         helper.testInfo.addListener(this);
     }
 
@@ -64,6 +71,16 @@ public final class TwohMockPlayer extends ServerPlayer implements GameTestListen
             @Override public void testFailed(GameTestInfo test, GameTestRunner runner) { channel.finishAndReleaseAll(); }
             @Override public void testAddedForRerun(GameTestInfo test, GameTestInfo rerun, GameTestRunner runner) {}
         });
+    }
+
+    /** Lets anybody have this many parts of the Saint's Corpse, until D4C counts him again; no D4C, no parts. */
+    @SuppressWarnings("unchecked")
+    public static void holdParts(LivingEntity body, int count) {
+        var id = ResourceLocation.fromNamespaceAndPath("rotp_d4c",
+                body instanceof ServerPlayer ? "held_saint_corpse" : "absorbed_saint_corpse");
+        var publication = (AttachmentType<Set<ResourceLocation>>) Objects.requireNonNull(
+                NeoForgeRegistries.ATTACHMENT_TYPES.get(id), "This test needs D4C");
+        body.setData(publication, Set.copyOf(CorpsePower.PART_IDS.subList(0, count)));
     }
 
     private void close() {

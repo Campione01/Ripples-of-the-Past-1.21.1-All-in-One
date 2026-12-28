@@ -3,6 +3,7 @@ package rotp.addons.twoh.overwrite.revive;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -53,13 +54,17 @@ import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TwohCorpsePartIdsGameTests;
 import rotp.addons.twoh.StandProofGameTests;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.api.soul.SoulDescent;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -79,11 +84,11 @@ public final class ReviveServiceGameTests {
         UUID identity = zombie.getUUID();
         ReviveRecords records = ReviveRecords.get(level.getServer());
         try {
-            zombie.setCustomName(Component.literal("At the mark"));
+            zombie.setCustomName(Component.literal("At registration"));
             zombie.setHealth(4);
             zombie.addEffect(new MobEffectInstance(MobEffects.GLOWING, 600));
             zombie.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.DIAMOND, 64));
-            helper.assertTrue(OverwriteMarks.contact(caster, zombie), "Could not mark fixture zombie");
+            registerGeneral(helper, caster, zombie);
 
             zombie.setCustomName(Component.literal("At death"));
             zombie.removeEffect(MobEffects.GLOWING);
@@ -108,7 +113,7 @@ public final class ReviveServiceGameTests {
             zombie.discard();
 
             if (TwohCorpseLimits.restrictionsEnabled()) {
-                helper.assertValueEqual(ReviveService.restore(caster, row), ReviveService.Check.NO_PERMISSION,
+                helper.assertValueEqual(ReviveService.restore(caster, row), ReviveService.Check.CORPSE_PART_REQUIRED,
                         "An ordinary creature without the heart");
                 equipCorpseParts(helper, caster, 0, List.of("heart"));
             }
@@ -130,10 +135,13 @@ public final class ReviveServiceGameTests {
             helper.assertTrue(ReviveService.restore(caster, row) == ReviveService.Check.OK, "Revive was refused");
             var restored = (LivingEntity) level.getEntity(identity);
             helper.assertTrue(restored != null && ReviveService.isRevived(restored)
-                    && restored.getCustomName().getString().equals("At the mark")
+                    && restored.getCustomName().getString().equals("At registration")
                     && restored.hasEffect(MobEffects.GLOWING)
                     && restored.getHealth() == 10
-                    && restored.distanceToSqr(caster) <= 9, "The marked body was not restored near the caster");
+                    && restored.distanceToSqr(caster) <= 9, "The registered body was not restored near the caster");
+            helper.assertTrue(SoulDescent.isDescending(restored)
+                    && SoulDescent.ticksLeft(restored) == SoulDescent.DEFAULT_TICKS,
+                    "The revived body's soul did not begin to come down onto it");
             helper.assertTrue(restored.getMainHandItem().is(Items.GOLD_INGOT)
                     && restored.getMainHandItem().getCount() == 4 && gold.getItem().getCount() == 5
                     && !gold.getPersistentData().contains("rotp_twoh:death_drop"),
@@ -142,7 +150,7 @@ public final class ReviveServiceGameTests {
                     && identical.isAlive() && identical.getItem().getCount() == 2,
                     "The removed drop or an unrelated drop moved to the revived body");
             helper.assertTrue(OverwriteMarks.hasMark(caster, restored)
-                    && records.live(caster.getUUID(), identity) != null, "A revived body needs a fresh snapshot");
+                    && records.live(caster.getUUID(), identity) == null, "The new mark re-registered the revived body");
             helper.assertTrue(records.findDead(caster.getUUID(), row.id()) == null
                     && ReviveService.restore(caster, row) == ReviveService.Check.ALREADY_EXISTS,
                     "The consumed record permitted a second resurrection");
@@ -166,7 +174,7 @@ public final class ReviveServiceGameTests {
             ReviveRecords records = ReviveRecords.get(level.getServer());
             ItemEntity drop = null;
             try {
-                helper.assertTrue(OverwriteMarks.contact(caster, zombie), "Could not mark fixture zombie");
+                registerGeneral(helper, caster, zombie);
                 zombie.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(protectedItem));
                 zombie.setDropChance(EquipmentSlot.MAINHAND, 2);
                 zombie.kill();
@@ -209,7 +217,7 @@ public final class ReviveServiceGameTests {
         UUID identity = wither.getUUID();
         ReviveRecords records = ReviveRecords.get(level.getServer());
         try {
-            helper.assertTrue(OverwriteMarks.contact(caster, wither), "Could not mark the wither");
+            registerPeak(helper, caster, wither, false);
             wither.hurt(level.damageSources().playerAttack(caster), Float.MAX_VALUE);
             var row = records.deadFor(caster.getUUID()).getFirst();
             ItemEntity firstStar = findDrop(level, records.death(row.deathId()), Items.NETHER_STAR);
@@ -245,11 +253,16 @@ public final class ReviveServiceGameTests {
                 xpEvent[0] = xpEvent[1] = -1;
                 noExperience[0] = false;
                 restored.hurt(level.damageSources().playerAttack(caster), Float.MAX_VALUE);
+                helper.assertTrue(restored.isAlive() && SoulDescent.end(restored),
+                        "The revived Wither died while its soul was still coming down");
+                restored.hurt(level.damageSources().playerAttack(caster), Float.MAX_VALUE);
             } finally {
                 NeoForge.EVENT_BUS.unregister(experience);
             }
 
             helper.assertTrue(!restored.isAlive(), "Second death did not occur");
+            helper.assertTrue(records.deadFor(caster.getUUID()).isEmpty(),
+                    "A second death without a new registration created another revive row");
             helper.assertTrue(level.getEntitiesOfClass(ItemEntity.class, near, item -> item.getItem().is(Items.NETHER_STAR))
                     .equals(java.util.List.of(firstStar)), "A revived Wither dropped a second star");
             int afterXp = level.getEntitiesOfClass(ExperienceOrb.class, near).size();
@@ -295,7 +308,8 @@ public final class ReviveServiceGameTests {
             }
         };
         try {
-            helper.assertTrue(OverwriteMarks.contact(caster, wolf), "Could not mark the owned wolf");
+            helper.assertValueEqual(ReviveService.registerRevive(caster, wolf), ReviveService.Check.OK,
+                    "Could not register the owned wolf");
             NeoForge.EVENT_BUS.addListener(generateLoot);
             try {
                 wolf.kill();
@@ -350,7 +364,8 @@ public final class ReviveServiceGameTests {
         try {
             wolf.setTame(true, true);
             wolf.setOwnerUUID(caster.getUUID());
-            helper.assertTrue(OverwriteMarks.contact(caster, wolf), "Could not mark the owned wolf");
+            helper.assertValueEqual(ReviveService.registerRevive(caster, wolf), ReviveService.Check.OK,
+                    "Could not register the owned wolf");
             wolf.kill();
             var row = records.deadFor(caster.getUUID()).getFirst();
             helper.assertTrue(row.category() == ReviveRecords.Category.FOLLOWER,
@@ -382,7 +397,8 @@ public final class ReviveServiceGameTests {
         UUID identity = wolf.getUUID();
         ReviveRecords records = ReviveRecords.get(level.getServer());
         try {
-            helper.assertTrue(OverwriteMarks.contact(caster, wolf), "Could not mark an owned wolf");
+            helper.assertValueEqual(ReviveService.registerRevive(caster, wolf), ReviveService.Check.OK,
+                    "Could not register an owned wolf");
             wolf.kill();
             var first = records.deadFor(caster.getUUID()).getFirst();
             wolf.discard();
@@ -402,6 +418,8 @@ public final class ReviveServiceGameTests {
             var reloaded = (Wolf) EntityType.create(savedBody, level).orElseThrow();
             helper.assertTrue(reloaded.getUUID().equals(identity) && level.addFreshEntity(reloaded),
                     "Could not reload the returned wolf");
+            helper.assertValueEqual(ReviveService.registerRevive(caster, reloaded), ReviveService.Check.OK,
+                    "Could not register the returned wolf for a later death");
             Consumer<LivingDeathEvent> cancelDeath = event -> {
                 if (event.getEntity() == reloaded) {
                     reloaded.setHealth(reloaded.getMaxHealth());
@@ -414,8 +432,9 @@ public final class ReviveServiceGameTests {
             } finally {
                 NeoForge.EVENT_BUS.unregister(cancelDeath);
             }
-            helper.assertTrue(reloaded.isAlive() && records.isBack(identity) && records.deadFor(caster.getUUID()).isEmpty(),
-                    "A cancelled death released the returned UUID");
+            helper.assertTrue(reloaded.isAlive() && records.isBack(identity) && records.deadFor(caster.getUUID()).isEmpty()
+                            && records.live(caster.getUUID(), identity) != null,
+                    "A cancelled death released the returned UUID or consumed the new registration");
 
             reloaded.invulnerableTime = 0;
             reloaded.kill();
@@ -442,8 +461,8 @@ public final class ReviveServiceGameTests {
         try {
             var power = PowerClass.STAND.attachGet(zombie);
             power.setStand(ModStands.STAR_PLATINUM.get());
-            helper.assertTrue(power.getPowerType() == ModStands.STAR_PLATINUM.get()
-                    && OverwriteMarks.contact(caster, zombie), "Could not mark the first Stand");
+            helper.assertTrue(power.getPowerType() == ModStands.STAR_PLATINUM.get(), "Could not give the first Stand");
+            registerGeneral(helper, caster, zombie);
             power.setStand(ModStands.HIEROPHANT_GREEN.get());
             helper.assertTrue(power.getPowerType() == ModStands.HIEROPHANT_GREEN.get(),
                     "Could not give the target a second Stand before death");
@@ -456,7 +475,7 @@ public final class ReviveServiceGameTests {
             helper.assertTrue(ReviveService.restore(caster, row) == ReviveService.Check.OK, "Could not revive the target");
             helper.assertTrue(level.getEntity(identity) instanceof LivingEntity revived
                     && PowerClass.STAND.attachGet(revived).getPowerType() == ModStands.HIEROPHANT_GREEN.get(),
-                    "The revived entity recovered the marked Stand instead of the Stand present at death");
+                    "The revived entity did not keep the Stand present at death");
             helper.succeed();
         } finally {
             zombie.discard();
@@ -468,16 +487,26 @@ public final class ReviveServiceGameTests {
     @GameTest(template = "empty", batch = "twohRevive")
     public static void o47NonHardcoreDeathCreatesNoPlayerRecord(GameTestHelper helper) {
         ServerPlayer caster = caster(helper);
-        ServerPlayer target = FakePlayerFactory.get(helper.getLevel(), new GameProfile(UUID.randomUUID(), "TwohReviveTarget"));
+        var target = new TwohMockPlayer(helper);
         ServerLevel level = helper.getLevel();
         ReviveRecords records = ReviveRecords.get(level.getServer());
         try {
             helper.assertTrue(!level.getServer().isHardcore(), "This fixture needs ordinary difficulty");
+            NetworkRegistry.configureMockConnection(target.connection.getConnection());
+            level.addNewPlayer(target);
+            target.setGameMode(GameType.SURVIVAL);
+            if (TwohCorpseLimits.restrictionsEnabled()) {
+                TwohCorpsePartIdsGameTests.publishHeldParts(caster, TwohCorpsePartIdsGameTests.FULL_CORPSE);
+            }
+            helper.assertValueEqual(ReviveService.registerRevive(caster, target), ReviveService.Check.DISABLED,
+                    "The ordinary server accepted a live player registration");
+            helper.assertTrue(!records.hasSnapshots(target.getUUID()), "The refused player registration saved a row");
+            // A registration taken when the server was hardcore must still be checked at death.
             var snapshot = ReviveSnapshot.capture(caster.getUUID(), target, ReviveService.rules(), ReviveSnapshot.DEFAULT_MAX_BYTES);
             helper.assertTrue(snapshot != null && records.remember(caster.getUUID(), snapshot, ReviveService.limits()),
                     "Could not store the player snapshot");
             NeoForge.EVENT_BUS.post(new LivingDeathEvent(target, level.damageSources().genericKill()));
-            helper.assertTrue(records.deadFor(caster.getUUID()).isEmpty(),
+            helper.assertTrue(records.deadFor(caster.getUUID()).isEmpty() && !records.hasSnapshots(target.getUUID()),
                     "A player death outside hardcore produced a revive record");
             helper.succeed();
         } finally {
@@ -506,7 +535,7 @@ public final class ReviveServiceGameTests {
             if (TwohCorpseLimits.restrictionsEnabled()) {
                 equipCorpseParts(helper, fixture.caster(), 0, CORPSE_PARTS);
             }
-            var result = ReviveService.restore(fixture.caster(), record, new ArrayList<>(), true);
+            var result = ReviveService.restore(fixture.caster(), record, new ArrayList<>(), 0, true);
             helper.assertValueEqual(result, ReviveService.Check.OFFLINE, "Offline hardcore restore result");
             var records = fixture.records();
             helper.assertTrue(records.findDead(fixture.caster().getUUID(), record.id()) != null
@@ -539,7 +568,7 @@ public final class ReviveServiceGameTests {
             var departure = previous.position();
             var caster = fixture.caster();
             preparePeakRevive(helper, caster, fixture.row(), true);
-            var result = ReviveService.restore(caster, fixture.row(), new ArrayList<>(), true);
+            var result = ReviveService.restore(caster, fixture.row(), new ArrayList<>(), 0, true);
             helper.assertValueEqual(result, ReviveService.Check.OK, "Online hardcore restore result");
             var restored = players.getPlayer(identity);
             helper.assertTrue(restored != null && restored.getUUID().equals(identity)
@@ -570,6 +599,39 @@ public final class ReviveServiceGameTests {
         });
     }
 
+    private static void registerGeneral(GameTestHelper helper, ServerPlayer caster, LivingEntity target) {
+        if (TwohCorpseLimits.restrictionsEnabled()) {
+            helper.assertValueEqual(ReviveService.registerRevive(caster, target), ReviveService.Check.CORPSE_PART_REQUIRED,
+                    "General registration without the heart");
+            TwohCorpsePartIdsGameTests.publishHeldParts(caster, Set.of(TwohCorpseLimits.part("heart")));
+        }
+        helper.assertValueEqual(ReviveService.registerRevive(caster, target), ReviveService.Check.OK,
+                "Could not register an ordinary creature");
+        if (TwohCorpseLimits.restrictionsEnabled()) TwohCorpsePartIdsGameTests.publishHeldParts(caster, Set.of());
+    }
+
+    private static void registerPeak(GameTestHelper helper, ServerPlayer caster, LivingEntity target, boolean hardcore) {
+        if (TwohCorpseLimits.restrictionsEnabled()) {
+            helper.assertValueEqual(ReviveService.registerRevive(caster, target, hardcore),
+                    ReviveService.Check.CORPSE_ALL_NINE_REQUIRED, "Peak registration without the complete corpse");
+            TwohCorpsePartIdsGameTests.publishHeldParts(caster, TwohCorpsePartIdsGameTests.FULL_CORPSE);
+        }
+        var setting = hardcore ? TwohConfig.ALLOW_HARDCORE_REVIVE : TwohConfig.ALLOW_BOSS_REVIVE;
+        boolean enabled = TwohConfig.value(setting);
+        try {
+            setting.set(false);
+            helper.assertValueEqual(ReviveService.registerRevive(caster, target, hardcore), ReviveService.Check.DISABLED,
+                    "Registration ignored the server's revive setting");
+            helper.assertTrue(!ReviveRecords.get(caster.server).hasSnapshots(target.getUUID()),
+                    "A refused registration left a boss or player snapshot");
+        } finally {
+            setting.set(enabled);
+        }
+        helper.assertValueEqual(ReviveService.registerRevive(caster, target, hardcore), ReviveService.Check.OK,
+                "Could not register the boss or hardcore player");
+        if (TwohCorpseLimits.restrictionsEnabled()) TwohCorpsePartIdsGameTests.publishHeldParts(caster, Set.of());
+    }
+
     private static void preparePeakRevive(GameTestHelper helper, ServerPlayer caster, ReviveRecords.DeadRecord row,
                                           boolean hardcore) {
         var all = CORPSE_PARTS.stream().map(TwohCorpseLimits::part).collect(Collectors.toUnmodifiableSet());
@@ -585,7 +647,7 @@ public final class ReviveServiceGameTests {
             if (restricted) {
                 TwohCorpsePartIdsGameTests.publishHeldParts(caster, incomplete);
                 helper.assertValueEqual(CorpsePower.partIds(caster), incomplete, "published nine parts without " + eye);
-                helper.assertValueEqual(ReviveService.restore(caster, row, new ArrayList<>(), hardcore),
+                helper.assertValueEqual(ReviveService.restore(caster, row, new ArrayList<>(), 0, hardcore),
                         ReviveService.Check.CORPSE_ALL_NINE_REQUIRED, "Revival without " + eye + " for " + variant);
                 var records = ReviveRecords.get(caster.serverLevel().getServer());
                 helper.assertTrue(records.findDead(caster.getUUID(), row.id()) != null && !records.isBack(row.identity()),
@@ -631,6 +693,7 @@ public final class ReviveServiceGameTests {
         try {
             NetworkRegistry.configureMockConnection(transport);
             players.placeNewPlayer(transport, target, cookie);
+            TwohTestIsolation.of(helper).guard(target);
             target.setGameMode(GameType.SURVIVAL);
             target.moveTo(helper.absoluteVec(Vec3.atBottomCenterOf(deathPos)), 0, 0);
             target.setRespawnPosition(level.dimension(), helper.absolutePos(deathPos), 0, true, false);
@@ -638,7 +701,7 @@ public final class ReviveServiceGameTests {
             target.getFoodData().setFoodLevel(9);
             target.getFoodData().setSaturation(2);
             target.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400));
-            helper.assertTrue(OverwriteMarks.contact(caster, target), "Could not mark the native fixture player");
+            registerPeak(helper, caster, target, true);
             target.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
             target.removeEffect(MobEffects.GLOWING);
             target.giveExperienceLevels(7);

@@ -1,0 +1,21 @@
+{
+  "rotp_khnum.ability.khnum_disguise": "Kreaturtarnung",
+  "rotp_khnum.ability.khnum_disguise_disable": "Kreaturtarnung beenden",
+  "rotp_khnum.ability.khnum_disguise_player": "Spielertarnung",
+  "rotp_khnum.ability.khnum_disguise_player_disable": "Spielertarnung beenden",
+  "entity.rotp_khnum.khnum_controller": "Khnum",
+  "stand.rotp_khnum.khnum": "Khnum",
+  "rotp_khnum.disguise.search": "Suchen",
+  "rotp_khnum.configuration.title": "Khnum",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml": "Allgemeine Einstellungen",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml.title": "RotP Khnum: Allgemeine Konfiguration",
+  "rotp_khnum.configuration.disguise": "Tarnen",
+  "rotp_khnum.configuration.minimumEntityHeight": "Minimale Höhe der Tarnkreatur",
+  "rotp_khnum.configuration.maximumEntityHeight": "Maximale Höhe der Tarnkreatur",
+  "rotp_khnum.configuration.minimumEntityWidth": "Minimale Breite der Tarnkreatur",
+  "rotp_khnum.configuration.maximumEntityWidth": "Maximale Breite der Tarnkreatur",
+  "rotp_khnum.configuration.entityBlacklist": "Kreatur-Sperrliste",
+  "rotp_khnum.disguise.name": "Spielername",
+  "rotp_khnum.disguise.name.invalid": "Ungültiger Spielername",
+  "rotp_khnum.disguise.apply": "Anwenden"
+}

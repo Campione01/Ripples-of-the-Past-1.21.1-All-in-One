@@ -1,0 +1,21 @@
+{
+  "rotp_khnum.ability.khnum_disguise": "Déguisement créature",
+  "rotp_khnum.ability.khnum_disguise_disable": "Quitter déguisement créature",
+  "rotp_khnum.ability.khnum_disguise_player": "Déguisement joueur",
+  "rotp_khnum.ability.khnum_disguise_player_disable": "Quitter déguisement joueur",
+  "entity.rotp_khnum.khnum_controller": "Khnum",
+  "stand.rotp_khnum.khnum": "Khnum",
+  "rotp_khnum.disguise.search": "Rechercher",
+  "rotp_khnum.configuration.title": "Khnum",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml": "Paramètres communs",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml.title": "Paramètres communs RotP Khnum",
+  "rotp_khnum.configuration.disguise": "Déguisement",
+  "rotp_khnum.configuration.minimumEntityHeight": "Hauteur min de créature déguisée",
+  "rotp_khnum.configuration.maximumEntityHeight": "Hauteur max de créature déguisée",
+  "rotp_khnum.configuration.minimumEntityWidth": "Largeur min de créature déguisée",
+  "rotp_khnum.configuration.maximumEntityWidth": "Largeur max de créature déguisée",
+  "rotp_khnum.configuration.entityBlacklist": "Liste noire de créatures",
+  "rotp_khnum.disguise.name": "Nom du joueur",
+  "rotp_khnum.disguise.name.invalid": "Nom de joueur invalide",
+  "rotp_khnum.disguise.apply": "Appliquer"
+}

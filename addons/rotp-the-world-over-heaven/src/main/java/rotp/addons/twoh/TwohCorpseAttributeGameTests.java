@@ -209,6 +209,95 @@ public final class TwohCorpseAttributeGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "twohCorpseAttributes")
+    public static void theSameAttributeChangeCostsTheSameThroughEveryEntry(GameTestHelper helper) {
+        var author = player(helper);
+        // Six parts: the percentage entry's own limit then holds every change below.
+        hold(author, Set.of(TwohCorpseLimits.part("legs"), TwohCorpseLimits.part("heart"), TwohCorpseLimits.part("spine"),
+                TwohCorpseLimits.part("thorax"), TwohCorpseLimits.part("left_arm"), TwohCorpseLimits.part("right_arm")));
+        // 25 souls for a quarter of the ordinary value, and twice that for what makes him stronger
+        sameChange(helper, author, "movement_speed", Attributes.MOVEMENT_SPEED, 60, 120);
+        sameChange(helper, author, "gravity", Attributes.GRAVITY, -25, 50);
+        sameChange(helper, author, "jump_strength", Attributes.JUMP_STRENGTH, 100, 200);
+        sameChange(helper, author, "max_health", Attributes.MAX_HEALTH, 50, 100);
+        var knockback = Attributes.KNOCKBACK_RESISTANCE;
+        helper.assertValueEqual(price(author, definition("attr/knockback_resistance"), "", 50), 100L, "Half resistance");
+        helper.assertValueEqual(price(author, definition("attr_set"), name(knockback), 0.5), 100L, "Half resistance by value");
+        helper.succeed();
+    }
+
+    private static void sameChange(GameTestHelper helper, ServerPlayer author, String operation, Holder<Attribute> attribute,
+            double percent, long souls) {
+        double value = author.getAttributeValue(attribute) * (1 + percent / 100);
+        helper.assertValueEqual(price(author, definition("attr/" + operation), "", percent), souls,
+                operation + " by its own entry");
+        helper.assertValueEqual(price(author, definition("attr_set"), name(attribute), value), souls, operation + " by value");
+        helper.assertValueEqual(price(author, definition("attr_percent"), name(attribute), percent), souls,
+                operation + " by percentage");
+    }
+
+    @GameTest(template = "empty", batch = "twohCorpseAttributes")
+    public static void allAttributeEntriesTogetherStayWithinOneCap(GameTestHelper helper) {
+        var author = player(helper);
+        hold(author, Set.of());
+        capped(helper, author, "attr/movement_speed", Attributes.MOVEMENT_SPEED);
+        capped(helper, author, "attr/max_health", Attributes.MAX_HEALTH);
+        double limit = limit("attr/scale", "max");
+        try {
+            LivingOverwriteHandlers.apply(author, author, definition("attr_set"), name(Attributes.SCALE), 1000, null, 1);
+            LivingOverwriteHandlers.apply(author, author, definition("attr/scale"), "", limit, null, 1);
+            assertSize(helper, author, 1 + limit / 100, "the value, then the size");
+        } finally {
+            restore(author);
+        }
+        try {
+            LivingOverwriteHandlers.apply(author, author, definition("attr/scale"), "", limit, null, 1);
+            LivingOverwriteHandlers.apply(author, author, definition("attr_set"), name(Attributes.SCALE), 1000, null, 1);
+            assertSize(helper, author, 1 + limit / 100, "the size, then the value");
+        } finally {
+            restore(author);
+        }
+        helper.succeed();
+    }
+
+    private static void capped(GameTestHelper helper, ServerPlayer author, String operation, Holder<Attribute> attribute) {
+        double plain = author.getAttributeValue(attribute);
+        double limit = limit(operation, "max");
+        double most = plain * (1 + limit / 100);
+        for (boolean valueFirst : new boolean[] {true, false}) {
+            try {
+                for (boolean value : new boolean[] {valueFirst, !valueFirst}) {
+                    if (value) {
+                        LivingOverwriteHandlers.apply(author, author, definition("attr_set"), name(attribute), 1000, null, 1);
+                    } else {
+                        LivingOverwriteHandlers.apply(author, author, definition(operation), "", limit, null, 1);
+                    }
+                }
+                double reached = author.getAttributeValue(attribute);
+                helper.assertTrue(Math.abs(reached - most) < 1.0E-6,
+                        operation + (valueFirst ? " after" : " before") + " a value reaches " + reached + ", the cap is " + most);
+            } finally {
+                restore(author);
+            }
+        }
+    }
+
+    private static void assertSize(GameTestHelper helper, ServerPlayer author, double most, String order) {
+        author.refreshDimensions();
+        double size = author.getBbHeight() / 1.8;
+        helper.assertTrue(Math.abs(size - most) < 1.0E-3, "By " + order + " the size reaches " + size + ", the cap is " + most);
+    }
+
+    private static double limit(String operation, String edge) {
+        return TwohCorpseLimits.restrictionsEnabled()
+                ? TwohCorpseLimits.forParts(id(operation), Set.of()).number(edge, Double.NaN)
+                : definition(operation).magnitude().max();
+    }
+
+    private static String name(Holder<Attribute> attribute) {
+        return attribute.unwrapKey().orElseThrow().location().toString();
+    }
+
     private static void checkRelative(GameTestHelper helper, ServerPlayer author, LivingEntity target,
                                       String part, String name, Holder<Attribute> attribute,
                                       double baseMagnitude, double fullMagnitude, double baseValue, double fullValue,

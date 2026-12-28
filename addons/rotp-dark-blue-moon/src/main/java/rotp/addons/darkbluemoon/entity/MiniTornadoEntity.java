@@ -1,11 +1,16 @@
 package rotp.addons.darkbluemoon.entity;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
 import rotp.addons.darkbluemoon.util.DbmWater;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
@@ -25,6 +30,8 @@ public class MiniTornadoEntity extends Entity {
     public static final double RADIUS = 4.0;
     public static final int LIFESPAN = 100;
     public static final float DAMAGE = 2.0F;
+    private static final EntityDataAccessor<Float> SIZE =
+            SynchedEntityData.defineId(MiniTornadoEntity.class, EntityDataSerializers.FLOAT);
     @Nullable
     private UUID ownerUUID;
     private int ticks;
@@ -38,7 +45,13 @@ public class MiniTornadoEntity extends Entity {
     public MiniTornadoEntity(Level level, LivingEntity owner, Vec3 center) {
         this(DarkBlueMoonAddon.MINI_WATER_TORNADO.get(), level);
         ownerUUID = owner.getUUID();
+        entityData.set(SIZE, StandUserSize.stand(owner).moveSizeScale());
         setPos(center.x, center.y, center.z);
+    }
+
+    /** The owner's size: what is drawn is as large as what is pulled. */
+    public float getSize() {
+        return entityData.get(SIZE);
     }
 
     public int getTickCount() {
@@ -76,22 +89,28 @@ public class MiniTornadoEntity extends Entity {
         if (ticks == 1) {
             playSound(DbmWater.randomWaterUseSound(random), 1.0F, 1.0F);
         }
-        for (LivingEntity target : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(RADIUS),
-                e -> e != owner && e.isAlive())) {
+        entityData.set(SIZE, StandUserSize.stand(owner).moveSizeScale());
+        double radius = RADIUS * getSize();
+        for (LivingEntity target : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(radius),
+                e -> e != owner && e.isAlive() && !e.isSpectator())) {
             Vec3 toCenter = position().subtract(target.position());
             double dist = toCenter.length();
-            if (dist < 0.5) {
+            if (dist > radius) {
                 continue;
             }
-            target.setDeltaMovement(target.getDeltaMovement().add(toCenter.normalize().scale(0.35)));
-            target.hurtMarked = true;
-            target.hurt(damageSources().magic(), DAMAGE);
+            if (dist >= 0.5) {
+                target.setDeltaMovement(target.getDeltaMovement().add(toCenter.normalize().scale(0.35)));
+                target.hurtMarked = true;
+            }
+            Elements.hurtAs(target, DamageTypes.MAGIC, DAMAGE, owner, this);
             target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 40, 1, false, false, false));
         }
     }
 
     @Override
-    protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        builder.define(SIZE, 1.0F);
+    }
 
     @Override
     protected void readAdditionalSaveData(CompoundTag nbt) {

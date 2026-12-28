@@ -7,6 +7,10 @@
     "HamonDataMixin",
     "SunWeaknessMixin",
     "MorphStandOffsetMixin",
+    "MorphStandScaleMixin",
+    "MorphStandReachMixin",
+    "MorphStandStrikeMixin",
+    "MorphStandFlyOutMixin",
     "MorphStandRetractionMixin",
     "MorphFrogTongueMixin",
     "MorphPhantomFlightAccessor"

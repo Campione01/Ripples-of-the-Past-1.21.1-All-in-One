@@ -17,6 +17,7 @@ import com.google.gson.JsonArray;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 
+import rotp.core.api.world.DimensionNames;
 import rotp.core.config.editor.AddonConfigKeys;
 import rotp.core.config.editor.ConfigChoices;
 import rotp.core.config.editor.ConfigEditResult;
@@ -26,6 +27,8 @@ import rotp.core.config.editor.ConfigEditorPackets.Reply;
 import rotp.core.config.editor.ConfigEditorPackets.Request;
 import rotp.core.config.editor.ConfigEntry;
 import rotp.core.config.editor.client.ConfigWidgetRules;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.d4c.travel.D4CDimensionTargets;
@@ -59,6 +62,7 @@ import net.minecraft.server.level.Ticket;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.players.ServerOpListEntry;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -265,6 +269,19 @@ public final class D4CDimensionMenuGameTests {
                         + D4CDimensionTargets.isCandidate(server, NETHER)
                         + ", a level made at run time "
                         + D4CDimensionTargets.isCandidate(server, madeEnd));
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "d4cDimNames")
+    public static void theMenuCallsADimensionWhatEveryOtherListCallsIt(GameTestHelper helper) {
+        for (ResourceLocation id : List.of(OVERWORLD, NETHER, END, D4CDimensionTargets.PARALLEL_WORLD,
+                ResourceLocation.fromNamespaceAndPath("nosuchmod", "deep_place"))) {
+            String shown = D4CDimensionTargets.label(id).getString();
+            helper.assertTrue(shown.equals(DimensionNames.of(id).getString()),
+                    "The menu calls " + id + " " + shown + ", other lists " + DimensionNames.of(id).getString());
+        }
+        String copy = D4CDimensionTargets.label(D4CParallelLevels.parallelIdOf(NETHER)).getString();
+        helper.assertTrue(copy.equals("Parallel The Nether"), "The Nether's parallel reads " + copy);
         helper.succeed();
     }
 
@@ -502,6 +519,10 @@ public final class D4CDimensionMenuGameTests {
         copy.setBlockAndUpdate(marker, Blocks.AIR.defaultBlockState());
         player.teleportTo(end, feet.getX() + 0.5D, feet.getY(), feet.getZ() + 0.5D, Set.of(), 0.0F, 0.0F);
         helper.assertTrue(player.level() == end, "fixture: the player is not in the End.");
+        StandPower power = PowerClass.STAND.attachGet(player);
+        power.setStand(ModStands.STAR_PLATINUM.get());
+        helper.assertTrue(power.getPowerType().summon(player, power), "fixture: the Stand did not come out.");
+        power.getSummonedStandEntity().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND, 3));
         helper.assertTrue(D4CDimensionTravelService.placePortal(end, player, END), "The End portal was not placed.");
         end.getBlockState(feet).entityInside(end, feet, player);
         long[] contact = {System.nanoTime()};
@@ -514,6 +535,8 @@ public final class D4CDimensionMenuGameTests {
         }).thenExecute(() -> {
             helper.assertTrue(copy.getBlockState(marker).is(Blocks.GOLD_BLOCK),
                     "The crossing did not copy the departure area.");
+            helper.assertTrue(!power.isSummoned() && player.getInventory().countItem(Items.DIAMOND) == 3,
+                    "What the Stand held did not cross with its user.");
             player.getPersistentData().remove(PORTAL_COOLDOWN);
             BlockPos arrival = player.blockPosition();
             helper.assertTrue(D4CDimensionTravelService.placePortal(copy, player, END),

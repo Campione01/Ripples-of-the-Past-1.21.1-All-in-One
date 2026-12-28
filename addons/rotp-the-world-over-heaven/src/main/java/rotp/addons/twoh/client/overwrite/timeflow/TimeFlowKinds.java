@@ -11,6 +11,7 @@ import java.util.Set;
 
 import rotp.addons.twoh.client.overwrite.page.SearchQuery;
 import rotp.addons.twoh.client.overwrite.OwState;
+import rotp.addons.twoh.client.overwrite.OwText;
 
 import net.minecraft.client.Minecraft;
 
@@ -110,7 +111,7 @@ final class TimeFlowKinds {
         }
         for (ResourceLocation id : table) {
             if (!known.contains(id) && !excluded.contains(id)) {
-                edited.add(new Kind(id, Component.literal(id.toString()), id.toString(), id.getNamespace(), true));
+                edited.add(new Kind(id, unnamed(id), id.toString(), id.getNamespace(), true));
             }
         }
         // Deduplicate suggestions after searching so a registry-ID search can still select a distinct namesake.
@@ -124,18 +125,19 @@ final class TimeFlowKinds {
     }
 
     static Component name(ResourceLocation id) {
-        return BuiltInRegistries.ENTITY_TYPE.getOptional(id).map(type -> name(type, id))
-                .orElse(Component.literal(id.toString()));
+        return BuiltInRegistries.ENTITY_TYPE.getOptional(id).map(type -> name(type, id)).orElseGet(() -> unnamed(id));
     }
 
     /**
-     * The kind's name; when no language names it (many mods leave projectiles and markers unnamed), its id's path in
-     * words ("hamon projectile shield"), which a list row can wrap at its spaces; the full id stays in the row's tooltip
-     * and in searches.
+     * The kind's name; when no language names it (many mods leave projectiles and markers unnamed), its id in words
+     * ("Hamon Projectile Shield"), which a list row can wrap at its spaces. Only a search still knows the id.
      */
     private static Component name(EntityType<?> type, ResourceLocation id) {
-        return I18n.exists(type.getDescriptionId()) ? type.getDescription()
-                : Component.literal(id.getPath().replace('_', ' ').replace('/', ' '));
+        return I18n.exists(type.getDescriptionId()) ? type.getDescription() : unnamed(id);
+    }
+
+    private static Component unnamed(ResourceLocation id) {
+        return Component.literal(OwText.words(id.toString()));
     }
 
     static String modName(String namespace) {

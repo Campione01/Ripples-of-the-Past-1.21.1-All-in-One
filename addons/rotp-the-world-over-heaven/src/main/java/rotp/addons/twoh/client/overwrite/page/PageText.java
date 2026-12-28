@@ -13,7 +13,7 @@ import net.minecraft.util.FormattedCharSequence;
 
 /**
  * Line breaks for the Truth Page's tooltips (pass H1-D5, 2026-12-03). The game's splitter breaks at the last blank of
- * a line, so Chinese with a number in it ("一次最多 16 個，稀有度 40 以下") leaves half-empty lines; here a line breaks
+ * a line, so Chinese, whose only blanks are those round a number, leaves half-empty lines; here a line breaks
  * between any two characters of CJK text, and only keeps whole what must stay whole: letters, digits and what binds
  * them ("16", "3×3×3", "minecraft:iron_ingot", "100,002"); a closing mark stays with what comes before it and an
  * opening mark with what comes after, so no line begins with "，" or "）" or ends with "「". Blanks at a break are
@@ -124,7 +124,7 @@ public final class PageText {
     }
 
     /**
-     * A measure word or unit right after a number ("同时 2 条", "16 格", "40 秒"): the Han character (a token of its
+     * A measure word or unit right after a number (so many pieces, blocks, seconds): the Han character (a token of its
      * own), with or without a blank between, stays on the number's line; the next one may break again.
      */
     private static boolean unitAfterNumber(String text, int[] before, int[] token) {

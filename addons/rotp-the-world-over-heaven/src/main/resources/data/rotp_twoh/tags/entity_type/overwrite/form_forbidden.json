@@ -1,6 +1,12 @@
 {
+  "_comment": "Nobody is made a player, and a knot is part of a lead. The others are bodies the core and the Ultimate Life Form use for one of their own skills.",
   "replace": false,
   "values": [
-    "minecraft:player"
+    "minecraft:player",
+    "minecraft:leash_knot",
+    {"id": "jojo_ripples:character", "required": false},
+    {"id": "jojo_ripples:rps_kid", "required": false},
+    {"id": "rotp_ul:ultimate_rabbit", "required": false},
+    {"id": "rotp_ul:ultimate_phantom", "required": false}
   ]
 }

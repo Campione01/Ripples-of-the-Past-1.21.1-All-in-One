@@ -4,7 +4,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -12,7 +11,6 @@ import rotp.addons.scarymonsters.ScaryMonstersConfig;
 import rotp.addons.scarymonsters.ScaryMonstersService;
 import rotp.addons.scarymonsters.entity.ScaryMonstersStandEntity;
 import rotp.addons.scarymonsters.network.ChannelPayload;
-import rotp.addons.scarymonsters.skill.MakeDinosaurChannel;
 import rotp.core.powersystem.standpower.StandPower;
 
 public final class DinosaurToolChannel {
@@ -47,19 +45,16 @@ public final class DinosaurToolChannel {
             return false;
         }
         ACTIVE.put(user.getUUID(), new Channel(hand, user.getInventory().selected, stack, stand, ticks, 0, cost));
-        ChannelPayload.send(user, new ChannelPayload(ticks, line(user, stack, cost)));
+        ChannelPayload.send(user, new ChannelPayload(ticks));
         return true;
     }
 
     public static Progress tick(ServerPlayer user) {
         Channel channel = ACTIVE.get(user.getUUID());
         if (channel == null) return Progress.NONE;
-        if (ScaryMonstersService.activeStand(user) != channel.stand()) {
-            stop(user, MakeDinosaurChannel.Broken.STAND);
-            return Progress.BROKEN;
-        }
-        if (user.getInventory().selected != channel.slot() || user.getItemInHand(channel.hand()) != channel.stack()) {
-            stop(user, MakeDinosaurChannel.Broken.LEFT_HAND);
+        if (ScaryMonstersService.activeStand(user) != channel.stand()
+                || user.getInventory().selected != channel.slot() || user.getItemInHand(channel.hand()) != channel.stack()) {
+            stop(user);
             return Progress.BROKEN;
         }
         Channel next = channel.next();
@@ -84,10 +79,10 @@ public final class DinosaurToolChannel {
         return Progress.DONE;
     }
 
-    public static void stop(ServerPlayer user, MakeDinosaurChannel.Broken reason) {
+    /** Ends the user's channel with the short cooldown; nothing is paid. The user sees what ended it. */
+    public static void stop(ServerPlayer user) {
         if (ACTIVE.remove(user.getUUID()) == null) return;
         ChannelPayload.send(user, ChannelPayload.ENDED);
-        user.displayClientMessage(Component.translatable(reason.translationKey()), true);
         int cooldown = ScaryMonstersConfig.CHANNEL_BREAK_COOLDOWN_TICKS.get();
         StandPower power = StandPower.get(user);
         if (power != null && cooldown > 0) power.restoreAbilityCooldown(ABILITY, cooldown, cooldown);
@@ -95,11 +90,5 @@ public final class DinosaurToolChannel {
 
     public static void forget(ServerPlayer user) {
         ACTIVE.remove(user.getUUID());
-    }
-
-    private static Component line(ServerPlayer user, ItemStack stack, float cost) {
-        String displayedCost = cost == (int) cost ? Integer.toString((int) cost) : Float.toString(cost);
-        return Component.translatable("scary_monsters.dinosaurize_tool.channel", stack.getHoverName(), displayedCost,
-                DinosaurTools.used(user), DinosaurTools.cap(DinosaurTools.resolve(user), DinosaurTools.serverTuning()));
     }
 }

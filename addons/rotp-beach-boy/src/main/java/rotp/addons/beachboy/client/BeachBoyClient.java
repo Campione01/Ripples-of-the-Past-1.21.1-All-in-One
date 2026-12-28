@@ -8,9 +8,17 @@ import rotp.addons.beachboy.client.render.BeachBoyHookRenderer;
 import rotp.addons.beachboy.client.render.BeachBoyModels;
 import rotp.addons.beachboy.client.render.BeachBoyRodRenderer;
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
+import rotp.addons.beachboy.network.BeachBoyPayloads;
+import rotp.addons.beachboy.util.BeachBoyStandUtil;
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
 import rotp.core.client.entityrender.entities.NoopEntityRenderer;
+import rotp.core.client.standskin.sound.CustomPathSound;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.sounds.AbstractSoundInstance;
+import net.minecraft.client.sounds.SoundManager;
+import net.minecraft.client.sounds.WeighedSoundEvents;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.util.RandomSource;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.IEventBus;
@@ -29,10 +37,38 @@ public final class BeachBoyClient {
         modEventBus.addListener(BeachBoyClient::registerClientExtensions);
         modEventBus.addListener(BeachBoyClient::registerReloadListeners);
         modEventBus.addListener(BeachBoyClient::clientSetup);
+        BeachBoyPayloads.playHeardSound = packet -> Minecraft.getInstance().getSoundManager().play(new HeardSound(packet));
         BeachBoyHookEntity.clientTick = hook -> {
             BeachBoyClientInput.applyIfRemote(hook);
             BeachBoyClientReel.tickSound(hook);
         };
+    }
+
+    private static final class HeardSound extends AbstractSoundInstance {
+        HeardSound(ClientboundSoundPacket packet) {
+            super(packet.getSound().value(), packet.getSource(), RandomSource.create(packet.getSeed()));
+            x = packet.getX();
+            y = packet.getY();
+            z = packet.getZ();
+            volume = packet.getVolume();
+            pitch = packet.getPitch();
+        }
+
+        @Override
+        public WeighedSoundEvents resolve(SoundManager manager) {
+            WeighedSoundEvents event = super.resolve(manager);
+            if (sound != SoundManager.EMPTY_SOUND && sound != SoundManager.INTENTIONALLY_EMPTY_SOUND) {
+                // The engine multiplies distance by max(1, volume). Keep the recording and its world coordinates.
+                int reach = (int) Math.ceil(BeachBoyStandUtil.SOUND_HEAR_RANGE / Math.max(1.0F, volume));
+                sound = new CustomPathSound(sound, sound.getPath()) {
+                    @Override
+                    public int getAttenuationDistance() {
+                        return reach;
+                    }
+                };
+            }
+            return event;
+        }
     }
 
     private static void registerRenderers(EntityRenderersEvent.RegisterRenderers event) {

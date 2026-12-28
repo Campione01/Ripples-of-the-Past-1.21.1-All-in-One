@@ -1,0 +1,8 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rotp_nextalbum:silver_chariot_requiem", "required": false },
+    { "id": "rotp_rhcp:rhcp", "required": false },
+    { "id": "rotp_wou:wonder_of_you", "required": false }
+  ]
+}

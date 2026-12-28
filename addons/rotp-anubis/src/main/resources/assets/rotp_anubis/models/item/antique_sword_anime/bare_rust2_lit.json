@@ -1,0 +1,9 @@
+{
+  "parent": "rotp_anubis:item/antique_sword_anime/hold",
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword_anime/blade_rust2"},
+  "children": {
+    "hilt_old_dwelt": {"parent": "rotp_anubis:item/antique_sword_anime/hilt_old_dwelt"},
+    "blade_rust2": {"parent": "rotp_anubis:item/antique_sword_anime/blade_rust2"}
+  }
+}

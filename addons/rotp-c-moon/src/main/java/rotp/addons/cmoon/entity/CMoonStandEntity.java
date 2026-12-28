@@ -5,11 +5,16 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravitySource;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
+import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.util.functions.DamageUtil;
 
 import rotp.addons.cmoon.CMoonAddon;
 import rotp.addons.cmoon.CMoonEvents;
@@ -20,6 +25,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -58,6 +64,9 @@ public final class CMoonStandEntity extends StandEntity
 
     private LivingEntity boundGravityTarget;
     private Direction boundGravityDirection = Direction.DOWN;
+    // The UUID still names the living target for dispels and rewards. Only the server pursues the part.
+    @Nullable
+    private Entity autoAttackPart;
 
     /**
      * The owner's rule of 2026-11-05: Shift goes on through a recall. It stays on the removed entity, which the user's tick
@@ -252,7 +261,12 @@ public final class CMoonStandEntity extends StandEntity
     }
 
     public void setAutoAttackTarget(LivingEntity target) {
+        setAutoAttackTarget(target, target);
+    }
+
+    public void setAutoAttackTarget(LivingEntity target, Entity contact) {
         if (!level().isClientSide()) {
+            autoAttackPart = contact != target ? contact : null;
             entityData.set(
                     AUTO_TARGET_UUID,
                     target != null
@@ -263,6 +277,17 @@ public final class CMoonStandEntity extends StandEntity
                 stopRetraction();
             }
         }
+    }
+
+    public static boolean isDestroyContact(Entity contact, Entity target) {
+        if (contact == target && !target.isMultipartEntity()) {
+            return true;
+        }
+        return target instanceof LivingEntity && target.isAlive() && !target.isSpectator()
+                && !target.isInvulnerable() && contact.isAlive() && contact.isPickable()
+                && contact.isAttackable() && !contact.isInvulnerable()
+                && TargetContacts.owner(contact) == target
+                && TargetContacts.byId(target.level(), contact.getId()) == contact;
     }
 
     public void clearAutoAttackTarget() {
@@ -347,7 +372,7 @@ public final class CMoonStandEntity extends StandEntity
         for (Projectile projectile
                 : level().getEntitiesOfClass(
                         Projectile.class,
-                        user.getBoundingBox().inflate(SHIFT_RADIUS),
+                        user.getBoundingBox().inflate(SHIFT_RADIUS * StandUserSize.stand(user).moveSizeScale()),
                         entity -> entity.isAlive()
                                 && entity.getOwner() != user)) {
             if (!power.consumeStamina(
@@ -405,8 +430,10 @@ public final class CMoonStandEntity extends StandEntity
             }
             return;
         }
+        Entity contact = autoAttackPart != null ? autoAttackPart : target;
         if (!target.isAlive()
-                || target.distanceToSqr(user)
+                || !isDestroyContact(contact, target)
+                || contact.distanceToSqr(user)
                         > getMaxRange() * getMaxRange()
                 || target.isAlliedTo(user)
                 || !canAttackEntity(target)) {
@@ -414,17 +441,28 @@ public final class CMoonStandEntity extends StandEntity
             return;
         }
 
-        moveToDestroyTarget(target);
+        moveToDestroyTarget(contact);
         double meleeDistance =
-                target.getBbWidth() + getBbWidth() + 1.0D;
+                contact.getBbWidth() + getBbWidth() + StandUserSize.of(this).reachScale();
         boolean barrageMode = getFinisherMeter() > 0.3F;
         int interval = barrageMode ? 4 : 10;
-        if (distanceToSqr(target)
+        if (distanceToSqr(contact)
                         <= meleeDistance * meleeDistance
                 && tickCount % interval == 0) {
-            target.hurt(
-                    damageSources().mobAttack(this),
-                    DESTROY_DAMAGE);
+            if (contact == target) {
+                target.hurt(
+                        damageSources().mobAttack(this),
+                        DESTROY_DAMAGE);
+            }
+            else {
+                // Use the Stand's punch source for a part, retaining Destroy's fixed damage.
+                DamageSource source = new DamageSource(
+                        DamageUtil.type(level(), ModDamageTypes.STAND_ATTACK), this);
+                if (source instanceof DamageSourceModified modified) {
+                    modified.jojo_ripples$setStandPower(getUserPower());
+                }
+                contact.hurt(source, DESTROY_DAMAGE);
+            }
             playSound(
                     barrageMode
                             ? CMoonAddon
@@ -435,7 +473,7 @@ public final class CMoonStandEntity extends StandEntity
         }
     }
 
-    private void moveToDestroyTarget(LivingEntity target) {
+    private void moveToDestroyTarget(Entity target) {
         stopRetraction();
         Vec3 offset = target.position().subtract(position());
         double minDistance =

@@ -1,0 +1,13 @@
+{
+  "entity.rotp_justice.justice": "저스티스",
+  "stand.rotp_justice.justice": "저스티스",
+  "action.rotp_justice.fog": "안개",
+  "action.rotp_justice.puppet": "꼭두각시 조종",
+  "action.rotp_justice.illusion": "환영",
+  "action.rotp_justice.disguise": "변장",
+  "rotp_justice.ability.fog": "안개",
+  "rotp_justice.ability.puppet": "꼭두각시 조종",
+  "rotp_justice.ability.illusion": "환영",
+  "rotp_justice.ability.disguise": "변장",
+  "rotp_justice.ability.manual_control": "수동 조작"
+}

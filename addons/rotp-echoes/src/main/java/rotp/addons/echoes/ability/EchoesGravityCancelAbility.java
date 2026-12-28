@@ -41,7 +41,7 @@ public final class EchoesGravityCancelAbility extends Ability {
                 || !RotpEchoes.isEchoesUser(player)) {
             return ConditionCheck.NEGATIVE;
         }
-        if (mode == EchoesGravityAbility.Mode.INFUSE_CANCEL && !EchoesGravityService.holdsInfusedItem(player)) {
+        if (mode == EchoesGravityAbility.Mode.INFUSE_CANCEL && !EchoesGravityService.holdsOwnInfusedItem(player)) {
             return ConditionCheck.createNegative(
                     Component.translatable("rotp_echoes.message.need_own_gravity_item"));
         }

@@ -1,5 +1,6 @@
 package rotp.addons.stickyfingers.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -54,11 +55,13 @@ public final class StickyFingersOpenStorageAbility
 
     public static ActionTarget findServerTarget(
             LivingEntity user, Level level) {
+        double range = StickyFingersPhase1Spec.STORAGE_RANGE
+                * StandUserSize.stand(user).reachScale();
         ActionTarget target = HitResultUtil.clip(
                 user.getEyePosition(),
                 user.getLookAngle(),
-                StickyFingersPhase1Spec.STORAGE_RANGE,
-                StickyFingersPhase1Spec.STORAGE_RANGE,
+                range,
+                range,
                 level,
                 entity -> validEntityTarget(user, entity),
                 user,
@@ -69,8 +72,8 @@ public final class StickyFingersOpenStorageAbility
                         target,
                         user,
                         level,
-                        StickyFingersPhase1Spec.STORAGE_RANGE,
-                        StickyFingersPhase1Spec.STORAGE_RANGE)
+                        range,
+                        range)
                 ? target
                 : ActionTarget.EMPTY;
     }

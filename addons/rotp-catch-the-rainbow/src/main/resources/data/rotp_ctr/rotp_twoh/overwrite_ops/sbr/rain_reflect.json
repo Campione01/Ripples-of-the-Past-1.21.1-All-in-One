@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "group": "projectile",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": [
+    "projectile"
+  ],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 2,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_ctr:rain"
+  },
+  "voice": "release",
+  "category": "living"
+}

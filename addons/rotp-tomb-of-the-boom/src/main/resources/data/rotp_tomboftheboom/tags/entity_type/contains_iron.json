@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:iron_golem",
+    "minecraft:ravager",
+    "jojo_ripples:tommy_gun_bullet",
+    "rotp_tomboftheboom:sand_projectile",
+    { "id": "rotp_sex_pistols:revolver_bullet", "required": false },
+    { "id": "rotp_d4c:colt_bullet", "required": false },
+    { "id": "rotp_theworld:revolver_bullet", "required": false },
+    { "id": "jumping_jack_flash:tracking_bullet", "required": false }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:sand",
+    "minecraft:red_sand",
+    "minecraft:sandstone",
+    "minecraft:red_sandstone",
+    "minecraft:gravel",
+    "minecraft:terracotta",
+    { "id": "#c:gravels", "required": false },
+    { "id": "#c:sands", "required": false },
+    { "id": "#c:sandstone/blocks", "required": false },
+    { "id": "#c:sandstone/slabs", "required": false },
+    { "id": "#c:sandstone/stairs", "required": false }
+  ]
+}

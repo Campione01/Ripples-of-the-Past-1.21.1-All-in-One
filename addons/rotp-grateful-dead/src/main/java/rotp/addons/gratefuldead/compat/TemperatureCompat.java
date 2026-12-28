@@ -2,6 +2,11 @@ package rotp.addons.gratefuldead.compat;
 
 import java.lang.reflect.Method;
 
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.util.mod.LogOnce;
 import rotp.addons.gratefuldead.item.IceCubeItem;
 import rotp.addons.gratefuldead.service.AgingRate;
 import net.minecraft.core.BlockPos;
@@ -30,6 +35,7 @@ import net.neoforged.fml.ModList;
  * with local offsets for depth, lava, fire and water.
  */
 public final class TemperatureCompat {
+    private static final Logger LOGGER = LogUtils.getLogger();
     public static final String COLD_SWEAT = "cold_sweat";
     public static final String SURVIVE = "survive";
 
@@ -86,11 +92,21 @@ public final class TemperatureCompat {
     }
 
     public static float vanillaLocalOffset(Level level, BlockPos pos, LivingEntity entity) {
+        // Apply one body correction even if a cold charge, Freeze and vanilla frost overlap.
+        float offset = 0.0F;
+        if (entity != null) {
+            if (entity.getTicksFrozen() > 0 || Interplay.elementsOf(entity).contains(Element.COLD)) {
+                offset -= 0.16F;
+            }
+            if (!entity.isOnFire() && !entity.isInLava() && Interplay.strength(entity, Element.FIRE) > 0) {
+                offset += 0.22F;
+            }
+        }
         if (hasPreciseTemperature()) {
-            return 0.0F;
+            return offset;
         }
         int y = entity != null ? Mth.floor(entity.getY()) : pos.getY();
-        float offset = Mth.clamp((64 - y) / 128.0F * 0.08F, -0.12F, 0.12F);
+        offset += Mth.clamp((64 - y) / 128.0F * 0.08F, -0.12F, 0.12F);
         if (entity != null) {
             if (entity.isInLava()) {
                 offset += 0.4F;
@@ -204,6 +220,7 @@ public final class TemperatureCompat {
                 return value instanceof Number number ? number.floatValue() : null;
             }
             catch (ReflectiveOperationException | RuntimeException error) {
+                LogOnce.warn(LOGGER, null, "Cold Sweat did not give a temperature", error);
                 return null;
             }
         }
@@ -226,6 +243,7 @@ public final class TemperatureCompat {
                 available = true;
             }
             catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                LOGGER.warn("Cold Sweat's temperature methods are missing; Grateful Dead does not read its temperatures", error);
                 available = false;
             }
         }
@@ -257,6 +275,7 @@ public final class TemperatureCompat {
                 return value instanceof Number number ? number.floatValue() : null;
             }
             catch (ReflectiveOperationException | RuntimeException error) {
+                LogOnce.warn(LOGGER, null, "Survive did not give the environment temperature", error);
                 return null;
             }
         }
@@ -279,6 +298,7 @@ public final class TemperatureCompat {
                         : 0.0F;
             }
             catch (ReflectiveOperationException | RuntimeException error) {
+                LogOnce.warn(LOGGER, null, "Survive did not give the body temperature", error);
                 return 0.0F;
             }
         }
@@ -311,6 +331,7 @@ public final class TemperatureCompat {
                 available = true;
             }
             catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
+                LOGGER.warn("Survive's temperature methods are missing; Grateful Dead does not read its temperatures", error);
                 available = false;
             }
         }

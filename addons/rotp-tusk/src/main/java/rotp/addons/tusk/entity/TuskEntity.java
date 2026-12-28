@@ -1,5 +1,6 @@
 package rotp.addons.tusk.entity;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -17,6 +18,7 @@ import net.minecraft.world.phys.Vec3;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.ability.Act2Nails;
 import rotp.addons.tusk.ability.Act4Nails;
+import rotp.addons.tusk.ability.TuskBlockBarrageAbility;
 import rotp.addons.tusk.ability.TuskExecutionAbility;
 import rotp.addons.tusk.ability.TuskExecutionAttackAbility;
 import rotp.addons.tusk.ability.TuskMountedBarrageAbility;
@@ -33,6 +35,9 @@ import rotp.addons.tusk.util.ExecutionVoiceTimeline;
 import rotp.addons.tusk.util.LoveTrainBreachTiming;
 import rotp.addons.tusk.util.MountedExecutionAnimation;
 import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.core.api.stand.MeleeReachProfile;
+import rotp.core.api.timestop.TimeStopRestrictions;
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
@@ -41,6 +46,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
+import rotp.core.util.functions.JojoModUtil;
 
 public final class TuskEntity extends StandEntity {
     private static final EntityDataAccessor<Boolean> TIME_STOP_SLOW =
@@ -75,10 +81,13 @@ public final class TuskEntity extends StandEntity {
             SynchedEntityData.defineId(TuskEntity.class, EntityDataSerializers.FLOAT);
     private static final int NAIL_IDLE = 0;
     private static final int NAIL_RIDING = 2;
+    private static final int BLOCK_BARRAGE = 13;
     private static final Vec3 ACT_1_OFFSET = new Vec3(-0.75D, 1.5D, -0.75D);
     private static final Vec3 ACT_2_OFFSET = new Vec3(-0.75D, 0.75D, -0.75D);
     private static final Vec3 ACT_3_OFFSET = new Vec3(-0.75D, 0.2D, -0.75D);
     private static final Vec3 ACT_4_OFFSET = new Vec3(0.75D, 0.2D, -0.75D);
+    // owner 2026-12-17 (D-rotp-tusk-01): ACT4 strikes as an attack distance Stand, ACT1-3 are not melee
+    private static final MeleeReachProfile ACT_4_REACH = MeleeReachProfile.attackDistance(11.0D);
 
     private final TuskAdvanceController advance = new TuskAdvanceController(this);
     private final TuskNailAssaultController nailAssault = new TuskNailAssaultController(this);
@@ -338,6 +347,18 @@ public final class TuskEntity extends StandEntity {
         return isExecutionCombat() && executionCombat.holds(victim);
     }
 
+    public boolean executionLocked() {
+        if (isExecutionCombat() || isExecutionBreach()) {
+            return true;
+        }
+        if (getNailPhase() != NAIL_RIDING) {
+            return false;
+        }
+        Entity carrier = level().isClientSide() ? level().getEntity(getNailEntityId()) : nailCarrier;
+        return carrier instanceof NailEntity nail && nail.isExecutionNail() && nail.getHomingTargetId() >= 0
+                || carrier instanceof NailHoleEntity hole && hole.executionLocked();
+    }
+
     public boolean executionCarrier(Entity carrier) {
         return carriesNail(carrier) && (carrier instanceof NailEntity nail && nail.isExecutionNail()
                 || carrier instanceof NailHoleEntity hole && hole.isExecutionNail());
@@ -562,7 +583,15 @@ public final class TuskEntity extends StandEntity {
     // Neither the nail nor its rider ticks outside simulation distance. Execution keeps
     // the original flight deadline when its nail turns into a moving surface hole.
     public void expireNailRide(Player user) {
-        if (getNailPhase() != NAIL_RIDING || level().getGameTime() < nailRideDeadline) {
+        if (getNailPhase() != NAIL_RIDING) {
+            return;
+        }
+        // The server checks recall even when the stand and its carrier cannot tick.
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(this)) {
+            nailRideDeadline++;
+            return;
+        }
+        if (level().getGameTime() < nailRideDeadline) {
             return;
         }
         if (nailCarrier instanceof NailHoleEntity hole && !hole.isExecutionNail()) {
@@ -593,6 +622,24 @@ public final class TuskEntity extends StandEntity {
                 && (level().isClientSide() ? getNailEntityId() == carrier.getId() : nailCarrier == carrier);
     }
 
+    public boolean isBlockBarrage() {
+        return getNailPhase() == BLOCK_BARRAGE;
+    }
+
+    boolean beginBlockBarrage(NailEntity carrier, BlockPos first) {
+        if (!carriesNail(carrier) || getCurStandAction() != null || !JojoModUtil.breakingBlocksEnabled(level(), this)
+                || level().getBlockState(first).getDestroySpeed(level(), first) < 0
+                || !startAssaultAction(TuskBlockBarrageAbility.NAME, ActionTarget.EMPTY,
+                        ActionPhase.WINDUP, TuskBlockBarrageAbility.WINDUP)) {
+            return false;
+        }
+        nailCarrier = null;
+        entityData.set(NAIL_ENTITY, -1);
+        setNailPhase(BLOCK_BARRAGE);
+        ((TuskBlockBarrageAbility.BlockAction) getCurStandAction()).launch(this, first, carrier.getDeltaMovement());
+        return true;
+    }
+
     public boolean beginNailImpact(Entity carrier, Entity hit, boolean spinAppliedEarly) {
         LivingEntity target = TuskMultipartTargets.living(hit);
         if (level().isClientSide() || !carriesNail(carrier) || target == null || !target.isAlive()) {
@@ -613,6 +660,10 @@ public final class TuskEntity extends StandEntity {
             power.consumeStamina(power.getStamina() / 3.0F);
         }
         return true;
+    }
+
+    public boolean nailCarrierGolden() {
+        return nailAssault.carrierGolden();
     }
 
     public boolean hasGoldenAssault() {
@@ -685,6 +736,7 @@ public final class TuskEntity extends StandEntity {
         nailAssault.clear();
         mountedAssault.clear();
         if (isAssaultAction("tusk_nail_impact") || isAssaultAction("tusk_nail_barrage")
+                || isAssaultAction(TuskBlockBarrageAbility.NAME)
                 || isAssaultAction("tusk_advance_barrage") || isAssaultAction("tusk_mounted_barrage")
                 || isAssaultAction("tusk_mounted_heavy") || isAssaultAction(TuskExecutionAttackAbility.NAME)) {
             getStandActionComponent().setAction(null, SyncType.TRACKING_AND_SELF);
@@ -758,6 +810,11 @@ public final class TuskEntity extends StandEntity {
             }
             case 4, 5 -> advance.tick(age);
             case 6, 7, 8, 9, 10, 11, 12 -> mountedAssault.tick(age);
+            case BLOCK_BARRAGE -> {
+                if (!isAssaultAction(TuskBlockBarrageAbility.NAME)) {
+                    finishNailAssault();
+                }
+            }
             case LoveTrainBreachTiming.PHASE -> breach.tick(age);
             default -> {}
         }
@@ -822,10 +879,23 @@ public final class TuskEntity extends StandEntity {
         if (!level().isClientSide()) {
             if (act != TuskAddon.ACT_4) {
                 cancelNailAssault();
+                if (isManuallyControlled()) {
+                    StandEntityManualControlToggle.off(level(), this, false);
+                }
             }
             entityData.set(ACT, Mth.clamp(act, TuskAddon.ACT_1, TuskAddon.ACT_4));
             updateStandStatAttributes(this, getUser());
         }
+    }
+
+    @Override
+    public MeleeReachProfile getMeleeReachProfile() {
+        return getAct() == TuskAddon.ACT_4 ? ACT_4_REACH : MeleeReachProfile.NOT_MELEE;
+    }
+
+    /** Only ACT4 is taken over with the manual control key (owner 2026-12-17, D-rotp-tusk-01). */
+    public static boolean blocksManualControl(LivingEntity user, StandEntity stand) {
+        return stand instanceof TuskEntity tusk && tusk.getAct() != TuskAddon.ACT_4;
     }
 
     @Override

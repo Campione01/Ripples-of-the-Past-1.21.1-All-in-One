@@ -6,6 +6,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import com.mojang.logging.LogUtils;
 import rotp.core.api.client.render.EntityPostRenderExtensions;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.client.shader.CustomLevelRenderStages;
@@ -46,12 +47,14 @@ import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.client.model.BakedModelWrapper;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Vector3f;
+import org.slf4j.Logger;
 
 @EventBusSubscriber(
         modid = DiegosTheWorldAddon.MOD_ID,
         value = Dist.CLIENT,
         bus = EventBusSubscriber.Bus.MOD)
 public final class DiegoClientEvents {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final ModelResourceLocation REVOLVER_MODEL =
             ModelResourceLocation.inventory(
                     DiegosTheWorldAddon.id("revolver"));
@@ -240,6 +243,8 @@ public final class DiegoClientEvents {
                             boolean.class);
         }
         catch (IllegalAccessException | NoSuchFieldException failure) {
+            LOGGER.warn("TimeStopPostShader.activeThisFrame is missing; the time stop view of The World is not watched",
+                    failure);
             return null;
         }
     }

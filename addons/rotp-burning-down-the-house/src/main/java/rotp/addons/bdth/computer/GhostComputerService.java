@@ -54,6 +54,7 @@ import rotp.addons.bdth.entity.GhostObjectEntity;
 import rotp.addons.bdth.ghost.GhostUtil;
 import rotp.addons.bdth.item.GhostComputerItem;
 import rotp.addons.bdth.network.BdthPayloads;
+import rotp.core.api.world.DimensionNames;
 import rotp.core.powersystem.standpower.StandPower;
 
 /**
@@ -189,8 +190,13 @@ public final class GhostComputerService {
     private static void listPlayers(ServerPlayer asker, List<Component> lines) {
         for (ServerPlayer other : asker.server.getPlayerList().getPlayers()) {
             if (lines.size() >= MAX_LINES) break;
-            lines.add(Component.literal(other.getGameProfile().getName() + " - " + other.level().dimension().location()));
+            lines.add(playerLine(other.getGameProfile().getName(), other.level().dimension().location()));
         }
+    }
+
+    /** A player and the dimension he is in, by its name. */
+    public static Component playerLine(String player, ResourceLocation dimension) {
+        return Component.literal(player + " - ").append(DimensionNames.withMod(dimension));
     }
 
     private static void standOf(ServerPlayer asker, String name, List<Component> lines) {

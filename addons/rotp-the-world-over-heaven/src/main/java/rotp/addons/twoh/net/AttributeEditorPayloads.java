@@ -33,7 +33,7 @@ public final class AttributeEditorPayloads {
             ID, AttributeRow::id, BOOL, AttributeRow::toggle, BOOL, AttributeRow::contextual, INT, AttributeRow::sentiment,
             BOUNDS, AttributeRow::percent, nullable(CURRENT), AttributeRow::current, AttributeRow::new);
     private static final StreamCodec<FriendlyByteBuf, SlotView> SLOT =
-            StreamCodec.composite(TEXT, SlotView::id, INT, SlotView::count, SlotView::new);
+            StreamCodec.composite(TEXT, SlotView::id, INT, SlotView::count, INT, SlotView::natural, SlotView::new);
 
     private AttributeEditorPayloads() {}
 

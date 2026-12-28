@@ -4,6 +4,7 @@ import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.loot.LootChanceSettings;
 import rotp.core.api.playerpower.PlayerPowerMovesetExtensions;
 import rotp.core.api.stonemask.StoneMaskExtensions;
 import rotp.core.block.StoneMaskBlock;
@@ -36,7 +37,9 @@ import net.minecraft.world.item.Rarity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.loot.IGlobalLootModifier;
@@ -157,7 +160,7 @@ public final class StoneLegacyAddon {
             ResourceKey.create(
                     Registries.DAMAGE_TYPE, id("asphyxia"));
 
-    public StoneLegacyAddon(IEventBus modEventBus) {
+    public StoneLegacyAddon(IEventBus modEventBus, ModContainer container) {
         requireCoreApi();
         StoneMaskExtensions.registerBlock(
                 id(PREDICTED_HEAT), PREDICTED_HEAT_BLOCK);
@@ -170,6 +173,11 @@ public final class StoneLegacyAddon {
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         LOOT_MODIFIER_SERIALIZERS.register(modEventBus);
+        container.registerConfig(ModConfig.Type.COMMON, StoneLegacyConfig.SPEC);
+        LootChanceSettings.register(id("abandoned_mineshaft_fruit"), StoneLegacyConfig.MINESHAFT_FRUIT_CHANCE, 100);
+        LootChanceSettings.register(id("desert_pyramid_fruit"), StoneLegacyConfig.DESERT_PYRAMID_FRUIT_CHANCE, 100);
+        LootChanceSettings.register(id("jungle_temple_fruit"), StoneLegacyConfig.JUNGLE_TEMPLE_FRUIT_CHANCE, 100);
+        LootChanceSettings.register(id("simple_dungeon_fruit"), StoneLegacyConfig.DUNGEON_FRUIT_CHANCE, 100);
         modEventBus.addListener(this::commonSetup);
         modEventBus.addListener(this::buildCreativeTab);
     }
@@ -274,13 +282,16 @@ public final class StoneLegacyAddon {
                                 .FEATURE_STONE_MASK_EXTENSIONS_V1)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi
-                                .FEATURE_ITEM_USE_PARTICLE_PROVIDER_V1)) {
+                                .FEATURE_ITEM_USE_PARTICLE_PROVIDER_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi
+                                .FEATURE_LOOT_CHANCE_SETTINGS_V1)) {
             throw new IllegalStateException(
                     "Stone Legacy requires ROTP addon ABI 1 with "
                             + "namespaced ability resources and "
                             + "PlayerPower moveset/group binding, "
                             + "Stone Mask, and item-use particle "
-                            + "extensions.");
+                            + "extensions, and loot chance settings.");
         }
     }
 }

@@ -11,6 +11,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
 import com.mojang.datafixers.util.Pair;
 
+import rotp.addons.hermitpurple.client.HermitTargetNames;
 import rotp.addons.hermitpurple.entity.HermitPurpleStandEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -19,7 +20,6 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.Util;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -156,16 +156,12 @@ public final class HermitDivination {
             return Component.literal(target);
         }
         return switch (controller.getTargetMode()) {
-            case HermitPurpleSpec.TARGET_MODE_STAND ->
-                    Component.translatableWithFallback(Util.makeDescriptionId("stand", id), target);
             case HermitPurpleSpec.TARGET_MODE_ENTITY ->
                     BuiltInRegistries.ENTITY_TYPE.getOptional(id)
                             .map(EntityType::getDescription)
                             .orElseGet(() -> Component.literal(target));
-            case HermitPurpleSpec.TARGET_MODE_BIOME ->
-                    Component.translatableWithFallback(Util.makeDescriptionId("biome", id), target);
-            case HermitPurpleSpec.TARGET_MODE_STRUCTURE ->
-                    Component.translatableWithFallback(Util.makeDescriptionId("structure", id), target);
+            case HermitPurpleSpec.TARGET_MODE_STAND, HermitPurpleSpec.TARGET_MODE_BIOME,
+                    HermitPurpleSpec.TARGET_MODE_STRUCTURE -> HermitTargetNames.name(controller.getTargetMode(), target);
             default -> Component.literal(target);
         };
     }

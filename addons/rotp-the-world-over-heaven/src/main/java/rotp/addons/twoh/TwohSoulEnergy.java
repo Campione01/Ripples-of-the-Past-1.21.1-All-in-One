@@ -1,14 +1,11 @@
 package rotp.addons.twoh;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-import javax.annotation.Nullable;
-
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
 
 import net.minecraft.Util;
 import net.minecraft.core.Holder;
@@ -23,19 +20,18 @@ import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.piglin.AbstractPiglin;
+import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.Tags;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
-import net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent;
+import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -46,7 +42,6 @@ import rotp.addons.twoh.overwrite.OverwriteCost.IncomeFloors;
 import rotp.addons.twoh.overwrite.OverwriteCost.IncomeKind;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.ValueOverwrites;
-import rotp.addons.twoh.overwrite.revive.ReviveService;
 import rotp.addons.twoh.realm.RealmHomeField;
 import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.api.sinner.SinnerQuotas;
@@ -64,13 +59,9 @@ public final class TwohSoulEnergy {
             TagKey.create(Registries.DAMAGE_TYPE, TheWorldOverHeavenAddon.id("dark_energy"));
     private static final TagKey<EntityType<?>> CONSTRUCTS =
             TagKey.create(Registries.ENTITY_TYPE, TheWorldOverHeavenAddon.id("soul_constructs"));
-    private static final TagKey<EntityType<?>> HUMANOIDS =
-            TagKey.create(Registries.ENTITY_TYPE, TheWorldOverHeavenAddon.id("soul_humanoids"));
-    private static final long PLAYER_VICTIM_COOLDOWN = 10 * 60 * 20L;
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, TheWorldOverHeavenAddon.MOD_ID);
     private static final Codec<Long> NONNEGATIVE_LONG = Codec.LONG.xmap(value -> Math.max(0L, value), value -> value);
-    private static final Codec<Map<UUID, Long>> PLAYER_KILL_TIMES = Codec.unboundedMap(UUIDUtil.STRING_CODEC, Codec.LONG);
 
     private static final Supplier<AttachmentType<Long>> ENERGY = ATTACHMENTS.register("soul_energy",
             () -> AttachmentType.builder(() -> 0L).serialize(NONNEGATIVE_LONG).copyOnDeath().build());
@@ -82,24 +73,27 @@ public final class TwohSoulEnergy {
                     () -> AttachmentType.builder(() -> 0.0)
                             .serialize(Codec.DOUBLE.xmap(value -> Math.max(0.0, value), value -> value))
                             .copyOnDeath().build());
-    private static final Supplier<AttachmentType<Boolean>> REDUCED_YIELD =
-            ATTACHMENTS.register("soul_reduced_yield",
-                    () -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).copyOnDeath().build());
-    private static final Supplier<AttachmentType<Map<UUID, Long>>> RECENT_KILLERS =
-            ATTACHMENTS.register("soul_recent_killers",
-                    () -> AttachmentType.<Map<UUID, Long>>builder(Map::of).serialize(PLAYER_KILL_TIMES).copyOnDeath().build());
     private static final Supplier<AttachmentType<UUID>> CREATED = ATTACHMENTS.register("created",
             () -> AttachmentType.builder(() -> Util.NIL_UUID).serialize(UUIDUtil.STRING_CODEC).build());
     private static final Supplier<AttachmentType<UUID>> REALM_BOUND = ATTACHMENTS.register("realm_bound",
             () -> AttachmentType.builder(() -> Util.NIL_UUID).serialize(UUIDUtil.STRING_CODEC).build());
+
+    /** Who brought this body back, and what that cost. */
+    private record Revival(UUID reviver, long price) {
+        private static final Codec<Revival> CODEC = RecordCodecBuilder.create(instance -> instance.group(
+                UUIDUtil.STRING_CODEC.fieldOf("reviver").forGetter(Revival::reviver),
+                NONNEGATIVE_LONG.fieldOf("price").forGetter(Revival::price)).apply(instance, Revival::new));
+    }
+
+    private static final Supplier<AttachmentType<Revival>> REVIVAL = ATTACHMENTS.register("revival",
+            () -> AttachmentType.builder(() -> new Revival(Util.NIL_UUID, Long.MAX_VALUE)).serialize(Revival.CODEC).build());
 
     private TwohSoulEnergy() {}
 
     public static void register(IEventBus modBus) {
         ATTACHMENTS.register(modBus);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, TwohSoulEnergy::onDeath);
-        NeoForge.EVENT_BUS.addListener(TwohSoulEnergy::onFinalizeSpawn);
-        NeoForge.EVENT_BUS.addListener(TwohSoulEnergy::onJoinLevel);
+        NeoForge.EVENT_BUS.addListener((LivingConversionEvent.Post event) -> carryRevival(event.getEntity(), event.getOutcome()));
         NeoForge.EVENT_BUS.addListener(TwohSoulEnergy::onPlayerTick);
         NeoForge.EVENT_BUS.addListener(TwohSoulEnergy::onLogin);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, TwohSoulEnergy::onRespawn);
@@ -110,10 +104,6 @@ public final class TwohSoulEnergy {
     }
 
     public static long set(LivingEntity holder, long value) {
-        return set(holder, value, null);
-    }
-
-    private static long set(LivingEntity holder, long value, @Nullable TwohTimeStop.Drain purchase) {
         long previous = get(holder);
         if (holder.level().isClientSide()) {
             return previous;
@@ -121,9 +111,9 @@ public final class TwohSoulEnergy {
         long balance = Math.max(0L, value);
         if (balance != previous) {
             holder.setData(ENERGY, balance);
-        }
-        if ((balance != previous || purchase != null) && holder instanceof ServerPlayer owner) {
-            TwohPayloads.sendSoul(owner, balance, balance - previous, purchase);
+            if (holder instanceof ServerPlayer owner) {
+                TwohPayloads.sendSoul(owner, balance, balance - previous);
+            }
         }
         return balance;
     }
@@ -144,10 +134,15 @@ public final class TwohSoulEnergy {
         return add(holder, Math.round(Math.max(0L, amount) * multiplier));
     }
 
+    /** Persistent completion marker, including when the server grants zero souls. */
+    public static boolean hasAscended(LivingEntity holder) {
+        return holder.getExistingData(ASCENSION_GRANTED).orElse(false);
+    }
+
     /** Called after a successful ascension. Respawn and repeated calls keep the grant claimed. */
     public static boolean grantAscension(LivingEntity holder) {
         if (holder.level().isClientSide() || !TwohConfig.enabled() || !TheWorldOverHeavenAddon.isTwoh(holder)
-                || holder.getExistingData(ASCENSION_GRANTED).orElse(false)) {
+                || hasAscended(holder)) {
             return false;
         }
         holder.setData(ASCENSION_GRANTED, true);
@@ -157,20 +152,21 @@ public final class TwohSoulEnergy {
 
     /** A cost already scaled by {@link #scaledCost(double)}. */
     public static boolean trySpend(LivingEntity holder, long cost) {
-        return trySpend(holder, cost, null);
-    }
-
-    static boolean trySpend(LivingEntity holder, long cost, @Nullable TwohTimeStop.Drain purchase) {
         long balance = get(holder);
         if (holder.level().isClientSide() || cost < 0 || cost > balance) {
             return false;
         }
-        set(holder, balance - cost, purchase);
+        set(holder, balance - cost);
         return true;
     }
 
     public static long scaledCost(double baseCost) {
         return (long) Math.ceil(Math.max(0.0, baseCost) * TwohConfig.SOUL_COST_MULTIPLIER.get());
+    }
+
+    /** Whether it is of a people that talks, trades or barters, by what its mod makes it of. */
+    public static boolean isHumanoid(LivingEntity being) {
+        return being instanceof Npc || being instanceof AbstractPiglin;
     }
 
     public static double targetFactor(LivingEntity caster, Entity target) {
@@ -186,17 +182,10 @@ public final class TwohSoulEnergy {
         if (living instanceof Player) {
             return 4.0;
         }
-        if (living.getType().is(HUMANOIDS) || living.getType().is(SinnerQuotas.SINNERS)) {
+        if (isHumanoid(living) || living.getType().is(SinnerQuotas.SINNERS)) {
             return 2.0;
         }
         return living instanceof Enemy ? 1.5 : 1.0;
-    }
-
-    /** Legacy marker for entities with reduced yield, including artificial spawns. */
-    public static void markRevived(LivingEntity entity) {
-        if (!entity.level().isClientSide()) {
-            entity.setData(REDUCED_YIELD, true);
-        }
     }
 
     public static void markCreated(Entity entity, UUID owner) {
@@ -215,40 +204,32 @@ public final class TwohSoulEnergy {
         }
     }
 
+    public static void clearRealmBound(Entity entity) {
+        if (!entity.level().isClientSide()) {
+            entity.removeData(REALM_BOUND);
+        }
+    }
+
     public static Optional<UUID> realmBinding(Entity entity) {
         return entity.getExistingData(REALM_BOUND);
     }
 
-    private static void onFinalizeSpawn(FinalizeSpawnEvent event) {
-        if (isArtificialSpawn(event.getSpawnType())) {
-            markSpawnedFromEggOrSpawner(event.getEntity());
-        }
+    public static void markRevival(LivingEntity body, ServerPlayer reviver, long price) {
+        body.setData(REVIVAL, new Revival(reviver.getUUID(), price));
     }
 
-    // The spawn reason also covers EntityType.spawn callers and existing NeoForge mob saves.
-    private static void onJoinLevel(EntityJoinLevelEvent event) {
-        if (!event.getLevel().isClientSide() && event.getEntity() instanceof Mob mob
-                && isArtificialSpawn(mob.getSpawnType())) {
-            markSpawnedFromEggOrSpawner(mob);
-        }
-    }
-
-    public static void markSpawnedFromEggOrSpawner(Entity entity) {
-        entity.getSelfAndPassengers().forEach(spawned -> {
-            if (spawned instanceof LivingEntity living) {
-                markRevived(living);
-            }
-        });
-    }
-
-    private static boolean isArtificialSpawn(MobSpawnType reason) {
-        return MobSpawnType.isSpawner(reason) || reason == MobSpawnType.SPAWN_EGG || reason == MobSpawnType.DISPENSER;
+    /** For a body that takes the place of another. */
+    public static void carryRevival(LivingEntity former, LivingEntity replacement) {
+        former.getExistingData(REVIVAL).ifPresent(revival -> replacement.setData(REVIVAL, revival));
     }
 
     private static void onDeath(LivingDeathEvent event) {
         DamageSource source = event.getSource();
         boolean erased = source.is(ERASE_DAMAGE);
-        if (TwohErosion.finishDeath(event, !erased) || erased) {
+        boolean executed = source.is(TwohExecution.DAMAGE);
+        TwohAnnihilation.onDeath(event);
+        boolean eroded = TwohErosion.finishDeath(event, !erased && !executed);
+        if (erased || eroded && !executed) {
             return;
         }
         Player killer = SinnerVessels.responsiblePlayer(source);
@@ -259,32 +240,25 @@ public final class TwohSoulEnergy {
     }
 
     static void credit(LivingEntity victim, Player killer, DamageSource source, boolean overwrite, boolean corpse) {
-        if (!(victim.level() instanceof ServerLevel level) || !TwohConfig.enabled()
+        if (!(victim.level() instanceof ServerLevel) || !TwohConfig.enabled()
                 || killer == victim || !TheWorldOverHeavenAddon.isTwoh(killer)) {
             return;
         }
-        long income = killValue(victim, overwrite);
-        long now = level.getServer().overworld().getGameTime();
-        if (income > 0 && (!(victim instanceof Player) || recordPlayerKill(victim, killer.getUUID(), now))) {
+        long income = killValue(victim, killer, overwrite);
+        if (income > 0) {
             add(killer, income);
-            if (source.is(DARK_ENERGY) || BossLikeEntities.is(victim) || victim instanceof Player) {
+            if (!source.is(TwohExecution.DAMAGE)
+                    && (source.is(DARK_ENERGY) || BossLikeEntities.is(victim) || victim instanceof Player)) {
                 TwohAttacks.sendErosionWisp(victim, killer, corpse);
             }
         }
     }
 
-    static boolean recordPlayerKill(LivingEntity victim, UUID killer, long now) {
-        Map<UUID, Long> previousKills = victim.getExistingData(RECENT_KILLERS).orElseGet(Map::of);
-        long oldest = now - PLAYER_VICTIM_COOLDOWN;
-        Long previous = previousKills.get(killer);
-        if (previous != null && previous > oldest) {
-            return false;
-        }
-        Map<UUID, Long> updated = new HashMap<>(previousKills);
-        updated.values().removeIf(killTime -> killTime <= oldest);
-        updated.put(killer, now);
-        victim.setData(RECENT_KILLERS, updated);
-        return true;
+    /** Whoever kills a body they brought back themselves gets no more than bringing it back cost them. */
+    static long killValue(LivingEntity victim, Player killer, boolean overwrite) {
+        long value = killValue(victim, overwrite);
+        return victim.getExistingData(REVIVAL).filter(revival -> revival.reviver().equals(killer.getUUID()))
+                .map(revival -> Math.min(value, revival.price())).orElse(value);
     }
 
     static long killValue(LivingEntity victim, boolean overwrite) {
@@ -300,9 +274,7 @@ public final class TwohSoulEnergy {
         long base = cost.soulIncome(incomeKind(victim, hasStand), attribute(victim, Attributes.MAX_HEALTH),
                 attribute(victim, Attributes.ARMOR), attribute(victim, Attributes.ATTACK_DAMAGE), hasStand, strength,
                 hasStand ? stand.getResolveLevel() : 0, floors);
-        boolean reduced = victim.getExistingData(REDUCED_YIELD).orElse(false) || victim.hasData(CREATED)
-                || ReviveService.isRevived(victim);
-        return cost.creditedIncome(base, overwrite, reduced, false, TwohConfig.SOUL_GAIN_MULTIPLIER.get());
+        return cost.creditedIncome(base, overwrite, false, TwohConfig.SOUL_GAIN_MULTIPLIER.get());
     }
 
     private static double attribute(LivingEntity victim, Holder<Attribute> attribute) {
@@ -327,7 +299,7 @@ public final class TwohSoulEnergy {
         if (type.is(CONSTRUCTS)) {
             return IncomeKind.CONSTRUCT;
         }
-        if (type.is(HUMANOIDS)) {
+        if (isHumanoid(victim)) {
             return IncomeKind.HUMANOID;
         }
         return victim instanceof Enemy ? IncomeKind.MONSTER : IncomeKind.OTHER;
@@ -343,7 +315,7 @@ public final class TwohSoulEnergy {
             return;
         }
         long base = 20L * TwohConfig.value(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS);
-        long interval = Math.max(base / 4, Math.round(TwohCorpsePower.of(player).scaled(base, -160)));
+        long interval = TwohCorpsePower.of(player).passiveSoulIntervalTicks(base);
         double carried = player.getExistingData(PASSIVE_TICKS).orElse(0.0);
         // A shortened interval can make at most one of the previously pending awards due.
         if (carried >= interval) {
@@ -374,11 +346,7 @@ public final class TwohSoulEnergy {
 
     private static void sync(Player player) {
         if (player instanceof ServerPlayer owner) {
-            sync(owner);
+            TwohPayloads.sendSoul(owner, get(owner), 0);
         }
-    }
-
-    static void sync(ServerPlayer owner) {
-        TwohPayloads.sendSoul(owner, get(owner), 0);
     }
 }

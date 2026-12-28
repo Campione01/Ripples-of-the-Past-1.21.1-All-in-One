@@ -3,6 +3,10 @@
   "values": [
     "geraddon:requiem_attack",
     "geraddon:requiem_explosion",
-    "geraddon:requiem_true"
+    "geraddon:requiem_true",
+    {
+      "id": "geraddon:requiem_life_shot",
+      "required": false
+    }
   ]
 }

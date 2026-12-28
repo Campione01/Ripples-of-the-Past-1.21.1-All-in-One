@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rotp_cm:cm_inversion", "required": false },
+    { "id": "cmoon_rm:arms_inversion", "required": false }
+  ]
+}

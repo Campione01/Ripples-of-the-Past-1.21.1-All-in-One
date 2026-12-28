@@ -1,0 +1,8 @@
+{
+  "rotp_bnrwk:sbr/held_pin_pause": {
+    "base": { "duration_ticks": 100, "max_targets": 1 }
+  },
+  "rotp_bnrwk:sbr/clock_pin_pause": {
+    "base": { "duration_ticks": 100, "max_targets": 1 }
+  }
+}

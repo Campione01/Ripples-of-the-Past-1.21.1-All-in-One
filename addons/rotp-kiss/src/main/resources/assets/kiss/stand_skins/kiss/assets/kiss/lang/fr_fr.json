@@ -1,0 +1,22 @@
+{
+  "action.kiss.kiss_punch": "Coup de poing",
+  "action.kiss.kiss_heavy_punch": "Coup puissant",
+  "action.kiss.kiss_finisher_punch": "Coup final",
+  "action.kiss.kiss_barrage": "Rafale de coups",
+  "action.kiss.kiss_block": "Blocage",
+  "action.kiss.kiss_sticker_place": "Poser un autocollant",
+  "action.kiss.kiss_sticker": "Lancer un autocollant",
+  "action.kiss.kiss_pull": "Traction",
+  "action.kiss.kiss_bomb": "Détruire",
+  "kiss.ability.kiss_punch": "Coup de poing",
+  "kiss.ability.kiss_barrage": "Rafale de coups",
+  "kiss.ability.kiss_finisher_punch": "Coup final",
+  "kiss.ability.kiss_heavy_punch": "Coup puissant",
+  "kiss.ability.heavy_charged": "Coup puissant chargé",
+  "kiss.ability.kiss_block": "Blocage",
+  "kiss.ability.kiss_sticker_place": "Poser un autocollant",
+  "kiss.ability.kiss_sticker": "Lancer un autocollant",
+  "kiss.ability.kiss_pull": "Traction",
+  "kiss.ability.kiss_bomb": "Détruire",
+  "item.kiss.mob_head": "Tête de %s"
+}

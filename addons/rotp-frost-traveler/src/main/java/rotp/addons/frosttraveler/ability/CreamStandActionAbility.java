@@ -1,7 +1,10 @@
 package rotp.addons.frosttraveler.ability;
 
+import java.util.UUID;
+
 import javax.annotation.Nullable;
 
+import rotp.core.api.overwrite.OverwriteLifecycle;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityStoppableSoundInstance;
@@ -23,13 +26,14 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 
 import rotp.addons.frosttraveler.FrostTravelerAddon;
+import rotp.addons.frosttraveler.overwrite.CreamStarterOverwriteProvider;
 import rotp.addons.frosttraveler.state.CreamStarterService;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.BlockHitResult;
 
 /**
- * The nine Cream Starter actions. 1.16 registered every one as a StandEntityAction (InitStands.java:50-58): FULL
+ * The nine original Cream Starter actions and Infuse Spray. 1.16 registered the originals as
+ * StandEntityActions (InitStands.java:50-58): FULL
  * auto-summon, the IDLE pose and a Stand task timed by the hold. give_cs and cs_switch performed for one tick;
  * cs_heal (holdType(60)), cs_item_fill and cs_entity_fill (holdType()) performed on every tick the key was held;
  * cs_deform, cs_def, cs_dsg_item and cs_item charged (holdToFire(15 / 10 / 15 / 15, false)) and then performed once.
@@ -57,6 +61,7 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
                 cooldown(SWITCH_COOLDOWN);
                 resolveLevelToUnlock(2);
             }
+            case PUT_EFFECT -> resolveLevelToUnlock(2);
             case ENTITY_FILL -> resolveLevelToUnlock(1);
             case DEFORM -> resolveLevelToUnlock(3);
             case DEFENSE -> resolveLevelToUnlock(3);
@@ -65,7 +70,12 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
             default -> {
             }
         }
-        if (operation.holdType()) {
+        if (operation == Operation.PUT_EFFECT) {
+            setDefaultPhaseLength(ActionPhase.WINDUP, 10);
+            setDefaultPhaseLength(ActionPhase.PERFORM, 1);
+            setDefaultPhaseLength(ActionPhase.RECOVERY, 6);
+        }
+        else if (operation.holdType()) {
             setButtonHoldPhase(ActionPhase.PERFORM);
             if (operation == Operation.HEAL) {
                 setDefaultPhaseLength(
@@ -102,14 +112,15 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
         if (!(context.getUser() instanceof Player player)) {
             return ConditionCheck.NEGATIVE;
         }
+        if (operation == Operation.HEAL || operation == Operation.PUT_EFFECT) {
+            return CreamOperations.sprayCheck(player, operation, CreamStarterService.heldOwnedSprayer(player));
+        }
         if (CreamOperations.canBegin(player, operation)) {
             return ConditionCheck.POSITIVE;
         }
         // 1.16 checked these after StandEntityAction.onClick had summoned
         // the Stand, so they warn with the Stand away too.
         return switch (operation) {
-            // Healing: no Cream Starter with cream in either hand
-            case HEAL -> ConditionCheck.createNegative("no_cream");
             // ChangeMode: no Cream Starter in either hand
             case SWITCH -> CreamStarterService.heldOwnedSprayer(player).isEmpty()
                     ? ConditionCheck.createNegative("no_cream")
@@ -142,6 +153,10 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
     @Override
     protected ConditionCheck checkHeldSpecificConditions(
             EntityActionInstance action, Power<?> context) {
+        if (operation == Operation.DEFORM) {
+            return ConditionCheck.noMessage(action.getPerformer() instanceof StandEntity stand
+                    && keepsTaskTargetType(stand, action.getTaskTarget(stand.level())));
+        }
         return checkSpecificConditions(context);
     }
 
@@ -186,8 +201,9 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
             case DEFORM -> target.getType() == ActionTarget.TargetType.BLOCK
                     && standEntity.getUser() instanceof Player player
                     && !CreamStarterService.heldOwnedSprayer(player).isEmpty()
-                    && CreamOperations.deformDestination(
-                            player, target.getBlockPos()) != null;
+                    && standEntity.getCurStandAction() instanceof CreamStandAction action
+                    && action.deformEntry != null && action.deformEntry.matches(target)
+                    && CreamOperations.deformDestination(player, action.deformEntry) != null;
             case DEFENSE, ITEM_INJECTION ->
                     target.getType() == ActionTarget.TargetType.ENTITY;
             default -> false;
@@ -216,12 +232,43 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
 
     public static final class CreamStandAction
             extends EntityActionInstance {
+        private CreamOperations.DeformEntry deformEntry;
+        @Nullable private UUID overwriteRecord;
+
         public CreamStandAction(EntityActionType ability) {
             super(ability);
         }
 
-        private Operation operation() {
+        public Operation operation() {
             return ((CreamStandActionAbility) ability).operation;
+        }
+
+        @Nullable
+        public UUID overwriteRecord() {
+            return overwriteRecord;
+        }
+
+        /** Move the end of the current perform, never its clock or the count of paid grafts. */
+        public void setHealLimit(int limit, @Nullable UUID recordId) {
+            overwriteRecord = recordId;
+            if (limit <= getPhaseTick()) {
+                startRecovery();
+                return;
+            }
+            curPhaseLength = Math.min(limit, CreamOperations.SELF_HEAL_MAX_TICKS);
+            phasesLength.put(ActionPhase.PERFORM, curPhaseLength);
+            syncPhaseChanges();
+        }
+
+        @Nullable
+        public CreamOperations.DeformEntry pendingEntry() {
+            return operation() == Operation.DEFORM && getPhase() == ActionPhase.BUTTON_CHARGE
+                    && deformEntry != null && deformEntry.matches(getTaskTarget(level())) ? deformEntry : null;
+        }
+
+        /** Keep the original held action and its checks running. Only its pending passage is cancelled. */
+        public void cancelPassage(@Nullable UUID recordId) {
+            overwriteRecord = recordId;
         }
 
         // 1.16 cs_heal (holdType(60)), cs_item_fill and cs_entity_fill
@@ -242,9 +289,9 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
             LivingEntity target;
             switch (operation()) {
                 case DEFORM -> {
-                    BlockHitResult hit = CreamOperations.deformSource(player);
-                    return hit != null
-                            ? new ActionTarget(hit.getBlockPos(), hit.getDirection())
+                    deformEntry = CreamOperations.deformSource(player);
+                    return deformEntry != null
+                            ? ActionTarget.fromVanilla(deformEntry.hit())
                             : ActionTarget.EMPTY;
                 }
                 case DEFENSE -> target = CreamOperations.impairmentTarget(player);
@@ -262,9 +309,16 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
                     || !(getPowerUser() instanceof Player player)) {
                 return;
             }
+            if (operation() == Operation.PUT_EFFECT && getPhase() == ActionPhase.WINDUP
+                    && !CreamOperations.canBegin(player, Operation.PUT_EFFECT)) {
+                forceStop();
+                syncPhaseChanges();
+                return;
+            }
             // 1.16 DeformAction.onHoldTick sprayed on every held tick before
             // the one it went off on.
             if (operation() == Operation.DEFORM
+                    && overwriteRecord == null
                     && getPhase() == ActionPhase.BUTTON_CHARGE
                     && getPhaseTick() + 1 < getCurPhaseLength()) {
                 player.level().playSound(
@@ -282,9 +336,8 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
             }
             switch (operation()) {
                 case HEAL -> {
-                    if (performer instanceof StandEntity stand) {
-                        CreamOperations.selfHealTick(
-                                player, stand, StandPower.get(player), ability);
+                    if (performer instanceof StandEntity stand && !CreamOperations.selfHealTick(player, stand, ability)) {
+                        startRecovery();
                     }
                 }
                 case ITEM_FILL -> CreamOperations.fillFromItem(player);
@@ -322,11 +375,10 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
                                 1.0F);
                     }
                 }
+                case PUT_EFFECT -> CreamOperations.loadPotion(player);
                 case DEFORM -> {
-                    if (target.getType()
-                            == ActionTarget.TargetType.BLOCK) {
-                        CreamOperations.deform(
-                                player, target.getBlockPos());
+                    if (overwriteRecord == null && deformEntry != null && deformEntry.matches(target)) {
+                        CreamOperations.deform(player, deformEntry);
                     }
                 }
                 // 1.16 DeformTargetAction.standPerform aimed again along
@@ -406,6 +458,11 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
                     ((CreamStandActionAbility) ability).setCooldownOnUse(power);
                 }
             }
+            if (overwriteRecord != null) {
+                UUID finished = overwriteRecord;
+                overwriteRecord = null;
+                OverwriteLifecycle.complete(player.getServer(), CreamStarterOverwriteProvider.HANDLER_ID, finished);
+            }
         }
     }
 
@@ -413,6 +470,7 @@ public final class CreamStandActionAbility extends NoPoseStandEntityAbility {
         GIVE,
         HEAL,
         SWITCH,
+        PUT_EFFECT,
         ITEM_FILL,
         ENTITY_FILL,
         DEFORM,

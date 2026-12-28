@@ -35,8 +35,8 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 @EventBusSubscriber(modid = KillerQueenAddon.MOD_ID, value = Dist.CLIENT)
 public final class BubbleBombClientVisibility {
-    @Nullable
-    private static UUID pathEffectSource;
+    // the path break's own thread: a particle AsyncParticles' workers add meanwhile is not the bubble's
+    private static final ThreadLocal<UUID> PATH_EFFECT_SOURCE = new ThreadLocal<>();
     @Nullable
     private static ParticleView tickedParticles;
 
@@ -49,7 +49,7 @@ public final class BubbleBombClientVisibility {
 
     @Nullable
     public static UUID pathEffectSource() {
-        return pathEffectSource;
+        return PATH_EFFECT_SOURCE.get();
     }
 
     private record ParticleView(ParticleEngine engine, Collection<Queue<Particle>> queues, Map<Particle, UUID> sources) {}
@@ -70,13 +70,13 @@ public final class BubbleBombClientVisibility {
         if (level == null) {
             return;
         }
-        UUID previous = pathEffectSource;
-        pathEffectSource = payload.bubble();
+        UUID previous = PATH_EFFECT_SOURCE.get();
+        PATH_EFFECT_SOURCE.set(payload.bubble());
         try {
             level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, payload.pos(), payload.stateId());
         }
         finally {
-            pathEffectSource = previous;
+            PATH_EFFECT_SOURCE.set(previous);
         }
     }
 

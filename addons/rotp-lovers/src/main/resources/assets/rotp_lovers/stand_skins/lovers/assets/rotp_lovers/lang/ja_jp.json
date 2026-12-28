@@ -1,0 +1,12 @@
+{
+  "entity.rotp_lovers.lovers": "ラバーズ",
+  "stand.rotp_lovers.lovers": "ラバーズ",
+  "rotp_lovers.ability.into_entity": "体内へ潜入",
+  "rotp_lovers.ability.retract": "体内から戻る",
+  "rotp_lovers.config.multiple_damage": "ダメージ倍率",
+  "rotp_lovers.configuration.title": "RotP - ラバーズ設定",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml": "共通設定",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "ラバーズ 共通設定",
+  "rotp_lovers.configuration.Lovers Settings": "ラバーズ設定",
+  "rotp_lovers.config.multiple_damage.tooltip": "ラバーズを潜ませた生き物へ転送される攻撃のダメージ倍率。"
+}

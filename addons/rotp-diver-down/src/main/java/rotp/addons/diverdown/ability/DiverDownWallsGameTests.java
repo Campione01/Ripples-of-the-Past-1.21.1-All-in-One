@@ -337,6 +337,42 @@ public final class DiverDownWallsGameTests {
         });
     }
 
+    // The 10 blocks above are those of a user of size 1; the user's body size scales them.
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = "dd_reach_size",
+            timeoutTicks = GameTestPlacement.WAIT_TEST_TICKS + OWN_TICKS)
+    public static void anEmbeddedDiverDownFollowsItsTargetByTheUsersBodySize(GameTestHelper helper) {
+        GameTestPlacement.whenTicking(helper, 14, placement -> {
+            Scene scene = new Scene(helper, placement);
+            try {
+                scene.look(0.0F);
+                Ability phasing = scene.power.getAbility(DiverDownAddon.ENTITY_PHASING_NAME);
+                Cow mob = scene.mob(2.5D, 0.0D);
+                phasing.onClick(helper.getLevel(), scene.owner, null);
+                helper.assertTrue(scene.stand.getEmbeddedTarget() == mob,
+                        "Fixture: Diver Down did not dive into a cow 2.5 blocks away");
+                scene.owner.getAttribute(Attributes.SCALE).setBaseValue(2.0D);
+                mob.moveTo(scene.origin.x, scene.origin.y, scene.origin.z + 12.0D, 0.0F, 0.0F);
+                helper.runAfterDelay(3, () -> {
+                    try {
+                        helper.assertTrue(scene.stand.getEmbeddedTarget() == mob
+                                        && scene.stand.position().distanceToSqr(mob.position()) < 1.0E-6D,
+                                "Diver Down of a user of size 2 left a target 12 blocks away");
+                        scene.owner.getAttribute(Attributes.SCALE).setBaseValue(0.5D);
+                        mob.moveTo(scene.origin.x, scene.origin.y, scene.origin.z + 8.5D, 0.0F, 0.0F);
+                        scene.poll(0, 12, () -> helper.assertTrue(!scene.stand.isEmbedded(),
+                                "Diver Down of a user of size 0.5 stayed in a target 8.5 blocks away"));
+                    } catch (Throwable error) {
+                        scene.close();
+                        throw error;
+                    }
+                });
+            } catch (Throwable error) {
+                scene.close();
+                throw error;
+            }
+        });
+    }
+
     @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = "dd_reach_trap",
             timeoutTicks = GameTestPlacement.WAIT_TEST_TICKS + OWN_TICKS)
     public static void kineticTrapReachesFiveBlocks(GameTestHelper helper) {

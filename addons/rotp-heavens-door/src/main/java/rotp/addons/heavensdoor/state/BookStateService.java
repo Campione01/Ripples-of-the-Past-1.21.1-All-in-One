@@ -2,6 +2,8 @@ package rotp.addons.heavensdoor.state;
 
 import java.util.UUID;
 
+import rotp.core.api.stand.SaintCorpseHolders;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.init.ModStatusEffects;
 
@@ -14,6 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.Entity;
@@ -117,8 +120,7 @@ public final class BookStateService {
                 || !owner.isAlive()
                 || !target.isAlive()
                 || owner.distanceToSqr(target)
-                        > BookStateRules.ACTION_RANGE
-                                * BookStateRules.ACTION_RANGE
+                        > Mth.square(BookStateRules.actionRange(owner))
                 || !target.hasData(HeavensDoorAddon.BOOK_STATE)) {
             return null;
         }
@@ -154,7 +156,7 @@ public final class BookStateService {
                 book ? HeavensDoorAddon.bookState(target).pageCount() : 0,
                 BookStateRules.MAX_PAGES,
                 owner.distanceToSqr(target),
-                BookStateRules.ACTION_RANGE);
+                BookStateRules.actionRange(owner));
     }
 
     // authorizedTarget's lease checks without the range.
@@ -227,8 +229,8 @@ public final class BookStateService {
         Entity entity = level.getEntity(data.targetUuid());
         if (!(entity instanceof LivingEntity target)
                 || owner.distanceToSqr(target)
-                        > BookStateRules.RETURN_PAGE_RANGE
-                                * BookStateRules.RETURN_PAGE_RANGE
+                        > Mth.square(BookStateRules.RETURN_PAGE_RANGE
+                                * StandUserSize.stand(owner).rangeScale())
                 || !pageMatches(target, data)) {
             return false;
         }
@@ -325,8 +327,8 @@ public final class BookStateService {
                         level.dimension().location())
                 || level.getGameTime() > state.expiresAt()
                 || owner.distanceToSqr(target)
-                        > BookStateRules.OWNER_RANGE
-                                * BookStateRules.OWNER_RANGE) {
+                        > Mth.square(BookStateRules.OWNER_RANGE
+                                * StandUserSize.stand(owner).rangeScale())) {
             clear(target);
             return false;
         }
@@ -581,7 +583,9 @@ public final class BookStateService {
         int count = BookStateRules.clampPages(pages);
         for (int index = 0; index < 10; index++) {
             Holder<MobEffect> effect = forgottenEffect(index);
-            if (index < count) {
+            // The owner, R775: whoever has the whole Saint's Corpse does not lose their Stand with the last page.
+            if (index < count && !(effect == HeavensDoorAddon.FORGOT_STAND
+                    && SaintCorpseHolders.isStandUserWithAll(target))) {
                 if (!target.hasEffect(effect)) {
                     target.addEffect(
                             new MobEffectInstance(

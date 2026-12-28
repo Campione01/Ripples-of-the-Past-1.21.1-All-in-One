@@ -4,20 +4,27 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import rotp.addons.novemberrain.NovemberRainStandEntity;
+import rotp.addons.novemberrain.NovemberRainZones;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
 
-/**
- * The remake's heavy_rain (HeavyRain), the Shift variation of light_rain: staminaCostTick(15), cooldown(400),
- * resolveLevelToUnlock(2), holdType, standRecoveryTicks(20), RAIN_ANIM (its standPerformDuration(50) never ran).
- */
 public final class HeavyRainAbility extends NovemberRainStandAbility {
-    public static final double RAIN_RADIUS = 2.0D;
+    public static final ResourceKey<DamageType> CRUSHING_RAIN = ResourceKey.create(
+            Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath("rotp_nr", "crushing_rain"));
+    public static final double RAIN_RADIUS = NovemberRainZones.RADIUS;
     public static final float DAMAGE = 10.0F;
-    public static final float STAMINA_COST_TICK = 15.0F;
-    public static final int COOLDOWN = 400;
+    public static final float STAMINA_COST_TICK = 10.0F;
+    public static final int COOLDOWN = 160;
     public static final int RESOLVE_LEVEL = 2;
     public static final int RECOVERY_TICKS = 20;
 
@@ -33,17 +40,30 @@ public final class HeavyRainAbility extends NovemberRainStandAbility {
 
     @Override
     protected void standTickPerform(NovemberRainAction action, Level level, StandEntity stand, LivingEntity user) {
-        if (level.isClientSide()) {
-            RainParticles.ring(level, stand.getX(), stand.getY(), stand.getZ(), RAIN_RADIUS);
+        if (!(level instanceof ServerLevel)) {
             return;
         }
-        AABB rainArea = new AABB(
-                stand.getX() - RAIN_RADIUS, stand.getY() - 1.0D, stand.getZ() - RAIN_RADIUS,
-                stand.getX() + RAIN_RADIUS, stand.getY() + 4.0D, stand.getZ() + RAIN_RADIUS);
-        for (Entity entity : level.getEntities((Entity) null, rainArea)) {
-            if (entity != stand && entity != user) {
-                entity.hurt(level.damageSources().drown(), DAMAGE);
+        DamageSource rain = level.damageSources().source(CRUSHING_RAIN, stand, user);
+        LivingEntity followed = stand instanceof NovemberRainStandEntity nr ? nr.followedTarget() : null;
+        if (followed != null && !followed.isMultipartEntity()) {
+            if (followed.isAlive() && NovemberRainZones.canStrike(stand, followed)) {
+                crushTarget(followed, followed, rain);
             }
+            return;
+        }
+        // the floor takes only ordinary rain's slab damage (RainWater); digging is the rain thread's alone
+        for (var hit : rainHits(stand, user, followed, entity -> NovemberRainZones.canStrike(stand, entity))) {
+            crushTarget(hit.contact(), hit.owner(), rain);
+        }
+    }
+
+    private static void crushTarget(Entity contact, Entity entity, DamageSource rain) {
+        if (!mayHurt(entity, rain)) {
+            return;
+        }
+        contact.hurt(rain, DAMAGE);
+        if (entity instanceof LivingEntity living) {
+            living.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 5, 3, false, false, false));
         }
     }
 }

@@ -12,15 +12,13 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.FlowerPotBlock;
 import net.minecraft.world.level.block.PumpkinBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.level.PistonEvent;
 import rotp.addons.twoh.TwohRealm;
 
-/** Denies native item and movement paths for block states copied into Heaven. */
+/** Restricts interactions and movement of copied states while leaving break loot to the game. */
 public final class RealmCopyProtection {
     /** Applied by the required server-side copy protection mixin configuration. */
     public interface Installed {}
@@ -28,7 +26,6 @@ public final class RealmCopyProtection {
     private RealmCopyProtection() {}
 
     public static void register(IEventBus bus) {
-        bus.addListener(EventPriority.LOWEST, BlockDropsEvent.class, RealmCopyProtection::onBlockDrops);
         bus.addListener(RealmCopyProtection::onRightClickBlock);
         bus.addListener(RealmCopyProtection::onExplosion);
         bus.addListener(RealmCopyProtection::onPiston);
@@ -45,12 +42,6 @@ public final class RealmCopyProtection {
 
     private static boolean isHeaven(Level level) {
         return level.dimension().equals(TwohRealm.DIMENSION);
-    }
-
-    private static void onBlockDrops(BlockDropsEvent event) {
-        if (protects(event.getLevel(), event.getPos(), event.getState())) {
-            event.setCanceled(true);
-        }
     }
 
     private static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {

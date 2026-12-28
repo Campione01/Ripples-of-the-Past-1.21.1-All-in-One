@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-harvest`, mod id `rotp_harvest`, version `1.0.1-1-port.16`.
+- Module: `rotp-harvest`, mod id `rotp_harvest`, version `1.0.1-1-port.17`.
 - Original 1.16.5 add-on: `RotP-收成者-1.0.1-1-250321.jar` (RotP-Harvest, mod id `rotp_harvest`), by Weever; declared license: GNU GPL v3.0; SHA-256 `B9A1E4A47348D8055E7F2CCFA7EBF3E0AB0DE137209500F1EC379AD21639E5B8`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-03); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -52,8 +52,8 @@ This port implements the reachable complex remote swarm as H4:
 - 300-stamina member replacement after 20 ticks, stable-slot missing-member
   recovery, lifecycle cleanup, and owner-local reversible member camera;
 - all eight skin choices, all three member silhouettes, variant-correct
-  held-item transforms, animation, and a genuine 256x256 model/UV/material
-  remaster with new model-consumed UV regions.
+  held-item transforms, animation, and the author's own atlases on the
+  author's own member mesh.
 
 All entity resolution is direct and bounded. The port does not force-load
 chunks, scan every loaded entity, or retain player-global legacy capability
@@ -76,6 +76,15 @@ owner leash applies; completion does not switch them to close formation.
 Reissuing a point starts travel again. Replacement members do not inherit an
 already-issued travel order. The member's pending-travel flag is saved with its
 existing order state; older go-to records without that flag resume as pending.
+
+### Member textures
+
+The nine member atlases are the original author's (Weever), unchanged: each
+128x128 atlas of the canonical JAR is saved at 256x256 with every texel as a
+flat 2x2 block. `META-INF/migration/art-remaster.generated.json` records the
+canonical path and SHA-256 of each source next to its output. An earlier
+rework of this port, a grain over every texel and an added forehead plate, is
+withdrawn.
 
 ### Canonical resource recovery
 
@@ -149,5 +158,5 @@ convert any live case to passed.
 
 ### License
 
-This derivative port and the copied or remastered canonical resources are
+This derivative port and the copied or enlarged canonical resources are
 distributed under GNU GPL v3.0 only (`GPL-3.0-only`). No warranty is provided.

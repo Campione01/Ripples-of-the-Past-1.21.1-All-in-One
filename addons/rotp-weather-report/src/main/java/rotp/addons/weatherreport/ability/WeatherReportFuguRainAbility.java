@@ -1,5 +1,6 @@
 package rotp.addons.weatherreport.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -117,11 +118,12 @@ public final class WeatherReportFuguRainAbility
     // their outline). With no Stand out, the user's ray.
     private static Vec3 targetPosition(
             LivingEntity user, StandEntity ownStand, boolean turnStand) {
+        double range = range(user);
         WeatherReportAim.Hit hit = ownStand != null
                 ? WeatherReportAim.standAim(
-                        ownStand, user, RANGE, turnStand)
+                        ownStand, user, range, turnStand)
                 : WeatherReportAim.precisionTrace(
-                        user, null, user, RANGE);
+                        user, null, user, range);
         BlockHitResult block = hit.block();
         if (block == null) {
             return hit.location();
@@ -131,6 +133,10 @@ public final class WeatherReportFuguRainAbility
                 block.getDirection().getStepX() * HIT_SURFACE_OFFSET,
                 block.getDirection().getStepY() * HIT_SURFACE_OFFSET,
                 block.getDirection().getStepZ() * HIT_SURFACE_OFFSET);
+    }
+
+    private static double range(LivingEntity user) {
+        return RANGE * StandUserSize.stand(user).rangeScale();
     }
 
     public static final class FuguRainAction
@@ -171,7 +177,7 @@ public final class WeatherReportFuguRainAbility
                     && getPerformer() instanceof WeatherReportStandEntity stand) {
                 LivingEntity user = getPowerUser();
                 if (user != null) {
-                    WeatherReportAim.standAim(stand, user, RANGE, true);
+                    WeatherReportAim.standAim(stand, user, range(user), true);
                 }
             }
         }

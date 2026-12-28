@@ -18,15 +18,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.damagesource.DamageContainer;
-import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -37,13 +34,13 @@ import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.race.RaceOrder.Field;
 import rotp.addons.twoh.overwrite.race.RaceOrder.Operation;
 import rotp.addons.twoh.overwrite.race.RaceOverwrites.Code;
-import rotp.core.init.ModDamageTypes;
-import rotp.core.init.ModStatusEffects;
+import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
 import rotp.core.api.power.PowerEffectImmunity;
@@ -59,7 +56,6 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
-import rotp.core.util.functions.DamageUtil;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -77,8 +73,8 @@ public final class RaceStageOneGameTests {
             var order = new RaceOrder(Operation.HAMON, ModPlayerPowers.HAMON.get().getId(), 0, "",
                     Map.of(Field.STRENGTH, 30D, Field.CONTROL, 30D, Field.BREATHING, 50D));
             var quote = RaceOverwrites.preview(actor, actor, order);
-            helper.assertTrue(quote.code() == Code.OK && quote.souls() == 1640 && quote.chargeTicks() == 141,
-                    "A57_PRICE: the single atomic Hamon quote did not equal 1640 souls and 141 ticks: " + quote);
+            helper.assertTrue(quote.code() == Code.OK && quote.souls() == 1640,
+                    "A57_PRICE: the single atomic Hamon quote did not equal 1640 souls: " + quote);
             helper.assertTrue(RaceOverwrites.release(actor, actor, order) == Code.OK
                     && hamon.getHamonStrengthLevel() == 30 && hamon.getHamonControlLevel() == 30
                     && hamon.getBreathingLevel() == 50 && TwohSoulEnergy.get(actor) == 20_000 - 1640,
@@ -126,20 +122,21 @@ public final class RaceStageOneGameTests {
         try (Fixture actor = new Fixture(helper, "RaceTraits")) {
             actor.author();
             actor.body().setPowerType(ModPlayerPowers.VAMPIRISM.get());
-            actor.addEffect(new MobEffectInstance(ModStatusEffects.VAMPIRE_SUN_BURN, 100));
-            helper.assertTrue(RaceOverwrites.release(actor, actor, trait(Operation.SUNLIGHT)) == Code.OK
-                    && actor.hasEffect(ModStatusEffects.SUN_RESISTANCE) && !actor.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN),
-                    "A57_SUNLIGHT: native resistance or existing sunburn cleanup was missing");
-            helper.assertTrue(RaceOverwrites.release(actor, actor, trait(Operation.HAMON_HALF)) == Code.OK,
-                    "A57_HAMON_HALF: the trait failed to write");
-            var hamon = DamageUtil.make(helper.getLevel(), ModDamageTypes.HAMON);
-            var hamonEvent = new LivingDamageEvent.Pre(actor, new DamageContainer(hamon, 8F));
-            NeoForge.EVENT_BUS.post(hamonEvent);
-            var ordinary = new LivingDamageEvent.Pre(actor, new DamageContainer(actor.damageSources().generic(), 8F));
-            NeoForge.EVENT_BUS.post(ordinary);
-            helper.assertTrue(hamonEvent.getNewDamage() == 4F && ordinary.getNewDamage() == 8F
+            for (Operation operation : List.of(Operation.SUNLIGHT, Operation.HAMON_HALF)) {
+                long funds = TwohSoulEnergy.get(actor);
+                helper.assertTrue(RaceOverwrites.release(actor, actor, trait(operation)) == Code.WRONG_POWER
+                                && RaceRecords.find(actor, operation).isEmpty() && TwohSoulEnergy.get(actor) == funds,
+                        "A57_TRAIT_RECORD: " + operation + " was written beside the core's weakness grades");
+                var edit = RaceJobs.canonical(new RaceJobs.Train(trait(operation)));
+                var quote = RaceJobs.preview(actor, actor, edit);
+                helper.assertTrue(quote.code() == Code.OK && RaceJobs.release(actor, actor, edit, quote) == Code.OK
+                                && TwohSoulEnergy.get(actor) == funds - quote.souls(),
+                        "A57_TRAIT_GRADE: " + operation + " failed as a weakness grade: " + quote);
+            }
+            helper.assertTrue(RaceWeaknesses.FULL.equals(EntityWeaknesses.activeGrade(actor, RaceWeaknesses.SUNLIGHT))
+                            && RaceWeaknesses.HALF.equals(EntityWeaknesses.activeGrade(actor, RaceWeaknesses.HAMON))
                             && JojoDefinitions.isAffectedByHamon(actor),
-                    "A57_HAMON_HALF: should halve only hamon damage without replacing the native weakness check");
+                    "A57_TRAIT_GRADE: sunlight must be lifted whole and Hamon by half without replacing the native weakness check");
         }
         helper.succeed();
     }
@@ -369,6 +366,7 @@ public final class RaceStageOneGameTests {
             NetworkRegistry.configureMockConnection(connection);
             var cookie = new CommonListenerCookie(getGameProfile(), 0, ClientInformation.createDefault(), false, ConnectionType.NEOFORGE);
             server.getPlayerList().placeNewPlayer(connection, this, cookie);
+            TwohTestIsolation.of(helper).guard(this);
             setGameMode(GameType.SURVIVAL);
             setPos(helper.absoluteVec(new Vec3(1.5, 2, 1.5)));
         }

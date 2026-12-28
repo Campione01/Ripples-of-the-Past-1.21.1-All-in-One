@@ -1,38 +1,36 @@
 package rotp.addons.killerqueen.client.btd;
 
+import rotp.core.client.ui.hud_layout.HudBox;
+
 /**
- * Where the host HUD draws: the eye under the boss bars the last frame drew, the identity title under the eye and no
- * wider than the screen. The boss bars come from NeoForge's per-bar event, which fires after this layer in a frame.
+ * Where the host HUD draws by default: the eye at the top of the screen, beside the Stand toggles' row where it would lie
+ * on it, the identity title under the eye and no wider than the screen. The core's top-centre stack moves both under the
+ * boss bars and the rows packed under them.
  */
 public final class BtdHudPlacement {
     public static final float EYE = 32.0F;
     public static final float EYE_TOP = 4.0F;
-    /** A boss bar's height under the y NeoForge reports. */
-    public static final int BOSS_BAR_HEIGHT = 5;
     public static final float IDENTITY_SCALE = 2.0F;
     public static final float IDENTITY_MIN_SCALE = 0.5F;
     public static final int IDENTITY_MARGIN = 8;
-
-    private static int frameBossBottom;
-    private static int lastBossBottom;
+    /** The eye's gap to the toggles' row beside it: the core's top-centre stack's. */
+    public static final int EYE_GAP = 4;
 
     private BtdHudPlacement() {}
 
-    public static void startFrame() {
-        lastBossBottom = frameBossBottom;
-        frameBossBottom = 0;
-    }
-
-    public static void bossBar(int y) {
-        frameBossBottom = Math.max(frameBossBottom, y + BOSS_BAR_HEIGHT);
-    }
-
-    public static int bossBarsBottom() {
-        return lastBossBottom;
-    }
-
-    public static float eyeTop(int bossBarsBottom) {
-        return Math.max(EYE_TOP, bossBarsBottom + EYE_TOP);
+    /**
+     * The eye's default box: centred at the top, or right of the Stand toggles' row ({@code toggles}) by the gap where
+     * centred it would lie on the row or within the gap of it (the R775 look on a screen 522 to 639 or 650 to 831 wide).
+     * The row comes for two seconds when a toggle flips: the eye on it went down under it and back up each time; beside
+     * it, it stays.
+     */
+    public static HudBox eyeBox(int guiWidth, HudBox toggles) {
+        int size = (int) EYE;
+        int x = guiWidth / 2 - size / 2;
+        if (x < toggles.right() + EYE_GAP && x + size > toggles.x() - EYE_GAP) {
+            x = toggles.right() + EYE_GAP;
+        }
+        return new HudBox(x, (int) EYE_TOP, size, size);
     }
 
     public static float identityScale(int textWidth, int guiWidth) {
@@ -43,7 +41,7 @@ public final class BtdHudPlacement {
         return Math.max(IDENTITY_MIN_SCALE, Math.min(IDENTITY_SCALE, fit));
     }
 
-    public static float identityTop(int guiHeight, int bossBarsBottom) {
-        return Math.max(guiHeight * 0.28F, eyeTop(bossBarsBottom) + EYE + 6.0F);
+    public static float identityTop(int guiHeight) {
+        return Math.max(guiHeight * 0.28F, EYE_TOP + EYE + 6.0F);
     }
 }

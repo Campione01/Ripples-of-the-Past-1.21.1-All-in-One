@@ -1,0 +1,26 @@
+{
+  "structures": [
+    {
+      "structure": "rotp_sbr_extras:villager_camp",
+      "weight": 3
+    },
+    {
+      "structure": "rotp_sbr_extras:bandit_camp",
+      "weight": 2
+    },
+    {
+      "structure": "rotp_sbr_extras:abandoned_villager_camp",
+      "weight": 2
+    },
+    {
+      "structure": "rotp_sbr_extras:abandoned_bandit_camp",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "minecraft:random_spread",
+    "spacing": 96,
+    "separation": 76,
+    "salt": 1587342091
+  }
+}

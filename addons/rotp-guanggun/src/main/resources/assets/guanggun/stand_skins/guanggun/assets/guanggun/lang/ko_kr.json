@@ -1,0 +1,12 @@
+{
+  "entity.guanggun.guanggun": "라이트 로드",
+  "entity.guanggun.guanggun_bullet": "라이트 로드 탄환",
+  "stand.guanggun.guanggun": "라이트 로드",
+  "guanggun.ability.guanggun_punch": "라이트 펀치",
+  "guanggun.ability.guanggun_barrage": "러시",
+  "guanggun.ability.guanggun_heavy_punch": "강펀치",
+  "guanggun.ability.guanggun_gun": "사격",
+  "guanggun.ability.guanggun_block": "방어",
+  "stand.guanggun.guanggun_summon": "라이트 로드: 소환",
+  "stand.guanggun.guanggun_ost": "라이트 로드: OST"
+}

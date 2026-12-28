@@ -2,6 +2,7 @@ package rotp.addons.twoh;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -10,10 +11,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -39,6 +44,7 @@ import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.stand.StandOverwriteMarks;
 import rotp.addons.twoh.overwrite.stand.StandOverwrites;
+import rotp.addons.twoh.selfoverwrite.SelfOverwriteAct;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.power.ModStands;
@@ -81,11 +87,14 @@ public final class TwohStandSealRuntimeGameTests {
                     "R5_FORGED_NONCE_OR_UNISSUED_STAND_ROW_CANNOT_WRITE");
 
             var selection = new OverwriteQuotes.Selection(ref, scene.seal);
-            TwohOverwriteRuntime.quoteOperations(scene.author,
+            TwohOverwriteChecks.quoteOperations(scene.author,
                     new OverwriteQuotes.Request(page.nonce(), 11, List.of(selection)));
             var reply = scene.last(OverwriteQuotes.Reply.class);
+            // With the right eye alone the seal ends by itself, and the page is told when.
+            long sealTicks = TwohCorpseLimits.restrictionsEnabled() ? 1_200 : 0;
+            var timed = sealTicks > 0 ? new OverwriteQuotes.Detail(null, sealTicks, 0, Map.of(), null, Map.of()) : null;
             helper.assertTrue(reply.nonce().equals(page.nonce()) && reply.requestId() == 11
-                            && reply.quotes().equals(List.of(new OverwriteQuotes.Quote(selection, Code.OK, SEAL_PRICE)))
+                            && reply.quotes().equals(List.of(new OverwriteQuotes.Quote(selection, Code.OK, SEAL_PRICE, timed)))
                             && StandOverwrites.records(scene.target).isEmpty()
                             && TwohSoulEnergy.get(scene.author) == INITIAL_SOULS,
                     "R5_STAND_SEAL_QUOTE_WITHOUT_PAYMENT");
@@ -117,7 +126,7 @@ public final class TwohStandSealRuntimeGameTests {
                             && written.operation() == StandOverwrites.Operation.SEAL_ALL
                             && written.paidSouls() == SEAL_PRICE && written.realmBinding().isEmpty(),
                     "R5_RECORD_MATCHES_EXACT_AUTHOR_USER_STAND_AND_PRICE");
-            long expectedExpiry = TwohCorpseLimits.restrictionsEnabled() ? written.created() + 1_200 : 0;
+            long expectedExpiry = sealTicks > 0 ? written.created() + sealTicks : 0;
             helper.assertTrue(written.expires() == expectedExpiry, "R5_SEAL_USES_REAL_CORPSE_TIER");
 
             scene.runtime.releaseCharge(scene.author, true);
@@ -143,7 +152,7 @@ public final class TwohStandSealRuntimeGameTests {
             helper.assertTrue(StandOverwrites.records(scene.target).isEmpty() && !refused(scene.power, "time_stop")
                             && TwohSoulEnergy.get(scene.author) == INITIAL_SOULS - SEAL_PRICE,
                     "R5_STAND_RESTORE_REMOVES_EXACT_SEAL");
-            TwohOverwriteRuntime.forget(scene.author, new OverwriteClientPayloads.MarkForget(page.nonce(), ref));
+            TwohOverwriteSession.forget(scene.author, new OverwriteClientPayloads.MarkForget(page.nonce(), ref));
             var afterForget = scene.last(OverwritePageUpdatePayload.class);
             helper.assertTrue(markedStands(afterForget.stands()).isEmpty() && afterForget.removedStands().equals(List.of(ref.row())),
                     "R5_STAND_FORGET_REMOVES_ISSUED_ROW");
@@ -171,7 +180,7 @@ public final class TwohStandSealRuntimeGameTests {
 
             var order = new TwohOverwriteOrder(StandOverwrites.Operation.SEAL_ALL.id(), TargetMode.CROSSHAIR,
                     0, "", "", false, null);
-            var result = TwohOverwriteRuntime.write(scene.author, bound, ref, order);
+            var result = TwohOverwriteWrites.write(scene.author, bound, ref, order);
             helper.assertTrue(result.target().target().equals(ref) && result.code() == ResultCode.TARGET_LOST
                             && TwohSoulEnergy.get(scene.author) == INITIAL_SOULS
                             && StandOverwrites.records(scene.target).isEmpty(),
@@ -275,29 +284,55 @@ public final class TwohStandSealRuntimeGameTests {
 
     @GameTest(template = "empty", batch = BATCH)
     public static void ownStandAwakeningUsesSelfPriceWithoutAMark(GameTestHelper helper) {
-        try (var scene = new Scene(helper)) {
-            var page = scene.open();
-            scene.enableAllStandWrites();
-            var own = page.stands().stream().filter(row -> row.standId().equals(TheWorldOverHeavenAddon.STAND_ID))
-                    .findFirst().orElse(null);
-            helper.assertTrue(own != null && StandOverwriteMarks.marks(scene.author).size() == 1,
-                    "R7_SELF_STAND_ROW_DOES_NOT_MARK_HOLDER");
-            var power = StandPower.get(scene.author);
-            power.setResolveLevel(0);
-            var ref = new TargetRef(TargetKind.STAND, own.row());
-            var awakening = operation("stand_awakening", 1, -1);
-            long awakeningPrice = 60;
-            scene.assertQuote(page.nonce(), ref, awakening, Code.OK, awakeningPrice, "R7_SELF_AWAKENING_BENEFICIAL_PRICE");
-            scene.assertQuote(page.nonce(), ref, operation("seal_all", 0, -1), Code.WRONG_TARGET, -1,
-                    "R7_SELF_STAND_DOES_NOT_ALLOW_SEAL");
-            scene.settle(page.nonce(), ref, awakening, awakeningPrice);
+        var scene = Scene.untilTheTestEnds(helper);
+        var page = scene.open();
+        scene.enableAllStandWrites();
+        var own = page.stands().stream().filter(row -> row.standId().equals(TheWorldOverHeavenAddon.STAND_ID))
+                .findFirst().orElse(null);
+        helper.assertTrue(own != null && StandOverwriteMarks.marks(scene.author).size() == 1,
+                "R7_SELF_STAND_ROW_DOES_NOT_MARK_HOLDER");
+        var power = StandPower.get(scene.author);
+        power.setResolveLevel(0);
+        var ref = new TargetRef(TargetKind.STAND, own.row());
+        var awakening = operation("stand_awakening", 1, -1);
+        long awakeningPrice = 60;
+        scene.assertQuote(page.nonce(), ref, awakening, Code.OK, awakeningPrice, "R7_SELF_AWAKENING_BENEFICIAL_PRICE");
+        scene.assertQuote(page.nonce(), ref, operation("seal_all", 0, -1), Code.WRONG_TARGET, -1,
+                "R7_SELF_STAND_DOES_NOT_ALLOW_SEAL");
+        scene.arm(page.nonce(), ref, awakening);
+        helper.runAfterDelay(SelfOverwriteAct.LONG.chargeTicks() + 1, () -> {
+            scene.assertSettled(ref, awakeningPrice, SelfOverwriteAct.LONG.chargeTicks());
             helper.assertTrue(power.getResolveLevel() == 1 && TwohSoulEnergy.get(scene.author) == 20_000 - awakeningPrice,
                     "R7_SELF_AWAKENING_SETTLES");
             var updated = scene.last(OverwritePageUpdatePayload.class).stands().stream()
                     .filter(row -> row.row() == ref.row()).findFirst().orElseThrow();
-            scene.settle(page.nonce(), ref, operation("restore_truth", 0, updated.states().getFirst().index()), 0);
-            helper.assertTrue(power.getResolveLevel() == 0 && TwohSoulEnergy.get(scene.author) == 20_000 - awakeningPrice,
-                    "R7_SELF_AWAKENING_RESTORES");
+            scene.arm(page.nonce(), ref, operation("restore_truth", 0, updated.states().getFirst().index()));
+            helper.runAfterDelay(SelfOverwriteAct.LONG.chargeTicks() + 1, () -> {
+                scene.assertSettled(ref, 0, SelfOverwriteAct.LONG.chargeTicks());
+                helper.assertTrue(power.getResolveLevel() == 0 && TwohSoulEnergy.get(scene.author) == 20_000 - awakeningPrice,
+                        "R7_SELF_AWAKENING_RESTORES");
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void aStandWriteThatChangesNothingIsFreeAndHoldingALevelCostsAHold(GameTestHelper helper) {
+        try (var scene = new Scene(helper)) {
+            var page = scene.open();
+            scene.enableAllStandWrites();
+            var ref = new TargetRef(TargetKind.STAND, markedStands(page.stands()).getFirst().row());
+            // 50 for a hold until restored, 6 for a Stand user of 20 health
+            long hold = 300;
+            scene.settle(page.nonce(), ref, scene.seal, hold);
+            scene.assertQuote(page.nonce(), ref, scene.seal, Code.ALREADY_EXISTS, -1, "Every ability sealed for good, once more");
+            var level = operation("stand_awakening", scene.power.getResolveLevel(), -1);
+            scene.assertQuote(page.nonce(), ref, level, Code.OK, hold, "The level it has already, held there");
+            scene.settle(page.nonce(), ref, level, hold);
+            scene.assertQuote(page.nonce(), ref, level, Code.ALREADY_EXISTS, -1, "The level that is held already");
+
+            scene.target.setGameMode(GameType.CREATIVE);
+            scene.assertQuote(page.nonce(), ref, operation("stand_erase", 0, -1), Code.PVP_OFF, -1, "The Stand of a player in creative mode");
         }
         helper.succeed();
     }
@@ -351,6 +386,19 @@ public final class TwohStandSealRuntimeGameTests {
             previousHostility = TwohConfig.overwriteHostileOnPlayers();
         }
 
+        static Scene untilTheTestEnds(GameTestHelper helper) {
+            var scenes = new ArrayList<Scene>();
+            // before the players' own listeners, which take their Stands away
+            helper.testInfo.addListener(new GameTestListener() {
+                @Override public void testStructureLoaded(GameTestInfo test) {}
+                @Override public void testPassed(GameTestInfo test, GameTestRunner runner) { scenes.forEach(Scene::close); }
+                @Override public void testFailed(GameTestInfo test, GameTestRunner runner) { scenes.forEach(Scene::close); }
+                @Override public void testAddedForRerun(GameTestInfo test, GameTestInfo rerun, GameTestRunner runner) {}
+            });
+            scenes.add(new Scene(helper));
+            return scenes.getFirst();
+        }
+
         OverwritePagePayload open() {
             level.getServer().setPvpAllowed(true);
             TwohConfig.OVERWRITE_HOSTILE_ON_PLAYERS.set(true);
@@ -397,7 +445,11 @@ public final class TwohStandSealRuntimeGameTests {
         }
 
         void arm(SessionNonce nonce, TargetRef ref) {
-            TwohOverwriteRuntime.arm(author, new OverwriteClientPayloads.Arm(nonce, ref, seal, -1));
+            arm(nonce, ref, seal);
+        }
+
+        void arm(SessionNonce nonce, TargetRef ref, Operation operation) {
+            TwohOverwriteWrites.arm(author, new OverwriteClientPayloads.Arm(nonce, ref, operation, -1));
         }
 
         void enableAllStandWrites() {
@@ -415,16 +467,20 @@ public final class TwohStandSealRuntimeGameTests {
 
         void assertQuote(SessionNonce nonce, TargetRef ref, Operation operation, Code code, long price, String reason) {
             var selection = new OverwriteQuotes.Selection(ref, operation);
-            TwohOverwriteRuntime.quoteOperations(author, new OverwriteQuotes.Request(nonce, 13, List.of(selection)));
+            TwohOverwriteChecks.quoteOperations(author, new OverwriteQuotes.Request(nonce, 13, List.of(selection)));
             var reply = last(OverwriteQuotes.Reply.class);
             helper.assertTrue(reply.quotes().equals(List.of(new OverwriteQuotes.Quote(selection, code, price))),
                     reason + ": " + reply.quotes());
         }
 
         void settle(SessionNonce nonce, TargetRef ref, Operation operation, long price) {
-            TwohOverwriteRuntime.arm(author, new OverwriteClientPayloads.Arm(nonce, ref, operation, -1));
+            arm(nonce, ref, operation);
+            assertSettled(ref, price, 0);
+        }
+
+        void assertSettled(TargetRef ref, long price, int chargeTicks) {
             var end = last(OverwriteChargeV2Payload.class);
-            helper.assertTrue(endedWith(end, ref, ResultCode.SUCCESS) && end.cost() == price && end.requiredTicks() == 0,
+            helper.assertTrue(endedWith(end, ref, ResultCode.SUCCESS) && end.cost() == price && end.requiredTicks() == chargeTicks,
                     "R7_WRITE_SETTLES_ISSUED_STAND_ROW_AT_QUOTED_PRICE: " + end);
         }
 

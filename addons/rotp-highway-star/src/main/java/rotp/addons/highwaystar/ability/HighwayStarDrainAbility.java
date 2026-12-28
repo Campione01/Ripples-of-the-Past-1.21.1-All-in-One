@@ -1,5 +1,7 @@
 package rotp.addons.highwaystar.ability;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
 import javax.annotation.Nullable;
 
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
@@ -181,11 +183,7 @@ public final class HighwayStarDrainAbility extends StandEntityAbility {
                 }
             }
             else {
-                target.hurt(level.damageSources().magic(), drainAmount);
-                target.invulnerableTime = 0;
-                if (!isUndead) {
-                    feedUser(user, drainAmount);
-                }
+                drainFlesh(target, user, hs, drainAmount, isUndead);
             }
             if (isUndead) {
                 target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 60, 0, false, false));
@@ -215,6 +213,21 @@ public final class HighwayStarDrainAbility extends StandEntityAbility {
             hs.setTrackingTarget(null);
             for (HighwayStarSoleEntity sole : HighwayStarEntity.ownedSoles(level(), user, 128.0)) {
                 sole.detach();
+            }
+        }
+
+        /**
+         * One draining pulse on a creature's flesh. It feeds the user and clears the target's hurt cooldown only when
+         * the damage went in: an invulnerable target, a refused PvP hit or one still in its cooldown gives nothing.
+         */
+        public static void drainFlesh(LivingEntity target, LivingEntity user, @Nullable Entity stand, float amount,
+                boolean isUndead) {
+            if (!Elements.hurtAs(target, DamageTypes.MAGIC, amount, user, stand)) {
+                return;
+            }
+            target.invulnerableTime = 0;
+            if (!isUndead) {
+                feedUser(user, amount);
             }
         }
 

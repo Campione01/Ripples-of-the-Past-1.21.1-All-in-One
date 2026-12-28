@@ -8,7 +8,6 @@ import java.util.Objects;
 
 import org.jetbrains.annotations.Nullable;
 
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -32,9 +31,9 @@ public final class RaceJobs {
     public record RestoreRace() implements Edit {}
     public record RestoreWeakness(ResourceLocation weakness) implements Edit {}
 
-    public record Quote(Code code, long souls, int ticks, boolean archived, boolean beneficial,
+    public record Quote(Code code, long souls, boolean archived, boolean beneficial,
                         Map<Field, Double> values, @Nullable Object stamp) {
-        public static Quote rejected(Code code) { return new Quote(code, 0, 0, false, false, Map.of(), null); }
+        public static Quote rejected(Code code) { return new Quote(code, 0, false, false, Map.of(), null); }
     }
     public record Archive(ResourceLocation power, Map<Field, Double> values) {}
     public record TargetData(ResourceLocation current, List<ResourceLocation> destinations, List<Archive> archives,
@@ -53,7 +52,12 @@ public final class RaceJobs {
 
     public record ResolveTraining(int level, double gaugePercent) {}
 
-    public record AbilityTraining(String ability, String trainingKey, Component name, double percent, boolean writable) {}
+    /**
+     * A move with a training cap. It has no name here: a move's name follows a look, and a dedicated server has none.
+     *
+     * @param timeStopTicks how long it stops time with this training, which only the server knows of others; 0 for any other move
+     */
+    public record AbilityTraining(String ability, String trainingKey, double percent, boolean writable, int timeStopTicks) {}
 
     public static Edit canonical(Edit edit) {
         if (edit instanceof Train train) {
@@ -70,15 +74,15 @@ public final class RaceJobs {
         return switch (edit) {
             case Train action -> {
                 var quote = RaceOverwrites.preview(author, target, action.order());
-                yield new Quote(quote.code(), quote.souls(), quote.chargeTicks(), false, quote.beneficial(), quote.values(), quote);
+                yield new Quote(quote.code(), quote.souls(), false, quote.beneficial(), quote.values(), quote);
             }
             case Swap action -> {
                 var quote = RaceChange.preview(author, target, action.order());
-                yield new Quote(quote.code(), quote.souls(), quote.chargeTicks(), quote.archived(), false, Map.of(), quote);
+                yield new Quote(quote.code(), quote.souls(), quote.archived(), false, Map.of(), quote);
             }
             case Suppress action -> {
                 var quote = RaceWeaknesses.preview(author, target, action.order());
-                yield new Quote(quote.code(), quote.souls(), quote.chargeTicks(), false, true, Map.of(), quote);
+                yield new Quote(quote.code(), quote.souls(), false, true, Map.of(), quote);
             }
             case RestoreTraining action -> restoreQuote(author, target,
                     RaceOverwrites.authoredRecord(author, target, action.operation()).orElse(null));
@@ -100,7 +104,7 @@ public final class RaceJobs {
         Code access = RaceOverwrites.validateTarget(author, target, RESTORE_ID, false);
         if (access != Code.OK) return Quote.rejected(access);
         if (stamp == null) return Quote.rejected(Code.OWNED_RECORD);
-        return new Quote(Code.OK, 0, 0, false, false, Map.of(), stamp);
+        return new Quote(Code.OK, 0, false, false, Map.of(), stamp);
     }
 
     /** The Stand's resolve gauge a quote of this edit was made at, for the one edit that prices against it; else null. */

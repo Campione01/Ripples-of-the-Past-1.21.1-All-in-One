@@ -7,13 +7,25 @@ import rotp.addons.twoh.client.fx.AscensionFx;
 import rotp.addons.twoh.client.hud.SoulHud;
 import rotp.addons.twoh.client.marks.TouchMarkRenderer;
 import rotp.addons.twoh.client.overwrite.OwHud;
+import rotp.addons.twoh.client.overwrite.OwInput;
 import rotp.addons.twoh.client.overwrite.OwRequests;
 import rotp.addons.twoh.client.overwrite.OwState;
-import rotp.addons.twoh.client.overwrite.QuickWheelScreen;
+import rotp.addons.twoh.client.overwrite.PositionEchoes;
+import rotp.addons.twoh.client.overwrite.fx.OwFx;
+import rotp.addons.twoh.client.overwrite.inplace.InPlaceHud;
+import rotp.addons.twoh.client.overwrite.inplace.OverwritePress;
+import rotp.addons.twoh.client.overwrite.quick.QuickWrites;
+import rotp.addons.twoh.client.overwrite.timeflow.TimeFlowAim;
+import rotp.addons.twoh.net.PositionEchoPayloads;
+import rotp.addons.twoh.net.ProjectileReleasePayloads;
+import rotp.addons.twoh.net.TimeFlowAimPayloads;
 import rotp.addons.twoh.net.TwohClientHooks;
+import rotp.core.api.client.animation.AddonPlayerAnimations;
 import rotp.core.api.sinner.SinnerSoulLedger;
 import rotp.core.client.ui.marker.MarkerRenderer;
+import rotp.core.util.mod.LogOnce;
 
+import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -46,12 +58,19 @@ public final class TwohClient {
     @SubscribeEvent
     public static void onClientSetup(FMLClientSetupEvent event) {
         TwohClientHooks.set(new TwohClientHooksImpl());
+        // the optional time channels' answers, drawn on the client thread
+        ProjectileReleasePayloads.setFxReceiver(fx -> Minecraft.getInstance().execute(() -> OwFx.projectileRelease(fx)));
+        PositionEchoPayloads.setClientSink(reply -> Minecraft.getInstance().execute(() -> PositionEchoes.accept(reply)));
+        TimeFlowAimPayloads.setClientSink(reply -> Minecraft.getInstance().execute(() -> TimeFlowAim.accept(reply)));
         rotp.addons.twoh.client.env.EnvClient.source = rotp.addons.twoh.client.env.EnvSync::zones;
         rotp.addons.twoh.realm.RealmReach.clientArena = rotp.addons.twoh.client.realm.HeavenRealmState::unboundArena;
         event.enqueueWork(() -> {
+            AddonPlayerAnimations.register(TheWorldOverHeavenAddon.id("ascension"), AscensionFx::userAnimation);
             BuiltInRegistries.ITEM.getOptional(DIARY).ifPresent(diary -> ItemProperties.register(diary,
                     SOULS_PROPERTY, (stack, level, entity, seed) -> SinnerSoulLedger.effective(stack) > 0 ? 1F : 0F));
             MarkerRenderer.registerMarkerRenderer(new TouchMarkRenderer(Minecraft.getInstance()));
+            OwInput.renewSavedKeys();
+            QuickWrites.from(QuickWrites.sources(OverwritePress.PRESS));
         });
     }
 
@@ -59,6 +78,8 @@ public final class TwohClient {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRegisterGuiLayers(RegisterGuiLayersEvent event) {
         SoulHud.ensureAdded();
+        OwHud.registerLayout();
+        InPlaceHud.register(event);
         event.registerAboveAll(ResourceLocation.fromNamespaceAndPath(TheWorldOverHeavenAddon.MOD_ID, "ascension_flash"),
                 AscensionFx::renderFlash);
         // under the realm's white-outs, which nothing of ours may cover (brief 8)
@@ -66,6 +87,8 @@ public final class TwohClient {
             event.registerBelow(REALM_WHITEOUT, OwHud.layerId(), OwHud::render);
         }
         catch (IllegalArgumentException | IllegalStateException e) {
+            LogOnce.warn(LogUtils.getLogger(), null,
+                    "The realm's white-out layer is missing; the overwrite HUD is drawn on top", e);
             event.registerAboveAll(OwHud.layerId(), OwHud::render);
         }
     }
@@ -78,7 +101,6 @@ public final class TwohClient {
         DiaryVoice.tick();
         AscensionFx.tick();
         OwRequests.drain();
-        QuickWheelScreen.clientTick();
     }
 
     /** A respawn keeps what the server sends again; a dimension change drops the marks and the page (brief 11). */
@@ -92,7 +114,7 @@ public final class TwohClient {
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+        if (rotp.core.api.client.render.WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
             AscensionFx.renderWorld(event.getPoseStack(), event.getCamera(),
                     event.getPartialTick().getGameTimeDeltaPartialTick(false));
         }

@@ -1,5 +1,6 @@
 package rotp.addons.madeinheaven.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.AfterimageEntity;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -22,6 +23,7 @@ import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import rotp.addons.madeinheaven.state.TimeAccelerationService;
 import rotp.addons.madeinheaven.state.TimeLagRates;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -224,7 +226,7 @@ public final class LightSpeedDashAbility
                         user.getY(),
                         user.getZ(),
                         MadeInHeavenAddon.MIH_DASH_USER.get(),
-                        user.getSoundSource(),
+                        SoundSource.VOICE,
                         1.0F,
                         1.0F);
             }
@@ -362,22 +364,16 @@ public final class LightSpeedDashAbility
                 return;
             }
             Vec3 center = getBoundingBox().getCenter();
-            AABB around = new AABB(
-                    center.subtract(
-                            AFTERIMAGE_DAMAGE_RADIUS,
-                            AFTERIMAGE_DAMAGE_RADIUS,
-                            AFTERIMAGE_DAMAGE_RADIUS),
-                    center.add(
-                            AFTERIMAGE_DAMAGE_RADIUS,
-                            AFTERIMAGE_DAMAGE_RADIUS,
-                            AFTERIMAGE_DAMAGE_RADIUS));
+            AABB around = new AABB(center, center).inflate(
+                    AFTERIMAGE_DAMAGE_RADIUS
+                            * StandUserSize.stand(user).moveSizeScale());
             for (LivingEntity target :
                     level().getEntitiesOfClass(
                             LivingEntity.class,
                             around,
                             entity -> entity != user
                                     && entity.isAlive())) {
-                // 1.16: DamageSource.field_76377_j = GENERIC.
+                // LightSpeedDashGameTests requires the 1.16 afterimage's GENERIC hit to name neither attacker nor direct entity.
                 target.hurt(
                         level().damageSources().generic(), 1.0F);
             }

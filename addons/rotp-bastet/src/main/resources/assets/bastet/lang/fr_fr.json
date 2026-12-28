@@ -1,0 +1,9 @@
+{
+  "entity.bastet.bastet": "Bastet",
+  "stand.bastet.bastet": "Bastet",
+  "action.bastet.bastet_place_outlet": "Poser une prise",
+  "action.bastet.bastet_remove_outlet": "Retirer la prise",
+  "block.bastet.bastet_outlet": "Prise Bastet",
+  "bastet.ability.bastet_place_outlet": "Poser une prise",
+  "bastet.ability.bastet_remove_outlet": "Retirer la prise"
+}

@@ -11,8 +11,6 @@ import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Magnitude;
-import rotp.addons.twoh.overwrite.OverwriteStates;
-import rotp.addons.twoh.overwrite.ValueOverwrites;
 import rotp.addons.twoh.overwrite.RegistryAttributes;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
 
@@ -63,9 +61,8 @@ public final class CorpseAttributeLimits {
     }
 
     public static ResourceLocation relativeModifierId(ResourceLocation operation) {
-        String path = operation.getNamespace().equals(MOD_ID) ? operation.getPath()
-                : operation.getNamespace() + "/" + operation.getPath();
-        return id("ow/" + path);
+        return RegistryAttributes.modifierId(operation.getNamespace().equals(MOD_ID) ? operation.getPath()
+                : operation.getNamespace() + "/" + operation.getPath());
     }
 
     private static double clampRelative(LivingEntity target, OverwriteOperationDefinition definition, double magnitude,
@@ -74,10 +71,11 @@ public final class CorpseAttributeLimits {
         double min = declared.min();
         double max = declared.max();
         for (ResourceLocation attribute : definition.attributes()) {
-            AttributeInstance instance = attribute(target, attribute);
-            if (instance == null) {
+            AttributeInstance present = attribute(target, attribute);
+            if (present == null) {
                 return Double.NaN;
             }
+            AttributeInstance instance = RegistryAttributes.baseline(present);
             String key = canonicalKey(attribute);
             if (key == null) {
                 continue;
@@ -105,18 +103,13 @@ public final class CorpseAttributeLimits {
         }
         // Alternate data-pack operations share the same cap on their native contribution.
         // The product of existing total modifiers is common to all three operations and cancels out.
-        ResourceLocation replaced = relativeModifierId(definition.id());
         double base = instance.getBaseValue();
         for (var modifier : instance.getModifiers(Operation.ADD_VALUE).values()) {
-            if (!modifier.id().equals(replaced)) {
-                base += modifier.amount();
-            }
+            base += modifier.amount();
         }
         double multiplier = 1;
         for (var modifier : instance.getModifiers(Operation.ADD_MULTIPLIED_BASE).values()) {
-            if (!modifier.id().equals(replaced)) {
-                multiplier += modifier.amount();
-            }
+            multiplier += modifier.amount();
         }
         double actualSlope = switch (actual) {
             case ADD_VALUE -> multiplier;
@@ -140,49 +133,53 @@ public final class CorpseAttributeLimits {
             return input == RegistryAttributes.Input.TOGGLE && (magnitude == 0 || magnitude == 1) ? magnitude : Double.NaN;
         }
         if (input == RegistryAttributes.Input.TOGGLE) return Double.NaN;
-        var absolute = absoluteRange(target, attribute, instance, limits);
-        Bounds allowed = input == RegistryAttributes.Input.PERCENT ? percentRange(attribute, instance, absolute, limits) : absolute;
+        var absolute = absoluteRange(attribute, instance, limits);
+        Bounds allowed = input == RegistryAttributes.Input.PERCENT ? percentRange(instance, absolute) : absolute;
         double min = Math.max(definition.magnitude().min(), allowed.min());
         double max = Math.min(definition.magnitude().max(), allowed.max());
         return min <= max ? Math.clamp(magnitude, min, max) : Double.NaN;
     }
 
+    /** The percentages the author may write; without a being those of the attribute in general. */
     public static Bounds percentBounds(ServerPlayer author, @Nullable LivingEntity target, ResourceLocation attribute) {
-        return percentBounds(target, attribute, operation -> TwohCorpseLimits.limitsFor(author, operation));
+        var shared = percentBounds(target, attribute, operation -> TwohCorpseLimits.limitsFor(author, operation));
+        var entry = OverwriteDefinitions.current().operation(id("attr_percent"));
+        if (entry == null) return shared;
+        var declared = entry.magnitude();
+        return new Bounds(Math.clamp(shared.min(), declared.min(), declared.max()),
+                Math.clamp(shared.max(), declared.min(), declared.max()));
     }
 
     private static Bounds percentBounds(@Nullable LivingEntity target, ResourceLocation attribute,
             Function<ResourceLocation, Limits> limits) {
         var instance = target == null ? null : attribute(target, attribute);
-        return instance == null ? registryPercentRange(attribute, limits)
-                : percentRange(attribute, instance, absoluteRange(target, attribute, instance, limits), limits);
+        if (instance != null) return percentRange(instance, absoluteRange(attribute, instance, limits));
+        String key = canonicalKey(attribute);
+        // An amount in the attribute's own unit is no percentage without a being.
+        if (key == null || NATIVE_UNITS.contains(key)) return registryPercentRange(attribute, limits);
+        var range = range(key, limits);
+        return new Bounds(range.min(), range.max());
     }
 
     @Nullable
     public static Bounds absoluteBounds(ServerPlayer author, LivingEntity target, ResourceLocation attribute) {
         var instance = attribute(target, attribute);
         return instance == null ? null
-                : absoluteRange(target, attribute, instance, operation -> TwohCorpseLimits.limitsFor(author, operation));
+                : absoluteRange(attribute, instance, operation -> TwohCorpseLimits.limitsFor(author, operation));
     }
 
-    private static Bounds percentRange(ResourceLocation attribute, AttributeInstance instance, Bounds absolute,
-            Function<ResourceLocation, Limits> limits) {
+    private static Bounds percentRange(AttributeInstance instance, Bounds absolute) {
         if (RegistryAttributes.toggle(instance.getAttribute().value())) return new Bounds(0, 1);
-        var baseline = RegistryAttributes.baseline(instance, attribute);
+        var baseline = RegistryAttributes.baseline(instance);
         double up = RegistryAttributes.unit(baseline);
         double from = RegistryAttributes.referenceValue(baseline);
-        var registry = registryPercentRange(attribute, limits);
-        double min = Math.max(registry.min(), (absolute.min() - from) / up * 100);
-        double max = Math.min(registry.max(), (absolute.max() - from) / up * 100);
+        double min = (absolute.min() - from) / up * 100;
+        double max = (absolute.max() - from) / up * 100;
         // An outside modifier can put the baseline beyond our inscription bounds.
         return min <= max ? new Bounds(min, max) : new Bounds(0, 0);
     }
 
     private static Bounds registryPercentRange(ResourceLocation attribute, Function<ResourceLocation, Limits> limits) {
-        if (attribute.equals(ResourceLocation.withDefaultNamespace("generic.scale"))) {
-            var scale = range("scale", limits);
-            return new Bounds(scale.min(), scale.max());
-        }
         var defaults = limits.apply(id("attribute_registry_default"));
         var namespace = limits.apply(id("attribute_namespace/" + attribute.getNamespace()));
         var exact = limits.apply(id("attribute_id/" + attribute.getNamespace() + "/" + attribute.getPath()));
@@ -193,16 +190,12 @@ public final class CorpseAttributeLimits {
         return min <= max ? new Bounds(min, max) : new Bounds(0, 0);
     }
 
-    private static Bounds absoluteRange(LivingEntity target, ResourceLocation attribute, AttributeInstance instance,
+    /** The values an attribute may end with, whatever entry wrote them; for the size with the inscribed size in them. */
+    private static Bounds absoluteRange(ResourceLocation attribute, AttributeInstance instance,
             Function<ResourceLocation, Limits> limits) {
         if (RegistryAttributes.toggle(instance.getAttribute().value())) return new Bounds(0, 1);
-        var probe = RegistryAttributes.baseline(instance, attribute);
-        // The native baseline includes equipment and unrelated modifiers. Earlier TWOH writes cannot move the bounds.
-        for (var record : OverwriteStates.records(target)) {
-            if (record.handler() == Handler.ATTRIBUTE) {
-                probe.removeModifier(relativeModifierId(record.operation()));
-            }
-        }
+        // The natural value includes equipment and unrelated modifiers. An earlier write of ours cannot move the bounds.
+        var probe = RegistryAttributes.baseline(instance);
         String key = canonicalKey(attribute);
         if (key == null) {
             var range = registryPercentRange(attribute, limits);

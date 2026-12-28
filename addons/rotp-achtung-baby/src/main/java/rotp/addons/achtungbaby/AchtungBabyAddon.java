@@ -31,6 +31,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -40,7 +41,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @Mod(AchtungBabyAddon.MOD_ID)
 public final class AchtungBabyAddon {
     public static final String MOD_ID = "rotp_ab";
-    public static final String NETWORK_PROTOCOL_VERSION = "1";
+    public static final String NETWORK_PROTOCOL_VERSION = "2";
 
     public static final String ITEM_INVISIBILITY_NAME =
             "item_invisibility";
@@ -177,6 +178,9 @@ public final class AchtungBabyAddon {
         ATTACHMENTS.register(modEventBus);
         modEventBus.addListener(AchtungBabyGameEvents::registerAttributes);
         modEventBus.addListener(AchtungBabyAddon::registerPayloads);
+        if (net.neoforged.fml.ModList.get().isLoaded("rotp_anubis")) {
+            modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(AnubisBond::register));
+        }
     }
 
     public static ResourceLocation id(String path) {

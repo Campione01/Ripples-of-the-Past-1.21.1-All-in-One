@@ -4,6 +4,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.powersystem.ability.AbilityId;
@@ -91,26 +92,28 @@ public final class HighwayStarSeizeAbility extends StandEntityHeavyPunchAbility 
                 setTaskTarget(aimed);
             }
             Vec3 look = user.getLookAngle();
+            float size = StandUserSize.of(stand).moveSizeScale();
+            double range = RANGE * size;
             Vec3 start = stand.position().add(0.0, stand.getBbHeight() * 0.5, 0.0);
             if (aimed.getType() == ActionTarget.TargetType.ENTITY
                     && aimed.getEntity() instanceof LivingEntity living
                     && living != user && living != stand && living.isAlive()
                     && !(living instanceof HighwayStarSoleEntity)) {
                 Vec3 toTarget = living.position().subtract(start);
-                if (toTarget.length() <= RANGE && toTarget.normalize().dot(look) >= 0.3) {
+                if (toTarget.length() <= range && toTarget.normalize().dot(look) >= 0.3) {
                     triggerSeize(level, stand, user, living);
                     return;
                 }
             }
 
             List<LivingEntity> targets = level.getEntitiesOfClass(LivingEntity.class,
-                    stand.getBoundingBox().inflate(RANGE),
+                    stand.getBoundingBox().inflate(range),
                     e -> e != user && e != stand && e.isAlive() && !(e instanceof HighwayStarSoleEntity));
             LivingEntity best = null;
             double bestDist = Double.MAX_VALUE;
             for (LivingEntity target : targets) {
                 Vec3 toTarget = target.position().subtract(start);
-                if (!(toTarget.length() > RANGE) && !(toTarget.normalize().dot(look) < 0.3)) {
+                if (!(toTarget.length() > range) && !(toTarget.normalize().dot(look) < 0.3)) {
                     double d = toTarget.lengthSqr();
                     if (d < bestDist) {
                         bestDist = d;
@@ -126,9 +129,10 @@ public final class HighwayStarSeizeAbility extends StandEntityHeavyPunchAbility 
             BlockPos center = stand.blockPosition();
             BlockPos bestBlock = null;
             double bestBlockDist = Double.MAX_VALUE;
-            for (int x = -2; x <= 2; x++) {
-                for (int y = -1; y <= 2; y++) {
-                    for (int z = -2; z <= 2; z++) {
+            int across = Math.round(2 * size);
+            for (int x = -across; x <= across; x++) {
+                for (int y = -Math.round(size); y <= across; y++) {
+                    for (int z = -across; z <= across; z++) {
                         BlockPos pos = center.offset(x, y, z);
                         BlockState state = level.getBlockState(pos);
                         if (!state.isAir() && !(state.getDestroySpeed(level, pos) < 0.0F)) {
@@ -136,7 +140,7 @@ public final class HighwayStarSeizeAbility extends StandEntityHeavyPunchAbility 
                                     pos.getX() + 0.5 - stand.getX(),
                                     pos.getY() + 0.5 - stand.getY(),
                                     pos.getZ() + 0.5 - stand.getZ());
-                            if (!(toBlock.length() > RANGE) && !(toBlock.normalize().dot(look) < 0.3)) {
+                            if (!(toBlock.length() > range) && !(toBlock.normalize().dot(look) < 0.3)) {
                                 double d = toBlock.lengthSqr();
                                 if (d < bestBlockDist) {
                                     bestBlockDist = d;

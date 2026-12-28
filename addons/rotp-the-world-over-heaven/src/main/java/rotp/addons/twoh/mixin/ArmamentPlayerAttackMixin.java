@@ -15,14 +15,12 @@ abstract class ArmamentPlayerAttackMixin {
     @WrapOperation(method = "attack", at = @At(value = "INVOKE", target =
             "Lnet/minecraft/world/entity/Entity;hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z"))
     private boolean twoh$directHit(Entity target, DamageSource source, float amount, Operation<Boolean> original) {
-        DamageSource routed = TwohTrueDamage.forDirectAttack(target, source);
-        return routed != null && original.call(target, routed, amount);
+        return TwohTrueDamage.directHit(target, source, amount, original);
     }
 
     @WrapOperation(method = "attack", at = @At(value = "INVOKE", target =
             "Lnet/minecraft/world/entity/LivingEntity;hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z"))
     private boolean twoh$sweepHit(LivingEntity target, DamageSource source, float amount, Operation<Boolean> original) {
-        DamageSource routed = TwohTrueDamage.forDirectAttack(target, source);
-        return routed != null && original.call(target, routed, amount);
+        return TwohTrueDamage.directHit(target, source, amount, original);
     }
 }

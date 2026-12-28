@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.core.JojoRegistries;
@@ -460,6 +461,10 @@ public final class KillerQueenAddon {
                             + "Stand-power action slot and the Stand action "
                             + "port slot.");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1)) {
+            throw new IllegalStateException(
+                    "RotP Killer Queen requires the core's Saint's Corpse holders (saint_corpse_holders_v1).");
+        }
 
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
@@ -477,6 +482,8 @@ public final class KillerQueenAddon {
         modEventBus.addListener(rotp.addons.killerqueen.entity.BubbleBombSettings::onConfigReload);
         modEventBus.addListener(
                 KillerQueenEvents::registerAttributes);
+        LivingHandUseBlockers.registerItemUse(id("bites_the_dust_hold"),
+                (entity, hand) -> BitesTheDustService.isHeldStill(entity));
     }
 
     public static ResourceLocation id(String path) {
@@ -580,7 +587,7 @@ public final class KillerQueenAddon {
                 id("bites_the_dust_hold"),
                 (ability, context, user) ->
                         user instanceof net.minecraft.server.level.ServerPlayer player
-                                && BitesTheDustService.isHeldStill(player.getServer())
+                                && BitesTheDustService.isHeldStill(player)
                                 ? ConditionCheck.NEGATIVE
                                 : null);
         event.enqueueWork(BitesTheDustService::registerHistoryParticipant);

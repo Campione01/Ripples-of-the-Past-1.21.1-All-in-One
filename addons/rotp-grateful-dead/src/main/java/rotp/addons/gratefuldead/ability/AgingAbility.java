@@ -3,6 +3,7 @@ package rotp.addons.gratefuldead.ability;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
@@ -37,6 +38,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -130,7 +132,8 @@ public final class AgingAbility extends EntityActionAbility {
 
     @Override
     public ActionAnimIdentifier getEntityAnim(EntityActionInstance action) {
-        return null;
+        return mode == Mode.TOUCH || mode == Mode.AURA
+                ? ActionAnimIdentifier.getOrCreate("aging", false) : null;
     }
 
     @Override
@@ -250,8 +253,11 @@ public final class AgingAbility extends EntityActionAbility {
                             StandPrecisionRay.reach(user, stand), true);
             target = target.resolveEntityId(level);
         }
+        double reach = Mth.square(StandUserSize.stand(user).reachScale());
         return ActionTargetRange.isTargetWithinRange(
-                stand != null ? stand : user, target, level)
+                stand != null ? stand : user, target, level,
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * reach,
+                ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ * reach)
                 ? target
                 : ActionTarget.EMPTY;
     }
@@ -353,6 +359,12 @@ public final class AgingAbility extends EntityActionAbility {
         }
 
         @Override
+        public boolean posesItsStand() {
+            // The user's Stand-power slot only drives the summoned model when it opts in.
+            return getEntityAnim() != null;
+        }
+
+        @Override
         public void onButtonStopHold() {
             if (mode == Mode.TOUCH || mode == Mode.SELF) {
                 startRecovery();
@@ -425,7 +437,8 @@ public final class AgingAbility extends EntityActionAbility {
                 return;
             }
             Vec3 eye = user.getEyePosition();
-            Vec3 end = eye.add(user.getViewVector(1.0F).scale(REMOVE_RANGE));
+            Vec3 end = eye.add(user.getViewVector(1.0F)
+                    .scale(REMOVE_RANGE * StandUserSize.stand(user).rangeScale()));
             BlockHitResult block = level.clip(new ClipContext(
                     eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, user));
             Vec3 reach = block.getType() == HitResult.Type.MISS ? end : block.getLocation();

@@ -1,5 +1,6 @@
 package rotp.addons.killerqueen.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.client.sound.sounds.EntityStoppableSoundInstance;
@@ -257,7 +258,8 @@ public final class PrimaryBombDetonateAbility
                     14.0D
                             * target.getBbHeight()
                             * width
-                            * width);
+                            * width)
+                    * StandUserSize.stand(user).moveSizeScale();
             level().explode(
                     user,
                     target.getX(),

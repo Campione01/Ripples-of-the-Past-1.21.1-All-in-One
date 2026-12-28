@@ -1,0 +1,13 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold",
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/scabbard"},
+  "children": {
+    "hilt": {"parent": "rotp_anubis:item/antique_sword/hilt"},
+    "stub": {"parent": "rotp_anubis:item/antique_sword/stub"},
+    "scabbard": {
+      "parent": "rotp_anubis:item/antique_sword/scabbard",
+      "transform": {"rotation": {"z": 0.5337}, "origin": [-6.209813, 0.138584, 0.5]}
+    }
+  }
+}

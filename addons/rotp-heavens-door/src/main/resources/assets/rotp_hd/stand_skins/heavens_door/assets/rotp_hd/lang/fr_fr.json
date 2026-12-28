@@ -1,0 +1,16 @@
+{
+  "ability.rotp_hd.heavens_door_turn_into_a_book": "Changer en livre",
+  "ability.rotp_hd.heavens_door_barrage": "Rafale de Heaven's Door",
+  "ability.rotp_hd.heavens_door_finisher_punch": "Coup final de Heaven's Door",
+  "ability.rotp_hd.heavens_door_block": "Blocage",
+  "ability.rotp_hd.heavens_door_open_book": "Lire le livre",
+  "ability.rotp_hd.heavens_door_remove_book": "Retirer le livre",
+  "ability.rotp_hd.heavens_door_tear_out_a_page": "Arracher une page",
+  "ability.rotp_hd.heavens_door_return_pages": "Rendre une page",
+  "rotp_hd.message.no_owned_book": "Aucune personne transformée en livre par vous n'est à portée",
+  "rotp_hd.message.no_page_to_return": "Tenez une page arrachée près de celui dont elle provient",
+  "rotp_hd.message.cannot_tear_page": "Impossible d'arracher une page à cette cible",
+  "jojo.message.action_condition.no_page": "Il vous faut une page en main.",
+  "rotp_hd.message.book_snapshot": "%1$s | Vie %2$s/%3$s | Âge %4$ss | Taille %5$s x %6$s | Stand %7$s | Pages %8$s | %9$s s restantes",
+  "subtitles.rotp_hd.heavens_door_write_command": "Heaven's Door a écrit quelque chose"
+}

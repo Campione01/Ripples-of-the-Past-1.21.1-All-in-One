@@ -32,17 +32,15 @@ public final class SaintCorpseEyeBundleItem extends SaintCorpseItem {
 
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
-        ItemStack stack = player.getItemInHand(hand);
         if (!player.isShiftKeyDown()) {
-            player.startUsingItem(hand);
-            return InteractionResultHolder.consume(stack);
+            return SaintCorpsePartItem.startAbsorbing(player, hand);
         }
+        ItemStack stack = player.getItemInHand(hand);
         if (!(player instanceof ServerPlayer serverPlayer)) return InteractionResultHolder.success(stack);
         if (!D4CCorpseRegistry.get(serverPlayer.server).splitEyes(serverPlayer, hand)) {
             player.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.eye_bundle_invalid"), true);
             return InteractionResultHolder.fail(stack);
         }
-        player.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.eye_bundle_split"), true);
         return InteractionResultHolder.consume(player.getItemInHand(hand));
     }
 

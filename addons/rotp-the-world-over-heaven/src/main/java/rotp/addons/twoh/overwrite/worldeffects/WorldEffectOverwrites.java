@@ -15,14 +15,13 @@ import rotp.addons.twoh.RealityOverwriteEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.net.OverwriteWire.ResultCode;
+import rotp.addons.twoh.overwrite.HostileWrites;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.core.api.stand.WorldEffects;
 
 /** C8 dimension-effect targets, resolved and committed on the server thread. */
 public final class WorldEffectOverwrites {
-    public static final int CHARGE_TICKS = 40;
-
     private static volatile BooleanSupplier enabled = () -> true;
 
     private WorldEffectOverwrites() {}
@@ -31,11 +30,6 @@ public final class WorldEffectOverwrites {
         var previous = enabled;
         enabled = Objects.requireNonNull(allowWorldEffectOverwrite);
         return previous;
-    }
-
-    /** Called for a charge containing at least one world effect operation. */
-    public static int chargeTicks(boolean mixed, int otherRequiredTicks) {
-        return mixed ? Math.max(CHARGE_TICKS, otherRequiredTicks) : CHARGE_TICKS;
     }
 
     public enum Action {
@@ -100,6 +94,9 @@ public final class WorldEffectOverwrites {
         var current = find(player, lock).orElse(null);
         if (current == null) {
             return Selection.refused(Code.TARGET_LOST);
+        }
+        if (current.owner() != null && HostileWrites.hasWholeCorpse(player, current.owner())) {
+            return Selection.refused(Code.PROTECTED);
         }
         if (!Double.isFinite(value) || (action == Action.CANCEL && value != 0)) {
             return Selection.refused(Code.WRONG_TARGET);
@@ -197,7 +194,7 @@ public final class WorldEffectOverwrites {
         return switch (code) {
             case TARGET_LOST -> ResultCode.TARGET_LOST;
             case OUT_OF_REACH -> ResultCode.OUT_OF_REACH;
-            case DISABLED, CORPSE_PART_REQUIRED, CORPSE_SPINE_AND_THREE_REQUIRED, CORPSE_ALL_NINE_REQUIRED ->
+            case PROTECTED, DISABLED, CORPSE_PART_REQUIRED, CORPSE_SPINE_AND_THREE_REQUIRED, CORPSE_ALL_NINE_REQUIRED ->
                     ResultCode.REFUSED_PROTECTED;
             default -> ResultCode.REFUSED;
         };

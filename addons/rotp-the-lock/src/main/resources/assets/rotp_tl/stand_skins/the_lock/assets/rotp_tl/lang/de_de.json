@@ -1,0 +1,5 @@
+{
+  "rotp_tl.ability.the_lock_set_lock": "Schloss anlegen",
+  "rotp_tl.ability.the_lock_remove_lock": "Schloss entfernen",
+  "rotp_tl.ability.the_lock_check_target": "Ziel prüfen"
+}

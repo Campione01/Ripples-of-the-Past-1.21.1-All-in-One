@@ -1,0 +1,19 @@
+{
+  "entity.cmoon_rm.cmoon": "C-MOON（リイマジンド）",
+  "stand.cmoon_rm.cmoon": "C-MOON（リイマジンド）",
+  "cmoon_rm.ability.punch": "裏返しパンチ",
+  "cmoon_rm.ability.barrage": "裏返しラッシュ",
+  "cmoon_rm.ability.heavy_punch": "強打撃",
+  "cmoon_rm.ability.heavy_charged": "チャージ強パンチ",
+  "cmoon_rm.ability.finisher_punch": "フィニッシュパンチ",
+  "cmoon_rm.ability.guard": "ガード",
+  "cmoon_rm.ability.gravity_change": "重力方向変更",
+  "effect.cmoon_rm.arms_inversion": "腕の裏返し",
+  "cmoon_rm.subtitle.summon": "C-MOONが出現",
+  "cmoon_rm.subtitle.unsummon": "C-MOONが退く",
+  "cmoon_rm.subtitle.barrage": "C-MOONの連打",
+  "cmoon_rm.subtitle.gravity_shift": "重力が変化",
+  "jojo_ripples.skill.cmoon.gravity_change.desc": "C-MOONは使用者が向いている方向へ重力を傾けるか、通常の重力へ戻す。",
+  "jojo_ripples.skill.cmoon.gravity_change.controls": "特殊能力／%s：通常重力に戻す",
+  "cmoon_rm.ability.manual_control": "手動操作"
+}

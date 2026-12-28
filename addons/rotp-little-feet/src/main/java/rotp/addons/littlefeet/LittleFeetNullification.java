@@ -31,7 +31,7 @@ public final class LittleFeetNullification {
     public static void onOthers(StandNullificationEvent.Others event) {
         ServerLevel level = event.getLevel();
         for (LivingEntity creature : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                living -> living.isAlive() && !event.isCaster(living))) {
+                living -> living.isAlive() && (living == event.getTarget() || !event.isCaster(living)))) {
             if (LittleFeetScaleService.releaseResizedByOthers(creature, id -> event.isCaster(id))) {
                 moveOutOfWalls(level, creature);
             }

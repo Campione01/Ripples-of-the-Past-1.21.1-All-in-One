@@ -13,6 +13,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.WorldRenderBuffers;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.client.TuskSceneIndex;
 import rotp.addons.tusk.client.fx.PixelFx;
@@ -35,7 +36,7 @@ public final class ScratchCutSheet {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+        if (!WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();

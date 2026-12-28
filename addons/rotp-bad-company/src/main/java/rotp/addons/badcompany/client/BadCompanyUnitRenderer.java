@@ -56,8 +56,9 @@ abstract class BadCompanyUnitRenderer<
             boolean bodyVisible,
             boolean translucent,
             boolean glowing) {
-        return ModRenderTypes.standTranslucentCull(
-                getTextureLocation(entity));
+        return ModRenderTypes.asStandCrowd(
+                ModRenderTypes.standTranslucentCull(
+                        getTextureLocation(entity)));
     }
 
     @Override

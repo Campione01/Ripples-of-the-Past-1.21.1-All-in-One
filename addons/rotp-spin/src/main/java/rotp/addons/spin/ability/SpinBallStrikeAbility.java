@@ -10,9 +10,13 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import rotp.addons.spin.cholla.ChollaBlockEntity;
+import rotp.addons.spin.cholla.ChollaSpin;
+import rotp.addons.spin.config.ChollaConfig;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.addons.spin.power.SpinStrike;
+import rotp.core.api.damage.LimitBreakingHits;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -44,8 +48,18 @@ public final class SpinBallStrikeAbility extends SpinActionAbility {
         if (!hasEnergy(player, SpinConfig.STRIKE_ENERGY_COST.get())) {
             return ConditionCheck.createNegative("no_energy_spin");
         }
-        return bodyOf(player, LivingComponentAction.getAimTarget(player)) != null
+        var aim = player.isLocalPlayer() ? null : LivingComponentAction.getAim(player);
+        ActionTarget target = aim != null ? aim.standAttackTarget(player) : LivingComponentAction.getAimTarget(player);
+        return bodyOf(player, target) != null || cholla(player, target) != null
                 ? ConditionCheck.POSITIVE : ConditionCheck.NEGATIVE;
+    }
+
+    @Nullable
+    private static ChollaBlockEntity cholla(Player player, ActionTarget target) {
+        return target != null && target.getType() == ActionTarget.TargetType.BLOCK
+                && ChollaConfig.SPIN.get() && ChollaConfig.SPIN_ENABLED.get() && ChollaConfig.ENABLED.get()
+                && HitResultUtil.isTargetWithinRange(target, player, player.level(), SpinConfig.STRIKE_REACH.get(), 0)
+                && player.level().getBlockEntity(target.getBlockPos()) instanceof ChollaBlockEntity plant ? plant : null;
     }
 
     @Nullable
@@ -59,7 +73,7 @@ public final class SpinBallStrikeAbility extends SpinActionAbility {
                 : selected instanceof LivingEntity living ? living : null;
         return body != null && body.level() == player.level() && body.isAlive() && !body.is(player) && !body.isSpectator()
                 && (!(body instanceof Player victim) || player.canHarmPlayer(victim))
-                && (player.level().isClientSide() || player.hasLineOfSight(selected)) ? body : null;
+                && (player.level().isClientSide() || player.hasLineOfSight(target.getEntity())) ? body : null;
     }
 
     public static final class StrikeAction extends EntityActionInstance {
@@ -68,10 +82,13 @@ public final class SpinBallStrikeAbility extends SpinActionAbility {
         }
 
         @Override
+        protected boolean usesStandAttackContacts() {
+            return true;
+        }
+
+        @Override
         public void onActionSet(EntityActionInstance previousAction) {
-            if (getPowerUser() instanceof Player player) {
-                captureActionTargetFromAim(player);
-            }
+            if (getPowerUser() instanceof Player player) captureActionTargetFromAim(player);
         }
 
         @Override
@@ -80,21 +97,36 @@ public final class SpinBallStrikeAbility extends SpinActionAbility {
                     || !(ability instanceof SpinBallStrikeAbility strike)) {
                 return;
             }
-            LivingEntity body = bodyOf(player, getActionTargetSnapshot(server));
+            ActionTarget target = getActionTargetSnapshot(server);
+            LivingEntity body = bodyOf(player, target);
+            ChollaBlockEntity plant = cholla(player, target);
             InteractionHand hand = SteelBallItem.handWithBall(player, false);
-            if (body == null || hand == null || !spend(player, SpinConfig.STRIKE_ENERGY_COST.get())) {
+            if ((body == null && plant == null) || hand == null) return;
+            double cost = SpinConfig.STRIKE_ENERGY_COST.get();
+            boolean chipped = SteelBallItem.isChipped(player.getItemInHand(hand));
+            if (plant != null) {
+                // A plant that is resting, empty or already winding up a stronger volley costs nothing.
+                if (!hasEnergy(player, cost) || !ChollaSpin.strike(server, plant, player, chipped)) return;
+                spend(player, cost);
+                strike.beginCooldown(player, SpinConfig.STRIKE_COOLDOWN_TICKS.get());
+                player.swing(hand, true);
                 return;
             }
-            strike.beginCooldown(player, SpinConfig.STRIKE_COOLDOWN_TICKS.get());
-            boolean chipped = SteelBallItem.isChipped(player.getItemInHand(hand));
             double penalty = SpinConfig.STRIKE_CHIPPED_MULTIPLIER.get();
             float damage = (float) SpinStrike.scaled(SpinConfig.STRIKE_DAMAGE.get(), chipped, penalty);
-            if (damage > 0) {
-                body.hurt(server.damageSources().playerAttack(player), damage);
+            // A Stand redirects the strike to its user. A body part forwards its own damage.
+            Entity contact = target.getMainEntity() instanceof StandEntity ? body : target.getEntity();
+            if (contact != body && damage > 0) {
+                if (!hasEnergy(player, cost) || !LimitBreakingHits.hurt(contact, server.damageSources().playerAttack(player), damage)) return;
+            }
+            if (!spend(player, cost)) return;
+            strike.beginCooldown(player, SpinConfig.STRIKE_COOLDOWN_TICKS.get());
+            if (contact == body && damage > 0) {
+                LimitBreakingHits.hurt(body, server.damageSources().playerAttack(player), damage);
             }
             double knockback = SpinStrike.scaled(SpinConfig.STRIKE_KNOCKBACK.get(), chipped, penalty);
             if (knockback > 0) {
-                body.knockback(knockback, player.getX() - body.getX(), player.getZ() - body.getZ());
+                body.knockback(knockback, player.getX() - contact.getX(), player.getZ() - contact.getZ());
                 double lift = SpinStrike.scaled(SpinConfig.STRIKE_LIFT.get(), chipped, penalty);
                 Vec3 motion = body.getDeltaMovement();
                 body.setDeltaMovement(motion.x, SpinStrike.liftedY(motion.y, lift), motion.z);
@@ -102,11 +134,11 @@ public final class SpinBallStrikeAbility extends SpinActionAbility {
                 body.hurtMarked = true;
             }
             player.swing(hand, true);
-            server.sendParticles(ParticleTypes.CRIT, body.getX(), body.getY(0.5), body.getZ(),
-                    14, body.getBbWidth() * 0.4, body.getBbHeight() * 0.3, body.getBbWidth() * 0.4, 0.3);
-            server.sendParticles(ParticleTypes.ENCHANTED_HIT, body.getX(), body.getY(0.5), body.getZ(),
-                    8, body.getBbWidth() * 0.3, body.getBbHeight() * 0.3, body.getBbWidth() * 0.3, 0.1);
-            server.playSound(null, body, SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, 1, chipped ? 0.8F : 1.1F);
+            server.sendParticles(ParticleTypes.CRIT, contact.getX(), contact.getY(0.5), contact.getZ(),
+                    14, contact.getBbWidth() * 0.4, contact.getBbHeight() * 0.3, contact.getBbWidth() * 0.4, 0.3);
+            server.sendParticles(ParticleTypes.ENCHANTED_HIT, contact.getX(), contact.getY(0.5), contact.getZ(),
+                    8, contact.getBbWidth() * 0.3, contact.getBbHeight() * 0.3, contact.getBbWidth() * 0.3, 0.1);
+            server.playSound(null, contact, SoundEvents.PLAYER_ATTACK_KNOCKBACK, SoundSource.PLAYERS, 1, chipped ? 0.8F : 1.1F);
         }
     }
 }

@@ -7,6 +7,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.annotation.Nullable;
 
+import org.joml.Vector3f;
+
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -88,14 +90,13 @@ final class ScaryDinosaurArt {
         return null;
     }
 
+    /**
+     * A possessed size model's own clips, if one is ever authored; without them it plays its own idle, walk and attack.
+     * The self form's clips are the medium donor clips renamed onto the flat self-form rig: on the medium rig they miss
+     * its leg groups and on the large one they tear the tail.
+     */
     static ResourceLocation controlledAnimations(ScaryDinosaurType type) {
         return id(assetName(type) + "_controlled");
-    }
-
-    @Nullable
-    static ResourceLocation sharedControlledAnimations(ScaryDinosaurType type) {
-        // The shared idle and walk both key the last tail link, which the small rig lacks.
-        return type == ScaryDinosaurType.SMALL ? null : SELF_FORM_ANIMATIONS;
     }
 
     private static ResourceLocation id(String path) {
@@ -138,20 +139,54 @@ final class ScaryDinosaurArt {
         stack.popPose();
     }
 
-    /** The head (tou) and the first neck bone (bozi...) on its way to the trunk; null where the rig has none. */
-    record LookBones(@Nullable ModelPart neck, @Nullable ModelPart head) {}
+    /**
+     * The head (tou) and the first neck bone (bozi...) on its way to the trunk; null where the rig has none. A flat rig
+     * (head, neck and trunk side by side) has its neck beside the head and the joints its look turns them about.
+     */
+    record LookBones(@Nullable ModelPart neck, @Nullable ModelPart head, @Nullable FlatJoints flat) {}
+
+    /**
+     * Where a flat rig's neck meets its trunk and its head meets its neck, each in the space of the part that carries it
+     * (the joint less that part's pivot, model part units, y down), so the joint moves with that part as a clip poses it.
+     */
+    record FlatJoints(ModelPart trunk, Vector3f neckOnTrunk, Vector3f headOnNeck) {}
 
     private static final String HEAD = "\u5934";
     private static final String NECK = "\u8116\u5b50";
+    private static final String TRUNK = "\u8eab\u4f53";
+    /**
+     * The flat rigs' joints, found where the parts' cubes meet at rest (Blockbench, y up): the self form's neck on the
+     * trunk at (1, 37.19, -1.99) and head on the neck at (1, 48.38, -12.66), both parts pivoting at (0, 26, 0); the
+     * medium's at (1, 37.19, -1.99) on the trunk pivoting at (1, 34.08847, 7.46641) and (1, 48.2, -12.33) on the neck
+     * pivoting at (0.66667, 35.33325, -5.64093).
+     */
+    private static final Map<ResourceLocation, Vector3f[]> FLAT_JOINTS = Map.of(
+            SELF_FORM_ANIMATIONS, new Vector3f[] {new Vector3f(1.0F, -11.19F, -1.99F), new Vector3f(1.0F, -22.38F, -12.66F)},
+            id("dinosaur"), new Vector3f[] {new Vector3f(0.0F, -3.10153F, -9.45641F),
+                    new Vector3f(0.33333F, -12.86675F, -6.68907F)});
 
     static LookBones lookBones(ModelPart root) {
         List<ModelPart> path = new java.util.ArrayList<>();
         List<String> names = new java.util.ArrayList<>();
-        if (!pathTo(root, HEAD, path, names)) return new LookBones(null, null);
+        if (!pathTo(root, HEAD, path, names)) return new LookBones(null, null, null);
         for (int index = 0; index < names.size() - 1; index++) {
-            if (names.get(index).startsWith(NECK)) return new LookBones(path.get(index), path.getLast());
+            if (names.get(index).startsWith(NECK)) return new LookBones(path.get(index), path.getLast(), null);
         }
-        return new LookBones(null, path.getLast());
+        return new LookBones(null, path.getLast(), null);
+    }
+
+    /** A model's look bones; a flat rig with known joints (the self form, the medium) turns about them. */
+    static LookBones lookBones(ModelPart root, ResourceLocation model) {
+        LookBones look = lookBones(root);
+        Vector3f[] joints = FLAT_JOINTS.get(model);
+        if (joints == null || look.neck() != null || look.head() == null) return look;
+        List<ModelPart> path = new java.util.ArrayList<>();
+        pathTo(root, HEAD, path, new java.util.ArrayList<>());
+        ModelPart parent = path.size() > 1 ? path.get(path.size() - 2) : root;
+        ModelPart neck = parent.children.get(NECK);
+        ModelPart trunk = parent.children.get(TRUNK);
+        if (neck == null || trunk == null) return look;
+        return new LookBones(neck, look.head(), new FlatJoints(trunk, joints[0], joints[1]));
     }
 
     private static boolean pathTo(ModelPart part, String name, List<ModelPart> path, List<String> names) {
@@ -171,9 +206,8 @@ final class ScaryDinosaurArt {
 
     @Nullable
     static RotpAnimDefinition clip(ActionAnimIdentifier name, @Nullable AnimationSet own,
-            @Nullable AnimationSet controlled, @Nullable AnimationSet sharedControlled) {
+            @Nullable AnimationSet controlled) {
         RotpAnimDefinition clip = controlled != null ? controlled.getNamedAnim(name) : null;
-        if (clip == null && sharedControlled != null) clip = sharedControlled.getNamedAnim(name);
         if (clip == null && own != null) clip = own.getNamedAnim(name);
         return clip;
     }

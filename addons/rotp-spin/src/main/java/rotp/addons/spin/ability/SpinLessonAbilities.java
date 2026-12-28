@@ -29,6 +29,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.RangedAttackMob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
+import rotp.addons.spin.cholla.ChollaLessons;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.power.SpinBrace;
 import rotp.addons.spin.power.SpinData;
@@ -194,8 +195,12 @@ public final class SpinLessonAbilities {
                     return;
                 }
                 int interval = SpinConfig.HEALING_INTERVAL_TICKS.get();
-                if (++held % interval != 0) return;
+                boolean healingTick = ++held % interval == 0;
+                if (!healingTick && held != 1) return;
                 LivingEntity patient = patient(user);
+                // A normal snag lasts just one healing interval. Treat it on the first paid tick too.
+                ChollaLessons.cure(patient);
+                if (!healingTick) return;
                 BlockPos water = findWater(server, patient, SpinConfig.HEALING_XRAY_WATER_RADIUS.get());
                 float amount = SpinConfig.HEALING_AMOUNT.get().floatValue();
                 if (water != null) {
@@ -273,7 +278,8 @@ public final class SpinLessonAbilities {
             ConditionCheck check = super.checkSpecificConditions(context);
             if (!check.isPositive()) return check;
             LivingEntity user = context.getUser();
-            if (SpinGoldenReferences.observe(user)) return energyCheck(user, SpinGoldenReferences.COST);
+            var reference = SpinGoldenReferences.reference(user);
+            if (reference != null) return energyCheck(user, reference.cost());
             ConditionCheck hands = hands(user);
             return hands.isPositive() ? energyCheck(user, SpinConfig.HAND_FRAME_ENERGY_PER_TICK.get()) : hands;
         }
@@ -298,12 +304,14 @@ public final class SpinLessonAbilities {
             public void actionTick() {
                 if (!(level() instanceof ServerLevel server) || getPhase() != ActionPhase.PERFORM || completed) return;
                 LivingEntity user = getPowerUser();
-                if (held == 0 && user instanceof ServerPlayer player && ability instanceof GoldenFrame frame
-                        && SpinGoldenReferences.tryCalibrate(player)) {
-                    frame.beginCooldown(player, SpinGoldenReferences.COOLDOWN_TICKS);
-                    signal(server, player, SpinGoldenReferences.DURATION_TICKS);
-                    stop();
-                    return;
+                if (held == 0 && user instanceof ServerPlayer player && ability instanceof GoldenFrame frame) {
+                    var calibration = SpinGoldenReferences.calibrate(player);
+                    if (calibration != null) {
+                        frame.beginCooldown(player, calibration.cooldownTicks());
+                        signal(server, player, calibration.durationTicks());
+                        stop();
+                        return;
+                    }
                 }
                 if (user == null || !hands(user).isPositive() || !spend(user, SpinConfig.HAND_FRAME_ENERGY_PER_TICK.get())) {
                     stop();

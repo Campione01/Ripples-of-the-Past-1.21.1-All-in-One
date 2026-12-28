@@ -1,12 +1,18 @@
 package rotp.addons.whitesnake.buffdisc;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.stand.SaintCorpseHolders;
+import rotp.core.core.SaintCorpseRescue;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.util.functions.ItemUtil;
 
 import rotp.addons.whitesnake.WhitesnakeAddon;
@@ -185,14 +191,17 @@ public final class DiscItem extends Item {
             int amplifier,
             int duration) {
         if (DiscEffectData.INSTANT_KILL.equals(effectId)) {
-            DamageSource source = target.damageSources().fellOutOfWorld();
-            target.hurt(source, Float.MAX_VALUE);
-            if (target.isAlive()) {
+            boolean whole = SaintCorpseHolders.isStandUserWithAll(target);
+            LivingEntity struck = whole ? StandUtil.getStandUser(target) : target;
+            DamageSource source = SaintCorpseHolders.asAttack(struck.damageSources().fellOutOfWorld());
+            var rescued = SaintCorpseRescue.watchRescue(struck);
+            struck.hurt(source, Float.MAX_VALUE);
+            if (struck.isAlive() && !rescued.getAsBoolean()) {
                 // PATCH1 forced the kill when the damage did not take
-                target.setHealth(0.0F);
-                target.die(source);
+                struck.setHealth(0.0F);
+                struck.die(source);
             }
-            target.deathTime = 0;
+            struck.deathTime = 0;
         }
         else if (DiscEffectData.EXPLOSION.equals(effectId)) {
             WhitesnakeAddon.buffDiscState(target).scheduleExplosion(
@@ -224,25 +233,26 @@ public final class DiscItem extends Item {
         UUID owner = state.takeExplosionOwner();
         Player user = owner != null ? entity.level().getPlayerByUUID(owner) : null;
         try (var running = StandDamageContext.enter(WhitesnakeAddon.hasWhitesnakePower(user) ? StandPower.get(user) : null)) {
-            explode(entity, power);
+            explode(entity, power, user);
         }
     }
 
-    private static void explode(LivingEntity entity, float power) {
-        DamageSource source = entity.damageSources().generic();
+    private static void explode(LivingEntity entity, float power, Player user) {
+        DamageSource source = Elements.source(entity, DamageTypes.GENERIC, user, user);
         entity.hurt(source, power * 3.0F);
         entity.setDeltaMovement(new Vec3(
                 (entity.getRandom().nextDouble() - 0.5D) * power * 0.4D,
                 power * 0.25D + 0.15D,
                 (entity.getRandom().nextDouble() - 0.5D) * power * 0.4D));
         entity.hurtMarked = true;
+        float size = StandUserSize.moveSizeScale(user);
         for (LivingEntity nearest : entity.level().getEntitiesOfClass(
                 LivingEntity.class,
-                entity.getBoundingBox().inflate(power))) {
+                entity.getBoundingBox().inflate(power * size))) {
             if (nearest == entity) {
                 continue;
             }
-            double distance = nearest.distanceTo(entity);
+            double distance = nearest.distanceTo(entity) / size;
             if (distance >= power) {
                 continue;
             }
@@ -409,6 +419,6 @@ public final class DiscItem extends Item {
             return Component.translatable(
                     "effect.rotp_whitesnake.instant_kill");
         }
-        return Component.literal(effectId.getPath());
+        return Component.translatable("effect.rotp_whitesnake.unknown");
     }
 }

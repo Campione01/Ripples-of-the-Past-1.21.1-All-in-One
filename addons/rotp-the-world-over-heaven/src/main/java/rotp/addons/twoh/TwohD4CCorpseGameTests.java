@@ -89,14 +89,14 @@ public final class TwohD4CCorpseGameTests {
                 helper.assertValueEqual(CorpsePower.partIds(player), Set.of(heartId, leftEye), "D4C's one-eye publication");
                 assertPower(helper, player, 2, false);
                 var armId = d4cId("saint_corpse_left_arm");
-                var server = player.serverLevel().getServer();
-                var commandSource = server.createCommandSourceStack().withPermission(4).withSuppressedOutput();
-                server.getCommands().performPrefixedCommand(commandSource,
-                        "curios replace saint_corpse 0 " + player.getGameProfile().getName() + " with " + leftEye);
+                @SuppressWarnings("unchecked")
+                var absorbed = (AttachmentType<Set<ResourceLocation>>) NeoForgeRegistries.ATTACHMENT_TYPES.get(
+                        d4cId("absorbed_saint_corpse"));
+                player.setData(absorbed, Set.of(leftEye));
                 postPlayerTick(player, 60);
                 helper.assertTrue(player.getExistingDataOrNull(held) instanceof Set<?> sameSide
                                 && sameSide.equals(Set.of(heartId, leftEye)),
-                        "D4C counted the same eye twice across inventory and Curios");
+                        "D4C counted the same eye twice across inventory and absorption");
                 assertPower(helper, player, 2, false);
                 inventory.setItem(2, new ItemStack(corpseItem(helper, rightEye)));
                 inventory.setItem(3, new ItemStack(corpseItem(helper, ears)));
@@ -104,12 +104,11 @@ public final class TwohD4CCorpseGameTests {
                 helper.assertValueEqual(CorpsePower.partIds(player), Set.of(heartId, leftEye, rightEye, ears),
                         "D4C published both independent eye identities");
                 assertPower(helper, player, 4, false);
-                server.getCommands().performPrefixedCommand(commandSource,
-                        "curios replace saint_corpse 0 " + player.getGameProfile().getName() + " with " + armId);
+                player.setData(absorbed, Set.of(armId));
                 postPlayerTick(player, 100);
-                helper.assertTrue(player.getExistingDataOrNull(held) instanceof Set<?> worn && worn.contains(armId)
+                helper.assertTrue(player.getExistingDataOrNull(held) instanceof Set<?> parts && parts.contains(armId)
                                 && inventory.items.stream().noneMatch(stack -> stack.is(BuiltInRegistries.ITEM.get(armId))),
-                        "D4C did not publish the part equipped exclusively in Curios");
+                        "D4C did not publish the absorbed arm alongside the carried parts");
                 assertPower(helper, player, 5, true);
 
                 boolean enabled = TwohConfig.value(TwohConfig.CORPSE_EMPOWERMENT);
@@ -120,8 +119,7 @@ public final class TwohD4CCorpseGameTests {
                 } finally {
                     TwohConfig.CORPSE_EMPOWERMENT.set(enabled);
                 }
-                server.getCommands().performPrefixedCommand(commandSource,
-                        "curios clear " + player.getGameProfile().getName() + " saint_corpse");
+                player.removeData(absorbed);
                 inventory.clearContent();
                 verifyCompleteCorpsePublication(helper, player, held);
                 inventory.setItem(0, new ItemStack(corpseItem(helper, d4cId("saint_corpse_eye_bundle"))));
@@ -392,10 +390,16 @@ public final class TwohD4CCorpseGameTests {
             NetworkRegistry.configureMockConnection(connection);
             level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
             player.setGameMode(GameType.SURVIVAL);
+            TwohTestIsolation.of(helper).guard(player);
             player.setNoGravity(true);
             BlockPos anchor = helper.absolutePos(BlockPos.ZERO);
             var chunk = new ChunkPos(anchor);
             player.setPos(new Vec3(chunk.getMinBlockX() + 3.5, anchor.getY() + 9, chunk.getMinBlockZ() + 8.5));
+        }
+
+        /** What the server sent him, as packets, oldest first. */
+        java.util.Queue<Object> sent() {
+            return channel.outboundMessages();
         }
 
         @Override

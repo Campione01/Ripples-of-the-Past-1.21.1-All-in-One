@@ -18,6 +18,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -83,6 +84,7 @@ public final class TwohVoice {
     private static final Map<LivingEntity, CombatVoice> COMBAT = new WeakHashMap<>();
     private static final Map<ServerPlayer, Integer> ASCENSIONS = new WeakHashMap<>();
     private static final Map<ServerLevel, Map<Integer, StopWatch>> TIME_STOPS = new WeakHashMap<>();
+    @Nullable private static ServerPlayer spoken;
 
     static {
         for (Cue cue : Cue.values()) {
@@ -117,14 +119,14 @@ public final class TwohVoice {
         RUSH(6), TAKEDOWN(6), TAKEDOWN_SP(6), BLINK(30), LIGHTNING(10), DARK_ENERGY(10), GRAB(10), KNIVES(10), HEAVEN_PEERLESS(0, true),
         HURT(8), HURT_HEAVY(15), STATUS(20), LOW_HEALTH(0), AURA_ARMOR(60),
         OVER_HEAVEN(0), OVER_HEAVEN_SP(0), OVER_HEAVEN_SUCCESS(0), OVER_HEAVEN_SUCCESS_SP(0),
-        OVERWRITE_CHARGE(4), OVERWRITE_READY(0), OVERWRITE_RELEASE(8), ERASE_CHARGE(0, true),
+        OVERWRITE_CHARGE(0, true), OVERWRITE_RELEASE(8),
         ERASE_RELEASE(0, true), ERASE_RELEASE_SP(0, true), NEGATE(0), REVIVE(0),
         NO_SOULS(0, true, true), COUNTERED(30), GUARD_BREAK(0, true),
         DEFEAT(0, true), DEFEAT_SP(0, true), TIME_STOP_INTRUDER(0), TIME_STOP_INTRUDER_SP(0),
         KILL(15), KILL_SP(0, true), RAMPAGE(120), SP_ENGAGE(0), SP_LOW(0),
         ASCENSION_HOLD(0, true), ASCENSION_LAUGH(0, true),
         DIARY_ONE_LEFT(0, false, true), DIARY_COMPLETE(0, true, true),
-        REALM_CLOSE(0, true), REALM_COLLAPSE(0, true), WORLD_RULE(60), WORLD_RULE_RITUAL(0, true);
+        REALM_CLOSE(0, true), REALM_COLLAPSE(0, true);
 
         private final int repeatTicks;
         private final boolean interrupt;
@@ -142,6 +144,23 @@ public final class TwohVoice {
             this.repeatTicks = repeatSeconds * 20;
             this.interrupt = interrupt;
             this.holderOnly = holderOnly;
+        }
+    }
+
+    /**
+     * The lines that time a charge: the world changes as the line ends, he himself two thirds into it. The server cannot
+     * read a sound file, so the recordings' lengths stand here; a resource pack, a muted voice or a lost packet never
+     * changes the charge.
+     */
+    enum ChargeLine {
+        THIS_IS_THE_TRUTH(Cue.OVERWRITE_RELEASE, 41), TRUTH_AS_I_WILL(Cue.OVERWRITE_CHARGE, 57), BUT(Cue.NEGATE, 25);
+
+        private final Cue cue;
+        final int ticks;
+
+        ChargeLine(Cue cue, int ticks) {
+            this.cue = cue;
+            this.ticks = ticks;
         }
     }
 
@@ -182,16 +201,35 @@ public final class TwohVoice {
         return say(speaker, trigger.cue, standUser(opponent));
     }
 
-    static void startWorldRitual(ServerPlayer player) {
-        say(player, Cue.WORLD_RULE_RITUAL);
+    /** A charge goes by its line, so nothing holds the line back: it cuts off any other and waits for no cooldown. */
+    static void startChargeLine(ServerPlayer player, ChargeLine line) {
+        var data = player.getData(ModDataAttachmentTypes.PLAYER_VOICE_LINES.get());
+        // the next ordinary write does not repeat it right away
+        if (line.cue.repeatTicks > 0) data.checkNotRepeatingVoiceLine(EVENTS.get(line.cue), line.cue.repeatTicks);
+        send(player, data, line.cue, true);
     }
 
-    static void stopWorldRitual(ServerPlayer player) {
-        JojoModUtil.stopVoiceLine(player, EVENTS.get(Cue.WORLD_RULE_RITUAL));
+    static void stopChargeLine(ServerPlayer player, ChargeLine line) {
+        stopLine(player, EVENTS.get(line.cue));
     }
 
-    static void worldRuleApplied(ServerPlayer player) {
-        say(player, Cue.WORLD_RULE);
+    /** A rewind has already taken his body out of the level, where the core looks for those who hear him. */
+    private static void stopLine(ServerPlayer speaker, Holder<SoundEvent> line) {
+        JojoModUtil.stopVoiceLine(speaker, line);
+        if (speaker.isRemoved()) {
+            speaker.connection.send(new ClientboundStopSoundPacket(line.value().getLocation(), SoundSource.VOICE));
+        }
+    }
+
+    /** Writes that say nothing: he has said it in the charge already, or he takes something back. */
+    static <T> T withoutLine(ServerPlayer player, Supplier<T> writes) {
+        var outer = spoken;
+        spoken = player;
+        try {
+            return writes.get();
+        } finally {
+            spoken = outer;
+        }
     }
 
     static void heavenPeerless(ServerPlayer player) {
@@ -206,24 +244,16 @@ public final class TwohVoice {
         say(player, cue);
     }
 
-    static void overwriteChargeStarted(ServerPlayer player, boolean erase, int required) {
-        if (erase || required >= 40) {
-            say(player, erase ? Cue.ERASE_CHARGE : Cue.OVERWRITE_CHARGE);
-        }
-    }
-
-    static void overwriteReady(ServerPlayer player) {
-        say(player, Cue.OVERWRITE_READY);
-    }
-
     static void overwrite(ServerPlayer player, Voice voice, @Nullable LivingEntity target) {
+        if (player == spoken) return;
         Cue cue = switch (voice) {
             case RELEASE -> Cue.OVERWRITE_RELEASE;
             case ERASE -> Cue.ERASE_RELEASE;
             case NEGATE -> Cue.NEGATE;
             case REVIVE -> Cue.REVIVE;
+            case NONE -> null;
         };
-        say(player, cue, target);
+        if (cue != null) say(player, cue, target);
     }
 
     enum WriteSound {
@@ -271,11 +301,11 @@ public final class TwohVoice {
 
     static void stopAscensionPhrases(ServerPlayer player, @Nullable Holder<SoundEvent> line) {
         if (line != null) {
-            JojoModUtil.stopVoiceLine(player, line);
+            stopLine(player, line);
         }
     }
 
-    /** Called on the switch to TWOH, alongside the start of the 60-tick ascension clip. */
+    /** Both the awakening and the rite play the sound now and the laugh at the end. */
     public static void ascensionFlash(ServerPlayer player) {
         if (TheWorldOverHeavenAddon.isTwoh(player)) {
             TheWorldOverHeavenAddon.play(player, "ascension");
@@ -290,6 +320,7 @@ public final class TwohVoice {
     }
 
     private static void onServerTick(ServerTickEvent.Post event) {
+        TwohExecutionVoice.tick(event.getServer());
         ASCENSIONS.entrySet().removeIf(entry -> {
             ServerPlayer player = entry.getKey();
             if (player.server != event.getServer()) {
@@ -299,7 +330,7 @@ public final class TwohVoice {
                 return true;
             }
             int elapsed = player.server.getTickCount() - entry.getValue();
-            if (elapsed >= 60) {
+            if (elapsed >= TwohAscension.DURATION_TICKS) {
                 say(player, Cue.ASCENSION_LAUGH);
                 return true;
             }
@@ -393,7 +424,8 @@ public final class TwohVoice {
         if (hasTwoh(victim)) {
             say(victim, Cue.DEFEAT, killer);
         }
-        if (killer == null || killer == victim || !combatSpeaker(killer)) {
+        // Execution owns its two voice cues. A normal kill reaction would cut the first one off.
+        if (event.getSource().is(TwohExecution.DAMAGE) || killer == null || killer == victim || !combatSpeaker(killer)) {
             return;
         }
         CombatVoice voice = combat(killer);
@@ -555,6 +587,10 @@ public final class TwohVoice {
         return owner instanceof LivingEntity living ? standUser(living) : null;
     }
 
+    static void forget(LivingEntity speaker) {
+        COMBAT.remove(speaker);
+    }
+
     private static CombatVoice combat(LivingEntity speaker) {
         return COMBAT.computeIfAbsent(speaker, ignored -> new CombatVoice());
     }
@@ -576,16 +612,20 @@ public final class TwohVoice {
         if (cue.repeatTicks > 0 && !data.checkNotRepeatingVoiceLine(EVENTS.get(cue), cue.repeatTicks)) {
             return false;
         }
-        PlayVoiceLinePacket packet = new PlayVoiceLinePacket(EVENTS.get(actualCue), SoundSource.VOICE,
-                speaker.getId(), 1.0F, 1.0F, actualCue.interrupt);
+        send(speaker, data, actualCue, actualCue.interrupt);
+        return true;
+    }
+
+    private static void send(LivingEntity speaker, PlayerVoiceLineData data, Cue cue, boolean interrupt) {
+        PlayVoiceLinePacket packet = new PlayVoiceLinePacket(EVENTS.get(cue), SoundSource.VOICE,
+                speaker.getId(), 1.0F, 1.0F, interrupt);
         data.setLastSaid(packet);
-        if (actualCue.holderOnly && speaker instanceof ServerPlayer player) {
+        if (cue.holderOnly && speaker instanceof ServerPlayer player) {
             PacketDistributor.sendToPlayer(player, packet);
         }
         else {
             PacketDistributor.sendToPlayersTrackingEntityAndSelf(speaker, packet);
         }
-        return true;
     }
 
     private static final class CombatVoice {

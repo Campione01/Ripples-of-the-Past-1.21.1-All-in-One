@@ -25,6 +25,11 @@ public final class MandomStandEntity extends StandEntity {
     }
 
     @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
+    @Override
     public void tick() {
         super.tick();
         noPhysics = true;

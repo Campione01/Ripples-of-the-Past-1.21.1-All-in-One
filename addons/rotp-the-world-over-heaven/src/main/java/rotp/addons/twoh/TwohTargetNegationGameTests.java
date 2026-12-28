@@ -36,6 +36,7 @@ import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 
@@ -61,13 +62,13 @@ public final class TwohTargetNegationGameTests {
         var runtime = new TwohOverwriteRuntime();
         var request = markedWrite(helper, runtime, author, target);
         var binding = TwohOverwriteRuntime.state(author).session.resolve(request.target());
-        var atBoundary = TwohOverwriteRuntime.check(author, binding, ORDER);
+        var atBoundary = TwohOverwriteChecks.check(author, binding, ORDER);
         helper.assertTrue(atBoundary.code() == Code.OK && atBoundary.cost() == expectedPrice()
                         && TwohOverwriteRuntime.standFor(author) != null && !CorpsePower.partIds(author).contains(LEFT_EYE),
                 "A live mark at exactly 32 blocks must quote the base price with T=1 even at 300 max health");
 
         place(author, target, 32.01);
-        helper.assertTrue(TwohOverwriteRuntime.check(author, binding, ORDER).code() == Code.OUT_OF_REACH,
+        helper.assertTrue(TwohOverwriteChecks.check(author, binding, ORDER).code() == Code.OUT_OF_REACH,
                 "A mark just beyond 32 blocks was allowed without the left eye");
         var calls = new AtomicInteger();
         Consumer<StandNullificationEvent.Others> witness = event -> {
@@ -76,14 +77,14 @@ public final class TwohTargetNegationGameTests {
         NeoForge.EVENT_BUS.addListener(StandNullificationEvent.Others.class, witness);
         try {
             place(author, target, 40);
-            TwohOverwriteRuntime.arm(author, request);
+            TwohOverwriteWrites.arm(author, request);
             helper.assertTrue(calls.get() == 0 && TwohSoulEnergy.get(author) == STARTING_SOULS,
                     "Writing at 40 blocks without the left eye dispatched negation or spent souls");
 
             place(author, target, 32);
-            TwohOverwriteRuntime.arm(author, request);
-            helper.assertTrue(calls.get() == 1 && TwohSoulEnergy.get(author) == STARTING_SOULS - expectedPrice(),
-                    "The 32-block write must dispatch negation and pay the quoted price immediately");
+            TwohOverwriteWrites.arm(author, request);
+            helper.assertTrue(calls.get() == 1 && expectedPrice() > 0 && TwohSoulEnergy.get(author) == STARTING_SOULS,
+                    "The 32-block write must dispatch negation, and ending nothing it must cost nothing");
         } finally {
             NeoForge.EVENT_BUS.unregister(witness);
         }
@@ -138,12 +139,11 @@ public final class TwohTargetNegationGameTests {
             server.setPvpAllowed(false);
             var request = markedWrite(helper, runtime, author, target);
             var binding = TwohOverwriteRuntime.state(author).session.resolve(request.target());
-            helper.assertTrue(TwohOverwriteRuntime.check(author, binding, ORDER).cost() == expectedPrice(),
+            helper.assertTrue(TwohOverwriteChecks.check(author, binding, ORDER).cost() == expectedPrice(),
                     "With the left eye and PvP off, the 40-block player mark must quote T=1");
-            TwohOverwriteRuntime.arm(author, request);
-            helper.assertTrue(calls.get() == 1 && strayPhases.get() == 0
-                            && TwohSoulEnergy.get(author) == STARTING_SOULS - expectedPrice(),
-                    "The marked player must receive one Others callback and exactly one debit with PvP off");
+            TwohOverwriteWrites.arm(author, request);
+            helper.assertTrue(calls.get() == 1 && strayPhases.get() == 0 && TwohSoulEnergy.get(author) == STARTING_SOULS,
+                    "The marked player must receive one Others callback, and ending nothing it must cost nothing");
             helper.assertTrue(target.hasEffect(MobEffects.POISON) && target.hasEffect(MobEffects.MOVEMENT_SPEED)
                             && !OverwriteStates.records(target).isEmpty(),
                     "Target negation removed a plain potion or a standing TWOH overwrite");
@@ -168,16 +168,16 @@ public final class TwohTargetNegationGameTests {
         var missingMark = new Bound(TargetKind.MARK, target.getUUID(), false);
         var self = new Bound(TargetKind.SELF, null, false);
         helper.assertTrue(!OverwriteMarks.hasMark(author, target)
-                        && TwohOverwriteRuntime.check(author, contact, ORDER).code() == Code.OK
-                        && TwohOverwriteRuntime.check(author, unproven, ORDER).code() == Code.WRONG_TARGET
-                        && TwohOverwriteRuntime.check(author, missingMark, ORDER).code() == Code.TARGET_LOST
-                        && TwohOverwriteRuntime.check(author, self, ORDER).code() == Code.WRONG_TARGET,
+                        && TwohOverwriteChecks.check(author, contact, ORDER).code() == Code.OK
+                        && TwohOverwriteChecks.check(author, unproven, ORDER).code() == Code.WRONG_TARGET
+                        && TwohOverwriteChecks.check(author, missingMark, ORDER).code() == Code.TARGET_LOST
+                        && TwohOverwriteChecks.check(author, self, ORDER).code() == Code.WRONG_TARGET,
                 "Negation must accept live contact and refuse self, an unproven selection and a missing mark");
         stand.moveTo(target.position().add(20, 0, 0));
-        helper.assertTrue(TwohOverwriteRuntime.check(author, contact, ORDER).code() == Code.TARGET_LOST,
+        helper.assertTrue(TwohOverwriteChecks.check(author, contact, ORDER).code() == Code.TARGET_LOST,
                 "A previously selected body with no mark remained valid after physical contact broke");
         target.discard();
-        helper.assertTrue(TwohOverwriteRuntime.check(author, contact, ORDER).code() == Code.TARGET_LOST,
+        helper.assertTrue(TwohOverwriteChecks.check(author, contact, ORDER).code() == Code.TARGET_LOST,
                 "A removed target remained valid");
         helper.succeed();
     }
@@ -205,7 +205,7 @@ public final class TwohTargetNegationGameTests {
             server.setPvpAllowed(false);
             var request = markedWrite(helper, runtime, author, target);
             var binding = TwohOverwriteRuntime.state(author).session.resolve(request.target());
-            helper.assertTrue(TwohOverwriteRuntime.check(author, binding, ORDER).cost() == expectedPrice(),
+            helper.assertTrue(TwohOverwriteChecks.check(author, binding, ORDER).cost() == expectedPrice(),
                     "The 40-block teammate rescue must quote the base price with PvP off");
             place(author, nearby, 40.1);
             target.addEffect(new MobEffectInstance(MobEffects.POISON, 200));
@@ -232,7 +232,7 @@ public final class TwohTargetNegationGameTests {
                 }
                 helper.assertTrue(target.hasEffect(MobEffects.POISON) && target.hasEffect(ModStatusEffects.HAMON_SHOCK),
                         "The potion or Hamon shock witness was missing before the write");
-                TwohOverwriteRuntime.arm(author, request);
+                TwohOverwriteWrites.arm(author, request);
                 helper.assertTrue(Boolean.FALSE.equals(active.invoke(null, target))
                                 && Boolean.FALSE.equals(saved.invoke(null, server, target.getUUID())),
                         "TWOH did not immediately clear the marked player's live and saved Infinite Spin");
@@ -262,6 +262,11 @@ public final class TwohTargetNegationGameTests {
         helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(type)).applied()
                         && type.summon(author, power), "Could not summon the TWOH fixture");
         TwohSoulEnergy.set(author, STARTING_SOULS);
+        // Without anybody else's Stand in the world there is nothing to negate, and the write is refused.
+        var other = new TwohMockPlayer(helper);
+        other.setNoGravity(true);
+        helper.getLevel().addNewPlayer(other);
+        PowerClass.STAND.attachGet(other).setStand(ModStands.THE_WORLD.get());
         return author;
     }
 

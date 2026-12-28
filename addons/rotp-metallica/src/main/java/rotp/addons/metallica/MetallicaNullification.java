@@ -22,9 +22,11 @@ public final class MetallicaNullification {
     public static void onOthers(StandNullificationEvent.Others event) {
         ServerLevel level = event.getLevel();
         for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                living -> living.isAlive() && !event.isCastersOwn(living))) {
+                living -> living.isAlive() && (living == event.getTarget() || !event.isCastersOwn(living)))) {
             endLackOfIron(event, living);
-            if (living.hasData(MetallicaAddon.INVISIBILITY_STATE) && MetallicaAddon.invisibility(living).active()) {
+            // A freed target's invisibility is its own.
+            if (living != event.getTarget() && living.hasData(MetallicaAddon.INVISIBILITY_STATE)
+                    && MetallicaAddon.invisibility(living).active()) {
                 MetallicaAddon.invisibility(living).clear(living, ClearReason.NULLIFIED);
             }
         }

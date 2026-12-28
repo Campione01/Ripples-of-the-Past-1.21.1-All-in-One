@@ -9,7 +9,6 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.state.BlockState;
@@ -21,6 +20,7 @@ import rotp.addons.tusk.TuskConfig;
 import rotp.addons.tusk.entity.NailAirBladeEntity;
 import rotp.addons.tusk.entity.SurfacePath;
 import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.StandPower;
@@ -46,7 +46,7 @@ public final class TuskShockwave {
             return;
         }
 
-        double range = switch (act) {
+        double range = StandUserSize.moveSizeScale(user) * switch (act) {
             case TuskAddon.ACT_2 -> 8.0;
             case TuskAddon.ACT_3 -> 10.0;
             default -> 5.0;
@@ -64,12 +64,11 @@ public final class TuskShockwave {
         emitGroundParticles(world, start, end, (int) (range * 4.0));
 
         Vec3 extent = new Vec3(half, half, half);
-        List<Entity> targets = world.getEntities(user, new AABB(mid.subtract(extent), mid.add(extent)),
-                entity -> entity instanceof LivingEntity && entity.isAlive() && !entity.isSpectator());
+        List<LivingEntity> targets = TuskMultipartTargets.livingIn(world, new AABB(mid.subtract(extent), mid.add(extent)),
+                entity -> entity != user && entity.isAlive() && !entity.isSpectator());
         StandPower power = StandPower.get(user);
 
-        for (Entity entity : targets) {
-            LivingEntity target = (LivingEntity) entity;
+        for (LivingEntity target : targets) {
             if (SurfacePath.distanceToBox(start, target.getBoundingBox()) > range || target.isPassengerOfSameVehicle(user)) {
                 continue;
             }
@@ -90,7 +89,7 @@ public final class TuskShockwave {
             DamageSource source = new DamageSource(DamageUtil.type(world, ModDamageTypes.STAND_ATTACK), user);
             ((DamageSourceModified) source).jojo_ripples$setStandPower(power);
             float damage = (float) ((target instanceof Player ? 2 : 4) * multiplier);
-            if (TuskMultipartTargets.hurtThroughInvulTicks(target, source, damage)) {
+            if (DamageUtil.hurtThroughInvulTicks(TuskMultipartTargets.firstBodyPart(target), source, damage)) {
                 Vec3 away = target.position().subtract(user.position()).multiply(1.0, 0.0, 1.0).normalize();
                 if (away.lengthSqr() < 0.001) {
                     away = forward.multiply(1.0, 0.0, 1.0).normalize();

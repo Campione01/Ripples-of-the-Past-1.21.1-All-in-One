@@ -1,0 +1,13 @@
+{
+  "rotp_harvest.subtitle.hv_step": "하베스트 발소리",
+  "message.rotp_harvest.harvesting": "%s 키를 눌러 종료",
+  "death.attack.rotp_harvest_punch": "%1$s이(가) 펀치에 쓰러졌습니다",
+  "death.attack.rotp_harvest_punch.player": "%s이(가) %s의 펀치에 쓰러졌습니다",
+  "death.attack.rotp_harvest_stab": "%1$s이(가) 찔려 사망했습니다",
+  "death.attack.rotp_harvest_stab.player": "%s이(가) %s에게 찔려 사망했습니다",
+  "death.attack.rotp_harvest_bite": "%1$s이(가) 물어뜯겨 사망했습니다",
+  "death.attack.rotp_harvest_bite.player": "%s이(가) %s에게 물어뜯겨 사망했습니다",
+  "entity.rotp_harvest.harvest": "하베스트",
+  "entity.rotp_harvest.harvest_stand": "하베스트",
+  "stand.rotp_harvest.harvest_stand": "하베스트"
+}

@@ -28,11 +28,11 @@ import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import rotp.addons.twoh.overwrite.FormTrials;
+import rotp.addons.twoh.overwrite.OverwriteEntityCatalogue;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.powersystem.standpower.entity.StandEntity;
-import rotp.core.util.mc.entitysubtype.EntitySubtype;
-import rotp.core.util.mc.entitysubtype.EntityTypeToInstance;
 
 @EventBusSubscriber(modid = "rotp_twoh")
 public final class MorphSpecies {
@@ -70,22 +70,14 @@ public final class MorphSpecies {
     }
 
     private static SpeciesProfile resolve(ServerLevel level, EntityType<?> type, List<LoadedRule> rules) {
-        String refusal = switch (EntityType.getKey(type).toString()) {
-            case "minecraft:armor_stand" -> "object_vessel";
-            case "minecraft:giant", "minecraft:ender_dragon", "minecraft:player" -> "forbidden";
-            default -> type.is(SpeciesInference.tag("rotp_twoh:overwrite/morph_forbidden")) ? "forbidden"
-                    : !type.canSummon() || !DefaultAttributes.hasSupplier(type) ? "not_living" : "";
-        };
+        String refusal = type == EntityType.PLAYER || type.is(SpeciesInference.tag("rotp_twoh:overwrite/morph_forbidden")) ? "forbidden"
+                : OverwriteEntityCatalogue.isPuppet(type, level) ? "object_vessel"
+                : !type.canSummon() || !DefaultAttributes.hasSupplier(type) ? "not_living" : "";
         LivingEntity sample = null;
         if (refusal.isEmpty()) {
-            try {
-                var probe = EntityTypeToInstance.getEntityInstance(EntitySubtype.base(type), level);
-                if (probe instanceof LivingEntity living && !(probe instanceof StandEntity)) sample = living;
-                else refusal = "not_living";
-            } catch (RuntimeException exception) {
-                LOGGER.warn("Cannot sample morph species {}", EntityType.getKey(type), exception);
-                refusal = "sample_failed";
-            }
+            var probe = FormTrials.sample(type, level);
+            if (probe instanceof LivingEntity living && !(probe instanceof StandEntity)) sample = living;
+            else refusal = "not_living";
         }
         var base = SpeciesInference.base(level, type, sample, refusal);
         var traits = new LinkedHashMap<>(base.traits());

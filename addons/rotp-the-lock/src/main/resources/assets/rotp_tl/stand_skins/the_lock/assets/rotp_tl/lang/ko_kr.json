@@ -1,0 +1,8 @@
+{
+  "entity.rotp_tl.the_lock": "더 록",
+  "stand.rotp_tl.the_lock": "더 록",
+  "item.rotp_tl.the_lock": "더 록",
+  "rotp_tl.ability.the_lock_set_lock": "자물쇠 채우기",
+  "rotp_tl.ability.the_lock_remove_lock": "자물쇠 해제",
+  "rotp_tl.ability.the_lock_check_target": "대상 확인"
+}

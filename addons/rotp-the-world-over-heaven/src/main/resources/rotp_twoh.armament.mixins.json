@@ -7,8 +7,10 @@
     "ArmamentPlayerAttackMixin",
     "ArmamentStandAttackMixin",
     "ArmamentKnifeMixin",
+    "ArmamentProjectileMixin",
     "EnderDragonErosionMixin",
     "WitherErosionMixin",
+    "LoadedHealthMixin",
     "CommandDamageMixin"
   ],
   "injectors": {

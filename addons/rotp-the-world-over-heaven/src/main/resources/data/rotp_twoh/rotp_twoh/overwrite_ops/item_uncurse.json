@@ -7,13 +7,14 @@
   "wave": 2,
   "targets": [
     "held_item",
-    "item_entity"
+    "item_entity",
+    "cell"
   ],
   "beneficial": true,
   "base_cost": 0,
   "options": [],
   "shapes": [],
   "params": {},
-  "realm_price": "none",
+  "realm_price": "event",
   "category": "item"
 }

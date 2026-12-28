@@ -42,7 +42,6 @@ public final class TwohProjectileErasureGameTests {
     @GameTest(template = "empty", batch = "twoh_projectile_erasure")
     public static void o66BarrageAndGuardDiscardProjectilesInTheirVolumes(GameTestHelper helper) {
         try (var scene = new Scene(helper)) {
-            withTag(BuiltInRegistries.ENTITY_TYPE, TwohProjectileErasure.ERASABLE, EntityType.ARMOR_STAND, () ->
                 withTag(BuiltInRegistries.ENTITY_TYPE, TwohProjectileErasure.IMMUNE, EntityType.SNOWBALL, () -> {
                     for (String ability : List.of("barrage", "guard")) {
                         scene.start(ability);
@@ -52,8 +51,7 @@ public final class TwohProjectileErasureGameTests {
                                 scene.spawn(EntityType.FIREBALL, scene.front()),
                                 scene.spawn(EntityType.POTION, scene.front()),
                                 scene.spawn(EntityType.FIREWORK_ROCKET, scene.front()),
-                                scene.add(new HGEmeraldEntity(scene.enemy, helper.getLevel()), scene.front()),
-                                scene.spawn(EntityType.ARMOR_STAND, scene.front()));
+                                scene.add(new HGEmeraldEntity(scene.enemy, helper.getLevel()), scene.front()));
                         var own = scene.add(new KnifeEntity(helper.getLevel(), scene.user,
                                 new ItemStack(ModItems.KNIFE.get())), scene.front());
                         var immune = scene.spawn(EntityType.SNOWBALL, scene.front());
@@ -67,7 +65,7 @@ public final class TwohProjectileErasureGameTests {
                         helper.assertTrue(immune.isAlive(), ability + " erased a projectile in the immune tag");
                         helper.assertTrue(rear.isAlive(), ability + " erased a projectile behind the Stand");
                     }
-                }));
+                });
             helper.assertTrue(TwohSoulEnergy.get(scene.user) == 20, "Projectile erasure changed the holder's souls");
         }
         helper.succeed();
@@ -123,7 +121,7 @@ public final class TwohProjectileErasureGameTests {
         helper.succeed();
     }
 
-    private static <T> void withTag(Registry<T> registry, TagKey<T> tag, T value, Runnable action) {
+    static <T> void withTag(Registry<T> registry, TagKey<T> tag, T value, Runnable action) {
         Map<TagKey<T>, List<Holder<T>>> original = new IdentityHashMap<>();
         registry.getTags().forEach(pair -> original.put(pair.getFirst(), pair.getSecond().stream().toList()));
         var tags = new IdentityHashMap<>(original);

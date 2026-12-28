@@ -91,7 +91,7 @@ public final class GuanggunBulletRenderer
         poseStack.pushPose();
         poseStack.translate(0.0D, entity.getBbHeight() * 0.5D, 0.0D);
         VertexConsumer vertices = standBuffer.getBuffer(
-                ModRenderTypes.standTranslucentCull(TEXTURE));
+                ModRenderTypes.standEmissiveCull(TEXTURE));
         double remaining = MAX_TRAIL_LENGTH;
         boolean first = true;
         for (int i = trace.size() - 1;

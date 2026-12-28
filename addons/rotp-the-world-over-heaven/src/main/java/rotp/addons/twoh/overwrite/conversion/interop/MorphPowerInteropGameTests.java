@@ -16,6 +16,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
@@ -46,6 +47,7 @@ public final class MorphPowerInteropGameTests {
         var power = grant(player, ModPlayerPowers.HAMON.get());
         var hamon = PlayerPower.getPowerData(player, ModPlayerPowers.HAMON).orElseThrow();
         var attacker = helper.spawnWithNoFreeWill(EntityType.PIG, 1, 2, 2);
+        TwohTestIsolation.of(helper).allow(attacker);
         grant(attacker, ModPlayerPowers.HAMON.get());
         var attackerHamon = PlayerPower.getPowerData(attacker, ModPlayerPowers.HAMON).orElseThrow();
         attackerHamon.learnSkill(ModHamonSkills.HAMON_SPREAD.get());

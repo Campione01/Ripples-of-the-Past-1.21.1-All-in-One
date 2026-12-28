@@ -6,6 +6,7 @@ import com.mojang.math.Axis;
 import rotp.addons.nextalbum.NextAlbumAddon;
 import rotp.addons.nextalbum.client.ClientCigaretteState;
 import rotp.addons.nextalbum.item.SpiritCigaretteItem;
+import rotp.core.api.client.render.BodyJoints;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -50,6 +51,7 @@ public final class CigaretteMouthLayer
         BakedModel model = itemRenderer.getModel(
                 stack, player.level(), player, player.getId());
         poseStack.pushPose();
+        BodyJoints.toChest(getParentModel(), poseStack);
         getParentModel().getHead().translateAndRotate(poseStack);
         poseStack.translate(0.0D, -0.1D, -0.2D);
         poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));

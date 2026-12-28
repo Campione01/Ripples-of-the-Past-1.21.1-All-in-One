@@ -1,0 +1,5 @@
+{
+  "rotp_tl.ability.the_lock_set_lock": "Poner candado",
+  "rotp_tl.ability.the_lock_remove_lock": "Quitar candado",
+  "rotp_tl.ability.the_lock_check_target": "Comprobar objetivo"
+}

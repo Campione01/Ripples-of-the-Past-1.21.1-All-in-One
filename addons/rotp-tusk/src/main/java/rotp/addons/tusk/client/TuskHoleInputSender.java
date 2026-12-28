@@ -16,6 +16,7 @@ import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.network.TuskHoleInputPayload;
 import rotp.addons.tusk.state.HoleControl;
 import rotp.addons.tusk.util.HoleSurfaceFrame;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.client.input.InputHandler;
 
 @EventBusSubscriber(modid = TuskAddon.MOD_ID, value = Dist.CLIENT)
@@ -61,7 +62,7 @@ public final class TuskHoleInputSender {
         Input input = event.getInput();
         NailHoleEntity hole = control.hole();
         boolean variation = InputHandler.getInstance().isVariationKeyHeld();
-        if (hole != null) {
+        if (hole != null && !TimeStopRestrictions.isHeldByAbsoluteStop(minecraft.player)) {
             Direction normal = hole.getSurfaceNormal();
             if (hole != inputHole) {
                 inputHole = hole;

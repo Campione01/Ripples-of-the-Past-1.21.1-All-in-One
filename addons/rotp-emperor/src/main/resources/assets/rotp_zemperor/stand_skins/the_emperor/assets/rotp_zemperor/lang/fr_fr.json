@@ -1,0 +1,15 @@
+{
+  "rotp_zemperor.ability.target.gun": "Juste une arme, j'espère que vous êtes ravi",
+  "rotp_zemperor.ability.emp_d_target": "Précédent (%s)",
+  "rotp_zemperor.ability.guide_emp": "Tir guidé",
+  "rotp_zemperor.ability.guide_barrage_emp": "Rafale guidée",
+  "rotp_zemperor.ability.emp_mode": "Passer en tir guidé",
+  "rotp_zemperor.ability.emp_mode.normal": "Passer en tir normal",
+  "rotp_zemperor.ability.target.none": "Cible : Aucune",
+  "rotp_zemperor.ability.target.hostile": "Cible : Créatures hostiles",
+  "rotp_zemperor.ability.target.players_and_stands": "Cible : Joueurs et Stands",
+  "rotp_zemperor.ability.target.any_living": "Cible : Aléatoire",
+  "rotp_zemperor.ability.stand_target": "Définir la cible",
+  "rotp_zemperor.ability.no_stand_target": "Supprimer la cible précise",
+  "rotp_zemperor.ability.give_emp": "Invoquer Emperor"
+}

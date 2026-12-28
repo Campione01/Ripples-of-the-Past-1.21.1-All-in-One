@@ -47,8 +47,9 @@ public final class BadCompanyParachuteLayer
             return;
         }
         VertexConsumer vertices = buffer.getBuffer(
-                ModRenderTypes.standTranslucentCull(
-                        BadCompanyVisuals.texture(entity, TEXTURE)));
+                ModRenderTypes.asStandCrowd(
+                        ModRenderTypes.standTranslucentCull(
+                                BadCompanyVisuals.texture(entity, TEXTURE))));
         model.renderToBuffer(
                 poseStack,
                 vertices,

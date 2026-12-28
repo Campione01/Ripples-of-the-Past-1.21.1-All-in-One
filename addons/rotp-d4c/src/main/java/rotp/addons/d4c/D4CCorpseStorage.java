@@ -16,6 +16,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -28,7 +29,6 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.ContainerEntity;
 import net.minecraft.world.entity.vehicle.MinecartChest;
 import net.minecraft.world.entity.vehicle.MinecartHopper;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -247,12 +247,65 @@ public final class D4CCorpseStorage {
         }
     }
 
+    void reconcileSpring(@Nullable ServerLevel level, UUID id) {
+        Storage row = byId.get(id);
+        if (level == null || row == null) return;
+        if (row.carrier != null) {
+            Entity carrier = level.getEntity(row.carrier);
+            if (carrier != null) scanMobile(level, carrier);
+        } else {
+            LevelChunk chunk = loadedChunk(level, row.location.pos);
+            if (chunk != null) scanBlock(level, chunk, row.location.pos);
+        }
+    }
+
+    boolean carries(Entity npc, UUID container, UUID token, ItemStack stack) {
+        Storage row = mobile.get(npc.getUUID());
+        if (row == null || !row.id.equals(container) || !matches(row, npc.getPersistentData())) return false;
+        Inventory inventory = mobileInventory(npc);
+        Integer slot = row.slots.get(token);
+        return inventory != null && slot != null && slot >= inventory.firstSlot && slot < inventory.container.getContainerSize()
+                && inventory.container.getItem(slot) == stack;
+    }
+
     boolean confirms(ServerLevel level, BlockPos at, UUID container, UUID token) {
         return confirms(level, at, container, token, false);
     }
 
     boolean confirmsReplacement(ServerLevel level, BlockPos at, UUID container, UUID token) {
         return confirms(level, at, container, token, true);
+    }
+
+    /** Whether the recorded storage still has a stack of this receipt other than the one seen elsewhere. */
+    D4CCorpseRegistry.Custody receiptCustody(MinecraftServer server, UUID container, UUID token, ItemStack seen) {
+        Storage row = byId.get(container);
+        if (row == null) return D4CCorpseRegistry.Custody.ABSENT;
+        ServerLevel level = server.getLevel(row.location.dimension);
+        if (row.inTransit || level == null) return D4CCorpseRegistry.Custody.UNKNOWN;
+        Inventory inventory;
+        if (row.carrier != null) {
+            Entity entity = level.getEntity(row.carrier);
+            if (entity == null) entity = loadedEntities.getOrDefault(level.dimension(), Map.of()).get(row.carrier);
+            if (entity == null || entity.isRemoved()) {
+                return level.areEntitiesLoaded(ChunkPos.asLong(row.location.pos))
+                        ? D4CCorpseRegistry.Custody.ABSENT : D4CCorpseRegistry.Custody.UNKNOWN;
+            }
+            if (!matches(row, entity.getPersistentData())) return D4CCorpseRegistry.Custody.ABSENT;
+            inventory = mobileInventory(entity);
+        } else {
+            LevelChunk chunk = loadedChunk(level, row.location.pos);
+            if (chunk == null) return D4CCorpseRegistry.Custody.UNKNOWN;
+            BlockEntity entity = chunk.getBlockEntity(row.location.pos);
+            if (!isStorageBlock(entity) || !matches(row, entity.getPersistentData())) return D4CCorpseRegistry.Custody.ABSENT;
+            inventory = blockInventory(entity);
+        }
+        if (inventory != null) {
+            for (int slot = inventory.firstSlot; slot < inventory.container.getContainerSize(); slot++) {
+                ItemStack stack = inventory.container.getItem(slot);
+                if (stack != seen && token.equals(stack.get(D4CSaintCorpse.TOKEN.get()))) return D4CCorpseRegistry.Custody.HELD;
+            }
+        }
+        return D4CCorpseRegistry.Custody.ABSENT;
     }
 
     boolean holdsCraftInput(ServerLevel level, BlockPos pos, @Nullable UUID holder, ItemStack ingredient) {
@@ -441,30 +494,50 @@ public final class D4CCorpseStorage {
         if (!D4CCorpseRegistry.enforced(level.getServer())) {
             return removals;
         }
-        Map<UUID, Item> conflictingSeals = new HashMap<>();
+        Map<UUID, ItemStack> conflictingSeals = new HashMap<>();
         if (inventory != null) {
             Container container = inventory.container;
+            // Resolve recalled wrappers before collecting evidence, even for newly filled earlier slots.
+            if (registry.hasSpringChanges()) {
+                for (int slot = inventory.firstSlot; slot < container.getContainerSize(); slot++) {
+                    ItemStack raw = container.getItem(slot);
+                    if (registry.recalled(raw) && registry.settleReceipt(raw, D4CCorpseRegistry.HolderKind.CONTAINER,
+                            row.id, null, level, row.location.pos, container, inventory.firstSlot)) {
+                        container.setItem(slot, ItemStack.EMPTY);
+                        container.setChanged();
+                    }
+                }
+            }
             for (int slot = inventory.firstSlot; slot < container.getContainerSize(); slot++) {
                 ItemStack stack = container.getItem(slot);
                 if (!D4CSaintCorpse.isCorpse(stack)) {
                     continue;
                 }
                 UUID oldToken = stack.get(D4CSaintCorpse.TOKEN.get());
+                if (registry.recalled(stack)) continue;
                 Integer oldSlot = row.slots.get(oldToken);
                 boolean duplicate = observed.containsKey(oldToken) || (oldSlot != null && oldSlot != slot
                         && hasToken(row, inventory, oldSlot, oldToken, false));
                 if (duplicate) {
                     if (D4CSaintCorpse.isEye(stack.getItem()) && stack.has(D4CSaintCorpse.SEALED_STAND.get())) {
-                        conflictingSeals.put(oldToken, stack.getItem());
+                        conflictingSeals.put(oldToken, stack.copy());
                     }
                     container.setItem(slot, D4CCorpseEvents.replicaOf(stack));
+                    continue;
+                }
+                // A dislodged part is already registered to this carrier. Observing its pack
+                // must not advance the version and invalidate the undo receipt.
+                var held = registry.instance(stack.getItem(), oldToken);
+                if (row.carrier != null && held != null && held.holderKind() == D4CCorpseRegistry.HolderKind.NPC
+                        && row.carrier.equals(held.holder()) && registry.activeStack(stack)) {
+                    observed.put(oldToken, slot);
                     continue;
                 }
                 ItemStack before = stack.copy();
                 ItemStack accepted = registry.sightInStorage(stack, level, row.location.pos, row.id, row.placedByPlayer);
                 if (accepted != stack && D4CSaintCorpse.isEye(before.getItem())
                         && before.has(D4CSaintCorpse.SEALED_STAND.get()) && oldToken != null) {
-                    conflictingSeals.put(oldToken, before.getItem());
+                    conflictingSeals.put(oldToken, before);
                 }
                 boolean changed = accepted != stack || !ItemStack.matches(before, accepted);
                 if (changed) {
@@ -489,7 +562,7 @@ public final class D4CCorpseStorage {
             }
         }
         conflictingSeals.forEach((token, eye) -> {
-            registry.noteConflictingSeal(eye, token);
+            registry.noteConflictingSeal(eye);
             observed.remove(token);
             removals.remove(token);
         });
@@ -567,7 +640,7 @@ public final class D4CCorpseStorage {
         return entity instanceof Donkey || entity instanceof Mule;
     }
 
-    private static boolean isStorageCarrier(Entity entity) {
+    static boolean isStorageCarrier(Entity entity) {
         return entity instanceof Container || isPackAnimal(entity);
     }
 

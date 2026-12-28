@@ -4,11 +4,18 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.client.GerRtzClientState;
+import rotp.addons.ger.state.GerPlayerState;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -23,9 +30,9 @@ public final class GerRtzPayloads {
             RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
         registrar.playToClient(
-                MarkStatePayload.TYPE,
-                MarkStatePayload.STREAM_CODEC,
-                MarkStatePayload::handle);
+                RunningPayload.TYPE,
+                RunningPayload.STREAM_CODEC,
+                RunningPayload::handle);
         registrar.playToClient(
                 StartPayload.TYPE,
                 StartPayload.STREAM_CODEC,
@@ -36,40 +43,63 @@ public final class GerRtzPayloads {
                 StopPayload::handle);
     }
 
-    public record MarkStatePayload(
-            UUID owner, boolean available)
+    /**
+     * The Return to Zero that runs for a player, to that player alone.
+     *
+     * @param endsAt game time; 0 for none, and then the other two are null
+     */
+    public record RunningPayload(
+            UUID owner,
+            long endsAt,
+            @Nullable ChunkPos center,
+            @Nullable ResourceKey<Level> level)
             implements CustomPacketPayload {
-        public static final Type<MarkStatePayload> TYPE =
+        public static final Type<RunningPayload> TYPE =
                 new Type<>(GoldExperienceRequiemAddon.id(
-                        "rtz_mark_state"));
+                        "rtz_running"));
         public static final StreamCodec<
                 RegistryFriendlyByteBuf,
-                MarkStatePayload> STREAM_CODEC =
+                RunningPayload> STREAM_CODEC =
                 new StreamCodec<>() {
                     @Override
-                    public MarkStatePayload decode(
+                    public RunningPayload decode(
                             RegistryFriendlyByteBuf buffer) {
-                        return new MarkStatePayload(
-                                buffer.readUUID(),
-                                buffer.readBoolean());
+                        UUID owner = buffer.readUUID();
+                        long endsAt = buffer.readVarLong();
+                        return endsAt > 0L
+                                ? new RunningPayload(
+                                        owner,
+                                        endsAt,
+                                        buffer.readChunkPos(),
+                                        buffer.readResourceKey(Registries.DIMENSION))
+                                : new RunningPayload(owner, 0L, null, null);
                     }
 
                     @Override
                     public void encode(
                             RegistryFriendlyByteBuf buffer,
-                            MarkStatePayload payload) {
+                            RunningPayload payload) {
                         buffer.writeUUID(payload.owner());
-                        buffer.writeBoolean(payload.available());
+                        buffer.writeVarLong(payload.endsAt());
+                        if (payload.endsAt() > 0L) {
+                            buffer.writeChunkPos(payload.center());
+                            buffer.writeResourceKey(payload.level());
+                        }
                     }
                 };
 
+        public static RunningPayload of(UUID owner, GerPlayerState state) {
+            return new RunningPayload(
+                    owner,
+                    state.returnToZeroEndsAt(),
+                    state.returnToZeroCenter(),
+                    state.returnToZeroLevel());
+        }
+
         private static void handle(
-                MarkStatePayload payload,
+                RunningPayload payload,
                 IPayloadContext context) {
-            GerRtzClientState.syncMark(
-                    context.player(),
-                    payload.owner(),
-                    payload.available());
+            GerRtzClientState.syncRunning(context.player(), payload);
         }
 
         @Override

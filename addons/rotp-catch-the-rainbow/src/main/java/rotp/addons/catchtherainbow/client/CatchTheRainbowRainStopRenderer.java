@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import rotp.addons.catchtherainbow.CatchTheRainbowAddon;
 import rotp.addons.catchtherainbow.entity.CatchTheRainbowEntity;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -27,6 +28,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.WorldRenderBuffers;
 
 /**
  * Rain Stop's raindrops hanging in mid-air around each user who has it on.
@@ -47,8 +49,8 @@ public final class CatchTheRainbowRainStopRenderer {
     private static final float U1 = 11.0F / 16.0F;
     private static final float V0 = 0.0F;
     private static final float V1 = 3.0F / 16.0F;
-    private static final int RADIUS =
-            (int) CatchTheRainbowEntity.RAIN_STOP_RADIUS;
+    private static final double RADIUS =
+            CatchTheRainbowEntity.RAIN_STOP_RADIUS;
     private static final int BLOCKS_BELOW = 2;
     private static final int BLOCKS_ABOVE = 7;
     private static final double MAX_VIEW_DISTANCE = 64.0D;
@@ -60,8 +62,7 @@ public final class CatchTheRainbowRainStopRenderer {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (event.getStage()
-                != RenderLevelStageEvent.Stage.AFTER_WEATHER) {
+        if (!WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_WEATHER)) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -93,9 +94,13 @@ public final class CatchTheRainbowRainStopRenderer {
         Set<Long> drawn = new HashSet<>();
         for (CatchTheRainbowEntity controller : active) {
             BlockPos center = controller.blockPosition();
-            for (int dx = -RADIUS; dx <= RADIUS; dx++) {
-                for (int dz = -RADIUS; dz <= RADIUS; dz++) {
-                    if (dx * dx + dz * dz > RADIUS * RADIUS) {
+            float size = StandUserSize.of(controller).moveSizeScale();
+            int radius = (int) Math.round(RADIUS * size);
+            int below = Math.round(BLOCKS_BELOW * size);
+            int above = Math.round(BLOCKS_ABOVE * size);
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    if (dx * dx + dz * dz > radius * radius) {
                         continue;
                     }
                     int x = center.getX() + dx;
@@ -103,8 +108,8 @@ public final class CatchTheRainbowRainStopRenderer {
                     int surface = level.getHeight(
                             Heightmap.Types.MOTION_BLOCKING, x, z);
                     int yMin = Math.max(
-                            center.getY() - BLOCKS_BELOW, surface);
-                    int yMax = center.getY() + BLOCKS_ABOVE;
+                            center.getY() - below, surface);
+                    int yMax = center.getY() + above;
                     if (yMin > yMax) {
                         continue;
                     }

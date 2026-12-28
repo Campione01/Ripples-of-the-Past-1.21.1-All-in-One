@@ -416,11 +416,11 @@
     "json_files": 78,
     "canonical_namespaced_files": 314,
     "canonical_disposition_counts": {
-      "preserved_exact": 119,
+      "preserved_exact": 121,
       "adapted_current_api": 14,
       "translated_current_api": 147,
       "excluded_emperor_unit": 15,
-      "replaced_target_ui": 8,
+      "replaced_target_ui": 6,
       "replaced_current_framework": 4,
       "dead_unreachable": 7
     },
@@ -451,7 +451,7 @@
     "legacy_action_namespace_translation": "stand skin textures/action was translated to current textures/ability",
     "player_animation_translation": "four canonical KosmX keyframe resources are retained as exact conversion sources and translated into one active Gecko animation set",
     "retained_legacy_archive": {
-      "files": 23,
+      "files": 21,
       "runtime_registered": false,
       "manifest": "legacy-resource-retention.json",
       "cross_owner_not_duplicated": "assets/rotp_zhp/textures/entity/stand/glow/catch_the_rainbow.png"

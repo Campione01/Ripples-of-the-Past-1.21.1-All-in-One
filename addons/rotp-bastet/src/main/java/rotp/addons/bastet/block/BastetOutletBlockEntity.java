@@ -13,6 +13,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -83,7 +84,7 @@ public final class BastetOutletBlockEntity extends BlockEntity {
         if (owner == null && level instanceof ServerLevel world && world.getEntity(ownerUUID) instanceof LivingEntity living) {
             owner = living;
         }
-        return owner != null && owner.isAlive() && BastetAddon.isBastetUser(owner);
+        return owner != null && (owner instanceof Player || owner.isAlive()) && BastetAddon.isBastetUser(owner);
     }
 
     private static void clearMagnetizedAround(Level level, BlockPos pos) {

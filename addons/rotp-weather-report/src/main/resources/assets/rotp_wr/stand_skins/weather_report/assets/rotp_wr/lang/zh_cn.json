@@ -24,7 +24,7 @@
   "rotp_wr.select_weather_type": "选择天气种类",
   "rotp_wr.weather_type.clear": "晴天",
   "rotp_wr.weather_type.rain": "雨天",
-  "rotp_wr.weather_type.thunder": "雷暴",
+  "rotp_wr.weather_type.thunder": "雷天",
   "rotp_wr.subtitle.weather_report": "\"天气预报\"",
   "rotp_wr.subtitle.weather_report_summon": "天气预报显现",
   "rotp_wr.subtitle.weather_report_unsummon": "天气预报消失",
@@ -35,12 +35,12 @@
   "rotp_wr.subtitle.weather_report_user_heavy_punch": "天气发动攻击",
   "rotp_wr.subtitle.weather_report_user_light_punch": "天气发动攻击",
   "rotp_wr.subtitle.weather_report_change_weather": "天气发生变化",
-  "rotp_wr.subtitle.weather_report_cloud_shield": "云雾弹开投射物",
+  "rotp_wr.subtitle.weather_report_cloud_shield": "云雾弹开弹射物",
   "rotp_wr.subtitle.weather_report_wind": "天气预报吹起强风",
   "rotp_wr.subtitle.weather_report_cold_wind": "寒风呼啸",
   "rotp_wr.ability.fugu_rain": "\u6cb3\u8c5a\u96e8",
   "rotp_wr.subtitle.weather_report_lightning_charge": "雷电汇聚",
-  "rotp_wr.subtitle.weather_report_user_fugu_rain": "Weather summons pufferfish rain",
-  "rotp_wr.subtitle.weather_report_fugu_cast": "Pufferfish rain begins",
-  "rotp_wr.subtitle.weather_report_fugu_splash": "Pufferfish splashes"
+  "rotp_wr.subtitle.weather_report_user_fugu_rain": "天气召来河豚雨",
+  "rotp_wr.subtitle.weather_report_fugu_cast": "河豚雨降下",
+  "rotp_wr.subtitle.weather_report_fugu_splash": "河豚溅落"
 }

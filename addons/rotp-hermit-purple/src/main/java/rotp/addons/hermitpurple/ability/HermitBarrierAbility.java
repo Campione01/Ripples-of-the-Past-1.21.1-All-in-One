@@ -1,5 +1,6 @@
 package rotp.addons.hermitpurple.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.powersystem.Power;
@@ -29,6 +30,7 @@ import rotp.addons.hermitpurple.HermitPurpleSpec;
 import rotp.addons.hermitpurple.entity.HermitPurpleStandEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -130,7 +132,7 @@ public final class HermitBarrierAbility
             return ConditionCheck.NEGATIVE;
         }
         if (!ActionTargetRange.isBlockWithinRange(stand, level, pos,
-                ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ)) {
+                ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ * Mth.square(StandUserSize.of(stand).reachScale()))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         return ConditionCheck.POSITIVE;

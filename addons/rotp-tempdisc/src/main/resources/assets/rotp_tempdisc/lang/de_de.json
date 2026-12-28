@@ -1,0 +1,7 @@
+{
+  "rotp_tempdisc.configuration.title": "RotP: Konfiguration für temporäre Stand-Discs",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "Allgemeine Einstellungen",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "Einstellungen für temporäre Stand-Discs",
+  "rotp_tempdisc.configuration.durationSeconds": "Leihdauer (Sekunden)",
+  "rotp_tempdisc.configuration.cooldownSeconds": "Abklingzeit nach Leihe (Sekunden)"
+}

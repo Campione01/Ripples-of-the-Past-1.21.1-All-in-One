@@ -11,6 +11,14 @@ ext.gameTestStructures = [
 
 apply from: rootProject.file('gradle/addon-module.gradle')
 
+// Compile-only stand-ins for classes of an optional mod; they never go into the jar.
+sourceSets {
+    stubs {
+        compileClasspath += configurations.compileClasspath
+    }
+}
+sourceSets.main.compileClasspath += sourceSets.stubs.output
+
 dependencies {
     compileOnly('maven.modrinth:pehkui:3.8.3+1.21-neoforge') {
         transitive = false

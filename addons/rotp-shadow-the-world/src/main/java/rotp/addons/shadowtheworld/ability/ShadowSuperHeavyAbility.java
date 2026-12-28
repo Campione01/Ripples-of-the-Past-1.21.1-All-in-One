@@ -2,6 +2,9 @@ package rotp.addons.shadowtheworld.ability;
 
 import java.util.Comparator;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -99,30 +102,29 @@ public final class ShadowSuperHeavyAbility
             }
 
             Vec3 forward = user.getLookAngle().normalize();
+            StandUserSize.Snapshot size = StandUserSize.of(stand);
             double dash = Math.min(
-                    5.0D,
+                    5.0D * size.reachScale(),
                     Math.max(
                             0.0D,
                             stand.getMaxRange()
                                     - stand.distanceTo(user)));
             stand.setPos(stand.position().add(
                     forward.scale(dash)));
-            LivingEntity target = level.getEntitiesOfClass(
-                            LivingEntity.class,
-                            new AABB(
-                                    stand.position(),
-                                    stand.position())
-                                    .inflate(2.8D),
-                            candidate -> candidate != user
-                                    && candidate != stand
-                                    && candidate.isAlive()
-                                    && !candidate.isAlliedTo(user))
+            TargetContact hit = TargetContacts.partContacts(
+                            level, new AABB(stand.position(), stand.position())
+                                    .inflate(2.8D * size.moveSizeScale()),
+                            stand.position(),
+                            (contact, owner) -> owner instanceof LivingEntity
+                                    && owner != user && owner != stand
+                                    && owner.isAlive() && !owner.isAlliedTo(user)
+                                    && (contact == owner || contact.isPickable()))
                     .stream()
                     .min(Comparator.comparingDouble(
-                            candidate -> candidate
-                                    .distanceToSqr(stand)))
+                            candidate -> candidate.contact().distanceToSqr(stand)))
                     .orElse(null);
-            if (target != null) {
+            if (hit != null) {
+                LivingEntity target = (LivingEntity) hit.owner();
                 float damage =
                         (float) stand.getAttackDamage() * 1.5F;
                 // 1.16 SuperHeavyPunch hurt the target directly, so the
@@ -132,7 +134,7 @@ public final class ShadowSuperHeavyAbility
                         .jojo_ripples$setFixedDamage(true);
                 if (standEntityAttack(
                         stand,
-                        target,
+                        hit.contact(),
                         source,
                         damage)) {
                     target.addEffect(new MobEffectInstance(

@@ -4,6 +4,7 @@ import rotp.addons.achtungbaby.AchtungBabyAddon;
 import rotp.addons.achtungbaby.AchtungBabyService;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -16,6 +17,11 @@ import net.neoforged.neoforge.client.event.ScreenEvent;
         value = Dist.CLIENT)
 public final class AchtungBabyClientGameEvents {
     private AchtungBabyClientGameEvents() {}
+
+    public static boolean hiddenFromViewer(Player holder) {
+        Player viewer = Minecraft.getInstance().player;
+        return viewer != null && holder.isInvisibleTo(viewer);
+    }
 
     @SubscribeEvent
     public static void hidePerfectlyInvisiblePlayer(

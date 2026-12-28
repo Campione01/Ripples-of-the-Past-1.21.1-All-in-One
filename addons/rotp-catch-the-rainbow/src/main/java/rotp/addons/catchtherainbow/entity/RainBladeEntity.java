@@ -2,6 +2,7 @@ package rotp.addons.catchtherainbow.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 
@@ -56,7 +57,7 @@ public final class RainBladeEntity extends ModdedProjectileEntity {
             TargetType targetType, @Nullable HitResult hitTarget) {
         if (targetType != TargetType.ENTITY
                 || hitTarget instanceof EntityHitResult entityHit
-                        && entityHit.getEntity()
+                        && TargetContacts.owner(entityHit.getEntity())
                                 instanceof LivingEntity) {
             super.breakProjectile(targetType, hitTarget);
         }

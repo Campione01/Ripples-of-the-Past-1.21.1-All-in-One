@@ -387,11 +387,11 @@ public final class GratefulDeadClientEvents {
     private static int tintBlockColor(
             int originalColor,
             @Nullable BlockPos position) {
-        float aging = position != null
-                ? AgingVisuals.blockCurve(
-                        AgingBlockClientCache
-                                .getProgress(position))
-                : 0.0F;
+        float progress = AgingBlockClientCache.getProgress(position);
+        if (progress <= 0.0F) {
+            return originalColor;
+        }
+        float aging = AgingVisuals.blockCurve(progress);
         return aging > 0.0F
                 ? AgingVisuals.tintBlockRgb(
                         originalColor, aging)

@@ -14,11 +14,8 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.ItemStack;
 import rotp.addons.kingcrimson.epitaph.human.EpitaphPlayerPhantom;
 import rotp.addons.kingcrimson.epitaph.human.PhantomBrainDriver;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
@@ -98,7 +95,7 @@ public final class SandboxDriver {
     private static void tick(SandboxRoom room, SandboxRoom.Phantom phantom, boolean riding) {
         Entity entity = phantom.entity;
         EpitaphSandbox.setActor(entity);
-        phantom.taken.clear();
+        phantom.laid.clear();
         PhantomActions.note(room, phantom, true);
         try {
             // The work of the core for the start of a tick ends a sprint in a stun: for a phantom that is steered it comes
@@ -152,9 +149,11 @@ public final class SandboxDriver {
         }
     }
 
-    // What the tick of this phantom left behind: who is gone, what it wears now, where it sits.
+    // What the tick of this phantom left behind: what changed hands, who is gone, where it sits.
     static void settle(SandboxRoom room, SandboxRoom.Phantom actor) {
-        for (SandboxRoom.Phantom other : room.all()) {
+        List<SandboxRoom.Phantom> all = room.all();
+        ItemWatch.note(room, actor, all);
+        for (SandboxRoom.Phantom other : all) {
             if (other.ended) {
                 continue;
             }
@@ -163,9 +162,6 @@ public final class SandboxDriver {
                 other.entity.setRemoved(Entity.RemovalReason.KILLED);
             } else if (other.entity.isRemoved()) {
                 room.record(new RecordedOp.Remove(other.key, actor.key, other.entity.getRemovalReason()));
-                if (other != actor && other.entity instanceof ItemEntity) {
-                    actor.taken.add(other.key);
-                }
                 close(room, other, EntityTrack.End.REMOVED, null);
             }
         }
@@ -181,17 +177,6 @@ public final class SandboxDriver {
             return;
         }
         Entity entity = actor.entity;
-        if (entity instanceof LivingEntity living && actor.equipment != null) {
-            for (EquipmentSlot slot : EquipmentSlot.values()) {
-                ItemStack now = living.getItemBySlot(slot);
-                ItemStack before = actor.equipment[slot.ordinal()];
-                // Wear alone is no change: the real hits wear the real things.
-                if (!ItemStack.isSameItem(before, now) || before.getCount() != now.getCount()) {
-                    actor.equipment[slot.ordinal()] = now.copy();
-                    room.record(new RecordedOp.Equip(actor.key, slot, now.copy(), List.copyOf(actor.taken)));
-                }
-            }
-        }
         if (entity.getVehicle() != actor.vehicle) {
             actor.vehicle = entity.getVehicle();
             room.record(new RecordedOp.Mount(actor.key, ActorKey.of(actor.vehicle)));
@@ -242,7 +227,7 @@ public final class SandboxDriver {
     private static Checkpoint checkpoint(SandboxRoom.Phantom phantom) {
         Entity entity = phantom.entity;
         ActorKey target = entity instanceof Mob mob ? ActorKey.of(mob.getTarget()) : ActorKey.NONE;
-        return new Checkpoint(entity.saveWithoutId(new CompoundTag()), phantom.stripped, target);
+        return new Checkpoint(entity.saveWithoutId(new CompoundTag()), phantom.began, target);
     }
 
     /**
@@ -336,6 +321,9 @@ public final class SandboxDriver {
         EpitaphSandbox.setActor(entity);
         try {
             EntitySimulations.runJoinWork(entity, phantom == null || !phantom.child);
+            if (phantom != null) {
+                phantom.items = ItemWatch.of(entity);
+            }
         }
         catch (Throwable error) {
             SandboxGuards.fault(entity, error);

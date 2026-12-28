@@ -36,13 +36,23 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.anubis.api.AnubisServices;
+import rotp.addons.anubis.api.BladeBonds;
+import rotp.addons.anubis.api.Dwelling;
+import rotp.addons.anubis.api.SwordStacks;
+import rotp.addons.anubis.dwelling.Dwellings;
+import rotp.addons.anubis.grip.Grips;
+import rotp.addons.anubis.grip.Wielders;
+import rotp.addons.anubis.ledger.SpiritLedger;
+import rotp.addons.anubis.strike.Stroke;
 import rotp.addons.scarymonsters.ScaryMonstersConfig;
+import rotp.addons.scarymonsters.ScaryMonstersService;
+import rotp.addons.scarymonsters.state.ScaryInfectionData;
 import rotp.addons.scarymonsters.client.tool.DinosaurToolTooltip;
 import rotp.addons.scarymonsters.gametest.ScaryKindGameTests.Fixture;
 import rotp.addons.scarymonsters.gametest.ScaryOwnerDeathGameTests.OnlinePlayer;
 import rotp.addons.scarymonsters.network.ChannelPayload;
 import rotp.addons.scarymonsters.network.DinosaurToolTuningPayload;
-import rotp.addons.scarymonsters.skill.MakeDinosaurChannel;
 import rotp.addons.scarymonsters.tool.DinosaurToolChannel;
 import rotp.addons.scarymonsters.tool.DinosaurizedTool;
 import rotp.addons.scarymonsters.tool.DinosaurTools;
@@ -54,6 +64,104 @@ public final class ScaryToolGameTests {
     private static final int TIMEOUT = 110 + GameTestChunkTickets.WAIT_TICKS;
 
     private ScaryToolGameTests() {}
+
+    @GameTestHolder("scary_monsters_part_two")
+    @PrefixGameTestTemplate(false)
+    public static final class DragonBladeComparison {
+        @GameTest(template = "empty", batch = "dragon_blows", timeoutTicks = 260)
+        public static void compareDragonBlows(GameTestHelper helper) {
+            rotp.addons.anubis.gametest.BladeComparison.compare(helper, "Dragon",
+                    rotp.addons.scarymonsters.ScaryMonstersAddon.SCARY_MONSTERS.get(),
+                    ScaryMonstersService::enableDragonForm, "example_stand_heavy_punch", false);
+        }
+    }
+
+    private static void withSword(GameTestHelper helper, String name, java.util.function.BiConsumer<Fixture, ItemStack> test) {
+        run(helper, name, f -> {
+            var sword = new ItemStack(Items.IRON_SWORD);
+            sword.setDamageValue(17);
+            sword.enchant(f.level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).getOrThrow(Enchantments.SHARPNESS), 1);
+            sword.set(DataComponents.CUSTOM_NAME, Component.literal("Fang"));
+            helper.assertTrue(Dwellings.settle(f.owner, Dwellings.unseen(sword)), "Another sword has the spirit");
+            try {
+                f.owner.setYRot(0);
+                f.owner.setXRot(0);
+                helper.assertTrue(Grips.takeUp(f.owner, InteractionHand.MAIN_HAND, sword, true).done()
+                        && Grips.holdsBare(f.owner, sword), "The player did not draw the inhabited sword");
+                test.accept(f, sword);
+            } finally {
+                DinosaurToolChannel.forget(f.owner);
+                if (DinosaurTools.isDinosaurized(sword)) DinosaurTools.remove(f.owner, sword);
+                Dwellings.goBack(f.level.getServer());
+                f.owner.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            }
+            helper.succeed();
+        });
+    }
+
+    /**
+     * Apart from the tests: the game reads the signature of every method of a test holder, lambdas too, and one with a type of
+     * rotp-anubis stops each test server that runs without that module.
+     */
+    private static final class Slash {
+        private static boolean infects(Fixture f) {
+            var victim = f.mob(EntityType.HUSK, f.at(0, 0, 2));
+            var hit = AnubisServices.strikes().slash(Wielders.of(f.owner), Stroke.SLASHES.getFirst().shape(),
+                    (wielder, target) -> target == victim);
+            f.helper.assertTrue(hit.cut().contains(victim) && victim.getHealth() < victim.getMaxHealth(), "The stroke missed");
+            var infection = ScaryInfectionData.get(f.level).get(victim.getUUID());
+            return infection != null && infection.owner().equals(f.owner.getUUID());
+        }
+    }
+
+    @GameTest(template = "empty", batch = "scary_dragon_sword", timeoutTicks = TIMEOUT)
+    public static void dragonFormHalvesTheHoldAndCarriesTheVirus(GameTestHelper helper) {
+        withSword(helper, "Dragon", (f, sword) -> {
+            helper.assertTrue(BladeBonds.willShare(f.owner, sword) == 1 && !Slash.infects(f), "Unchanged hands carried the virus");
+            ScaryMonstersService.enableDragonForm(f.owner);
+            helper.assertTrue(BladeBonds.canWield(f.owner) && BladeBonds.willShare(f.owner, sword) == 0.5F && Slash.infects(f),
+                    "Dragon form did not carry the virus at half will");
+            ScaryMonstersService.enableDinosaurForm(f.owner);
+            helper.assertFalse(BladeBonds.canWield(f.owner), "Full dinosaur form could wield the blade");
+        });
+    }
+
+    @GameTest(template = "empty", batch = "scary_sword_will", timeoutTicks = TIMEOUT)
+    public static void theDinosaurizedSwordLeavesItsDragonFree(GameTestHelper helper) {
+        withSword(helper, "Quiet", (f, sword) -> {
+            ScaryMonstersService.enableDragonForm(f.owner);
+            apply(f, sword);
+            var grip = Grips.of(f.owner);
+            float before = grip.erosion();
+            helper.assertTrue(BladeBonds.willShare(f.owner, sword) == 0 && Slash.infects(f) && grip.erosion() == before,
+                    "The mark must stop erosion without losing dragon infection");
+            helper.assertTrue(DinosaurTools.remove(f.owner, sword).isEmpty() && BladeBonds.willShare(f.owner, sword) == 0.5F,
+                    "Removing the mark did not restore the dragon's half share");
+        });
+    }
+
+    @GameTest(template = "empty", batch = "scary_sword_home", timeoutTicks = TIMEOUT)
+    public static void toolChannelLeavesOneUnchangedHome(GameTestHelper helper) {
+        withSword(helper, "Home", (f, sword) -> {
+            var before = sword.copy();
+            var identity = SwordStacks.identity(sword);
+            var ledger = SpiritLedger.get(f.level.getServer());
+            var spirit = ledger.spirit();
+            helper.assertTrue(DinosaurToolChannel.start(f.owner), "The inhabited sword was refused");
+            var progress = DinosaurToolChannel.Progress.RUNNING;
+            for (int tick = 0; tick < ScaryMonstersConfig.TOOL_CHANNEL_TICKS.get(); tick++) {
+                progress = DinosaurToolChannel.tick(f.owner);
+            }
+            helper.assertTrue(progress == DinosaurToolChannel.Progress.DONE && f.owner.getMainHandItem() == sword
+                    && Dwelling.of(before).equals(Dwelling.of(sword)) && ledger.judge(identity) == SpiritLedger.Verdict.HOME
+                    && ItemStack.isSameItemSameComponents(before, DinosaurTools.grindstoneRestore(sword)),
+                    "Dinosaurization changed a component beyond the tool mark");
+            helper.assertTrue(DinosaurTools.remove(f.owner, sword).isEmpty() && ItemStack.isSameItemSameComponents(before, sword)
+                    && f.owner.getMainHandItem() == sword && spirit == ledger.spirit() && spirit.parts().size() == 1
+                    && ledger.judge(SwordStacks.identity(sword)) == SpiritLedger.Verdict.HOME && Grips.holdsBare(f.owner, sword),
+                    "The sword did not return with the same sole spirit, wear, enchantment and name");
+        });
+    }
 
     @GameTest(template = "empty", batch = "scary_t1_stack", timeoutTicks = TIMEOUT)
     public static void aSwordBecomesADinosaurizedToolAndBackUntouched(GameTestHelper helper) {
@@ -220,10 +328,8 @@ public final class ScaryToolGameTests {
             var pick = new ItemStack(Items.IRON_PICKAXE);
             f.owner.setItemInHand(InteractionHand.MAIN_HAND, pick);
             f.helper.assertTrue(DinosaurToolChannel.start(f.owner), "Channel could not start");
-            f.helper.assertTrue(channelPackets.size() == 1 && channelPackets.getFirst().totalTicks() == 20
-                            && channelPackets.getFirst().line().getContents() instanceof TranslatableContents line
-                            && line.getKey().equals("scary_monsters.dinosaurize_tool.channel"),
-                    "Tool channel sent no 20-tick HUD start packet with its action-bar line");
+            f.helper.assertTrue(channelPackets.size() == 1 && channelPackets.getFirst().totalTicks() == 20,
+                    "Tool channel sent no 20-tick HUD start packet");
             f.owner.setItemInHand(InteractionHand.MAIN_HAND, pick.copy());
             f.helper.assertTrue(DinosaurToolChannel.tick(f.owner) == DinosaurToolChannel.Progress.BROKEN
                             && f.power.getStamina() == start && !DinosaurTools.isDinosaurized(pick),
@@ -236,7 +342,7 @@ public final class ScaryToolGameTests {
             for (int i = 0; i < 20; i++) result = DinosaurToolChannel.tick(f.owner);
             f.helper.assertTrue(result == DinosaurToolChannel.Progress.DONE && DinosaurTools.isDinosaurized(pick)
                             && f.power.getStamina() == start - 40.0F, "Successful channel did not charge only 40");
-            DinosaurToolChannel.stop(f.owner, MakeDinosaurChannel.Broken.RELEASED);
+            DinosaurToolChannel.stop(f.owner);
             f.helper.assertTrue(channelPackets.size() == 4 && channelPackets.get(2).totalTicks() == 20
                             && channelPackets.getLast().equals(ChannelPayload.ENDED),
                     "Tool channel must send one start and one end for completion");

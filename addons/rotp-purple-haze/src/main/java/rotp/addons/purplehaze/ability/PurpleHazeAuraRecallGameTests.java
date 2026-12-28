@@ -10,6 +10,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -71,6 +72,34 @@ public final class PurpleHazeAuraRecallGameTests {
                 });
             });
         });
+    }
+
+    // The aura's 2 blocks are those of a user of size 1; the user's body size scales them.
+    @GameTest(template = "empty", batch = "ph_aura_size", timeoutTicks = 60 + GameTestChunkTickets.WAIT_TICKS)
+    public static void theAuraReachesByTheUsersBodySize(GameTestHelper helper) {
+        scene(helper, scene -> {
+            againOn(helper, scene);
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                scene.user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                scene.user.refreshDimensions();
+                boolean near = catchesTheAura(scene, 2.2D);
+                boolean far = catchesTheAura(scene, 3.6D);
+                helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                        + " a pig 2.2 blocks away caught the aura: " + near + ", 3.6 blocks away: " + far);
+            }
+            scene.finish(helper);
+        });
+    }
+
+    private static boolean catchesTheAura(Scene scene, double away) {
+        Pig pig = EntityType.PIG.create(scene.level);
+        pig.setNoAi(true);
+        pig.setPos(scene.user.position().add(away, 0.0D, 0.0D));
+        scene.level.addFreshEntity(pig);
+        PurpleHazeEntity.tickRecalledAura(scene.user);
+        boolean caught = pig.hasEffect(PurpleHazeAddon.PH_VIRUS);
+        pig.discard();
+        return caught;
     }
 
     // The next summon stands at its user's side, where 1.16's rule ends the aura, so it hurts nobody near him any more.

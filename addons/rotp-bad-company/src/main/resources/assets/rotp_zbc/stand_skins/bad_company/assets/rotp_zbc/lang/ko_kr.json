@@ -1,0 +1,18 @@
+{
+  "entity.rotp_zbc.bad_company": "배드 컴퍼니",
+  "stand.rotp_zbc.bad_company": "배드 컴퍼니",
+  "rotp_zbc.ability.units": "병종 선택",
+  "rotp_zbc.ability.shoot": "%s 목표 해제",
+  "rotp_zbc.ability.to_me": "일제 사격",
+  "rotp_zbc.ability.random": "소환 진형 선택",
+  "rotp_zbc.ability.order_wait": "%s 대기 사격",
+  "rotp_zbc.ability.order_no_wait": "%s 대기 해제",
+  "rotp_zbc.ability.put_mines": "지뢰 설치",
+  "rotp_zbc.ability.explode_mines": "지뢰 폭발",
+  "rotp_zbc.ability.target": "%s 목표 지정",
+  "rotp_zbc.ability.missile": "%s 폭발성 미사일",
+  "rotp_zbc.ability.go_block": "%s 지정 위치 이동",
+  "rotp_zbc.ability.close": "%s 밀착 대기 명령",
+  "rotp_zbc.ability.closent": "%s 밀착 대기 해제",
+  "rotp_zbc.ability.summon": "%s %s"
+}

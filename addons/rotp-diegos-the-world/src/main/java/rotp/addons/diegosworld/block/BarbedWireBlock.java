@@ -29,6 +29,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -192,8 +193,11 @@ public final class BarbedWireBlock
                 false,
                 false,
                 true));
-        BlockEntity blockEntity = level.getBlockEntity(
-                posByPart(state, pos, CONTROLLER_PART));
+        BlockPos controller = posByPart(state, pos, CONTROLLER_PART);
+        LevelChunk chunk = level.getChunkSource().getChunkNow(
+                controller.getX() >> 4, controller.getZ() >> 4);
+        if (chunk == null) return;
+        BlockEntity blockEntity = chunk.getBlockEntity(controller, LevelChunk.EntityCreationType.IMMEDIATE);
         if (blockEntity instanceof BarbedWireBlockEntity wire) {
             wire.incrementAbsorbedLife();
         }

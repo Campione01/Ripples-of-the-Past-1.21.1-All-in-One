@@ -1,10 +1,20 @@
 package rotp.addons.tickettoride.state;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import com.google.common.collect.MapMaker;
+
+import rotp.core.JojoModConfig;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.HitAnswerExemptions;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.tickettoride.TicketToRideAddon;
@@ -27,6 +37,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 
 public final class LoveTrainService {
     public static final int DURATION_TICKS = 12_000;
@@ -34,6 +45,10 @@ public final class LoveTrainService {
     public static final float INITIAL_RADIUS = 0.3F;
     public static final float MAX_RADIUS = 27.0F;
     public static final float RADIUS_PER_TICK = 0.001F;
+
+    // By identity: an equal effect from somebody else is still cleared.
+    private static final Set<MobEffectInstance> CROSSED_EFFECTS =
+            Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
 
     private LoveTrainService() {}
 
@@ -133,7 +148,7 @@ public final class LoveTrainService {
         return Mth.clamp(
                 INITIAL_RADIUS + elapsed * RADIUS_PER_TICK,
                 INITIAL_RADIUS,
-                MAX_RADIUS);
+                MAX_RADIUS) * StandUserSize.moveSizeScale(user);
     }
 
     public static float visualRadius(LivingEntity user) {
@@ -151,7 +166,7 @@ public final class LoveTrainService {
         return Mth.clamp(
                 INITIAL_RADIUS + elapsed * RADIUS_PER_TICK,
                 INITIAL_RADIUS,
-                MAX_RADIUS);
+                MAX_RADIUS) * StandUserSize.moveSizeScale(user);
     }
 
     public static void tick(LivingEntity user) {
@@ -193,7 +208,8 @@ public final class LoveTrainService {
                 TicketToRideAddon.SHARED_LOVE_TRAIN)) {
             return null;
         }
-        double search = MAX_RADIUS * 1.2D;
+        double search = MAX_RADIUS * 1.2D * JojoModConfig.getCommonConfigInstance(
+                target.level().isClientSide()).standBodyScale.reachAndMoveScaleMax.get();
         for (LivingEntity train : target.level()
                 .getEntitiesOfClass(
                         LivingEntity.class,
@@ -214,12 +230,41 @@ public final class LoveTrainService {
         for (MobEffectInstance effect
                 : user.getActiveEffects()) {
             if (effect.getEffect().value().getCategory()
-                    == MobEffectCategory.HARMFUL) {
+                    == MobEffectCategory.HARMFUL
+                    && !CROSSED_EFFECTS.contains(effect)) {
                 harmful.add(effect);
             }
         }
         harmful.forEach(effect ->
                 user.removeEffect(effect.getEffect()));
+    }
+
+    /** Whether what this source does reaches the protected being instead of a bystander. */
+    public static boolean crosses(LivingEntity target, @Nullable Entity source) {
+        Entity owner = source instanceof Projectile projectile
+                ? projectile.getOwner() : source;
+        return source != null && HitAnswerExemptions.isExempt(
+                target, owner instanceof LivingEntity living ? living : null, source);
+    }
+
+    /** A harmful effect that crossed runs its full time. */
+    public static void keepCrossedEffect(MobEffectEvent.Added event) {
+        if (event.getEffectInstance().getEffect().value().getCategory()
+                        == MobEffectCategory.HARMFUL
+                && isActive(event.getEntity())
+                && crosses(event.getEntity(), event.getEffectSource())) {
+            // An effect that is on already takes the new one in and stays the active instance.
+            CROSSED_EFFECTS.add(event.getOldEffectInstance() != null
+                    ? event.getOldEffectInstance() : event.getEffectInstance());
+        }
+    }
+
+    /** Whom neither the wall nor the passed-on hit may touch. Only asks: the wall meets the same being again and again. */
+    public static boolean isUntouchable(
+            LivingEntity being, @Nullable LivingEntity user, Kind kind) {
+        return PowerEffectImmunity.test(new PowerEffectImmunity.Query(being, user, PowerClass.STAND,
+                TicketToRideAddon.id("love_train"), kind, PowerEffectImmunity.Intent.HARMFUL, false, null))
+                != PowerEffectImmunity.Verdict.PASS;
     }
 
     // 1.16 LoveTrainEventHandler.clearPartingSea: along the full look vector
@@ -265,8 +310,9 @@ public final class LoveTrainService {
             ServerLevel level,
             LivingEntity user,
             float radius) {
+        float size = StandUserSize.moveSizeScale(user);
         double repelRadius = Math.min(
-                3.0D + radius * 1.2D, MAX_RADIUS);
+                3.0D * size + radius * 1.2D, MAX_RADIUS * size);
         AABB area = user.getBoundingBox().inflate(repelRadius);
         for (Entity entity : level.getEntities(
                 user,
@@ -284,7 +330,8 @@ public final class LoveTrainService {
             double dx = target.getX() - user.getX();
             double dz = target.getZ() - user.getZ();
             double distance = Math.sqrt(dx * dx + dz * dz);
-            if (!(distance < repelRadius) || !(distance > 0.0D)) {
+            if (!(distance < repelRadius) || !(distance > 0.0D)
+                    || isUntouchable(target, user, Kind.DISPLACEMENT)) {
                 continue;
             }
             double push = repelRadius + 0.1D - distance;

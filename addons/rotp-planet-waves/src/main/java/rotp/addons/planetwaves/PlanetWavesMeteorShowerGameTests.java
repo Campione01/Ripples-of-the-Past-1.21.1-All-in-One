@@ -8,7 +8,10 @@ import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
@@ -20,6 +23,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.planetwaves.ability.MeteorAttractionAbility;
 import rotp.addons.planetwaves.entity.MeteoriteEntity;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModEntityAttributes;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -29,6 +33,8 @@ import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -55,6 +61,160 @@ public final class PlanetWavesMeteorShowerGameTests {
     @GameTest(template = "empty", timeoutTicks = 200)
     public static void anUncutShowerCallsEachMeteorOnce(GameTestHelper helper) {
         new ShowerScene(helper, "PwShowerUncut", false).start();
+    }
+
+    @GameTest(template = "empty")
+    public static void donorRange(GameTestHelper helper) {
+        ShowerScene scene = new ShowerScene(helper, "PwRange", false);
+        try {
+            scene.setUp();
+            helper.assertTrue(scene.stand.getAttributeBaseValue(ModEntityAttributes.STAND_EFFECTIVE_RANGE) == 17.0D
+                            && scene.stand.getAttributeBaseValue(ModEntityAttributes.STAND_MAX_RANGE) == 18.0D,
+                    "Planet Waves body range should be 17/18");
+        }
+        finally {
+            scene.close();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void burningMeteor(GameTestHelper helper) {
+        MeteoriteEntity meteor = new MeteoriteEntity(PlanetWavesAddon.METEORITE.get(), helper.getLevel());
+        helper.assertTrue(meteor.displayFireAnimation(), "Fire-immune meteor lost its flame overlay");
+        helper.succeed();
+    }
+
+    // R775: a meteor saved with its chunk keeps its age and its time without a target when the chunk loads again
+    @GameTest(template = "empty")
+    public static void aReloadedMeteorKeepsItsAgeAndItsTimeWithoutATarget(GameTestHelper helper) {
+        MeteoriteEntity orphan = new MeteoriteEntity(PlanetWavesAddon.METEORITE.get(), helper.getLevel());
+        orphan.setPos(helper.absoluteVec(new Vec3(0.5D, 3.0D, 0.5D)));
+        for (int tick = 0; tick < MeteoriteEntity.ORPHAN_GRACE_TICKS - 10; tick++) {
+            orphan.tick();
+        }
+        helper.assertTrue(!orphan.isRemoved(), "premise: a meteor without a target fell before its grace ran out");
+        MeteoriteEntity reloaded = reload(helper, orphan.saveWithoutId(new CompoundTag()));
+        for (int tick = 0; tick < 10; tick++) {
+            reloaded.tick();
+        }
+        helper.assertTrue(reloaded.isRemoved(), "a reloaded meteor without a target got its whole grace again");
+
+        CompoundTag old = new MeteoriteEntity(PlanetWavesAddon.METEORITE.get(), helper.getLevel())
+                .saveWithoutId(new CompoundTag());
+        old.putInt("Age", MeteoriteEntity.MAX_LIFETIME_TICKS - 1);
+        MeteoriteEntity aged = reload(helper, reload(helper, old).saveWithoutId(new CompoundTag()));
+        aged.setPos(helper.absoluteVec(new Vec3(0.5D, 3.0D, 0.5D)));
+        aged.tick();
+        helper.assertTrue(aged.isRemoved(), "a reloaded meteor flies its whole lifetime again");
+        helper.succeed();
+    }
+
+    private static MeteoriteEntity reload(GameTestHelper helper, CompoundTag saved) {
+        MeteoriteEntity meteor = new MeteoriteEntity(PlanetWavesAddon.METEORITE.get(), helper.getLevel());
+        meteor.load(saved);
+        return meteor;
+    }
+
+    @GameTest(template = "empty")
+    public static void trueBlindnessColor(GameTestHelper helper) {
+        helper.assertTrue(PlanetWavesAddon.TRUE_BLINDNESS.get().getColor() == 0xC7615A,
+                "True Blindness should use its donor color");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void meteorCarriesVelocity(GameTestHelper helper) {
+        checkFlight(helper, "PwCarry", false, false);
+    }
+
+    @GameTest(template = "empty")
+    public static void meteorHomesAfterUnsummon(GameTestHelper helper) {
+        checkFlight(helper, "PwUnsummon", true, false);
+    }
+
+    @GameTest(template = "empty")
+    public static void meteorPassesSpectator(GameTestHelper helper) {
+        checkFlight(helper, "PwPass", false, true);
+    }
+
+    // The meteor's size of a user of size 1 is the donor's; the user's body size scales it.
+    @GameTest(template = "empty")
+    public static void theMeteorIsAsLargeAsTheUsersBodySize(GameTestHelper helper) {
+        ShowerScene scene = new ShowerScene(helper, "PwSize", false);
+        try {
+            scene.setUp();
+            Ability vertical = scene.power.getAbility("vertical");
+            helper.assertTrue(vertical instanceof MeteorAttractionAbility, "setup: no vertical attraction");
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                scene.owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                EntityActionInstance action = ((MeteorAttractionAbility) vertical)
+                        .initActionOnAbilityUse(helper.getLevel(), scene.owner, scene.stand, null);
+                LivingComponentAction.getComponent(scene.stand).setAction(action, scene.owner, SyncType.NO_SYNC);
+                int before = scene.meteors.size();
+                action.actionPerformStart();
+                helper.assertTrue(scene.meteors.size() == before + 1, "setup: no meteor was called");
+                float expected = MeteoriteEntity.LEGACY_SIZE * (float) Math.pow(size, 0.75D);
+                float meteor = scene.meteors.getLast().getMeteorSize();
+                helper.assertTrue(Math.abs(meteor - expected) < 1.0E-3F,
+                        "At size " + size + " the meteor's size must be " + expected + ", it is " + meteor);
+            }
+        }
+        finally {
+            scene.close();
+        }
+        helper.succeed();
+    }
+
+    private static void checkFlight(GameTestHelper helper, String name, boolean unsummon, boolean spectator) {
+        ShowerScene scene = new ShowerScene(helper, name, false);
+        scene.setUp();
+        var level = helper.getLevel();
+        MeteoriteEntity meteor = new MeteoriteEntity(PlanetWavesAddon.METEORITE.get(), level);
+        Vec3 start = scene.owner.position().add(0, 60, 0);
+        meteor.setPos(start);
+        meteor.initialize(scene.stand, scene.owner, false, MeteoriteEntity.LEGACY_SIZE);
+        level.addFreshEntity(meteor);
+        var crossing = net.minecraft.core.BlockPos.containing(start.add(0, -20, 0));
+        var before = level.getBlockState(crossing);
+        FakePlayer observer = spectator ? new FakePlayer(level, new GameProfile(UUID.randomUUID(), "PwSpectator")) : null;
+        if (observer != null) {
+            observer.setPos(start.add(0, -20, 0));
+            level.addNewPlayer(observer);
+            observer.setGameMode(GameType.SPECTATOR);
+        }
+        if (unsummon) {
+            helper.runAfterDelay(1, () -> {
+                PlanetWavesAddon.PLANET_WAVES.get().forceUnsummon(scene.owner, scene.power);
+                scene.owner.setPos(scene.owner.position().add(4, 0, 0));
+            });
+        }
+        helper.runAfterDelay(20, () -> {
+            try {
+                double descent = start.y - meteor.getY();
+                helper.assertTrue(meteor.isAlive(), "Meteor exploded or disappeared in an open column");
+                if (observer != null) {
+                    helper.assertTrue(observer.isSpectator() && meteor.getY() < observer.getY()
+                                    && level.getBlockState(crossing).equals(before),
+                            "Meteor did not pass safely through the spectator");
+                }
+                else if (unsummon) {
+                    helper.assertTrue(meteor.resolveController() == null && descent >= 15 && meteor.getX() > start.x,
+                            "Meteor stopped tracking the user after unsummon");
+                }
+                else {
+                    helper.assertTrue(descent >= 35 && descent <= 41, "Expected about 39 blocks, got " + descent);
+                }
+            }
+            finally {
+                if (observer != null) {
+                    EventHooks.firePlayerLoggedOut(observer);
+                    observer.discard();
+                }
+                scene.close();
+            }
+            helper.succeed();
+        });
     }
 
     private static final class ShowerScene {

@@ -194,7 +194,7 @@ public final class D4CCorpseCommands {
                 Component.translatable(screenKey + "holder." + row.holderKind()),
                 row.holderId() != null ? Component.literal(row.holderId().toString()) : unknown,
                 row.storageId() != null ? Component.literal(row.storageId().toString()) : unknown,
-                place, row.lastVerified() >= 0 ? Component.literal(Long.toString(row.lastVerified())) : unknown,
+                place, row.lastVerified() >= 0 ? Component.literal(Long.toString(row.lastVerified() / 20L)) : unknown,
                 Component.translatable(row.evidence().messageKey()), yesNo(row.forgottenEligible()),
                 yesNo(row.temporary()), yesNo(row.pendingConfirmation()));
     }

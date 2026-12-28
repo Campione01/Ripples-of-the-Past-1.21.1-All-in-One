@@ -4,7 +4,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
-import rotp.addons.spin.SpinAddon;
+import net.minecraft.world.item.ItemStack;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -16,7 +16,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 
 public final class SpinBallThrowAbility extends SpinActionAbility {
     private static HolsterThrow holster = new HolsterThrow() {
-        @Override public boolean hasBall(Player player) { return false; }
+        @Override public ItemStack nextBall(Player player) { return ItemStack.EMPTY; }
         @Override public boolean throwBall(ServerPlayer player) { return false; }
     };
 
@@ -27,7 +27,7 @@ public final class SpinBallThrowAbility extends SpinActionAbility {
     }
 
     public interface HolsterThrow {
-        boolean hasBall(Player player);
+        ItemStack nextBall(Player player);
         boolean throwBall(ServerPlayer player);
     }
 
@@ -41,15 +41,10 @@ public final class SpinBallThrowAbility extends SpinActionAbility {
         if (!check.isPositive() || !(context.getUser() instanceof Player player) || player.isSpectator()) {
             return check.isPositive() ? ConditionCheck.NEGATIVE : check;
         }
-        if (player.getCooldowns().isOnCooldown(SpinAddon.STEEL_BALL.get())) {
-            return ConditionCheck.NEGATIVE;
-        }
         InteractionHand hand = SteelBallItem.handWithBall(player, false);
-        if (hand != null) {
-            return player.getCooldowns().isOnCooldown(player.getItemInHand(hand).getItem())
-                    ? ConditionCheck.NEGATIVE : ConditionCheck.POSITIVE;
-        }
-        return holster.hasBall(player) ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("rotp_spin.no_steel_ball");
+        ItemStack ball = hand == null ? holster.nextBall(player) : player.getItemInHand(hand);
+        if (ball.isEmpty()) return ConditionCheck.createNegative("rotp_spin.no_steel_ball");
+        return player.getCooldowns().isOnCooldown(ball.getItem()) ? ConditionCheck.NEGATIVE : ConditionCheck.POSITIVE;
     }
 
     public static final class ThrowAction extends EntityActionInstance {

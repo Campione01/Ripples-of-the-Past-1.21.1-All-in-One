@@ -60,18 +60,14 @@ public final class InfuseFx {
         if (entity == null) {
             return;
         }
-        long now = FxClock.ticks(level);
-        HIDDEN.put(entityId, now + HIDE_TICKS);
-        int used = 0;
-        for (Dust d : DUST) {
-            used += d.motes.size();
+        HIDDEN.put(entityId, FxClock.ticks(level) + HIDE_TICKS);
+        float width = entity.getBbWidth();
+        float height = entity.getBbHeight();
+        int count = Math.min(count(width, height), DUST_CAP - dust());
+        if (count > 0) {
+            DUST.add(new Dust(entity.position(), width, height, FxClock.ticks(level),
+                    motes(width, height, count, DustPalette.of(entity), entityId * 2654435761L)));
         }
-        int count = Math.min(count(entity.getBbWidth(), entity.getBbHeight()), DUST_CAP - used);
-        if (count <= 0) {
-            return;
-        }
-        DUST.add(new Dust(entity.position(), entity.getBbWidth(), entity.getBbHeight(), now,
-                motes(entity.getBbWidth(), entity.getBbHeight(), count, DustPalette.of(entity), entityId * 2654435761L)));
     }
 
     /** By the body's volume, 40 to 200. */

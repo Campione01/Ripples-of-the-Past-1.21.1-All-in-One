@@ -12,6 +12,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.mechanics.KnockbackCollisionImpact;
+import rotp.core.powersystem.standpower.entity.StandStatFormulas;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.util.functions.MathUtil;
 
@@ -103,7 +104,7 @@ public final class CMoonHeavyPunchAbility
                     if (!impactState(entity, level).equals(impactBefore)) {
                         KnockbackCollisionImpact.getHandler(entity)
                                 .onPunchSetKnockbackImpact(entity.getDeltaMovement(), stand)
-                                .withImpactExplosion(Math.max(explosionRadius - 0.5F, 0), null, 0);
+                                .withImpactExplosion(StandStatFormulas.getHeavyImpactBlastRadius(stand, explosionRadius), null, 0);
                     }
                 }
             }

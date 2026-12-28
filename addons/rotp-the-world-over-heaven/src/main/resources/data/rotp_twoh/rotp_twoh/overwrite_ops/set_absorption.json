@@ -8,8 +8,8 @@
     "self",
     "living"
   ],
-  "beneficial": true,
-  "base_cost": 0.4,
+  "beneficial": "by_sign",
+  "base_cost": 0.5,
   "magnitude": {
     "min": 0,
     "max": 20,

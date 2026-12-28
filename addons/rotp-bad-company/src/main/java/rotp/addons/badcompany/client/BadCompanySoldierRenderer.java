@@ -14,7 +14,6 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
-import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.resources.ResourceLocation;
 
 public final class BadCompanySoldierRenderer
@@ -32,8 +31,6 @@ public final class BadCompanySoldierRenderer
                 new BadCompanySoldierModel(
                         context.bakeLayer(ModelLayers.PLAYER)),
                 0.0F);
-        addLayer(new ItemInHandLayer<>(
-                this, context.getItemInHandRenderer()));
         addLayer(new BadCompanyParachuteLayer(
                 this,
                 new BadCompanyParachuteModel(
@@ -88,8 +85,9 @@ public final class BadCompanySoldierRenderer
             boolean bodyVisible,
             boolean translucent,
             boolean glowing) {
-        return ModRenderTypes.standTranslucentCull(
-                getTextureLocation(entity));
+        return ModRenderTypes.asStandCrowd(
+                ModRenderTypes.standTranslucentCull(
+                        getTextureLocation(entity)));
     }
 
     @Override

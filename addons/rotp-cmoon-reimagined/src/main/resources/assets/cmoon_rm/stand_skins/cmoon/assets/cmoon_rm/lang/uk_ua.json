@@ -1,0 +1,13 @@
+{
+  "cmoon_rm.ability.punch": "Інверсійний удар",
+  "cmoon_rm.ability.barrage": "Шквал інверсійних ударів",
+  "cmoon_rm.ability.heavy_punch": "Важкий Удар",
+  "cmoon_rm.ability.heavy_charged": "Заряджений сильний удар",
+  "cmoon_rm.ability.guard": "Захист",
+  "cmoon_rm.ability.gravity_change": "Змінити напрямок гравітації",
+  "effect.cmoon_rm.arms_inversion": "Інверсія рук",
+  "cmoon_rm.subtitle.summon": "C-Moon з'являється",
+  "cmoon_rm.subtitle.unsummon": "C-Moon зникає",
+  "cmoon_rm.subtitle.barrage": "C-Moon атакує",
+  "cmoon_rm.subtitle.gravity_shift": "Гравітація змінюється"
+}

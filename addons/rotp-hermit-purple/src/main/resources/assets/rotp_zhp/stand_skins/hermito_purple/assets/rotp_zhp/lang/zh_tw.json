@@ -10,16 +10,16 @@
   "rotp_zhp.ability.hp_block": "纏繞護體",
   "rotp_zhp.ability.hp_vine": "藤蔓穿梭",
   "rotp_zhp.ability.hp_vine_entity": "抓取實體",
-  "rotp_zhp.ability.hp_barrier": "藤蔓陷阱 (已佈置%s條/共可佈置%s條)",
+  "rotp_zhp.ability.hp_barrier": "藤蔓陷阱（%s/%s）",
   "rotp_zhp.ability.hp_unbarrier": "收回所有藤蔓",
-  "rotp_zhp.ability.cringe": "噢，不！",
+  "rotp_zhp.ability.cringe": "OH NO CRINGE",
   "rotp_zhp.ability.hp_breath": "波紋呼吸",
-  "rotp_zhp.ability.hp_doxx": "念寫",
+  "rotp_zhp.ability.hp_doxx": "位置念寫",
   "rotp_zhp.ability.hp_camera": "照片念寫",
   "rotp_zhp.ability.hp_target": "選擇目標",
-  "rotp_zhp.ability.hp_beat": "「波紋疾走連打！」",
+  "rotp_zhp.ability.hp_beat": "波紋連打",
   "rotp_zhp.ability.hp_doxx.s": "念寫以尋找 %s",
-  "rotp_zhp.ability.hp_doxx.stand": "念寫以尋找 %s的替身使者",
-  "rotp_zhp.ability.hp_camera.s": "照片念寫：%s",
-  "rotp_zhp.ability.hp_camera.stand": "照片念寫：%s的替身使者"
+  "rotp_zhp.ability.hp_doxx.stand": "念寫替身為%s的替身使者",
+  "rotp_zhp.ability.hp_camera.s": "照片念寫目標：%s",
+  "rotp_zhp.ability.hp_camera.stand": "照片念寫目標：%s的替身使者"
 }

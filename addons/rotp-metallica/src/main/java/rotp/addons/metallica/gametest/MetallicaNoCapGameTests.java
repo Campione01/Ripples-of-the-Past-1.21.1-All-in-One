@@ -266,6 +266,31 @@ public final class MetallicaNoCapGameTests {
         });
     }
 
+    // The box's 10 blocks are those of a user of size 1; the user's body size scales them.
+    @GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+    public static void theIronPullReachesByTheUsersBodySize(GameTestHelper helper) {
+        run(helper, scene -> {
+            List<ItemEntity> items = new ArrayList<>();
+            for (double up : new double[] {8.5D, 12.0D}) {
+                Vec3 at = scene.owner.position().add(0.0D, up, 0.0D);
+                ItemEntity item = new ItemEntity(scene.level, at.x, at.y, at.z, new ItemStack(Items.IRON_INGOT));
+                item.setNoGravity(true);
+                scene.level.addFreshEntity(item);
+                scene.spawned.add(item);
+                items.add(item);
+            }
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                scene.owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                items.forEach(item -> item.setDeltaMovement(Vec3.ZERO));
+                MetallicaIronService.tickActiveUser(scene.owner);
+                boolean near = pulledToward(items.getFirst(), scene.owner);
+                boolean far = pulledToward(items.getLast(), scene.owner);
+                helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                        + " the iron 8.5 blocks up was pulled: " + near + ", 12 blocks up: " + far);
+            }
+        });
+    }
+
     // 1.16 VictimBladeCreation took every living entity of the box with IS_ALIVE alone: a Creative player and a
     // spectator took the effect like anyone (the damage does nothing to them).
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)

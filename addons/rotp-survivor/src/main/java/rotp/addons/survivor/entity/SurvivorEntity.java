@@ -9,4 +9,9 @@ public final class SurvivorEntity extends StandEntity {
     public SurvivorEntity(EntityType<? extends SurvivorEntity> type, Level level) {
         super(type, level);
     }
+
+    @Override
+    public boolean canHoldItems() {
+        return false;
+    }
 }

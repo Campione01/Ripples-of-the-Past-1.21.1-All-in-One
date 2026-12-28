@@ -1,0 +1,199 @@
+{
+  "textures": {
+    "particle": "minecraft:block/spruce_log",
+    "carving": "rotp_sugarmountain:block/wooden_fruit_child"
+  },
+  "elements": [
+    {
+      "from": [
+        0,
+        0,
+        0
+      ],
+      "to": [
+        16,
+        16,
+        16
+      ],
+      "faces": {
+        "west": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "west"
+        },
+        "east": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "east"
+        },
+        "up": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "up"
+        },
+        "down": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "down"
+        },
+        "north": {
+          "texture": "#particle",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ],
+          "cullface": "north"
+        },
+        "south": {
+          "texture": "#carving",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        4,
+        3,
+        16
+      ],
+      "to": [
+        12,
+        12,
+        18
+      ],
+      "faces": {
+        "south": {
+          "texture": "#carving",
+          "uv": [
+            4,
+            4,
+            12,
+            13
+          ]
+        },
+        "west": {
+          "texture": "#carving",
+          "uv": [
+            4,
+            4,
+            6,
+            13
+          ]
+        },
+        "east": {
+          "texture": "#carving",
+          "uv": [
+            10,
+            4,
+            12,
+            13
+          ]
+        },
+        "up": {
+          "texture": "#carving",
+          "uv": [
+            4,
+            4,
+            12,
+            6
+          ]
+        },
+        "down": {
+          "texture": "#carving",
+          "uv": [
+            4,
+            11,
+            12,
+            13
+          ]
+        }
+      }
+    },
+    {
+      "from": [
+        7,
+        5,
+        18
+      ],
+      "to": [
+        9,
+        7,
+        19
+      ],
+      "faces": {
+        "south": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            9,
+            9,
+            11
+          ]
+        },
+        "west": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            9,
+            8,
+            11
+          ]
+        },
+        "east": {
+          "texture": "#carving",
+          "uv": [
+            8,
+            9,
+            9,
+            11
+          ]
+        },
+        "up": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            9,
+            9,
+            10
+          ]
+        },
+        "down": {
+          "texture": "#carving",
+          "uv": [
+            7,
+            10,
+            9,
+            11
+          ]
+        }
+      }
+    }
+  ]
+}

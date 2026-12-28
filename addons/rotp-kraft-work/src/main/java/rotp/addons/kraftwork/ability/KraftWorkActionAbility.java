@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -371,9 +372,12 @@ public final class KraftWorkActionAbility
             LivingEntity user) {
         return switch (mode) {
             case PLACE_PROJECTILE -> {
-                if (!(user instanceof Player player)
-                        || user.getOffhandItem().isEmpty()) {
+                if (!(user instanceof Player player)) {
                     yield ConditionCheck.NEGATIVE;
+                }
+                if (user.getOffhandItem().isEmpty()) {
+                    yield ConditionCheck.createNegative(
+                            "item_offhand");
                 }
                 if (KraftWorkProjectileFactory.isUseless(
                         user.getOffhandItem())) {
@@ -470,16 +474,17 @@ public final class KraftWorkActionAbility
     private static boolean withinActionRange(
             LivingEntity user, ActionTarget target) {
         LivingEntity performer = ActionTargetRange.standPerformer(user);
+        double reachSqr = Mth.square(StandUserSize.stand(user).reachScale());
         Entity entity = target.getMainEntity();
         if (entity != null) {
             return ActionTargetRange.isEntityWithinRange(
                     performer, entity,
-                    ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+                    ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * reachSqr);
         }
         return target.getBlockPos() == null
                 || ActionTargetRange.isBlockWithinRange(
                         performer, user.level(), target.getBlockPos(),
-                        ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ);
+                        ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ * reachSqr);
     }
 
     private static float baseCost(Mode mode) {
@@ -1078,11 +1083,12 @@ public final class KraftWorkActionAbility
                     : user;
             Vec3 eyes = aiming.getEyePosition();
             Vec3 look = aiming.getLookAngle();
+            double range = KraftWorkLockService.lockRange(user);
             ActionTarget hit = HitResultUtil.clip(
                     eyes,
                     look,
-                    KraftWorkSpec.LOCK_RANGE,
-                    KraftWorkSpec.LOCK_RANGE,
+                    range,
+                    range,
                     user.level(),
                     entity -> isReleaseAimable(entity, user),
                     aiming,
@@ -1090,7 +1096,7 @@ public final class KraftWorkActionAbility
             return hit.getType() == ActionTarget.TargetType.ENTITY
                     ? hit
                     : ActionTarget.fromVanilla(outlineBlock(
-                            aiming, eyes, look, KraftWorkSpec.LOCK_RANGE));
+                            aiming, eyes, look, range));
         }
 
         // vanilla's pick (Entity.pick) and 1.16's JojoModUtil.rayTrace met a

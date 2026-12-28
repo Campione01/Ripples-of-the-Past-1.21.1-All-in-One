@@ -71,13 +71,15 @@ public final class MandomTimeImmunityGameTests {
         var key = MandomAddon.id("gametest_c5_rewind_immunity");
         LevelTimeRates.register(key, (level, channel) -> activeScene != null && level == activeScene.level
                 && channel == LevelTimeRates.Channel.TIME ? 4.0F : LevelTimeRates.NO_RATE);
-        TimeImmunities.register(key, (entity, question, point) -> activeScene != null
-                && question == TimeImmunities.Question.EXEMPT_FROM_REWIND && activeScene.exemptsLive(entity, point));
-        TimeImmunities.registerRewindEntities(key, (level, id, point) -> activeScene != null
-                && level == activeScene.level && point == activeScene.worldSample
+        TimeImmunities.register(key, (entity, question, point, rewinder) -> activeScene != null
+                && question == TimeImmunities.Question.EXEMPT_FROM_REWIND && activeScene.rewinds(rewinder)
+                && activeScene.exemptsLive(entity, point));
+        TimeImmunities.registerRewindEntities(key, (level, id, point, rewinder) -> activeScene != null
+                && level == activeScene.level && point == activeScene.worldSample && activeScene.rewinds(rewinder)
                 && activeScene.removedExempt != null && id.equals(activeScene.removedExempt.getUUID()));
-        TimeImmunities.registerRewindBlocks(key, (level, pos, point) -> activeScene != null
-                && level == activeScene.level && point == activeScene.worldCutoff && pos.equals(activeScene.exemptBlock));
+        TimeImmunities.registerRewindBlocks(key, (level, pos, point, rewinder) -> activeScene != null
+                && level == activeScene.level && point == activeScene.worldCutoff && activeScene.rewinds(rewinder)
+                && pos.equals(activeScene.exemptBlock));
         NeoForge.EVENT_BUS.addListener((RewindAppliedEvent event) -> {
             if (activeScene != null && event.getRewinder() == activeScene.user
                     && event.getSource().equals(MandomAddon.id("time_rewind"))) {
@@ -111,9 +113,9 @@ public final class MandomTimeImmunityGameTests {
             this.helper = helper;
             this.level = helper.getLevel();
             long start = level.getGameTime();
-            // At 4x world time, the cutoff is 30 ticks back. Dense samples land every five ticks on this grid.
-            userSample = start + 20L;
-            worldSample = start + 110L;
+            // Both clocks now have an exact sample, including between the old 20- and 5-tick boundaries.
+            userSample = start + 23L;
+            worldSample = start + 113L;
             worldCutoff = start + 113L;
             exemptBlock = helper.absolutePos(new BlockPos(1, 3, 1));
             ordinaryBlock = helper.absolutePos(new BlockPos(2, 3, 1));
@@ -160,6 +162,11 @@ public final class MandomTimeImmunityGameTests {
             newOrdinary = cow(5.5D, 8.5D);
             level.setBlock(exemptBlock, Blocks.GOLD_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
             level.setBlock(ordinaryBlock, Blocks.GOLD_BLOCK.defaultBlockState(), Block.UPDATE_ALL);
+        }
+
+        private boolean rewinds(TimeImmunities.Rewinder rewinder) {
+            return rewinder.source().equals(MandomAddon.id("time_rewind")) && user != null
+                    && user.getUUID().equals(rewinder.user());
         }
 
         private boolean exemptsLive(Entity entity, long point) {

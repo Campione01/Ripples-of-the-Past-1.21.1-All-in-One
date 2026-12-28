@@ -6,9 +6,10 @@
     }
   ],
   "placement": {
-    "type": "minecraft:random_spread",
-    "spacing": 20,
-    "separation": 8,
+    "type": "jojo_ripples:configured_spread",
+    "settings": "rotp_sp:instructors_house",
+    "spacing": 64,
+    "separation": 32,
     "salt": 114284120
   }
 }

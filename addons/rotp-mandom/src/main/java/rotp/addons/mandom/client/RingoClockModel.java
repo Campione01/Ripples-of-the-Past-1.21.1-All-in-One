@@ -14,7 +14,8 @@ import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 
 /**
- * One standalone clock instance from the canonical paired arm geometry.
+ * One standalone clock instance from the canonical paired arm geometry:
+ * the strap lies round the y axis, the dial sits on it at x+.
  */
 public final class RingoClockModel {
     public static final int CANONICAL_DISTINCT_CUBES = 3;
@@ -37,7 +38,7 @@ public final class RingoClockModel {
         CubeListBuilder clockCubes = CubeListBuilder.create()
                 .texOffs(23, 2)
                 .addBox(
-                        -0.25F, -1.0F, -1.0F,
+                        2.0F, -1.0F, -1.0F,
                         0.5F, 2.0F, 2.0F,
                         new CubeDeformation(0.0F))
                 .texOffs(2, 0)
@@ -57,12 +58,13 @@ public final class RingoClockModel {
                                 0.0F, -0.37F, -0.874F,
                                 0.0F, 1.0F, 1.0F,
                                 new CubeDeformation(0.0F)),
-                PartPose.ZERO);
+                PartPose.offset(2.55F, 0.0F, 0.0F));
         return LayerDefinition.create(mesh, 64, 64);
     }
 
     public void setupAnim(float ageInTicks) {
-        hand.xRot = (0.5F + ageInTicks) / 40.0F;
+        // The dial looks along x+, where a positive turn would run backwards.
+        hand.xRot = -(0.5F + ageInTicks) / 40.0F;
     }
 
     public void render(

@@ -1,0 +1,18 @@
+{
+  "rotp_waytoheaven.ability.whitesnake_frases": "14 frases",
+  "rotp_waytoheaven.ability.cmoon_heaven": "Búsqueda del Cielo",
+  "rotp_waytoheaven.ability.cmoon_heaven.param": "Singularidad en | %s %s %s",
+  "item.rotp_waytoheaven.bone": "Hueso de DIO",
+  "item.rotp_waytoheaven.bone.sinners": "Pecadores: %s/%s",
+  "item.rotp_waytoheaven.bone.whitesnake_only": "Registra almas de pecadores solo mientras Whitesnake es tu Stand.",
+  "jojo.message.action_condition.no_c_moon": "No conoces los detalles del camino al Cielo",
+  "jojo.message.action_condition.no_madeinheaven": "Desconoces a Made in Heaven",
+  "jojo.message.action_condition.no_bone": "Necesitas reunir las almas de %s personas malvadas con el Hueso de DIO",
+  "jojo.message.action_condition.cm_heaven": "Todavía te falta llegar a la singularidad",
+  "jojo.message.action_condition.evolution_failed": "No se pudo completar la evolución del Stand",
+  "heaven.chat.command.lib.info": "Cómo obtener a Made in Heaven:\n1. Con Whitesnake, lleva el Hueso de DIO en tu inventario y mata a %s criminales.\n2. Pon el hueso lleno en tu mano secundaria y mantén 14 frases en nivel 4 de Determinación para evolucionar a C-Moon.\n3. En nivel 4 de Determinación, mantén Búsqueda del Cielo y alcanza las coordenadas mostradas para evolucionar a Made in Heaven.",
+  "heaven.chat.quest": "La singularidad está en %s %s %s",
+  "commands.rotp_waytoheaven.bone.success": "Se dio a %s jugador(es) un hueso con %s alma(s) de pecador",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance": "Hueso de DIO en pirámides del desierto (%)",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance.tooltip": "Probabilidad por cofre."
+}

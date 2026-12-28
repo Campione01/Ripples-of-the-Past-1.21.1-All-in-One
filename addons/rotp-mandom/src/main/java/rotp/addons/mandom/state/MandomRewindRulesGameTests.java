@@ -11,22 +11,39 @@ import java.util.concurrent.locks.LockSupport;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.horse.Donkey;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.vehicle.MinecartChest;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.HorseInventoryMenu;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.mandom.MandomAddon;
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -46,10 +63,65 @@ public final class MandomRewindRulesGameTests {
     private static final double STEP = 0.02D;
     private static final int REWIND_AT = 140;
     private static volatile ServerLevel acceleratedLevel;
+    /** Exempt from Mandom's rewinds, and from no other. */
+    private static volatile Cow exemptStopper;
     private static boolean rateRegistered;
     private static int nextStopId = -7_720_000;
 
     private MandomRewindRulesGameTests() {}
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_personal_rate_change", timeoutTicks = 200)
+    public static void aRateChangeBeforeCaptureDoesNotRetimeThePreviousInterval(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        MandomRewindService.clear(level.getServer());
+        FakePlayer user = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "MandomClock"));
+        Vec3 start = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        long first = level.getGameTime();
+        try {
+            user.setNoGravity(true);
+            user.setInvulnerable(true);
+            user.setPos(start);
+            level.addNewPlayer(user);
+            PowerClass.STAND.attachGet(user).setStand(MandomAddon.MANDOM.get());
+            helper.assertTrue(MandomAddon.isMandomUser(user), "setup: the user has no Mandom");
+        }
+        catch (RuntimeException | Error failure) {
+            user.discard();
+            MandomRewindService.clear(level.getServer());
+            throw failure;
+        }
+        helper.runAfterDelay(20, () -> user.setPos(start.add(1, 0, 0)));
+        helper.runAfterDelay(REWIND_AT, () -> {
+            try {
+                helper.assertTrue(level.getGameTime() == first + REWIND_AT
+                                && MandomRewindService.ownTimeRate(user) == 1.0D,
+                        "setup: expected normal time on tick 140");
+                // Seed only this journal. Registering a time provider would affect later batches.
+                Object journal = ((MandomJournalHolder) level).rotpMandom$journal();
+                Field entities = journal.getClass().getDeclaredField("entities");
+                entities.setAccessible(true);
+                Object timeline = ((Map<?, ?>) entities.get(journal)).get(user.getUUID());
+                Field rate = timeline.getClass().getDeclaredField("ownRate");
+                rate.setAccessible(true);
+                rate.setDouble(timeline, 0.5D);
+                user.setPos(start.add(2, 0, 0));
+                var result = MandomRewindService.rewind(level, user, null);
+                helper.assertTrue(result == MandomRewindService.Result.SUCCESS, "The rewind failed: " + result);
+                // At 139.5 personal ticks the last sample before the cutoff is tick 19, just before the move.
+                helper.assertTrue(user.position().distanceToSqr(start) < 1.0E-8D,
+                        "The new rate was applied before capture: expected tick 19, got " + user.position());
+            }
+            catch (ReflectiveOperationException exception) {
+                throw new AssertionError("setup: could not set the last recorded rate", exception);
+            }
+            finally {
+                user.discard();
+                MandomRewindService.clear(level.getServer());
+            }
+            helper.succeed();
+        });
+    }
 
     @NoGameTestChunkMargin
     @GameTest(template = "empty", templateNamespace = "rotp_mandom",
@@ -74,6 +146,268 @@ public final class MandomRewindRulesGameTests {
         }
     }
 
+    // Tick labels are local to the scene, aligned to the service's actual 20-tick sample grid.
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_placement_cutoff", timeoutTicks = 240)
+    public static void placementBetweenSampleAndCutoffConservesOneBlock(GameTestHelper helper) {
+        startConservation(helper, Transfer.PLACE);
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_open_chest", timeoutTicks = 240)
+    public static void depositThroughAnOlderOpenChestConservesOneItem(GameTestHelper helper) {
+        startConservation(helper, Transfer.CHEST);
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_cart_chest", timeoutTicks = 240)
+    public static void chestMinecartDepositConservesOneItem(GameTestHelper helper) {
+        startConservation(helper, Transfer.CART);
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_donkey_chest", timeoutTicks = 240)
+    public static void donkeyChestDepositConservesOneItem(GameTestHelper helper) {
+        startConservation(helper, Transfer.DONKEY);
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_hopper_pickup", timeoutTicks = 240)
+    public static void hopperPickupConservesOneLooseItem(GameTestHelper helper) {
+        startConservation(helper, Transfer.HOPPER);
+    }
+
+    @NoGameTestChunkMargin
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_separate_casts", timeoutTicks = 240)
+    public static void firstCastPreservesDistantMandomBlockHistory(GameTestHelper helper) {
+        startConservation(helper, Transfer.DISTANT);
+    }
+
+    private enum Transfer { PLACE, CHEST, CART, DONKEY, HOPPER, DISTANT }
+
+    private static void startConservation(GameTestHelper helper, Transfer transfer) {
+        if (helper.getLevel().getGameTime() % 20L != 0) {
+            helper.runAfterDelay(1, () -> startConservation(helper, transfer));
+            return;
+        }
+        Conservation scene = new Conservation(helper, transfer);
+        scene.at(80, scene::prepare);
+    }
+
+    private static final class Conservation {
+        private final GameTestHelper helper;
+        private final ServerLevel level;
+        private final long origin;
+        private final Transfer transfer;
+        private final BlockPos target;
+        private final HeldChunks chunks;
+        private final Item item;
+        private FakePlayer user;
+        private FakePlayer other;
+        private BlockPos distant;
+        private Entity carrier;
+        private ItemEntity loose;
+
+        private Conservation(GameTestHelper helper, Transfer transfer) {
+            this.helper = helper;
+            this.transfer = transfer;
+            level = helper.getLevel();
+            origin = level.getGameTime() - 80;
+            target = helper.absolutePos(new BlockPos(3, 2, 1));
+            chunks = new HeldChunks(level);
+            item = transfer == Transfer.PLACE ? Items.GOLD_BLOCK : Items.DIAMOND;
+        }
+
+        private void at(int tick, Runnable action) {
+            long delay = origin + tick - level.getGameTime();
+            if (delay > 0) {
+                helper.runAfterDelay(delay, () -> at(tick, action));
+                return;
+            }
+            try {
+                helper.assertTrue(delay == 0, "setup: missed tick " + tick);
+                action.run();
+            }
+            catch (RuntimeException | Error failure) {
+                close();
+                throw failure;
+            }
+        }
+
+        private FakePlayer caster(Vec3 at, String name) {
+            FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), name));
+            player.setNoGravity(true);
+            player.setInvulnerable(true);
+            player.setPos(at);
+            level.addNewPlayer(player);
+            PowerClass.STAND.attachGet(player).setStand(MandomAddon.MANDOM.get());
+            helper.assertTrue(MandomAddon.isMandomUser(player), "setup: missing Mandom on " + name);
+            return player;
+        }
+
+        private void prepare() {
+            MandomRewindService.clear(level.getServer());
+            user = caster(helper.absoluteVec(new Vec3(1.5, 2, 1.5)), "MandomFirst");
+            if (transfer != Transfer.HOPPER && transfer != Transfer.DISTANT) {
+                user.getInventory().setItem(0, new ItemStack(item));
+            }
+            switch (transfer) {
+                case PLACE -> level.setBlockAndUpdate(target.below(), Blocks.STONE.defaultBlockState());
+                case CHEST -> {
+                    level.setBlockAndUpdate(target, Blocks.CHEST.defaultBlockState());
+                    at(90, () -> {
+                        // Run the real right-click event. FakePlayer.openMenu does not install a menu.
+                        useOn(target);
+                        user.containerMenu = ChestMenu.threeRows(1, user.getInventory(), container());
+                    });
+                }
+                case CART -> {
+                    carrier = new MinecartChest(level, target.getX() + 0.5, target.getY(), target.getZ() + 0.5);
+                    addCarrier();
+                }
+                case DONKEY -> {
+                    Donkey donkey = EntityType.DONKEY.create(level);
+                    donkey.setNoAi(true);
+                    donkey.setPos(Vec3.atBottomCenterOf(target));
+                    helper.assertTrue(donkey.getSlot(499).set(new ItemStack(Items.CHEST)), "setup: donkey chest");
+                    carrier = donkey;
+                    addCarrier();
+                }
+                case HOPPER -> {
+                    level.setBlockAndUpdate(target, Blocks.HOPPER.defaultBlockState());
+                    Vec3 point = Vec3.atCenterOf(target.above(3));
+                    loose = new ItemEntity(level, point.x, point.y, point.z, new ItemStack(item));
+                    loose.setNoGravity(true);
+                    loose.setDeltaMovement(Vec3.ZERO);
+                    loose.setNeverPickUp();
+                    helper.assertTrue(level.addFreshEntity(loose), "setup: loose item missing");
+                }
+                case DISTANT -> {
+                    distant = target.east(208);
+                    Vec3 there = Vec3.atBottomCenterOf(distant.west(2));
+                    chunks.hold(there);
+                    chunks.hold(Vec3.atCenterOf(distant));
+                    other = caster(there, "MandomSecond");
+                    level.setBlockAndUpdate(distant, Blocks.STONE.defaultBlockState());
+                    level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+                }
+            }
+            at(transfer == Transfer.PLACE ? 108 : 150, this::move);
+        }
+
+        private void addCarrier() {
+            carrier.setNoGravity(true);
+            carrier.setInvulnerable(true);
+            helper.assertTrue(level.addFreshEntity(carrier), "setup: carrier missing");
+        }
+
+        private void useOn(BlockPos pos) {
+            BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos).add(0, 0.5, 0), Direction.UP, pos, false);
+            user.gameMode.useItemOn(user, level, user.getMainHandItem(), InteractionHand.MAIN_HAND, hit);
+        }
+
+        private Container container() {
+            if (carrier == null) {
+                return (Container) level.getBlockEntity(target);
+            }
+            Entity live = level.getEntity(carrier.getUUID());
+            return live instanceof Donkey donkey ? donkey.getInventory() : (Container) live;
+        }
+
+        private void move() {
+            switch (transfer) {
+                case PLACE -> useOn(target.below());
+                case CHEST, CART, DONKEY -> {
+                    if (transfer == Transfer.CART) {
+                        user.containerMenu = ChestMenu.threeRows(1, user.getInventory(), container());
+                    }
+                    if (transfer == Transfer.DONKEY) {
+                        Donkey donkey = (Donkey) carrier;
+                        user.containerMenu = new HorseInventoryMenu(1, user.getInventory(), container(), donkey,
+                                donkey.getInventoryColumns());
+                    }
+                    // Swap hotbar slot zero into the first cargo slot. The horse's first two slots are equipment.
+                    user.containerMenu.clicked(transfer == Transfer.DONKEY ? 2 : 0, 0, ClickType.SWAP, user);
+                    user.closeContainer();
+                }
+                case HOPPER -> loose.setNoGravity(false);
+                case DISTANT -> {
+                    level.setBlockAndUpdate(target, Blocks.GOLD_BLOCK.defaultBlockState());
+                    level.setBlockAndUpdate(distant, Blocks.GOLD_BLOCK.defaultBlockState());
+                }
+            }
+            at(230, this::firstCast);
+        }
+
+        private void rewind(FakePlayer player) {
+            var result = MandomRewindService.rewind(level, player, null);
+            helper.assertTrue(result == MandomRewindService.Result.SUCCESS, "rewind failed: " + result);
+        }
+
+        private void firstCast() {
+            if (transfer == Transfer.DISTANT) {
+                helper.assertTrue(level.getBlockState(target).is(Blocks.GOLD_BLOCK)
+                        && level.getBlockState(distant).is(Blocks.GOLD_BLOCK), "setup: both changes must exist");
+                rewind(user);
+                helper.assertTrue(level.getBlockState(target).is(Blocks.STONE)
+                        && level.getBlockState(distant).is(Blocks.GOLD_BLOCK), "first cast did not stay local");
+                // Advance the second cutoff past the consumed world sample, with both changes still in range in time.
+                at(250, () -> {
+                    rewind(other);
+                    helper.assertTrue(level.getBlockState(distant).is(Blocks.STONE),
+                            "Second Mandom cast left the distant block as " + level.getBlockState(distant));
+                    finish();
+                });
+                return;
+            }
+            helper.assertTrue(user.getInventory().countItem(item) == 0 && stored() == 1 && onGround() == 0,
+                    "setup: expected the only item at its destination before " + transfer);
+            rewind(user);
+            int inventory = user.getInventory().countItem(item);
+            int destination = stored();
+            int dropped = onGround();
+            helper.assertTrue(inventory + destination + dropped == 1,
+                    transfer + " expected 1 total, inventory=" + inventory + ", destination=" + destination
+                            + ", loose=" + dropped);
+            if (transfer == Transfer.CHEST || transfer == Transfer.CART) {
+                // An untracked carrier keeps its cargo (the total still holds), so only the split tells it apart.
+                helper.assertTrue(inventory == 1 && destination == 0,
+                        transfer + " must give the deposited item back to the caster, inventory=" + inventory
+                                + ", destination=" + destination);
+            }
+            finish();
+        }
+
+        private int stored() {
+            if (transfer == Transfer.PLACE) {
+                return level.getBlockState(target).is(Blocks.GOLD_BLOCK) ? 1 : 0;
+            }
+            return container().countItem(item);
+        }
+
+        private int onGround() {
+            return level.getEntitiesOfClass(ItemEntity.class, new AABB(target).inflate(8.0),
+                            drop -> drop.getItem().is(item))
+                    .stream().mapToInt(drop -> drop.getItem().getCount()).sum();
+        }
+
+        private void finish() {
+            close();
+            helper.succeed();
+        }
+
+        private void close() {
+            if (user != null) user.discard();
+            if (other != null) other.discard();
+            if (carrier != null) carrier.discard();
+            if (loose != null && level.getEntity(loose.getUUID()) instanceof ItemEntity restored) restored.discard();
+            if (distant != null) level.removeBlock(distant, false);
+            chunks.release();
+            MandomRewindService.clear(level.getServer());
+        }
+    }
+
     private static synchronized void registerRate() {
         if (!rateRegistered) {
             LevelTimeRates.register(
@@ -82,6 +416,11 @@ public final class MandomRewindRulesGameTests {
                                     && level == acceleratedLevel
                             ? WORLD_RATE
                             : LevelTimeRates.NO_RATE);
+            TimeImmunities.register(
+                    MandomAddon.id("gametest_exempt_stopper"),
+                    (entity, question, point, rewinder) -> entity == exemptStopper
+                            && question == TimeImmunities.Question.EXEMPT_FROM_REWIND
+                            && rewinder.source().equals(MandomAddon.id("time_rewind")));
             rateRegistered = true;
         }
     }
@@ -93,11 +432,13 @@ public final class MandomRewindRulesGameTests {
         private final TimeStopState state;
         private final int oldStop = nextStopId--;
         private final int newStop = nextStopId--;
+        private final int exemptStop = nextStopId--;
         private final HeldChunks chunks;
         private FakePlayer user;
         private Cow world;
         private Cow heldByOld;
         private Cow frozenByNew;
+        private Cow heldByExempt;
         private Vec3 userBase;
         private Vec3 worldBase;
         private Vec3 oldBase;
@@ -128,6 +469,9 @@ public final class MandomRewindRulesGameTests {
             world = cow(worldBase);
             heldByOld = cow(oldBase);
             frozenByNew = cow(newBase);
+            Vec3 exemptBase = userBase.add(0.0D, 0.0D, -32.0D);
+            heldByExempt = cow(exemptBase);
+            exemptStopper = cow(exemptBase.add(0.0D, 2.0D, 0.0D));
         }
 
         private Cow cow(Vec3 pos) {
@@ -178,8 +522,12 @@ public final class MandomRewindRulesGameTests {
             Vec3 heldAt = oldBase.add(0.0D, 0.0D, 2.0D);
             heldByOld.setPos(heldAt);
             frozenByNew.setPos(newBase.add(0.0D, 0.0D, 2.0D));
-            putStop(oldStop, heldByOld, 60, 60 - TimeStopAbility.TIME_STOP_OPENING_SETTLE_TICKS, "mandom_rules_old");
-            putStop(newStop, frozenByNew, 10, 10, "mandom_rules_new");
+            Vec3 leftAt = heldByExempt.position().add(0.0D, 0.0D, 2.0D);
+            heldByExempt.setPos(leftAt);
+            putStop(oldStop, heldByOld, -1, 60, 60 - TimeStopAbility.TIME_STOP_OPENING_SETTLE_TICKS,
+                    "mandom_rules_old");
+            putStop(newStop, frozenByNew, -1, 10, 10, "mandom_rules_new");
+            putStop(exemptStop, heldByExempt, exemptStopper.getId(), 10, 10, "mandom_rules_exempt");
             helper.assertTrue(state.shouldFreeze(heldByOld) && state.shouldFreeze(frozenByNew)
                             && !state.shouldFreeze(user) && !state.shouldFreeze(world),
                     "setup: the stops do not freeze just their cows");
@@ -205,6 +553,10 @@ public final class MandomRewindRulesGameTests {
                             && !state.shouldFreeze(frozenByNew) && !frozenByNew.isNoAi(),
                     "The cow of the ended stop was not put back and released: " + frozenByNew.position()
                             + ", NoAI " + frozenByNew.isNoAi());
+            helper.assertTrue(state.getInstance(exemptStop).isPresent() && state.shouldFreeze(heldByExempt)
+                            && heldByExempt.position().distanceToSqr(leftAt) < 1.0E-8D,
+                    "The new stop of somebody exempt did not go on with its frozen cow where it froze: "
+                            + heldByExempt.position() + ", stop kept " + state.getInstance(exemptStop).isPresent());
             helper.assertTrue(level.getDayTime() == dayTime,
                     "The rewind set the day time back during the acceleration: " + dayTime + " -> "
                             + level.getDayTime());
@@ -214,16 +566,16 @@ public final class MandomRewindRulesGameTests {
         // A stop starts with no elapsed ticks and a user-less one ends on its next tick, so each is put in place for
         // this tick's rewind with the start the core records at a commit and the elapsed ticks it would have by now.
         @SuppressWarnings("unchecked")
-        private void putStop(int id, Cow cow, int begunTicksAgo, int ticksPassed, String route) {
+        private void putStop(int id, Cow cow, int stopper, int begunTicksAgo, int ticksPassed, String route) {
             ChunkPos center = new ChunkPos(cow.blockPosition());
-            helper.assertTrue(state.tryPutInstance(new TimeStopState.Instance(id, 400, 400, center, 1, -1, route)),
+            helper.assertTrue(state.tryPutInstance(new TimeStopState.Instance(id, 400, 400, center, 1, stopper, route)),
                     "setup: could not stop time");
             long started = level.getGameTime() - begunTicksAgo;
             try {
                 Field instances = TimeStopState.class.getDeclaredField("instances");
                 instances.setAccessible(true);
                 ((Map<Integer, TimeStopState.Instance>) instances.get(state)).put(id, new TimeStopState.Instance(
-                        id, 400, 400, center, 1, -1, route, Optional.empty(), Optional.empty(), -1, -1,
+                        id, 400, 400, center, 1, stopper, route, Optional.empty(), Optional.empty(), -1, -1,
                         false, false, 0.0F, ticksPassed));
                 Field startTimes = TimeStopState.class.getDeclaredField("timeStopStartTimes");
                 startTimes.setAccessible(true);
@@ -242,11 +594,14 @@ public final class MandomRewindRulesGameTests {
             acceleratedLevel = null;
             state.removeInstance(oldStop);
             state.removeInstance(newStop);
-            for (var entity : new net.minecraft.world.entity.Entity[] {user, world, heldByOld, frozenByNew}) {
+            state.removeInstance(exemptStop);
+            for (var entity : new net.minecraft.world.entity.Entity[] {user, world, heldByOld, frozenByNew,
+                    heldByExempt, exemptStopper}) {
                 if (entity != null) {
                     entity.discard();
                 }
             }
+            exemptStopper = null;
             MandomRewindService.clear(level.getServer());
             chunks.release();
         }
@@ -257,7 +612,7 @@ public final class MandomRewindRulesGameTests {
      * still be loading when the test starts. The fixture holds each at the loaded level its own ticket gives, and the
      * game test server does not pace its ticks, so it waits in real time while the server thread runs chunk tasks.
      */
-    private static final class HeldChunks {
+    static final class HeldChunks {
         // Distance 0 is the full-chunk level 33: loaded, as the border of the template's chunk was, not ticking.
         private static final int TICKET_DISTANCE = 0;
         private static final TicketType<UUID> TICKET =
@@ -268,11 +623,11 @@ public final class MandomRewindRulesGameTests {
         private final UUID id = UUID.randomUUID();
         private final Set<ChunkPos> held = new LinkedHashSet<>();
 
-        private HeldChunks(ServerLevel level) {
+        HeldChunks(ServerLevel level) {
             this.level = level;
         }
 
-        private void hold(Vec3 position) {
+        void hold(Vec3 position) {
             BlockPos block = BlockPos.containing(position);
             ChunkPos chunk = new ChunkPos(block);
             ServerChunkCache cache = level.getChunkSource();
@@ -293,7 +648,7 @@ public final class MandomRewindRulesGameTests {
             }
         }
 
-        private void release() {
+        void release() {
             for (ChunkPos chunk : held) {
                 level.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, id);
             }

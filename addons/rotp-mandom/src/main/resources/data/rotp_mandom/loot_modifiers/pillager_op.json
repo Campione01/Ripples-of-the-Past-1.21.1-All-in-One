@@ -6,7 +6,8 @@
       "loot_table_id": "minecraft:chests/pillager_outpost"
     },
     {
-      "condition": "minecraft:random_chance",
+      "condition": "jojo_ripples:configured_chance",
+      "setting": "rotp_mandom:pillager_op",
       "chance": 0.3
     }
   ],

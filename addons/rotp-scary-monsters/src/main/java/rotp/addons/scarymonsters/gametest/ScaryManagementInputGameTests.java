@@ -137,6 +137,7 @@ public final class ScaryManagementInputGameTests {
             toolAction(f, context, loaned, Action.REVOKE);
             h.assertTrue(!DinosaurTools.isDinosaurized(pickaxe) && DinosaurTools.used(f.owner) == 0,
                     "The REVOKE payload did not restore the loaned pickaxe and free its slot");
+            toolAction(f, context, loaned, Action.REVOKE);
 
             boolean actionBarNotice = packets.stream()
                     .filter(ClientboundSystemChatPacket.class::isInstance).map(ClientboundSystemChatPacket.class::cast)
@@ -153,8 +154,8 @@ public final class ScaryManagementInputGameTests {
                 var after = toolReply(f, packets, 2);
                 h.assertTrue(after.used() == 0 && after.rows().isEmpty(),
                         "The deferred tool reply retained removed or revoked rows");
-                h.assertTrue((TOOL_NOTICE + "revoked").equals(toolResult(h, after)),
-                        "A refresh discarded the pending tool action result");
+                h.assertTrue((TOOL_NOTICE + "missing").equals(toolResult(h, after)),
+                        "A refresh discarded the refusal of the second revoke");
                 h.succeed();
             });
         });

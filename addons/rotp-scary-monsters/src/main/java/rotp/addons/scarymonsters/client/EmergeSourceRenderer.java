@@ -32,6 +32,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.core.core.JojoMod;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * The source a disguised dinosaur leaves when it comes out (design 0.6.3, N3). The server has already taken it back,
@@ -130,6 +131,8 @@ final class EmergeSourceRenderer {
                 blockEntity = block.newBlockEntity(pos, state);
                 if (blockEntity != null) blockEntity.setLevel(level);
             } catch (RuntimeException error) {
+                LogOnce.debug(JojoMod.getLogger(), state.getBlock(), "Block entity of {} cannot be made for the emerge effect",
+                        state.getBlock(), error);
                 blockEntity = null;
             }
         }

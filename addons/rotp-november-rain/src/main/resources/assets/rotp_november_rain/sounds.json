@@ -4,5 +4,65 @@
     "sounds": [
       "rotp_november_rain:november_rain_summon"
     ]
+  },
+  "rain_cover_lost": {
+    "subtitle": "rotp_november_rain.subtitle.rain_cover_lost",
+    "sounds": [
+      "minecraft:block/pointed_dripstone/drip_water1",
+      "minecraft:block/pointed_dripstone/drip_water2",
+      "minecraft:block/pointed_dripstone/drip_water3",
+      "minecraft:block/pointed_dripstone/drip_water4"
+    ]
+  },
+  "rain_cover_back": {
+    "subtitle": "rotp_november_rain.subtitle.rain_cover_back",
+    "sounds": [
+      {
+        "name": "minecraft:ambient/weather/rain1",
+        "pitch": 1.1
+      },
+      {
+        "name": "minecraft:ambient/weather/rain2",
+        "pitch": 1.1
+      },
+      {
+        "name": "minecraft:ambient/weather/rain3",
+        "pitch": 1.1
+      },
+      {
+        "name": "minecraft:ambient/weather/rain4",
+        "pitch": 1.1
+      }
+    ]
+  },
+  "rain_curtain_splash": {
+    "subtitle": "rotp_november_rain.subtitle.rain_curtain_splash",
+    "sounds": [
+      {
+        "name": "minecraft:random/splash",
+        "pitch": 1.3
+      },
+      {
+        "name": "minecraft:liquid/splash",
+        "pitch": 1.4
+      }
+    ]
+  },
+  "rain_curtain_ricochet": {
+    "subtitle": "rotp_november_rain.subtitle.rain_curtain_ricochet",
+    "sounds": [
+      "minecraft:mob/breeze/deflect1",
+      "minecraft:mob/breeze/deflect2",
+      "minecraft:mob/breeze/deflect3"
+    ]
+  },
+  "follow_rain_end": {
+    "subtitle": "rotp_november_rain.subtitle.follow_rain_end",
+    "sounds": [
+      {
+        "name": "minecraft:liquid/splash",
+        "pitch": 0.8
+      }
+    ]
   }
 }

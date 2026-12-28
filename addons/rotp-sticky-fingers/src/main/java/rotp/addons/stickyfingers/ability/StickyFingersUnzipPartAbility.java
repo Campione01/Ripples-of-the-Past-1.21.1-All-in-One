@@ -5,6 +5,7 @@ import java.util.OptionalInt;
 import javax.annotation.Nullable;
 
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectType;
 import rotp.core.powersystem.Power;
@@ -119,7 +120,8 @@ public final class StickyFingersUnzipPartAbility extends Ability {
                 && ActionTargetRange.isEntityWithinRange(
                         ActionTargetRange.standPerformer(user),
                         aimed,
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ));
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(user).reachScale())));
     }
 
     // 1.16 StandAction.onPerform paid the 50 on the click with the result
@@ -182,7 +184,8 @@ public final class StickyFingersUnzipPartAbility extends Ability {
                 && ActionTargetRange.isEntityWithinRange(
                         ActionTargetRange.standPerformer(user),
                         target,
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(user).reachScale()));
     }
 
     // ZipperWorldCap.isHumanoid is ZipperCombatData.isSupportedTarget here;

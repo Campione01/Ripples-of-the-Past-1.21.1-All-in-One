@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_d4c:love_train",
+      "required": false
+    }
+  ]
+}

@@ -36,6 +36,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohTestIsolation;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -70,6 +71,7 @@ public final class GrowthOverwriteGameTests {
 
     private static void checkVillager(GameTestHelper helper, ServerPlayer author) {
         var villager = helper.spawn(EntityType.VILLAGER, TEST_POS);
+        TwohTestIsolation.of(helper).guard(villager);
         villager.setVillagerData(villager.getVillagerData().setProfession(VillagerProfession.FARMER));
         villager.setVillagerXp(7);
         var offer = new MerchantOffer(new ItemCost(Items.WHEAT, 3), new ItemStack(Items.EMERALD), 9, 2, 0.05F);

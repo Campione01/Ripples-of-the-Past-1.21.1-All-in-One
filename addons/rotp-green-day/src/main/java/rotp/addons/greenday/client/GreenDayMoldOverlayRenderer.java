@@ -1,9 +1,9 @@
 package rotp.addons.greenday.client;
 
 import rotp.core.api.client.render.FirstPersonPostArmLayers;
+import rotp.core.api.client.render.SkinOverlays;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
-import rotp.core.client.rendertype.ModRenderTypes;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -48,7 +48,7 @@ public final class GreenDayMoldOverlayRenderer {
                         arm.buffer(),
                         context.effectiveAlpha());
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucent(
+                SkinOverlays.stand(
                         texture,
                         context.classicOutline()));
         arm.renderArm(vertices);
@@ -101,7 +101,7 @@ public final class GreenDayMoldOverlayRenderer {
                     AlphaMultiBufferSource.wrap(
                             buffer, context.effectiveAlpha());
             VertexConsumer vertices = alphaBuffer.getBuffer(
-                    ModRenderTypes.standTranslucent(
+                    SkinOverlays.stand(
                             texture,
                             context.classicOutline()));
             poseStack.pushPose();

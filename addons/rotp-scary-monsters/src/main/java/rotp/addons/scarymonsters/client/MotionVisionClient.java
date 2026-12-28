@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
@@ -31,14 +32,15 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 /**
  * The full Dinosaur Form's sight for the local player (MotionVisionRules): once a client tick it samples every living
  * thing around him, players too, and keeps the ids of the still ones, which the entity render dispatcher then skips
- * (mixin.MotionVisionRenderMixin), and the moving ones a sight line reaches, which MotionOutlineRenderer outlines.
+ * (mixin.MotionVisionRenderMixin), and the moving ones a sight line reaches, which the level renderer then draws as
+ * glowing, in the theme's colour (mixin.client.MotionVisionGlowMixin): their line is the game's own.
  * It holds nothing and changes nothing while the form is off.
  */
 @EventBusSubscriber(modid = ScaryMonstersAddon.MOD_ID, value = Dist.CLIENT)
 public final class MotionVisionClient {
     private static final Int2ObjectOpenHashMap<Track> TRACKS = new Int2ObjectOpenHashMap<>();
     private static final IntOpenHashSet HIDDEN = new IntOpenHashSet();
-    private static final List<LivingEntity> OUTLINED = new ArrayList<>();
+    private static final ReferenceOpenHashSet<LivingEntity> OUTLINED = new ReferenceOpenHashSet<>();
     private static boolean active;
     private static long tick;
     @Nullable
@@ -46,18 +48,14 @@ public final class MotionVisionClient {
 
     private MotionVisionClient() {}
 
-    public static boolean active() {
-        return active;
-    }
-
     /** Whether the entity is a still creature the local player cannot see. */
     public static boolean hides(Entity entity) {
         return active && HIDDEN.contains(entity.getId());
     }
 
-    /** The moving creatures to outline this tick. */
-    public static List<LivingEntity> outlined() {
-        return OUTLINED;
+    /** Whether the entity is a moving creature the local player sees outlined. */
+    public static boolean outlines(Entity entity) {
+        return OUTLINED.contains(entity);
     }
 
     @SubscribeEvent

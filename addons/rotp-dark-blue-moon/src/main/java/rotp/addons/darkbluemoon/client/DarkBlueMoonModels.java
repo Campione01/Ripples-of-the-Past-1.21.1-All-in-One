@@ -4,10 +4,13 @@ import java.io.Reader;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
+import rotp.core.util.mod.LogOnce;
 import com.google.gson.JsonParser;
+import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
@@ -21,6 +24,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 
 /** The small code models of the 1.16 renderers, and the shipped geo models the 1.16 renderers read at run time. */
 public final class DarkBlueMoonModels {
+    private static final Logger LOGGER = LogUtils.getLogger();
     public static final ModelLayerLocation SCALE_SHOT = layer("scale_shot");
     public static final ModelLayerLocation BARNACLE = layer("barnacle");
     public static final ModelLayerLocation BARNACLE_PULL = layer("barnacle_pull");
@@ -72,6 +76,7 @@ public final class DarkBlueMoonModels {
             return root.hasChild(boneName) ? root.getChild(boneName) : null;
         }
         catch (Exception e) {
+            LogOnce.warn(LOGGER, path, "Model {} cannot be read; it is not drawn", path, e);
             return null;
         }
     }

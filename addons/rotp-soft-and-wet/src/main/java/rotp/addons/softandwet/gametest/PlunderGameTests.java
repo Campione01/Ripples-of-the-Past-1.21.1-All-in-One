@@ -54,6 +54,9 @@ import rotp.addons.softandwet.plunder.PlunderedState;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.init.ModGamerules;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
 
 @GameTestHolder("rotp_sw")
 @PrefixGameTestTemplate(false)
@@ -64,6 +67,57 @@ public final class PlunderGameTests {
     private static final Vec3 SOUTH = new Vec3(0, 0, 1);
 
     private PlunderGameTests() {}
+
+    @GameTest(template = "empty")
+    public static void plunderRespectsDragonBodyRules(GameTestHelper test) {
+        try (User user = new User(test); Scene scene = new Scene(test)) {
+            var dragon = scene.spawn(EntityType.ENDER_DRAGON, user.player.position().add(12, 0, 3));
+            for (var part : dragon.getSubEntities()) {
+                part.setPos(dragon.position());
+            }
+            dragon.head.setPos(user.player.position().add(0, 3, 3));
+            var sight = scene.hitEntity(user, PlunderKind.SIGHT, dragon.head);
+            test.assertTrue(sight.isRemoved() && !PlunderedState.get(dragon).has(PlunderKind.SIGHT),
+                    "Plunder must pop on a protected boss part without stealing sight");
+            var sound = scene.hitEntity(user, PlunderKind.SOUND, dragon.head);
+            test.assertTrue(sound.controlsTarget(dragon) && PlunderedState.get(dragon).has(PlunderKind.SOUND),
+                    "Plunder did not attach the exposed head's sound to its owner");
+            sound.pop();
+            test.assertTrue(!PlunderedState.get(dragon).has(PlunderKind.SOUND),
+                    "Plunder left sound on the dragon after release");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void plunderRedirectReleasesAtStandingZombie(GameTestHelper test) {
+        try (User user = new User(test); Scene scene = new Scene(test)) {
+            var stand = user.summon(test);
+            stand.setPos(user.player.position().add(2, 0, 0));
+            user.power.setStamina(user.power.getMaxStamina());
+            var donor = scene.spawn(EntityType.PIG, user.player.position().add(3, 0, 3));
+            var heat = scene.hitEntity(user, PlunderKind.HEAT, donor);
+            test.assertTrue(heat.isCarrying() && heat.controlsTarget(donor), "Could not collect the pig's heat");
+            var target = scene.spawn(EntityType.ZOMBIE, user.player.position().add(0, 0, 5));
+            // The aim ray's 0.3 margin stops outside the bubble's 0.2 contact radius.
+            heat.setPos(target.position().add(0, 0.1, -0.65));
+            user.aim(SOUTH);
+            var held = user.press("plunder_redirect", InputMethod.HOLD);
+            test.assertTrue(held != null, "Could not hold plunder redirect");
+            try {
+                var action = LivingComponentAction.getComponent(stand);
+                for (int tick = 0; tick < 8 && !heat.isRemoved(); tick++) {
+                    action.tick();
+                    heat.tick();
+                }
+            } finally {
+                AbilityInput.keyReleaseFromNetwork(held.keyId, user.player, held.generation);
+            }
+            test.assertTrue(heat.isRemoved() && target.getRemainingFireTicks() == 80 && donor.getTicksFrozen() == 0,
+                    "Redirected heat stopped at " + heat.position() + " without reaching and igniting the zombie");
+        }
+        test.succeed();
+    }
 
     @GameTest(template = "empty")
     public static void t04PlunderFlight(GameTestHelper test) {

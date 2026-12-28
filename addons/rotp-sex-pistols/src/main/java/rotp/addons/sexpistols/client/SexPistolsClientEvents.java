@@ -9,6 +9,12 @@ import rotp.core.api.client.render.PlayerArmPoseProviders;
 import rotp.core.api.client.render.PlayerArmPoseQuery;
 import rotp.core.api.client.render.PlayerBaseModelVisibilityPolicies;
 import rotp.core.api.client.render.ScopedPlayerModelVisibility.Part;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudRef;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.HudStack;
+import rotp.core.client.ui.hud_layout.HudTier;
 import rotp.core.client.ui.marker.MarkerRenderer;
 
 import rotp.addons.sexpistols.SexPistolsIds;
@@ -226,5 +232,13 @@ public final class SexPistolsClientEvents {
         event.registerAboveAll(
                 SexPistolsIds.id("sex_pistols_hud"),
                 new SexPistolsHud());
+        HudLayout.register(HudSpec.builder(SexPistolsHud.REVOLVER_AMMO, SexPistolsIds.MOD_ID)
+                .anchor(HudAnchor.above(HudRef.ACTION_BAR)).stack(HudStack.MESSAGES, HudTier.PERSISTENT)
+                .tags("any")
+                .box(frame -> SexPistolsHud.revolverBox(frame.width(), frame.height()))
+                .visible(SexPistolsHud::revolverShown)
+                .preview((graphics, frame, box) -> SexPistolsHud.previewRevolver(graphics, frame.width(),
+                        frame.height()))
+                .build());
     }
 }

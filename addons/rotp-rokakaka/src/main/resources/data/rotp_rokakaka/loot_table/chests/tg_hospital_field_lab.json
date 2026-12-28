@@ -1,0 +1,29 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        { "type": "minecraft:item", "name": "rotp_rokakaka:rokakaka_6251_vial" }
+      ]
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        { "condition": "rotp_rokakaka:site_loot", "roll": "labSecondVialChance" }
+      ],
+      "entries": [
+        { "type": "minecraft:item", "name": "rotp_rokakaka:rokakaka_6251_vial" }
+      ]
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        { "condition": "rotp_rokakaka:site_loot", "roll": "labThirdVialChance" }
+      ],
+      "entries": [
+        { "type": "minecraft:item", "name": "rotp_rokakaka:rokakaka_6251_vial" }
+      ]
+    }
+  ]
+}

@@ -18,6 +18,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
@@ -29,6 +30,7 @@ import rotp.addons.neo_stand.NeoStandAddon;
 import rotp.addons.neo_stand.ability.MovementHistory;
 import rotp.addons.neo_stand.ability.TimeStopTeleportationAbility;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
@@ -58,6 +60,17 @@ public final class NeoStandSimulationGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "neoStandTransportCopy")
     public static void transportStopLeavesASimulatedUserOrStandAlone(GameTestHelper helper) {
+        exerciseTransport(helper, false);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "neoStandTransportInterrupt")
+    public static void absoluteStopCancelsTransportWithoutMovingEitherBody(GameTestHelper helper) {
+        exerciseTransport(helper, true);
+        helper.succeed();
+    }
+
+    private static void exerciseTransport(GameTestHelper helper, boolean interrupt) {
         ServerLevel level = helper.getLevel();
         BlockPos base = helper.absolutePos(BlockPos.ZERO);
         ChunkPos chunk = new ChunkPos(base);
@@ -134,6 +147,31 @@ public final class NeoStandSimulationGameTests {
             float stamina = power.getStamina();
             Vec3 userAt = user.position();
 
+            if (interrupt) {
+                var caster = new ArmorStand(level, origin.x, origin.y, origin.z);
+                var stop = new TimeStopState.Instance(caster.getId(), 40, 40, user.chunkPosition(), 1,
+                        caster.getId(), "neo_pre_start_test").withAbsolute(true);
+                Consumer<TimeStopLifecycleEvent.PreStart> intercept = event -> {
+                    if (event.getInstance().userId() == user.getId()) state.tryPutInstance(stop);
+                };
+                NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, TimeStopLifecycleEvent.PreStart.class, intercept);
+                try {
+                    press(level, (EntityActionType) ability, user, stand).actionPerformStart();
+                    helper.assertTrue(state.shouldFreeze(user) && state.getInstance(caster.getId()).isPresent(),
+                            "Setup: the absolute stop did not start during pre-start");
+                    helper.assertTrue(state.getInstance(user.getId()).isEmpty() && user.position().equals(userAt)
+                                    && !TimeStopTeleportationAbility.protects(user) && power.getStamina() == stamina
+                                    && !power.isAbilityOnCooldown(ability.name()) && !user.hasEffect(ModStatusEffects.TIME_STOP)
+                                    && !stand.hasEffect(ModStatusEffects.TIME_STOP) && !cow.hasEffect(ModStatusEffects.TIME_STOP),
+                            "A held user started a transport through its pre-start callback");
+                } finally {
+                    NeoForge.EVENT_BUS.unregister(intercept);
+                    state.endAbsoluteStopForDepartingOwner(caster);
+                    LivingComponentAction.getComponent(stand).setAction(null, SyncType.NO_SYNC);
+                }
+                preStarts.clear();
+            }
+
             // control: with no rule the same path starts the stop, effects, invulnerability and its pre-start event
             EntityActionInstance control = press(level, (EntityActionType) ability, user, stand);
             control.actionPerformStart();
@@ -142,6 +180,43 @@ public final class NeoStandSimulationGameTests {
                             && user.hasEffect(ModStatusEffects.TIME_STOP) && user.isInvulnerable(),
                     "Control: a user who is no copy did not start the transport stop: instance "
                             + state.getInstance(user.getId()).isPresent() + ", pre-starts " + preStarts.size());
+            if (interrupt) {
+                Vec3 atBlink = user.position();
+                Vec3 targetAt = cow.position();
+                float afterBlink = power.getStamina();
+                helper.assertTrue(!atBlink.equals(userAt), "Setup: the first blink did not move the user");
+                var caster = new ArmorStand(level, origin.x, origin.y, origin.z);
+                helper.assertTrue(level.addFreshEntity(caster), "Setup: the absolute caster was not added");
+                cleanups.add(caster::discard);
+                cleanups.add(() -> state.endAbsoluteStopForDepartingOwner(caster));
+                var stop = new TimeStopState.Instance(caster.getId(), 40, 40, user.chunkPosition(), 1,
+                        caster.getId(), "neo_transport_test").withAbsolute(true);
+                helper.assertTrue(state.tryPutInstance(stop) && state.shouldFreeze(user),
+                        "Setup: the absolute stop did not hold the transporter");
+                helper.assertTrue(!TimeStopTeleportationAbility.protects(user) && !user.isInvulnerable()
+                                && !stand.isInvulnerable() && !user.hasEffect(ModStatusEffects.TIME_STOP)
+                                && !stand.hasEffect(ModStatusEffects.TIME_STOP) && !cow.hasEffect(ModStatusEffects.TIME_STOP)
+                                && state.getInstance(user.getId()).isEmpty(),
+                        "An interrupted transport kept its protection, effects or stop");
+                helper.assertTrue(user.position().equals(atBlink) && cow.position().equals(targetAt),
+                        "Interrupting the transport moved a held body");
+                state.endAbsoluteStopForDepartingOwner(caster);
+                control.setPhase(ActionPhase.PERFORM, 4);
+                control.actionTick();
+                LivingComponentAction.getComponent(stand).setAction(null, SyncType.NO_SYNC);
+                helper.assertTrue(user.position().equals(atBlink) && cow.position().equals(targetAt)
+                                && power.getStamina() == afterBlink && !power.isAbilityOnCooldown(ability.name()),
+                        "An interrupted transport blinked, spent stamina or started a cooldown after the stop");
+                return;
+            }
+            float unhurt = user.getHealth();
+            user.invulnerableTime = 0;
+            helper.assertTrue(!user.hurt(level.damageSources().mobAttack(cow), 2.0F) && user.getHealth() == unhurt,
+                    "The transport let an ordinary hit reach its user");
+            try (var noAnswer = HitAnswerExemptions.register(rule, (victim, source) -> source.getEntity() == cow)) {
+                helper.assertTrue(user.hurt(level.damageSources().mobAttack(cow), 2.0F) && user.getHealth() < unhurt,
+                        "The transport turned away a hit that no answer may meet");
+            }
             LivingComponentAction.getComponent(stand).setAction(null, SyncType.NO_SYNC);
             state.getInstance(user.getId()).ifPresent(instance -> state.removeInstance(instance.id()));
             user.removeAllEffects();
@@ -192,7 +267,6 @@ public final class NeoStandSimulationGameTests {
                 cleanups.get(i).run();
             }
         }
-        helper.succeed();
     }
 
     private static EntityActionInstance press(ServerLevel level, EntityActionType type, Player user, StandEntity stand) {

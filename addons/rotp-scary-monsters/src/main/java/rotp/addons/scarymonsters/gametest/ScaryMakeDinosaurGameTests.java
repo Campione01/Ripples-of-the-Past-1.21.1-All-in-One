@@ -3,6 +3,7 @@ package rotp.addons.scarymonsters.gametest;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
@@ -10,6 +11,7 @@ import org.slf4j.Logger;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
@@ -22,6 +24,7 @@ import net.minecraft.tags.TagLoader;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Bee;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
@@ -35,8 +38,10 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -44,6 +49,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.entity.PartEntity;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -61,6 +67,7 @@ import rotp.addons.scarymonsters.kind.DinosaurKinds;
 import rotp.addons.scarymonsters.network.ChooseDinosaurPayload;
 import rotp.addons.scarymonsters.object.ObjectRules;
 import rotp.addons.scarymonsters.object.SourceClasses;
+import rotp.addons.scarymonsters.skill.MakeTarget;
 import rotp.addons.scarymonsters.state.DinosaurChoices;
 import rotp.addons.scarymonsters.object.ObjectSources;
 
@@ -278,6 +285,142 @@ public final class ScaryMakeDinosaurGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "scary_p2_make_faulty",
+            timeoutTicks = OWN_TICKS + GameTestChunkTickets.WAIT_TICKS)
+    public static void whatCannotBeSavedComesBackOnceOrStaysAsItIs(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            Fixture f = new Fixture(h, "P2Faulty");
+            BlockPos pos = BlockPos.containing(f.at(3.0D, 0.0D, 0.0D));
+            BlockState before = f.level.getBlockState(pos);
+            FaultyCow faultyCow = new FaultyCow(f.level);
+            Cow ridden = null;
+            try {
+                BlockState state = Blocks.CHEST.defaultBlockState();
+                f.level.setBlock(pos, state, 3);
+                FaultyChest faultyChest = new FaultyChest(pos, state);
+                faultyChest.setItem(0, new ItemStack(Items.DIAMOND));
+                f.level.setBlockEntity(faultyChest);
+                aim(f, Vec3.atCenterOf(pos));
+                h.assertTrue(ScaryMonstersService.makeDinosaur(f.owner) == Made.OBJECT
+                                && f.level.getBlockState(pos).isAir(), "A chest that cannot be saved was not taken");
+                h.assertTrue(ScaryMonstersService.cureDinosaur(onlyDinosaur(f)), "Its dinosaur did not turn back");
+                List<ItemEntity> lying = f.level.getEntitiesOfClass(ItemEntity.class, new AABB(pos).inflate(4.0D));
+                h.assertTrue(f.level.getBlockEntity(pos) instanceof ChestBlockEntity chest
+                                && chest.countItem(Items.DIAMOND) == 1 && lying.isEmpty(),
+                        "What was in the chest is not in it once: " + f.level.getBlockEntity(pos) + ", " + lying);
+
+                // whoever rode it stays in the world, so it comes back alone
+                ridden = f.mob(EntityType.COW, f.at(0.0D, 0.0D, 3.0D));
+                Chicken rider = f.mob(EntityType.CHICKEN, f.at(0.0D, 0.0D, 3.0D));
+                h.assertTrue(rider.startRiding(ridden, true), "fixture: the chicken does not ride");
+                ScaryMonstersService.convert(f.owner.getUUID(), ridden);
+                h.assertTrue(ridden.isRemoved() && rider.isAlive() && !rider.isPassenger(),
+                        "The ridden cow did not become a dinosaur, or took its rider with it");
+                AABB around = rider.getBoundingBox().inflate(4.0D);
+                h.assertTrue(ScaryMonstersService.cureDinosaur(f.dinosaurFrom(ridden))
+                                && f.level.getEntity(ridden.getUUID()) instanceof Cow
+                                && f.level.getEntitiesOfClass(Chicken.class, around).size() == 1,
+                        "The ridden cow did not come back, or its rider is there twice");
+
+                faultyCow.moveTo(f.at(0.0D, 0.0D, -3.0D));
+                faultyCow.setNoAi(true);
+                h.assertTrue(f.level.addFreshEntity(faultyCow), "fixture: no cow that cannot be saved");
+                ScaryMonstersService.convert(f.owner.getUUID(), faultyCow);
+                h.assertTrue(faultyCow.isAlive() && f.dinosaurs().isEmpty(),
+                        "A cow that would never come back became a dinosaur");
+            }
+            finally {
+                faultyCow.discard();
+                if (ridden != null && f.level.getEntity(ridden.getUUID()) instanceof Cow back) back.discard();
+                f.level.removeBlockEntity(pos);
+                f.level.setBlock(pos, before, 3);
+                f.close();
+            }
+            h.succeed();
+        });
+    }
+
+    /** Stands for another mod's chest with a fault of its own. */
+    private static final class FaultyChest extends ChestBlockEntity {
+        FaultyChest(BlockPos pos, BlockState state) {
+            super(pos, state);
+        }
+
+        @Override
+        protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+            throw new IllegalStateException("this chest cannot be written");
+        }
+    }
+
+    /** Stands for another mod's creature with a fault of its own. */
+    private static final class FaultyCow extends Cow {
+        FaultyCow(net.minecraft.world.level.Level level) {
+            super(EntityType.COW, level);
+        }
+
+        @Override
+        public void addAdditionalSaveData(CompoundTag tag) {
+            throw new IllegalStateException("this cow cannot be written");
+        }
+    }
+
+    @GameTest(template = "empty", batch = "scary_p2_make_part", timeoutTicks = OWN_TICKS + GameTestChunkTickets.WAIT_TICKS)
+    public static void makeDinosaurRejectsMultipartContactsBeforeSaving(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            try (Fixture f = new Fixture(h, "P2MakePart")) {
+                MultipartBoat boat = new MultipartBoat(f);
+                try {
+                    boat.moveTo(f.at(3.0D, 0.0D, 3.0D));
+                    BoatPart part = boat.parts[0];
+                    part.moveTo(f.at(3.0D, 0.0D, 0.0D));
+                    h.assertTrue(f.level.addFreshEntity(boat) && f.level.getPartEntities().contains(part),
+                            "fixture: the boat part was not registered");
+                    aim(f, part.getBoundingBox().getCenter());
+                    Made aimed = ScaryMonstersService.makeDinosaur(f.owner);
+                    // A caller with an already constructed target must not bypass the eligibility check.
+                    Made direct = ScaryMonstersService.make(f.owner, new MakeTarget.Thing(part), Set.of());
+                    h.assertTrue(aimed == Made.REFUSED && direct == Made.NOTHING
+                                    && ObjectRules.entity(part) == ObjectRules.Refusal.TECHNICAL
+                                    && part.ejections == 0 && part.saves == 0
+                                    && !part.isRemoved() && !boat.isRemoved() && f.dinosaurs().isEmpty(),
+                            "Make Dinosaur on a part: aimed=" + aimed + ", direct=" + direct
+                                    + ", ejections=" + part.ejections + ", saves=" + part.saves);
+                }
+                finally {
+                    boat.discard();
+                }
+            }
+            h.succeed();
+        });
+    }
+
+    private static final class MultipartBoat extends Boat {
+        private final BoatPart[] parts = { new BoatPart(this) };
+
+        MultipartBoat(Fixture f) {
+            super(EntityType.BOAT, f.level);
+        }
+
+        @Override public boolean isMultipartEntity() { return true; }
+        @Override public BoatPart[] getParts() { return parts; }
+    }
+
+    private static final class BoatPart extends PartEntity<Boat> {
+        private int ejections;
+        private int saves;
+
+        BoatPart(Boat boat) {
+            super(boat);
+        }
+
+        @Override public boolean isPickable() { return true; }
+        @Override public void ejectPassengers() { ejections++; super.ejectPassengers(); }
+        @Override public boolean saveAsPassenger(CompoundTag tag) { saves++; return false; }
+        @Override protected void defineSynchedData(net.minecraft.network.syncher.SynchedEntityData.Builder builder) {}
+        @Override protected void readAdditionalSaveData(CompoundTag tag) {}
+        @Override protected void addAdditionalSaveData(CompoundTag tag) {}
+    }
+
     @GameTest(template = "empty", batch = "scary_p2_make_minecart", timeoutTicks = OWN_TICKS + GameTestChunkTickets.WAIT_TICKS)
     public static void aChestMinecartComesBackWhole(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
@@ -452,6 +595,8 @@ public final class ScaryMakeDinosaurGameTests {
             BlockState before = f.level.getBlockState(pos);
             BlockState beforeBehind = f.level.getBlockState(behind);
             try {
+                // four medium objects: under Resolve 4's caps (a killed dinosaur counts until it is gone)
+                rotp.core.powersystem.standpower.StandPower.get(f.owner).setResolveLevel(4);
                 // A chest spills its contents; a shulker box keeps them in its own item: no duplicates either way.
                 f.level.setBlock(pos, Blocks.CHEST.defaultBlockState(), 3);
                 ((ChestBlockEntity) f.level.getBlockEntity(pos)).setItem(0, new ItemStack(Items.GOLD_INGOT, 4));
@@ -478,6 +623,34 @@ public final class ScaryMakeDinosaurGameTests {
                 dropped = f.level.getEntitiesOfClass(ItemEntity.class, new AABB(where, where).inflate(4.0D));
                 h.assertTrue(count(dropped, Items.SHULKER_BOX) == 1 && count(dropped, Items.GOLD_INGOT) == 0,
                         "A killed shulker dinosaur spilled or lost what its box keeps: " + dropped);
+                dropped.forEach(ItemEntity::discard);
+                // a lectern is no container, and lets go of its book by its own rule
+                BlockState lectern = Blocks.LECTERN.defaultBlockState();
+                f.level.setBlock(pos, lectern, 3);
+                h.assertTrue(LecternBlock.tryPlaceBook(null, f.level, pos, lectern, new ItemStack(Items.WRITABLE_BOOK)),
+                        "fixture: the lectern took no book");
+                aim(f, Vec3.atCenterOf(pos));
+                h.assertTrue(ScaryMonstersService.makeDinosaur(f.owner) == Made.OBJECT, "fixture: no lectern dinosaur");
+                ScaryDinosaurEntity lecternDinosaur = onlyDinosaur(f);
+                where = lecternDinosaur.position();
+                lecternDinosaur.kill();
+                dropped = f.level.getEntitiesOfClass(ItemEntity.class, new AABB(where, where).inflate(4.0D));
+                h.assertTrue(count(dropped, Items.LECTERN) == 1 && count(dropped, Items.WRITABLE_BOOK) == 1
+                                && f.level.getBlockState(pos).isAir(),
+                        "A killed lectern dinosaur did not drop the lectern and its book once: " + dropped);
+                dropped.forEach(ItemEntity::discard);
+                f.level.setBlock(pos, Blocks.BEEHIVE.defaultBlockState(), 3);
+                ((BeehiveBlockEntity) f.level.getBlockEntity(pos)).storeBee(BeehiveBlockEntity.Occupant.create(0));
+                aim(f, Vec3.atCenterOf(pos));
+                h.assertTrue(ScaryMonstersService.makeDinosaur(f.owner) == Made.OBJECT, "fixture: no hive dinosaur");
+                ScaryDinosaurEntity hiveDinosaur = onlyDinosaur(f);
+                where = hiveDinosaur.position();
+                hiveDinosaur.kill();
+                dropped = f.level.getEntitiesOfClass(ItemEntity.class, new AABB(where, where).inflate(4.0D));
+                List<Bee> bees = f.level.getEntitiesOfClass(Bee.class, new AABB(where, where).inflate(4.0D));
+                bees.forEach(Bee::discard);
+                h.assertTrue(count(dropped, Items.BEEHIVE) == 1 && bees.size() == 1,
+                        "A killed hive dinosaur left " + dropped + " and these bees: " + bees);
                 dropped.forEach(ItemEntity::discard);
             }
             finally {

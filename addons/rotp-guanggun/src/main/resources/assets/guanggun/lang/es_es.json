@@ -1,0 +1,13 @@
+{
+  "entity.guanggun.guanggun": "Light Rod",
+  "entity.guanggun.guanggun_bullet": "Proyectil de Light Rod",
+  "stand.guanggun.guanggun": "Light Rod",
+  "guanggun.ability.guanggun_punch": "Golpe ligero",
+  "guanggun.ability.guanggun_barrage": "Ráfaga",
+  "guanggun.ability.guanggun_heavy_punch": "Golpe fuerte",
+  "guanggun.ability.guanggun_gun": "\"¡Disparar!\"",
+  "guanggun.ability.guanggun_block": "Bloquear",
+  "stand.guanggun.guanggun_summon": "Light Rod: Summon",
+  "stand.guanggun.guanggun_ost": "Light Rod: OST",
+  "guanggun.ability.manual_control": "Control manual"
+}

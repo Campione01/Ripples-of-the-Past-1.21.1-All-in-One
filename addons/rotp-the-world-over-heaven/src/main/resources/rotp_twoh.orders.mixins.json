@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.orders.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "EnderDragonOrderMixin",
+    "HeldTravelMixin",
+    "TargetingConditionsOrderMixin",
+    "WardenOrderMixin",
+    "WitherBossOrderMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

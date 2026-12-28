@@ -2,6 +2,7 @@ package rotp.addons.neo_stand.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.AbilityUsageGroup;
@@ -173,12 +174,13 @@ public final class PlantAttackAbility extends StandEntityAbility {
                     0.0D,
                     stand.getBbHeight() * 0.5D,
                     0.0D);
+            float size = StandUserSize.of(stand).moveSizeScale();
             level().addFreshEntity(new PlantAttackEntity(
                     level(),
                     origin,
                     forward,
-                    PlantAttackEntity.DEFAULT_LENGTH,
-                    PlantAttackEntity.DEFAULT_WIDTH,
+                    PlantAttackEntity.DEFAULT_LENGTH * size,
+                    PlantAttackEntity.DEFAULT_WIDTH * size,
                     PlantAttackEntity.DEFAULT_LIFETIME,
                     user != null ? user.getId() : stand.getId()));
             // 1.16 StandEntityTask: the cost is paid after the strip is out;

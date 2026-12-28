@@ -6,6 +6,8 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.killerqueenlion.KillerQueenLionAddon;
@@ -19,6 +21,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -47,7 +50,7 @@ public final class KillerQueenStateService {
         if (changed) {
             KillerQueenLionAddon.syncState(owner);
         }
-        ensureMarkers(owner);
+        ensureMarkers(owner, true);
         return changed;
     }
 
@@ -84,7 +87,7 @@ public final class KillerQueenStateService {
         if (changed) {
             KillerQueenLionAddon.syncState(owner);
         }
-        ensureMarkers(owner);
+        ensureMarkers(owner, true);
         return changed;
     }
 
@@ -158,6 +161,10 @@ public final class KillerQueenStateService {
         return (float) Math.sqrt(multiplier) * 2.0F;
     }
 
+    public static float blockBlastRadius(Player owner) {
+        return blockBlastRadius() * StandUserSize.stand(owner).moveSizeScale();
+    }
+
     public static int detonateBubbleBlockMarks(ServerPlayer owner) {
         if (!KillerQueenLionAddon.isKillerQueenUser(owner)
                 || !(owner.level() instanceof ServerLevel level)) {
@@ -173,12 +180,13 @@ public final class KillerQueenStateService {
         if (!marks.isEmpty()) {
             KillerQueenLionAddon.syncState(owner);
         }
-        float radius = blockBlastRadius();
+        float radius = blockBlastRadius(owner);
         // 1.16 ExplodeBlockAction: every stored mark explodes at the integer corner of its block,
         // whether or not that block is still there; the block goes below the 3600000 resistance limit
         for (BlockPos mark : marks) {
             var blockState = level.getBlockState(mark);
-            if (blockBombBreaks(blockState, level, mark)) {
+            if (blockBombBreaks(blockState, level, mark)
+                    && StandBlockBreaking.hit(level, mark, owner)) {
                 level.destroyBlock(mark, false, owner);
             }
             level.explode(
@@ -357,7 +365,8 @@ public final class KillerQueenStateService {
     @Nullable
     public static LivingEntity primaryBombTarget(Player owner) {
         return primaryBombTarget(
-                owner, KillerQueenPhase1Spec.PRIMARY_BOMB_RANGE);
+                owner, KillerQueenPhase1Spec.PRIMARY_BOMB_RANGE
+                        * StandUserSize.stand(owner).rangeScale());
     }
 
     // 1.16 PunchBomb.entityInRange: the bomb is a UUID looked up around the owner, in whatever dimension that is,
@@ -392,6 +401,12 @@ public final class KillerQueenStateService {
     // A bomb stays through a recall (owner's rule of 2026-11-05): with no Stand out the range runs from its user.
     @Nullable
     public static BlockPos blockBombPos(Player owner) {
+        BlockPos pos = blockBombInRange(owner);
+        return pos != null && isBlockBombBlock(owner.level().getBlockState(pos)) ? pos : null;
+    }
+
+    @Nullable
+    private static BlockPos blockBombInRange(Player owner) {
         KillerQueenState state = KillerQueenLionAddon.state(owner);
         StandEntity stand = KillerQueenAuthority.currentStand(owner);
         Entity holder = stand != null ? stand : owner;
@@ -409,7 +424,7 @@ public final class KillerQueenStateService {
                         > KillerQueenPhase1Spec.BLOCK_BOMB_RANGE
                                 * KillerQueenPhase1Spec
                                         .BLOCK_BOMB_RANGE
-                || !isBlockBombBlock(owner.level().getBlockState(position))) {
+                                * Mth.square(StandUserSize.stand(owner).rangeScale())) {
             return null;
         }
         return position;
@@ -462,7 +477,11 @@ public final class KillerQueenStateService {
         }
         boolean changed = false;
         KillerQueenState state = KillerQueenLionAddon.state(owner);
-        if (state.hasBlockBomb() && blockBombPos(owner) == null) {
+        BlockPos pos = state.hasBlockBomb() ? blockBombInRange(owner) : null;
+        var chunk = pos == null ? null : owner.serverLevel().getChunkSource().getChunkNow(
+                pos.getX() >> 4, pos.getZ() >> 4);
+        if (state.hasBlockBomb()
+                && (pos == null || chunk != null && !isBlockBombBlock(chunk.getBlockState(pos)))) {
             changed = state.clearBlockBomb() || changed;
             discardMarkers(
                     owner,
@@ -477,7 +496,7 @@ public final class KillerQueenStateService {
         if (changed) {
             KillerQueenLionAddon.syncState(owner);
         }
-        ensureMarkers(owner);
+        ensureMarkers(owner, chunk != null);
     }
 
     public static int clearPrimaryBombReferences(
@@ -500,7 +519,7 @@ public final class KillerQueenStateService {
         return cleared;
     }
 
-    private static void ensureMarkers(ServerPlayer owner) {
+    private static void ensureMarkers(ServerPlayer owner, boolean checkBlock) {
         StandEntity stand =
                 KillerQueenAuthority.currentStand(owner);
         if (stand == null
@@ -524,7 +543,7 @@ public final class KillerQueenStateService {
                 }
             }
         }
-        BlockPos position = blockBombPos(owner);
+        BlockPos position = checkBlock ? blockBombPos(owner) : null;
         if (position != null
                 && !hasMarker(
                         owner,

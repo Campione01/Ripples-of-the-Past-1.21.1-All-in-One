@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "bastet:bastet", "required": false},
+    {"id": "rotp_beach_boy:beach_boy", "required": false},
+    {"id": "rotp_harvest:harvest_stand", "required": false},
+    {"id": "rotp_khnum:khnum_controller", "required": false},
+    {"id": "rotp_mandom:mandom", "required": false},
+    {"id": "rotp_metallica:metallica", "required": false},
+    {"id": "rotp_tl:the_lock", "required": false},
+    {"id": "rotp_zbc:bad_company", "required": false},
+    {"id": "rotp_zemperor:the_emperor", "required": false},
+    {"id": "rotp_zhp:hermito_purple", "required": false},
+    {"id": "rotp_zwa:white_album_controller", "required": false},
+    {"id": "survivor:survivor", "required": false}
+  ]
+}

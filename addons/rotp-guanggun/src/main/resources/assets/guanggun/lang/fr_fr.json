@@ -1,0 +1,13 @@
+{
+  "entity.guanggun.guanggun": "Light Rod",
+  "entity.guanggun.guanggun_bullet": "Projectile Light Rod",
+  "stand.guanggun.guanggun": "Light Rod",
+  "guanggun.ability.guanggun_punch": "Attaque légère",
+  "guanggun.ability.guanggun_barrage": "Rafale",
+  "guanggun.ability.guanggun_heavy_punch": "Coup puissant",
+  "guanggun.ability.guanggun_gun": "Tirer",
+  "guanggun.ability.guanggun_block": "Blocage",
+  "stand.guanggun.guanggun_summon": "Light Rod: Summon",
+  "stand.guanggun.guanggun_ost": "Light Rod: OST",
+  "guanggun.ability.manual_control": "Contrôle manuel"
+}

@@ -32,7 +32,6 @@ import rotp.addons.maidinheaven.ops.MihOperations;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactic;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactics;
 import rotp.addons.whitesnake.api.WhitesnakeDiscShows;
-import rotp.addons.whitesnake.standdisc.StandDiscService;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.OwnerCombatMemory;
 import rotp.core.api.creature.Relation;
@@ -71,8 +70,9 @@ public final class MihCombatTakeGameTests {
                         && second.id().equals(DiscBackpack.get(scene.maid, 1).orElseThrow().id()),
                         "The existing entries changed order");
                 helper.assertTrue(CRAZY_DIAMOND.equals(DiscBackpack.standOf(appended.disc()).getStandId())
-                        && appended.from() == null && !StandDiscService.isAuthoritative(appended.disc())
-                        && !StandDiscItem.isPutOut(appended.disc()), "The appended disc was not a plain Crazy Diamond disc");
+                        && appended.from() == null
+                        && StandDiscItem.isPutOut(appended.disc()), "Expected a counted Crazy Diamond disc");
+                StandDiscItem.takePutOut(scene.maid, appended.disc());
                 helper.assertTrue(scene.power().isAbilityOnCooldown(WhitesnakeDiscShows.ABILITY)
                         && scene.power().isAbilityOnCooldown(MEMORY_DISC), "Whitesnake's disc timers were not set");
             });

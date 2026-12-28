@@ -17,6 +17,7 @@ import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
+import rotp.core.api.history.WorldCopies;
 
 public final class TraceEnchantService {
     public static final int MAX_USES = 3;
@@ -26,6 +27,11 @@ public final class TraceEnchantService {
     private static final String USES = "Uses";
 
     private TraceEnchantService() {}
+
+    /** A traced item still says what it was, and is no second item for that. Once, as the mod is made. */
+    public static void register() {
+        WorldCopies.nameShownItems(ROOT);
+    }
 
     // 1.16 TraceOnAction.FIXED_POOL (:135-171), 35 entries in vanilla order.
     private static final List<Entry> POOL = List.of(

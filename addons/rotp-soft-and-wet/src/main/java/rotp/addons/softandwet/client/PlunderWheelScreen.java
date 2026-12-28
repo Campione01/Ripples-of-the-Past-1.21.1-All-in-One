@@ -12,12 +12,12 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
@@ -42,7 +42,7 @@ import rotp.core.powersystem.standpower.StandPower;
  * The plunder wheel (DESIGN.md 6.3), drawn as the core's ability wheel draws itself (AbilitySelectionWheel): the core's
  * wheel texture in eight sectors from the top, counter-clockwise; a quarter white, half white and 1.1 times under the
  * pointer; the kind icons at 75 from the centre, the number keys at 90 in the Stand skin's colour; the hovered kind's
- * name, its effect in one line and, when locked, the resolve it needs, in the core's paper tooltip, placed clear of the
+ * name, its effect if it has a line and, when locked, the resolve it needs, in the core's paper tooltip, placed clear of the
  * icons and number keys as the core places its own (PlunderWheelLayout#tooltipAt). A locked kind is
  * drawn as the core draws a move that cannot be used, with the lock, and cannot be picked. The kind in use carries a
  * small star beside its icon.
@@ -62,7 +62,6 @@ public final class PlunderWheelScreen extends Screen implements ScreenLetsUseWAS
     private int digitColour = 0xFFADD8E6;
     private int hovered = -1;
     private boolean releasedEarly;
-    private final PlunderWheelLayout.DetailClock detailClock = new PlunderWheelLayout.DetailClock();
 
     PlunderWheelScreen(@Nullable ClientKey openedBy) {
         super(Component.translatable("rotp_sw.wheel.title"));
@@ -175,7 +174,6 @@ public final class PlunderWheelScreen extends Screen implements ScreenLetsUseWAS
             g.drawCenteredString(font, digit, dx, dy, digitColour);
         }
         RenderSystem.disableBlend();
-        boolean detailsDue = detailClock.due(sector, Util.getMillis());
         if (sector >= 0) {
             TooltipParams.set(TooltipParams.paperStyle());
             ClientTooltipPositioner positioner = (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> {
@@ -188,7 +186,7 @@ public final class PlunderWheelScreen extends Screen implements ScreenLetsUseWAS
                         tooltipWidth, tooltipHeight, obstacles);
                 return new Vector2i(at[0], at[1]);
             };
-            g.renderTooltip(font, tooltip(sector, detailsDue), positioner, mouseX, mouseY);
+            g.renderTooltip(font, tooltip(sector), positioner, mouseX, mouseY);
         }
     }
 
@@ -197,20 +195,18 @@ public final class PlunderWheelScreen extends Screen implements ScreenLetsUseWAS
         return sector < keys.length ? keys[sector].getTranslatedKeyMessage().getString() : Integer.toString(sector + 1);
     }
 
-    private List<FormattedCharSequence> tooltip(int sector, boolean detailsDue) {
+    private List<FormattedCharSequence> tooltip(int sector) {
         PlunderKind kind = PlunderWheelLayout.kindOf(sector);
         String key = "rotp_sw.plunder." + PlunderWheelLayout.key(kind);
         List<Component> lines = new ArrayList<>();
         lines.add(text(key).withStyle(ChatFormatting.BLACK));
-        lines.add(text(key + ".desc").withStyle(ChatFormatting.DARK_GRAY));
-        if (detailsDue) {
-            lines.add(Component.translatable(key + ".hover").withStyle(ChatFormatting.DARK_GRAY));
+        String effect = key + ".desc";
+        if (skin != null && skin.hasTranslation(effect) || Language.getInstance().has(effect)) {
+            lines.add(text(effect).withStyle(ChatFormatting.DARK_GRAY));
         }
         if (!unlocked(sector)) {
             lines.add(Component.translatable("rotp_sw.wheel.locked", kind.resolveLevel())
                     .withStyle(ChatFormatting.DARK_RED));
-        } else if (sector == current()) {
-            lines.add(Component.translatable("rotp_sw.wheel.current").withStyle(ChatFormatting.DARK_BLUE));
         }
         List<FormattedCharSequence> out = new ArrayList<>();
         for (Component line : lines) {

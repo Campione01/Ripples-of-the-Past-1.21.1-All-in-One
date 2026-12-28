@@ -184,8 +184,9 @@ public final class StoneFreeStringRenderer
                         buffer,
                         visualContext.effectiveAlpha());
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucent(
-                        getTextureLocation(entity)));
+                ModRenderTypes.asStandCrowd(
+                        ModRenderTypes.standTranslucent(
+                                getTextureLocation(entity))));
 
         int color = 0xFFFFFFFF;
         poseStack.pushPose();

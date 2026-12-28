@@ -24,8 +24,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import rotp.addons.kingcrimson.epitaph.api.EpitaphPredictions;
 import rotp.addons.kingcrimson.epitaph.replay.EpitaphProtectedItems;
 import rotp.addons.kingcrimson.epitaph.sandbox.SandboxGuards;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -46,6 +48,9 @@ public final class EpitaphTargeting {
     public static Entity crosshair(Player user, double reach) {
         ActionTarget aim = LivingComponentAction.getAimTarget(user);
         Entity aimed = aim.getType() == ActionTarget.TargetType.ENTITY ? aim.getEntity() : null;
+        if (aimed != null && TargetContacts.owner(aimed) != aimed) {
+            return null;
+        }
         if (aimed == null || aimed.isRemoved()) {
             aimed = sighted(user, reach);
         }
@@ -76,7 +81,8 @@ public final class EpitaphTargeting {
         Entity nearest = null;
         double nearestSqr = Double.MAX_VALUE;
         for (Entity entity : level.getEntities(user, user.getBoundingBox().expandTowards(along).inflate(1.5D),
-                entity -> entity != own && !entity.isSpectator() && !PerceptionBlockers.isBlocked(user, entity))) {
+                entity -> entity != own && TargetContacts.owner(entity) == entity && !entity.isSpectator()
+                        && !PerceptionBlockers.isBlocked(user, entity))) {
             AABB box = entity.getBoundingBox().inflate(Math.max(0.3D, entity.getPickRadius()));
             Optional<Vec3> hit = box.contains(from) ? Optional.of(from) : box.clip(from, to);
             if (hit.isPresent() && hit.get().distanceToSqr(from) < nearestSqr) {
@@ -104,13 +110,13 @@ public final class EpitaphTargeting {
         StandEntity own = ownStand(user);
         boolean slowsTargets = EpitaphSessions.isAlone(user.server);
         List<Entity> targets = new ArrayList<>();
-        if (crosshair != null && crosshair != user && crosshair != own && predictable(crosshair, slowsTargets)
+        if (crosshair != null && crosshair != user && crosshair != own && predictable(crosshair, user, slowsTargets)
                 && (!(crosshair instanceof Player) || isPlayerTarget(crosshair))) {
             targets.add(crosshair);
         }
         List<Mob> hunters = level.getEntitiesOfClass(Mob.class, user.getBoundingBox().inflate(radius),
-                mob -> mob != crosshair && mob.isAlive() && predictable(mob, slowsTargets) && hunts(mob, user, own)
-                        && mob.distanceToSqr(user) <= radius * radius);
+                mob -> mob != crosshair && mob.isAlive() && predictable(mob, user, slowsTargets)
+                        && hunts(mob, user, own) && mob.distanceToSqr(user) <= radius * radius);
         hunters.sort(Comparator.comparingDouble(mob -> mob.distanceToSqr(user)));
         for (Mob hunter : hunters) {
             if (targets.size() >= maxTargets) {
@@ -122,11 +128,13 @@ public final class EpitaphTargeting {
         for (Entity target : targets) {
             // What it rides and what rides it, as one group; a player among them is predicted only as a target.
             target.getRootVehicle().getSelfAndPassengers()
-                    .filter(member -> member == target || !(member instanceof Player) && predictable(member, slowsTargets))
+                    .filter(member -> member == target
+                            || !(member instanceof Player) && predictable(member, user, slowsTargets))
                     .forEach(roots::add);
         }
         for (Projectile shot : level.getEntitiesOfClass(Projectile.class, user.getBoundingBox().inflate(radius),
-                shot -> predictable(shot, slowsTargets) && shot.getOwner() != null && targets.contains(shot.getOwner()))) {
+                shot -> predictable(shot, user, slowsTargets) && shot.getOwner() != null
+                        && targets.contains(shot.getOwner()))) {
             roots.add(shot);
         }
         roots.remove(user);
@@ -333,12 +341,22 @@ public final class EpitaphTargeting {
     }
 
     private static boolean predictable(Entity entity) {
-        return !entity.isRemoved() && !(entity instanceof StandEntity) && !SandboxGuards.denied(entity.getType())
+        return TargetContacts.owner(entity) == entity && !entity.isRemoved() && !(entity instanceof StandEntity)
+                && !SandboxGuards.denied(entity.getType())
                 && !EpitaphProtectedItems.protectsDrop(entity) && !EpitaphSessions.holds(entity);
     }
 
     private static boolean predictable(Entity entity, boolean respectsSlowImmunity) {
         return predictable(entity) && (!respectsSlowImmunity || !TimeImmunities.exemptFromSlow(entity));
+    }
+
+    private static boolean predictable(Entity entity, ServerPlayer user, boolean slowsTargets) {
+        return predictable(entity, slowsTargets) && (slowsTargets || !isExempt(entity, user));
+    }
+
+    /** Whether a rule of the core keeps this entity out of a prediction of this user that walks whom it foresees. */
+    static boolean isExempt(Entity entity, ServerPlayer user) {
+        return TimeImmunities.exemptFromRewind(entity, entity.level().getGameTime(), EpitaphPredictions.rewinder(user));
     }
 
     private static boolean hunts(Mob mob, ServerPlayer user, @Nullable StandEntity own) {

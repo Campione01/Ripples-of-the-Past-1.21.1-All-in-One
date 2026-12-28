@@ -1,0 +1,7 @@
+{
+  "rotp_tempdisc.configuration.title": "RotP 임시 스탠드 디스크 설정",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "공통 설정",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "임시 스탠드 디스크 설정",
+  "rotp_tempdisc.configuration.durationSeconds": "대여 지속 시간 (초)",
+  "rotp_tempdisc.configuration.cooldownSeconds": "대여 후 재사용 대기시간 (초)"
+}

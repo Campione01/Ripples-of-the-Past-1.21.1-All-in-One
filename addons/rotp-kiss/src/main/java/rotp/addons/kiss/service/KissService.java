@@ -2,6 +2,7 @@ package rotp.addons.kiss.service;
 
 import java.util.UUID;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
@@ -25,6 +26,10 @@ public final class KissService {
     public static final double DIRECT_STICKER_RANGE = 8.0D;
     public static final double PULL_SPEED = 0.6D;
     public static final double PULL_STOP_DISTANCE = 1.0D;
+
+    public static double directStickerRange(LivingEntity user) {
+        return DIRECT_STICKER_RANGE * StandUserSize.stand(user).reachScale();
+    }
 
     // the entities' tracking range at most, what a client can know of
     private static final double MARKER_SIGN_RANGE = 64.0D;
@@ -79,7 +84,7 @@ public final class KissService {
                 && !(living instanceof StandEntity)
                 && living.isAlive()
                 && owner.distanceToSqr(living)
-                        <= DIRECT_STICKER_RANGE * DIRECT_STICKER_RANGE) {
+                        <= directStickerRange(owner) * directStickerRange(owner)) {
             KissStickerEntity marker = new KissStickerEntity(
                     KissAddon.STICKER_ENTITY.get(), level);
             marker.attachLiving(owner, stand, living, living.getEyePosition());
@@ -91,7 +96,7 @@ public final class KissService {
         if (target.getType() == ActionTarget.TargetType.BLOCK
                 && blockPos != null
                 && !level.getBlockState(blockPos).isAir()) {
-            HitResult picked = owner.pick(DIRECT_STICKER_RANGE, 1.0F, false);
+            HitResult picked = owner.pick(directStickerRange(owner), 1.0F, false);
             if (!(picked instanceof BlockHitResult blockHit)
                     || picked.getType() != HitResult.Type.BLOCK
                     || !blockPos.equals(blockHit.getBlockPos())) {

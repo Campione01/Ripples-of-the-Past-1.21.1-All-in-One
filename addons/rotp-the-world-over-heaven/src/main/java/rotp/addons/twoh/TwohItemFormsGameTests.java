@@ -27,6 +27,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.api.EraseProbe;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteTargetLock.Resolution;
+import rotp.addons.twoh.overwrite.undo.WriteRun;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -42,13 +43,13 @@ public final class TwohItemFormsGameTests {
             var plan = fixture.prepare(target, Items.STICK);
             helper.assertTrue(plan.item() == Items.STICK && plan.count() == 1, "A block did not quote a single item");
 
-            var commit = plan.commit(fixture.player, target);
+            var commit = plan.commit(fixture.player, target, fixture.run);
             helper.assertTrue(commit.code() == Code.OK && fixture.level.isEmptyBlock(fixture.pos),
                     "A valid chest did not convert to an item");
             fixture.assertOnlyOutput(commit, Items.STICK, 1);
             helper.assertTrue(commit.output().position().equals(fixture.center),
                     "The item did not appear at the centre of the removed block");
-            helper.assertTrue(plan.commit(fixture.player, target).code() == Code.TARGET_LOST,
+            helper.assertTrue(plan.commit(fixture.player, target, fixture.run).code() == Code.TARGET_LOST,
                     "A block form plan could commit twice");
             fixture.assertOnlyOutput(commit, Items.STICK, 1);
         }
@@ -67,14 +68,14 @@ public final class TwohItemFormsGameTests {
             int limit = Items.ENDER_PEARL.getDefaultInstance().getMaxStackSize();
             helper.assertTrue(plan.count() == limit, "The output quote did not clamp the source count");
 
-            var commit = plan.commit(fixture.player, target);
+            var commit = plan.commit(fixture.player, target, fixture.run);
             helper.assertTrue(commit.code() == Code.OK && source.isRemoved(),
                     "A valid item stack did not convert or left the old stack behind");
             fixture.assertOnlyOutput(commit, Items.ENDER_PEARL, limit);
             helper.assertTrue(!source.getUUID().equals(commit.output().getUUID())
                             && !commit.output().getPersistentData().contains("rotp_twoh:death_drop"),
                     "The result inherited the source UUID or revive stamp");
-            helper.assertTrue(plan.commit(fixture.player, target).code() == Code.TARGET_LOST,
+            helper.assertTrue(plan.commit(fixture.player, target, fixture.run).code() == Code.TARGET_LOST,
                     "An item form plan could commit twice");
         }
         helper.succeed();
@@ -96,7 +97,7 @@ public final class TwohItemFormsGameTests {
             TwohConfig.ERASE_PROTECTION_PROBE.set(EraseProbe.Mode.BREAK_EVENT);
             NeoForge.EVENT_BUS.addListener(vetoBreak);
             try {
-                helper.assertTrue(fixture.prepare(block, Items.STICK).commit(fixture.player, block).code() == Code.NO_PERMISSION
+                helper.assertTrue(fixture.prepare(block, Items.STICK).commit(fixture.player, block, fixture.run).code() == Code.NO_PERMISSION
                                 && chest.getItem(0).getCount() == 8 && fixture.items().isEmpty(),
                         "A break veto consumed the block, its cargo, or produced an item");
             } finally {
@@ -112,8 +113,8 @@ public final class TwohItemFormsGameTests {
             };
             NeoForge.EVENT_BUS.addListener(vetoSpawn);
             try {
-                var fromBlock = fixture.prepare(block, Items.STICK).commit(fixture.player, block);
-                var fromItem = fixture.prepare(drop(source), Items.STICK).commit(fixture.player, drop(source));
+                var fromBlock = fixture.prepare(block, Items.STICK).commit(fixture.player, block, fixture.run);
+                var fromItem = fixture.prepare(drop(source), Items.STICK).commit(fixture.player, drop(source), fixture.run);
                 helper.assertTrue(fromBlock.code() == Code.PROTECTED && fromItem.code() == Code.PROTECTED
                                 && fixture.level.getBlockEntity(fixture.pos) == chest && chest.getItem(0).getCount() == 8
                                 && source.isAlive() && source.getItem().is(Items.DIRT) && source.getItem().getCount() == 9
@@ -158,7 +159,7 @@ public final class TwohItemFormsGameTests {
                 };
                 NeoForge.EVENT_BUS.addListener(insertCargo);
                 try {
-                    var commit = plan.commit(fixture.player, block);
+                    var commit = plan.commit(fixture.player, block, fixture.run);
                     helper.assertTrue(commit.code() == Code.SPECIAL && commit.output() == null
                                     && fixture.level.getBlockEntity(fixture.pos) == chest && chest.getItem(0).is(item)
                                     && fixture.items().equals(List.of(protectedDrop)),
@@ -178,6 +179,7 @@ public final class TwohItemFormsGameTests {
     private static final class Fixture implements AutoCloseable {
         private final GameTestHelper helper;
         private final TwohMockPlayer player;
+        private final WriteRun run;
         private final ServerLevel level;
         private final BlockPos pos;
         private final Vec3 center;
@@ -187,6 +189,7 @@ public final class TwohItemFormsGameTests {
             this.helper = helper;
             level = helper.getLevel();
             player = new TwohMockPlayer(helper);
+            run = new WriteRun(player, TheWorldOverHeavenAddon.id("form"), null);
             pos = helper.absolutePos(BlockPos.ZERO).offset(7, 12, 0);
             center = Vec3.atCenterOf(pos);
             old = level.getBlockState(pos);

@@ -126,7 +126,7 @@ public final class HeavenMist {
                 return;
             }
             try {
-                BlackHoleDepthCopy.copy(main.getDepthTextureId(), depthFbo, width, height);
+                BlackHoleDepthCopy.copyFinished(main, depthFbo);
             } catch (RuntimeException | LinkageError e) {
                 fail(e);
                 return;

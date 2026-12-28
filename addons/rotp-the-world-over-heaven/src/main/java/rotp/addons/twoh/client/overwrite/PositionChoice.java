@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -13,8 +14,10 @@ import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
+import rotp.addons.twoh.overwrite.OverwritePosition;
 import rotp.addons.twoh.overwrite.position.PositionInput;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 
@@ -63,11 +66,12 @@ public final class PositionChoice {
     }
 
     /**
-     * The way chosen for this operation and target, else its default. Recall on himself starts at saving a point when
-     * the chosen slot holds none here, since going back to nothing is refused.
+     * The way chosen for this operation and target, else its default. Recall on himself starts at saving a point while
+     * the chosen slot is empty, since going back to nothing is refused. A slot that holds a point, in whatever world,
+     * starts at going back: one press never writes over it, and the page says what the way there lacks.
      */
     @Nullable
-    public Way way(String op, TargetKind kind, boolean slotSavedHere) {
+    public Way way(String op, TargetKind kind, List<Saved> saved) {
         List<Way> offered = ways(op, kind);
         if (offered.isEmpty()) {
             return null;
@@ -76,7 +80,7 @@ public final class PositionChoice {
         if (way != null && offered.contains(way)) {
             return way;
         }
-        if ("pos_recall".equals(op) && !slotSavedHere && offered.contains(Way.SAVE_HERE)) {
+        if ("pos_recall".equals(op) && saved(saved, slot) == null && offered.contains(Way.SAVE_HERE)) {
             return Way.SAVE_HERE;
         }
         return offered.getFirst();
@@ -177,9 +181,11 @@ public final class PositionChoice {
 
     /**
      * What the Saint's Corpse must allow for this way (CorpseLimitsPayload values; the page shows the part that lifts
-     * it): another dimension, a throw, a marked pair, a slot past the first, a marked target sent back.
+     * it): another dimension, typed or the one the chosen slot's point lies in, a throw, a marked pair, a slot past the
+     * first, a marked target sent back. Where no recall leads, no part of it opens the way ({@link #problem}).
      */
-    public Predicate<Map<String, Double>> requirement(Way way, TargetKind kind, ResourceLocation hereDimension) {
+    public Predicate<Map<String, Double>> requirement(Way way, TargetKind kind, ResourceLocation hereDimension,
+            List<Saved> saved) {
         return switch (way) {
             case COORDINATES -> dimension == null || dimension.equals(hereDimension) ? values -> true
                     : values -> on(values, "cross_dimension");
@@ -187,7 +193,10 @@ public final class PositionChoice {
             case WITH_MARK -> values -> on(values, "marked_pair");
             case GO_BACK, SAVE_HERE -> {
                 int s = slot;
-                yield values -> number(values, "slots", 1) > s
+                Saved point = way == Way.GO_BACK ? saved(saved, s) : null;
+                boolean across = point != null && !point.dimension().equals(hereDimension)
+                        && !OverwritePosition.recallCloses(hereDimension, point.dimension());
+                yield values -> number(values, "slots", 1) > s && (!across || on(values, "cross_dimension"))
                         && (kind == TargetKind.SELF || on(values, "marked_target"));
             }
             default -> values -> true;
@@ -196,7 +205,7 @@ public final class PositionChoice {
 
     /**
      * Why it cannot be written yet, as the key's last word under gui.rotp_twoh.position.problem, or null: coordinates
-     * that do not read, an empty slot or one saved in another dimension, no second mark (or the target itself).
+     * that do not read, an empty slot or one no recall leads to, no second mark (or the target itself).
      */
     @Nullable
     public String problem(Way way, TargetKind kind, int row, Vec3 here, ResourceLocation hereDimension,
@@ -205,11 +214,57 @@ public final class PositionChoice {
             case COORDINATES -> parse(x, y, z, here) == null ? "coordinates" : null;
             case GO_BACK -> {
                 Saved point = saved(saved, slot);
-                yield point == null ? "slot_empty" : !point.dimension().equals(hereDimension) ? "slot_elsewhere" : null;
+                yield point == null ? "slot_empty"
+                        : OverwritePosition.recallCloses(hereDimension, point.dimension()) ? "slot_elsewhere" : null;
             }
             case WITH_MARK -> second < 0 || !markRows.contains(second) || kind == TargetKind.MARK && second == row
                     ? "second" : null;
             default -> null;
+        };
+    }
+
+    /** Where a position operation sends its target: the wire's input, and the second marked row of a swap. */
+    public record Destination(@Nullable PositionInput input, int secondRow) {}
+
+    /**
+     * The destinations the operation can be written with now, the chosen one first: each way that lacks nothing, every
+     * point he saved, and where he stands. None for another operation, or one that no way leads anywhere for.
+     */
+    public List<Destination> offers(String op, TargetKind kind, List<Saved> saved, Vec3 here,
+            ResourceLocation hereDimension, Vec3 look) {
+        Saved point = saved(saved, slot);
+        Way first = way(op, kind, saved);
+        Set<Destination> out = new LinkedHashSet<>();
+        if (first != null && !lacks(first, point, here)) {
+            out.add(destination(first, here, hereDimension, look));
+        }
+        for (Way way : ways(op, kind)) {
+            if (way == Way.GO_BACK) {
+                saved.forEach(each -> out.add(new Destination(new PositionInput.ReturnPoint(each.slot(), false), -1)));
+                continue;
+            }
+            if (!lacks(way, point, here)) {
+                out.add(destination(way, here, hereDimension, look));
+            }
+            if (way == Way.COORDINATES) {
+                // the block he stands in, so that a step within it asks nothing new
+                out.add(new Destination(new PositionInput.Coordinates(hereDimension,
+                        Vec3.atBottomCenterOf(BlockPos.containing(here))), -1));
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private Destination destination(Way way, Vec3 here, ResourceLocation hereDimension, Vec3 look) {
+        return new Destination(input(way, here, hereDimension, look), secondRow(way));
+    }
+
+    private boolean lacks(Way way, @Nullable Saved point, Vec3 here) {
+        return switch (way) {
+            case COORDINATES -> parse(x, y, z, here) == null;
+            case GO_BACK -> point == null;
+            case WITH_MARK -> second < 0;
+            default -> false;
         };
     }
 
@@ -219,10 +274,12 @@ public final class PositionChoice {
 
     /**
      * The dimensions in the order the page offers them: his own first, then the vanilla three, then the rest by id (a
-     * large pack names dozens, so the ones he uses most come first and the rest are found by typing).
+     * large pack names dozens, so the ones he uses most come first and the rest are found by typing). A world that no
+     * overwrite leads to is left out.
      */
     public static List<ResourceLocation> orderDimensions(Collection<ResourceLocation> all, ResourceLocation here) {
         List<ResourceLocation> out = new ArrayList<>(new java.util.LinkedHashSet<>(all));
+        out.removeIf(dimension -> OverwritePosition.recallCloses(here, dimension));
         if (!out.contains(here)) {
             out.add(here);
         }
@@ -254,8 +311,9 @@ public final class PositionChoice {
     /** The next page of a chip list that showed {@code shown} of {@code total} from {@code offset}; past the end, the first. */
     /**
      * What a quick-wheel slot says about a pinned position operation's destination (the server keeps it since
-     * TWOH-LIMITS 12-03): the {@code gui.rotp_twoh.position.pinned.*} key's last part and its arguments (a slot counts
-     * from 1, coordinates are the dimension and the block). Null when the pin keeps the operation's default.
+     * TWOH-LIMITS 12-03): the key under {@code gui.rotp_twoh.position} and its arguments (a slot counts from 1,
+     * coordinates are the dimension and the block). A throw and a point that is saved go by the name of their way. Null
+     * when the pin keeps the operation's default.
      */
     public record Pinned(String key, List<Object> args) {}
 
@@ -263,11 +321,12 @@ public final class PositionChoice {
     public static Pinned pinned(@Nullable PositionInput input) {
         return switch (input) {
             case null -> null;
-            case PositionInput.ReturnPoint r -> new Pinned(r.save() ? "save_here" : "go_back", List.of(r.slot() + 1));
-            case PositionInput.Coordinates c -> new Pinned("coordinates", List.of(c.dimension(),
+            case PositionInput.ReturnPoint r -> r.save() ? new Pinned("way.save_here", List.of())
+                    : new Pinned("pinned.go_back", List.of(r.slot() + 1));
+            case PositionInput.Coordinates c -> new Pinned("pinned.coordinates", List.of(c.dimension(),
                     (int) Math.floor(c.position().x), (int) Math.floor(c.position().y), (int) Math.floor(c.position().z)));
-            case PositionInput.Throw t -> new Pinned("throw", List.of());
-            case PositionInput.Crosshair c -> new Pinned("crosshair", List.of());
+            case PositionInput.Crosshair c -> new Pinned("pinned.crosshair", List.of());
+            case PositionInput.Throw t -> new Pinned("way.throw", List.of());
             case PositionInput.Default d -> null;
         };
     }

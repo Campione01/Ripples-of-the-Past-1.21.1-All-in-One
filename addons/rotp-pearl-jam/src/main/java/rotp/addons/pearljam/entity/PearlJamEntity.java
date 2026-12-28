@@ -18,6 +18,11 @@ public final class PearlJamEntity extends StandEntity {
     }
 
     @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
+    @Override
     public void tick() {
         super.tick();
         noPhysics = true;

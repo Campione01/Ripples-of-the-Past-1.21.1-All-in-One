@@ -43,7 +43,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -1316,7 +1315,7 @@ public final class StoneFreeStringAbility
                 sound,
                 true,
                 power,
-                SoundSource.AMBIENT,
+                user.getSoundSource(),
                 1.0F,
                 1.0F);
     }

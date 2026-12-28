@@ -21,6 +21,7 @@ import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
 import rotp.addons.kingcrimson.epitaph.EpitaphSession;
 import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
+import rotp.core.api.control.PlayerSteering;
 
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -30,6 +31,8 @@ public final class KingCrimsonForcedWalkPacketGameTests {
         Scene scene = new Scene(helper);
         scene.fixture.guarded(() -> {
             var session = scene.begin();
+            scene.fixture.rule(refusalOfAnotherMind(scene.walker) == PlayerSteering.Refusal.HELD,
+                    "Another mind may take a body that is walked along its foreseen track");
             advancePastTeleportTimeout(scene.walker);
             advancePastTeleportTimeout(scene.rider);
             Vec3 walkStart = scene.walker.position();
@@ -68,6 +71,8 @@ public final class KingCrimsonForcedWalkPacketGameTests {
             scene.fixture.rule(scene.walker.getInventory().selected == 0, "A selected-slot packet escaped the forced walk");
 
             session.end(EpitaphEnd.CANCELLED);
+            scene.fixture.rule(refusalOfAnotherMind(scene.walker) == null,
+                    "A player who is walked no more is still reported as held");
             KingCrimsonEpitaphFixture.acceptTeleport(scene.walker);
             KingCrimsonEpitaphFixture.acceptTeleport(scene.rider);
             scene.walker.connection.tick();
@@ -107,6 +112,10 @@ public final class KingCrimsonForcedWalkPacketGameTests {
         return KingCrimsonEraseFixture.listener(player).sentSince(0).stream()
                 .anyMatch(packet -> packet instanceof ClientboundDisconnectPacket disconnect
                         && disconnect.reason().equals(Component.translatable(key)));
+    }
+
+    private static PlayerSteering.Refusal refusalOfAnotherMind(ServerPlayer body) {
+        return PlayerSteering.ask(body, PlayerSteering.Claim.full(KingCrimsonAddon.id("test_mind"), null, 20, 0, false, false));
     }
 
     private static void advancePastTeleportTimeout(ServerPlayer player) {

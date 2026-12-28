@@ -1,11 +1,13 @@
 package rotp.addons.echoes;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.echoes.init.EchoesAttachments;
 import rotp.addons.echoes.state.EchoesAct0Awakening;
+import rotp.addons.echoes.state.EchoesDisc;
 import rotp.addons.echoes.network.EchoesOnomatopoeiaPayloads;
 import rotp.addons.echoes.state.EchoesChatService;
 import rotp.addons.echoes.state.EchoesOnomatopoeiaService;
@@ -355,6 +357,8 @@ public final class EchoesGameEvents {
             EchoesSoundService.forget(player);
             EchoesOnomatopoeiaService.endWordOn(player);
             EchoesOnomatopoeiaService.endWordsOnOthers(player);
+            // his client has made a new player, which knows of no tail
+            EchoesOnomatopoeiaPayloads.sendTail(player);
         }
     }
 
@@ -372,6 +376,8 @@ public final class EchoesGameEvents {
     @SubscribeEvent
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            player.getInventory().items.forEach(EchoesDisc::convert);
+            player.getInventory().offhand.forEach(EchoesDisc::convert);
             EchoesSoundService.sync(player);
         }
     }
@@ -414,12 +420,13 @@ public final class EchoesGameEvents {
                 || player.getRandom().nextFloat() >= 0.35F) {
             return;
         }
+        double reach = AUTO_RANGE * StandUserSize.stand(player).reachScale();
         Monster target = player.serverLevel()
                 .getEntitiesOfClass(
                         Monster.class,
-                        player.getBoundingBox().inflate(AUTO_RANGE),
+                        player.getBoundingBox().inflate(reach),
                         monster -> monster.isAlive()
-                                && monster.distanceTo(player) <= AUTO_RANGE)
+                                && monster.distanceTo(player) <= reach)
                 .stream()
                 .findFirst()
                 .orElse(null);

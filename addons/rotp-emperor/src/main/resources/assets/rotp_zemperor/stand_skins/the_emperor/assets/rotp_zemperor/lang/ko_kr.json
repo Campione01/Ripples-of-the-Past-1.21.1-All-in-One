@@ -1,0 +1,18 @@
+{
+  "entity.rotp_zemperor.the_emperor": "엠퍼러",
+  "stand.rotp_zemperor.the_emperor": "엠퍼러",
+  "item.rotp_zemperor.emperor": "엠퍼러",
+  "rotp_zemperor.ability.target.gun": "그냥 총이야, 마음에 들길 바래",
+  "rotp_zemperor.ability.emp_d_target": "이전 (%s)",
+  "rotp_zemperor.ability.guide_emp": "유도 사격",
+  "rotp_zemperor.ability.guide_barrage_emp": "유도 연사",
+  "rotp_zemperor.ability.emp_mode": "유도 사격으로 전환",
+  "rotp_zemperor.ability.emp_mode.normal": "일반 사격으로 전환",
+  "rotp_zemperor.ability.target.none": "목표: 없음",
+  "rotp_zemperor.ability.target.hostile": "목표: 적대적 몹",
+  "rotp_zemperor.ability.target.players_and_stands": "목표: 플레이어와 스탠드",
+  "rotp_zemperor.ability.target.any_living": "목표: 무작위",
+  "rotp_zemperor.ability.stand_target": "목표 지정",
+  "rotp_zemperor.ability.no_stand_target": "지정 목표 삭제",
+  "rotp_zemperor.ability.give_emp": "엠퍼러 소환"
+}

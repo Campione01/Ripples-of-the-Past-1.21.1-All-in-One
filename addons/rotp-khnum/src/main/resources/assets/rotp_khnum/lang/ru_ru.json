@@ -1,0 +1,21 @@
+{
+  "rotp_khnum.ability.khnum_disguise": "Маскировка под существо",
+  "rotp_khnum.ability.khnum_disguise_disable": "Снять маскировку под существо",
+  "rotp_khnum.ability.khnum_disguise_player": "Маскировка под игрока",
+  "rotp_khnum.ability.khnum_disguise_player_disable": "Снять маскировку под игрока",
+  "entity.rotp_khnum.khnum_controller": "Khnum",
+  "stand.rotp_khnum.khnum": "Khnum",
+  "rotp_khnum.disguise.search": "Поиск",
+  "rotp_khnum.configuration.title": "Khnum",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml": "Общие настройки",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml.title": "Общая конфигурация RotP Khnum",
+  "rotp_khnum.configuration.disguise": "Маскировка",
+  "rotp_khnum.configuration.minimumEntityHeight": "Мин. высота существа для маскировки",
+  "rotp_khnum.configuration.maximumEntityHeight": "Макс. высота существа для маскировки",
+  "rotp_khnum.configuration.minimumEntityWidth": "Мин. ширина существа для маскировки",
+  "rotp_khnum.configuration.maximumEntityWidth": "Макс. ширина существа для маскировки",
+  "rotp_khnum.configuration.entityBlacklist": "Чёрный список существ",
+  "rotp_khnum.disguise.name": "Имя игрока",
+  "rotp_khnum.disguise.name.invalid": "Недопустимое имя игрока",
+  "rotp_khnum.disguise.apply": "Применить"
+}

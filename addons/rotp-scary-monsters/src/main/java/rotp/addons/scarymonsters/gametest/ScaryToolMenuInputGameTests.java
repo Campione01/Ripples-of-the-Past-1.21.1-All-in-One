@@ -178,7 +178,7 @@ public final class ScaryToolMenuInputGameTests {
                         + " and dinosaurized mark " + DinosaurTools.get(actual));
     }
 
-    private static <M extends AbstractContainerMenu> M openMenu(Fixture f, ServerPlayer player, Block block,
+    static <M extends AbstractContainerMenu> M openMenu(Fixture f, ServerPlayer player, Block block,
             Class<M> type) {
         var pos = BlockPos.containing(player.position().add(2.0, 0.0, 0.0));
         f.level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
@@ -191,7 +191,7 @@ public final class ScaryToolMenuInputGameTests {
         return type.cast(player.containerMenu);
     }
 
-    private static void quickMove(ServerPlayer player, int slot) {
+    static void quickMove(ServerPlayer player, int slot) {
         var menu = player.containerMenu;
         player.connection.handleContainerClick(new ServerboundContainerClickPacket(
                 menu.containerId, menu.getStateId(), slot, 0, ClickType.QUICK_MOVE, ItemStack.EMPTY,

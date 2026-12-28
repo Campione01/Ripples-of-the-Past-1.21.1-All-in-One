@@ -17,7 +17,6 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
@@ -31,7 +30,6 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.epitaph.human.EpitaphPlayerPhantom;
@@ -44,6 +42,7 @@ import rotp.addons.kingcrimson.epitaph.window.WindowSnapshot;
 import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
 import rotp.addons.kingcrimson.mixin.epitaph.ServerPlayerStateAccessor;
 import rotp.core.api.entity.MobAiPause;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.init.ModEntityAttributes;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -86,10 +85,11 @@ public final class PhantomFactory {
     public static List<Entity> build(SandboxRoom room, List<Entity> roots) {
         ServerLevel level = room.level();
         Map<Entity, Entity> copies = new IdentityHashMap<>();
-        Map<Entity, Map<String, Tag>> stripped = new IdentityHashMap<>();
+        Map<Entity, CompoundTag> began = new IdentityHashMap<>();
         List<Entity> accepted = new ArrayList<>();
         for (Entity real : roots) {
-            if (real.isRemoved() || real.level() != level || SandboxGuards.denied(real.getType())) {
+            if (TargetContacts.owner(real) != real || real.isRemoved() || real.level() != level
+                    || SandboxGuards.denied(real.getType())) {
                 continue;
             }
             Entity blank = blank(level, real);
@@ -107,9 +107,7 @@ public final class PhantomFactory {
         for (Entity real : accepted) {
             Entity copy = copies.get(real);
             try {
-                Map<String, Tag> taken = new HashMap<>();
-                load(room, real, copy, taken);
-                stripped.put(real, taken);
+                began.put(real, load(room, real, copy));
                 made.add(real);
             }
             catch (Throwable failure) {
@@ -124,7 +122,7 @@ public final class PhantomFactory {
         // Every copy is in the room before any takes what its body has in mind: its target is another copy.
         for (Entity real : made) {
             Entity copy = copies.get(real);
-            room.addRoot(copy, ActorKey.NONE, stripped.get(real));
+            room.addRoot(copy, ActorKey.NONE, began.get(real));
             room.made(copy);
             copy.onAddedToLevel();
         }
@@ -147,7 +145,6 @@ public final class PhantomFactory {
         for (Entity real : made) {
             Entity copy = copies.get(real);
             SandboxRoom.Phantom phantom = room.info(copy);
-            phantom.equipment = equipment(copy);
             phantom.vehicle = copy.getVehicle();
             phantom.track.add(TrackFrame.of(copy, List.of()));
         }
@@ -187,7 +184,9 @@ public final class PhantomFactory {
         }
     }
 
-    private static void load(SandboxRoom room, Entity real, Entity copy, Map<String, Tag> taken) {
+    // Gives back the saved data of the body, but a player's: he takes no end state from his phantom.
+    @Nullable
+    private static CompoundTag load(SandboxRoom room, Entity real, Entity copy) {
         CompoundTag tag;
         skippingRecipeBook = real instanceof ServerPlayer;
         try {
@@ -196,9 +195,10 @@ public final class PhantomFactory {
         finally {
             skippingRecipeBook = false;
         }
-        strip(tag, STRIPPED, taken);
+        CompoundTag began = real instanceof ServerPlayer ? null : tag.copy();
+        STRIPPED.forEach(tag::remove);
         if (real instanceof ServerPlayer) {
-            strip(tag, STRIPPED_PLAYER, taken);
+            STRIPPED_PLAYER.forEach(tag::remove);
             // King Crimson's own state of an erase belongs to the real player alone.
             CompoundTag attachments = tag.getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY);
             attachments.remove(KingCrimsonAddon.id("temporal_state").toString());
@@ -237,6 +237,7 @@ public final class PhantomFactory {
             ((ServerPlayerStateAccessor) body).kingCrimson$setSpawnInvulnerableTime(
                     ((ServerPlayerStateAccessor) player).kingCrimson$spawnInvulnerableTime());
         }
+        return began;
     }
 
     // The attributes of LivingEntity.collectEquipmentChanges, which puts each back by its id: its first tick adds nothing twice.
@@ -284,16 +285,6 @@ public final class PhantomFactory {
         return builder.build();
     }
 
-    private static void strip(CompoundTag tag, List<String> keys, Map<String, Tag> taken) {
-        for (String key : keys) {
-            Tag value = tag.get(key);
-            if (value != null) {
-                taken.put(key, value);
-                tag.remove(key);
-            }
-        }
-    }
-
     // Riders sit on the copy of their vehicle; the links are written as fields, with no mount event.
     private static void link(Entity real, Entity copy, Map<Entity, Entity> copies) {
         Entity vehicle = real.getVehicle() != null ? copies.get(real.getVehicle()) : null;
@@ -312,19 +303,6 @@ public final class PhantomFactory {
         if (any) {
             ((EntityLinkAccessor) copy).kingCrimson$setPassengers(riders.build());
         }
-    }
-
-    @Nullable
-    static ItemStack[] equipment(Entity entity) {
-        if (!(entity instanceof LivingEntity living)) {
-            return null;
-        }
-        EquipmentSlot[] slots = EquipmentSlot.values();
-        ItemStack[] worn = new ItemStack[slots.length];
-        for (EquipmentSlot slot : slots) {
-            worn[slot.ordinal()] = living.getItemBySlot(slot).copy();
-        }
-        return worn;
     }
 
     // In the room, and muted: what taking an action over does to the world is not to happen again for real.

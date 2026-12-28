@@ -7,7 +7,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -42,7 +41,7 @@ final class MorphCreatureAbilities {
         }
         context.effect(Cue.INK, null, center, center, Math.max(1, blindness), (float) radius);
         var sound = context.form().entityType() == EntityType.GLOW_SQUID ? SoundEvents.GLOW_SQUID_SQUIRT : SoundEvents.SQUID_SQUIRT;
-        context.level().playSound(null, caster, sound, SoundSource.NEUTRAL, 0.4F, 1.0F);
+        context.level().playSound(null, caster, sound, caster.getSoundSource(), 0.4F, 1.0F);
         return true;
     }
 
@@ -54,10 +53,10 @@ final class MorphCreatureAbilities {
             return false;
         }
 
-        context.level().playSound(null, caster, SoundEvents.FROG_TONGUE, SoundSource.NEUTRAL, 2.0F, 1.0F);
+        context.level().playSound(null, caster, SoundEvents.FROG_TONGUE, caster.getSoundSource(), 2.0F, 1.0F);
         float damage = (float) caster.getAttributeValue(Attributes.ATTACK_DAMAGE);
         if (target.hurt(caster.damageSources().playerAttack(caster), damage)) {
-            context.level().playSound(null, caster, SoundEvents.FROG_EAT, SoundSource.NEUTRAL, 2.0F, 1.0F);
+            context.level().playSound(null, caster, SoundEvents.FROG_EAT, caster.getSoundSource(), 2.0F, 1.0F);
             if (!target.isAlive()) {
                 target.remove(Entity.RemovalReason.KILLED);
             }

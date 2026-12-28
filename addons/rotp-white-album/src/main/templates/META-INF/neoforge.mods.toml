@@ -37,3 +37,10 @@ type="optional"
 versionRange="[21.17.3,22)"
 ordering="AFTER"
 side="CLIENT"
+
+[[dependencies.${mod_id}]]
+modId="rotp_anubis"
+type="optional"
+versionRange="*"
+ordering="AFTER"
+side="BOTH"

@@ -124,7 +124,7 @@ public final class PearlJamFoodService {
                 chef.serverLevel(), state.targetUuid());
         Component targetName = intended != null
                 ? intended.getDisplayName()
-                : Component.literal(state.targetUuid().toString());
+                : Component.translatable("rotp_pj.food.target.absent");
         return prepare(
                 chef,
                 PearlJamDishKind.INJECTED,

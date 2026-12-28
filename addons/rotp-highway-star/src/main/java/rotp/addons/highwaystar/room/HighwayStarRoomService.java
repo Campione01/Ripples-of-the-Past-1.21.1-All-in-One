@@ -28,6 +28,7 @@ import rotp.addons.highwaystar.entity.HighwayStarRoomEntity;
 import rotp.addons.highwaystar.room.HighwayStarRoomLure.Kind;
 import rotp.addons.highwaystar.room.HighwayStarRoomState.RoomRef;
 import rotp.addons.highwaystar.smell.HighwayStarSmellHelper;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 
 public final class HighwayStarRoomService {
@@ -42,7 +43,7 @@ public final class HighwayStarRoomService {
     public static Placement findPlacement(Player user) {
         Level level = user.level();
         Vec3 start = user.getEyePosition();
-        Vec3 end = start.add(user.getLookAngle().scale(PLACEMENT_RANGE));
+        Vec3 end = start.add(user.getLookAngle().scale(PLACEMENT_RANGE * StandUserSize.stand(user).rangeScale()));
         ClipContext context = new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user);
         // Keep vanilla ray traversal, but stop at the first unavailable chunk rather than reading it.
         BlockHitResult miss = BlockHitResult.miss(end, Direction.UP, BlockPos.containing(end));
@@ -88,11 +89,17 @@ public final class HighwayStarRoomService {
         if (!level.addFreshEntity(room)) {
             return null;
         }
+        // Recasting can move the door, but a victim already marked still gets the original burst.
+        RoomRef current = getRoomRef(owner);
+        if (current != null && level.getEntity(current.roomId()) instanceof HighwayStarRoomEntity pending
+                && pending.isConsumed() && owner.getUUID().equals(pending.getOwnerUUID())) {
+            pending.releaseOnReplacement(level, owner);
+        }
         RoomRef old = owner.getData(HighwayStarAddon.ROOM_STATE)
                 .replaceRoom(new RoomRef(room.getUUID(), level.dimension()));
         discardLoaded(owner.getServer(), owner.getUUID(), old);
         level.playSound(null, room.getX(), room.getY(), room.getZ(), HighwayStarAddon.SMELL_VOICE.get(),
-                SoundSource.PLAYERS, 1.0F, 1.0F);
+                SoundSource.VOICE, 1.0F, 1.0F);
         return room;
     }
 

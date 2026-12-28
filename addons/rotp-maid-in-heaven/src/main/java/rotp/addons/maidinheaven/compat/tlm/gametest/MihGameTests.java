@@ -18,6 +18,10 @@ import com.mojang.authlib.GameProfile;
 
 import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
+import rotp.addons.d4c.D4CAddon;
+import rotp.addons.d4c.D4CSaintCorpse;
+import rotp.addons.d4c.network.OpenCompanionCorpsePayload;
+import rotp.addons.maidinheaven.ops.MihVessel;
 import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.compat.tlm.MihAwakening;
@@ -34,17 +38,20 @@ import rotp.addons.maidinheaven.ops.MihOperations;
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.disc.StandDiscAuthorityData;
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.stand.StandAwakeningRolls;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.core.JojoRegistries;
+import rotp.core.init.ModItems;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
+import rotp.core.subsystems.ServerDuplicateCounter;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
@@ -80,6 +87,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.ItemStackHandler;
@@ -121,10 +129,11 @@ public final class MihGameTests {
         try {
             EntityMaid maid = maid(helper, owner, MAID_AT, true);
             helper.assertTrue(TaskManager.findTask(MihTask.UID).isPresent(), "The job was not added to Touhou Little Maid");
-            helper.assertTrue(!MihTask.INSTANCE.isEnable(maid) && MihTask.INSTANCE.isHidden(maid),
-                    "A Stand-less maid was offered the job");
+            helper.assertTrue(!MihTask.INSTANCE.isEnable(maid) && !MihTask.INSTANCE.isHidden(maid),
+                    "A Stand-less maid was not shown the job, off, or was allowed it");
             give(maid, STAR_PLATINUM);
-            helper.assertTrue(!MihTask.INSTANCE.isEnable(maid), "A Star Platinum maid was offered the job");
+            helper.assertTrue(!MihTask.INSTANCE.isEnable(maid) && !MihTask.INSTANCE.isHidden(maid),
+                    "A Star Platinum maid was allowed the job, or the job is hidden from her");
             List<? extends String> before = MihConfig.JOB_STANDS.get();
             try {
                 MihConfig.JOB_STANDS.set(List.of(WHITESNAKE.toString(), STAR_PLATINUM.toString()));
@@ -244,7 +253,10 @@ public final class MihGameTests {
         give(maid, WHITESNAKE);
         maid.setTask(MihTask.INSTANCE);
         give(owner, STAR_PLATINUM);
-        DiscBackpack.add(maid, StandDiscItem.withStand(new StandInstance(stand(MAGICIANS_RED))), null);
+        // somebody else's Stand: whoever takes the disc in has it, and the disc's record ends
+        ItemStack taken = takenByWhitesnake(owner, MAGICIANS_RED);
+        UUID record = StandDiscItem.discId(taken.get(DataComponents.CUSTOM_DATA).copyTag());
+        DiscBackpack.add(maid, taken, null);
         helper.assertTrue(!MihOperations.swapIn(owner, maid, 0)
                         && owner.actionBar.contains(MaidInHeavenAddon.MOD_ID + ".refuse.extract_first"),
                 "A swap went ahead while he had a Stand: " + owner.actionBar);
@@ -255,6 +267,8 @@ public final class MihGameTests {
             helper.assertTrue(MAGICIANS_RED.equals(MihMaids.standIdOf(owner)),
                     "He did not get Magician's Red: " + MihMaids.standIdOf(owner) + " " + owner.actionBar);
             helper.assertTrue(DiscBackpack.size(maid) == 0, "The disc stayed in her backpack");
+            helper.assertTrue(!holders(helper).takeFromDisc(record, MAGICIANS_RED),
+                    "The Stand is still recorded as on a disc after the swap");
             helper.assertTrue(owner.monologues(maid) == 0, "A swap sent the monologue");
         }, () -> disconnect(owner));
     }
@@ -377,7 +391,12 @@ public final class MihGameTests {
         helper.assertTrue(MihOperations.returnStand(owner, maid), "The return did not start: " + owner.actionBar);
         checkFrom(helper, AFTER_SHOW, () -> {
             helper.assertTrue(!MihMaids.hasStand(maid), "She kept her Stand");
-            helper.assertTrue(countDiscs(owner, WHITESNAKE) == 1, "He did not get one Whitesnake disc");
+            helper.assertTrue(countDiscs(owner, WHITESNAKE) == 1 && owner.getInventory().items.stream()
+                    .anyMatch(stack -> StandDiscItem.isPutOut(stack) && DiscBackpack.isStandDisc(stack)
+                            && WHITESNAKE.equals(DiscBackpack.standOf(stack).getStandId())),
+                    "He did not get one recorded Whitesnake disc");
+            owner.getInventory().items.stream().filter(StandDiscItem::isPutOut)
+                    .forEach(stack -> StandDiscItem.takePutOut(owner, stack));
             helper.assertTrue(StandSlots.extraSlots(maid) == 0 && !StandSlots.holdsExtraStand(maid),
                     "Without Whitesnake she kept her disc Stand");
         }, () -> disconnect(owner));
@@ -452,6 +471,96 @@ public final class MihGameTests {
             helper.assertTrue(!MihMaids.hasStand(owner) && DiscBackpack.size(maid) == 1,
                     "The extraction did not complete after the panel closed");
         }, () -> disconnect(owner));
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 40)
+    public static void maidPanelOpensHerCorpseFigure(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-figure", OWNER_AT);
+        EntityMaid maid = maid(helper, owner, MAID_AT, true);
+        give(maid, WHITESNAKE);
+        maid.setTask(MihTask.INSTANCE);
+        MihPanelMenu panel = new MihPanelMenu(8, owner.getInventory(), maid.getId());
+        owner.containerMenu = panel;
+        owner.connection.handleContainerButtonClick(
+                new ServerboundContainerButtonClickPacket(panel.containerId, 5));
+        helper.startSequence().thenIdle(2).thenExecute(() -> {
+            try {
+                if (ModList.get().isLoaded("rotp_d4c")) {
+                    helper.assertTrue(MihVessel.supportsCorpsePanel(type -> true)
+                                    && !MihVessel.supportsCorpsePanel(OpenCompanionCorpsePayload.TYPE::equals),
+                            "The button needs both the figure and the withdrawal channel");
+                    helper.assertTrue(owner.containerMenu == owner.inventoryMenu && receivedFigure(owner, maid, 0),
+                            "Her panel did not switch to her empty Saint's Corpse figure");
+                }
+                else {
+                    helper.assertTrue(owner.containerMenu == panel && !panel.clickMenuButton(owner, 5),
+                            "Her panel accepted a corpse request without D4C");
+                }
+            }
+            finally {
+                owner.closeContainer();
+                maid.discard();
+                disconnect(owner);
+            }
+        }).thenSucceed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 40)
+    public static void offhandCorpseWinsOverMaidArrow(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-offhand", OWNER_AT);
+        EntityMaid maid = maid(helper, owner, MAID_AT, true);
+        try {
+            give(maid, WHITESNAKE);
+            owner.setShiftKeyDown(true);
+            ItemStack arrow = new ItemStack(ModItems.STAND_ARROW.get());
+            owner.setItemInHand(InteractionHand.MAIN_HAND, arrow);
+            if (ModList.get().isLoaded("rotp_d4c")) {
+                var ears = D4CAddon.SAINT_CORPSE_EARS.get();
+                owner.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(ears));
+                var click = new PlayerInteractEvent.EntityInteract(owner, InteractionHand.MAIN_HAND, maid);
+                NeoForge.EVENT_BUS.post(click);
+                helper.assertTrue(click.isCanceled() && click.getCancellationResult().consumesAction()
+                                && owner.getOffhandItem().isEmpty() && D4CSaintCorpse.hasAbsorbed(maid, ears)
+                                && owner.getMainHandItem() == arrow && arrow.getDamageValue() == 0
+                                && !owner.actionBar.contains(TEMPLATES + ".arrow.already_awakened"),
+                        "The maid's Arrow interaction took precedence over the offhand part");
+                owner.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                var open = new PlayerInteractEvent.EntityInteract(owner, InteractionHand.MAIN_HAND, maid);
+                NeoForge.EVENT_BUS.post(open);
+                helper.assertTrue(D4CSaintCorpse.hasAbsorbed(maid, ears)
+                                && !receivedFigure(owner, maid, D4CSaintCorpse.absorbedMask(maid)),
+                        "Empty hands opened her figure or removed her part");
+                rotp.addons.d4c.D4CCorpseSlots.requestPanel(owner, maid.getId());
+                helper.assertTrue(receivedFigure(owner, maid, D4CSaintCorpse.absorbedMask(maid)),
+                        "The panel key did not open the maid's figure");
+                helper.assertTrue(rotp.addons.d4c.D4CCorpseSlots.extractCompanion(owner, maid.getUUID(),
+                                D4CAddon.SAINT_CORPSE_EARS.getId()) && !D4CSaintCorpse.hasAbsorbed(maid, ears)
+                                && owner.getInventory().countItem(ears) == 1, "Her part did not reach the owner");
+            }
+            else {
+                NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(owner, InteractionHand.MAIN_HAND, maid));
+                helper.assertTrue(owner.actionBar.contains(TEMPLATES + ".arrow.already_awakened"),
+                        "The Arrow interaction stopped working without D4C");
+            }
+        }
+        finally {
+            maid.discard();
+            // D4C scans carried parts at logout. A random Stand would stay registered for later Arrow tests.
+            owner.getInventory().clearContent();
+            disconnect(owner);
+        }
+        if (ModList.get().isLoaded("rotp_d4c")) {
+            helper.assertFalse(StandAwakeningRolls.hasRolled(owner, D4CAddon.id("saint_corpse_part")),
+                    "The offhand fixture rolled a corpse Stand at logout");
+        }
+        helper.succeed();
+    }
+
+    private static boolean receivedFigure(Recorder owner, EntityMaid maid, int mask) {
+        return owner.sent.stream().filter(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+                && custom.payload() instanceof OpenCompanionCorpsePayload figure && !figure.refresh()
+                && figure.entityId() == maid.getId() && figure.petId().equals(maid.getUUID()) && figure.mask() == mask)
+                .count() == 1;
     }
 
     /** Her panel and her disc page answer the owner within 4 blocks of her; a click sent from farther does nothing. */
@@ -572,13 +681,24 @@ public final class MihGameTests {
             for (int i = 0; i < owner.getInventory().items.size(); i++) {
                 owner.getInventory().items.set(i, new ItemStack(Items.DIRT, 64));
             }
-            DiscBackpack.add(maid, StandDiscItem.withStand(new StandInstance(stand(STAR_PLATINUM))), null);
-            helper.assertTrue(MihOperations.takeOut(owner, maid, 0), "Take out was refused");
-            List<ItemEntity> dropped = helper.getLevel().getEntitiesOfClass(ItemEntity.class,
-                    owner.getBoundingBox().inflate(4.0D), item -> DiscBackpack.isStandDisc(item.getItem()));
-            helper.assertTrue(DiscBackpack.size(maid) == 0 && dropped.size() == 1,
-                    "The disc was not dropped at his feet: " + dropped.size());
-            dropped.forEach(ItemEntity::discard);
+            // a full Creative inventory swallows what is added to it
+            for (GameType mode : List.of(GameType.SURVIVAL, GameType.CREATIVE)) {
+                owner.setGameMode(mode);
+                MihOperations.clearClickGuard(maid);
+                ItemStack taken = StandDiscItem.withStand(new StandInstance(stand(STAR_PLATINUM)));
+                StandDiscItem.markPutOut(owner, taken);
+                DiscBackpack.add(maid, taken, null);
+                helper.assertTrue(MihOperations.takeOut(owner, maid, 0), "Take out was refused in " + mode);
+                List<ItemEntity> dropped = helper.getLevel().getEntitiesOfClass(ItemEntity.class,
+                        owner.getBoundingBox().inflate(4.0D), item -> DiscBackpack.isStandDisc(item.getItem()));
+                helper.assertTrue(DiscBackpack.size(maid) == 0 && dropped.size() == 1
+                                && StandDiscItem.isPutOut(dropped.getFirst().getItem()),
+                        "The disc was not dropped at his feet in " + mode + ": " + dropped.size());
+                dropped.forEach(item -> {
+                    StandDiscItem.takePutOut(owner, item.getItem());
+                    item.discard();
+                });
+            }
             helper.succeed();
         }
         finally {
@@ -617,27 +737,37 @@ public final class MihGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = TEMPLATES, timeoutTicks = 40)
-    public static void aBoundGiftReportsRefusalWithoutConsumingTheDisc(GameTestHelper helper) {
-        Recorder owner = recorder(helper, "mih-gift-bound", OWNER_AT);
+    public static void aTakenDiscIsAGiftLikeAnyOther(GameTestHelper helper) {
+        Recorder owner = recorder(helper, "mih-gift-taken", OWNER_AT);
         try {
             EntityMaid maid = maid(helper, owner, MAID_AT, true);
-            ItemStack bound = StandDiscItem.withStand(new StandInstance(stand(WHITESNAKE)));
-            bound.set(WhitesnakeAddon.STAND_DISC_AUTHORITY.get(),
-                    new StandDiscAuthorityData(UUID.randomUUID(), owner.getUUID(), WHITESNAKE, "owner"));
-            ItemStack before = bound.copy();
+            ItemStack taken = takenByWhitesnake(owner, WHITESNAKE);
+            UUID record = StandDiscItem.discId(taken.get(DataComponents.CUSTOM_DATA).copyTag());
             owner.setShiftKeyDown(true);
-            owner.setItemInHand(InteractionHand.MAIN_HAND, bound);
+            owner.setItemInHand(InteractionHand.MAIN_HAND, taken);
             owner.interactOn(maid, InteractionHand.MAIN_HAND);
-            helper.assertTrue(owner.actionBar.contains(TEMPLATES + ".refuse.gift_bound"),
-                    "The bound gift did not tell its owner why it was refused");
-            helper.assertTrue(!MihMaids.hasStand(maid) && ItemStack.matches(before, owner.getMainHandItem())
-                            && owner.containerMenu == owner.inventoryMenu,
-                    "The refused gift changed the Stand or disc, or opened the normal menu");
+            helper.assertTrue(WHITESNAKE.equals(MihMaids.standIdOf(maid)) && owner.getMainHandItem().isEmpty(),
+                    "A disc with a taken Stand was refused as a gift: " + owner.actionBar);
+            helper.assertTrue(!holders(helper).takeFromDisc(record, WHITESNAKE),
+                    "The Stand is still recorded as on a disc after the gift");
             helper.succeed();
         }
         finally {
             disconnect(owner);
         }
+    }
+
+    // A recorded disc as Whitesnake made it before R775, bound to somebody else.
+    private static ItemStack takenByWhitesnake(ServerPlayer anybody, ResourceLocation standId) {
+        ItemStack disc = StandDiscItem.withStand(new StandInstance(stand(standId)));
+        StandDiscItem.markPutOut(anybody, disc);
+        disc.set(WhitesnakeAddon.STAND_DISC_AUTHORITY.get(),
+                new StandDiscAuthorityData(UUID.randomUUID(), UUID.randomUUID(), standId, "someone"));
+        return disc;
+    }
+
+    private static ServerDuplicateCounter.StandHolders holders(GameTestHelper helper) {
+        return ServerDuplicateCounter.StandHolders.get(helper.getLevel().getServer());
     }
 
     // ---- death, film, photo ----
@@ -1064,6 +1194,7 @@ public final class MihGameTests {
     public static final class Recorder extends ServerPlayer {
         private final List<Packet<?>> sent = new ArrayList<>();
         final List<String> actionBar = new ArrayList<>();
+        public Component awakening;
 
         private Recorder(ServerLevel level, GameProfile profile, CommonListenerCookie cookie) {
             super(level.getServer(), level, profile, cookie.clientInformation());
@@ -1072,6 +1203,8 @@ public final class MihGameTests {
         @Override
         public void displayClientMessage(Component message, boolean overlay) {
             if (overlay && actionBar != null) {
+                if (message.getContents() instanceof TranslatableContents line
+                        && line.getKey().equals("rotp_maid_in_heaven.arrow.awakened")) awakening = message;
                 actionBar.add(message.getContents() instanceof TranslatableContents translated
                         ? translated.getKey() : message.getString());
             }

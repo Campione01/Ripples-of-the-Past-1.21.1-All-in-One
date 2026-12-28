@@ -15,6 +15,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Inventory;
@@ -80,6 +81,13 @@ public final class BnrwkEvents {
             else if (entity instanceof Player player && affectsCarrier(event, player)) {
                 disarmInventory(event, player);
             }
+            else if (entity instanceof LivingEntity living && affectsCarrier(event, living)) {
+                for (EquipmentSlot slot : EquipmentSlot.values()) {
+                    ItemStack stack = living.getItemBySlot(slot);
+                    ListTag kept = disarmablePins(stack);
+                    if (kept != null && disarmForeignPins(event, kept)) ArmedItems.setPins(stack, kept);
+                }
+            }
             else if (entity instanceof ItemEntity drop && affectsCarrier(event, drop)) {
                 ItemStack stack = drop.getItem();
                 ListTag kept = disarmablePins(stack);
@@ -90,7 +98,10 @@ public final class BnrwkEvents {
                 }
             }
         }
-        disarmed.forEach(Entity::discard);
+        for (ClockBombEntity pin : disarmed) {
+            if (pin.pause() != null) pin.pause().finish(level.getServer());
+            pin.discard();
+        }
     }
 
     private static void disarmInventory(StandNullificationEvent event, Player player) {
@@ -142,6 +153,7 @@ public final class BnrwkEvents {
         for (int slot = pins.size() - 1; slot >= 0; slot--) {
             CompoundTag pin = pins.getCompound(slot);
             if (pin.hasUUID("Owner") && isForeignOwner(event, pin.getUUID("Owner"))) {
+                PinPause.consumed(event.getLevel().getServer(), pin);
                 pins.remove(slot);
                 changed = true;
             }
@@ -164,16 +176,20 @@ public final class BnrwkEvents {
             return;
         }
         ItemStack stack = itemEntity.getItem();
-        if (stack.getCount() != 1) {
+        // Without a slot of its own the item would merge into a plain stack and leave its pins behind.
+        if (stack.getCount() != 1 || event.getPlayer().getInventory().getFreeSlot() < 0) {
             event.setCanPickup(TriState.FALSE);
         }
-        else if (event.getPlayer().getInventory().getFreeSlot() >= 0) {
+        else {
             ListTag stored = ArmedItems.getPins(stack);
             if (stored == null) {
                 stored = new ListTag();
             }
             for (ClockBombEntity pin : pins) {
                 stored.add(pin.writeStored());
+                if (pin.pause() != null) {
+                    pin.pause().track(event.getPlayer(), "slot/" + event.getPlayer().getInventory().getFreeSlot());
+                }
                 pin.discard();
             }
             ArmedItems.setPins(stack, stored);
@@ -190,17 +206,21 @@ public final class BnrwkEvents {
         boolean rmb = UseKeyTracker.isDown(player);
         long now = player.level().getGameTime();
         for (int i = 0; i < inv.items.size(); i++) {
-            tickStack(player, inv.items.get(i), rmb && i == inv.selected, now);
+            tickStack(player, inv.items.get(i), rmb && i == inv.selected, now, i);
         }
         for (int i = 0; i < inv.offhand.size(); i++) {
-            tickStack(player, inv.offhand.get(i), rmb, now);
+            tickStack(player, inv.offhand.get(i), rmb, now, Inventory.SLOT_OFFHAND + i);
         }
         for (int i = 0; i < inv.armor.size(); i++) {
-            tickStack(player, inv.armor.get(i), false, now);
+            tickStack(player, inv.armor.get(i), false, now, inv.items.size() + i);
         }
     }
 
-    static void tickStack(Player player, ItemStack stack, boolean holdIt, long now) {
+    static void tickStack(LivingEntity carrier, ItemStack stack, boolean holdIt, long now) {
+        tickStack(carrier, stack, holdIt, now, -1);
+    }
+
+    private static void tickStack(LivingEntity carrier, ItemStack stack, boolean holdIt, long now, int slot) {
         if (stack.isEmpty() || BombUtil.isProtected(stack)) {
             return;
         }
@@ -210,18 +230,31 @@ public final class BnrwkEvents {
         }
         ListTag before = list.copy();
         boolean explode = false;
+        boolean[] due = new boolean[list.size()];
         for (int i = 0; i < list.size(); i++) {
             CompoundTag pin = list.getCompound(i);
-            boolean frozen = pin.contains("Frozen");
+            PinPause pause = PinPause.read(pin);
+            if (pause != null) {
+                if (now < pause.until()) {
+                    if (slot >= 0) pause.track(carrier, carrier instanceof Player
+                            ? "slot/" + slot : EquipmentSlot.values()[slot].getName());
+                    if (holdIt) pin.putInt(BombUtil.HELD_FUSE_TAG, pause.left());
+                    else pin.remove(BombUtil.HELD_FUSE_TAG);
+                    continue;
+                }
+                pause.resume(pin, now);
+                pause.finish(carrier.level().getServer());
+            }
+            boolean frozen = pin.contains(BombUtil.HELD_FUSE_TAG);
             if (holdIt && !frozen) {
-                pin.putInt("Frozen", (int) Math.max(1L, pin.getLong("Detonate") - now));
+                pin.putInt(BombUtil.HELD_FUSE_TAG, (int) Math.max(1L, pin.getLong("Detonate") - now));
                 pin.remove("Detonate");
             }
             else if (!holdIt && frozen) {
-                pin.putLong("Detonate", now + pin.getInt("Frozen"));
-                pin.remove("Frozen");
+                pin.putLong("Detonate", now + pin.getInt(BombUtil.HELD_FUSE_TAG));
+                pin.remove(BombUtil.HELD_FUSE_TAG);
             }
-            if (!pin.contains("Frozen")) {
+            if (!pin.contains(BombUtil.HELD_FUSE_TAG)) {
                 long detonate = pin.getLong("Detonate");
                 if (now - detonate > 5L) {
                     detonate = now + OVERDUE_GRACE_TICKS;
@@ -229,20 +262,31 @@ public final class BnrwkEvents {
                 }
                 if (now >= detonate) {
                     explode = true;
+                    due[i] = true;
                 }
             }
         }
-        if (explode && player.level() instanceof ServerLevel level) {
-            Vec3 at = player.position().add(0, player.getBbHeight() * 0.6, 0);
+        if (explode && carrier.level() instanceof ServerLevel level) {
+            Vec3 at = carrier.position().add(0, carrier.getBbHeight() * 0.6, 0);
+            // A lethal blast must not drop the same armed item again.
+            stack.shrink(stack.getCount());
             for (int i = 0; i < list.size(); i++) {
                 CompoundTag pin = list.getCompound(i);
+                if (!due[i]) {
+                    // Like a pin whose carrier is gone, one not yet due stays where the item was, on its own clock.
+                    ClockBombEntity loose = new ClockBombEntity(level);
+                    loose.readStored(pin, now);
+                    loose.stickAt(at, Direction.UP);
+                    if (level.addFreshEntity(loose) && loose.pause() != null) loose.pause().track(loose, "live");
+                    continue;
+                }
+                PinPause.consumed(level.getServer(), pin);
                 LivingEntity owner = null;
                 if (pin.hasUUID("Owner") && level.getEntity(pin.getUUID("Owner")) instanceof LivingEntity living) {
                     owner = living;
                 }
                 BombUtil.detonate(level, at, pin.getFloat("Radius"), pin.getFloat("Damage"), owner, null, false);
             }
-            stack.shrink(stack.getCount());
         }
         else if (!list.equals(before)) {
             ArmedItems.setPins(stack, list);
@@ -255,8 +299,16 @@ public final class BnrwkEvents {
      */
     @SubscribeEvent
     public static void onEntityTick(EntityTickEvent.Pre event) {
-        if (event.getEntity() instanceof ItemEntity itemEntity && !itemEntity.level().isClientSide()) {
+        Entity entity = event.getEntity();
+        if (entity.level().isClientSide()) return;
+        if (entity instanceof ItemEntity itemEntity) {
             rearm(itemEntity);
+        } else if (entity instanceof LivingEntity living && !(living instanceof Player)) {
+            long now = living.level().getGameTime();
+            for (EquipmentSlot slot : EquipmentSlot.values()) {
+                ItemStack stack = living.getItemBySlot(slot);
+                if (ArmedItems.isArmed(stack)) tickStack(living, stack, false, now, slot.ordinal());
+            }
         }
     }
 
@@ -277,6 +329,8 @@ public final class BnrwkEvents {
             pin.attachTo(itemEntity, itemEntity.position().add(0, itemEntity.getBbHeight() * 0.5, 0), Direction.UP, false);
             if (!itemEntity.level().addFreshEntity(pin)) {
                 kept.add(stored.getCompound(i));
+            } else if (pin.pause() != null) {
+                pin.pause().track(pin, "live");
             }
         }
         ItemStack copy = stack.copy();
@@ -289,6 +343,8 @@ public final class BnrwkEvents {
         if (event.getLevel().isClientSide()) {
             return;
         }
+        // Any later use, the other hand's too, ends an armed use that placed nothing.
+        PENDING_PLACE.remove(event.getEntity().getUUID());
         ItemStack stack = event.getItemStack();
         if (stack.getItem() instanceof BlockItem && !BombUtil.isProtected(stack)) {
             ListTag pins = ArmedItems.getPins(stack);
@@ -314,6 +370,9 @@ public final class BnrwkEvents {
 
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
+        PinPause.prune(event.getServer());
+        long now = event.getServer().overworld().getGameTime();
+        PENDING_PLACE.values().removeIf(pending -> now - pending.time() > 1L);
         if (PLACED.isEmpty()) {
             return;
         }
@@ -322,8 +381,10 @@ public final class BnrwkEvents {
         for (Placed p : placed) {
             commitPlaced(p);
         }
-        long now = event.getServer().overworld().getGameTime();
-        PENDING_PLACE.values().removeIf(pending -> now - pending.time() > 1L);
+    }
+
+    static boolean pendingPlacement(UUID player) {
+        return PENDING_PLACE.containsKey(player);
     }
 
     private static void commitPlaced(Placed p) {
@@ -346,7 +407,7 @@ public final class BnrwkEvents {
             ClockBombEntity pin = new ClockBombEntity(p.level());
             pin.readStored(pins.getCompound(i), now);
             pin.stickAt(at, face);
-            p.level().addFreshEntity(pin);
+            if (p.level().addFreshEntity(pin) && pin.pause() != null) pin.pause().track(pin, "live");
         }
     }
 

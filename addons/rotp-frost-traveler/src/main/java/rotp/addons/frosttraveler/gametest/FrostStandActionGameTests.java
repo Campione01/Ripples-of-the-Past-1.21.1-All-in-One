@@ -7,16 +7,20 @@ import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -74,8 +78,8 @@ public final class FrostStandActionGameTests {
             EntityActionInstance deformAction = scene.press(deform, 15);
             ActionTarget deformTarget = deformAction.getTaskTarget(helper.getLevel());
             helper.assertTrue(deformTarget.getType() == ActionTarget.TargetType.BLOCK
-                            && bars.equals(deformTarget.getBlockPos()),
-                    "1.16 Deform (TargetRequirement.BLOCK) held the block it was pressed at; the task holds "
+                            && bars.equals(deformTarget.getBlockPos()) && deformTarget.getFace() == Direction.WEST,
+                    "Deform must retain the block and the face hit by the press; the task holds "
                             + deformTarget);
             scene.release();
             helper.getLevel().setBlockAndUpdate(bars, Blocks.AIR.defaultBlockState());
@@ -144,15 +148,132 @@ public final class FrostStandActionGameTests {
             helper.assertTrue(sprays.get() == 14,
                     "1.16 DeformAction.onHoldTick sprayed on held ticks 1 to 14 and went off on the 15th; sprays "
                             + sprays.get());
-            Vec3 expected = scene.inArea(Vec3.atBottomCenterOf(east.north().below()));
+            Vec3 expected = scene.inArea(Vec3.atBottomCenterOf(east.east().below()));
             helper.assertTrue(scene.player.position().distanceTo(expected) < EPS,
-                    "1.16 DeformAction.standPerform went through the block its task held (the bars east, toward the"
-                            + " way the user faces now) to " + expected + ", not through the bars the user looks at"
-                            + " now; got " + scene.player.position());
+                    "Turning north must still exit through the east bars to " + expected + "; got "
+                            + scene.player.position());
+            helper.getLevel().setBlockAndUpdate(east, Blocks.AIR.defaultBlockState());
+            helper.getLevel().setBlockAndUpdate(north, Blocks.AIR.defaultBlockState());
+
+            // An oblique press faces south but hits the west face. The player turns away into open sky.
+            scene.player.setPos(start);
+            BlockPos leaves = scene.block(2, 13, 2);
+            helper.getLevel().setBlockAndUpdate(leaves, Blocks.OAK_LEAVES.defaultBlockState());
+            try {
+                scene.turn(-30.0F, 0.0F);
+                float stamina = scene.power.getStamina();
+                int ammo = CreamStarterService.state(scene.player).ammo();
+                action = scene.press(deform, 15);
+                helper.assertTrue(scene.player.getDirection() == Direction.SOUTH
+                                && action.getTaskTarget(helper.getLevel()).getFace() == Direction.WEST,
+                        "Setup must distinguish the hit face from the player's facing");
+                scene.turn(90.0F, -90.0F);
+                scene.runToEnd(action);
+                helper.assertTrue(scene.player.position().distanceTo(Vec3.atBottomCenterOf(leaves.east().below())) < EPS
+                                && scene.player.getPose() == Pose.STANDING && scene.power.getStamina() == stamina
+                                && CreamStarterService.state(scene.player).ammo() == ammo,
+                        "The pressed face must lead straight through to open air without spending stamina or cream");
+            }
+            finally {
+                helper.getLevel().setBlockAndUpdate(leaves, Blocks.AIR.defaultBlockState());
+            }
             helper.succeed();
         }
         finally {
             NeoForge.EVENT_BUS.unregister(spray);
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void deformFollowsBothVerticalFacesAtSeventyFiveDegrees(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var deform = scene.ability(FrostTravelerAddon.CS_DEFORM_NAME, Operation.DEFORM);
+            BlockPos opening = scene.block(1, 11, 1);
+            helper.getLevel().setBlockAndUpdate(opening, Blocks.OAK_LEAVES.defaultBlockState());
+            try {
+                scene.power.setStamina(0.0F);
+                for (Direction face : new Direction[] {Direction.UP, Direction.DOWN}) {
+                    scene.turn(0.0F, face == Direction.UP ? 75.0F : -75.0F);
+                    EntityActionInstance action = scene.press(deform, 15);
+                    helper.assertTrue(action.getTaskTarget(helper.getLevel()).getFace() == face,
+                            "Expected the press to hold the " + face + " face at exactly 75 degrees");
+                    scene.turn(180.0F, -scene.player.getXRot());
+                    scene.runToEnd(action);
+                    Vec3 expected = face == Direction.UP
+                            ? Vec3.atBottomCenterOf(opening).subtract(0, scene.player.getDimensions(Pose.STANDING).height(), 0)
+                            : Vec3.atBottomCenterOf(opening.above());
+                    helper.assertTrue(scene.player.position().distanceTo(expected) < EPS
+                                    && scene.player.getPose() == Pose.STANDING
+                                    && helper.getLevel().noCollision(scene.player, scene.player.getBoundingBox().deflate(1.0E-7D)),
+                            "A vertical pass from " + face + " must clear the opening despite a pitch reversal");
+                }
+            }
+            finally {
+                helper.getLevel().setBlockAndUpdate(opening, Blocks.AIR.defaultBlockState());
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void deformUsesPressFacingOnTopAndBottomOfHorizontalOpenings(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var deform = scene.ability(FrostTravelerAddon.CS_DEFORM_NAME, Operation.DEFORM);
+            BlockPos hopper = scene.block(1, 11, 1);
+            helper.getLevel().setBlockAndUpdate(hopper, Blocks.HOPPER.defaultBlockState());
+            try {
+                for (Direction face : new Direction[] {Direction.UP, Direction.DOWN}) {
+                    scene.player.setPos(Vec3.atBottomCenterOf(face == Direction.UP ? hopper.above() : hopper.below(2)));
+                    scene.turn(-90.0F, face == Direction.UP ? 90.0F : -90.0F);
+                    EntityActionInstance action = scene.press(deform, 15);
+                    ActionTarget held = action.getTaskTarget(helper.getLevel());
+                    helper.assertTrue(hopper.equals(held.getBlockPos()) && held.getFace() == face,
+                            "A horizontal-only opening must keep its actual " + face + " hit face");
+                    scene.turn(90.0F, 0.0F);
+                    scene.runToEnd(action);
+                    helper.assertTrue(scene.player.position().distanceTo(Vec3.atBottomCenterOf(hopper.east().below())) < EPS,
+                            "A " + face + " hit on a hopper must retain the eastward facing at the press");
+                }
+            }
+            finally {
+                helper.getLevel().setBlockAndUpdate(hopper, Blocks.AIR.defaultBlockState());
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = AREA, templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void deformSettlesUnderATopSlabForCrouchingAndCrawling(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            var deform = scene.ability(FrostTravelerAddon.CS_DEFORM_NAME, Operation.DEFORM);
+            BlockPos bars = scene.block(2, 13, 1);
+            BlockPos exit = bars.east();
+            Vec3 start = scene.player.position();
+            var level = helper.getLevel();
+            level.setBlockAndUpdate(bars, Blocks.IRON_BARS.defaultBlockState());
+            level.setBlockAndUpdate(exit, Blocks.STONE_SLAB.defaultBlockState().setValue(SlabBlock.TYPE, SlabType.TOP));
+            level.setBlockAndUpdate(exit.below(2), Blocks.STONE.defaultBlockState());
+            try {
+                scene.turn(-90.0F, 0.0F);
+                for (Pose pose : new Pose[] {Pose.CROUCHING, Pose.SWIMMING}) {
+                    scene.player.setPos(start);
+                    scene.player.setPose(Pose.STANDING);
+                    if (pose == Pose.SWIMMING) {
+                        level.setBlockAndUpdate(exit.below(), Blocks.STONE_SLAB.defaultBlockState());
+                    }
+                    scene.runToEnd(scene.press(deform, 15));
+                    Vec3 expected = Vec3.atBottomCenterOf(exit.below()).add(0, pose == Pose.SWIMMING ? 0.5D : 0, 0);
+                    helper.assertTrue(scene.player.getPose() == pose && scene.player.position().distanceTo(expected) < EPS
+                                    && level.noCollision(scene.player, scene.player.getBoundingBox().deflate(1.0E-7D)),
+                            "A top slab above a clear passage must allow " + pose + " with feet at " + expected);
+                }
+            }
+            finally {
+                for (BlockPos pos : new BlockPos[] {bars, exit, exit.below(), exit.below(2)}) {
+                    level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+                }
+            }
+            helper.succeed();
         }
     }
 

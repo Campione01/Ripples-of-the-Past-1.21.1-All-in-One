@@ -7,7 +7,7 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
  * The client's own choices for the canon FX (CANON-FX.md 6, 12.2): how strong the Haze film is (an accessibility cap; it
- * never blinds), whether the rifts of Heaven are drawn at all, and whether the skill effects are drawn the realistic
+ * never blinds), whether the Dark Dimension's rifts are drawn, and whether the skill effects are drawn the realistic
  * way (on by default; read every frame, so it takes effect at once). The server's {@code realmRifts} decides whether
  * rift messages are sent; the client setting only hides them here.
  */
@@ -25,7 +25,7 @@ public final class CanonFxConfig {
         HAZE_STRENGTH = b.comment("How strongly the film of Haze covers your view (0.2 to 1.0). It never fully blinds.")
                 .translation("rotp_twoh.configuration.hazeStrength")
                 .defineInRange("hazeStrength", 1.0, HAZE_MIN, HAZE_MAX);
-        REALM_RIFTS = b.comment("Show the rifts where Heaven seeps into the real world. Pictures only.")
+        REALM_RIFTS = b.comment("Show the rifts where the Dark Dimension seeps into the real world. Pictures only.")
                 .translation("rotp_twoh.configuration.realmRifts")
                 .define("realmRifts", true);
         REALISTIC_SKILL_EFFECTS = b.comment("Draw the skill effects (lightning, whirlwind, wind pressure, the Haze film, "

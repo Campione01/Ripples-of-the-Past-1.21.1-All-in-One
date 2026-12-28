@@ -16,7 +16,7 @@ public final class SoftAndWetPayloads {
     private SoftAndWetPayloads() {}
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("1");
+        var registrar = event.registrar("2");
         registrar.playToServer(PlunderPick.TYPE, PlunderPick.CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player && SoftAndWetSelection.pick(player, payload.index())) {
                 Shooting.sync(player);
@@ -25,8 +25,7 @@ public final class SoftAndWetPayloads {
         registrar.playToClient(ShootingState.TYPE, ShootingState.CODEC, (payload, context) -> {
             LivingEntity player = context.player();
             player.setData(SoftAndWetAddon.PLUNDER_SELECTION, payload.plunderIndex());
-            Shooting.acceptClientState(player, payload.shooting(), payload.heat(), payload.spin(),
-                    payload.spinTicks(), payload.overheated());
+            Shooting.acceptClientState(player, payload.shooting(), payload.strain(), payload.spin(), payload.spinTicks());
         });
         registrar.playToClient(Plundered.TYPE, Plundered.CODEC, (payload, context) -> {
             Entity entity = context.player().level().getEntity(payload.entityId());
@@ -56,11 +55,10 @@ public final class SoftAndWetPayloads {
         }
     }
 
-    public static void sendShooting(ServerPlayer player, boolean shooting, float heat,
-            float spin, int spinTicks, boolean overheated) {
+    public static void sendShooting(ServerPlayer player, boolean shooting, float strain, float spin, int spinTicks) {
         if (player.connection != null) {
             PacketDistributor.sendToPlayer(player, new ShootingState(
-                    shooting, heat, spin, spinTicks, overheated, SoftAndWetSelection.selectedIndex(player)));
+                    shooting, strain, spin, spinTicks, SoftAndWetSelection.selectedIndex(player)));
         }
     }
 
@@ -84,15 +82,14 @@ public final class SoftAndWetPayloads {
         @Override public Type<PlunderPick> type() { return TYPE; }
     }
 
-    public record ShootingState(boolean shooting, float heat, float spin,
-            int spinTicks, boolean overheated, int plunderIndex) implements CustomPacketPayload {
+    public record ShootingState(boolean shooting, float strain, float spin,
+            int spinTicks, int plunderIndex) implements CustomPacketPayload {
         public static final Type<ShootingState> TYPE = new Type<>(SoftAndWetAddon.id("shooting_state"));
         public static final StreamCodec<RegistryFriendlyByteBuf, ShootingState> CODEC = StreamCodec.composite(
                 ByteBufCodecs.BOOL, ShootingState::shooting,
-                ByteBufCodecs.FLOAT, ShootingState::heat,
+                ByteBufCodecs.FLOAT, ShootingState::strain,
                 ByteBufCodecs.FLOAT, ShootingState::spin,
                 ByteBufCodecs.VAR_INT, ShootingState::spinTicks,
-                ByteBufCodecs.BOOL, ShootingState::overheated,
                 ByteBufCodecs.VAR_INT, ShootingState::plunderIndex,
                 ShootingState::new);
 

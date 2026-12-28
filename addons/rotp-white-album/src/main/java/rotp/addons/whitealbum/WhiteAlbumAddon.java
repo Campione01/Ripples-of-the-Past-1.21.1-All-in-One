@@ -36,6 +36,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -250,6 +251,9 @@ public final class WhiteAlbumAddon {
         ATTACHMENT_TYPES.register(modEventBus);
         modEventBus.addListener(
                 WhiteAlbumGameEvents::registerAttributes);
+        if (ModList.get().isLoaded("rotp_anubis")) {
+            modEventBus.addListener(WhiteAlbumAnubisBond::setup);
+        }
     }
 
     public static ResourceLocation id(String path) {

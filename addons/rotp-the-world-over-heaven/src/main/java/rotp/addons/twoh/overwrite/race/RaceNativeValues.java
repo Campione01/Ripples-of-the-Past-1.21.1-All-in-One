@@ -21,11 +21,13 @@ import rotp.core.impl.powers.hamon.HamonData.HamonStat;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.impl.powers.vampirism.VampirismData;
+import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.ability.TrainableAbility;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandTypePersistentData;
+import rotp.core.subsystems.timestop.TimeStopLearning;
 
 final class RaceNativeValues {
     private static final ResourceLocation SPIN = ResourceLocation.parse("rotp_spin:spin");
@@ -34,7 +36,6 @@ final class RaceNativeValues {
     private RaceNativeValues() {}
 
     static @Nullable Access open(LivingEntity target, RaceOrder order) {
-        if (order.operation().trait()) return new Access(target, order, Map.of(), Map.of(), null, null, 0);
         if (order.operation().stand()) return stand(target, order);
         PlayerPower power = PlayerPower.get(target);
         if (power == null || power.getPowerType() == null || power.getRetainedTemporaryType() != null
@@ -88,8 +89,8 @@ final class RaceNativeValues {
                     && moveset.getAbility(trainingKey) instanceof TrainableAbility saved
                     && saved.getMaxTrainingPoints(power) > 0;
             double percent = 100.0 * data.getAbilityLearningProgressRatio(trainingKey, maxPoints);
-            abilities.add(new RaceJobs.AbilityTraining(entry.getKey(), trainingKey, entry.getValue().getName(power),
-                    percent, writable));
+            int timeStopTicks = trainable instanceof TimeStopAbility ? TimeStopLearning.getTimeStopTicks(power, trainingKey) : 0;
+            abilities.add(new RaceJobs.AbilityTraining(entry.getKey(), trainingKey, percent, writable, timeStopTicks));
         }
         var resolve = power.usesResolve() ? new RaceJobs.ResolveTraining(power.getResolveLevel(), resolvePercent(power)) : null;
         return new RaceJobs.StandTraining(StandSlots.slotOf(power), power.getPowerType().getId(), data.getExp(), resolve, abilities);
@@ -234,7 +235,7 @@ final class RaceNativeValues {
                 case STAND_ABILITY -> stand.getCurTypeData().setAbilityLearningProgressPoints(order.ability(),
                         values.get(Field.TRAINING).floatValue() / 100F * span, span, stand);
                 case STAND_RESOLVE -> stand.resolveCounter.setResolveValue(stand, values.get(Field.RESOLVE).floatValue() / 100F * span);
-                default -> throw new IllegalStateException("Traits are handled by RaceTraits");
+                default -> throw new IllegalStateException("Traits have no native value");
             }
             if (target.isAlive() && target.getHealth() != health) target.setHealth(Math.min(health, target.getMaxHealth()));
         }

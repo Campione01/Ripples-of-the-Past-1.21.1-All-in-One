@@ -2,14 +2,17 @@ package rotp.addons.twoh.client.overwrite.timeflow;
 
 import java.util.Locale;
 
+import net.minecraft.network.chat.Component;
+import rotp.addons.twoh.client.hud.CorpsePower;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
+import rotp.addons.twoh.timeflow.TimeFlowSpec;
 import rotp.addons.twoh.timeflow.TwohTimeFlow;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
 
 /**
  * The time-flow editor's numbers and word choices, free of rendering so they can be checked on their own: a rate as
  * the page writes it (eighths below 1x as fractions, "×3/8"; above, plain decimals, "×2.125"), the same without its
- * sign for a sentence, an area's side, and which line names a refusal. Pure.
+ * sign for a sentence, an area's side, a field in his list, and which line names a refusal. Pure.
  */
 public final class TimeFlowText {
     private TimeFlowText() {}
@@ -54,6 +57,14 @@ public final class TimeFlowText {
         return "gui.rotp_twoh.timeflow.scope." + scope.name().toLowerCase(Locale.ROOT);
     }
 
+    /** A field in his list, its radius in blocks: "Area (48 block radius) · ×2", "Dark Dimension · ×1/2", "Universe · ×4". */
+    public static Component summary(TimeFlowSpec spec) {
+        Component scope = spec.scope() == Scope.AREA
+                ? Component.translatable("gui.rotp_twoh.timeflow.scope.area_r", spec.radiusChunks() * 16)
+                : Component.translatable(scopeKey(spec.scope()));
+        return Component.translatable("gui.rotp_twoh.timeflow.field.line", scope, rate(spec.multiplier()));
+    }
+
     /**
      * The line that names a refusal. LIMIT_REACHED covers three things on the server (the rate over its maximum, the
      * radius past his parts' limit, no room for another field), told apart here by the limits he was sent.
@@ -74,8 +85,16 @@ public final class TimeFlowText {
         };
     }
 
-    /** Seconds of a charge to one decimal, as the page shows them. */
-    public static String seconds(int ticks) {
-        return String.format(Locale.ROOT, "%.1f", Math.max(0, ticks) / 20.0);
+    /** The line that says why a scope is locked, by the parts the server counted for its limits. */
+    public static String lockKey(Scope scope, TwohTimeFlow.Limits limits) {
+        String base = "gui.rotp_twoh.timeflow.lock.";
+        if (!limits.available()) {
+            return "gui.rotp_twoh.timeflow.code.disabled";
+        }
+        return switch (scope) {
+            case REALM -> base + "realm";
+            case DIMENSION, UNIVERSE -> limits.absorbedParts() < CorpsePower.PARTS ? base + "all_nine" : base + "not_here";
+            default -> base + "not_here";
+        };
     }
 }

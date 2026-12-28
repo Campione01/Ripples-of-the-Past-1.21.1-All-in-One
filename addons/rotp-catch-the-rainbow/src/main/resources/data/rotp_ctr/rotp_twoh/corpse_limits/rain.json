@@ -1,0 +1,38 @@
+{
+  "rotp_ctr:sbr/rain_shield": {
+    "base": {
+      "max_targets": 1,
+      "min": 0,
+      "max": 200,
+      "duration_ticks": 200
+    }
+  },
+  "rotp_ctr:sbr/rain_reflect": {
+    "base": {
+      "max_targets": 1
+    }
+  },
+  "rotp_ctr:sbr/rain_link": {
+    "base": {
+      "max_targets": 8,
+      "min": 0,
+      "max": 200,
+      "duration_ticks": 200
+    }
+  },
+  "rotp_ctr:sbr/rain_damage_cap": {
+    "base": {
+      "max_targets": 1,
+      "min": 0,
+      "max": 4,
+      "duration_ticks": 200
+    }
+  },
+  "rotp_ctr:sbr/rain_prison_cooldown": {
+    "base": {
+      "max_targets": 1,
+      "min": 0,
+      "max": 60
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "entity.rotp_zbc.bad_company": "バッド・カンパニー",
+  "stand.rotp_zbc.bad_company": "バッド・カンパニー",
+  "rotp_zbc.ability.units": "兵種を選択",
+  "rotp_zbc.ability.shoot": "%sの標的指定を解除",
+  "rotp_zbc.ability.to_me": "目標を撃つ",
+  "rotp_zbc.ability.random": "陣形を選択",
+  "rotp_zbc.ability.order_wait": "%sに待機射撃を命じる",
+  "rotp_zbc.ability.order_no_wait": "%sの待機命令を解除",
+  "rotp_zbc.ability.put_mines": "地雷を設置",
+  "rotp_zbc.ability.explode_mines": "地雷を起爆",
+  "rotp_zbc.ability.target": "%sに攻撃目標を指定",
+  "rotp_zbc.ability.missile": "%s：爆破ミサイル",
+  "rotp_zbc.ability.go_block": "%sを指定位置へ移動",
+  "rotp_zbc.ability.close": "%sに追従を命じる",
+  "rotp_zbc.ability.closent": "%sの追従命令を解除",
+  "rotp_zbc.ability.summon": "%2$sを%1$s"
+}

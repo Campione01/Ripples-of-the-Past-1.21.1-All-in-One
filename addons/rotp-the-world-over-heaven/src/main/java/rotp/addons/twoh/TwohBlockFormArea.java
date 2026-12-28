@@ -1,6 +1,8 @@
 package rotp.addons.twoh;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 
 import net.minecraft.core.BlockPos;
@@ -12,8 +14,10 @@ import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteCost;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
+import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
 import rotp.addons.twoh.overwrite.OverwriteTargetLock.Resolution;
-import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
+import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
+import rotp.addons.twoh.overwrite.undo.WriteRun;
 
 /** An area form changes only the eligible cells around its already validated anchor. */
 final class TwohBlockFormArea {
@@ -25,6 +29,11 @@ final class TwohBlockFormArea {
         return shape.equals("vein") || shape.equals("cube1") || shape.equals("cube2") || shape.equals("cube3");
     }
 
+    /** How far an area reaches from the block he aims at with the parts he carries; 0 when he can change no more than that one. */
+    static int radius(ServerPlayer actor, OverwriteOperationDefinition form) {
+        return (Math.clamp((int) TwohCorpseLimits.limitsFor(actor, form).number("max_side", 7), 1, 7) - 1) / 2;
+    }
+
     static Prepared prepare(ServerPlayer actor, Resolution anchor, Block output, String shape, int radius, Direction face) {
         if (anchor.code() != Code.OK) return new Prepared(anchor.code(), null);
         if (anchor.position() == null || anchor.state() == null || anchor.entity() != null) {
@@ -33,6 +42,7 @@ final class TwohBlockFormArea {
         var level = actor.serverLevel();
         var positions = TwohMaterialArea.select(level, anchor.position(), anchor.state().getBlock(), shape, radius);
         var cells = new ArrayList<Cell>(positions.size());
+        var taken = new HashSet<BlockPos>();
         Code refusal = Code.TARGET_LOST;
         for (BlockPos pos : positions) {
             var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
@@ -40,7 +50,11 @@ final class TwohBlockFormArea {
             var source = new Resolution(Code.OK, anchor.distance(), pos, chunk.getBlockState(pos), null);
             var planned = TwohBlockForms.prepare(actor, source, output, false, face);
             if (planned.plan() != null) {
-                cells.add(new Cell(source, planned.plan()));
+                // The upper half of one door cannot be the lower half of the next.
+                if (Collections.disjoint(taken, planned.plan().cells())) {
+                    taken.addAll(planned.plan().cells());
+                    cells.add(new Cell(source, planned.plan()));
+                }
             } else if (pos.equals(anchor.position())) {
                 refusal = planned.code();
             }
@@ -59,7 +73,8 @@ final class TwohBlockFormArea {
             return ItemCreation.blockItem(output);
         }
 
-        long price(ServerPlayer actor, int count) {
+        /** @param time the share of the price until it is undone, for a block that nobody can take along as an item */
+        long price(ServerPlayer actor, int count, double time) {
             if (count == 0) return 0;
             var item = item();
             if (item != null) {
@@ -68,17 +83,13 @@ final class TwohBlockFormArea {
             var formula = new OverwriteCost(OverwriteDefinitions.current().tuning());
             return formula.form(OverwriteCost.FormKind.MATTER, OverwriteCost.FormKind.MATTER,
                     TwohItemScarcity.blockValue(actor.server, output), 1, count, false,
-                    OverwriteCost.Price.FREE, 1, TwohConfig.value(TwohConfig.SOUL_COST_MULTIPLIER)).total().souls();
+                    OverwriteCost.Price.FREE, 1, TwohConfig.value(TwohConfig.SOUL_COST_MULTIPLIER)).total().times(time).souls();
         }
 
-        int commit(ServerPlayer actor) {
+        int commit(ServerPlayer actor, WriteRun run) {
             int changed = 0;
-            int journalLimit = TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES);
             for (Cell cell : cells) {
-                if (cell.form().commit(actor, cell.source()) == Code.OK) {
-                    changed++;
-                    TwohRewindJournal.recordBlock(actor.serverLevel(), cell.form().position(), journalLimit);
-                }
+                if (cell.form().commit(actor, cell.source(), run) == Code.OK) changed++;
             }
             return changed;
         }

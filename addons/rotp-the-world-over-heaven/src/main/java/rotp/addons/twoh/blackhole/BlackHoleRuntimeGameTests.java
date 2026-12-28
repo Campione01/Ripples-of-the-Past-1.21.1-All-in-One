@@ -4,13 +4,13 @@ import java.io.IOException;
 import java.util.ArrayList;
 import rotp.addons.twoh.realm.RealmArrivalFixtures;
 import rotp.addons.twoh.realm.RealmService;
-import rotp.addons.twoh.net.TwohOvertimePayload;
 import rotp.addons.twoh.TwohRealm;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.bus.api.EventPriority;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -29,11 +29,13 @@ import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -62,6 +64,7 @@ import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.api.BlackHoleEvent;
 import rotp.addons.twoh.api.EraseProbe;
 import rotp.addons.twoh.TwohRealmGameTests;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.net.BlackHoleFxPayload;
 import rotp.addons.twoh.overwrite.OverwriteTuning;
 import rotp.core.api.time.TimeImmunities;
@@ -69,15 +72,20 @@ import rotp.core.api.time.TimeFlowFields;
 import rotp.core.gametest.GameTestTimeStops;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModGamerules;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BlackHoleRuntimeGameTests {
     // The test clock also runs while the cold Heaven chunks are being prepared.
     private static final int REALM_ARRIVAL_TICKS = 2_000;
+
+    // apart from those of GameTestTimeStops
+    private static final int STOP_ID = -8_500_000;
 
     private BlackHoleRuntimeGameTests() {}
 
@@ -345,31 +353,58 @@ public final class BlackHoleRuntimeGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohBlackHoleHeldTimeStop", timeoutTicks = 70)
-    public static void coreTimeStopHoldsAgePullAndUpkeepUntilResume(GameTestHelper helper) {
+    public static void aStopOfTheSameStandHoldsAgePullAndUpkeepUntilResume(GameTestHelper helper) {
         var owner = new RecordingPlayer(helper);
         var centre = helper.absoluteVec(new Vec3(1.5, 5, 1.5));
-        var held = GameTestTimeStops.hold(helper, new ChunkPos(BlockPos.containing(centre)), 1, 60);
-        var hole = open(helper, owner, centre, 2_000);
         var time = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+        helper.assertTrue(time.tryPutInstanceHeldWithoutUser(new TimeStopState.Instance(STOP_ID, 60, 60,
+                new ChunkPos(BlockPos.containing(centre)), 1, -1, "rotp_twoh_game_test_stop",
+                Optional.of(TheWorldOverHeavenAddon.STAND_ID), Optional.empty(), -1, -1, false, false, 0, 0)),
+                "Fixture: the stop was not admitted");
+        owner.atCleanup(() -> time.getInstance(STOP_ID).ifPresent(stop -> time.removeInstance(STOP_ID)));
+        var hole = open(helper, owner, centre, 2_000);
         var victim = zombie(helper, owner, centre.add(8, 0, 0));
         victim.getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
         victim.setHealth(100);
         Vec3 frozenPosition = victim.position();
-        helper.assertTrue(held.isActive() && time.isTimeStopped(hole), "The core did not freeze the hole's chunk");
+        helper.assertTrue(time.isTimeStopped(hole), "The core did not freeze the hole's chunk");
 
         helper.runAfterDelay(25, () -> {
-            helper.assertTrue(held.isActive() && held.ticksLeft() < 60 && time.isTimeStopped(hole),
-                    "The core stop must still hold while its own timer advances");
+            helper.assertTrue(time.getInstance(STOP_ID).filter(stop -> stop.ticksLeft() < 60).isPresent()
+                    && time.isTimeStopped(hole), "The core stop must still hold while its own timer advances");
             helper.assertValueEqual(hole.age(), 0, "The hole aged in stopped time");
             helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_870L, "The hole charged upkeep in stopped time");
             helper.assertValueEqual(victim.position(), frozenPosition, "The hole moved its target in stopped time");
-            held.release();
+            time.removeInstance(STOP_ID);
             helper.assertTrue(!time.isTimeStopped(hole), "The core failed to resume the hole's chunk");
         });
         helper.runAfterDelay(48, () -> {
             helper.assertTrue(hole.age() >= 21 && hole.age() <= 24, "The hole clock failed to resume from age zero");
             helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_860L, "First payable upkeep after time resumed");
             helper.assertTrue(victim.position().x < frozenPosition.x, "The hole failed to pull after time resumed");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "twohBlackHoleOthersStop", timeoutTicks = 70)
+    public static void aStopOfSomebodyElseDoesNotHoldTheHole(GameTestHelper helper) {
+        var owner = new RecordingPlayer(helper);
+        var centre = helper.absoluteVec(new Vec3(1.5, 5, 1.5));
+        var held = GameTestTimeStops.hold(helper, new ChunkPos(BlockPos.containing(centre)), 2, 60);
+        var hole = open(helper, owner, centre, 2_000);
+        var mover = zombie(helper, owner, centre.add(8, 0, 0));
+        mover.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 100));
+        var stopped = zombie(helper, owner, centre.add(-8, 0, 0));
+        Vec3 moverAt = mover.position();
+        Vec3 stoppedAt = stopped.position();
+
+        helper.runAfterDelay(25, () -> {
+            helper.assertTrue(held.isActive() && TimeStopState.shouldFreezeOnServer(stopped),
+                    "Fixture: time runs again already");
+            helper.assertTrue(hole.age() >= 23 && hole.age() <= 26, "Somebody else's stop held the hole's age");
+            helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_860L, "Upkeep in somebody else's stop");
+            helper.assertTrue(mover.position().x < moverAt.x, "The hole let go of one who moves in stopped time");
+            helper.assertValueEqual(stopped.position(), stoppedAt, "One whom the stop holds was moved");
             helper.succeed();
         });
     }
@@ -392,7 +427,14 @@ public final class BlackHoleRuntimeGameTests {
             helper.runAfterDelay(8, () -> {
                 helper.assertValueEqual(hole.age() - fastAge, 4, "The hole did not carry fractional steps on 0.5x time");
                 helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_860L, "The slow field charged ahead of the next boundary");
-                helper.succeed();
+                int slowAge = hole.age();
+                var others = ResourceLocation.fromNamespaceAndPath("rotp_mih", "time_acceleration");
+                helper.assertTrue(TimeFlowFields.update(level.getServer(), id,
+                        new TimeFlowFields.Field(others, scope, 2.0F, e -> e == hole)), "Flow fixture disappeared");
+                helper.runAfterDelay(8, () -> {
+                    helper.assertValueEqual(hole.age() - slowAge, 8, "Somebody else's fast time changed the pace");
+                    helper.succeed();
+                });
             });
         });
     }
@@ -554,10 +596,7 @@ public final class BlackHoleRuntimeGameTests {
             int holeId = openRealmHole(helper, owner);
             var floor = owner.blockPosition().below();
             helper.assertValueEqual(TwohSoulEnergy.get(owner), 1_987L, "Realm black hole opening debit");
-            var hud = owner.overtime.getLast();
-            helper.assertTrue(hud.active() && hud.realmPrice() && hud.costPerSecond() == 1,
-                    "Black hole HUD omitted the active realm price");
-            helper.assertValueEqual(BlackHoleRuntime.drainPerSecond(owner), 1L, "Reported realm upkeep");
+            helper.assertValueEqual(BlackHoleRuntime.pageProcess(owner).costPerSecond(), 1L, "Reported realm upkeep");
             var balances = balancesAtHoleAges(owner, holeId);
             helper.runAfterDelay(402, () -> {
                 var fifth = balances.get(100);
@@ -658,6 +697,8 @@ public final class BlackHoleRuntimeGameTests {
     }
 
     private static BlackHoleEntity open(GameTestHelper helper, RecordingPlayer owner, Vec3 centre, long balance) {
+        // an animal that an earlier test left would fall in and be paid for as his kill
+        TwohTestIsolation.of(helper).guard(owner);
         var stand = summon(helper, owner);
         TwohSoulEnergy.set(owner, balance);
         var refusal = BlackHoleRuntime.open(owner, stand, new BlackHoleAim.Target(centre, true, 40), 23);
@@ -673,7 +714,6 @@ public final class BlackHoleRuntimeGameTests {
     private static final class RecordingPlayer extends ServerPlayer implements GameTestListener {
         private final EmbeddedChannel channel;
         private final List<PacketAt> packets = new ArrayList<>();
-        private final List<TwohOvertimePayload> overtime = new ArrayList<>();
         private final List<Runnable> cleanup = new ArrayList<>();
 
         private RecordingPlayer(GameTestHelper helper) {
@@ -685,13 +725,9 @@ public final class BlackHoleRuntimeGameTests {
                     CommonListenerCookie.createInitial(getGameProfile(), false)) {
                 @Override
                 public void send(Packet<?> packet, PacketSendListener listener) {
-                    if (packet instanceof ClientboundCustomPayloadPacket custom) {
-                        if (custom.payload() instanceof BlackHoleFxPayload cue) {
-                            packets.add(new PacketAt(serverLevel().getGameTime(), cue));
-                        } else if (custom.payload() instanceof TwohOvertimePayload hud
-                                && hud.kind() == TwohOvertimePayload.Kind.BLACK_HOLE) {
-                            overtime.add(hud);
-                        }
+                    if (packet instanceof ClientboundCustomPayloadPacket custom
+                            && custom.payload() instanceof BlackHoleFxPayload cue) {
+                        packets.add(new PacketAt(serverLevel().getGameTime(), cue));
                     }
                 }
             };

@@ -22,6 +22,7 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
@@ -554,7 +555,7 @@ public final class TuskExecutionGameTests {
         helper.assertTrue(warnings.equals(List.of(key)), "Expected one action bar warning " + key + ", got " + warnings);
     }
 
-    private static Zombie executionZombie(TuskFixture fixture, float health) {
+    static Zombie executionZombie(TuskFixture fixture, float health) {
         var zombie = fixture.spawnStillZombie(fixture.feet.add(0, 0, TARGET_OFFSET));
         zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(health);
         zombie.setHealth(zombie.getMaxHealth());
@@ -573,7 +574,7 @@ public final class TuskExecutionGameTests {
                 "Could not mount the mock player");
     }
 
-    private static GameTestSequence startExecution(GameTestHelper helper, TuskFixture fixture, LivingEntity target) {
+    static GameTestSequence startExecution(GameTestHelper helper, TuskFixture fixture, LivingEntity target) {
         return startExecution(helper, fixture, target, () -> {});
     }
 
@@ -634,7 +635,7 @@ public final class TuskExecutionGameTests {
                                     String sound, int duration) {
         helper.assertTrue(voice.sound().equals(TuskAddon.id(sound)) && voice.duration() == duration && voice.elapsed() == 0
                         && voice.entityId() == speaker.getId() && voice.speaker().equals(speaker.getUUID())
-                        && voice.source() == speaker.getSoundSource() && voice.position().distanceTo(speaker.position()) < 0.5
+                        && voice.source() == SoundSource.VOICE && voice.position().distanceTo(speaker.position()) < 0.5
                         && near(voice.volume(), 1) && near(voice.pitch(), 1),
                 "Unexpected payload for " + sound + ": " + voice);
     }
@@ -655,11 +656,11 @@ public final class TuskExecutionGameTests {
         return InfiniteSpinEffect.active(target) || target.hasEffect(TuskAddon.INFINITE_SPIN);
     }
 
-    private static float damageMultiplier() {
+    static float damageMultiplier() {
         return JojoModConfig.getCommonConfigInstance(false).standDamageMultiplier.get().floatValue();
     }
 
-    private static float barrageDamage(TuskEntity stand) {
+    static float barrageDamage(TuskEntity stand) {
         return StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision());
     }
 
@@ -692,13 +693,13 @@ public final class TuskExecutionGameTests {
         }
     }
 
-    private record Hit(DamageSource source, long tick, int stage, float damage, int armor, float toughness) {}
+    record Hit(DamageSource source, long tick, int stage, float damage, int armor, float toughness) {}
 
     private record Push(DamageSource source, float strength) {}
 
-    private static final class CombatTrace {
+    static final class CombatTrace {
         private final List<Hit> hits = new ArrayList<>();
-        private final List<Hit> nailHits = new ArrayList<>();
+        final List<Hit> nailHits = new ArrayList<>();
         private final List<Push> pushes = new ArrayList<>();
 
         CombatTrace(GameTestHelper helper, TuskEntity stand, LivingEntity target) {

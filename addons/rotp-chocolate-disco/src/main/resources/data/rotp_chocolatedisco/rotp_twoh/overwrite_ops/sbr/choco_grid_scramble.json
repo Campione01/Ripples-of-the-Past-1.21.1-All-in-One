@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["player"],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 15,
+  "options": ["scramble", "lock"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_chocolatedisco:grid"
+  },
+  "voice": "negate",
+  "category": "living",
+  "realm_price": "bound"
+}

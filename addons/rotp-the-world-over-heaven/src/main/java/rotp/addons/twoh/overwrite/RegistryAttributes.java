@@ -2,6 +2,7 @@ package rotp.addons.twoh.overwrite;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -11,9 +12,12 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
 import net.neoforged.neoforge.common.BooleanAttribute;
 import org.jetbrains.annotations.Nullable;
+import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.overwrite.limits.CorpseAttributeLimits;
 
 /** Runtime attribute identity and arithmetic shared by the editor, the price and state installation. */
 public final class RegistryAttributes {
@@ -21,6 +25,7 @@ public final class RegistryAttributes {
 
     private static final TagKey<Attribute> CONTEXTUAL = TagKey.create(Registries.ATTRIBUTE,
             ResourceLocation.fromNamespaceAndPath("puffish_attributes", "dynamic"));
+    private static final String MODIFIER_PREFIX = "ow/";
 
     private RegistryAttributes() {}
 
@@ -51,11 +56,22 @@ public final class RegistryAttributes {
         return BuiltInRegistries.ATTRIBUTE.getHolder(attribute).map(target::getAttribute).orElse(null);
     }
 
-    public static AttributeInstance baseline(AttributeInstance instance, ResourceLocation attribute) {
+    /** The attribute without us: a copy that keeps its base and every modifier no overwrite wrote. */
+    public static AttributeInstance baseline(AttributeInstance instance) {
         var probe = new AttributeInstance(instance.getAttribute(), ignored -> {});
         probe.replaceFrom(instance);
-        probe.removeModifier(ValueOverwrites.modifierId(attribute));
+        for (var modifier : instance.getModifiers()) {
+            if (modifier.id().getNamespace().equals(TheWorldOverHeavenAddon.MOD_ID)
+                    && modifier.id().getPath().startsWith(MODIFIER_PREFIX)) {
+                probe.removeModifier(modifier.id());
+            }
+        }
         return probe;
+    }
+
+    /** The id of a modifier that an overwrite record puts on an attribute. */
+    public static ResourceLocation modifierId(String path) {
+        return TheWorldOverHeavenAddon.id(MODIFIER_PREFIX + path);
     }
 
     public static boolean contextual(Attribute attribute) {
@@ -70,12 +86,35 @@ public final class RegistryAttributes {
     /** Puffish's contextual values have no persistent base. Evaluate their native modifiers at a reference base of zero. */
     public static double currentValue(AttributeInstance instance) {
         if (!contextual(instance.getAttribute().value())) return instance.getValue();
-        double base = 0;
+        return instance.getAttribute().value().sanitizeValue(unbounded(instance));
+    }
+
+    /** What the modifiers make of the base before the attribute's own bounds. */
+    public static double unbounded(AttributeInstance instance) {
+        double base = baseValue(instance);
         for (var modifier : instance.getModifiers(Operation.ADD_VALUE).values()) base += modifier.amount();
         double value = base;
         for (var modifier : instance.getModifiers(Operation.ADD_MULTIPLIED_BASE).values()) value += base * modifier.amount();
         for (var modifier : instance.getModifiers(Operation.ADD_MULTIPLIED_TOTAL).values()) value *= 1 + modifier.amount();
-        return instance.getAttribute().value().sanitizeValue(value);
+        return value;
+    }
+
+    /** The unbounded value with this relative operation at {@code magnitude} in place of its earlier write. */
+    static double unbounded(AttributeInstance instance, OverwriteOperationDefinition operation, double magnitude) {
+        var probe = new AttributeInstance(instance.getAttribute(), ignored -> {});
+        probe.replaceFrom(instance);
+        probe.addOrUpdateTransientModifier(new AttributeModifier(CorpseAttributeLimits.relativeModifierId(operation.id()),
+                CorpseAttributeLimits.modifierAmount(operation, magnitude),
+                Operation.valueOf(operation.attributeOperation().toUpperCase(Locale.ROOT))));
+        return unbounded(probe);
+    }
+
+    /** The magnitude with which this relative operation leaves {@code value}; NaN where it moves nothing. */
+    public static double magnitudeFor(AttributeInstance instance, OverwriteOperationDefinition operation, double value) {
+        double reference = operation.magnitude().reference();
+        double without = unbounded(instance, operation, 0);
+        double slope = unbounded(instance, operation, reference) - without;
+        return slope == 0 ? Double.NaN : (value - without) / slope * reference;
     }
 
     /** Zero has no useful percentage denominator. Use the native default, or one attribute unit if that is also zero. */
@@ -98,10 +137,9 @@ public final class RegistryAttributes {
                 -Double.MAX_VALUE, Double.MAX_VALUE);
     }
 
-    static double desired(AttributeInstance instance, ResourceLocation attribute, Input input, double magnitude) {
-        if (input == Input.PERCENT) {
-            magnitude = atPercent(baseline(instance, attribute), magnitude);
-        }
-        return instance.getAttribute().value().sanitizeValue(magnitude);
+    /** The value that {@code magnitude} asks for, counted from this natural state of the attribute. */
+    static double desired(AttributeInstance baseline, Input input, double magnitude) {
+        return baseline.getAttribute().value().sanitizeValue(
+                input == Input.PERCENT ? atPercent(baseline, magnitude) : magnitude);
     }
 }

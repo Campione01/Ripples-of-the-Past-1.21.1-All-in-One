@@ -319,7 +319,7 @@ public final class KineticTrapAbility extends StandEntityAbility {
                         ? StandPrecisionRay.trace(
                                 aiming,
                                 stand,
-                                DiverDownTargeting.RANGE,
+                                DiverDownTargeting.range(aiming),
                                 0.0D,
                                 true,
                                 StandSkillWalls.wallsHideEntities(level, this))

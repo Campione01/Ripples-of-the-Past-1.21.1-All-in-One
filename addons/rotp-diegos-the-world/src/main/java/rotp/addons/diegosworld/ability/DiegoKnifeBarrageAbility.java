@@ -118,7 +118,7 @@ public final class DiegoKnifeBarrageAbility
                         stand.blockPosition(),
                         DiegosTheWorldAddon
                                 .THE_WORLD_KNIFE_BARRAGE_VOICE.get(),
-                        SoundSource.PLAYERS,
+                        SoundSource.VOICE,
                         1.0F,
                         1.0F);
             }

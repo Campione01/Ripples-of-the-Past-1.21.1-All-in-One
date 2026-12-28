@@ -1,5 +1,7 @@
 package rotp.addons.khnum.ability;
 
+import javax.annotation.Nullable;
+
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -14,6 +16,7 @@ import rotp.addons.khnum.disguise.DisguiseMode;
 import rotp.addons.khnum.disguise.KhnumDisguiseState;
 import rotp.addons.khnum.entity.KhnumControllerEntity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
 public final class KhnumDisguiseAbility
         extends NoPoseStandEntityAbility {
@@ -54,6 +57,10 @@ public final class KhnumDisguiseAbility
         return KhnumDisguiseState.of(user).mode() == mode;
     }
 
+    public static boolean opensPickerFor(@Nullable LivingEntity user) {
+        return user instanceof Player player && player.isLocalPlayer();
+    }
+
     private static final class DisguiseAction
             extends EntityActionInstance {
         private final DisguiseMode mode;
@@ -72,7 +79,9 @@ public final class KhnumDisguiseAbility
                 return;
             }
             if (level().isClientSide()) {
-                DisguiseClientBridge.open(mode);
+                if (opensPickerFor(controller.getUser())) {
+                    DisguiseClientBridge.open(mode);
+                }
             }
             else {
                 controller.beginSelection(mode);

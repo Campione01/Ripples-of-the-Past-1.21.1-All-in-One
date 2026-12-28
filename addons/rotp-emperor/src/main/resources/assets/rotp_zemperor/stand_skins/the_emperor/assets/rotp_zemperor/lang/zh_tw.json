@@ -1,4 +1,18 @@
 {
   "stand.rotp_zemperor.the_emperor": "『皇帝』",
+  "item.rotp_zemperor.emperor": "皇帝",
+  "rotp_zemperor.ability.target.gun": "只是一把槍，祝你開心",
+  "rotp_zemperor.ability.emp_d_target": "上一個（%s）",
+  "rotp_zemperor.ability.guide_emp": "導引射擊",
+  "rotp_zemperor.ability.guide_barrage_emp": "導引連射",
+  "rotp_zemperor.ability.emp_mode": "切換為導引射擊",
+  "rotp_zemperor.ability.emp_mode.normal": "切換為普通射擊",
+  "rotp_zemperor.ability.target.none": "目標：無",
+  "rotp_zemperor.ability.target.hostile": "目標：敵對生物",
+  "rotp_zemperor.ability.target.players_and_stands": "目標：玩家與替身",
+  "rotp_zemperor.ability.target.any_living": "目標：隨機",
+  "rotp_zemperor.ability.stand_target": "設定目標",
+  "rotp_zemperor.ability.no_stand_target": "刪除指定目標",
+  "rotp_zemperor.ability.give_emp": "召喚皇帝",
   "entity.rotp_zemperor.the_emperor": "皇帝"
 }

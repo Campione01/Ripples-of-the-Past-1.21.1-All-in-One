@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "#rotp_anubis:sworn_to",
+    { "id": "geraddon:ger_stand", "required": false },
+    { "id": "rotp_mih:made_in_heaven", "required": false },
+    { "id": "rotp_nextalbum:silver_chariot_requiem", "required": false },
+    { "id": "rotp_wou:wonder_of_you", "required": false }
+  ]
+}

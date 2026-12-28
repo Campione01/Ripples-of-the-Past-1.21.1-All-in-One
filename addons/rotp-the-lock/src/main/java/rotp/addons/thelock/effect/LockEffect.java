@@ -8,6 +8,7 @@ import rotp.addons.thelock.TheLockDamageTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -15,6 +16,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 
 public final class LockEffect extends StatusEffectModified {
     public static final int COLOR = 0x000111;
@@ -80,15 +82,16 @@ public final class LockEffect extends StatusEffectModified {
                 SoundEvents.PLAYER_ATTACK_STRONG,
                 0.8F,
                 0.8F + entity.getRandom().nextFloat() * 0.4F);
+        DamageSource source = DamageUtil.make(
+                entity.level(), TheLockDamageTypes.SELF_HARM_LOCK, entity);
+        float enchantBonus = entity.level() instanceof ServerLevel serverLevel
+                ? EnchantmentHelper.modifyDamage(
+                        serverLevel, entity.getMainHandItem(), entity, source, 0.0F)
+                : 0.0F;
         float damage = Math.max(
                 2.0F,
-                2.0F + (float) attackDamage.getValue());
-        entity.hurt(
-                DamageUtil.make(
-                        entity.level(),
-                        TheLockDamageTypes.SELF_HARM_LOCK,
-                        entity),
-                damage);
+                2.0F + (float) attackDamage.getValue() + enchantBonus);
+        entity.hurt(source, damage);
         return true;
     }
 }

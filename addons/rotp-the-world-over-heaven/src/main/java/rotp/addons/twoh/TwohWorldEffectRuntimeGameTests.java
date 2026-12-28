@@ -102,7 +102,7 @@ public final class TwohWorldEffectRuntimeGameTests {
      * client falls back on for an empty name (WorldModel.Effect.label) is the client-side contract's.
      */
     private static void assertEffectName(GameTestHelper helper, WorldView view, String id, Component expectedName) {
-        var name = view.effectNames().get(ref(view, id).row());
+        var name = view.effectNames().get(place(view, id));
         helper.assertTrue(name.equals(expectedName), "World effect name changed during the page round trip: " + id);
     }
 
@@ -130,7 +130,8 @@ public final class TwohWorldEffectRuntimeGameTests {
             var ref = ref(page.world(), "foreign");
             helper.assertTrue(page.world().effects().stream().noneMatch(e -> e.key().equals(key("self")))
                             && page.world().effectNames().size() == page.world().effects().size()
-                            && page.world().effectNames().get(ref.row()).equals(Component.literal("Fixture foreign")),
+                            && page.world().effectNames().get(place(page.world(), "foreign"))
+                                    .equals(Component.literal("Fixture foreign")),
                     "R8_WORLD_PAGE_NAME_AND_OWNER");
             var cancel = operation("world_effect_cancel", 0);
             scene.assertQuote(page, ref, cancel, Code.OK, 100, "R8_WORLD_CANCEL_FLAT_OTHER_PRICE");
@@ -185,12 +186,43 @@ public final class TwohWorldEffectRuntimeGameTests {
                     by -> { replacementCalls.incrementAndGet(); return true; }, null));
             var update = TwohOverwriteRuntime.state(scene.author).session.update(scene.author,
                     TwohOverwriteRuntime.state(scene.author));
-            helper.assertTrue(ref(update.world(), "second").equals(ref), "R8_WORLD_FIXTURE_REUSED_INDEX");
+            helper.assertTrue(place(update.world(), "second") == ref.row() && !ref(update.world(), "second").equals(ref),
+                    "R8_WORLD_NEW_OCCURRENCE_TAKES_THE_PLACE_BUT_NOT_THE_ROW");
             scene.assertQuote(page, ref, cancel, Code.TARGET_LOST, -1, "R8_WORLD_STALE_ROW_CANNOT_RETARGET");
             scene.arm(page, ref, cancel);
             helper.assertTrue(scene.last(OverwriteArmedPayload.class).skipped().contains(new ArmSkip(ref, Code.TARGET_LOST))
                             && replacementCalls.get() == 0 && TwohSoulEnergy.get(scene.author) == SOULS,
                     "R8_WORLD_LOST_LOCK_NO_RETARGET_OR_DEBIT");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void worldEffectRowStaysUsableWhenAnEarlierEffectEnds(GameTestHelper helper) {
+        try (var scene = new Scene(helper)) {
+            var calls = new AtomicInteger();
+            var later = effect("later", scene.other, WorldEffects.Type.GRAVITY,
+                    by -> { calls.incrementAndGet(); scene.effects = List.of(); return true; }, null);
+            scene.effects = List.of(effect("earlier", scene.other, WorldEffects.Type.WEATHER, by -> true, null), later);
+            var page = scene.open();
+            var gone = ref(page.world(), "earlier");
+            var kept = ref(page.world(), "later");
+            scene.effects = List.of(later);
+            var data = TwohOverwriteRuntime.state(scene.author);
+            var update = data.session.update(scene.author, data);
+            helper.assertTrue(ref(update.world(), "later").equals(kept),
+                    "A refreshed page moved the remaining effect to another row: " + update.world().effectRows());
+            var wire = roundTrip(OverwritePageUpdatePayload.STREAM_CODEC, update).world();
+            helper.assertTrue(wire.effectRows().equals(update.world().effectRows())
+                            && wire.zoneRows().equals(update.world().zoneRows()),
+                    "The page's world rows did not survive the wire");
+            var cancel = operation("world_effect_cancel", 0);
+            scene.assertQuote(page, gone, cancel, Code.TARGET_LOST, -1, "The ended effect's row reached another effect");
+            scene.assertQuote(page, kept, cancel, Code.OK, 100, "The remaining effect could not be chosen after a refresh");
+            scene.arm(page, kept, cancel);
+            scene.assertEnd(kept, ResultCode.SUCCESS);
+            helper.assertTrue(calls.get() == 1 && TwohSoulEnergy.get(scene.author) == SOULS - 100,
+                    "The remaining effect was not cancelled once after the list shrank");
         }
         helper.succeed();
     }
@@ -227,8 +259,12 @@ public final class TwohWorldEffectRuntimeGameTests {
     }
 
     private static TargetRef ref(WorldView world, String id) {
-        for (int row = 0; row < world.effects().size(); row++) {
-            if (world.effects().get(row).key().equals(key(id))) return new TargetRef(TargetKind.WORLD, row);
+        return new TargetRef(TargetKind.WORLD, world.effectRow(place(world, id)));
+    }
+
+    private static int place(WorldView world, String id) {
+        for (int index = 0; index < world.effects().size(); index++) {
+            if (world.effects().get(index).key().equals(key(id))) return index;
         }
         throw new AssertionError("R8_WORLD_EFFECT_ROW_MISSING: " + id);
     }
@@ -281,14 +317,14 @@ public final class TwohWorldEffectRuntimeGameTests {
 
         void assertQuote(OverwritePagePayload page, TargetRef ref, Operation operation, Code code, long price, String reason) {
             var selection = new OverwriteQuotes.Selection(ref, operation);
-            TwohOverwriteRuntime.quoteOperations(author, new OverwriteQuotes.Request(page.nonce(), 21, List.of(selection)));
+            TwohOverwriteChecks.quoteOperations(author, new OverwriteQuotes.Request(page.nonce(), 21, List.of(selection)));
             var reply = last(OverwriteQuotes.Reply.class);
             helper.assertTrue(reply.quotes().equals(List.of(new OverwriteQuotes.Quote(selection, code, price))),
                     reason + ": " + reply.quotes());
         }
 
         void arm(OverwritePagePayload page, TargetRef ref, Operation operation) {
-            TwohOverwriteRuntime.arm(author, new OverwriteClientPayloads.Arm(page.nonce(), ref, operation, -1));
+            TwohOverwriteWrites.arm(author, new OverwriteClientPayloads.Arm(page.nonce(), ref, operation, -1));
         }
 
         void assertEnd(TargetRef ref, ResultCode code) {

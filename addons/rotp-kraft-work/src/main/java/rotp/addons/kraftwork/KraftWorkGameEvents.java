@@ -2,6 +2,7 @@ package rotp.addons.kraftwork;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.BladeHatEntity;
 import rotp.core.customobjects.entity_projectile.ClackersEntity;
 import rotp.core.customobjects.entity_projectile.DamagingEntity;
@@ -40,7 +41,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
@@ -481,6 +481,7 @@ public final class KraftWorkGameEvents {
         Vec3 look = stand.getLookAngle();
         double coneCos = guardConeCos(stand);
         Vec3 centre = stand.getBoundingBox().getCenter();
+        double reachSqr = Mth.square(StandUserSize.of(stand).reachScale());
         for (Entity entity : level.getEntities(
                 stand,
                 stand.getBoundingBox().inflate(stand.getAttributeValue(
@@ -489,7 +490,7 @@ public final class KraftWorkGameEvents {
                         && facesGuard(
                                 look, coneCos, approach(candidate)))) {
             double distanceSqr =
-                    centre.distanceToSqr(entity.position());
+                    centre.distanceToSqr(entity.position()) / reachSqr;
             KraftWorkLockState state =
                     entity.hasData(KraftWorkAddon.LOCK_STATE)
                             ? KraftWorkLockService.state(entity)
@@ -592,7 +593,7 @@ public final class KraftWorkGameEvents {
                 null,
                 stand,
                 KraftWorkAddon.KRAFT_WORK_BLOCKS_A_PROJECTILE.get(),
-                SoundSource.AMBIENT,
+                stand.getSoundSource(),
                 1.0F,
                 1.0F + (level.random.nextFloat() - 0.5F) * 0.15F);
         return true;
@@ -627,7 +628,7 @@ public final class KraftWorkGameEvents {
                 KraftWorkAddon.KRAFT_WORK_BLOCKS_A_PROJECTILE,
                 true,
                 power,
-                SoundSource.AMBIENT,
+                stand.getSoundSource(),
                 1.0F,
                 1.0F);
     }
@@ -740,7 +741,7 @@ public final class KraftWorkGameEvents {
                         : null;
     }
 
-    private static boolean isHandLocked(
+    static boolean isHandLocked(
             LivingEntity player, InteractionHand hand) {
         return hand == InteractionHand.MAIN_HAND
                 ? KraftWorkLockService

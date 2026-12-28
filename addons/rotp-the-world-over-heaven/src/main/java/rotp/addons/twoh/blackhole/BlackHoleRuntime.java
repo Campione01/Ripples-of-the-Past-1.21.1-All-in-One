@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -46,29 +45,30 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
-import org.slf4j.Logger;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohOvertimePricing;
-import rotp.addons.twoh.TwohPayloads;
 import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.api.BlackHoleEvent;
 import rotp.addons.twoh.net.BlackHoleFxPayload;
-import rotp.addons.twoh.net.TwohOvertimePayload;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
+import rotp.addons.twoh.overwrite.OverwriteLog;
 import rotp.addons.twoh.overwrite.OverwriteTuning;
 import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.addons.twoh.realm.RealmPricing;
+import rotp.addons.twoh.time.ZeroingContest;
 import rotp.core.api.history.WorldHistory;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.time.EntityTimeRates;
+import rotp.core.api.time.TimeFields;
+import rotp.core.api.timestop.TimeStopEntityMovementAuthorizers;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.util.functions.DamageUtil;
 
 public final class BlackHoleRuntime {
-    private static final Logger LOGGER = LogUtils.getLogger();
     private static final String ABILITY = "black_hole";
     static final String PROTECTED_PLAYER_DROP = "rotp_twoh:black_hole_player_drop";
     private static final int TICKS_PER_SECOND = 20;
@@ -124,6 +124,31 @@ public final class BlackHoleRuntime {
         BlackHoleHistoryLifecycle.register(BlackHoleRuntime::activeHoles, BlackHoleRuntime::fizzle);
         HitAnswerExemptions.register(TheWorldOverHeavenAddon.id(ABILITY),
                 (target, source) -> source.is(CORE) || source.is(BURST));
+        TimeStopEntityMovementAuthorizers.register(TheWorldOverHeavenAddon.id(ABILITY), BlackHoleRuntime::movesInStop);
+    }
+
+    /** Only a stop of this Stand, whoever made it, holds an open hole; asked on both sides. */
+    private static boolean movesInStop(Entity entity) {
+        if (!(entity instanceof BlackHoleEntity) || !TwohConfig.timeImmunity()) {
+            return false;
+        }
+        ChunkPos chunk = entity.chunkPosition();
+        return entity.level() instanceof ServerLevel level
+                ? level.getData(ModDataAttachmentTypes.TIME_STOP.get()).getInstances().stream()
+                        .noneMatch(stop -> stop.isActive() && stop.covers(chunk) && ofThisStand(stop))
+                : TimeStopState.getClientDisplayInstance(chunk).stream().noneMatch(BlackHoleRuntime::ofThisStand);
+    }
+
+    private static boolean ofThisStand(TimeStopState.Instance stop) {
+        return stop.standTypeId().filter(TheWorldOverHeavenAddon.STAND_ID::equals).isPresent();
+    }
+
+    /** The hole's steps in one tick: the fast and slow time of others does not reach it. */
+    private static float pace(ActiveHole state) {
+        var time = TimeFields.sample(state.level, state.hole.blockPosition(), state.hole,
+                EntityTimeRates.Channel.ENTITY_TICK);
+        return time.source() == null || time.source().getNamespace().equals(TheWorldOverHeavenAddon.MOD_ID)
+                || !TwohConfig.timeImmunity() ? time.effectiveRate() : 1.0F;
     }
 
     public static @Nullable Refusal preview(ServerPlayer owner, BlackHoleAim.Target target) {
@@ -177,8 +202,7 @@ public final class BlackHoleRuntime {
         FIELDS.computeIfAbsent(level, ignored -> new FieldIndex()).add(state);
         state.send("OPEN", "", target, List.of());
         state.transport.flush(state);
-        state.hud(true);
-        LOGGER.info("Black hole opened by {} at {} in {}", owner.getGameProfile().getName(), hole.position(),
+        OverwriteLog.line("Black hole opened by {} at {} in {}", owner.getGameProfile().getName(), hole.position(),
                 level.dimension().location());
         return null;
     }
@@ -211,11 +235,19 @@ public final class BlackHoleRuntime {
         return false;
     }
 
-    /** Ends active and collapsing holes in the rewind region, and one whose entity left earlier in this tick. */
-    public static Set<UUID> zeroInRegion(ServerLevel level, AABB region) {
+    /**
+     * Ends active and collapsing holes in the rewind region, and one whose entity left earlier in this tick, as far as this
+     * Return to Zero may, see {@link ZeroingContest}.
+     */
+    public static Set<UUID> zeroInRegion(ServerLevel level, AABB region, LivingEntity requiem) {
         Set<UUID> authors = new LinkedHashSet<>();
         for (ActiveHole state : List.copyOf(ACTIVE.values())) {
-            if (state.level == level && region.contains(state.hole.position()) && zero(state.hole)) {
+            Vec3 centre = state.hole.position();
+            double range = state.range();
+            if (state.level == level && region.contains(centre)
+                    && ZeroingContest.mayStop(requiem, state.owner.getUUID(),
+                            () -> ZeroingContest.reaches(requiem, box -> box.distanceToSqr(centre) <= range * range))
+                    && zero(state.hole)) {
                 authors.add(state.owner.getUUID());
             }
         }
@@ -230,7 +262,7 @@ public final class BlackHoleRuntime {
             return new Refusal("ALREADY_OPEN");
         }
         ServerLevel level = owner.serverLevel();
-        if (TwohConfig.value(TwohConfig.OVERWRITE_BLOCKED_DIMENSIONS).contains(level.dimension().location().toString())) {
+        if (TwohConfig.overwriteBlocked(level)) {
             return new Refusal("DIMENSION_BLOCKED");
         }
         Vec3 centre = target.centre();
@@ -254,11 +286,6 @@ public final class BlackHoleRuntime {
         return owner.isAlive() && owner.level() == level && TheWorldOverHeavenAddon.isTwoh(owner)
                 && stand.isAlive() && stand.level() == level && stand.getUser() == owner
                 && StandPower.get(owner).getSummonedStandEntity() == stand;
-    }
-
-    public static long drainPerSecond(ServerPlayer owner) {
-        var state = find(owner);
-        return state == null || state.hole.ending() ? 0 : state.nextPayment().souls();
     }
 
     public static @Nullable rotp.addons.twoh.net.OverwriteWire.Process pageProcess(ServerPlayer owner) {
@@ -309,8 +336,7 @@ public final class BlackHoleRuntime {
             return;
         }
         state.lastTick = now;
-        state.fractionalSteps += Math.min(EntityTimeRates.MAX_RATE,
-                EntityTimeRates.rate(EntityTimeRates.Channel.ENTITY_TICK, hole));
+        state.fractionalSteps += pace(state);
         int steps = (int) state.fractionalSteps;
         state.fractionalSteps -= steps;
         for (int step = 0; step < steps && find(state.owner) == state; step++) {
@@ -330,7 +356,6 @@ public final class BlackHoleRuntime {
                     return;
                 }
                 state.carry = payment.carry();
-                state.hud(true);
             }
             if (hole.age() % DAMAGE_INTERVAL == 0) {
                 state.pulseTick = now + 1;
@@ -458,7 +483,6 @@ public final class BlackHoleRuntime {
         state.lastTick = state.level.getGameTime();
         state.send("COLLAPSE", "", null, List.of());
         state.sound("collapse");
-        state.hud(false);
     }
 
     private static void finish(ActiveHole state, EndKind kind) {
@@ -485,14 +509,11 @@ public final class BlackHoleRuntime {
         }
         state.transport.end(state, kind.name());
         state.send("END", kind.name(), code, null, List.of());
-        if (!state.hole.ending()) {
-            state.hud(false);
-        }
         StandPower power = StandPower.get(state.owner);
         if (power != null && TheWorldOverHeavenAddon.isTwoh(state.owner)) {
             power.setAbilityCooldown(ABILITY, COOLDOWN);
         }
-        LOGGER.info("Black hole ended by {} at {} ({}, {} ticks, {} blocks)", state.owner.getGameProfile().getName(),
+        OverwriteLog.line("Black hole ended by {} at {} ({}, {} ticks, {} blocks)", state.owner.getGameProfile().getName(),
                 state.hole.position(), kind, state.hole.age(), state.terrain.removed());
         if (!state.hole.isRemoved()) {
             state.hole.discard();
@@ -747,7 +768,7 @@ public final class BlackHoleRuntime {
         }
 
         boolean frozen() {
-            return level.getData(ModDataAttachmentTypes.TIME_STOP.get()).isTimeStopped(hole);
+            return TimeStopState.shouldFreezeOnServer(hole);
         }
 
         double captureRadius() {
@@ -759,8 +780,7 @@ public final class BlackHoleRuntime {
         }
 
         void swallowed(Entity entity, Vec3 pos, String kind) {
-            TwohRewindJournal.recordEntity(level, entity.getUUID(),
-                    TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES));
+            TwohRewindJournal.recordEntity(level, entity, TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES), owner.getUUID());
             recordSwallow(pendingSwallow, pos, kind);
         }
 
@@ -808,14 +828,6 @@ public final class BlackHoleRuntime {
 
         private TwohOvertimePricing.Payment nextPayment() {
             return quote(owner, TwohConfig.value(TwohConfig.BLACK_HOLE_SOULS_PER_SECOND), carry);
-        }
-
-        private void hud(boolean active) {
-            boolean realmPrice = active && RealmPricing.processFactor(owner) != 1.0;
-            PacketDistributor.sendToPlayer(owner, new TwohOvertimePayload(TwohOvertimePayload.Kind.BLACK_HOLE,
-                    active, hole.age() / TICKS_PER_SECOND, active ? nextPayment().souls() : 0,
-                    0, 0, realmPrice, TwohSoulEnergy.get(owner), 0));
-            TwohPayloads.sendSoul(owner, TwohSoulEnergy.get(owner), 0);
         }
 
         private void sound(String cue) {

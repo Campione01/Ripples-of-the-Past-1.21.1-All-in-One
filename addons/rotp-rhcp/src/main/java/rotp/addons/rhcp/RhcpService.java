@@ -5,6 +5,9 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.impl.powers.hamon.abilities.HamonOverdriveBarrageAbility;
@@ -302,17 +305,22 @@ public final class RhcpService {
         return potency > 0 ? 0.2D * potency : -0.88D;
     }
 
+    private static AABB sourceBox(LivingEntity center, double range) {
+        return center.getBoundingBox().inflate(
+                range * StandUserSize.stand(center).moveSizeScale());
+    }
+
     private static List<LightningBolt> sourceLightning(LivingEntity center) {
         return center.level().getEntitiesOfClass(
                 LightningBolt.class,
-                center.getBoundingBox().inflate(LIGHTNING_RANGE),
+                sourceBox(center, LIGHTNING_RANGE),
                 Entity::isAlive);
     }
 
     private static List<LivingEntity> sourceHolders(LivingEntity center) {
         return center.level().getEntitiesOfClass(
                 LivingEntity.class,
-                center.getBoundingBox().inflate(SOURCE_RANGE),
+                sourceBox(center, SOURCE_RANGE),
                 living -> living.isAlive()
                         && (generatesEnergy(living.getMainHandItem())
                                 || generatesEnergy(living.getOffhandItem())));
@@ -327,7 +335,7 @@ public final class RhcpService {
     // that give off a signal.
     private static List<BlockPos> sourceBlocks(LivingEntity center, boolean first) {
         Level level = center.level();
-        AABB area = center.getBoundingBox().inflate(SOURCE_RANGE);
+        AABB area = sourceBox(center, SOURCE_RANGE);
         BlockPos min = BlockPos.containing(
                 area.minX + 0.001D, area.minY + 0.001D, area.minZ + 0.001D);
         BlockPos max = BlockPos.containing(
@@ -350,6 +358,16 @@ public final class RhcpService {
     // 1.16 RHCPRecharge.getSignalFromBlock: the strongest signal the block
     // gives off to any side.
     private static float signal(Level level, BlockPos pos) {
+        if (!level.isClientSide()) {
+            // A conducting block also asks its four horizontal neighbors for direct power.
+            var chunks = level.getChunkSource();
+            int x = pos.getX(), z = pos.getZ();
+            if (chunks.getChunkNow(x >> 4, z >> 4) == null
+                    || (x & 15) == 0 && chunks.getChunkNow((x - 1) >> 4, z >> 4) == null
+                    || (x & 15) == 15 && chunks.getChunkNow((x + 1) >> 4, z >> 4) == null
+                    || (z & 15) == 0 && chunks.getChunkNow(x >> 4, (z - 1) >> 4) == null
+                    || (z & 15) == 15 && chunks.getChunkNow(x >> 4, (z + 1) >> 4) == null) return 0;
+        }
         int signal = 0;
         for (Direction direction : Direction.values()) {
             signal = Math.max(signal, level.getSignal(pos, direction));
@@ -518,7 +536,8 @@ public final class RhcpService {
                 ActionTargetRange.standPerformer(user),
                 user.level(),
                 pos,
-                ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ);
+                ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ
+                        * Mth.square(StandUserSize.stand(user).reachScale()));
     }
 
     // Minecraft's GameRenderer.pick. The user and RHCP are not picked: the
@@ -710,24 +729,30 @@ public final class RhcpService {
         }
         ServerLevel level = player.serverLevel();
         BlockPos pos = stand.blockPosition();
-        float range = 1.5F;
+        float size = StandUserSize.of(stand).moveSizeScale();
+        float range = 1.5F * size;
         boolean breaks = JojoModUtil.breakingBlocksEnabled(level, stand);
+        BlockPos partialHit = null;
         if (!(level.getBlockState(pos).getBlock() instanceof TntBlock)) {
             Vec3 center = Vec3.atCenterOf(pos);
             DamageSource blast = level.damageSources().explosion(null, null);
             for (Entity entity : level.getEntities(
                     stand, new AABB(pos).inflate(range))) {
                 entity.hurt(blast, 0.2F * (3.0F * range * range
-                        - (float) entity.distanceToSqr(center)));
+                        - (float) entity.distanceToSqr(center)) / (size * size));
             }
-            if (breaks) {
+            if (breaks && !StandBlockBreaking.hit(level, pos, stand)) {
+                partialHit = pos;
+            } else if (breaks) {
                 level.destroyBlock(pos, false);
             }
         }
-        level.explode(null, stand.getX(), stand.getY(), stand.getZ(),
-                range / 6.0F, breaks
-                        ? Level.ExplosionInteraction.BLOCK
-                        : Level.ExplosionInteraction.NONE);
+        StandBlockBreaking.blast(stand, partialHit, () -> {
+            level.explode(null, stand.getX(), stand.getY(), stand.getZ(),
+                    range / 6.0F, breaks
+                            ? Level.ExplosionInteraction.BLOCK
+                            : Level.ExplosionInteraction.NONE);
+        });
         BlockPos previous = stand.previousConductor();
         if (previous != null && isConductor(level.getBlockState(previous))) {
             state.enterConductor(previous);
@@ -942,7 +967,7 @@ public final class RhcpService {
             target = lockedTarget(player, stand);
         }
         if (target == null) {
-            target = target(stand, MELEE_RANGE);
+            target = target(stand, meleeRange(stand));
         }
         if (target == null) {
             consume(player, energyCost, energyCost * 0.5F);
@@ -975,8 +1000,12 @@ public final class RhcpService {
         return hurt;
     }
 
+    private static double meleeRange(StandEntity stand) {
+        return MELEE_RANGE * StandUserSize.of(stand).reachScale();
+    }
+
     public static boolean inMeleeReach(StandEntity stand, LivingEntity target) {
-        return stand.distanceTo(target) <= MELEE_RANGE;
+        return stand.distanceTo(target) <= meleeRange(stand);
     }
 
     // 1.16 RHCPPunch / RHCPHeavyPunch / RHCPBarrage.onTaskSet: a held lock
@@ -1007,13 +1036,7 @@ public final class RhcpService {
             target.hurt(
                     standAttack(stand, player),
                     0.3F + 0.1F * Math.max(0, potency - 1));
-            target.addEffect(new MobEffectInstance(
-                    MobEffects.MOVEMENT_SLOWDOWN,
-                    10 + potency * 4,
-                    Math.min(3, potency - 1),
-                    false,
-                    true,
-                    true));
+            slowOnHit(target, potency);
         }
         // 1.16 RHCPComboPunch.punchEntity: above potency 3 the combo locks on
         // for 20 ticks (getTargetHit). The heavy's hit is the port's
@@ -1032,6 +1055,16 @@ public final class RhcpService {
             EntityActionAbility.onHitByHeavyAttack(target);
         }
         emitElectricParticles(player.serverLevel(), stand, hurt ? 10 : 3);
+    }
+
+    static void slowOnHit(LivingEntity target, int potency) {
+        target.addEffect(new MobEffectInstance(
+                MobEffects.MOVEMENT_SLOWDOWN,
+                10 + potency * 4,
+                Math.min(3, potency - 1),
+                false,
+                true,
+                true));
     }
 
     /**
@@ -1285,14 +1318,15 @@ public final class RhcpService {
     public static void evadeProjectiles(
             ServerPlayer player, RhcpStandEntity stand) {
         Vec3 center = stand.getBoundingBox().getCenter();
+        float size = StandUserSize.of(stand).reachScale();
         Projectile nearest = null;
         for (Projectile projectile : stand.level().getEntitiesOfClass(
                 Projectile.class,
-                stand.getBoundingBox().inflate(2.0D),
+                stand.getBoundingBox().inflate(2.0D * size),
                 projectile -> (isStandProjectile(projectile)
                                 || integratedStandOwner(projectile) != null)
                         && isEnemyProjectile(stand, projectile)
-                        && center.distanceToSqr(projectile.position())
+                        && center.distanceToSqr(projectile.position()) / (size * size)
                                 < projectileEvadeRadiusSqr(projectile
                                         .getDeltaMovement().lengthSqr()))) {
             if (nearest == null
@@ -1338,7 +1372,7 @@ public final class RhcpService {
     public static boolean evadableProjectileNear(RhcpStandEntity stand) {
         return !stand.level().getEntitiesOfClass(
                 Projectile.class,
-                stand.getBoundingBox().inflate(2.0D),
+                stand.getBoundingBox().inflate(2.0D * StandUserSize.of(stand).reachScale()),
                 projectile -> projectile instanceof ModdedProjectileEntity modded
                                 && modded.standDamage()
                                 && modded.canBeEvaded(stand)
@@ -1724,16 +1758,16 @@ public final class RhcpService {
         // a living task target and a last punch that dealt damage: no power,
         // conductor or reach gate, and what the battery lacks comes out of
         // stamina (consume, RHCPEntity.consumeEnergy :224-226).
-        if (stand == null || stand.lastHeavyDamage() <= 0.0F
-                || !(entity instanceof LivingEntity target)
-                || !target.isAlive()) {
+        if (stand == null || stand.lastHeavyDamage() <= 0.0F || entity == null
+                || !(TargetContacts.owner(entity) instanceof LivingEntity target)
+                || !target.isAlive()
+                || entity != target && TargetContacts.byId(player.level(), entity.getId()) != entity) {
             return false;
         }
         int potency = state.potency();
-        float damage = 0.3F + (potency > 3 ? 0.1F
-                : potency > 2 ? 0.043F : potency > 1 ? 0.02F : 0.0F);
+        float damage = electrocuteDamage(potency);
         DamageUtil.hurtThroughInvulTicks(
-                target, standAttack(stand, player), damage);
+                entity, standAttack(stand, player), damage);
         target.addEffect(new MobEffectInstance(
                 ModStatusEffects.IMMOBILIZE, 2, 0, false, false, true));
         consume(player, electrocuteEnergyCost(potency), 0.0F);
@@ -1770,6 +1804,11 @@ public final class RhcpService {
         target.teleportTo(spot.x, spot.y, spot.z);
         target.setDeltaMovement(Vec3.ZERO);
         sync(player);
+    }
+
+    static float electrocuteDamage(int potency) {
+        return 0.3F + (potency > 3 ? 0.1F
+                : potency > 2 ? 0.043F : potency > 1 ? 0.02F : 0.0F);
     }
 
     // 1.16 RHCPElectrocuteTarget.standTickRecovery :90: consumeEnergy(1.0 +
@@ -1810,16 +1849,17 @@ public final class RhcpService {
         if (strength <= 0) {
             return;
         }
+        float size = StandUserSize.of(stand).moveSizeScale();
         for (LivingEntity living : player.serverLevel().getEntitiesOfClass(
                 LivingEntity.class,
-                stand.getBoundingBox().inflate(16.0D),
+                stand.getBoundingBox().inflate(16.0D * size),
                 entity -> entity.isAlive()
                         && canSeeStands(entity)
                         && entity.hasLineOfSight(stand)
                         && entity != player
                         && entity != stand)) {
             living.addEffect(new MobEffectInstance(MobEffects.BLINDNESS,
-                    flashBlindnessTicks(stand.distanceTo(living), strength),
+                    flashBlindnessTicks(stand.distanceTo(living) / size, strength),
                     0, true, true, false));
             if (!(living instanceof Player)
                     && !(living instanceof StandEntity)) {

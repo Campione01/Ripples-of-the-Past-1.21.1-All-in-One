@@ -18,6 +18,7 @@ import rotp.addons.tusk.client.TuskSceneIndex;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.util.ExecutionCombatMotion;
 import rotp.addons.tusk.util.ExecutionCombatTiming;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 /**
  * 0.8.0 ExecutionTargetFacing: the client keeps the combat execution's victim turned to the drill (the server does
@@ -57,6 +58,9 @@ public final class ExecutionTargetFacing {
                 continue;
             }
             TARGETS.add(victim);
+            if (TimeStopState.shouldFreezeClientEntity(victim)) {
+                continue;
+            }
             Vec3 forward = Vec3.directionFromRotation(0.0F, stand.getExecutionFacingForCombat(1.0F));
             Vec3 point = ExecutionCombatMotion.strikingEye(ExecutionCombatMotion.belly(victim), forward);
             Vec3 aim = point.subtract(victim.getEyePosition());

@@ -35,7 +35,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.DimensionDataStorage;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -45,6 +44,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.net.BlackHoleFxPayload;
 import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.core.api.history.HistorySession;
@@ -53,7 +53,6 @@ import rotp.core.api.history.RewindTransaction;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
-import rotp.core.api.history.event.WorldRewindEvent;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModGamerules;
 import rotp.core.powersystem.PowerClass;
@@ -72,10 +71,10 @@ public final class BlackHoleRewindGameTests {
     private BlackHoleRewindGameTests() {}
 
     @GameTest(template = "empty", batch = "twohBlackHoleWholeWorldRewind", timeoutTicks = 60)
-    public static void wholeWorldRewindKeepsThePitAndRevertsSurroundingTerrain(GameTestHelper helper) {
+    public static void wholeWorldRewindKeepsTheHoleAndItsPitAndRevertsSurroundingTerrain(GameTestHelper helper) {
         Scene scene = new Scene(helper, new BlockPos(1, 5, 1));
         var opened = WorldHistory.openWholeWorld(scene.level.getServer(),
-                WholeWorldRequest.of(TheWorldOverHeavenAddon.id("gametest_black_hole_rewind"), null));
+                WholeWorldRequest.of(ResourceLocation.fromNamespaceAndPath("rotp_zkq", "bites_the_dust"), null));
         helper.assertTrue(opened.opened(), "The black hole's whole-world history was refused: " + opened.refusal());
         scene.session = opened.session();
         helper.runAfterDelay(2, () -> {
@@ -89,10 +88,9 @@ public final class BlackHoleRewindGameTests {
         helper.runAfterDelay(16, () -> {
             scene.assertTornOnce();
             helper.assertTrue(WorldHistory.runAtSafePoint(scene.level.getServer(), () -> {
-                // BTD honors the mark's time immunities. Leave the live hole to its own rewind listener.
+                // The fixture's owner is in no player list. The hole is named by nobody: its own rule keeps it.
                 var request = RewindRequest.EVERYTHING.respectingTimeImmunities()
-                        .leaving(scene.owner.getUUID(), scene.hole.getUUID(),
-                                StandPower.get(scene.owner).getSummonedStandEntity().getUUID());
+                        .leaving(scene.owner.getUUID(), StandPower.get(scene.owner).getSummonedStandEntity().getUUID());
                 applied[0] = scene.session.prepareRewind(request);
                 applied[0].run();
             }), "Could not queue the whole-world rewind");
@@ -101,13 +99,12 @@ public final class BlackHoleRewindGameTests {
             helper.assertTrue(applied[0] != null && applied[0].committed()
                             && applied[0].summary().blocksRestored() > 0,
                     "The whole-world rewind did not commit an ordinary block restoration");
-            helper.assertTrue(scene.holeWasOpenAtPre, "The hole was already gone at the pre-commit event");
             scene.verifyRewind("Whole-world rewind");
         });
     }
 
     @GameTest(template = "empty", batch = "twohBlackHoleMandomRewind", timeoutTicks = 190)
-    public static void mandomRewindKeepsThePitAndRevertsSurroundingTerrain(GameTestHelper helper) {
+    public static void mandomRewindKeepsTheHoleAndItsPitAndRevertsSurroundingTerrain(GameTestHelper helper) {
         if (!ModList.get().isLoaded(MANDOM)) {
             helper.assertTrue(!Boolean.getBoolean(REQUIRE_MANDOM), "Native Mandom fixture requires rotp_mandom");
             helper.succeed();
@@ -155,14 +152,12 @@ public final class BlackHoleRewindGameTests {
         private final TwohRewindJournal previousJournal;
         private final Consumer<BlockEvent.NeighborNotifyEvent> onNeighbors = this::onNeighbors;
         private final Consumer<EntityJoinLevelEvent> onEntityJoin = this::onEntityJoin;
-        private final Consumer<WorldRewindEvent.Pre> onPre = this::onPre;
         private final RecordingPlayer owner;
         private WholeWorldSession session;
         private FakePlayer mandomUser;
         private BlackHoleEntity hole;
         private int airNotifications;
         private int spawnedLootOrDebris;
-        private boolean holeWasOpenAtPre;
 
         private Scene(GameTestHelper helper, BlockPos relativePit) {
             this.helper = helper;
@@ -179,7 +174,6 @@ public final class BlackHoleRewindGameTests {
             helper.testInfo.addListener(this);
             NeoForge.EVENT_BUS.addListener(onNeighbors);
             NeoForge.EVENT_BUS.addListener(onEntityJoin);
-            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, onPre);
             storage.set(TwohRewindJournal.DATA_NAME, TwohRewindJournal.FACTORY.constructor().get());
             helper.assertTrue(level.getGameRules().getBoolean(ModGamerules.BREAK_BLOCKS),
                     "The fixture requires stand block breaking");
@@ -197,6 +191,7 @@ public final class BlackHoleRewindGameTests {
             mandomUser.setInvulnerable(true);
             mandomUser.setPos(Vec3.atCenterOf(pit).add(8, 0, 0));
             level.addNewPlayer(mandomUser);
+            TwohTestIsolation.of(helper).guard(mandomUser);
             var type = JojoRegistries.DEFAULT_STANDS_REG.get(ResourceLocation.fromNamespaceAndPath(MANDOM, "mandom"));
             helper.assertTrue(type != null, "The native Mandom stand type is missing");
             PowerClass.STAND.attachGet(mandomUser).setStand(type);
@@ -241,18 +236,22 @@ public final class BlackHoleRewindGameTests {
             helper.assertTrue(level.getBlockState(pit).isAir(),
                     source + " restored the exempt black hole pit to " + level.getBlockState(pit));
             helper.assertTrue(airNotifications > 0, "The rip bypassed the normal block neighbor update");
-            helper.assertTrue(hole.isRemoved() && BlackHoleRuntime.find(owner) == null,
-                    source + " did not end the intersecting black hole after commit");
-            helper.assertTrue(owner.packets.stream().anyMatch(packet -> packet.holeId() == hole.getId()
-                            && packet.phase().equals("END") && packet.endKind().equals("FIZZLE")),
-                    source + " did not send a FIZZLE end for the intersecting hole");
+            assertOpen(source);
+            int age = hole.age();
             helper.runAfterDelay(5, () -> {
-                helper.assertTrue(level.getBlockState(pit).isAir() && level.getBlockState(control) == CONTROL_AT_MARK,
-                        "An old terrain task changed the pit or its surroundings after rewind");
-                helper.assertTrue(debrisAtPit() == 1, "The rewind emitted a second block debris cue");
+                assertOpen(source);
+                helper.assertTrue(hole.age() > age, "After " + source + " the hole is there and does not go on");
+                helper.assertTrue(level.getBlockState(pit).isAir() && debrisAtPit() == 1,
+                        "The hole or " + source + " put something back into the pit");
                 assertNoLootOrWorldDebris();
                 helper.succeed();
             });
+        }
+
+        private void assertOpen(String source) {
+            helper.assertTrue(!hole.isRemoved() && BlackHoleRuntime.find(owner) != null
+                            && owner.packets.stream().noneMatch(packet -> packet.phase().equals("END")),
+                    source + " ended the black hole");
         }
 
         private long debrisAtPit() {
@@ -281,16 +280,9 @@ public final class BlackHoleRewindGameTests {
             }
         }
 
-        private void onPre(WorldRewindEvent.Pre event) {
-            if (event.getSession() == session && hole != null) {
-                holeWasOpenAtPre = !hole.isRemoved() && BlackHoleRuntime.find(owner) != null;
-            }
-        }
-
         private void close() {
             NeoForge.EVENT_BUS.unregister(onNeighbors);
             NeoForge.EVENT_BUS.unregister(onEntityJoin);
-            NeoForge.EVENT_BUS.unregister(onPre);
             if (session != null) session.close();
             if (hole != null) BlackHoleRuntime.zero(hole);
             if (mandomUser != null) mandomUser.discard();

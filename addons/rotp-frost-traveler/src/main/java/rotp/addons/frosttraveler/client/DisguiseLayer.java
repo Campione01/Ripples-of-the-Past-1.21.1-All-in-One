@@ -4,12 +4,19 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
+import javax.annotation.Nullable;
+
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.logging.LogUtils;
 
+import org.slf4j.Logger;
 import rotp.addons.frosttraveler.item.DisguiseData;
 import rotp.addons.frosttraveler.state.CreamStarterService;
+import rotp.core.api.client.render.ClothesLook;
+import rotp.core.api.client.render.ClothesLookPolicies;
+import rotp.core.api.client.render.WornPose;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.HumanoidModel;
@@ -35,6 +42,7 @@ import net.minecraft.world.entity.LivingEntity;
 public final class DisguiseLayer extends RenderLayer<
         AbstractClientPlayer,
         PlayerModel<AbstractClientPlayer>> {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final Map<ResourceLocation, EntityVisual>
             ENTITY_VISUALS = new HashMap<>();
     private static final java.util.Set<ResourceLocation>
@@ -79,13 +87,7 @@ public final class DisguiseLayer extends RenderLayer<
                     player,
                     poseStack,
                     buffer,
-                    packedLight,
-                    limbSwing,
-                    limbSwingAmount,
-                    partialTick,
-                    ageInTicks,
-                    netHeadYaw,
-                    headPitch);
+                    packedLight);
             return;
         }
         EntityVisual visual =
@@ -120,18 +122,31 @@ public final class DisguiseLayer extends RenderLayer<
                                         .orElse(null)) != null);
     }
 
-    private void renderPlayerDisguise(
-            DisguiseData data,
-            AbstractClientPlayer wearer,
-            PoseStack poseStack,
-            MultiBufferSource buffer,
-            int packedLight,
-            float limbSwing,
-            float limbSwingAmount,
-            float partialTick,
-            float ageInTicks,
-            float netHeadYaw,
-            float headPitch) {
+    /**
+     * The wearer's own clothes never show on the disguise: another player's look wears that player's, as this client sees
+     * him wear them, and a creature's wears none. The wearer still sees his own arm in first person.
+     */
+    @Nullable
+    static ClothesLook clothesLook(
+            LivingEntity wearer, boolean firstPerson) {
+        if (!(wearer instanceof AbstractClientPlayer player)
+                || !canRender(player, 1.0F)) {
+            return null;
+        }
+        DisguiseData data =
+                CreamStarterService.equippedDisguise(player);
+        if (data.targetUuid().isEmpty()) {
+            return firstPerson ? null : ClothesLook.NONE;
+        }
+        PlayerSkin arms = firstPerson
+                ? player.getSkin()
+                : playerSkin(data);
+        return ClothesLook.ofPlayer(
+                data.targetUuid().get(),
+                arms.model() == PlayerSkin.Model.SLIM);
+    }
+
+    private static PlayerSkin playerSkin(DisguiseData data) {
         UUID uuid = data.targetUuid().orElseThrow();
         GameProfile profile = data.capturedProfile()
                 .map(captured -> captured.gameProfile())
@@ -143,23 +158,25 @@ public final class DisguiseLayer extends RenderLayer<
                 : null;
         boolean hasCapturedTextures =
                 !profile.getProperties().get("textures").isEmpty();
-        PlayerSkin skin = hasCapturedTextures || playerInfo == null
+        return hasCapturedTextures || playerInfo == null
                 ? minecraft.getSkinManager().getInsecureSkin(profile)
                 : playerInfo.getSkin();
+    }
+
+    private void renderPlayerDisguise(
+            DisguiseData data,
+            AbstractClientPlayer wearer,
+            PoseStack poseStack,
+            MultiBufferSource buffer,
+            int packedLight) {
+        PlayerSkin skin = playerSkin(data);
         PlayerModel<AbstractClientPlayer> model =
                 skin.model() == PlayerSkin.Model.SLIM
                         ? slimModel
                         : normalModel;
-        getParentModel().copyPropertiesTo(model);
+        WornPose.copyToBody(wearer, getParentModel(), model);
         setAllVisible(model);
-        model.prepareMobModel(wearer, limbSwing, limbSwingAmount, partialTick);
-        model.setupAnim(
-                wearer,
-                limbSwing,
-                limbSwingAmount,
-                ageInTicks,
-                netHeadYaw,
-                headPitch);
+        ClothesLookPolicies.hideCoveredOuterLayer(model);
         VertexConsumer vertices = buffer.getBuffer(
                 RenderType.entityTranslucent(skin.texture()));
         FrostTravelerMaskRenderDiagnostics.CountingVertexConsumer
@@ -173,7 +190,7 @@ public final class DisguiseLayer extends RenderLayer<
                         wearer, 0.0F));
         FrostTravelerMaskRenderDiagnostics.recordPlayerSubmission(
                 wearer,
-                uuid,
+                data.targetUuid().orElseThrow(),
                 model,
                 skin.texture(),
                 countingVertices.geometrySnapshot());
@@ -334,6 +351,7 @@ public final class DisguiseLayer extends RenderLayer<
             ENTITY_VISUALS.put(typeId, visual);
             return visual;
         } catch (RuntimeException | LinkageError exception) {
+            LOGGER.warn("{} cannot be drawn as a disguise", typeId, exception);
             REJECTED_TYPES.add(typeId);
             return null;
         }

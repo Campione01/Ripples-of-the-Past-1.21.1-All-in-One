@@ -10,6 +10,7 @@ import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import com.google.gson.JsonElement;
 
+import rotp.addons.emperor.EmperorAddon;
 import rotp.addons.emperor.action.EmperorSummonAction;
 import rotp.addons.emperor.entity.EmperorStandEntity;
 import rotp.addons.emperor.item.EmperorItem;
@@ -43,6 +44,7 @@ public final class EmperorStandType extends EntityStandType {
                     && super.onTrySummon(user, standPower);
         }
         if (!player.level().isClientSide()) {
+            EmperorAddon.modeState(player).flight().reset(player);
             EmperorItem.purgeAll(player);
         }
         if (!super.onTrySummon(user, standPower)) {
@@ -110,7 +112,7 @@ public final class EmperorStandType extends EntityStandType {
     }
 
     // an empty hand whose arm is still attached, main hand first
-    private static InteractionHand gunHand(Player player) {
+    public static InteractionHand gunHand(Player player) {
         for (InteractionHand hand : InteractionHand.values()) {
             if (player.getItemInHand(hand).isEmpty()
                     && !LivingHandUseBlockers.isBlocked(player, hand)) {
@@ -129,6 +131,7 @@ public final class EmperorStandType extends EntityStandType {
                     instanceof EmperorStandEntity controller) {
                 controller.clearTarget();
             }
+            EmperorAddon.modeState(player).flight().reset(player);
             EmperorItem.purgeAll(player);
         }
         super.forceUnsummon(user, standPower);

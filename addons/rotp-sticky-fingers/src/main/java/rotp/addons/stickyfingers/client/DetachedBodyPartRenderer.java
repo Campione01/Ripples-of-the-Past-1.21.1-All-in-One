@@ -9,16 +9,12 @@ import javax.annotation.Nullable;
 
 import org.joml.Matrix3f;
 
-import rotp.core.client.entityrender.stand.StandVisualContext;
-import rotp.core.client.rendertype.AlphaMultiBufferSource;
-import rotp.core.client.rendertype.ModRenderTypes;
-import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.api.client.render.BodyPartLayers;
+import rotp.core.api.client.render.ClothesLookPolicies;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 
-import rotp.addons.stickyfingers.StickyFingersAddon;
 import rotp.addons.stickyfingers.entity.DetachedBodyPartEntity;
 import rotp.addons.stickyfingers.mixin.client.AgeableListModelAccessor;
 import rotp.addons.stickyfingers.mixin.client.LivingEntityRendererScaleInvoker;
@@ -38,6 +34,7 @@ import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
@@ -50,7 +47,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.player.PlayerModelPart;
 
 public final class DetachedBodyPartRenderer
         extends EntityRenderer<DetachedBodyPartEntity> {
@@ -69,7 +65,7 @@ public final class DetachedBodyPartRenderer
             DetachedBodyPartEntity entity) {
         LivingEntity target = entity.resolveTarget();
         if (target instanceof AbstractClientPlayer player) {
-            return player.getSkin().texture();
+            return ClothesLookPolicies.shownSkin(player).texture();
         }
         if (target != null) {
             return rendererTexture(target);
@@ -96,26 +92,17 @@ public final class DetachedBodyPartRenderer
             MultiBufferSource buffer,
             int packedLight) {
         beginShadow(shadowScales, entity.getUUID());
-        StandVisualContext visualContext =
-                visualContext(entity, partialTick);
-        if (visualContext == null
-                || visualContext.effectiveAlpha() <= 0.0F) {
-            return;
-        }
-        MultiBufferSource alphaBuffer =
-                AlphaMultiBufferSource.wrap(
-                        buffer,
-                        visualContext.effectiveAlpha());
         LivingEntity target = entity.resolveTarget();
         boolean player = target instanceof AbstractClientPlayer;
-        boolean slim = target instanceof AbstractClientPlayer client
-                && client.getSkin().model() == PlayerSkin.Model.SLIM;
+        PlayerSkin.Model shape = target instanceof AbstractClientPlayer client
+                ? ClothesLookPolicies.shownSkin(client).model() : null;
+        boolean slim = shape == PlayerSkin.Model.SLIM;
         boolean skeleton = target instanceof AbstractSkeleton;
         model.setVisiblePart(
                 entity.getPartType(), player, slim, skeleton);
 
         LivingEntityRenderer<?, ?> ownerRenderer = target != null
-                && entityRenderDispatcher.getRenderer(target)
+                && shownRenderer(target, shape)
                         instanceof LivingEntityRenderer<?, ?> renderer
                 ? renderer : null;
         EntityModel<?> ownerModel = ownerRenderer != null
@@ -139,8 +126,8 @@ public final class DetachedBodyPartRenderer
                 poseStack.mulPose(
                         Axis.ZP.rotationDegrees(spin * 0.5F));
             }
-            VertexConsumer vertices = alphaBuffer.getBuffer(
-                    ModRenderTypes.standTranslucent(
+            VertexConsumer vertices = buffer.getBuffer(
+                    RenderType.entityCutoutNoCull(
                             getTextureLocation(entity)));
             if (ownerParts.isEmpty()) {
                 model.render(
@@ -159,6 +146,7 @@ public final class DetachedBodyPartRenderer
                         yRotation,
                         partialTick,
                         poseStack,
+                        buffer,
                         vertices,
                         packedLight);
             }
@@ -175,37 +163,8 @@ public final class DetachedBodyPartRenderer
                 yRotation,
                 partialTick,
                 poseStack,
-                alphaBuffer,
+                buffer,
                 packedLight);
-    }
-
-    @Nullable
-    private static StandVisualContext visualContext(
-            DetachedBodyPartEntity entity,
-            float partialTick) {
-        UUID detacherUuid = entity.getDetacherUuid();
-        Player detacher = detacherUuid != null
-                ? entity.level().getPlayerByUUID(detacherUuid)
-                : null;
-        StandPower power = detacher != null
-                ? StandPower.get(detacher)
-                : null;
-        StandEntity controller = power != null
-                && power.getPowerType()
-                        == StickyFingersAddon.STICKY_FINGERS.get()
-                && power.getSummonedStandEntity()
-                        instanceof StandEntity stand
-                ? stand
-                : null;
-        if (controller == null || !controller.isAlive()) {
-            return null;
-        }
-        float lifecycleAlpha = controller.clientStuff != null
-                ? controller.clientStuff.getAlpha(
-                        controller, partialTick)
-                : 1.0F;
-        return StandVisualContext.world(
-                controller, lifecycleAlpha);
     }
 
     /**
@@ -213,8 +172,9 @@ public final class DetachedBodyPartRenderer
      * supported humanoid keeps its geometry and texture layout (the port's fixed player-shaped boxes drew a zombie's left
      * limbs from an empty corner of its texture, and a skeleton's from a 64x32 texture as if it were 64x64). Arms and
      * legs get -90 degrees of pitch and lie flat at (-2, -2, 2); the head stays upright at the origin; both take the
-     * part entity's yaw and the owner renderer's scale, and flash red with the owner when it is hurt. The fixed model
-     * remains for an owner this client cannot resolve.
+     * part entity's yaw and the owner renderer's scale, and flash red with the owner when it is hurt. A humanoid's part
+     * wears what the owner wears on it. It is a piece of the owner's body, so it asks for no Stand and never fades. The
+     * fixed model remains, bare, for an owner this client cannot resolve.
      */
     private void renderOwnerParts(
             List<ModelPart> parts,
@@ -225,9 +185,11 @@ public final class DetachedBodyPartRenderer
             float yRotation,
             float partialTick,
             PoseStack poseStack,
+            MultiBufferSource buffer,
             VertexConsumer vertices,
             int packedLight) {
         Matrix3f parentTransform = new Matrix3f(poseStack.last().pose());
+        BodyPartLayers.Part worn = wornPart(entity.getPartType());
         withOwnerAge(ownerModel, target.isBaby(), () -> {
             float scale = target.getScale();
             poseStack.scale(scale, scale, scale);
@@ -239,7 +201,9 @@ public final class DetachedBodyPartRenderer
                 ModelPart part = parts.get(i);
                 // The owner's render hides detached parts; its skin-layer switches still apply here.
                 boolean showPart = i == 0
-                        || overlayShown(target, entity.getPartType(), part.visible);
+                        || (target instanceof Player
+                                ? BodyPartLayers.showsOuterLayer(target, worn)
+                                : part.visible);
                 float modelScale = youngModelPartScale(ownerModel, part);
                 renderOwnerPart(
                         part, head, showPart, yRotation,
@@ -249,6 +213,18 @@ public final class DetachedBodyPartRenderer
                     recordShadowScale(shadowScales, entity.getUUID(), shadowScale(
                             parentTransform, new Matrix3f(poseStack.last().pose()), modelScale, part));
                 }
+            }
+            if (ownerModel instanceof HumanoidModel<?>) {
+                ModelPart part = parts.get(0);
+                withOwnerPart(
+                        part, head, true, yRotation,
+                        youngModelPartScale(ownerModel, part),
+                        poseStack, () -> {
+                            part.translateAndRotate(poseStack);
+                            BodyPartLayers.render(
+                                    target, worn, poseStack, buffer, packedLight,
+                                    overlay, 0xFFFFFFFF, partialTick);
+                        });
             }
         });
     }
@@ -316,6 +292,15 @@ public final class DetachedBodyPartRenderer
             float yRotation, float modelScale,
             PoseStack poseStack, VertexConsumer vertices,
             int packedLight, int overlay) {
+        withOwnerPart(part, head, showPart, yRotation, modelScale, poseStack,
+                () -> part.render(poseStack, vertices, packedLight, overlay));
+    }
+
+    /** Runs {@code draw} with the owner's part, for that time, at the detached part's place. */
+    static void withOwnerPart(
+            ModelPart part, boolean head, boolean showPart,
+            float yRotation, float modelScale,
+            PoseStack poseStack, Runnable draw) {
         PartPose saved = part.storePose();
         float savedXScale = part.xScale;
         float savedYScale = part.yScale;
@@ -328,7 +313,7 @@ public final class DetachedBodyPartRenderer
             part.visible = showPart;
             part.setPos(head ? 0.0F : -2.0F, head ? 0.0F : -2.0F, head ? 0.0F : 2.0F);
             part.setRotation(head ? 0.0F : -Mth.HALF_PI, yRotation * Mth.DEG_TO_RAD, 0.0F);
-            part.render(poseStack, vertices, packedLight, overlay);
+            draw.run();
         } finally {
             part.loadPose(saved);
             part.xScale = savedXScale;
@@ -382,18 +367,23 @@ public final class DetachedBodyPartRenderer
         return List.of();
     }
 
-    private static boolean overlayShown(
-            LivingEntity target, DetachedPartType part, boolean visible) {
-        if (!(target instanceof Player player)) {
-            return visible;
-        }
-        return player.isModelPartShown(switch (part) {
-            case HEAD -> PlayerModelPart.HAT;
-            case LEFT_ARM -> PlayerModelPart.LEFT_SLEEVE;
-            case RIGHT_ARM -> PlayerModelPart.RIGHT_SLEEVE;
-            case LEFT_LEG -> PlayerModelPart.LEFT_PANTS_LEG;
-            case RIGHT_LEG -> PlayerModelPart.RIGHT_PANTS_LEG;
-        });
+    private static BodyPartLayers.Part wornPart(DetachedPartType part) {
+        return switch (part) {
+            case HEAD -> BodyPartLayers.Part.HEAD;
+            case LEFT_ARM -> BodyPartLayers.Part.LEFT_ARM;
+            case RIGHT_ARM -> BodyPartLayers.Part.RIGHT_ARM;
+            case LEFT_LEG -> BodyPartLayers.Part.LEFT_LEG;
+            case RIGHT_LEG -> BodyPartLayers.Part.RIGHT_LEG;
+        };
+    }
+
+    /** The target's own renderer, or for a player disguised as one with arms of the other width, that width's. */
+    private EntityRenderer<?> shownRenderer(
+            LivingEntity target, @Nullable PlayerSkin.Model shape) {
+        return target instanceof AbstractClientPlayer player
+                        && player.getSkin().model() != shape
+                ? entityRenderDispatcher.getSkinMap().get(shape)
+                : entityRenderDispatcher.getRenderer(target);
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

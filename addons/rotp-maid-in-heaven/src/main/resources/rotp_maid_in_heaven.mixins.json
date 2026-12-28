@@ -8,7 +8,10 @@
     "MihTaskManagerMixin",
     "MihArrowHitMixin",
     "MihArrowItemMixin",
-    "MihOwnerArrowMixin"
+    "MihOwnerArrowMixin",
+    "MihMeteoriteMixin",
+    "MihRecoveryMixin",
+    "MihStandChangeMixin"
   ],
   "client": [
     "MihTaskNameMixin"

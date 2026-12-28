@@ -2,6 +2,7 @@ package rotp.addons.cmoon.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -112,6 +113,35 @@ public final class HeartInversionGameTests {
         }
         finally {
             if (destroyTarget != null) destroyTarget.discard();
+            f.close();
+        }
+    }
+
+    /** R775 PFB-6: the player's default skin has a finisher clip of its own; cmoon_classic keeps 1.16's heavy punch. */
+    @GameTest(template = "inversion_fixture", timeoutTicks = 100)
+    public static void heartInversionPlaysTheDefaultSkinsFinisherClip(GameTestHelper helper) {
+        Fixture f = new Fixture(helper, "c0de0001-0000-4000-8000-00000000c307", "CMoonFinisherClip");
+        try {
+            f.stand.setFinisherMeter(0.6F);
+            f.power.setStamina(f.power.getMaxStamina());
+            EntityActionInstance inversion = f.pressHeavy();
+            helper.assertTrue(inversion != null && inversion.ability instanceof Ability ability
+                            && CMoonAddon.HEART_INVERSION.equals(ability.name()),
+                    "The heavy input with a charged finisher meter did not start Heart Inversion: " + inversion);
+            ResourceLocation classic = ResourceLocation.fromNamespaceAndPath(CMoonAddon.MOD_ID, "cmoon_classic");
+            List<Optional<ResourceLocation>> skins =
+                    List.of(Optional.empty(), Optional.of(CMoonAddon.C_MOON.getId()), Optional.of(classic));
+            List<String> clips = List.of("finisher", "finisher", "heavy_punch");
+            for (int i = 0; i < skins.size(); i++) {
+                f.stand.setSelectedSkin(skins.get(i));
+                String clip = inversion.getEntityAnim().name();
+                helper.assertTrue(clips.get(i).equals(clip),
+                        "Heart Inversion on skin " + skins.get(i) + " plays " + clip + ", not " + clips.get(i));
+            }
+            f.component.setAction(null, f.user, SyncType.NO_SYNC);
+            helper.succeed();
+        }
+        finally {
             f.close();
         }
     }

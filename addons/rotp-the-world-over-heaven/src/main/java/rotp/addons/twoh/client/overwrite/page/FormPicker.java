@@ -1,139 +1,108 @@
 package rotp.addons.twoh.client.overwrite.page;
 
+import static rotp.addons.twoh.client.overwrite.page.FormDraft.BLOCKS;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.ERROR;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK;
-import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_FAINT;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_SOFT;
 
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
 import org.lwjgl.glfw.GLFW;
 
-import rotp.addons.twoh.client.hud.CorpsePower;
-import rotp.addons.twoh.client.overwrite.CorpseCaps;
-import rotp.addons.twoh.client.overwrite.CorpseLimitText;
-import rotp.addons.twoh.client.overwrite.FormVariants;
-import rotp.addons.twoh.client.overwrite.ItemPricing;
-import rotp.addons.twoh.client.overwrite.OwCodes.FormKind;
-import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
-import rotp.addons.twoh.client.overwrite.OwItems;
-import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
-import rotp.addons.twoh.client.overwrite.OwQuotes;
-import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.OwText;
-import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
-import rotp.addons.twoh.overwrite.OverwriteEntityCatalogue;
-import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
+import rotp.addons.twoh.client.overwrite.line.LineControl.Choice;
+import rotp.addons.twoh.client.overwrite.line.LineControl.Option;
+import rotp.addons.twoh.client.overwrite.line.LineControl.Typed;
+import rotp.addons.twoh.client.overwrite.line.LineOffer;
+import rotp.addons.twoh.client.overwrite.page.FormDraft.Entry;
+import rotp.addons.twoh.client.overwrite.portal.WalkingPortalRenderer;
 import rotp.core.config.client.screen.PaperKit;
 
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.MobCategory;
-import net.minecraft.world.flag.FeatureFlagSet;
-import net.minecraft.world.flag.FeatureFlags;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.BaseFireBlock;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.LiquidBlock;
-import net.neoforged.fml.ModList;
 
 /**
- * The form picker (frontend brief 5.4, canon brief 8) in the Truth Page's right column: what a form change can turn its
- * source into. Items and blocks only as the server lists them for this player (ordinary items he has held, never
- * enchanted ones; a block through its item); blocks without an item (fluids, fire), creatures and objects from the
- * registries. A search over name, id and mod; seven filters; recent and pinned at hand; for an item a count from 1 to
- * its stack size and its price for that count from the shared price code, the same however many he made (P-12). What
- * the Saint's Corpse does not allow yet from this source is greyed with a lock and says what it takes
- * ({@link FormVariants}); an item made from empty space keeps to the left arm's count, scarcity and rarity.
+ * The form picker (frontend brief 5.4, canon brief 8) in the Truth Page's right column: the view of a {@link FormDraft}.
+ * A search over name, id and mod; seven filters; recent and pinned at hand; for an item a count from 1 to its stack size
+ * and its price for that count. What the Saint's Corpse does not allow yet is greyed with a lock and says what it takes; what
+ * no part would open is only greyed.
  */
-final class FormPicker {
-    static final int ALL = 0, BLOCKS = 1, FLUIDS = 2, ITEMS = 3, CREATURES = 4, OBJECTS = 5, PINNED = 6;
-    static final String[] FILTER_KEYS = {"all", "blocks", "fluids", "items", "creatures", "objects", "pinned"};
+public final class FormPicker {
+    /** The filters: every group of the draft by itself, all of them, and what he pinned or wrote last. */
+    public static final int ALL = 0, PINNED = 6;
+    public static final String[] FILTER_KEYS = {"all", "blocks", "fluids", "items", "creatures", "objects", "pinned"};
     private static final int TILE = 22;
     private static final int GAP = 2;
     private static final int COLS = 8;
+    private static final int CHIP_H = 14;
+    /** A line of what can be set about the chosen one: its count, or the buttons {@link #chips} has. */
+    private static final int SETTING_H = CHIP_H + ChipRows.GAP;
     /**
-     * Below the grid (pass H1-D4): a gap, the chosen line (13), its count or shapes (16), then the note, then the price
+     * Below the grid (pass H1-D4): a gap, the chosen line (13), one line of settings, then the note, then the price
      * and the charge (24 above the buttons); the note gets a line of its own, one line kept for it always so the grid
      * does not jump when a tile is chosen.
      */
-    static final int FOOTER = 5 + 13 + 16 + 24;
+    static final int FOOTER = 5 + 13 + SETTING_H + 24;
     static final int NOTE_MIN = 12;
+    /** The box for a time of his own: its word in every language while it is empty. */
+    private static final int SECONDS_W = 50;
 
-    /**
-     * One thing a form can become. {@code group}: BLOCKS, FLUIDS, ITEMS, CREATURES or OBJECTS. A block result with an
-     * item is priced and counted as that item ({@code itemRaw}); -1 otherwise.
-     */
-    record Entry(FormKind kind, int raw, ResourceLocation id, String name, String mod, int group, double scarcity,
-            String rarity, int maxStack, int itemRaw) {
-        String key() {
-            return kind + ":" + id;
-        }
-    }
-
-    /** What the page gives the picker: its session, its souls, and where an inscription goes. */
+    /** What the page does for the picker. */
     interface Host {
-        SessionNonce nonce();
-
-        long souls();
-
-        TargetKind targetKind();
-
-        int targetRow();
-
-        int opIndex();
-
-        /** What the change starts from; null when the target cannot be changed. */
-        @Nullable
-        FormVariants.Source source();
-
         void sound();
 
         void close();
     }
 
-    /** Recent choices and pinned ones, for this client session only (brief 5.4). */
-    private static final Set<String> RECENT_SET = new LinkedHashSet<>();
+    /**
+     * A small button below the chosen tile: its words, whether it is on, what locks it, what it does. Without a
+     * {@code press} it is the box he types a time into.
+     */
+    private record Chip(int width, Component word, boolean on, @Nullable Component lock, @Nullable Runnable press) {
+        static Chip button(Component word, boolean on, @Nullable Component lock, Runnable press) {
+            return new Chip(PageDraw.chipWidth(word, lock != null), word, on, lock, press);
+        }
+    }
+
+    /** What he pinned, by {@link Entry#key}, for this client session only (brief 5.4). */
     private static final Set<String> PINNED_SET = new LinkedHashSet<>();
-    private static final int RECENT_MAX = 16;
 
     private final Host host;
+    /** The change that is set up here; null before the first opening. */
+    @Nullable
+    private FormDraft form;
     private int filter = ALL;
     private String query = "";
     @Nullable
-    private PaperKit.Field field;
+    private PageField field;
     private final PaperScroll scroll = new PaperScroll();
-    private final List<Entry> entries = new ArrayList<>();
-    private final Map<String, ItemStack> icons = new HashMap<>();
+    /** What the filter and the search leave of the draft's entries; null when one of them has changed. */
     @Nullable
-    private Entry chosen;
-    private int count = 1;
-    /** The chosen shape's place in the catalogue's list, for a block made from a block. */
-    private int shape;
+    private List<Entry> listed;
+    /** The entries it was made of. */
+    private List<Entry> all = List.of();
+    private List<Integer> filters = List.of();
     @Nullable
-    private PaperKit.Field countField;
+    private PageField countField;
+    /** Shows what {@link FormDraft#ownTime} says and gives it what he types. */
+    @Nullable
+    private PageField secondsField;
     private final List<Runnable> clicks = new ArrayList<>();
     private final List<int[]> boxes = new ArrayList<>();
     private int gridTop;
     private int gridBottom;
     private int gridX;
+    private int gridW;
 
     private final PageHover hover;
 
@@ -143,62 +112,14 @@ final class FormPicker {
     }
 
     // ---------------------------------------------------------------------------------------------- the list
-    /** Builds the list once per opening, from what the server lists and the game's registries. */
-    void open() {
-        entries.clear();
-        icons.clear();
-        chosen = null;
-        count = 1;
-        shape = 0;
+    /** Shows this change; before the first {@link #render}. */
+    void open(FormDraft form) {
+        this.form = form;
+        listed = null;
         scroll.home();
-        Set<Integer> creatable = new java.util.HashSet<>();
-        OwItems.creatableItems().forEach(creatable::add);
-        for (int raw : creatable) {
-            Item item = BuiltInRegistries.ITEM.byId(raw);
-            if (item == Items.AIR) {
-                continue;
-            }
-            ItemStack stack = new ItemStack(item);
-            add(new Entry(FormKind.ITEM, raw, BuiltInRegistries.ITEM.getKey(item), stack.getHoverName().getString(),
-                    mod(BuiltInRegistries.ITEM.getKey(item)), ITEMS, OwItems.scarcity(FormKind.ITEM, raw),
-                    stack.getRarity().name(), stack.getMaxStackSize(), raw), stack);
-        }
-        for (Block block : BuiltInRegistries.BLOCK) {
-            Item item = block.asItem();
-            int raw = BuiltInRegistries.BLOCK.getId(block);
-            ResourceLocation id = BuiltInRegistries.BLOCK.getKey(block);
-            if (item != Items.AIR) {
-                int itemRaw = BuiltInRegistries.ITEM.getId(item);
-                if (creatable.contains(itemRaw)) {
-                    ItemStack stack = new ItemStack(item);
-                    add(new Entry(FormKind.BLOCK, raw, id, block.getName().getString(), mod(id), BLOCKS,
-                            OwItems.scarcity(FormKind.ITEM, itemRaw), stack.getRarity().name(), 1, itemRaw), stack);
-                }
-            }
-            else if (block instanceof LiquidBlock || block instanceof BaseFireBlock) {
-                ItemStack icon = block instanceof LiquidBlock
-                        ? new ItemStack(block.defaultBlockState().getFluidState().getType().getBucket())
-                        : new ItemStack(Items.FLINT_AND_STEEL);
-                add(new Entry(FormKind.BLOCK, raw, id, block.getName().getString(), mod(id), FLUIDS,
-                        OwItems.scarcity(FormKind.BLOCK, raw), "COMMON", 1, -1), icon);
-            }
-        }
-        // the server's form catalogue: no Stand bodies or ability products (its synced list), nothing it forbids
-        // or has disabled, and one kind per name (final acceptance H1-D21)
-        Set<ResourceLocation> standProducts = OwState.excludedEntityKinds();
-        var level = Minecraft.getInstance().level;
-        FeatureFlagSet enabled = level != null ? level.enabledFeatures() : FeatureFlags.DEFAULT_FLAGS;
-        Set<String> names = new HashSet<>();
-        for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
-            ResourceLocation id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
-            String name = type.getDescription().getString();
-            if (!OverwriteEntityCatalogue.formKind(type, enabled) || !offered(id, name, standProducts, names)) {
-                continue;
-            }
-            int raw = BuiltInRegistries.ENTITY_TYPE.getId(type);
-            add(new Entry(FormKind.ENTITY, raw, id, name, mod(id),
-                    type.getCategory() == MobCategory.MISC ? OBJECTS : CREATURES,
-                    OwItems.scarcity(FormKind.ENTITY, raw), "COMMON", 1, -1), ItemStack.EMPTY);
+        filters = filters(form.entries());
+        if (!filters.contains(filter)) {
+            filter = ALL;
         }
         if (field != null) {
             field.setValue(query);
@@ -206,34 +127,16 @@ final class FormPicker {
     }
 
     /**
-     * Whether a kind the catalogue accepts is offered: not a Stand product, and the first of its name (the registry
-     * lists the game's own kinds before a mod's); a later namesake is left out, as the time flow's kinds list does.
-     */
-    static boolean offered(ResourceLocation id, String name, Set<ResourceLocation> standProducts, Set<String> names) {
-        return !standProducts.contains(id) && names.add(name.strip().toLowerCase(Locale.ROOT));
-    }
-
-    private void add(Entry e, ItemStack icon) {
-        entries.add(e);
-        icons.put(e.key(), icon);
-    }
-
-    private static String mod(ResourceLocation id) {
-        return ModList.get().getModContainerById(id.getNamespace()).map(c -> c.getModInfo().getDisplayName())
-                .orElse(id.getNamespace());
-    }
-
-    /**
      * The entries a filter and a search show, in the list's order; PINNED shows the pinned first, then the recent.
      * Pure.
      */
-    static List<Entry> shown(List<Entry> all, int filter, SearchQuery query, Set<String> pinned, Set<String> recent) {
+    public static List<Entry> shown(List<Entry> all, int filter, SearchQuery query, Set<String> pinned, Set<String> recent) {
         List<Entry> out = new ArrayList<>();
         if (filter == PINNED) {
             for (Set<String> set : List.of(pinned, recent)) {
                 for (String key : set) {
                     for (Entry e : all) {
-                        if (e.key().equals(key) && !out.contains(e) && matches(e, query)) {
+                        if (e.key().equals(key) && !out.contains(e) && e.matches(query)) {
                             out.add(e);
                         }
                     }
@@ -242,190 +145,64 @@ final class FormPicker {
             return out;
         }
         for (Entry e : all) {
-            if ((filter == ALL || e.group() == filter) && matches(e, query)) {
+            if ((filter == ALL || e.group() == filter) && e.matches(query)) {
                 out.add(e);
             }
         }
         return out;
     }
 
-    private static boolean matches(Entry e, SearchQuery query) {
-        return query.isEmpty() || query.matches(e.name(), e.id().toString(), e.mod());
-    }
-
-    /** The count a stepper may hold: 1 to the stack size for an item; a block result is the shape's own count. */
-    static int clampCount(@Nullable Entry e, int wanted) {
-        if (e == null || e.kind() != FormKind.ITEM) {
-            return 1;
-        }
-        return Math.max(1, Math.min(e.maxStack(), wanted));
-    }
-
-    /** As {@link #clampCount(Entry, int)}, held to {@code cap} as well (the left arm's count for one creation). */
-    static int clampCount(@Nullable Entry e, int wanted, int cap) {
-        return Math.min(clampCount(e, wanted), Math.max(1, cap));
-    }
-
-    /** Whether an entry is a living thing as a result: a creature. */
-    static boolean living(Entry e) {
-        return e.kind() == FormKind.ENTITY && e.group() == CREATURES;
-    }
-
-    /**
-     * Why this entry cannot be made from {@code source} now, or null: a threshold of the change's variants that the
-     * parts in {@code mask} do not meet, else a scarcity or rarity past the values now (with the part that lifts it):
-     * for an item from empty space, for a creature a change ends in, and for a block or item while a change is held to
-     * what one could own. Pure.
-     */
-    @Nullable
-    static Component lockReason(@Nullable FormVariants.Source source, Entry e, CorpseCaps.Entry corpse, int mask,
-            @Nullable Limits limits) {
-        if (source == null) {
-            return null;
-        }
-        List<String> variants = FormVariants.of(source, e.kind(), living(e));
-        CorpseCaps.Need gate = CorpseCaps.lock(corpse, mask, variants);
-        if (gate != null) {
-            return gate.needs();
-        }
-        Predicate<Map<String, Double>> allows = null;
-        if (variants.contains(FormVariants.ITEM_CREATION)) {
-            allows = v -> FormVariants.creationAllows(v, e.scarcity(), e.rarity());
-        }
-        else if (variants.contains(FormVariants.CHANGE)) {
-            allows = living(e) ? v -> FormVariants.creatureChangeAllows(v, e.scarcity())
-                    : e.kind() != FormKind.ENTITY ? v -> FormVariants.ownChangeAllows(v, e.scarcity(), e.rarity())
-                    : null;
-        }
-        if (allows != null) {
-            CorpseLimitText.Unlock u = CorpseLimitText.unlock(limits, allows);
-            if (!u.allowed()) {
-                return u.reason();
+    /** The filters worth a button for these entries. */
+    public static List<Integer> filters(List<Entry> all) {
+        List<Integer> out = new ArrayList<>(List.of(ALL));
+        for (int group = BLOCKS; group < PINNED; group++) {
+            int each = group;
+            if (all.stream().anyMatch(e -> e.group() == each)) {
+                out.add(group);
             }
         }
-        return null;
-    }
-
-    /** How many of this item one creation may make from this source: the left arm's count from empty space. */
-    static int countCap(@Nullable FormVariants.Source source, Entry e, @Nullable Limits limits) {
-        if (source != FormVariants.Source.EMPTY || e.kind() != FormKind.ITEM || limits == null) {
-            return e.maxStack();
-        }
-        return FormVariants.maxCount(limits.values(), e.maxStack());
-    }
-
-    @Nullable
-    private net.minecraft.resources.ResourceLocation formId() {
-        return OwState.defs().op(host.opIndex()).map(OpDef::id).orElse(null);
-    }
-
-    @Nullable
-    private Limits limits() {
-        net.minecraft.resources.ResourceLocation id = formId();
-        return id != null ? CorpseLimitText.limits(id) : null;
-    }
-
-    @Nullable
-    private Component lockReason(Entry e) {
-        net.minecraft.resources.ResourceLocation id = formId();
-        return lockReason(host.source(), e, id != null ? CorpseCaps.of(id) : CorpseCaps.Entry.NONE, CorpsePower.mask(),
-                limits());
-    }
-
-    private int countCap(Entry e) {
-        return countCap(host.source(), e, limits());
-    }
-
-    /** The count an inscription of this entry sends: an item's chosen count, else one. */
-    private int sentCount(Entry e) {
-        return e.kind() == FormKind.ITEM ? clampCount(e, count, countCap(e)) : 1;
-    }
-
-    /** The shape an inscription of this entry sends: the chosen one for a block made from a block, else single. */
-    private int sentShape(Entry e) {
-        return shapesOffered(e) ? Math.max(0, Math.min(shape, shapes().size() - 1)) : 0;
-    }
-
-    /** The server's word on this very inscription (overwrite_quote v1 with its result), or null before it answers. */
-    @Nullable
-    private OwQuotes.Answer quote(Entry e) {
-        Minecraft mc = Minecraft.getInstance();
-        long now = mc.level != null ? mc.level.getGameTime() : 0;
-        return OwQuotes.answer(host.nonce(), OwQuotes.Key.form(host.targetKind(), host.targetRow(), host.opIndex(),
-                sentShape(e), e.kind(), e.raw(), sentCount(e)), now);
-    }
-
-    /**
-     * The price for this source: the server's quote of this very inscription once it came; before it (or with no quote
-     * channel), an item or a block with an item by the shared creation price, else the old formula.
-     */
-    private long price(Entry e) {
-        return OwQuotes.priceOr(quote(e), () -> e.itemRaw() >= 0
-                ? ItemPricing.get().creation(e.scarcity(), e.rarity(), OwItems.createdInWindow(e.itemRaw()), sentCount(e))
-                : ItemPricing.get().form(host.opIndex(), host.targetKind().name(), host.targetRow(), e.kind().name(),
-                        e.raw()));
-    }
-
-
-    // ---------------------------------------------------------------------------------------------- shapes
-    /** The catalogue's shapes of the form change (single, vein, cube1..3), in their order. */
-    private List<String> shapes() {
-        return OwState.defs().op(host.opIndex()).map(OpDef::shapes).orElse(List.of());
-    }
-
-    /** A block made from a block (not from empty space, not from a dropped item) takes a shape (Arm v5). */
-    private boolean shapesOffered(Entry e) {
-        return e.kind() == FormKind.BLOCK && host.source() == FormVariants.Source.BLOCK && shapes().size() > 1;
-    }
-
-    /** A shape's side in blocks: a cube's edge, one for the single block and the vein (its reach follows the limit). */
-    static int side(String shape) {
-        return switch (shape) {
-            case "cube1" -> 3;
-            case "cube2" -> 5;
-            case "cube3" -> 7;
-            default -> 1;
-        };
-    }
-
-    /** The largest side the Saint's Corpse allows now (the server's max_side, 1 to 7; 7 when it sets none). */
-    static int maxSide(java.util.Map<String, Double> values) {
-        return (int) Math.max(1, Math.min(7, values.getOrDefault("max_side", 7.0)));
-    }
-
-    /** Why a shape cannot be chosen now (a cube past the side his parts allow, with what lifts it), or null. Pure. */
-    @Nullable
-    static Component shapeLock(String shape, @Nullable Limits limits) {
-        int side = side(shape);
-        if (limits == null || side <= maxSide(limits.values())) {
-            return null;
-        }
-        CorpseLimitText.Unlock u = CorpseLimitText.unlock(limits, v -> maxSide(v) >= side);
-        return u.reason();
+        out.add(PINNED);
+        return out;
     }
 
     // ---------------------------------------------------------------------------------------------- drawing
-    void initFields(net.minecraft.client.gui.Font font, java.util.function.Consumer<PaperKit.Field> adder) {
-        field = new PaperKit.Field(font, Component.translatable("gui.rotp_twoh.form.search"));
+    void initFields(net.minecraft.client.gui.Font font, java.util.function.Consumer<PageField> adder) {
+        field = PageField.search(font, Component.translatable("gui.rotp_twoh.form.search"));
         field.setMaxLength(80);
-        field.setHint(Component.translatable("gui.rotp_twoh.form.search").withColor(INK_FAINT & 0xFFFFFF));
+        field.setHint(Component.translatable("gui.rotp_twoh.form.search"));
         field.setValue(query);
         field.setResponder(value -> {
             if (!value.equals(query)) {
                 query = value;
+                listed = null;
                 scroll.home();
             }
         });
         adder.accept(field);
-        countField = new PaperKit.Field(font, Component.translatable("gui.rotp_twoh.form.count"));
+        countField = PageField.value(font, Component.translatable("gui.rotp_twoh.form.count"));
         countField.setMaxLength(3);
         countField.setFilter(s -> s.isEmpty() || s.chars().allMatch(Character::isDigit));
+        if (form != null) {
+            countField.setValue(Integer.toString(form.count()));
+        }
         countField.setResponder(value -> {
-            if (!value.isEmpty()) {
-                count = chosen != null ? clampCount(chosen, Integer.parseInt(value), countCap(chosen)) : 1;
+            if (!value.isEmpty() && form != null) {
+                form.count(Integer.parseInt(value));
             }
         });
         adder.accept(countField);
+        secondsField = PageField.value(font, Component.translatable("overwrite.rotp_twoh.unit.seconds"));
+        secondsField.setResponder(text -> {
+            Typed time = form == null ? null : form.ownTime();
+            if (time != null && !time.text().equals(text)) {
+                form.ownTime(FormDraft.into(form.chosen()), text);
+                String taken = form.ownTime().text();
+                if (!taken.equals(text)) {
+                    secondsField.setValue(taken);
+                }
+            }
+        });
+        adder.accept(secondsField);
     }
 
     void hideFields() {
@@ -434,6 +211,9 @@ final class FormPicker {
         }
         if (countField != null) {
             countField.visible = false;
+        }
+        if (secondsField != null) {
+            secondsField.visible = false;
         }
     }
 
@@ -445,37 +225,23 @@ final class FormPicker {
     /** Draws the picker in the right column; returns a tooltip for the hovered tile, if any. */
     @Nullable
     List<FormattedCharSequence> render(GuiGraphics g, PageLayout l, int mouseX, int mouseY, float partialTick) {
-        Minecraft mc = Minecraft.getInstance();
         boxes.clear();
         clicks.clear();
         List<FormattedCharSequence> tip = null;
         int rx = l.rightX();
         int rw = l.rightW();
         int y = l.top() + 1;
-        PageDraw.bold(g, Component.translatable("gui.rotp_twoh.form.title"), rx, y + 4, rw, INK);
-        y += 18;
         if (field != null) {
             field.visible = true;
-            field.place(rx, y, rw - 20, PaperKit.CONTROL_HEIGHT);
+            field.place(rx, y, rw, PaperKit.CONTROL_HEIGHT);
             field.render(g, mouseX, mouseY, partialTick);
-        }
-        boolean canClear = !query.isEmpty();
-        PageDraw.button(g, Component.empty(), rx + rw - 18, y, 18, 18, canClear, canClear && in(mouseX, mouseY, rx + rw - 18,
-                y, 18, 18), null);
-        PageDraw.cross(g, rx + rw - 13, y + 5, canClear && in(mouseX, mouseY, rx + rw - 18, y, 18, 18));
-        if (canClear) {
-            click(rx + rw - 18, y, 18, 18, () -> {
-                if (field != null) {
-                    field.setValue("");
-                }
-            });
         }
         y += 21;
         ItemStack[] filterIcons = {new ItemStack(Items.COMPASS), new ItemStack(Items.GRASS_BLOCK),
             new ItemStack(Items.WATER_BUCKET), new ItemStack(Items.DIAMOND), new ItemStack(Items.ZOMBIE_SPAWN_EGG),
             new ItemStack(Items.MINECART), ItemStack.EMPTY};
-        for (int i = 0; i < FILTER_KEYS.length; i++) {
-            int fx = rx + i * 20;
+        int fx = rx;
+        for (int i : filters) {
             boolean on = filter == i;
             boolean over = in(mouseX, mouseY, fx, y, 18, 18);
             if (i < PINNED) {
@@ -491,70 +257,78 @@ final class FormPicker {
             final int f = i;
             click(fx, y, 18, 18, () -> {
                 filter = f;
+                listed = null;
                 scroll.home();
                 host.sound();
             });
+            fx += 20;
         }
-        PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.form.filter." + FILTER_KEYS[filter]),
-                rx + FILTER_KEYS.length * 20 + 3, y + 5, rw - FILTER_KEYS.length * 20 - 3, INK);
+        PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.form.filter." + FILTER_KEYS[filter]), fx + 3, y + 5,
+                rx + rw - fx - 3, INK);
         y += 21;
-        List<Entry> list = shown(entries, filter, SearchQuery.parse(query), PINNED_SET, RECENT_SET);
+        if (listed == null || all != form.entries()) {
+            all = form.entries();
+            listed = shown(all, filter, SearchQuery.parse(query), PINNED_SET, FormDraft.recent());
+        }
+        List<Entry> list = listed;
         int fy = l.bottom() - 18;
         // the chosen tile's note (its lock or the server's refusal), measured before the grid
-        Entry sel = chosen;
-        Component chosenLock = sel != null ? lockReason(sel) : null;
-        if (sel != null && chosenLock == null && shapesOffered(sel)) {
-            chosenLock = shapeLock(shapes().get(sentShape(sel)), limits());
-        }
-        OwQuotes.Answer refused = sel != null ? quote(sel) : null;
-        boolean serverRefused = refused != null && !refused.priced();
-        int noteH = chosenLock != null ? PageDraw.bandHeight(chosenLock, rw)
-                : serverRefused ? PageDraw.bandHeight(refused.state().label(), rw) : 0;
+        Entry chosen = form.chosen();
+        LineOffer offer = form.offer();
+        Component note = chosen == null ? null : note(offer);
+        int noteH = note != null ? PageDraw.bandHeight(note, rw) : 0;
         gridX = rx;
+        gridW = rw;
         gridTop = y;
-        int rows = gridRows(y, fy, noteH);
+        int cap = form.countCap();
+        List<List<Chip>> chips = chips(form);
+        int settings = (cap > 1 ? SETTING_H : 0) + (chips.isEmpty() ? 0 : chipsHeight(chips, rx, rw) + ChipRows.GAP);
+        // the footer keeps one line for them
+        int more = Math.max(0, settings - SETTING_H);
+        int rows = gridRows(y, fy - more, noteH);
         gridBottom = y + rows * (TILE + GAP) - GAP;
-        int total = (list.size() + COLS - 1) / COLS;
-        if (list.isEmpty()) {
-            Component empty = filter == ITEMS && !OwItems.creatableItems().iterator().hasNext()
-                    ? Component.translatable("gui.rotp_twoh.form.empty_items") : Component.translatable("gui.rotp_twoh.form.none");
-            PageDraw.wrap(g, empty, rx, y + 4, rw, INK_SOFT, gridBottom);
-        }
+        int columns = columns(rw);
+        int total = (list.size() + columns - 1) / columns;
+        Map<Entry, Component> locks = form.locks();
         g.enableScissor(rx - 1, gridTop, rx + rw, gridBottom);
         int start = scroll.offset() / (TILE + GAP);
-        for (int i = start * COLS; i < list.size() && i < (start + rows + 1) * COLS; i++) {
+        for (int i = start * columns; i < list.size() && i < (start + rows + 1) * columns; i++) {
             Entry e = list.get(i);
-            int gx = rx + (i % COLS) * (TILE + GAP);
-            int gy = gridTop + (i / COLS - start) * (TILE + GAP);
+            int gx = rx + (i % columns) * (TILE + GAP);
+            int gy = gridTop + (i / columns - start) * (TILE + GAP);
             boolean over = in(mouseX, mouseY, gx, gy, TILE, TILE) && mouseY < gridBottom;
-            PageDraw.tile(g, gx, gy, TILE, chosen != null && chosen.key().equals(e.key()), over);
-            ItemStack icon = icons.get(e.key());
-            if (e.kind() == FormKind.ENTITY) {
+            Component locked = locks.get(e);
+            boolean his = locked != FormDraft.NOT_HIS;
+            PageDraw.tile(g, gx, gy, TILE, chosen != null && chosen.key().equals(e.key()), over && his);
+            ResourceLocation sprite = FormDraft.sprite(e);
+            if (FormDraft.living(e)) {
                 PageDraw.typeIcon(g, e.id(), -1, gx + 3, gy + 3, false);
             }
-            else if (icon != null && !icon.isEmpty()) {
-                g.renderItem(icon, gx + 3, gy + 3);
+            else if (FormDraft.portal(e) != null) {
+                WalkingPortalRenderer.picture(g, FormDraft.portal(e), gx + 3, gy + 3);
             }
-            Component locked = lockReason(e);
+            else if (sprite != null) {
+                g.blitSprite(sprite, gx + 3, gy + 3, 16, 16);
+            }
+            else {
+                g.renderItem(form.stack(e), gx + 3, gy + 3);
+            }
             if (locked != null) {
-                // the core's "cannot use": the tile faded under paper, the lock in its corner
+                // the core's "cannot use": the tile faded under paper, and a lock in its corner where a part would open it;
+                // both over the item, which the game draws in front of the page
+                g.pose().pushPose();
+                g.pose().translate(0, 0, 300);
                 g.fill(gx + 1, gy + 1, gx + TILE - 1, gy + TILE - 1, (PageDraw.PAPER_LIGHT & 0xFFFFFF) | 0xA0000000);
-                PaperKit.glyph(g, PaperKit.Glyph.LOCK, gx + TILE - 9, gy + 1, INK_SOFT);
+                if (his) {
+                    PaperKit.glyph(g, PaperKit.Glyph.LOCK, gx + TILE - 9, gy + 1, INK_SOFT);
+                }
+                g.pose().popPose();
             }
             if (over) {
                 // dark ink on the paper, as every page tooltip (pass H1-D2: these were left white)
-                List<Component> lines = new ArrayList<>();
-                lines.add(Component.literal(e.name()));
-                lines.add(Component.literal(e.id() + " · " + e.mod()));
-                if (e.scarcity() >= 0) {
-                    lines.add(scarcityLine(e));
-                }
-                if (locked != null) {
-                    lines.add(locked);
-                }
-                tip = PageText.tip(lines);
+                tip = PageText.tip(note(e, locked));
             }
-            if (gy >= gridTop && gy + TILE <= gridBottom) {
+            if (his && gy >= gridTop && gy + TILE <= gridBottom) {
                 click(gx, gy, TILE, TILE, () -> choose(e));
             }
         }
@@ -563,81 +337,67 @@ final class FormPicker {
         PageDraw.scrollbar(g, scroll, rx + rw - PaperScroll.BAR_W, gridTop, gridBottom, false);
         y = gridBottom + 5;
         if (countField != null) {
-            countField.visible = chosen != null && chosen.kind() == FormKind.ITEM;
+            countField.visible = cap > 1;
+        }
+        if (secondsField != null) {
+            secondsField.visible = form.ownTime() != null;
         }
         if (chosen != null) {
             Entry e = chosen;
-            int cap = countCap(e);
             PageDraw.star(g, rx, y, PINNED_SET.contains(e.key()));
             click(rx - 1, y - 1, 11, 11, () -> {
                 if (!PINNED_SET.remove(e.key())) {
                     PINNED_SET.add(e.key());
                 }
+                listed = null;
                 host.sound();
             });
-            PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.form.chosen", e.name()), rx + 12, y,
-                    rw - 12 - 80, INK);
-            if (e.scarcity() >= 0) {
-                PageDraw.textRight(g, scarcityLine(e), rx + rw, y, INK_SOFT);
+            PageDraw.fitText(g, Component.literal(e.name()), rx + 12, y, rw - 12 - 80, INK);
+            Component scarce = FormDraft.scarcity(e);
+            if (scarce != null) {
+                PageDraw.textRight(g, scarce, rx + rw, y, INK_SOFT);
             }
             y += 13;
-            if (e.kind() == FormKind.ITEM) {
+            if (cap > 1) {
                 Component label = Component.translatable("gui.rotp_twoh.form.count");
                 PageDraw.text(g, label, rx, y + 2, INK_SOFT);
                 int sx = rx + Math.max(28, PageDraw.width(label) + 6);
-                PageDraw.button(g, Component.literal("-"), sx, y, 12, 12, count > 1, in(mouseX, mouseY, sx, y, 12, 12),
-                        null);
-                click(sx, y, 12, 12, () -> setCount(count - 1));
+                PageDraw.button(g, Component.literal("-"), sx, y, 12, 12, form.count() > 1,
+                        in(mouseX, mouseY, sx, y, 12, 12), null);
+                click(sx, y, 12, 12, () -> setCount(form.count() - 1));
                 if (countField != null) {
                     countField.place(sx + 14, y - 2, 30, 16);
                     countField.render(g, mouseX, mouseY, partialTick);
                 }
-                PageDraw.button(g, Component.literal("+"), sx + 46, y, 12, 12, count < cap,
+                PageDraw.button(g, Component.literal("+"), sx + 46, y, 12, 12, form.count() < cap,
                         in(mouseX, mouseY, sx + 46, y, 12, 12), null);
-                click(sx + 46, y, 12, 12, () -> setCount(count + 1));
-                PageDraw.text(g, "/ " + cap, sx + 62, y + 2, INK_SOFT);
-                if (cap < e.maxStack()) {
-                    // the left arm's count: what one creation may make now, and what lifts it to the stack
-                    int stack = e.maxStack();
-                    CorpseLimitText.Unlock u = CorpseLimitText.unlock(limits(),
-                            v -> FormVariants.maxCount(v, stack) >= stack);
-                    if (u.need() != null) {
-                        hover.zone(g, sx + 62, y, PageDraw.width(Component.literal("/ " + cap)), 12,
-                                Component.translatable("gui.rotp_twoh.form.count_cap", cap, u.need().who(), stack));
-                    }
-                }
+                click(sx + 46, y, 12, 12, () -> setCount(form.count() + 1));
             }
-            else if (shapesOffered(e)) {
-                shapeChips(g, rx, y, rw, mouseX, mouseY);
-            }
-            else if (e.itemRaw() >= 0) {
-                PageDraw.text(g, Component.translatable("gui.rotp_twoh.form.blocks_changed", 1), rx, y + 2, INK_SOFT);
-            }
-            y += 16;
+            draw(g, chips, rx, y - 2 + (cap > 1 ? SETTING_H : 0), rw, mouseX, mouseY, partialTick);
+            y += SETTING_H + more;
             // the note on its own lines, above the price (pass H1-D4: the lock was drawn over the price line)
-            if (chosenLock != null) {
-                PageDraw.band(g, rx, y, rw, chosenLock, PaperKit.Glyph.LOCK, INK_SOFT, null);
+            if (note != null) {
+                PageDraw.band(g, rx, y, rw, note, offer.state() == LineOffer.State.LOCKED ? PaperKit.Glyph.LOCK
+                        : PaperKit.Glyph.WARNING, offer.state() == LineOffer.State.REFUSED ? ERROR : INK_SOFT, null);
             }
-            else if (serverRefused) {
-                // the server's refusal of this very inscription (its quote), e.g. stand_proof or what cannot be made
-                PageDraw.band(g, rx, y, rw, refused.state().label(), PaperKit.Glyph.WARNING, ERROR, null);
-            }
-            long price = price(e);
-            long souls = host.souls();
+            long price = form.price();
+            long souls = form.souls();
             boolean short_ = price > souls;
-            Component line = price < 0 ? Component.translatable("gui.rotp_twoh.form.price", "—", OwText.souls(souls))
+            Component line = price == PagePrices.PENDING ? Component.translatable("gui.rotp_twoh.external.pending")
+                    : price < 0 ? Component.translatable("gui.rotp_twoh.form.price", "—", OwText.souls(souls))
                     : short_ ? Component.translatable("gui.rotp_twoh.form.price_short", OwText.souls(price),
                             OwText.souls(price - souls))
                     : Component.translatable("gui.rotp_twoh.form.price", OwText.souls(price), OwText.souls(souls));
-            PageDraw.fitText(g, line, rx, fy - 13, rw, short_ ? ERROR : INK);
+            PageDraw.fitText(g, line, rx, fy - 13, rw, short_ ? ERROR : price == PagePrices.PENDING ? INK_SOFT : INK);
         }
         Component inscribe = Component.translatable("gui.rotp_twoh.page.inscribe");
         int bw = Math.max(44, PageDraw.buttonWidth(inscribe, false));
-        boolean can = chosen != null && chosenLock == null && !serverRefused;
+        boolean can = chosen != null && offer.ready() && form.takes();
         PageDraw.button(g, inscribe, rx, fy, bw, 18, can, can && in(mouseX, mouseY, rx, fy, bw, 18), null);
         if (can) {
             click(rx, fy, bw, 18, this::inscribe);
         }
+        hover.zone(g, rx, fy, bw, 18, form.busy());
         Component back = Component.translatable("gui.rotp_twoh.form.back");
         int kw = Math.max(44, PageDraw.buttonWidth(back, false));
         PageDraw.button(g, back, rx + bw + 3, fy, kw, 18, true, in(mouseX, mouseY, rx + bw + 3, fy, kw, 18), null);
@@ -646,32 +406,102 @@ final class FormPicker {
     }
 
     /**
-     * The shapes a block made from a block can take, as filter chips in one row (single, connected same blocks, the
-     * three cubes); a cube past the side his parts allow is drawn locked and says what lifts it in the hover window.
+     * What stands between the chosen tile and its price: what it takes, the server's refusal of this very inscription
+     * (stand_proof, or what cannot be made), else what goes with it; null for nothing. The souls he lacks stand in the
+     * price line.
      */
-    private void shapeChips(GuiGraphics g, int x, int y, int w, int mouseX, int mouseY) {
-        List<String> all = shapes();
-        Limits limits = limits();
-        int cx = x;
-        for (int i = 0; i < all.size(); i++) {
-            String name = all.get(i);
-            Component label = Component.translatableWithFallback("gui.rotp_twoh.form.shape." + name, name);
-            Component lock = shapeLock(name, limits);
-            int cw = PageDraw.chipWidth(label, lock != null);
-            if (cx + cw > x + w) {
-                break;
+    @Nullable
+    private static Component note(LineOffer offer) {
+        return offer.state() == LineOffer.State.LOCKED || offer.state() == LineOffer.State.REFUSED ? offer.reason()
+                : offer.details().isEmpty() ? null : offer.details().getFirst();
+    }
+
+    /**
+     * What there is to set about the chosen one: the options of a choice side by side, then in one line how long it lasts
+     * and all that can be switched on.
+     */
+    private static List<List<Chip>> chips(FormDraft form) {
+        List<List<Chip>> out = new ArrayList<>();
+        List<Chip> last = new ArrayList<>();
+        Typed ownTime = form.ownTime();
+        for (Choice choice : form.choices()) {
+            if (choice.id().equals(FormDraft.TIME) && ownTime != null) {
+                last.addAll(time(form, choice, ownTime));
+                continue;
             }
-            boolean over = in(mouseX, mouseY, cx, y - 2, cw, 14);
-            PageDraw.filter(g, label, cx, y - 2, cw, 14, i == shape, over, lock != null);
-            hover.zone(g, cx, y - 2, cw, 14, Component.translatableWithFallback(
-                    "gui.rotp_twoh.form.shape." + name + ".desc", ""), lock);
-            int index = i;
-            click(cx, y - 2, cw, 14, () -> {
-                shape = index;
-                host.sound();
-            });
-            cx += cw + 2;
+            out.add(choice.options().stream().map(option -> Chip.button(option.word(), option.id().equals(choice.chosen()),
+                    option.lock(), () -> form.set(choice.id(), option.id()))).toList());
         }
+        form.switches().forEach(each -> last.add(Chip.button(each.name(), each.on(), each.lock(),
+                () -> form.turn(FormDraft.into(form.chosen()), each.id()))));
+        if (!last.isEmpty()) {
+            out.add(last);
+        }
+        return out;
+    }
+
+    /** One button that goes on to the next time that has words, and the box for one of his own, which puts the button out. */
+    private static List<Chip> time(FormDraft form, Choice choice, Typed own) {
+        List<Option> options = choice.options();
+        boolean typed = !own.text().isEmpty();
+        int now = typed ? -1 : options.stream().map(Option::id).toList().indexOf(choice.chosen());
+        Option shown = options.get(Math.max(now, 0));
+        String next = options.get((now + 1) % options.size()).id();
+        int width = options.stream().mapToInt(option -> PageDraw.chipWidth(option.word(), option.lock() != null)).max().orElseThrow();
+        return List.of(new Chip(width, shown.word(), !typed, shown.lock(), () -> form.set(choice.id(), next)),
+                new Chip(SECONDS_W, own.hint(), false, null, null));
+    }
+
+    private static int[][] places(List<Chip> chips, int x, int w) {
+        return ChipRows.place(chips.stream().mapToInt(Chip::width).toArray(), x, w, 0, CHIP_H);
+    }
+
+    private static int chipsHeight(List<List<Chip>> chips, int x, int w) {
+        return chips.stream().mapToInt(row -> ChipRows.height(places(row, x, w)) + ChipRows.GAP).sum() - ChipRows.GAP;
+    }
+
+    /** Each of them from a line of its own; what is locked says what it takes in the hover window. */
+    private void draw(GuiGraphics g, List<List<Chip>> chips, int x, int y, int w, int mouseX, int mouseY, float partialTick) {
+        for (List<Chip> row : chips) {
+            int[][] at = places(row, x, w);
+            for (int i = 0; i < row.size(); i++) {
+                Chip chip = row.get(i);
+                int cx = at[i][0];
+                int cy = y + at[i][1];
+                int cw = at[i][2];
+                hover.zone(g, cx, cy, cw, CHIP_H, chip.lock());
+                if (chip.press() == null) {
+                    secondsBox(g, chip.word(), cx, cy, cw, mouseX, mouseY, partialTick);
+                    continue;
+                }
+                PageDraw.filter(g, chip.word(), cx, cy, cw, CHIP_H, chip.on(), in(mouseX, mouseY, cx, cy, cw, CHIP_H),
+                        chip.lock() != null);
+                click(cx, cy, cw, CHIP_H, () -> {
+                    chip.press().run();
+                    host.sound();
+                });
+            }
+            y += ChipRows.height(at) + ChipRows.GAP;
+        }
+    }
+
+    private void secondsBox(GuiGraphics g, Component hint, int x, int y, int w, int mouseX, int mouseY, float partialTick) {
+        Typed time = form.ownTime();
+        if (secondsField == null || time == null) {
+            return;
+        }
+        if (!time.text().equals(secondsField.getValue())) {
+            secondsField.setValue(time.text());
+        }
+        secondsField.setMaxLength(time.maxLength());
+        secondsField.setHint(hint);
+        secondsField.place(x, y, w, CHIP_H);
+        secondsField.render(g, mouseX, mouseY, partialTick);
+    }
+
+    /** The tiles beside each other in a column {@code w} wide, next to its scroll bar: all eight in a full window. */
+    private static int columns(int w) {
+        return Math.clamp((w - PaperScroll.BAR_W + GAP) / (TILE + GAP), 1, COLS);
     }
 
     /**
@@ -682,9 +512,18 @@ final class FormPicker {
         return Math.max(1, (fy - FOOTER - Math.max(NOTE_MIN, noteH) - top + GAP) / (TILE + GAP));
     }
 
-    private static Component scarcityLine(Entry e) {
-        return Component.translatable("gui.rotp_twoh.form.scarcity", OwText.oneDecimal(e.scarcity()),
-                Component.translatable("gui.rotp_twoh.form.tier." + OwItems.tier(e.scarcity())));
+    /** A tile's hover window: its name, how scarce it is and what it takes, where anything would open it. */
+    static List<Component> note(Entry e, @Nullable Component locked) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.literal(e.name()));
+        Component scarce = FormDraft.scarcity(e);
+        if (scarce != null) {
+            lines.add(scarce);
+        }
+        if (locked != null && locked != FormDraft.NOT_HIS) {
+            lines.add(locked);
+        }
+        return lines;
     }
 
     private static boolean in(double mx, double my, int x, int y, int w, int h) {
@@ -692,41 +531,35 @@ final class FormPicker {
     }
 
     private void choose(Entry e) {
-        chosen = e;
-        count = clampCount(e, count, countCap(e));
-        if (countField != null) {
-            countField.setValue(Integer.toString(count));
-        }
-        host.sound();
+        form.choose(e);
+        setCount(form.count());
     }
 
     private void setCount(int wanted) {
-        count = chosen != null ? clampCount(chosen, wanted, countCap(chosen)) : 1;
+        form.count(wanted);
         if (countField != null) {
-            countField.setValue(Integer.toString(count));
+            countField.setValue(Integer.toString(form.count()));
         }
         host.sound();
     }
 
     private void inscribe() {
-        Entry e = chosen;
-        if (e == null || lockReason(e) != null
-                || shapesOffered(e) && shapeLock(shapes().get(sentShape(e)), limits()) != null) {
-            return;
+        if (form.write()) {
+            host.sound();
+            host.close();
         }
-        RECENT_SET.remove(e.key());
-        RECENT_SET.add(e.key());
-        while (RECENT_SET.size() > RECENT_MAX) {
-            RECENT_SET.remove(RECENT_SET.iterator().next());
-        }
-        rotp.addons.twoh.client.overwrite.OwRequests.inscribeForm(host.nonce(), host.targetKind(), host.targetRow(),
-                host.opIndex(), sentShape(e), e.kind(), e.raw(), sentCount(e));
-        host.sound();
-        host.close();
+    }
+
+    /** Enter writes the chosen one, as the button does. */
+    void enter() {
+        inscribe();
     }
 
     // ---------------------------------------------------------------------------------------------- input
     boolean click(double mx, double my) {
+        if (scroll.pressBar(mx, my, gridX + gridW - PaperScroll.BAR_W, TILE + GAP)) {
+            return true;
+        }
         for (int i = boxes.size() - 1; i >= 0; i--) {
             int[] b = boxes.get(i);
             if (in(mx, my, b[0], b[1], b[2], b[3])) {
@@ -738,7 +571,7 @@ final class FormPicker {
     }
 
     boolean scroll(double mx, double my, double amount) {
-        if (in(mx, my, gridX, gridTop, COLS * (TILE + GAP) + 8, gridBottom - gridTop)) {
+        if (in(mx, my, gridX, gridTop, gridW, gridBottom - gridTop)) {
             scroll.wheel(amount, TILE + GAP);
             return true;
         }

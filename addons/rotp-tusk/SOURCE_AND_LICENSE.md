@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-tusk`, mod id `rotp_t`, version `1.0.2-port.30`.
+- Module: `rotp-tusk`, mod id `rotp_t`, version `1.0.2-port.31`.
 - Original 1.16.5 add-on: `RotP-牙-1.0.2.jar` (Tusk RotP Stand Addon, mod id `rotp_t`), by HK47bot, TheDoGGyS; declared license: GNU GPL v3.0; SHA-256 `7C1231E2C76903D82AE9922C00AA50DF7E616E1DF739264CCBA6A28D4BB169B1`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -134,8 +134,15 @@ former root path is absent.
 ### Love Train breakthrough (R773, our own addition)
 
 Not from the donor: after Steel Ball Run chapter 86, Act 4 crosses D4C's Love Train only with the perfect Golden Spin.
-That rule lives in RotP Spin (its optional Tusk and D4C compatibility); this module is unchanged by it. No nail of
-this Tusk carries the perfect Golden Spin, so nails stay stopped by the Love Train.
+RotP Spin's optional Tusk and D4C compatibility checks the perfect Golden Spin carried by the nail.
+
+#### Nail pull and block barrage
+
+Adapted from sbraddon 0.1.2 (F13wrEII), GPL v3, by Weever (Weever1337), TiltoZavrium (HK47Bit),
+MakutaZeml, DikiyTechies and StandoByte. The nail projectile, Infinite Rotation effect, TotBUtil pull
+and Infinite Rotation Barrage informed the hit anchor and the advancing block strikes. This port uses
+the existing ACT4 shot, saved spin state, Stand action and block permissions. It reuses this module's
+ACT4 barrage animation and light punch sound and vanilla critical particles. No sbraddon media was copied.
 
 ### RotP Tusk 1.20.1-0.8.0 (fan port)
 

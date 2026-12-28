@@ -1,0 +1,18 @@
+{
+  "stand.rotp_hd.heavens_door": "Heaven's Door",
+  "ability.rotp_hd.heavens_door_turn_into_a_book": "Превратить в книгу",
+  "ability.rotp_hd.heavens_door_barrage": "Шквал ударов Heaven's Door",
+  "ability.rotp_hd.heavens_door_finisher_punch": "Добивающий удар Heaven's Door",
+  "ability.rotp_hd.heavens_door_block": "Блок",
+  "ability.rotp_hd.heavens_door_open_book": "Читать книгу",
+  "ability.rotp_hd.heavens_door_remove_book": "Убрать книгу",
+  "ability.rotp_hd.heavens_door_tear_out_a_page": "Вырвать страницу",
+  "ability.rotp_hd.heavens_door_return_pages": "Вернуть страницу",
+  "rotp_hd.message.no_owned_book": "В пределах досягаемости нет никого, кого ты открыл как книгу",
+  "rotp_hd.message.no_page_to_return": "Держи вырванную страницу рядом с тем, кому она принадлежит",
+  "rotp_hd.message.cannot_tear_page": "Нельзя вырвать страницу из этой цели",
+  "jojo.message.action_condition.no_page": "Нужна страница в руке.",
+  "rotp_hd.message.book_snapshot": "%1$s | Здоровье %2$s/%3$s | Возраст %4$sс | Размер %5$s x %6$s | Стенд %7$s | Страницы %8$s | осталось %9$s с",
+  "subtitles.rotp_hd.rohan_summon": "Heaven's Door",
+  "subtitles.rotp_hd.heavens_door_write_command": "Heaven's Door что-то написал"
+}

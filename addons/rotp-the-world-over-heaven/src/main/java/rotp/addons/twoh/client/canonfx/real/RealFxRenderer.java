@@ -5,6 +5,7 @@ import static org.lwjgl.opengl.GL33C.*;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.Consumer;
 
 import org.jetbrains.annotations.Nullable;
 
@@ -26,6 +27,8 @@ public final class RealFxRenderer {
     public static final int UNIT_NOISE = 13;
     public static final int UNIT_BLACKBODY = 14;
     public static final int UNIT_PUFFS = 15;
+    /** The frame's copy, for an effect's own pass that asks for it (never one of the FRAME layer: the copy comes after it). */
+    public static final int UNIT_FRAME_COPY = 11;
     /** Distortion reaches past the effects by at most this many pixels at 2400 high. */
     public static final int DISTORT_MARGIN = 64;
 
@@ -185,6 +188,7 @@ public final class RealFxRenderer {
         if (p.location("PuffAtlas") >= 0) {
             p.sampler("PuffAtlas", UNIT_PUFFS, GL_TEXTURE_2D_ARRAY, RealFxTables.puffTexture());
         }
+        if (p.location("FrameCopy") >= 0) p.sampler("FrameCopy", UNIT_FRAME_COPY, GL_TEXTURE_2D, t.copy);
     }
 
     /** One screen-covering triangle (the empty vertex array must be bound). */
@@ -399,6 +403,46 @@ public final class RealFxRenderer {
         glBindVertexArray(emptyVao);
         fullscreen();
         RealFxGl.scissor(null);
+    }
+
+    /** One pass straight over a finished frame, outside {@link #render}; the GL state is saved before and put back after. */
+    public static void over(RealFxView v, String program, Consumer<RealFxProgram> uniforms, int frameFbo, RealFxGl.Blend blend) {
+        RealFxGl.Saved saved = new RealFxGl.Saved();
+        try {
+            RealFxGl.plain();
+            RealFxTables.upload();
+            if (emptyVao == 0) {
+                emptyVao = glGenVertexArrays();
+            }
+            RealFxProgram p = RealFxShaders.require(program);
+            p.use();
+            common(p, v, v.width(), v.height());
+            uniforms.accept(p);
+            glBindFramebuffer(GL_FRAMEBUFFER, frameFbo);
+            glViewport(0, 0, v.width(), v.height());
+            RealFxGl.blend(blend);
+            glBindVertexArray(emptyVao);
+            fullscreen();
+        } finally {
+            saved.close();
+        }
+    }
+
+    /** The whole finished frame drawn anew by a program that reads its copy (FrameCopy), outside {@link #render}. */
+    public static void redraw(RealFxView v, RealFxTargets t, String program, Consumer<RealFxProgram> uniforms, int frameTexture,
+                              int frameFbo, long nowNanos) {
+        RealFxGl.Saved saved = new RealFxGl.Saved();
+        try {
+            RealFxGl.plain();
+            if (emptyVao == 0) {
+                emptyVao = glGenVertexArrays();
+            }
+            t.need(RealFxTargets.Group.COPY, nowNanos);
+            copyFrame(v, t, new Inputs(frameTexture, frameFbo, Dof.OFF, 0), new int[] {0, 0, v.width(), v.height()});
+        } finally {
+            saved.close();
+        }
+        over(v, program, uniforms, frameFbo, RealFxGl.Blend.NONE);
     }
 
     /** The pack's focus (eased toward the centre's distance in depth copy B) and the effects' distances. */

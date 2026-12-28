@@ -2,6 +2,7 @@ package rotp.addons.weatherreport.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -109,6 +110,7 @@ public final class WeatherReportGiveCloudShieldAbility
 
     static LookTarget findLookTarget(
             LivingEntity user, Level level) {
+        double range = targetRange(user);
         ActionTarget syncedTarget = getSyncedLookTarget(user);
         if (!syncedTarget.isEmpty(level)) {
             if (syncedTarget.getType()
@@ -119,8 +121,8 @@ public final class WeatherReportGiveCloudShieldAbility
                     syncedTarget,
                     user,
                     level,
-                    TARGET_RANGE,
-                    TARGET_RANGE)) {
+                    range,
+                    range)) {
                 return LookTarget.NONE;
             }
         }
@@ -128,8 +130,8 @@ public final class WeatherReportGiveCloudShieldAbility
         ActionTarget clipped = HitResultUtil.clip(
                 user.getEyePosition(),
                 user.getLookAngle(),
-                TARGET_RANGE,
-                TARGET_RANGE,
+                range,
+                range,
                 level,
                 entity -> entity instanceof LivingEntity
                         && entity != user,
@@ -139,13 +141,17 @@ public final class WeatherReportGiveCloudShieldAbility
         return admit(user, clipped.getMainEntity());
     }
 
+    private static double targetRange(LivingEntity user) {
+        return TARGET_RANGE * StandUserSize.stand(user).reachScale();
+    }
+
     private static LookTarget admit(
             LivingEntity user, @Nullable Entity entity) {
         if (!(entity instanceof LivingEntity living)
                 || living == user) {
             return LookTarget.NONE;
         }
-        return isWithinDonorReach(reachPerformer(user), living)
+        return isWithinDonorReach(reachPerformer(user), living, targetRange(user))
                 ? new LookTarget(living, false)
                 : LookTarget.TOO_FAR;
     }
@@ -159,7 +165,7 @@ public final class WeatherReportGiveCloudShieldAbility
     // 1.16 Action.checkRangeAndTarget with JojoModUtil.getDistance:
     // 8 blocks, 4 when the performer cannot see the target.
     private static boolean isWithinDonorReach(
-            LivingEntity performer, Entity target) {
+            LivingEntity performer, Entity target, double range) {
         Vec3 eye = performer.getEyePosition();
         AABB box = target.getBoundingBox();
         double distance = 0.0D;
@@ -176,7 +182,7 @@ public final class WeatherReportGiveCloudShieldAbility
                             - performer.getBbWidth() / 2.0D)
                     .orElse(-1.0D);
         }
-        double rangeSq = TARGET_RANGE * TARGET_RANGE;
+        double rangeSq = range * range;
         if (!performer.hasLineOfSight(target)) {
             rangeSq /= 4.0D;
         }

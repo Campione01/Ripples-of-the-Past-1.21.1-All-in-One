@@ -1,5 +1,6 @@
 package rotp.addons.achtungbaby.entity;
 
+import rotp.addons.achtungbaby.AchtungBabyService;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -23,18 +24,17 @@ public final class AchtungBabyStandEntity extends StandEntity {
     }
 
     @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
+    @Override
     public void tick() {
         super.tick();
         noPhysics = true;
         LivingEntity user = getUser();
         if (!level().isClientSide() && user != null && user.isAlive()) {
-            user.addEffect(new MobEffectInstance(
-                    MobEffects.INVISIBILITY,
-                    10,
-                    0,
-                    false,
-                    false,
-                    false));
+            AchtungBabyService.keepStandInvisibility(user);
             // 1.16 AchtungBabyEntity.tick also gave the user Jump Boost II and Speed II while the Stand was out, and
             // turned a vampire user's sun burn into sun resistance. They are kept up the same short way as the
             // invisibility, so they end with the Stand however it goes.

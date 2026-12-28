@@ -14,7 +14,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
-/** What the damage of a room reads and writes on a living phantom, and the loot methods it runs for a death. */
+/**
+ * What the damage of a room reads and writes on a living phantom, and the loot methods it runs for a death. The
+ * passive reads the last hit taken here too: one accessor per field and name on LivingEntity.
+ */
 @Mixin(LivingEntity.class)
 public interface LivingStateAccessor {
     @Accessor("DATA_HEALTH_ID")

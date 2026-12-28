@@ -1,3 +1,18 @@
 {
-  "stand.rotp_hd.heavens_door": "『天堂之門』"
+  "stand.rotp_hd.heavens_door": "『天堂之門』",
+  "ability.rotp_hd.heavens_door_turn_into_a_book": "變成書本",
+  "ability.rotp_hd.heavens_door_barrage": "天堂之門連打",
+  "ability.rotp_hd.heavens_door_finisher_punch": "天堂之門終結拳",
+  "ability.rotp_hd.heavens_door_block": "格擋",
+  "ability.rotp_hd.heavens_door_open_book": "閱讀書本",
+  "ability.rotp_hd.heavens_door_remove_book": "解除書本",
+  "ability.rotp_hd.heavens_door_tear_out_a_page": "撕下一頁",
+  "ability.rotp_hd.heavens_door_return_pages": "歸還一頁",
+  "rotp_hd.message.no_owned_book": "範圍內沒有被你翻開成書的人",
+  "rotp_hd.message.no_page_to_return": "拿著撕下的書頁靠近它原本的主人",
+  "rotp_hd.message.cannot_tear_page": "無法從對方身上撕下書頁",
+  "jojo.message.action_condition.no_page": "你需要手持一張書頁",
+  "rotp_hd.message.book_snapshot": "%1$s | 生命 %2$s/%3$s | 存活 %4$s 秒 | 體型 %5$s x %6$s | 替身 %7$s | 缺失書頁 %8$s | 剩餘 %9$s 秒",
+  "subtitles.rotp_hd.rohan_summon": "天堂之門",
+  "subtitles.rotp_hd.heavens_door_write_command": "天堂之門寫下了什麼"
 }

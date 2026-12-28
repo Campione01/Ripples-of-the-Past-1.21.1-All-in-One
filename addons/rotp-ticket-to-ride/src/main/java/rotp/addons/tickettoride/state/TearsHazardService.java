@@ -5,6 +5,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.addons.tickettoride.TicketToRideAddon;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
@@ -148,7 +149,7 @@ public final class TearsHazardService {
             if (!level.getBlockState(pos).is(Blocks.TNT)) {
                 continue;
             }
-            if (!markerMayBreakBlocks(level, entity)) {
+            if (!JojoModUtil.breakingBlocksEnabled(level, markerPlayer(entity))) {
                 return;
             }
             BlockPos at = pos.immutable();
@@ -176,8 +177,12 @@ public final class TearsHazardService {
                 .map(BlockPos::immutable)
                 .findFirst()
                 .orElse(null);
-        if (hive == null || random.nextDouble() >= 0.045D
-                || !markerMayBreakBlocks(level, entity)) {
+        if (hive == null || random.nextDouble() >= 0.045D) {
+            return;
+        }
+        Player marker = markerPlayer(entity);
+        if (!JojoModUtil.breakingBlocksEnabled(level, marker)
+                || !StandBlockBreaking.hit(level, hive, marker)) {
             return;
         }
         level.destroyBlock(hive, false);
@@ -205,11 +210,17 @@ public final class TearsHazardService {
 
     // The misfortunes of a marked entity break blocks for the Ticket to Ride user who marked it: the game rule and
     // that user's Stand switch decide. A marker who is not online leaves the rule alone.
-    private static boolean markerMayBreakBlocks(
-            ServerLevel level, LivingEntity entity) {
+    @Nullable
+    private static Player markerPlayer(LivingEntity entity) {
         UUID marker = TicketToRideAddon.woundState(entity).ownerUuid();
-        return JojoModUtil.breakingBlocksEnabled(
-                level, marker != null ? level.getPlayerByUUID(marker) : null);
+        return marker != null && entity.level() instanceof ServerLevel level
+                && resolveMarker(level, marker) instanceof Player player ? player : null;
+    }
+
+    @Nullable
+    public static LivingEntity resolveMarker(ServerLevel level, UUID marker) {
+        if (level.getEntity(marker) instanceof LivingEntity local) return local;
+        return level.getServer().getPlayerList().getPlayer(marker);
     }
 
     /**
@@ -218,8 +229,7 @@ public final class TearsHazardService {
      */
     @Nullable
     public static StandPower markersStand(LivingEntity entity) {
-        UUID marker = TicketToRideAddon.woundState(entity).ownerUuid();
-        Player player = marker != null ? entity.level().getPlayerByUUID(marker) : null;
+        Player player = markerPlayer(entity);
         StandPower power = player != null ? StandPower.get(player) : null;
         return power != null && power.getPowerType() == TicketToRideAddon.TICKET_TO_RIDE.get() ? power : null;
     }

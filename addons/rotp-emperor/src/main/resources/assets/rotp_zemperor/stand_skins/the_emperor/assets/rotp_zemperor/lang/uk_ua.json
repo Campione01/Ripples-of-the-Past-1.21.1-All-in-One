@@ -1,0 +1,15 @@
+{
+  "rotp_zemperor.ability.target.gun": "Просто пістолет — сподіваюся, ти радий",
+  "rotp_zemperor.ability.emp_d_target": "Попередня (%s)",
+  "rotp_zemperor.ability.guide_emp": "Керований постріл",
+  "rotp_zemperor.ability.guide_barrage_emp": "Керована черга",
+  "rotp_zemperor.ability.emp_mode": "Режим керованих куль",
+  "rotp_zemperor.ability.emp_mode.normal": "Звичайна стрільба",
+  "rotp_zemperor.ability.target.none": "Ціль: немає",
+  "rotp_zemperor.ability.target.hostile": "Ціль: ворожі моби",
+  "rotp_zemperor.ability.target.players_and_stands": "Ціль: гравці та Станди",
+  "rotp_zemperor.ability.target.any_living": "Ціль: випадкова",
+  "rotp_zemperor.ability.stand_target": "Задати ціль",
+  "rotp_zemperor.ability.no_stand_target": "Скинути вказану ціль",
+  "rotp_zemperor.ability.give_emp": "Викликати Emperor"
+}

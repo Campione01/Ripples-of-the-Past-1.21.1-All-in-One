@@ -39,6 +39,8 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -129,6 +131,7 @@ import rotp.addons.twoh.worldrules.WorldRuleZone;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.WorldStateExemptions;
 import rotp.core.api.time.LevelTimeRates;
+import rotp.core.impl.powers.vampirism.SunWeakness;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 
@@ -366,9 +369,9 @@ public final class TwohWorldRuleGameTests {
             test.assertTrue(zone.covers(lateDimension, f.center) && TwohSoulEnergy.get(f.owner) == SOULS - used,
                     "MO58: a universe zone's coverage is independent of the dimensions present at release");
             var authorAway = f.player(otherDimension(f.level), f.owner.getGameProfile(), 0, false, true);
-            test.assertTrue(TwohWorldRules.restore(authorAway, zone.id(), f.center) == Code.OK
+            test.assertTrue(TwohWorldRules.restore(authorAway, zone.id()) == Code.OK
                             && TwohSoulEnergy.get(authorAway) == SOULS && !f.has(zone.id()),
-                    "O24b: the owner can restore a universe rule using a block in a different dimension");
+                    "O24b: the owner can restore a universe rule from a different dimension");
         }
         test.succeed();
     }
@@ -408,19 +411,17 @@ public final class TwohWorldRuleGameTests {
             NeoForge.EVENT_BUS.post(new LivingDeathEvent(f.owner, f.level.damageSources().genericKill()));
             test.assertTrue(f.has(written.id()), "O25: an inscribed zone survives the author's death event");
             long balance = TwohSoulEnergy.get(f.owner);
-            test.assertTrue(TwohWorldRules.restore(f.guest, written.id(), f.center) == Code.NO_PERMISSION
-                            && TwohWorldRules.restore(f.owner, written.id(), f.center.east(33)) == Code.TARGET_LOST
+            test.assertTrue(TwohWorldRules.restore(f.guest, written.id()) == Code.NO_PERMISSION
                             && TwohSoulEnergy.get(f.owner) == balance && f.has(written.id()),
-                    "O25: restoring requires the author and an in-bounds block and refusals are free");
-            test.assertTrue(TwohWorldRules.restore(f.owner, written.id(), f.center) == Code.OK
+                    "O25: only the author restores an inscription and a refusal is free");
+            test.assertTrue(TwohWorldRules.restore(f.owner, written.id()) == Code.OK
                             && TwohSoulEnergy.get(f.owner) == balance && !f.has(written.id()),
                     "O25: the author restores the inscription for free");
         }
         test.succeed();
     }
 
-    @GameTest(template = "empty", batch = "twoh_world_rules_billing", timeoutTicks = 100)
-    public static void worldRulesCarryFractionalHeldChargesAndStopWhenUnpaid(GameTestHelper test) {
+    private static Fixture billingFixture(GameTestHelper test) {
         Fixture f = new Fixture(test);
         test.testInfo.addListener(new GameTestListener() {
             @Override public void testStructureLoaded(GameTestInfo info) {}
@@ -430,12 +431,17 @@ public final class TwohWorldRuleGameTests {
                 f.close();
             }
         });
+        return f;
+    }
+
+    @GameTest(template = "empty", batch = "twoh_world_rules_billing", timeoutTicks = 100)
+    public static void worldRulesCarryFractionalHeldChargesAndStopWhenUnpaid(GameTestHelper test) {
+        Fixture f = billingFixture(test);
         TwohSoulEnergy.set(f.owner, 61);
         var request = area("no_explosion_grief", Form.HELD, 32);
         var quote = TwohWorldRules.quote(f.owner, request);
-        test.assertTrue(quote.openingSouls() == 60 && quote.soulsPerSecond() == 0.5 && quote.ritualTicks() == 83
-                        && TwohSoulEnergy.get(f.owner) == 61,
-                "O25: a quote leaves the 60 opening souls untouched and exposes the fractional rate and ritual length");
+        test.assertTrue(quote.openingSouls() == 60 && quote.soulsPerSecond() == 0.5 && TwohSoulEnergy.get(f.owner) == 61,
+                "O25: a quote leaves the 60 opening souls untouched and exposes the fractional rate");
         var zone = f.cast(f.owner, request);
         test.assertTrue(TwohSoulEnergy.get(f.owner) == 1, "O25: a held cast charges the opening exactly once");
         test.runAfterDelay(21, () -> test.assertTrue(f.has(zone.id()) && TwohSoulEnergy.get(f.owner) == 1,
@@ -445,6 +451,155 @@ public final class TwohWorldRuleGameTests {
         test.runAfterDelay(81, () -> {
             test.assertTrue(!f.has(zone.id()) && TwohSoulEnergy.get(f.owner) == 0,
                     "O25: an unpaid whole-soul interval ends the process without a negative balance");
+            test.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void heldExpiresWithFraction(GameTestHelper test) {
+        try (Fixture f = new Fixture(test)) {
+            var rule = id("no_explosion_grief");
+            var timed = new Request(rule, "", Scope.AREA, Form.HELD, 32, 2);
+            test.assertValueEqual(TwohWorldRules.quote(f.owner, timed),
+                    TwohWorldRules.quote(f.owner, area("no_explosion_grief", Form.HELD, 32)),
+                    "A deadline must not change the quote");
+            var written = f.cast(f.owner, area("no_teleport", Form.INSCRIBED, 16));
+            long balance = TwohSoulEnergy.get(f.owner);
+            var zone = f.cast(f.owner, timed);
+            var early = f.cast(f.owner, timed);
+            var server = f.level.getServer();
+            var clock = server.getWorldData().overworldData();
+            long start = clock.getGameTime();
+            try {
+                clock.setGameTime(start + 20);
+                TwohWorldRules.tick(server);
+                clock.setGameTime(start + 30);
+                test.assertTrue(TwohWorldRules.stop(f.owner, early.id()) && TwohSoulEnergy.get(f.owner) == balance - 120,
+                        "Stopping after 30 ticks must not round up the first half-soul");
+                clock.setGameTime(start + 39);
+                TwohWorldRules.tick(server);
+                test.assertTrue(f.has(zone.id()) && !f.has(early.id()), "The second hold must last the full two seconds");
+                clock.setGameTime(start + 40);
+                TwohWorldRules.tick(server);
+                test.assertTrue(!f.has(zone.id()) && f.has(written.id()) && TwohSoulEnergy.get(f.owner) == balance - 121
+                                && !TwohWorldRules.stop(f.owner, zone.id()),
+                        "Exactly 61 souls for two seconds, 60 for early stop, with the inscription intact");
+
+                var skipped = f.cast(f.owner, timed);
+                clock.setGameTime(start + 60);
+                TwohWorldRules.tick(server);
+                clock.setGameTime(start + 81);
+                TwohWorldRules.tick(server);
+                test.assertTrue(!f.has(skipped.id()) && TwohSoulEnergy.get(f.owner) == balance - 181,
+                        "A skipped deadline must not trigger a late bill");
+                test.assertTrue(TwohWorldRules.preview(f.owner, new Request(rule, "", Scope.AREA, Form.HELD, 32, -1))
+                                .status() == Code.WRONG_TARGET
+                                && TwohWorldRules.preview(f.owner, new Request(rule, "", Scope.AREA, Form.INSCRIBED, 32, 1))
+                                        .status() == Code.WRONG_TARGET,
+                        "Invalid and inscribed deadlines must fail before payment");
+
+                var global = f.cast(f.owner, new Request(rule, "", Scope.UNIVERSE, Form.HELD, 0, 1));
+                var local = f.cast(f.owner, new Request(rule, "", Scope.DIMENSION, Form.HELD, 0, Integer.MAX_VALUE));
+                var limited = new Limits(def -> true, Set.of(Form.HELD, Form.INSCRIBED),
+                        Set.of(Scope.DIMENSION, Scope.UNIVERSE), 128, 2);
+                var previous = TwohWorldRules.configureLimits(player -> limited);
+                try {
+                    clock.setGameTime(start + 101);
+                    TwohWorldRules.tick(server);
+                    test.assertTrue(!f.has(global.id()) && f.has(local.id())
+                                    && local.holdEndsAt() == local.createdAt() + Integer.MAX_VALUE * 20L,
+                            "An expired global hold must release its slot before the next long-lived local hold");
+                } finally {
+                    TwohWorldRules.configureLimits(previous);
+                }
+            } finally {
+                clock.setGameTime(start);
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void freeRealmHoldExpires(GameTestHelper test) {
+        try (Fixture f = new Fixture(test)) {
+            UUID session = UUID.randomUUID();
+            var previous = TwohWorldRules.configureRealms(player -> player == f.owner ? session : null);
+            var server = f.level.getServer();
+            var clock = server.getWorldData().overworldData();
+            long start = clock.getGameTime();
+            try {
+                TwohWorldRules.addRealmDefaults(f.owner, session);
+                var defaults = TwohWorldRules.zones(f.level).stream().filter(zone -> session.equals(zone.realm())).toList();
+                test.assertTrue(defaults.size() == 3 && defaults.stream().allMatch(zone -> zone.holdEndsAt() == 0),
+                        "Built-in protections must not inherit a player deadline");
+                var request = new Request(id("no_projectile_damage"), "", Scope.REALM, Form.HELD, 0, 1);
+                test.assertTrue(TwohWorldRules.quote(f.owner, request).soulsPerSecond() == 0,
+                        "The realm fixture must have no upkeep");
+                var zone = f.cast(f.owner, request);
+                TwohWorldRules.endHeld(f.owner);
+                TwohWorldRules.onLogout(new PlayerEvent.PlayerLoggedOutEvent(f.guest));
+                test.assertTrue(f.has(zone.id()), "Ordinary cleanup and another player's logout must spare the realm");
+                clock.setGameTime(start + 20);
+                TwohWorldRules.tick(server);
+                test.assertTrue(!f.has(zone.id()) && TwohSoulEnergy.get(f.owner) == SOULS - zone.soulsPaid(),
+                        "A realm hold with zero upkeep must stop on its deadline");
+                var untimed = f.cast(f.owner, scoped("no_teleport", Scope.REALM, Form.HELD));
+                var death = f.cast(f.owner, request);
+                TwohWorldRules.onDeath(new LivingDeathEvent(f.owner, f.level.damageSources().genericKill()));
+                test.assertTrue(!f.has(death.id()), "Death must end a timed realm hold immediately");
+                var logout = f.cast(f.owner, request);
+                TwohWorldRules.onLogout(new PlayerEvent.PlayerLoggedOutEvent(f.owner));
+                test.assertTrue(!f.has(logout.id()), "Logout must end a timed realm hold immediately");
+                var travel = f.cast(f.owner, request);
+                TwohWorldRules.onDimensionChange(new PlayerEvent.PlayerChangedDimensionEvent(f.owner,
+                        f.level.dimension(), otherDimension(f.level).dimension()));
+                test.assertTrue(!f.has(travel.id()) && f.has(untimed.id()) && defaults.stream().allMatch(z -> f.has(z.id())),
+                        "Dimension changes stop timed holds and leave session-managed rules to realm teardown");
+            } finally {
+                clock.setGameTime(start);
+                TwohWorldRules.endRealm(server, session);
+                TwohWorldRules.configureRealms(previous);
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_world_rules_billing")
+    public static void holdSaveScope(GameTestHelper test) {
+        Fixture f = billingFixture(test);
+        var written = f.cast(f.owner, area("no_teleport", Form.INSCRIBED, 16));
+        var held = f.cast(f.owner, new Request(id("no_explosion_grief"), "", Scope.AREA, Form.HELD, 32, 2));
+        long balance = TwohSoulEnergy.get(f.owner);
+        test.runAfterDelay(30, () -> {
+            var storage = f.level.getDataStorage();
+            var file = TwohWorldRules.LOCAL_DATA_NAME;
+            var original = storage.get(WorldRuleSavedData.FACTORY, file);
+            storage.save();
+            IOUtilities.waitUntilIOWorkerComplete();
+            var root = f.level.getServer().getWorldPath(LevelResource.ROOT);
+            var directory = DimensionType.getStorageFolder(f.level.dimension(), root).resolve("data").toFile();
+            var loaded = new DimensionDataStorage(directory, DataFixers.getDataFixer(), f.level.registryAccess())
+                    .get(WorldRuleSavedData.FACTORY, file);
+            test.assertTrue(loaded != null && loaded != original, "The saved zones must load from disk independently");
+            var saved = loaded.save(new CompoundTag(), f.level.registryAccess()).getList("Zones", Tag.TAG_COMPOUND);
+            var ids = saved.stream().map(tag -> ((CompoundTag) tag).getLong("Id")).toList();
+            test.assertTrue(ids.contains(written.id()) && !ids.contains(held.id()),
+                    "Only the inscription may survive a restart");
+            test.assertTrue(TwohWorldRules.zones(f.level).stream().anyMatch(zone -> zone == held)
+                            && held.holdEndsAt() == held.createdAt() + 40 && written.holdEndsAt() == 0,
+                    "Saving must preserve the live instance and its release-based deadline");
+            var owner = WorldRuleViews.payload(f.owner).zones().stream().filter(row -> row.id() == held.id())
+                    .findFirst().orElseThrow();
+            test.assertTrue(owner.owned() && owner.holdEndsAt() == held.holdEndsAt()
+                            && WorldRuleViews.worldPage(f.owner).zones().contains(owner)
+                            && WorldRuleViews.payload(f.guest).zones().stream().anyMatch(row -> row.id() == held.id()
+                                    && !row.owned() && row.holdEndsAt() == held.holdEndsAt())
+                            && WorldRuleViews.payload(f.level).zones().stream().noneMatch(row -> row.owned()),
+                    "Page and zone deadlines agree, and two players with the same name have distinct ownership");
+        });
+        test.runAfterDelay(41, () -> {
+            test.assertTrue(!f.has(held.id()) && f.has(written.id()) && TwohSoulEnergy.get(f.owner) == balance - 1,
+                    "Saving halfway through billing must preserve the carry and stop at the original deadline");
             test.succeed();
         });
     }
@@ -477,8 +632,8 @@ public final class TwohWorldRuleGameTests {
                 var quote = TwohWorldRules.quote(f.owner, realm);
                 test.assertTrue(quote.openingSouls() == 35 && quote.soulsPerSecond() == 0
                                 && TwohWorldRules.quote(f.owner, area("no_projectile_damage", Form.INSCRIBED, 16))
-                                        .openingSouls() == 875,
-                        "MO35: the one-time realm factor applies once and only to a realm-scope rule");
+                                        .openingSouls() == 35,
+                        "MO35: the realm factor applies once, and an area inside one's Heaven costs no more than all of it");
                 var bound = f.cast(f.owner, realm);
                 test.assertTrue(session.equals(bound.realm()) && f.has(bound.id()),
                         "O25: a realm rule records the live session binding");
@@ -549,6 +704,44 @@ public final class TwohWorldRuleGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
+    public static void worldRulesSkipLandProbesByDefault(GameTestHelper test) {
+        try (Fixture f = new Fixture(test)) {
+            loadBuildProbes(f.level, f.center);
+            var probes = new AtomicInteger();
+            Consumer<BlockEvent.BreakEvent> onBreak = event -> {
+                if (event.getPlayer() == f.owner) {
+                    probes.incrementAndGet();
+                    event.setCanceled(true);
+                }
+            };
+            Consumer<BlockEvent.EntityPlaceEvent> onPlace = event -> {
+                if (event.getEntity() == f.owner) {
+                    probes.incrementAndGet();
+                    event.setCanceled(true);
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, BlockEvent.BreakEvent.class, onBreak);
+            NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, BlockEvent.EntityPlaceEvent.class, onPlace);
+            try {
+                for (var request : List.of(area("no_block_break", Form.HELD, 16), area("no_block_place", Form.INSCRIBED, 16))) {
+                    long balance = TwohSoulEnergy.get(f.owner);
+                    var quote = TwohWorldRules.quote(f.owner, request);
+                    test.assertTrue(quote.status() == Code.OK && probes.get() == 0 && TwohSoulEnergy.get(f.owner) == balance,
+                            "Quoting a block rule must skip simulated build events by default");
+                    var zone = f.cast(f.owner, request);
+                    test.assertTrue(f.has(zone.id()) && probes.get() == 0
+                                    && TwohSoulEnergy.get(f.owner) == balance - quote.openingSouls(),
+                            "A block rule must open at the quoted price without simulated build events");
+                }
+            } finally {
+                NeoForge.EVENT_BUS.unregister(onPlace);
+                NeoForge.EVENT_BUS.unregister(onBreak);
+            }
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
     public static void worldRulesCorpseLimitsAndProtectedGroundRefuseWithoutPayment(GameTestHelper test) {
         try (Fixture f = new Fixture(test)) {
             var noParts = new Limits(rule -> false, Set.of(Form.HELD), Set.of(Scope.AREA), 16, 1);
@@ -578,13 +771,20 @@ public final class TwohWorldRuleGameTests {
                         if (event.getPos().equals(f.center.offset(11, 0, -11))) event.setCanceled(true);
                     }
                 };
+                var previousLand = TwohConfig.value(TwohConfig.RESPECT_LAND_PROTECTION);
                 NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, BlockEvent.BreakEvent.class, prevent);
                 try {
+                    TwohConfig.RESPECT_LAND_PROTECTION.set(true);
+                    test.assertTrue(TwohWorldRules.quote(f.owner, held).status() == Code.PROTECTED
+                                    && probes.size() == 9 && probes.contains(f.center) && TwohSoulEnergy.get(f.owner) == SOULS,
+                            "An opted-in quote must respect the last perimeter veto without charging");
+                    probes.clear();
                     var refused = TwohWorldRules.cast(f.owner, held);
                     test.assertTrue(refused.code() == Code.PROTECTED && TwohSoulEnergy.get(f.owner) == SOULS
                                     && probes.size() == 9 && probes.contains(f.center),
                             "O26/MO17: a denial at the eighth perimeter probe refuses the cast after nine real probes");
                 } finally {
+                    TwohConfig.RESPECT_LAND_PROTECTION.set(previousLand);
                     NeoForge.EVENT_BUS.unregister(prevent);
                 }
                 f.cast(f.owner, held);
@@ -693,9 +893,9 @@ public final class TwohWorldRuleGameTests {
             NeoForge.EVENT_BUS.addListener(WorldRuleEvent.Pre.class, refuse);
             try {
                 var quote = TwohWorldRules.quote(f.owner, request);
-                test.assertTrue(quote.status() == Code.OK && quote.openingSouls() == 750 && quote.ritualTicks() == 142
+                test.assertTrue(quote.status() == Code.OK && quote.openingSouls() == 750
                                 && calls.get() == 0 && TwohSoulEnergy.get(f.owner) == SOULS,
-                        "O26: quoting computes ritual and price without posting a cast event or charging souls");
+                        "O26: quoting computes the price without posting a cast event or charging souls");
                 var result = TwohWorldRules.cast(f.owner, request);
                 test.assertTrue(!result.success() && result.failure() == Failure.CANCELED && calls.get() == 1
                                 && TwohSoulEnergy.get(f.owner) == SOULS && result.zone() == null,
@@ -1209,13 +1409,15 @@ public final class TwohWorldRuleGameTests {
 
                 var held = f.cast(owner, new Request(id("environment_time"), "noon", Scope.REALM, Form.HELD, 0));
                 test.assertTrue(first.equals(held.realm()) && heavenTime(zombie) == 6_000L && zombie.sunburnTick()
+                                && SunWeakness.isSunny(heaven, zombie) && !SunWeakness.isSunny(heaven, owner)
                                 && heaven.getDayTime() == worldTime && !heaven.isDay(),
                         "A59_HEAVEN_NATIVE_DAY: a held noon burns an exposed zombie without changing the dimension clock");
                 var roof = firstPosition.above(4);
                 var roofBaseline = heaven.getBlockState(roof);
                 try {
                     heaven.setBlockAndUpdate(roof, Blocks.STONE.defaultBlockState());
-                    test.assertTrue(heavenTime(zombie) == 6_000L && !zombie.sunburnTick(),
+                    test.assertTrue(heavenTime(zombie) == 6_000L && !zombie.sunburnTick()
+                                    && !SunWeakness.isSunny(heaven, zombie),
                             "A59_HEAVEN_ROOF: an opaque roof blocks the native burn under the same local noon");
                 } finally {
                     heaven.setBlockAndUpdate(roof, roofBaseline);
@@ -1245,14 +1447,14 @@ public final class TwohWorldRuleGameTests {
                 test.assertTrue(WorldRuleEnvironment.weather(heaven, neighborPosition, zombie) == null
                                 && zombie.getGravity() == normalGravity
                                 && TwohWorldRules.ownRealmInscriptions(neighbor).isEmpty()
-                                && WorldRuleViews.worldPage(neighbor, null).zones().stream()
+                                && WorldRuleViews.worldPage(neighbor).zones().stream()
                                         .noneMatch(zone -> inscriptionIds.contains(zone.id()))
-                                && TwohWorldRules.restoreCast(neighbor, day.id(), neighborPosition).code() == Code.NO_PERMISSION,
+                                && TwohWorldRules.restoreCast(neighbor, day.id()).code() == Code.NO_PERMISSION,
                         "A59_HEAVEN_OWNER: inscriptions and their restore action stay with the author");
                 test.assertTrue(RealmService.back(owner), "A59_HEAVEN_DORMANT: the author's arena closes");
                 move(zombie, writtenPosition);
                 assertHeavenNight(test, zombie, "A59_HEAVEN_DORMANT");
-                var dormantRow = assertHeavenPage(test, owner, null, day.id(), false);
+                var dormantRow = assertHeavenPage(test, owner, day.id(), false);
 
                 var overworld = f.level.getServer().overworld();
                 var storage = overworld.getDataStorage();
@@ -1280,15 +1482,13 @@ public final class TwohWorldRuleGameTests {
                                     && WorldRuleEnvironment.weather(heaven, newPosition, zombie) == Weather.SNOW
                                     && zombie.getGravity() == normalGravity * 0.5,
                             "A59_HEAVEN_REOPEN: disk-loaded rules bind to the new arena and leave the old one at default night");
-                    var restore = TwohWorldRules.quoteRestoreForView(owner, day.id());
-                    var activeRow = assertHeavenPage(test, owner, newPosition, day.id(), true);
+                    var restore = TwohWorldRules.quoteRestore(owner, day.id());
+                    var activeRow = assertHeavenPage(test, owner, day.id(), true);
                     long balance = TwohSoulEnergy.get(owner);
                     test.assertTrue(restore.status() == Code.OK && restore.openingSouls() == 0
-                                    && restore.openingSouls() == dormantRow.price() && restore.openingSouls() == activeRow.price()
-                                    && TwohWorldRules.restoreCast(owner, day.id(), neighborPosition).code() == Code.TARGET_LOST
-                                    && TwohSoulEnergy.get(owner) == balance,
-                            "A59_HEAVEN_RESTORE: the owner's active inscription is quoted, while an out-of-arena target is refused for free");
-                    test.assertTrue(TwohWorldRules.restoreCast(owner, day.id(), newPosition).success()
+                                    && restore.openingSouls() == dormantRow.price() && restore.openingSouls() == activeRow.price(),
+                            "A59_HEAVEN_RESTORE: the owner's inscription is quoted alike while it acts and while it waits");
+                    test.assertTrue(TwohWorldRules.restoreCast(owner, day.id()).success()
                                     && TwohSoulEnergy.get(owner) == balance - restore.openingSouls()
                                     && TwohWorldRules.ownRealmInscriptions(owner).stream().noneMatch(zone -> zone.id() == day.id()),
                             "A59_HEAVEN_RESTORE: restoring removes the live time rule and its saved inscription");
@@ -1349,10 +1549,10 @@ public final class TwohWorldRuleGameTests {
             realm.assertDefault(oldPosition, "G6_D15_SET_OLD_ARENA");
             realm.assertDefault(realm.neighbor.blockPosition(), "G6_D15_SET_REOPEN_ISOLATION");
 
-            var restore = TwohWorldRules.quoteRestoreForView(realm.owner, written.id());
+            var restore = TwohWorldRules.quoteRestore(realm.owner, written.id());
             long balance = TwohSoulEnergy.get(realm.owner);
             test.assertTrue(restore.status() == Code.OK && restore.openingSouls() == 0
-                            && TwohWorldRules.restoreCast(realm.owner, written.id(), newPosition).success()
+                            && TwohWorldRules.restoreCast(realm.owner, written.id()).success()
                             && TwohSoulEnergy.get(realm.owner) == balance - restore.openingSouls()
                             && TwohWorldRules.ownRealmInscriptions(realm.owner).isEmpty()
                             && WorldRuleEnvironment.payload(realm.owner).zones().stream()
@@ -1376,16 +1576,16 @@ public final class TwohWorldRuleGameTests {
 
             var request = scoped("time_hold", Scope.REALM, Form.HELD);
             var defaultQuote = TwohWorldRules.quote(realm.owner, request);
-            test.assertTrue(defaultQuote.status() == Code.OK && defaultQuote.openingSouls() == 1
-                            && Math.abs(defaultQuote.soulsPerSecond() - 1.0 / 600) < 1.0e-9,
-                    "G6_D15_HOLD_PRICE: the visible Realm hold quotes 1 soul up front plus 1/600 soul per second");
+            test.assertTrue(defaultQuote.status() == Code.OK && defaultQuote.openingSouls() == 16
+                            && Math.abs(defaultQuote.soulsPerSecond() - 16.0 / 600) < 1.0e-9,
+                    "G6_D15_HOLD_PRICE: the visible Realm hold quotes 16 souls up front plus 16/600 soul per second");
             // Apply the real billing tick once at a rate large enough to debit a whole soul.
             TwohWorldRules.configureSettings(() -> new Settings(true, true, true,
                     Policy.ALL, Policy.ALL, Policy.ALL, 128, 3, 32, 8, Set.of(), Policy.ALL, 0.1, 600));
             var quote = TwohWorldRules.quote(realm.owner, request);
-            test.assertTrue(quote.status() == Code.OK && quote.openingSouls() == 600
-                            && Math.abs(quote.soulsPerSecond() - 1.0) < 1.0e-9,
-                    "G6_D15_HOLD_SCALED_PRICE: the billing fixture charges 600 up front and 1 per second");
+            test.assertTrue(quote.status() == Code.OK && quote.openingSouls() == 9_600
+                            && Math.abs(quote.soulsPerSecond() - 16.0) < 1.0e-9,
+                    "G6_D15_HOLD_SCALED_PRICE: the billing fixture charges 9,600 up front and 16 per second");
             long balance = TwohSoulEnergy.get(realm.owner);
             realm.received.clear();
             var held = f.cast(realm.owner, request);
@@ -1403,7 +1603,7 @@ public final class TwohWorldRuleGameTests {
                 TwohWorldRules.tick(f.level.getServer());
                 TwohWorldRules.onLevelTick(new LevelTickEvent.Post(() -> true, realm.heaven));
                 test.assertTrue(realm.localTime(position) == 6_000L && realm.heaven.getDayTime() == oldClock
-                                && TwohSoulEnergy.get(realm.owner) == afterOpening - 1,
+                                && TwohSoulEnergy.get(realm.owner) == afterOpening - 16,
                         "G6_D15_HOLD_BILL: the real upkeep tick charges once and does not rewrite Heaven's clock");
             } finally {
                 clock.setGameTime(beforeTick);
@@ -1494,6 +1694,7 @@ public final class TwohWorldRuleGameTests {
             fixture.useUnrestrictedProgress(owner);
             fixture.level.addNewPlayer(owner);
             fixture.level.addNewPlayer(neighbor);
+            TwohTestIsolation.of(fixture.test).guard(owner, neighbor);
             PowerClass.STAND.attachGet(owner).setStandInstance(Optional.of(
                     new StandInstance(TheWorldOverHeavenAddon.TWOH.get())));
             TwohSoulEnergy.set(owner, SOULS);
@@ -1568,8 +1769,8 @@ public final class TwohWorldRuleGameTests {
     }
 
     private static WorldRuleViews.ZoneRestore assertHeavenPage(GameTestHelper test, ServerPlayer owner,
-            BlockPos target, long id, boolean active) {
-        var page = WorldRuleViews.worldPage(owner, target);
+            long id, boolean active) {
+        var page = WorldRuleViews.worldPage(owner);
         var restores = page.restores().stream().filter(row -> row.zoneId() == id).toList();
         test.assertTrue(page.ownRules() == 3 && page.zones().stream().filter(row -> row.id() == id).count() == 1
                         && restores.size() == 1 && restores.getFirst().active() == active
@@ -1587,6 +1788,47 @@ public final class TwohWorldRuleGameTests {
     private static void assertHeavenNight(GameTestHelper test, DaylightZombie zombie, String label) {
         test.assertTrue(heavenTime(zombie) == 18_000L && !zombie.sunburnTick(),
                 label + ": the zombie is under Heaven's native midnight and does not sunburn");
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void smallerWorldRuleScopesNeverCostMoreThanWiderOnes(GameTestHelper test) {
+        int compared = 0;
+        for (var rule : WorldRuleCatalog.definitions()) {
+            if (!rule.scopes().contains(Scope.AREA)) continue;
+            for (String option : rule.options().isEmpty() ? List.of("") : rule.options()) {
+                for (Form form : rule.forms()) {
+                    for (Scope wide : List.of(Scope.DIMENSION, Scope.UNIVERSE)) {
+                        if (!rule.scopes().contains(wide)) continue;
+                        var ceiling = TwohWorldRules.price(rule, new Request(rule.id(), option, wide, form, 0), 3,
+                                Settings.DEFAULT);
+                        for (int radius : new int[] {16, 32, 64, 128}) {
+                            var area = TwohWorldRules.price(rule, new Request(rule.id(), option, Scope.AREA, form, radius),
+                                    3, Settings.DEFAULT);
+                            test.assertTrue(area.openingSouls() <= ceiling.openingSouls()
+                                            && area.soulsPerSecond() <= ceiling.soulsPerSecond(),
+                                    rule.id() + "/" + option + " " + form + " in " + radius + " blocks costs " + area
+                                            + ", more than " + wide + " at " + ceiling);
+                            compared++;
+                        }
+                    }
+                }
+            }
+        }
+        test.assertTrue(compared >= 100, "Only " + compared + " scope prices were compared");
+        assertInscribedArea(test, "environment_weather", "rain", 32, 1_200);
+        assertInscribedArea(test, "environment_weather", "rain", 64, 4_800);
+        assertInscribedArea(test, "environment_time", "noon", 128, 25_600);
+        assertInscribedArea(test, "no_pvp", "", 128, 64_000);
+        // A data pack can still price the whole dimension below its areas.
+        test.assertValueEqual(WorldRulePreview.quote(120, 8, WorldRuleDefinition.Handler.ENV_WEATHER, "rain", Scope.AREA,
+                Form.INSCRIBED, 64, false, 3, 0.1, 1).openingSouls(), 3_200L, "An area under a cheaper dimension");
+        test.succeed();
+    }
+
+    private static void assertInscribedArea(GameTestHelper test, String rule, String option, int radius, long souls) {
+        var definition = WorldRuleCatalog.get(id(rule));
+        test.assertValueEqual(TwohWorldRules.price(definition, new Request(definition.id(), option, Scope.AREA,
+                Form.INSCRIBED, radius), 3, Settings.DEFAULT).openingSouls(), souls, rule + " in " + radius + " blocks");
     }
 
     @GameTest(template = "empty", batch = BATCH)
@@ -1608,10 +1850,10 @@ public final class TwohWorldRuleGameTests {
             assertEnvironmentPrice(test, gravity, "heavy_2", Scope.AREA, Form.INSCRIBED, 938, 0);
             assertEnvironmentPrice(test, gravity, "zero", Scope.AREA, Form.INSCRIBED, 938, 0);
             assertEnvironmentPrice(test, gravity, "heavy_4", Scope.REALM, Form.HELD, 38, 0);
-            assertEnvironmentPrice(test, weather, "snow", Scope.DIMENSION, Form.INSCRIBED, 3_200, 0);
-            assertEnvironmentPrice(test, time, "freeze", Scope.DIMENSION, Form.INSCRIBED, 4_000, 0);
-            assertEnvironmentPrice(test, gravity, "heavy_4", Scope.DIMENSION, Form.INSCRIBED, 4_800, 0);
-            assertEnvironmentPrice(test, gravity, "zero", Scope.UNIVERSE, Form.HELD, 144, 1.2);
+            assertEnvironmentPrice(test, weather, "snow", Scope.DIMENSION, Form.INSCRIBED, 48_000, 0);
+            assertEnvironmentPrice(test, time, "freeze", Scope.DIMENSION, Form.INSCRIBED, 64_000, 0);
+            assertEnvironmentPrice(test, gravity, "heavy_4", Scope.DIMENSION, Form.INSCRIBED, 100_000, 0);
+            assertEnvironmentPrice(test, gravity, "zero", Scope.UNIVERSE, Form.HELD, 3_000, 25);
 
             var initial = new Limits(rule -> true, Set.of(Form.HELD), Set.of(Scope.AREA), 16, 2, 0.5, 2);
             var advanced = new Limits(rule -> true, Set.of(Form.HELD, Form.INSCRIBED), Set.of(Scope.AREA), 64, 2, 0, 4);
@@ -1646,7 +1888,7 @@ public final class TwohWorldRuleGameTests {
                                 Form.INSCRIBED, 64)).status() == Code.OK
                                 && TwohWorldRules.quote(f.owner, zero).status() == Code.OK
                                 && TwohWorldRules.quote(f.owner, new Request(id(gravity), "low", Scope.AREA,
-                                        Form.HELD, 128)).status() == Code.LIMIT_REACHED,
+                                        Form.HELD, 128)).status() == Code.WRONG_TARGET,
                         "A52 gravity: expanded limits allow zero through x4 and inscriptions up to radius 64");
 
                 var strong = new Request(id(gravity), "heavy_2", Scope.AREA, Form.INSCRIBED, 16);
@@ -1723,9 +1965,9 @@ public final class TwohWorldRuleGameTests {
                 "A52 pricing: " + key + "/" + option + " " + scope + " " + form
                         + " expects " + opening + " opening and " + perSecond + "/s, got " + quote);
         var preview = WorldRulePreview.quote(rule.baseCost(), rule.globalBaseCost(), rule.handler(), option, scope,
-                form, request.radius(), 3, Settings.DEFAULT.realmCostFactor(), Settings.DEFAULT.costMultiplier());
+                form, request.radius(), false, 3, Settings.DEFAULT.realmCostFactor(), Settings.DEFAULT.costMultiplier());
         test.assertTrue(preview.openingSouls() == opening && Math.abs(preview.soulsPerSecond() - perSecond) < 1e-9
-                        && preview.ritualTicks() == quote.ritualTicks(),
+                        && preview.soulsPerSecond() == quote.soulsPerSecond(),
                 "A59_WORLD_PAGE_PRICE: the wire definition prices the same " + key + "/" + option + " " + scope + " " + form);
     }
 

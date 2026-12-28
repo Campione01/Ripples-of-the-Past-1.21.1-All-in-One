@@ -14,6 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.HumanoidArm;
@@ -27,11 +28,11 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
-import rotp.addons.ger.entity.GerFieldEntity;
 import rotp.addons.ger.evolution.GerEvolutionTimeline;
 import rotp.addons.ger.evolution.GerEvolutionTimeline.Outcome;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
@@ -158,15 +159,6 @@ public final class GerEvolutionSequenceGameTests {
                     case GerEvolutionTimeline.SHATTER + 1 -> {
                         require(!actor.power().isSummoned(), "Gold Experience must be gone after shatter");
                         unlockedAndEmpty(goldExperience, hand);
-                    }
-                    case GerEvolutionTimeline.EFFECTS + 1 -> {
-                        List<GerFieldEntity> fields = scene.level.getEntitiesOfClass(GerFieldEntity.class,
-                                user.getBoundingBox().inflate(8), field -> field.getKind() == GerFieldEntity.EVOLUTION
-                                        && user.getUUID().equals(field.getOwnerUuid()));
-                        scene.owned.addAll(fields);
-                        require(fields.size() == 1
-                                        && fields.getFirst().getExpiresAt() - fields.getFirst().getCreatedAt() == 162,
-                                "the user's evolution field must last 162 ticks");
                     }
                     case GerEvolutionTimeline.TOTAL -> {
                         completed(true);
@@ -320,11 +312,10 @@ public final class GerEvolutionSequenceGameTests {
                                 && state.evolutionSequence() == sequence && state.evolutionStartGameTime() == start
                                 && ItemStack.matches(state.peekEvolutionArrow(), arrow),
                         "saved evolution and its Arrow were restored");
-                user.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 100));
                 NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(user));
                 helper.assertTrue(!state.isEvolving() && state.evolutionOutcome() == outcome
-                                && state.peekEvolutionArrow().isEmpty() && !user.hasEffect(MobEffects.LEVITATION),
-                        scene.id + ": login must settle the saved evolution and clear levitation and escrow");
+                                && state.peekEvolutionArrow().isEmpty(),
+                        scene.id + ": login must settle the saved evolution and clear the escrow");
                 if (outcome == Outcome.RETURNED) {
                     helper.assertTrue(user.getInventory().countItem(arrow.getItem()) == 1
                                     && user.getInventory().contains(arrow)
@@ -668,6 +659,74 @@ public final class GerEvolutionSequenceGameTests {
         }.start();
     }
 
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_death_loop_start")
+    public static void aUserInADeathLoopKeepsHisArrow(GameTestHelper helper) {
+        new Evolution(helper, "evolution/death-loop-start") {
+            @Override
+            void takeArrow() {
+                GerLivingState living = GoldExperienceRequiemAddon.livingState(user);
+                living.armUndie(UUID.randomUUID());
+                try {
+                    PlayerInteractEvent.RightClickItem use =
+                            new PlayerInteractEvent.RightClickItem(user, InteractionHand.MAIN_HAND);
+                    NeoForge.EVENT_BUS.post(use);
+                    require(use.getCancellationResult() == InteractionResult.FAIL && !state.isEvolving()
+                                    && !actor.power().isSummoned() && ItemStack.matches(user.getMainHandItem(), arrow),
+                            "a user in a death loop must keep his Arrow in hand and his Stand away");
+                }
+                finally {
+                    living.clearUndie();
+                }
+            }
+
+            @Override
+            boolean check() {
+                return true;
+            }
+        }.start();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_shulker")
+    public static void aLevitationFromElsewhereOutlastsTheEvolution(GameTestHelper helper) {
+        new Evolution(helper, "evolution/shulker") {
+            private boolean shot;
+
+            @Override
+            boolean check() {
+                if (!shot) {
+                    // a Shulker's bullet
+                    user.addEffect(new MobEffectInstance(MobEffects.LEVITATION, GerEvolutionTimeline.TOTAL + 200));
+                    shot = true;
+                }
+                if (state.isEvolving()) {
+                    advance();
+                    return false;
+                }
+                require(state.evolutionOutcome() == Outcome.COMPLETED && user.hasEffect(MobEffects.LEVITATION),
+                        "the evolution took away a levitation it did not give: " + state.evolutionOutcome());
+                return true;
+            }
+        }.start();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_evolution_shulker_interrupted")
+    public static void aLevitationFromElsewhereOutlastsAnInterruptedEvolution(GameTestHelper helper) {
+        new Evolution(helper, "evolution/shulker-interrupted") {
+            @Override
+            boolean check() {
+                if (!reach(BEFORE_IMPACT)) {
+                    return false;
+                }
+                user.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 60));
+                scene.premise(user.gameMode.changeGameModeForPlayer(GameType.SPECTATOR), "the user becomes a spectator");
+                advance();
+                require(!state.isEvolving() && user.hasEffect(MobEffects.LEVITATION),
+                        "the ended evolution took away a levitation it did not give");
+                return true;
+            }
+        }.start();
+    }
+
     private static InteractionHand rightHand(StandEntity stand) {
         return stand.getMainArm() == HumanoidArm.RIGHT ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
     }
@@ -677,19 +736,28 @@ public final class GerEvolutionSequenceGameTests {
         return JojoModConfig.COMMON_SPEC.getValues().get(List.of("Stand settings", "Stand uniqueness", key));
     }
 
-    @SuppressWarnings("unchecked")
     static Map<UUID, ServerPlayer> indexedPlayers(ServerPlayer user) {
+        return ofPlayerList(user, "playersByUUID");
+    }
+
+    /** The list behind PlayerList.getPlayers(), which a scene's players are not on. */
+    static List<ServerPlayer> listedPlayers(ServerPlayer user) {
+        return ofPlayerList(user, "players");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T ofPlayerList(ServerPlayer user, String name) {
         try {
-            Field field = PlayerList.class.getDeclaredField("playersByUUID");
+            Field field = PlayerList.class.getDeclaredField(name);
             field.setAccessible(true);
-            return (Map<UUID, ServerPlayer>) field.get(user.getServer().getPlayerList());
+            return (T) field.get(user.getServer().getPlayerList());
         }
         catch (ReflectiveOperationException error) {
             throw new IllegalStateException("Could not reach the mock server's player index", error);
         }
     }
 
-    private abstract static class Evolution extends Sequence {
+    abstract static class Evolution extends Sequence {
         final float yaw;
         final boolean waitForSpawnGrace;
         Actor actor;

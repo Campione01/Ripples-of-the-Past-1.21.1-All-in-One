@@ -22,6 +22,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.GameType;
@@ -35,7 +36,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohRealm;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteCost;
@@ -214,10 +217,10 @@ public final class StandOverwriteGameTests {
             var cost = new OverwriteCost(OverwriteDefinitions.current().tuning());
 
             power.setResolveLevel(0);
-            helper.assertTrue(StandOverwrites.price(cost, 800, author, target, Operation.STAND_ERASE, 0, 0.1, 1).souls() == 4800,
+            helper.assertTrue(StandOverwrites.price(cost, 800, author, target, Operation.STAND_ERASE, 0, 0, 0.1, 1).souls() == 4800,
                     "Resolve 0 Stand erasure was discounted");
             power.setResolveLevel(4);
-            helper.assertTrue(StandOverwrites.price(cost, 800, author, target, Operation.STAND_ERASE, 0, 0.1, 1).souls() == 9600,
+            helper.assertTrue(StandOverwrites.price(cost, 800, author, target, Operation.STAND_ERASE, 0, 0, 0.1, 1).souls() == 9600,
                     "Resolve 4 Stand erasure was discounted or lost its resolve factor");
             var self = StandOverwrites.target(author, TheWorldOverHeavenAddon.STAND_ID);
             helper.assertTrue(StandOverwrites.check(author, self, Operation.STAND_ERASE, 0, full(Operation.STAND_ERASE))
@@ -230,7 +233,7 @@ public final class StandOverwriteGameTests {
             power.getCurTypeData()._setSkillUnlocked("time_stop", true, false);
             power.getCurTypeData().setAbilityLearningProgressPoints("time_stop", 35, 100, power);
 
-            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_ERASE, 0, 4800,
+            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_ERASE, 0, 0, 4800,
                     Optional.of(UUID.randomUUID()), full(Operation.STAND_ERASE)), "Contextual Stand extraction failed");
             var row = onlyRow(helper, victim, Operation.STAND_ERASE);
             helper.assertTrue(!power.hasPower() && row.expires() == 0 && row.realmBinding().isEmpty(),
@@ -272,6 +275,26 @@ public final class StandOverwriteGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
+    public static void aRestartKeepsTheRowsOfTheDeadOffTheListAndOnRecord(GameTestHelper helper) {
+        try (var scene = new Scene(helper)) {
+            ServerPlayer author = scene.author();
+            LivingEntity victim = scene.mob(2);
+            scene.give(victim, ModStands.THE_WORLD.get());
+            helper.assertTrue(StandOverwrites.apply(author, StandOverwrites.target(victim, ModStands.THE_WORLD.getId()),
+                    Operation.SEAL_ALL, 0, 0, 1, Optional.empty(), full(Operation.SEAL_ALL)), "Could not seal the fixture Stand");
+            var row = onlyRow(helper, victim, Operation.SEAL_ALL);
+            victim.remove(Entity.RemovalReason.KILLED);
+            var registries = scene.level.registryAccess();
+            var reloaded = StandOverwriteRecords.load(
+                    StandOverwriteRecords.get(scene.level.getServer()).save(new CompoundTag(), registries), registries);
+            helper.assertTrue(reloaded.forAuthor(author.getUUID()).isEmpty(), "After a restart his list shows a dead creature's Stand");
+            helper.assertTrue(reloaded.find(row.id()) != null && reloaded.setGone(victim.getUUID(), false)
+                    && reloaded.forAuthor(author.getUUID()).size() == 1, "The row did not come back with the creature");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
     public static void o59EraseAndRestoreVetoKeepThePriorState(GameTestHelper helper) {
         StandPowerTransitions.registerVeto(FIXTURE, StandOverwriteGameTests::vetoExtract);
         StandPowerTransitions.registerMutationVeto(FIXTURE, StandOverwriteGameTests::vetoInsert);
@@ -282,13 +305,13 @@ public final class StandOverwriteGameTests {
             var target = StandOverwrites.target(user, ModStands.THE_WORLD.getId());
             vetoExtractFor = user.getUUID();
             try {
-                helper.assertTrue(!StandOverwrites.apply(author, target, Operation.STAND_ERASE, 0, 4800,
+                helper.assertTrue(!StandOverwrites.apply(author, target, Operation.STAND_ERASE, 0, 0, 4800,
                         Optional.empty(), full(Operation.STAND_ERASE)) && power.hasPower()
                         && StandOverwrites.records(user).isEmpty(), "Extract veto removed the Stand or committed a record");
             } finally {
                 vetoExtractFor = null;
             }
-            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_ERASE, 0, 4800,
+            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_ERASE, 0, 0, 4800,
                     Optional.empty(), full(Operation.STAND_ERASE)), "The normal mob extraction was refused");
             var row = onlyRow(helper, user, Operation.STAND_ERASE);
             vetoInsertFor = user.getUUID();
@@ -314,11 +337,11 @@ public final class StandOverwriteGameTests {
             var cost = new OverwriteCost(OverwriteDefinitions.current().tuning());
 
             power.setResolveLevel(4);
-            helper.assertTrue(StandOverwrites.price(cost, 400, author, target, Operation.STAND_AWAKENING, 2, 1, 1).souls()
+            helper.assertTrue(StandOverwrites.price(cost, 400, author, target, Operation.STAND_AWAKENING, 2, 0, 1, 1).souls()
                     == 4800, "A two-level change on a 20 HP Stand user cost the wrong number of souls");
             var own = StandOverwrites.target(author, TheWorldOverHeavenAddon.STAND_ID);
             own.power().setResolveLevel(0);
-            helper.assertTrue(StandOverwrites.price(cost, 400, author, own, Operation.STAND_AWAKENING, 1, 1, 1).souls()
+            helper.assertTrue(StandOverwrites.price(cost, 400, author, own, Operation.STAND_AWAKENING, 1, 0, 1, 1).souls()
                     == 400, "A one-level change on the author's own 20 HP Stand cost the wrong number of souls");
             helper.assertTrue(StandOverwrites.check(author, target, Operation.STAND_AWAKENING, 1.5, full(Operation.STAND_AWAKENING))
                     == Code.WRONG_TARGET && StandOverwrites.check(author, target, Operation.STAND_AWAKENING, 5,
@@ -326,13 +349,13 @@ public final class StandOverwriteGameTests {
                     "Awakening accepted a fractional or out-of-range Resolve level");
 
             var peak = full(Operation.STAND_AWAKENING);
-            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_AWAKENING, 2, 4800, Optional.empty(), peak)
+            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_AWAKENING, 2, 0, 4800, Optional.empty(), peak)
                     && power.getResolveLevel() == 2, "The first awakening did not lower Resolve");
             power.setResolveLevel(3);
             StandOverwrites.refresh(scene.level.getServer());
             helper.assertTrue(power.getResolveLevel() == 2, "A core Resolve gain cleared the awakening pin");
 
-            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_AWAKENING, 3, 2400, Optional.empty(), peak)
+            helper.assertTrue(StandOverwrites.apply(author, target, Operation.STAND_AWAKENING, 3, 0, 2400, Optional.empty(), peak)
                     && power.getResolveLevel() == 3, "The rewritten awakening did not raise Resolve");
             var row = onlyRow(helper, victim, Operation.STAND_AWAKENING);
             helper.assertTrue(StandOverwrites.restore(author, row.id()) && power.getResolveLevel() == 4,
@@ -362,9 +385,9 @@ public final class StandOverwriteGameTests {
                 helper.assertTrue(StandOverwrites.check(author, target, op, 0, onlyRightEye)
                         == Code.CORPSE_ALL_NINE_REQUIRED, "The right eye alone unlocked a full-corpse Stand operation " + op);
             }
-            helper.assertTrue(StandOverwrites.price(cost, 150, author, target, Operation.SEAL_ALL, 0, 1, 1).souls() == 900,
+            helper.assertTrue(StandOverwrites.price(cost, 150, author, target, Operation.SEAL_ALL, 0, 0, 1, 1).souls() == 900,
                     "Seal all on a 20 HP Stand user did not quote 900");
-            helper.assertTrue(StandOverwrites.apply(author, target, Operation.SEAL_ALL, 0, 900, Optional.empty(), rightEye),
+            helper.assertTrue(StandOverwrites.apply(author, target, Operation.SEAL_ALL, 0, 0, 900, Optional.empty(), rightEye),
                     "The right eye did not unlock seal all");
             var row = onlyRow(helper, victim, Operation.SEAL_ALL);
             helper.assertTrue(row.expires() - row.created() == 1200, "The right eye should seal the hotbars for 1,200 ticks");
@@ -381,7 +404,7 @@ public final class StandOverwriteGameTests {
 
             helper.assertTrue(StandOverwrites.restore(author, row.id()) && !refused(power, "time_stop"),
                     "Restore did not release the native seal");
-            helper.assertTrue(StandOverwrites.apply(author, target, Operation.SEAL_ALL, 0, 900, Optional.empty(),
+            helper.assertTrue(StandOverwrites.apply(author, target, Operation.SEAL_ALL, 0, 0, 900, Optional.empty(),
                     full(Operation.SEAL_ALL)) && onlyRow(helper, victim, Operation.SEAL_ALL).expires() == 0,
                     "Complete Corpse did not make seal all permanent");
         }
@@ -409,19 +432,24 @@ public final class StandOverwriteGameTests {
 
             TwohConfig.MAX_OVERWRITES_PER_TARGET.set(1);
             TwohConfig.MAX_OVERWRITES_PER_AUTHOR.set(1);
-            helper.assertTrue(StandOverwrites.apply(author, target, seal, 0, 1, Optional.empty(), sealLimits),
+            helper.assertTrue(StandOverwrites.apply(author, target, seal, 0, 0, 1, Optional.empty(), sealLimits),
                     "The first Stand write must fit both finite caps");
             var original = onlyRow(helper, victim, seal);
             helper.assertValueEqual(StandOverwrites.check(other, target, awakening, 1, awakeningLimits), Code.LIMIT_REACHED,
                     "Finite target cap must count another author's Stand row");
             helper.assertValueEqual(StandOverwrites.check(author, second, seal, 0, sealLimits), Code.LIMIT_REACHED,
                     "Finite Stand author cap must count rows on other targets");
+            var living = TheWorldOverHeavenAddon.id("effect_beneficial");
+            helper.assertFalse(OverwriteStates.canWrite(other, victim, living),
+                    "A living write left the Stand row out of the shared target cap");
+            helper.assertFalse(OverwriteStates.canWrite(author, secondVictim, living),
+                    "A living write left the author's Stand row out of the shared author cap");
 
             TwohConfig.MAX_OVERWRITES_PER_TARGET.set(TwohConfig.UNLIMITED);
             TwohConfig.MAX_OVERWRITES_PER_AUTHOR.set(TwohConfig.UNLIMITED);
-            helper.assertTrue(StandOverwrites.apply(author, target, awakening, 1, 1, Optional.empty(), awakeningLimits),
+            helper.assertTrue(StandOverwrites.apply(author, target, awakening, 1, 0, 1, Optional.empty(), awakeningLimits),
                     "Unlimited quotas must accept a second Stand row on the same target and author");
-            helper.assertTrue(StandOverwrites.apply(other, target, seal, 0, 1, Optional.empty(), sealLimits),
+            helper.assertTrue(StandOverwrites.apply(other, target, seal, 0, 0, 1, Optional.empty(), sealLimits),
                     "The second author could not take over the seal");
             var replacement = onlyRow(helper, victim, seal);
             var pin = onlyRow(helper, victim, awakening);
@@ -460,7 +488,7 @@ public final class StandOverwriteGameTests {
             var otherPower = scene.give(other, type);
             var target = StandOverwrites.target(victim, type.getId());
             var rightEye = TwohCorpseLimits.forParts(Operation.SEAL_ALL.id(), Set.of(TwohCorpseLimits.part("right_eye")));
-            helper.assertTrue(StandOverwrites.apply(author, target, Operation.SEAL_ALL, 0, 900,
+            helper.assertTrue(StandOverwrites.apply(author, target, Operation.SEAL_ALL, 0, 0, 900,
                     Optional.empty(), rightEye), "Could not write timed seal_all");
             var row = onlyRow(helper, victim, Operation.SEAL_ALL);
             var ledger = StandOverwriteRecords.get(scene.level.getServer());
@@ -485,7 +513,7 @@ public final class StandOverwriteGameTests {
             var write = decoded.write();
             long now = scene.level.getServer().overworld().getGameTime();
             var expired = new StandOverwrites.Row(row.id(), row.author(), row.authorName(), row.key(), row.operation(),
-                    row.dimension(), row.targetName(), row.created(), row.paidSouls(), now, row.realmBinding());
+                    row.dimension(), row.position(), row.targetName(), row.created(), row.paidSouls(), now, row.realmBinding());
             ledger.put(new StandOverwriteRecords.Stored(new StandOverwriteRecords.Write(expired, write.slot(),
                     write.previousLevel(), write.writtenLevel(), write.stand(), write.progression()), Optional.empty()));
             helper.assertTrue(!StandOverwrites.sealedBy(victim, power, power.getAbility("time_stop"))
@@ -530,12 +558,15 @@ public final class StandOverwriteGameTests {
 
             var peak = full(Operation.STAND_AWAKENING);
             power.setResolveLevel(4);
-            helper.assertTrue(StandOverwrites.apply(author, self, Operation.STAND_AWAKENING, 2, 4800, Optional.empty(), peak)
-                    && StandOverwrites.apply(author, bystander, Operation.STAND_AWAKENING, 1, 2400, Optional.empty(), peak),
+            helper.assertTrue(StandOverwrites.apply(author, self, Operation.STAND_AWAKENING, 2, 0, 4800, Optional.empty(), peak)
+                    && StandOverwrites.apply(author, bystander, Operation.STAND_AWAKENING, 1, 0, 2400, Optional.empty(), peak),
                     "Could not write the self and bystander awakening records");
-            helper.assertTrue(StandOverwrites.apply(author, self, Operation.SEAL_ALL, 0, 900, Optional.empty(),
+            helper.assertTrue(StandOverwrites.apply(author, self, Operation.SEAL_ALL, 0, 0, 900, Optional.empty(),
                     full(Operation.SEAL_ALL)) && StandOverwrites.isZeroingSealed(user),
                     "The exact zeroing escaped seal all");
+            helper.assertTrue(StandOverwrites.restoreSelfRecords(user).isEmpty(),
+                    "Somebody with no more of the Corpse than the writer undid his records");
+            TwohMockPlayer.holdParts(user, 1);
             var justSelf = StandOverwrites.restoreSelfRecords(user);
             helper.assertTrue(justSelf.equals(java.util.Map.of(author.getUUID(), 1)) && power.getResolveLevel() == 4
                     && onlyRow(helper, user, Operation.SEAL_ALL) != null && StandOverwrites.isZeroingSealed(user)
@@ -544,7 +575,7 @@ public final class StandOverwriteGameTests {
 
             helper.assertTrue(StandOverwrites.restore(author, onlyRow(helper, user, Operation.SEAL_ALL).id())
                     && !StandOverwrites.isZeroingSealed(user), "The restored seal still blocked zeroing");
-            helper.assertTrue(StandOverwrites.apply(author, self, Operation.STAND_ERASE, 0, 9600, Optional.empty(),
+            helper.assertTrue(StandOverwrites.apply(author, self, Operation.STAND_ERASE, 0, 0, 9600, Optional.empty(),
                     full(Operation.STAND_ERASE)) && !power.hasPower() && StandOverwrites.isZeroingSealed(user),
                     "An erased Stand with an exact registered ability ceased to report zeroing blocked");
             helper.assertTrue(StandOverwrites.restoreSelfRecords(user).isEmpty()
@@ -571,6 +602,7 @@ public final class StandOverwriteGameTests {
             for (StandEntity target : List.of(selfStand, insideStand, outsideStand)) {
                 helper.assertTrue(target.hurt(source, 2), "A fixture Stand hit did not land");
             }
+            TwohMockPlayer.holdParts(self, 1);
             var counts = StandOverwriteMarks.zeroMarks(new ZeroingEvent(self, scene.level,
                     insideStand.getBoundingBox().inflate(0.1), false));
             helper.assertTrue(counts.equals(java.util.Map.of(author.getUUID(), 2))
@@ -603,7 +635,7 @@ public final class StandOverwriteGameTests {
             var power = scene.give(user, ModStands.THE_WORLD.get());
             writeC7Awakening(helper, author, user, power);
             helper.assertTrue(StandOverwrites.apply(author, StandOverwrites.target(user, standId), Operation.SEAL_ALL,
-                    0, 900, Optional.empty(), full(Operation.SEAL_ALL)), "C7_FULL_SEAL_FIXTURE");
+                    0, 0, 900, Optional.empty(), full(Operation.SEAL_ALL)), "C7_FULL_SEAL_FIXTURE");
             assertC7CastRefused(helper, power, "C7_FULL_SEAL_CAST_REFUSED");
             assertC7BlockedEvent(helper, scene, author, user, "C7_FULL_SEAL_EVENT_BLOCKED");
             helper.assertTrue(power.getResolveLevel() == 2, "C7_FULL_SEAL_AWAKENING_PINNED");
@@ -625,7 +657,7 @@ public final class StandOverwriteGameTests {
             var erasedAbility = power.getMoveset().getAbility("time_stop");
             helper.assertTrue(erasedAbility != null
                             && StandOverwrites.apply(author, StandOverwrites.target(user, standId), Operation.STAND_ERASE,
-                                    0, 9600, Optional.empty(), full(Operation.STAND_ERASE)),
+                                    0, 0, 9600, Optional.empty(), full(Operation.STAND_ERASE)),
                     "C7_STAND_ERASE_FIXTURE");
             helper.assertTrue(!power.hasPower() && StandOverwrites.target(user, standId) == null,
                     "C7_STAND_ERASE_CAST_UNAVAILABLE");
@@ -780,12 +812,13 @@ public final class StandOverwriteGameTests {
     private static void writeC7Awakening(GameTestHelper helper, ServerPlayer author, LivingEntity user, StandPower power) {
         power.setResolveLevel(4);
         helper.assertTrue(StandOverwrites.apply(author, StandOverwrites.target(user, ModStands.THE_WORLD.getId()),
-                        Operation.STAND_AWAKENING, 2, 4800, Optional.empty(), full(Operation.STAND_AWAKENING))
+                        Operation.STAND_AWAKENING, 2, 0, 4800, Optional.empty(), full(Operation.STAND_AWAKENING))
                         && power.getResolveLevel() == 2, "C7_AWAKENING_FIXTURE");
     }
 
     private static void postC7Zeroing(ServerPlayer user, AABB region, boolean automatic) {
         C7_ZEROERS.add(user.getUUID());
+        TwohMockPlayer.holdParts(user, 1);
         try {
             ZeroingEvent.post(user, user.serverLevel(), region, automatic);
         } finally {
@@ -816,7 +849,7 @@ public final class StandOverwriteGameTests {
 
             var target = StandOverwrites.target(victim, stand.getId());
             helper.assertTrue(target != null && StandOverwrites.apply(author, target, Operation.SEAL_ALL,
-                            0, 900, Optional.empty(), full(Operation.SEAL_ALL)),
+                            0, 0, 900, Optional.empty(), full(Operation.SEAL_ALL)),
                     "SEAL_ALL_PAUSE_PERSISTED");
             helper.assertTrue(StandOverwrites.sealedBy(victim, power, pause), "SEAL_ALL_PAUSE_MATCHES_HOTBAR");
             var refusal = AbilityRefusals.refusal(pause, power);
@@ -941,6 +974,7 @@ public final class StandOverwriteGameTests {
             channels.add(new EmbeddedChannel(connection));
             NetworkRegistry.configureMockConnection(connection);
             level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+            TwohTestIsolation.of(helper).guard(player);
             players.add(player);
             player.setGameMode(GameType.SURVIVAL);
             player.setPos(helper.absolutePos(new BlockPos(x, 1, 0)).getCenter());

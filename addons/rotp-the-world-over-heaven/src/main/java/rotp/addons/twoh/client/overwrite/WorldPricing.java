@@ -9,13 +9,18 @@ import rotp.addons.twoh.client.overwrite.WorldModel.Order;
 public final class WorldPricing {
     /**
      * A rule's price: the opening price (the whole price of an inscribed or a one-time rule; the realm price inside
-     * one's Heaven), the price per second while held, and the ritual's ticks. An opening below 0 is unknown.
+     * one's Heaven) and the price per second while held. An opening below 0 is unknown.
      */
-    public record Quote(long opening, double perSecond, int ritualTicks) {
-        public static final Quote UNKNOWN = new Quote(-1, 0, 0);
+    public record Quote(long opening, double perSecond) {
+        public static final Quote UNKNOWN = new Quote(-1, 0);
 
         public boolean known() {
             return opening >= 0;
+        }
+
+        /** The souls missing for the opening price; none while the price is unknown, which only the server can then say. */
+        public long missing(long souls) {
+            return Math.max(0, opening - souls);
         }
     }
 

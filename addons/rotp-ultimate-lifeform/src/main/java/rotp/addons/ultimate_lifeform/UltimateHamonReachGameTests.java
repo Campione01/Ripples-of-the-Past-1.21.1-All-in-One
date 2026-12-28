@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Pair;
@@ -20,10 +21,14 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformAbility;
+import rotp.addons.ultimate_lifeform.action.UltimateLifeformCombat;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformData;
 import rotp.addons.ultimate_lifeform.power.UltimateLifeformSpec;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
@@ -343,6 +348,70 @@ public final class UltimateHamonReachGameTests {
             holder.close();
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void beatConductsHamonButKeepsTheFistInReach(GameTestHelper helper) {
+        checkBlowReach(helper, UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void hamonBarrageConductsHamonButKeepsTheFistInReach(GameTestHelper helper) {
+        checkBlowReach(helper, UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE);
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void ultimateBarrageCannotStrikeBeyondReach(GameTestHelper helper) {
+        checkBlowReach(helper, UltimateLifeformSpec.ULTIMATE_BARRAGE);
+    }
+
+    // A conducted aim can name a distant entity. Count the player's attacks independently of Hamon damage.
+    private static void checkBlowReach(GameTestHelper helper, UltimateLifeformSpec spec) {
+        Holder holder = holder(helper, "UltimateBlow", UUID.randomUUID().toString());
+        ServerPlayer player = holder.player;
+        Cow far = cow(helper);
+        far.setPos(player.position().add(0.0D, 0.0D, 8.0D));
+        Cow near = cow(helper);
+        List<Entity> blows = new ArrayList<>();
+        Consumer<AttackEntityEvent> listener = event -> {
+            if (event.getEntity() == player) {
+                blows.add(event.getTarget());
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, true, AttackEntityEvent.class, listener);
+        try {
+            helper.assertTrue(!player.canInteractWithEntity(far, 1.0D) && player.canInteractWithEntity(near, 1.0D),
+                    "The two targets must be on opposite sides of the player's melee reach");
+            if (spec != UltimateLifeformSpec.ULTIMATE_BARRAGE) {
+                holder.data.addHamonCharge(1_000);
+            }
+            int tick = spec == UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT ? 5 : 1;
+            holder.aim(far);
+            UltimateLifeformCombat.tickHeld(player, holder.data, spec, tick);
+            helper.assertTrue(blows.isEmpty(), spec.id + " sent the player's fist eight blocks away");
+            float damage = far.getMaxHealth() - far.getHealth();
+            if (spec == UltimateLifeformSpec.HAMON_OVERDRIVE_BEAT) {
+                helper.assertTrue(damage > 0.0F && far.hasEffect(UltimateLifeformAddon.HAMON_SPREAD),
+                        "The distant Beat target missed the Hamon hit or burn");
+            }
+            else if (spec == UltimateLifeformSpec.ULTIMATE_HAMON_BARRAGE) {
+                helper.assertTrue(damage == 3.0F, "The distant target should take 3 Hamon damage, took " + damage);
+            }
+            else {
+                helper.assertTrue(damage == 0.0F, "The physical barrage dealt " + damage + " beyond melee reach");
+            }
+            holder.aim(near);
+            UltimateLifeformCombat.tickHeld(player, holder.data, spec, tick);
+            helper.assertTrue(blows.equals(List.of(near)) && near.getHealth() < near.getMaxHealth(),
+                    spec.id + " missed the player's blow within reach");
+        }
+        finally {
+            NeoForge.EVENT_BUS.unregister(listener);
+            far.discard();
+            near.discard();
+            holder.close();
+        }
+        helper.succeed();
     }
 
     private static Cow cow(GameTestHelper helper) {

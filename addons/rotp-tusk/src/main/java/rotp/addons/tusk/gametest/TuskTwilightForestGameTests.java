@@ -26,10 +26,12 @@ import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
+import rotp.addons.tusk.GameTestChunkTickets;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.ability.TuskShockwave;
 import rotp.addons.tusk.effect.InfiniteSpinEffect;
 import rotp.addons.tusk.entity.NailHoleEntity;
+import rotp.addons.tusk.util.ExecutionShot;
 import rotp.core.init.ModDamageTypes;
 
 /**
@@ -48,19 +50,65 @@ public final class TuskTwilightForestGameTests {
     @GameTestGenerator
     public static Collection<TestFunction> twilightForestTests() {
         if (!ModList.get().isLoaded(TWILIGHT_FOREST)) {
+            if (Boolean.getBoolean("tusk.requireTwilightForest")) {
+                throw new IllegalStateException("The Hydra tests require Twilight Forest");
+            }
             return List.of();
         }
         return List.of(
                 test("hydratakesinfinitespinpulses", TuskTwilightForestGameTests::hydraTakesInfiniteSpinPulses),
                 test("hydratakesthenailassault", TuskTwilightForestGameTests::hydraTakesTheNailAssault),
                 test("hydratakesholecontact", TuskTwilightForestGameTests::hydraTakesHoleContact),
-                test("hydratakesthescratchshockwave", TuskTwilightForestGameTests::hydraTakesTheScratchShockwave),
-                test("hydratakestheadvancebarrage", TuskTwilightForestGameTests::hydraTakesTheAdvanceBarrage));
+                test("hydratakesthescratchshockwave", helper -> hydraTakesTheScratchShockwave(helper, false)),
+                test("hydratakestheadvancebarrage", helper -> hydraTakesTheAdvanceBarrage(helper, false)),
+                test("scratchacrosschunkborder", helper -> hydraTakesTheScratchShockwave(helper, true)),
+                test("advanceacrosschunkborder", helper -> hydraTakesTheAdvanceBarrage(helper, true)),
+                test("executionaimshydraleg", helper -> executionAim(helper, "hydra")),
+                test("executionaimsnagasegment", helper -> executionAim(helper, "naga")),
+                test("executionaimsurghast", helper -> executionAim(helper, "ur_ghast")));
+    }
+
+    private static void executionAim(GameTestHelper helper, String species) {
+        BlockPos origin = helper.absolutePos(new BlockPos(1, 12, 1));
+        Vec3 feet = new Vec3((origin.getX() & ~15) + 10.5, origin.getY(), origin.getZ() + 0.5);
+        GameTestChunkTickets.aroundOrigin(helper).coverBox(feet.x, feet.z, feet.x + 12, feet.z + 12)
+                .whenTicking(() -> {}, () -> {
+            var fixture = TuskAct4NailGameTests.act4(helper, "TuskAimBoss");
+            fixture.owner.moveTo(feet.x, feet.y, feet.z, 0, 0);
+            var type = BuiltInRegistries.ENTITY_TYPE.getOptional(
+                    ResourceLocation.fromNamespaceAndPath(TWILIGHT_FOREST, species)).orElseThrow();
+            Mob boss = (Mob) type.create(fixture.level);
+            boss.setNoAi(true);
+            boss.setNoGravity(true);
+            boss.setPos(feet.add(species.equals("hydra") ? 9 : 6, 0, 10));
+            helper.assertTrue(fixture.level.addFreshEntity(boss), "Could not spawn " + species);
+            TuskAct4NailGameTests.onFinish(helper, boss::discard);
+            Entity contact = boss;
+            if (boss.isMultipartEntity()) {
+                for (Entity part : boss.getParts()) part.setPos(boss.position());
+                contact = boss.getParts()[species.equals("hydra") ? 1 : 0];
+                if (species.equals("naga")) {
+                    try {
+                        contact.getClass().getMethod("activate").invoke(contact);
+                    } catch (ReflectiveOperationException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+                contact.setPos(feet.add(0, 0, 3));
+            }
+            Vec3 eye = fixture.owner.getEyePosition();
+            Vec3 hit = contact.getBoundingBox().clip(eye, eye.add(0, 0, 64)).orElseThrow();
+            var aim = ExecutionShot.directAim(fixture.owner, eye);
+            helper.assertTrue(aim.target() == boss && aim.point().distanceToSqr(hit) < 1.0E-6,
+                    "Execution missed the actual " + species + " contact at " + hit + ": " + aim);
+            helper.succeed();
+        });
     }
 
     private static TestFunction test(String name, Consumer<GameTestHelper> body) {
         return new TestFunction("tusk_tf_" + name, "tusktwilightforestgametests." + name,
-                TuskAddon.MOD_ID + ":empty", Rotation.NONE, TuskFixture.TIMEOUT_TICKS, 0L, true, body);
+                (Boolean.getBoolean("tusk.requireTwilightForest") ? "rotp_t_twilight" : TuskAddon.MOD_ID) + ":empty",
+                Rotation.NONE, TuskFixture.TIMEOUT_TICKS, 0L, true, body);
     }
 
     private static void hydraTakesInfiniteSpinPulses(GameTestHelper helper) {
@@ -137,10 +185,10 @@ public final class TuskTwilightForestGameTests {
         });
     }
 
-    private static void hydraTakesTheScratchShockwave(GameTestHelper helper) {
-        TuskFixture.whenTicking(helper, () -> {
+    private static void hydraTakesTheScratchShockwave(GameTestHelper helper, boolean across) {
+        withAttackPosition(helper, across, feet -> {
             var fixture = TuskNailGameTests.summon(helper, "TuskHydraScratch", TuskAddon.ACT_1, 3);
-            var hydra = hydra(helper, fixture, fixture.feet.add(0, 0, 8));
+            var hydra = placeOpponents(helper, fixture, feet, 8);
             var hits = incoming(helper, hydra, source -> source.is(ModDamageTypes.STAND_ATTACK)
                     && source.getEntity() == fixture.owner);
             TuskShockwave.release(fixture.owner);
@@ -149,11 +197,11 @@ public final class TuskTwilightForestGameTests {
         });
     }
 
-    private static void hydraTakesTheAdvanceBarrage(GameTestHelper helper) {
-        TuskFixture.whenTicking(helper, () -> {
+    private static void hydraTakesTheAdvanceBarrage(GameTestHelper helper, boolean across) {
+        withAttackPosition(helper, across, feet -> {
             var fixture = TuskAct4NailGameTests.act4(helper, "TuskHydraAdvance");
             var stand = fixture.stand();
-            var hydra = hydra(helper, fixture, fixture.feet.add(0, 0, 11));
+            var hydra = placeOpponents(helper, fixture, feet, 11);
             var hits = incoming(helper, hydra, source -> source.getDirectEntity() == stand
                     && source.is(ModDamageTypes.STAND_ATTACK));
             fixture.click("tusk_advance");
@@ -162,6 +210,22 @@ public final class TuskTwilightForestGameTests {
                         + " in nail phase " + stand.getNailPhase());
             }).thenSucceed();
         });
+    }
+
+    private static void withAttackPosition(GameTestHelper helper, boolean across, Consumer<Vec3> test) {
+        // At local Z 8.5 the Hydra's body overlaps both attacks, but its centre lies in the next section.
+        // At 1.5 the same distances keep it in the user's section, where it must not be hit twice.
+        BlockPos origin = helper.absolutePos(new BlockPos(1, 12, 1));
+        int z = (origin.getZ() & ~15) + (across ? 8 : 1);
+        Vec3 feet = Vec3.atBottomCenterOf(new BlockPos(origin.getX(), origin.getY(), z));
+        GameTestChunkTickets.aroundOrigin(helper).coverBox(feet.x, feet.z, feet.x, feet.z + 11)
+                .whenTicking(() -> {}, () -> test.accept(feet));
+    }
+
+    private static LivingEntity placeOpponents(GameTestHelper helper, TuskFixture fixture, Vec3 feet, int distance) {
+        fixture.owner.moveTo(feet.x, feet.y, feet.z, 0, 0);
+        fixture.stand().setPos(feet);
+        return hydra(helper, fixture, feet.add(0, 0, distance));
     }
 
     private static LivingEntity hydra(GameTestHelper helper, TuskFixture fixture, Vec3 at) {

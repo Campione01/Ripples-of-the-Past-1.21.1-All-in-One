@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_ridge"
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_ridge",
+        "y": 90
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_ridge",
+        "y": 180
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_ridge",
+        "y": 270
+      }
+    ]
+  }
+}

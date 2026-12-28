@@ -12,13 +12,13 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.net.OverwriteWire.*;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Rules;
+import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
-import rotp.addons.twoh.overwrite.OverwriteTuning;
 import rotp.addons.twoh.worldrules.WorldRuleViews.PriceDefinition;
 
 public record OverwriteDefsPayload(List<OverwriteOperationDefinition> operations, List<WorldRuleDefinition> worldRules,
-        OverwriteTuning tuning, Rules rules, ForbiddenForms forbidden, List<PriceDefinition> priceDefinitions,
-        @Nullable ItemRules itemRules, long catalogRevision)
+        Rules rules, List<PriceDefinition> priceDefinitions,
+        @Nullable ItemRules itemRules, long catalogRevision, long operationRevision)
         implements CustomPacketPayload {
     public static final Type<OverwriteDefsPayload> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_defs"));
 
@@ -32,21 +32,27 @@ public record OverwriteDefsPayload(List<OverwriteOperationDefinition> operations
         return StreamCodec.of((buf, value) -> {
             operations.encode(buf, value.operations());
             worldRules.encode(buf, value.worldRules());
-            TUNING.encode(buf, value.tuning());
             RULES.encode(buf, value.rules());
-            FORBIDDEN_FORMS.encode(buf, value.forbidden());
             prices.encode(buf, value.priceDefinitions());
             itemRules.encode(buf, value.itemRules());
             LONG.encode(buf, value.catalogRevision());
-        }, buf -> new OverwriteDefsPayload(operations.decode(buf), worldRules.decode(buf), TUNING.decode(buf),
-                RULES.decode(buf), FORBIDDEN_FORMS.decode(buf), prices.decode(buf), itemRules.decode(buf),
+            LONG.encode(buf, value.operationRevision());
+        }, buf -> new OverwriteDefsPayload(operations.decode(buf), worldRules.decode(buf), RULES.decode(buf),
+                prices.decode(buf), itemRules.decode(buf), LONG.decode(buf),
                 LONG.decode(buf)));
     }
 
     public OverwriteDefsPayload(List<OverwriteOperationDefinition> operations, List<WorldRuleDefinition> worldRules,
-            OverwriteTuning tuning, Rules rules, ForbiddenForms forbidden, List<PriceDefinition> priceDefinitions,
+            Rules rules, List<PriceDefinition> priceDefinitions,
+            @Nullable ItemRules itemRules, long catalogRevision) {
+        this(operations, worldRules, rules, priceDefinitions, itemRules, catalogRevision,
+                OverwriteDefinitions.revision());
+    }
+
+    public OverwriteDefsPayload(List<OverwriteOperationDefinition> operations, List<WorldRuleDefinition> worldRules,
+            Rules rules, List<PriceDefinition> priceDefinitions,
             @Nullable ItemRules itemRules) {
-        this(operations, worldRules, tuning, rules, forbidden, priceDefinitions, itemRules, 0);
+        this(operations, worldRules, rules, priceDefinitions, itemRules, 0);
     }
 
     public OverwriteDefsPayload {
@@ -56,8 +62,8 @@ public record OverwriteDefsPayload(List<OverwriteOperationDefinition> operations
     }
 
     public OverwriteDefsPayload(List<OverwriteOperationDefinition> operations, List<WorldRuleDefinition> worldRules,
-            OverwriteTuning tuning, Rules rules, ForbiddenForms forbidden) {
-        this(operations, worldRules, tuning, rules, forbidden, List.of(), null);
+            Rules rules) {
+        this(operations, worldRules, rules, List.of(), null);
     }
 
     @Override

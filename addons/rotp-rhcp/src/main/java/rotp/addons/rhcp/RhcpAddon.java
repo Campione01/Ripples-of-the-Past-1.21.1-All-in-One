@@ -8,18 +8,32 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.interplay.Elements;
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
+import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.util.functions.DamageUtil;
 
+import rotp.addons.anubis.api.BladeBond;
+import rotp.addons.anubis.api.BladeBonds;
+import rotp.addons.anubis.api.BladeCoat;
+import rotp.addons.anubis.api.BladeInfusion;
+import rotp.addons.anubis.api.BladeInfusions;
+import rotp.addons.anubis.api.Wielder;
+import rotp.addons.anubis.grip.Grip;
+import rotp.addons.anubis.grip.GripView;
+import rotp.addons.anubis.grip.Grips;
 import rotp.addons.rhcp.ability.RhcpAbility;
 import rotp.addons.rhcp.ability.RhcpAbility.Mode;
 import rotp.addons.rhcp.ability.RhcpBarrageAbility;
@@ -33,14 +47,17 @@ import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -239,6 +256,108 @@ public final class RhcpAddon {
         modEventBus.addListener(RhcpAddon::registerPayloads);
         modContainer.registerConfig(ModConfig.Type.COMMON, RhcpConfig.SPEC);
         modEventBus.addListener(RhcpConfig::onReloading);
+        if (ModList.get().isLoaded("rotp_anubis")) {
+            modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(AnubisBond::register));
+        }
+    }
+
+    private static final class AnubisBond implements BladeBond {
+        static void register() {
+            BladeBonds.register(new AnubisBond());
+            BladeInfusions.register(new Charge());
+        }
+
+        @Override
+        public void onBlow(Wielder wielder, LivingEntity struck) {
+            if (!wielder.lent() || !(wielder.body() instanceof RhcpStandEntity stand) || !stand.canAttackEntity(struck)) {
+                return;
+            }
+            LivingEntity holder = wielder.holder();
+            RhcpState battery = state(holder);
+            if (!battery.powered() || PowerEffectImmunity.isImmune(struck, holder, PowerEffectImmunity.Kind.VITALS)) {
+                return;
+            }
+            int potency = battery.potency();
+            float damage = BladeBonds.BETWEEN_BLOWS_TICKS * RhcpService.electrocuteDamage(potency);
+            if (DamageUtil.hurtThroughInvulTicks(struck,
+                    Elements.source(struck, ModDamageTypes.STAND_ELECTRIC, holder, stand), damage)) {
+                float cost = BladeBonds.BETWEEN_BLOWS_TICKS * RhcpService.electrocuteEnergyCost(potency);
+                battery.addEnergy(-cost);
+                if (holder instanceof ServerPlayer player) {
+                    RhcpService.sync(player);
+                }
+            }
+        }
+    }
+
+    private static final class Charge implements BladeInfusion {
+        @Override
+        public String name() {
+            return "charge";
+        }
+
+        @Override
+        public boolean isThere(LivingEntity holder) {
+            RhcpStandEntity stand = RhcpService.activeStand(holder);
+            if (stand == null) {
+                return false;
+            }
+            if (holder.level().isClientSide()) {
+                GripView view = GripView.of(holder);
+                return view != null && view.lentTo().isPresent();
+            }
+            Grip grip = Grips.of(holder);
+            return grip != null && grip.loan() != null && grip.loan().stand().equals(stand.getUUID());
+        }
+
+        /** As much as one heavy blow. */
+        private static float cost(LivingEntity holder) {
+            StandPower power = StandPower.get(holder);
+            return RhcpService.energyCost(RhcpHeavyAbility.ENERGY_BASE, RhcpHeavyAbility.ENERGY_SCALING,
+                    state(holder).potency(), power != null ? power.getResolveLevel() : 0);
+        }
+
+        @Override
+        public boolean canPay(LivingEntity holder) {
+            return state(holder).staysPoweredAfter(cost(holder));
+        }
+
+        @Override
+        public boolean pay(Wielder wielder) {
+            LivingEntity holder = wielder.holder();
+            if (!canPay(holder)) {
+                return false;
+            }
+            state(holder).addEnergy(-cost(holder));
+            if (holder instanceof ServerPlayer player) {
+                RhcpService.sync(player);
+            }
+            return true;
+        }
+
+        @Override
+        public boolean lasts(Wielder wielder) {
+            return state(wielder.holder()).powered();
+        }
+
+        @Override
+        public BladeCoat coat(Wielder wielder) {
+            return BladeCoat.of(BladeCoat.Kind.ARCS, state(wielder.holder()).energy() / RhcpState.MAX_ENERGY);
+        }
+
+        @Override
+        public void onStroke(Wielder wielder, LivingEntity struck) {
+            LivingEntity holder = wielder.holder();
+            int potency = state(holder).potency();
+            if (potency > 0 && !PowerEffectImmunity.isImmune(struck, holder, PowerEffectImmunity.Kind.STATE)) {
+                RhcpService.slowOnHit(struck, potency);
+            }
+        }
+
+        @Override
+        public float haste() {
+            return 1.0F / 3.0F;
+        }
     }
 
     public static ResourceLocation id(String path) {

@@ -36,7 +36,7 @@ public class WhirlpoolRenderer extends EntityRenderer<WhirlpoolEntity> {
         if (root != null) {
             poseStack.pushPose();
             float ratio = Math.min(entity.getWaterCount() / MAX_WATER, 1.0F);
-            float scale = 1.0F + ratio * 9.0F;
+            float scale = (1.0F + ratio * 9.0F) * entity.getSize();
             root.yRot = (float) Math.toRadians(entity.getTickCount() * 360.0 / 35.0 % 360.0);
             root.xRot = (float) Math.toRadians(180.0);
             poseStack.scale(scale, scale, scale);

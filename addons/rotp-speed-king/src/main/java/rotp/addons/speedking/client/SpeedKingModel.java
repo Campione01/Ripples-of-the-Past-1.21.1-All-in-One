@@ -32,6 +32,8 @@ public final class SpeedKingModel extends StandEntityModel<
         right_leg_xrot = part(model, "rightLegXRot");
         right_leg = part(model, "rightLeg");
         right_leg_bend = part(model, "rightLowerLeg");
+        // the core's constructor found no arm bends under these names
+        addMissingItemHoldPoints();
     }
 
     // the core's tilt reads the clip pose by the core's bone names; this rig keeps the 1.16 names. As 1.16's

@@ -126,6 +126,7 @@ public final class KillerQueenEvents {
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
         if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof LivingEntity entity) {
+            BitesTheDustService.creatureJoined(level, entity, event.loadedFromDisk());
             BitesTheDustService.hostJoined(level, entity);
         }
     }
@@ -194,7 +195,7 @@ public final class KillerQueenEvents {
 
     // DESIGN 3.12 T9: during a Bites the Dust hold and the second after its landing the server takes no interaction
     private static void holdStill(net.neoforged.bus.api.ICancellableEvent event, @Nullable Entity actor) {
-        if (actor instanceof ServerPlayer player && BitesTheDustService.isHeldStill(player.getServer())) {
+        if (actor instanceof ServerPlayer player && BitesTheDustService.isHeldStill(player)) {
             event.setCanceled(true);
         }
     }

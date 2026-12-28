@@ -178,20 +178,26 @@ public class SpinConfig {
     public static final DoubleValue WRECKING_NEGLECT_VEIL_OPACITY;
     public static final DoubleValue WRECKING_NEGLECT_VEIL_FADE_WIDTH;
     public static final IntValue WRECKING_NEGLECT_VEIL_FADE_OUT_TICKS;
-    public static final BooleanValue GYRO_NATURAL_SPAWN;
-    public static final IntValue GYRO_SPAWN_WEIGHT;
-    public static final ConfigValue<List<? extends String>> GYRO_BIOME_CATEGORIES;
-    public static final DoubleValue GYRO_UNIQUE_RADIUS;
-    public static final IntValue GYRO_MIN_LIGHT;
-    public static final BooleanValue GYRO_VILLAGE_SPAWN;
-    public static final ConfigValue<List<? extends String>> GYRO_VILLAGE_BIOME_CATEGORIES;
-    public static final IntValue GYRO_VILLAGE_CHECK_INTERVAL;
-    public static final DoubleValue GYRO_VILLAGE_SPAWN_CHANCE;
-    public static final DoubleValue GYRO_VILLAGE_RADIUS;
-    public static final IntValue GYRO_VILLAGE_SPAWN_SPREAD;
-    public static final IntValue GYRO_VILLAGE_SPAWN_ATTEMPTS;
-    public static final BooleanValue GYRO_SPAWN_WITH_HORSE;
-    public static final DoubleValue GYRO_HORSE_OFFSET;
+    public static final BooleanValue MASTER_NATURAL_SPAWN;
+    public static final IntValue MASTER_SPAWN_WEIGHT;
+    public static final DoubleValue MASTER_NATURAL_CHANCE;
+    public static final DoubleValue MASTER_TEACHING_RANGE;
+    public static final DoubleValue MASTER_HEALTH;
+    public static final DoubleValue MASTER_MOVEMENT_SPEED;
+    public static final DoubleValue MASTER_STROLL_SPEED;
+    public static final DoubleValue MASTER_LOOK_RANGE;
+    public static final ConfigValue<List<? extends String>> MASTER_BIOME_CATEGORIES;
+    public static final DoubleValue MASTER_UNIQUE_RADIUS;
+    public static final IntValue MASTER_MIN_LIGHT;
+    public static final BooleanValue MASTER_VILLAGE_SPAWN;
+    public static final ConfigValue<List<? extends String>> MASTER_VILLAGE_BIOME_CATEGORIES;
+    public static final IntValue MASTER_VILLAGE_CHECK_INTERVAL;
+    public static final DoubleValue MASTER_VILLAGE_SPAWN_CHANCE;
+    public static final DoubleValue MASTER_VILLAGE_RADIUS;
+    public static final IntValue MASTER_VILLAGE_SPAWN_SPREAD;
+    public static final IntValue MASTER_VILLAGE_SPAWN_ATTEMPTS;
+    public static final BooleanValue MASTER_SPAWN_WITH_HORSE;
+    public static final DoubleValue MASTER_HORSE_OFFSET;
     public static final BooleanValue COMPAT_CURIOS_ENABLED;
     public static final BooleanValue SAIL_ENABLED;
     public static final DoubleValue SAIL_MIN_FALL_DISTANCE;
@@ -375,7 +381,7 @@ public class SpinConfig {
             .defineInRange("reach", 6.0, 1.0, 32.0);
         b.pop();
         b.push("lessons");
-        LESSONS_ENABLED = b.comment("Gyro's lessons unlock the techniques step by step. false = everything is available at once.")
+        LESSONS_ENABLED = b.comment("The five Spin lessons unlock the techniques step by step. false = everything is available at once.")
             .translation("rotp_spin.configuration.lessons.enabled")
             .define("enabled", true);
         AUTO_CLAIM_MIGRATED_SKILLS = b.comment("Learn eligible techniques on login after migrating a save from before Spin Mastery.")
@@ -701,45 +707,53 @@ public class SpinConfig {
             )
             .defineInRange("startEnergy", 10.0, 0.0, 100.0);
         b.pop();
-        b.push("gyro_teacher");
-        GYRO_NATURAL_SPAWN = b.comment(
-                "Gyro Zeppeli wanders the open country on his own: the Steel Ball Run crossed the American prairies and the West. Rare, always alone."
-            )
+        b.push("spin_master");
+        MASTER_NATURAL_SPAWN = b.comment("Allow lone Spin Masters in the creature spawn list. Reopen the world after changing this.")
             .define("naturalSpawn", true);
-        GYRO_SPAWN_WEIGHT = b.comment("Spawn weight among the creatures of a matching biome (a cow is 8, a horse is 1-5).")
+        MASTER_SPAWN_WEIGHT = b.comment("Relative weight among creatures, before the separate chance roll. Reopen the world to apply.")
             .defineInRange("spawnWeight", 1, 1, 100);
-        GYRO_BIOME_CATEGORIES = b.comment("Biome categories where Gyro spawns naturally. Names of Biome.Category.")
+        MASTER_NATURAL_CHANCE = b.comment("Probability per valid natural placement attempt, including chunk generation (0 to 1).")
+            .defineInRange("naturalSpawnChance", 0.02, 0.0, 1.0);
+        MASTER_BIOME_CATEGORIES = b.comment("Natural spawn categories, e.g. PLAINS or SAVANNA. Reopen the world to apply.")
             .defineList("biomeCategories", Arrays.asList("PLAINS", "SAVANNA"), entry -> entry instanceof String);
-        GYRO_UNIQUE_RADIUS = b.comment(
-                "Gyro is one man: he does not spawn naturally while another Gyro is within this many blocks (only loaded entities are seen; at chunk generation the low weight keeps him rare)."
-            )
-            .defineInRange("uniqueRadius", 128.0, 0.0, 1024.0);
-        GYRO_MIN_LIGHT = b.comment("Minimum light level for a natural spawn (animals use 9).").defineInRange("minLight", 9, 0, 15);
-        GYRO_VILLAGE_SPAWN = b.comment("Gyro stops in a town on a race stage: a player inside a village may meet him at its centre, one Gyro per village.")
+        MASTER_UNIQUE_RADIUS = b.comment("Minimum spacing from all past Spin Master spawn sites in this dimension, in horizontal blocks.",
+                "The boundary is excluded. Death, movement and chunk unloading never clear a site. Zero disables exclusion but keeps recording sites.")
+            .defineInRange("uniqueRadius", 4096.0, 0.0, 60000000.0);
+        MASTER_MIN_LIGHT = b.comment("Minimum local brightness for natural placement (0 to 15).")
+            .defineInRange("minLight", 9, 0, 15);
+        MASTER_VILLAGE_SPAWN = b.comment("Allow a Spin Master to visit a village occupied by a non-spectator player.")
             .define("villageSpawn", true);
-        GYRO_VILLAGE_BIOME_CATEGORIES = b.comment(
-                "Biome categories (at the village centre) of the villages Gyro visits: prairie, savanna and the Arizona desert stage. Names of Biome.Category."
-            )
+        MASTER_VILLAGE_BIOME_CATEGORIES = b.comment("Eligible village centre categories, e.g. PLAINS, SAVANNA or DESERT.")
             .defineList("villageBiomeCategories", Arrays.asList("PLAINS", "SAVANNA", "DESERT"), entry -> entry instanceof String);
-        GYRO_VILLAGE_CHECK_INTERVAL = b.comment("How often (ticks) each player's village is checked.")
-            .defineInRange("villageCheckIntervalTicks", 1200, 20, 72000);
-        GYRO_VILLAGE_SPAWN_CHANCE = b.comment("Chance (0..1) per check that Gyro arrives in a village without one.")
-            .defineInRange("villageSpawnChance", 0.25, 0.0, 1.0);
-        GYRO_VILLAGE_RADIUS = b.comment("A Gyro within this many blocks of the village centre counts as the village's Gyro.")
+        MASTER_VILLAGE_CHECK_INTERVAL = b.comment("Ticks between village checks. Each occupied village rolls once per interval.")
+            .defineInRange("villageCheckIntervalTicks", 6000, 20, 72000);
+        MASTER_VILLAGE_SPAWN_CHANCE = b.comment("Arrival probability per eligible village check (0 to 1), independent of natural spawn chance.")
+            .defineInRange("villageSpawnChance", 0.01, 0.0, 1.0);
+        MASTER_VILLAGE_RADIUS = b.comment("Local check for a living master near the village centre, in blocks. Historical spacing still applies.")
             .defineInRange("villageRadius", 64.0, 1.0, 512.0);
-        GYRO_VILLAGE_SPAWN_SPREAD = b.comment("Gyro appears up to this many blocks from the village centre.").defineInRange("villageSpawnSpread", 8, 0, 64);
-        GYRO_VILLAGE_SPAWN_ATTEMPTS = b.comment("Spots tried per successful roll before giving up until the next check.")
+        MASTER_VILLAGE_SPAWN_SPREAD = b.comment("Maximum offset on each horizontal axis from the village centre, in blocks.")
+            .defineInRange("villageSpawnSpread", 8, 0, 64);
+        MASTER_VILLAGE_SPAWN_ATTEMPTS = b.comment("Candidate positions tried after one successful village roll.")
             .defineInRange("villageSpawnAttempts", 8, 1, 64);
-        GYRO_SPAWN_WITH_HORSE = b.comment(
-                "Gyro is a racer: a naturally spawned or village Gyro brings a saddled horse, Valkyrie, on a lead. She is not tamed for anyone. Spawn eggs and commands spawn him alone."
-            )
+        MASTER_SPAWN_WITH_HORSE = b.comment("Natural and village masters bring a saddled, untamed horse on a lead. Eggs and commands summon the master alone.")
             .define("spawnWithHorse", true);
-        GYRO_HORSE_OFFSET = b.comment("How far (blocks) from Gyro his horse stands.").defineInRange("horseOffset", 1.5, 0.0, 8.0);
+        MASTER_HORSE_OFFSET = b.comment("Distance in blocks to the horse along the X axis, staying in the same chunk.")
+            .defineInRange("horseOffset", 1.5, 0.0, 8.0);
+        MASTER_TEACHING_RANGE = b.comment("Maximum distance in blocks for learning skills from a Spin Master or a tagged teacher.")
+            .defineInRange("teachingRange", 8.0, 0.0, 128.0);
+        MASTER_HEALTH = b.comment("Maximum health in hit points for new Spin Masters.")
+            .defineInRange("masterHealth", 40.0, 1.0, 1024.0);
+        MASTER_MOVEMENT_SPEED = b.comment("Base movement speed attribute for new Spin Masters.")
+            .defineInRange("masterMovementSpeed", 0.25, 0.0, 1024.0);
+        MASTER_STROLL_SPEED = b.comment("Walking speed multiplier while a Spin Master wanders.")
+            .defineInRange("masterStrollSpeed", 1.0, 0.0, 32.0);
+        MASTER_LOOK_RANGE = b.comment("Distance in blocks at which a Spin Master looks at a player.")
+            .defineInRange("masterLookRange", 8.0, 0.0, 128.0);
         b.pop();
         b.push("compat");
         b.push("curios");
         COMPAT_CURIOS_ENABLED = b.comment(
-                "If Curios is installed, a holster worn in the belt slot is used first and a cloak (tag rotp_spin:spin_sails) in any curio slot works as a sail. No effect without Curios."
+                "If Curios is installed, a cloak (tag rotp_spin:spin_sails) in any curio slot works as a sail. A holster worn in the belt slot is used first whether this is on or off. No effect without Curios."
             )
             .translation("rotp_spin.configuration.compat.curios.enabled")
             .define("enabled", true);
@@ -784,6 +798,7 @@ public class SpinConfig {
             .define("enabled", true);
         b.pop();
         b.pop();
+        ChollaConfig.define(b);
         SPEC = b.build();
     }
 }

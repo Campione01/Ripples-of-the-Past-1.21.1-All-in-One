@@ -28,6 +28,8 @@ public final class Act4Nails {
         nail.setChargeTicks(ticks);
         boolean golden = infinite && ticks >= Act2Nails.FULL_CHARGE && TuskGoldenSpin.active(owner);
         nail.setInfiniteNail(golden, golden);
+        var state = TuskAddon.state(owner);
+        nail.setBlockBarrage(golden && state != null && state.isNailMode());
         HumanoidArm arm = slot < NAILS_PER_HAND ? owner.getMainArm() : owner.getMainArm().getOpposite();
         nail.setPos(Act1PointShot.muzzle(owner, arm));
         Vec3 direction = Act1PointShot.direction(owner, nail.position());
@@ -60,7 +62,7 @@ public final class Act4Nails {
         LivingEntity target = TuskMultipartTargets.living(hit);
         if (target != null) {
             boolean wasSpinning = InfiniteSpinEffect.active(target);
-            InfiniteSpinEffect.apply(target, owner, carrierGolden(carrier));
+            InfiniteSpinEffect.applyNail(target, owner, carrierGolden(carrier));
             TuskEntity stand = stand(owner);
             if (stand != null) {
                 stand.beginNailImpact(carrier, hit, wasSpinning || InfiniteSpinEffect.active(target));

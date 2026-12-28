@@ -1,0 +1,11 @@
+{
+  "entity.rotp_mandom.mandom": "Mandom",
+  "stand.rotp_mandom.mandom": "Mandom",
+  "rotp_mandom.stand_skins.purple": "Mandom Фиолетовый",
+  "rotp_mandom.stand_skins.gray": "Mandom Серый",
+  "rotp_mandom.stand_skins.acid": "Mandom Кислотный",
+  "rotp_mandom.stand_skins.shadow": "Mandom Теневой",
+  "rotp_mandom.subtitle.summon": "Ринго кричит",
+  "rotp_mandom.subtitle.stand_summon": "Mandom появляется",
+  "rotp_mandom.subtitle.stand_unsummon": "Mandom исчезает"
+}

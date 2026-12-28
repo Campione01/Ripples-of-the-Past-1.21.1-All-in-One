@@ -8,6 +8,9 @@ import java.util.function.Supplier;
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.control.CreeperFuseSuppressionProviders;
 import rotp.core.api.control.PlayerOperationPolicies;
+import rotp.core.api.control.PlayerSteering;
+import rotp.core.api.history.SilentBlocks;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.simulation.EntitySimulations;
@@ -61,6 +64,7 @@ import rotp.addons.kingcrimson.epitaph.human.ForcedWalk;
 import rotp.addons.kingcrimson.epitaph.human.PhantomBrain;
 import rotp.addons.kingcrimson.epitaph.window.WindowBoundary;
 import rotp.addons.kingcrimson.epitaph.window.WindowCover;
+import rotp.addons.kingcrimson.epitaph.window.WindowJournal;
 import rotp.addons.kingcrimson.network.BloodThrowSplashPayload;
 import rotp.addons.kingcrimson.network.EpitaphForcedWalkPayload;
 import rotp.addons.kingcrimson.network.EpitaphNoticePayload;
@@ -530,6 +534,10 @@ public final class KingCrimsonAddon {
         if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
             throw new IllegalStateException("RotP King Crimson requires the core's Stand nullification event (stand_nullification_v1).");
         }
+        // Epitaph's window keeps blocks and beings as copies of the core.
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_WORLD_COPIES_V1)) {
+            throw new IllegalStateException("RotP King Crimson requires the core's copies of blocks and beings (a core from the same release).");
+        }
 
         ENTITY_TYPES.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
@@ -558,6 +566,11 @@ public final class KingCrimsonAddon {
         AbilityRefusals.register(id("epitaph_forced_walk"), ForcedWalk::refuse);
         // In the window of a prediction a participant opens no container and takes no crafting result.
         PlayerOperationPolicies.register(id("epitaph_window"), WindowBoundary::decide);
+        // And a block that another ability writes past the game's own way on his account is written down like any other.
+        SilentBlocks.listen(id("epitaph_window"), WindowJournal::silentWrite);
+        LivingHandUseBlockers.registerItemUse(id("mangled_body"), (entity, hand) -> entity.hasEffect(MANGLED_BODY));
+        // Nobody else moves the body of a player who is walked along their foreseen track.
+        PlayerSteering.registerHolder(id("epitaph_walk"), EpitaphSessions::isWalked);
         WindowCover.check();
         // 1.16 KCConfig: COMMON, rotp_kingcrimson.toml
         modContainer.registerConfig(

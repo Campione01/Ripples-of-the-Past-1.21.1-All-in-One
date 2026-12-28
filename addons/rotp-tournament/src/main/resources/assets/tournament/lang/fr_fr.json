@@ -1,0 +1,16 @@
+{
+  "block.tournament.spikes": "Pics",
+  "block.tournament.tile": "Carreau",
+  "block.tournament.light_bulb": "Ampoule",
+  "block.tournament.fake_spikes": "Pics factices",
+  "item.tournament.assgore_disc": "Disque de musique",
+  "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
+  "weakness.tournament.spike_undead_drain": "Perte de sang ou d'énergie sur les pics",
+  "weakness.tournament.grade.full": "Entièrement réprimé",
+  "tournament.configuration.title": "Configuration de Tournament",
+  "tournament.configuration.section.tournament.common.toml": "Paramètres communs Tournament",
+  "tournament.configuration.section.tournament.common.toml.title": "Configuration commune Tournament",
+  "tournament.configuration.Tournament compatibility": "Compatibilité Tournament",
+  "tournament.configuration.enableCorrectedRecordPlayerList": "Liste de disques corrigée",
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Corrige l'ancienne liste de butin des disques de musique."
+}

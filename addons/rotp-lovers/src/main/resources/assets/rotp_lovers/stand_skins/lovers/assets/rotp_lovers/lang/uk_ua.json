@@ -1,0 +1,10 @@
+{
+  "rotp_lovers.ability.into_entity": "Увійти в істоту",
+  "rotp_lovers.ability.retract": "Вийти з істоти",
+  "rotp_lovers.config.multiple_damage": "Множник шкоди",
+  "rotp_lovers.configuration.title": "RotP — Налаштування Lovers",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml": "Загальні налаштування",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "Загальні налаштування Lovers",
+  "rotp_lovers.configuration.Lovers Settings": "Налаштування Lovers",
+  "rotp_lovers.config.multiple_damage.tooltip": "Множник шкоди для атак, переданих істоті, що носить Lovers."
+}

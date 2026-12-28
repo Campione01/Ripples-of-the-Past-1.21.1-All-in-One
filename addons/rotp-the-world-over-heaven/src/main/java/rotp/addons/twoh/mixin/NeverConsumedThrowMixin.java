@@ -28,7 +28,6 @@ abstract class NeverConsumedThrowMixin {
                 || !original.get(NeverConsumed.TYPE.get()).rollPreserve(serverPlayer.getRandom())) {
             return result;
         }
-        NeverConsumedUse.applyCooldown(serverPlayer, original.getItem(), NeverConsumedUse.potionCooldown(original));
         // A replacement forces the server's normal hand update after the client predicts the throw.
         return new InteractionResultHolder<>(result.getResult(), original);
     }

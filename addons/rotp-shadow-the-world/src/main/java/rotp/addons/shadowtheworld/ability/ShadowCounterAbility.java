@@ -12,6 +12,7 @@ import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 
 import rotp.addons.shadowtheworld.ShadowTheWorldAddon;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
@@ -108,7 +109,7 @@ public final class ShadowCounterAbility
                     ShadowTheWorldAddon
                             .SHADOW_WORLD_TIME_STOP_BLINK
                             .get(),
-                    player.getSoundSource(),
+                    SoundSource.AMBIENT,
                     0.2F,
                     1.9F);
         }

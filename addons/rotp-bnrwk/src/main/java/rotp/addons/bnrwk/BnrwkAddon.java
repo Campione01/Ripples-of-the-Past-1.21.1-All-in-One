@@ -13,6 +13,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -22,6 +23,7 @@ import rotp.addons.bnrwk.entity.BnrwkStandEntity;
 import rotp.addons.bnrwk.entity.ClockBombEntity;
 import rotp.addons.bnrwk.network.UseKeyPayload;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.overwrite.OverwriteProviders;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModStandAbilities;
@@ -56,6 +58,8 @@ public final class BnrwkAddon {
 
     public static final Map<Move, DeferredHolder<AbilityType<?>, AbilityType<BnrwkAbility>>> MOVES =
             new EnumMap<>(Move.class);
+    private static final DeferredHolder<AbilityType<?>, AbilityType<InventoryItemBombAbility>> INVENTORY_ITEM_BOMB =
+            ABILITIES.register(InventoryItemBombAbility.ID, key -> new AbilityType<>(key, InventoryItemBombAbility::new));
     static {
         for (Move move : Move.values()) {
             MOVES.put(move, ABILITIES.register(move.id,
@@ -88,15 +92,22 @@ public final class BnrwkAddon {
 
     public BnrwkAddon(IEventBus bus) {
         if (!RotpAddonApi.supportsAbi(1)
-                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)) {
-            throw new IllegalStateException("BNRWK requires ROTP addon ABI 1 and namespaced ability resources.");
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_OVERWRITE_PROVIDERS_V1)) {
+            throw new IllegalStateException("BNRWK requires ROTP ABI 1, namespaced ability resources and overwrite providers v1.");
         }
         ABILITIES.register(bus);
         STANDS.register(bus);
         ENTITIES.register(bus);
         SOUNDS.register(bus);
+        PinPause.TYPES.register(bus);
         bus.addListener(BnrwkAddon::registerAttributes);
         bus.addListener(BnrwkAddon::registerPayloads);
+        bus.addListener(BnrwkAddon::setup);
+    }
+
+    private static void setup(FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> OverwriteProviders.register(MOD_ID, PinOverwrite.HANDLER, new PinOverwrite()));
     }
 
     public static ResourceLocation id(String path) {
@@ -123,6 +134,8 @@ public final class BnrwkAddon {
         for (Move move : Move.values()) {
             moveset.addAbility(move.id, MOVES.get(move));
         }
+        // Reached through the Item Bomb slot (BnrwkAbility.replaceWithSubAbility). Its own entry keeps keys players bound to it.
+        moveset.addAbility(InventoryItemBombAbility.ID, INVENTORY_ITEM_BOMB);
         // the donor's two 1.16 hotbars: the punch on the left click, block on the right, the five specials on the skill bar
         moveset.makeControlScheme("hotbar")
                 .bind(PUNCH, InputMethod.CLICK, InputKey.LMB)
@@ -142,8 +155,12 @@ public final class BnrwkAddon {
                 .addSkill(StandUnlockableSkill.startingAbility(BLOCK))
                 .addSkill(StandUnlockableSkill.startingAbility("manual_control"));
         for (Move move : Move.values()) {
-            moveset.addSkill(move.resolve == 0 ? StandUnlockableSkill.startingAbility(move.id)
-                    : StandUnlockableSkill.unlockableAbility(move.id, 0));
+            StandUnlockableSkill skill = move.resolve == 0 ? StandUnlockableSkill.startingAbility(move.id)
+                    : StandUnlockableSkill.unlockableAbility(move.id, 0);
+            if (move == Move.ITEM_BOMB) {
+                skill.withAbility(InventoryItemBombAbility.ID);
+            }
+            moveset.addSkill(skill);
         }
 
         return new EntityStandType(new StandStats.Builder().power(8).speed(10).range(2, 4)

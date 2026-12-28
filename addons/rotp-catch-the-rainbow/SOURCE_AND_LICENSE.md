@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-catch-the-rainbow`, mod id `rotp_ctr`, version `1.1-beta-port.20`.
+- Module: `rotp-catch-the-rainbow`, mod id `rotp_ctr`, version `1.1-beta-port.21`.
 - Original 1.16.5 add-on: `RotP-彩虹捕手-1.1-beta.jar` (RotP 彩虹捕手, mod id `rotp_ctr`), by ArchLunatic, StandoByte; declared license: GNU GPL v3.0; SHA-256 `497F1F81FACEA3B359F67CE616141E8972D3918C04C7AD62AF4A311E44B421A5`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -46,10 +46,25 @@ Original textures and sounds retained by this module remain under the original
 GPL-3.0 license. Port code and compatibility changes in this module are also
 distributed under GPL-3.0-only.
 
-The Stand base color texture is the donor texture, byte for byte (restored in
-R772). Its torso and limb UV islands are empty in the original, so the Stand,
+Rain Shield, Rain Prison and its release adapt sbraddon 0.1.2 code by
+the SBR Team (Catch the Rainbow credits Makuta Zeml and Weever), under
+GPL-3.0. They use this port's rain exposure and core Stand effects.
+Rain Shield has its own slot. Rain Prison uses a hold to cast or refresh
+and a tap to release. No sbraddon art, animation or audio is bundled here.
+
+The Stand base color texture of the look `catch_the_rainbow_original` is the
+donor texture, byte for byte (restored in R772). Its torso and limb UV islands are empty in the original, so the Stand,
 which stands where its user stands, shows only its mask pixels. An earlier
 port filled those islands, which drew a second body over the player.
+
+### Default look after the manga
+
+The default look `catch_the_rainbow` is our own work: the geometry, the texture
+and the icon of the mask were built and painted for this port after the
+coloured manga (Steel Ball Run). The look `catch_the_rainbow_original` keeps the
+original's model and texture. The mask item has the boxes and pixels of this look's
+mask and the original's placement; it does not follow the look. The sbraddon team's Stand was a reference for the design; no file
+of theirs is part of this add-on's visuals.
 
 ### Owner decisions
 

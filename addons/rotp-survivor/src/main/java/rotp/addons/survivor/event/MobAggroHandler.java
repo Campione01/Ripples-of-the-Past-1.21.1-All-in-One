@@ -14,6 +14,7 @@ import rotp.addons.survivor.util.AngerHelper;
 import rotp.addons.survivor.util.WetHelper;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.InteractionHand;
@@ -53,9 +54,7 @@ public final class MobAggroHandler {
             return;
         }
         double survivorRange = SurvivorConfig.SURVIVOR_RANGE.get();
-        List<LivingEntity> users = level.getEntitiesOfClass(
-                LivingEntity.class, entity.getBoundingBox().inflate(survivorRange),
-                user -> user.isAlive() && SurvivorAddon.isSurvivorUser(user));
+        List<LivingEntity> users = SurvivorAddon.usersInRange(LivingEntity.class, entity, survivorRange);
         LivingEntity nearest = users.stream().min(Comparator.comparingDouble(entity::distanceToSqr)).orElse(null);
         if (nearest == null) {
             endHunt(entity);
@@ -165,7 +164,7 @@ public final class MobAggroHandler {
     }
 
     private static boolean isValidTarget(LivingEntity attacker, LivingEntity target) {
-        if (target == null || target == attacker || !target.isAlive()) {
+        if (target == null || target == attacker || !target.isAlive() || target instanceof StandEntity) {
             return false;
         }
         return !target.isSpectator() && !SurvivorAddon.isSurvivorUser(target);

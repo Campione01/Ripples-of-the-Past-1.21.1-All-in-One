@@ -1,0 +1,13 @@
+{
+  "entity.rotp_wou.car_projectile": "Автомобіль",
+  "rotp_wou.ability.punch": "Удар",
+  "rotp_wou.ability.heavy_punch": "Важкий Удар",
+  "rotp_wou.ability.heavy_charged": "Заряджений сильний удар",
+  "rotp_wou.ability.finisher_punch": "Добиваючий удар",
+  "rotp_wou.ability.guard": "Захист",
+  "rotp_wou.ability.calamity_passive": "Лихо: Пасивне",
+  "rotp_wou.ability.calamity_active": "Лихо: Активне",
+  "rotp_wou.ability.calamity_car_attack": "Атака авто?!",
+  "rotp_wou.ability.lightning_strike": "Удар блискавки",
+  "rotp_wou.ability.explosion": "Вибух"
+}

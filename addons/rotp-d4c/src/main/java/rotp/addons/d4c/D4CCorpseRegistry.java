@@ -14,8 +14,11 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestServer;
@@ -30,6 +33,7 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -38,16 +42,20 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeInput;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
+import org.slf4j.Logger;
 import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
+import rotp.core.util.mod.LogOnce;
 
 /** Authority for issued parts across all dimensions of a save. Server-thread only. */
 public final class D4CCorpseRegistry extends SavedData {
     static final String NAME = "rotp_d4c_saint_corpse";
+    private static final Logger LOGGER = LogUtils.getLogger();
 
-    public enum State { UNASSIGNED, STACK, IN_COMPLETE, IN_EYE_BUNDLE, ABSORBED, LOVE_TRAIN, RESERVED }
-    public enum HolderKind { NONE, PLAYER, ITEM_ENTITY, CLAIM_DROP, CONTAINER, ENDER_CHEST }
+    public enum State { UNASSIGNED, STACK, IN_COMPLETE, IN_EYE_BUNDLE, ABSORBED, LOVE_TRAIN, RESERVED, SPRING, REMAINDER }
+    public enum HolderKind { NONE, PLAYER, ITEM_ENTITY, CLAIM_DROP, CONTAINER, ENDER_CHEST, NPC }
     public enum Verdict { REAL, ADOPTED, REPLICA, NOT_ENFORCED }
 
     public static final class Entry {
@@ -68,6 +76,14 @@ public final class D4CCorpseRegistry extends SavedData {
         boolean eyeKnown;
         boolean sealed;
         @Nullable Tag sealPayload;
+        @Nullable GlobalPos spring;
+        @Nullable UUID trial;
+        final Set<UUID> closedTrials = new LinkedHashSet<>();
+        int recalledThrough = -1;
+        boolean delivery;
+
+        public @Nullable UUID trial() { return trial; }
+        public @Nullable GlobalPos spring() { return spring; }
 
         public State state() { return state; }
         public @Nullable UUID holder() { return holder; }
@@ -82,7 +98,7 @@ public final class D4CCorpseRegistry extends SavedData {
         public boolean pendingConfirmation() { return pending; }
         public @Nullable UUID storageId() { return holderKind == HolderKind.CONTAINER ? holder : null; }
         public boolean storedEvidence() { return holderKind == HolderKind.CONTAINER && verified >= 0 && !pending; }
-        public boolean forgottenEligible() { return state == State.STACK && evidence && storedEvidence() && !provisional && !sealed; }
+        public boolean forgottenEligible() { return trial == null && state == State.STACK && evidence && storedEvidence() && !provisional && !sealed; }
         public boolean sealed() { return sealed; }
 
         CompoundTag save() {
@@ -106,16 +122,61 @@ public final class D4CCorpseRegistry extends SavedData {
             tag.putBoolean("EyeKnown", eyeKnown);
             tag.putBoolean("Sealed", sealed);
             if (sealPayload != null) tag.put("SealPayload", sealPayload.copy());
+            if (spring != null) {
+                tag.putString("SpringDimension", spring.dimension().location().toString());
+                tag.putLong("SpringPos", spring.pos().asLong());
+            }
+            if (trial != null) tag.putUUID("SpringTrial", trial);
+            if (!closedTrials.isEmpty()) {
+                ListTag trials = new ListTag();
+                closedTrials.forEach(id -> trials.add(net.minecraft.nbt.NbtUtils.createUUID(id)));
+                tag.put("ClosedTrials", trials);
+            }
+            if (recalledThrough >= 0) tag.putInt("RecalledThrough", recalledThrough);
+            if (delivery) tag.putBoolean("SpringDelivery", true);
             return tag;
+        }
+
+        void restoreFrom(Entry saved) {
+            state = saved.state;
+            token = saved.token;
+            holderKind = saved.holderKind;
+            holder = saved.holder;
+            claimDrop = saved.claimDrop;
+            dimension = saved.dimension;
+            pos = saved.pos;
+            group = saved.group;
+            since = saved.since;
+            verified = saved.verified;
+            version = saved.version;
+            provisional = saved.provisional;
+            evidence = saved.evidence;
+            pending = saved.pending;
+            eyeKnown = saved.eyeKnown;
+            sealed = saved.sealed;
+            sealPayload = saved.sealPayload;
+            spring = saved.spring;
+            trial = saved.trial;
+            closedTrials.clear();
+            closedTrials.addAll(saved.closedTrials);
+            recalledThrough = saved.recalledThrough;
+            delivery = saved.delivery;
         }
 
         static Entry load(CompoundTag tag) {
             Entry entry = new Entry();
+            if (tag.isEmpty()) return entry;
+            String unreadable = null;
             try {
                 entry.state = State.valueOf(tag.getString("State"));
+            } catch (IllegalArgumentException unknown) {
+                entry.state = State.STACK;
+                unreadable = "State";
+            }
+            try {
                 entry.holderKind = HolderKind.valueOf(tag.getString("HolderKind"));
             } catch (IllegalArgumentException unknown) {
-                return entry;
+                if (unreadable == null) unreadable = "HolderKind";
             }
             entry.token = readUuid(tag, "Token");
             entry.holder = readUuid(tag, "Holder");
@@ -136,6 +197,31 @@ public final class D4CCorpseRegistry extends SavedData {
             entry.sealed = tag.getBoolean("Sealed");
             Tag payload = tag.get("SealPayload");
             if (payload != null) entry.sealPayload = payload.copy();
+            // An unknown state keeps no spring: it would protect the part from release for good.
+            if (tag.contains("SpringPos") && !"State".equals(unreadable)) {
+                ResourceLocation source = ResourceLocation.tryParse(tag.getString("SpringDimension"));
+                if (source != null) {
+                    entry.spring = GlobalPos.of(ResourceKey.create(Registries.DIMENSION, source), BlockPos.of(tag.getLong("SpringPos")));
+                    entry.trial = readUuid(tag, "SpringTrial");
+                } else {
+                    if (entry.state == State.SPRING) entry.state = State.STACK;
+                    unreadable = "SpringDimension";
+                }
+            }
+            for (Tag id : tag.getList("ClosedTrials", Tag.TAG_INT_ARRAY)) {
+                entry.closedTrials.add(net.minecraft.nbt.NbtUtils.loadUUID(id));
+            }
+            if (tag.contains("RecalledThrough")) entry.recalledThrough = tag.getInt("RecalledThrough");
+            entry.delivery = tag.getBoolean("SpringDelivery");
+            if (unreadable != null) {
+                // The part still exists somewhere. Its own stack finds this record again, and it can be released.
+                entry.holderKind = HolderKind.NONE;
+                entry.holder = null;
+                entry.claimDrop = null;
+                entry.evidence = false;
+                LogOnce.warn(LOGGER, tag, "The saved record of a corpse part has an unreadable {}. The part stays issued, "
+                        + "its place is unknown: {}", unreadable, tag);
+            }
             return entry;
         }
     }
@@ -145,16 +231,20 @@ public final class D4CCorpseRegistry extends SavedData {
 
     private static volatile boolean testEnforcement;
     private final Map<Item, LinkedHashMap<UUID, Entry>> instances = new LinkedHashMap<>();
+    private final Set<UUID> splitWrappers = new LinkedHashSet<>();
+    private final Set<UUID> interruptedTrains = new LinkedHashSet<>();
     private final Map<Item, Pair> pairs = new HashMap<>();
     private final Map<Item, Integer> limits = new HashMap<>();
     private final Map<Item, String> limitEditors = new HashMap<>();
     private final Map<UUID, Set<ResourceLocation>> pendingRemovals = new HashMap<>();
     private final Map<UUID, Set<ResourceLocation>> absorbedHistory = new HashMap<>();
     private final D4CCorpseStorage storage = new D4CCorpseStorage(this);
+    private final LongOpenHashSet lootedPalms = new LongOpenHashSet();
     private final List<CompoundTag> finderPalms = new ArrayList<>();
     private static final int FINDER_PALM_LIMIT = 64;
     private UUID worldId = UUID.randomUUID();
     private long revision;
+    private boolean springChanges;
 
     private D4CCorpseRegistry() {
         D4CSaintCorpse.parts().forEach(part -> instances.put(part, new LinkedHashMap<>()));
@@ -162,14 +252,39 @@ public final class D4CCorpseRegistry extends SavedData {
         instances.put(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get(), new LinkedHashMap<>());
     }
 
+    private static final SavedData.Factory<D4CCorpseRegistry> FACTORY =
+            new SavedData.Factory<>(D4CCorpseRegistry::new, D4CCorpseRegistry::load, null);
+
     public static D4CCorpseRegistry get(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(
-                new SavedData.Factory<>(D4CCorpseRegistry::new, D4CCorpseRegistry::load, null), NAME);
+        return server.overworld().getDataStorage().computeIfAbsent(FACTORY, NAME);
+    }
+
+    /** A preview must not create a registry in a world without a single original. */
+    static @Nullable D4CCorpseRegistry existing(MinecraftServer server) {
+        return server.overworld().getDataStorage().get(FACTORY, NAME);
     }
 
     public static boolean enforced(@Nullable MinecraftServer server) {
-        return server != null && D4CConfig.corpseUniqueness()
-                && (!(server instanceof GameTestServer) || testEnforcement);
+        return server != null && enforcedFor(server.getClass(), D4CConfig.corpseUniqueness());
+    }
+
+    static boolean enforcedFor(Class<? extends MinecraftServer> serverType, boolean configured) {
+        return configured && (!GameTestServer.class.isAssignableFrom(serverType) || testEnforcement);
+    }
+
+    public interface GameTestScope extends AutoCloseable {
+        @Override void close();
+    }
+
+    /**
+     * GameTests only. Use in try-with-resources on the server thread to apply the configured
+     * uniqueness rules on a GameTestServer. Closing restores the previous test setting.
+     * This does not change the server configuration or clear any registry entries.
+     */
+    public static GameTestScope enforceForGameTest() {
+        boolean previous = testEnforcement;
+        setTestEnforcement(true);
+        return () -> setTestEnforcement(previous);
     }
 
     static void setTestEnforcement(boolean on) { testEnforcement = on; }
@@ -177,11 +292,15 @@ public final class D4CCorpseRegistry extends SavedData {
     void resetForTest() {
         instances.values().forEach(Map::clear);
         pairs.clear();
+        splitWrappers.clear();
+        springChanges = false;
+        interruptedTrains.clear();
         limits.clear();
         limitEditors.clear();
         absorbedHistory.clear();
         pendingRemovals.clear();
         storage.clear();
+        lootedPalms.clear();
         changed();
     }
 
@@ -237,6 +356,282 @@ public final class D4CCorpseRegistry extends SavedData {
         setDirty();
     }
 
+    private static boolean springPart(Item item) {
+        return item == D4CAddon.SAINT_CORPSE_EARS.get() || item == D4CAddon.SAINT_CORPSE_RIGHT_ARM.get();
+    }
+
+    // Sugar Mountain contributes the two items when installed. Without it the tag is empty.
+    private static final TagKey<Item> SPRING_RELICS = TagKey.create(Registries.ITEM, D4CAddon.id("spring_relics"));
+
+    static boolean springOnly(Item item) {
+        return springPart(item) && item.builtInRegistryHolder().is(SPRING_RELICS);
+    }
+
+    private boolean springProtected(Item item, Entry entry) {
+        if (entry.spring != null || entry.state == State.REMAINDER) return true;
+        return D4CSaintCorpse.isComplete(item) && D4CSaintCorpse.parts().stream().filter(D4CCorpseRegistry::springPart)
+                .flatMap(part -> instances(part).stream()).anyMatch(child -> child.trial != null && entry.token.equals(child.group));
+    }
+
+    /** Initial award only. Allocation, binding and delivery share one server-thread call. */
+    public @Nullable UUID issueAtSpring(GlobalPos source, Item part, ServerPlayer recipient, UUID trial) {
+        if (!springPart(part) || !enforced(recipient.server)) return null;
+        // A finder target saved before the spring was installed can no longer be filled.
+        for (Entry entry : instances(part)) {
+            if (entry.state == State.RESERVED && springOnly(part)) retire(part, entry);
+        }
+        if (!instances(part).isEmpty()) return null;
+        ItemStack stack = new ItemStack(part);
+        if (!allocateFromExternal(stack, recipient)) return null;
+        return award(valid(stack), stack, source, recipient, trial);
+    }
+
+    /** Only the exact source may release its original. Old trials cannot be replayed. */
+    public @Nullable UUID claimReturned(GlobalPos source, Item part, ServerPlayer recipient, UUID nextTrial) {
+        if (!springPart(part) || !enforced(recipient.server)) return null;
+        for (Entry entry : instances(part)) {
+            if (entry.state == State.SPRING && source.equals(entry.spring) && !entry.closedTrials.contains(nextTrial)) {
+                return award(entry, new ItemStack(part), source, recipient, nextTrial);
+            }
+        }
+        return null;
+    }
+
+    private UUID award(Entry entry, ItemStack stack, GlobalPos source, ServerPlayer recipient, UUID trial) {
+        entry.spring = source;
+        entry.trial = trial;
+        deliverOriginal(entry, stack, recipient);
+        D4CCorpseEvents.refreshHeld(recipient);
+        return entry.token;
+    }
+
+    // Keep an unacknowledged handoff in SavedData. If the save precedes the player's inventory save,
+    // login can finish the same delivery. Any subsequent observed transfer supersedes this intent.
+    private void deliverOriginal(Entry entry, ItemStack stack, ServerPlayer recipient) {
+        entry.group = null;
+        moveOriginal(entry, recipient, stack);
+        entry.delivery = true;
+        intoInventory(stack, recipient);
+    }
+
+    private static void intoInventory(ItemStack stack, ServerPlayer recipient) {
+        int free = recipient.getInventory().getFreeSlot();
+        if (free >= 0) recipient.getInventory().setItem(free, stack);
+        else D4CCorpseEvents.keepUntilInventorySpace(recipient, stack);
+    }
+
+    private @Nullable Entry outstanding(UUID token, UUID trial) {
+        for (Item part : D4CSaintCorpse.parts()) {
+            if (!springPart(part)) continue;
+            Entry entry = instance(part, token);
+            if (entry != null && entry.trial != null && entry.trial.equals(trial)) return entry;
+        }
+        return null;
+    }
+
+    /** The caller has verified a fair exchange. A gift or inventory move must never invoke this. */
+    public boolean settleTrade(UUID token, UUID trial) {
+        Entry entry = outstanding(token, trial);
+        if (entry == null) return false;
+        entry.closedTrials.add(trial);
+        entry.trial = null;
+        entry.spring = null;
+        changed();
+        return true;
+    }
+
+    /** Invalidate the representation first, even if its holder or chunk is offline. */
+    public boolean returnToSource(MinecraftServer server, UUID token, UUID trial) {
+        Entry entry = outstanding(token, trial);
+        if (entry == null) return false;
+        Entry owner = custody(entry);
+        if (owner == null) return false;
+        HolderKind previousKind = owner.holderKind;
+        UUID holder = owner.holder;
+        UUID drop = owner.claimDrop;
+        ResourceKey<Level> dimension = owner.dimension;
+        BlockPos at = owner.pos;
+        boolean train = owner.state == State.LOVE_TRAIN;
+        if (entry.state == State.IN_COMPLETE) {
+            // Other children stay with their wrapper until its inventory or storage can accept them.
+            // Remember the stamp of the one real receipt; a second recall must not move it.
+            if (owner.state != State.REMAINDER) owner.recalledThrough = owner.version;
+            owner.state = State.REMAINDER;
+            owner.version++;
+            splitWrappers.add(owner.token);
+            entry.group = null;
+        } else if (entry.state == State.ABSORBED && entry.holderKind == HolderKind.PLAYER) {
+            removeLater(holder, springItem(entry));
+        } else if (train) {
+            // Love Train borrowed a whole absorbed body. Restore only the other body entries.
+            for (Item part : D4CSaintCorpse.parts()) {
+                Entry other = body(part, holder);
+                if (other != null && other != entry && other.state == State.LOVE_TRAIN) {
+                    other.state = State.ABSORBED;
+                    other.version++;
+                }
+            }
+        }
+        if (train) interruptedTrains.add(holder);
+        springChanges = true;
+        entry.recalledThrough = entry.version;
+        entry.version++;
+        entry.state = State.SPRING;
+        entry.closedTrials.add(trial);
+        entry.trial = null;
+        entry.holderKind = HolderKind.NONE;
+        entry.holder = null;
+        entry.claimDrop = null;
+        entry.evidence = entry.pending = entry.delivery = false;
+        entry.dimension = entry.spring.dimension();
+        entry.pos = entry.spring.pos();
+        entry.since = entry.verified = server.overworld().getGameTime();
+        changed();
+        if (holder != null && previousKind == HolderKind.CONTAINER && dimension != null && at != null) {
+            storage.reconcileSpring(server.getLevel(dimension), holder);
+        } else {
+            D4CCorpseEvents.reconcileSpring(server, this, holder, drop);
+        }
+        return true;
+    }
+
+    private Item springItem(Entry entry) {
+        return instance(D4CAddon.SAINT_CORPSE_EARS.get(), entry.token) == entry
+                ? D4CAddon.SAINT_CORPSE_EARS.get() : D4CAddon.SAINT_CORPSE_RIGHT_ARM.get();
+    }
+
+    boolean recalled(ItemStack stack) {
+        if (!springChanges) return false;
+        UUID token = stack.get(D4CSaintCorpse.TOKEN.get());
+        if (token == null) return false;
+        if (splitWrappers.contains(token)) return true;
+        Entry entry = instance(stack.getItem(), token);
+        return entry != null && (entry.state == State.SPRING || entry.recalledThrough >= 0 && stackVersion(stack) <= entry.recalledThrough);
+    }
+
+    boolean hasSpringChanges() {
+        return springChanges;
+    }
+
+    boolean interrupted(UUID holder) {
+        if (!interruptedTrains.remove(holder)) return false;
+        changed();
+        return true;
+    }
+
+    void deliverRemainders(ServerPlayer player) {
+        if (splitWrappers.isEmpty()) return;
+        for (Entry parent : instances(D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+            if (parent.state == State.REMAINDER && player.getUUID().equals(parent.holder)) {
+                distribute(parent.token, player, player.serverLevel(), player.blockPosition(), null, 0);
+            }
+        }
+    }
+
+    void resumeSpringDelivery(ServerPlayer player) {
+        for (Item part : D4CSaintCorpse.parts()) {
+            for (Entry entry : instances(part)) {
+                if (entry.delivery && entry.state == State.STACK && !entry.pending
+                        && player.getUUID().equals(entry.holder)
+                        && !D4CCorpseEvents.carriesToken(player, entry.token, ItemStack.EMPTY)) {
+                    springChanges = true;
+                    entry.recalledThrough = entry.version;
+                    deliverOriginal(entry, new ItemStack(part), player);
+                }
+            }
+        }
+    }
+
+    enum Custody { HELD, ABSENT, UNKNOWN }
+
+    /**
+     * A recalled stack seen in a holder's custody. True: the caller removes it, because its children were detached here,
+     * it was a part, or it is a surplus copy. False: keep it, the observation does not yet prove the recorded receipt moved.
+     */
+    boolean settleReceipt(ItemStack receipt, HolderKind kind, @Nullable UUID holder, @Nullable ServerPlayer player,
+            ServerLevel level, BlockPos pos, @Nullable net.minecraft.world.Container storage, int firstSlot) {
+        UUID wrapper = receipt.get(D4CSaintCorpse.TOKEN.get());
+        Entry parent = instance(D4CAddon.COMPLETE_SAINT_CORPSE.get(), wrapper);
+        if (parent == null || parent.state != State.REMAINDER) return true;
+        boolean same = parent.holderKind == HolderKind.CLAIM_DROP
+                ? kind == HolderKind.ITEM_ENTITY && holder != null && holder.equals(parent.claimDrop)
+                : parent.holderKind == kind && Objects.equals(parent.holder, holder);
+        if (!same) {
+            // A player's remainder reaches him on his own next scan, wherever this copy went.
+            if (parent.holderKind == HolderKind.PLAYER || parent.holderKind == HolderKind.ENDER_CHEST) return true;
+            if (parent.recalledThrough >= 0 && stackVersion(receipt) != parent.recalledThrough) return true;
+            switch (receiptCustody(parent, level.getServer(), receipt)) {
+                case HELD -> { return true; }
+                case UNKNOWN -> { return false; }
+                case ABSENT -> {
+                    hold(parent, kind, holder, level, pos);
+                    changed();
+                }
+            }
+        }
+        return distribute(wrapper, player, level, pos, storage, firstSlot);
+    }
+
+    private Custody receiptCustody(Entry parent, MinecraftServer server, ItemStack seen) {
+        if (parent.holder == null || parent.holderKind == HolderKind.NONE) return Custody.ABSENT;
+        if (parent.holderKind == HolderKind.CONTAINER) return storage.receiptCustody(server, parent.holder, parent.token, seen);
+        ServerLevel level = parent.dimension == null ? null : server.getLevel(parent.dimension);
+        if (level == null) return Custody.UNKNOWN;
+        UUID id = parent.holderKind == HolderKind.CLAIM_DROP ? parent.claimDrop : parent.holder;
+        Entity entity = id == null ? null : level.getEntity(id);
+        if (entity == null || entity.isRemoved()) {
+            return parent.pos != null && !level.areEntitiesLoaded(ChunkPos.asLong(parent.pos)) ? Custody.UNKNOWN : Custody.ABSENT;
+        }
+        if (parent.holderKind == HolderKind.NPC) {
+            return entity instanceof LivingEntity npc && D4CNpcCustody.carriesReceipt(npc, parent.token, seen)
+                    ? Custody.HELD : Custody.ABSENT;
+        }
+        return entity instanceof ItemEntity item && item.getItem() != seen
+                && parent.token.equals(item.getItem().get(D4CSaintCorpse.TOKEN.get())) ? Custody.HELD : Custody.ABSENT;
+    }
+
+    /** A split complete stack is only a receipt. Each child is detached exactly once. */
+    boolean distribute(UUID wrapper, @Nullable ServerPlayer player, ServerLevel level, BlockPos pos,
+            @Nullable net.minecraft.world.Container storage, int firstSlot) {
+        Item complete = D4CAddon.COMPLETE_SAINT_CORPSE.get();
+        Entry parent = instance(complete, wrapper);
+        if (parent == null || parent.state != State.REMAINDER) return true;
+        if (parent.holderKind == HolderKind.PLAYER || parent.holderKind == HolderKind.ENDER_CHEST) {
+            if (player == null || !player.getUUID().equals(parent.holder)) return true;
+        } else if (parent.holderKind == HolderKind.CONTAINER && storage == null) return false;
+        for (Item part : D4CSaintCorpse.parts()) {
+            for (Entry child : instances(part)) {
+                if (!wrapper.equals(child.group)) continue;
+                ItemStack stack = new ItemStack(part);
+                if (player != null) {
+                    deliverOriginal(child, stack, player);
+                    continue;
+                }
+                int slot = -1;
+                if (storage != null) {
+                    for (int i = firstSlot; i < storage.getContainerSize(); i++) {
+                        if (storage.getItem(i).isEmpty() && storage.canPlaceItem(i, stack)) {
+                            slot = i;
+                            break;
+                        }
+                    }
+                }
+                if (slot >= 0) {
+                    unpackPart(child, stack, HolderKind.CONTAINER, parent.holder, level, pos);
+                    changed();
+                    storage.setItem(slot, stack);
+                    storage.setChanged();
+                } else {
+                    if (!dropOriginal(level, net.minecraft.world.phys.Vec3.atCenterOf(pos), stack, child)) return false;
+                    child.group = null;
+                }
+            }
+        }
+        instances.get(complete).remove(wrapper);
+        changed();
+        return true;
+    }
+
     // Issuance and reservations share the same capacity check.
 
     private Entry create(Item item, State state) {
@@ -259,6 +654,7 @@ public final class D4CCorpseRegistry extends SavedData {
     @Nullable
     private Slot available(Item item, boolean allowForgotten, @Nullable MinecraftServer server) {
         if (!D4CSaintCorpse.isPart(item)) return null;
+        if (springPart(item) && instances(item).stream().anyMatch(entry -> entry.state == State.SPRING)) return null;
         if (ordinaryUsed(item) < limit(item)) return new Slot(item, null);
         if (!allowForgotten || limit(item) == 0 || server == null || pairs.containsKey(item)) return null;
         Entry original = instances(item).stream().filter(e -> eligible(item, e, server))
@@ -274,10 +670,10 @@ public final class D4CCorpseRegistry extends SavedData {
     }
 
     public boolean mayIssue(Item item, boolean allowForgotten, MinecraftServer server) {
-        if (!enforced(server)) return D4CSaintCorpse.isPart(item) || D4CSaintCorpse.isComplete(item);
+        if (!enforced(server)) return D4CSaintCorpse.isCorpse(item);
         expire(server.overworld().getGameTime());
-        if (D4CSaintCorpse.isComplete(item)) {
-            return D4CSaintCorpse.parts().stream().allMatch(part -> available(part, false, server) != null);
+        if (isWrapper(item)) {
+            return wrappedKinds(item).stream().allMatch(part -> available(part, false, server) != null);
         }
         return available(item, allowForgotten, server) != null;
     }
@@ -295,16 +691,16 @@ public final class D4CCorpseRegistry extends SavedData {
 
     private boolean issueStack(ItemStack stack, boolean allowForgotten, HolderKind kind, @Nullable UUID holder,
             ServerLevel level, @Nullable BlockPos at) {
-        if (!D4CSaintCorpse.isCorpse(stack) || D4CSaintCorpse.isEyeBundle(stack.getItem())
+        if (!D4CSaintCorpse.isCorpse(stack)
                 || stack.getCount() != 1 || stack.has(D4CSaintCorpse.TOKEN.get())
                 || stack.has(D4CSaintCorpse.SEALED_STAND.get())) return false;
         Item item = stack.getItem();
         if (!mayIssue(item, allowForgotten, level.getServer())) return false;
         Entry entry;
-        if (D4CSaintCorpse.isComplete(item)) {
+        if (isWrapper(item)) {
             entry = create(item, State.STACK);
-            for (Item part : D4CSaintCorpse.parts()) {
-                Entry child = create(part, State.IN_COMPLETE);
+            for (Item part : wrappedKinds(item)) {
+                Entry child = create(part, wrappedState(item));
                 child.group = entry.token;
                 child.eyeKnown = D4CSaintCorpse.isEye(part);
             }
@@ -352,7 +748,8 @@ public final class D4CCorpseRegistry extends SavedData {
 
     List<Item> discoverable(ServerLevel level) {
         expire(level.getGameTime());
-        return D4CSaintCorpse.parts().stream().filter(item -> available(item, true, level.getServer()) != null).toList();
+        return D4CSaintCorpse.parts().stream().filter(item -> !springOnly(item))
+                .filter(item -> available(item, true, level.getServer()) != null).toList();
     }
 
     ItemStack issueRandom(ServerLevel level, @Nullable BlockPos at, RandomSource random) {
@@ -368,6 +765,7 @@ public final class D4CCorpseRegistry extends SavedData {
     }
 
     boolean reserve(ServerPlayer player, Item part) {
+        if (springOnly(part)) return false;
         if (reservedFor(player, part)) return true;
         Slot slot = available(part, true, player.server);
         if (slot == null) return false;
@@ -433,20 +831,41 @@ public final class D4CCorpseRegistry extends SavedData {
         return e;
     }
 
+    // Custody writes can only move a known original. sight() would also issue an unmarked stack.
+    @Nullable Entry npcStack(LivingEntity npc, ItemStack stack) {
+        Entry entry = valid(stack);
+        if (entry == null || entry.pending || !sealMatches(entry, stack, (ServerLevel) npc.level())) return null;
+        if (entry.holderKind == HolderKind.NPC && npc.getUUID().equals(entry.holder)
+                || entry.holderKind == HolderKind.CONTAINER && storage.carries(npc, entry.holder, entry.token, stack)) {
+            return entry;
+        }
+        return stillHeldElsewhere(entry, ((ServerLevel) npc.level()).getServer(), ItemStack.EMPTY) ? null : entry;
+    }
+
+    void moveOriginal(Entry entry, LivingEntity to, @Nullable ItemStack stack) {
+        entry.state = stack == null ? State.ABSORBED : State.STACK;
+        entry.version++;
+        hold(entry, to instanceof ServerPlayer ? HolderKind.PLAYER : HolderKind.NPC,
+                to.getUUID(), (ServerLevel) to.level(), to.blockPosition());
+        if (stack != null) stamp(stack, entry);
+        changed();
+    }
+
     boolean activeStack(ItemStack stack) { return valid(stack) != null; }
+
+    /** Strict physical evidence. Do not adopt an unobserved move, repair a stamp or resolve a competing claim. */
+    @Nullable Entry observedStack(LivingEntity holder, ItemStack stack) {
+        Entry entry = valid(stack);
+        if (entry == null || entry.pending || !sealMatches(entry, stack, (ServerLevel) holder.level())) return null;
+        HolderKind kind = holder instanceof ServerPlayer ? HolderKind.PLAYER : HolderKind.NPC;
+        if (entry.holderKind == kind && holder.getUUID().equals(entry.holder)) return entry;
+        return kind == HolderKind.NPC && entry.holderKind == HolderKind.CONTAINER
+                && storage.carries(holder, entry.holder, entry.token, stack) ? entry : null;
+    }
 
     boolean mayUseStack(ServerPlayer player, ItemStack stack) {
         return !enforced(player.server) || sight(stack, HolderKind.PLAYER, player.getUUID(),
                 player.serverLevel(), player.blockPosition()) != Verdict.REPLICA;
-    }
-
-    boolean moveWithinSlots(ServerPlayer player, ItemStack stack) {
-        if (stack.has(D4CSaintCorpse.TOKEN.get())) {
-            Entry entry = valid(stack);
-            if (entry == null || !craftInputIsAvailable(entry, stack, player, player.serverLevel(),
-                    player.blockPosition())) return false;
-        }
-        return mayUseStack(player, stack);
     }
 
     Verdict sight(ItemStack stack, HolderKind kind, @Nullable UUID holder, ServerLevel level, @Nullable BlockPos at) {
@@ -458,6 +877,7 @@ public final class D4CCorpseRegistry extends SavedData {
         Entry e = valid(stack);
         if (e == null) {
             Entry known = instance(stack.getItem(), stack.get(D4CSaintCorpse.TOKEN.get()));
+            if (recalled(stack)) return Verdict.REPLICA;
             if (known != null && known.holderKind == kind && holder != null && holder.equals(known.holder)
                     && known.version != stackVersion(stack) && !known.pending) {
                 known.pending = true;
@@ -514,6 +934,13 @@ public final class D4CCorpseRegistry extends SavedData {
         }
         if (entry.dimension == null) return false;
         ServerLevel level = server.getLevel(entry.dimension);
+        if (entry.holderKind == HolderKind.NPC) {
+            if (level == null) return true;
+            Entity holder = level.getEntity(entry.holder);
+            return holder instanceof LivingEntity npc
+                    ? D4CNpcCustody.carries(npc, entry.token, seen)
+                    : entry.pos != null && !level.hasChunkAt(entry.pos);
+        }
         if (entry.holderKind == HolderKind.CONTAINER) {
             return level == null || entry.pos == null || storage.confirms(level, entry.pos, entry.holder, entry.token);
         }
@@ -537,6 +964,7 @@ public final class D4CCorpseRegistry extends SavedData {
     }
 
     private void hold(Entry entry, HolderKind kind, @Nullable UUID holder, ServerLevel level, @Nullable BlockPos at) {
+        entry.delivery = false;
         entry.holderKind = kind;
         entry.holder = holder;
         entry.claimDrop = null;
@@ -566,6 +994,7 @@ public final class D4CCorpseRegistry extends SavedData {
     // The storage observer supplies actual, server-observed slots.
 
     ItemStack sightInStorage(ItemStack stack, ServerLevel level, BlockPos pos, UUID container, boolean eligible) {
+        if (recalled(stack)) return ItemStack.EMPTY;
         Verdict verdict = sight(stack, HolderKind.CONTAINER, container, level, pos);
         if (verdict == Verdict.REPLICA) return D4CCorpseEvents.replicaOf(stack);
         Entry e = valid(stack);
@@ -635,10 +1064,12 @@ public final class D4CCorpseRegistry extends SavedData {
         return e != null && !e.sealed && !paired(eyes.getItem(), e);
     }
 
-    void noteConflictingSeal(Item item, UUID token) {
+    // Only a sealed copy of the current loose stack competes with it. An older copy cannot reach a grouped or absorbed eye.
+    void noteConflictingSeal(ItemStack copy) {
+        Item item = copy.getItem();
         if (!D4CSaintCorpse.isEye(item)) return;
-        Entry e = instance(item, token);
-        if (e != null && !e.sealed) {
+        Entry e = instance(item, copy.get(D4CSaintCorpse.TOKEN.get()));
+        if (e != null && !e.sealed && e.state == State.STACK && stackVersion(copy) == e.version) {
             e.eyeKnown = true;
             e.sealed = true;
             changed();
@@ -691,13 +1122,15 @@ public final class D4CCorpseRegistry extends SavedData {
     }
 
     private void retire(Item item, Entry entry) {
-        if (instances.get(item).remove(entry.token) == null) return;
+        if (springProtected(item, entry) || instances.get(item).remove(entry.token) == null) return;
         if (isWrapper(item)) {
             for (Item part : wrappedKinds(item)) {
                 for (Entry child : instances(part)) if (entry.token.equals(child.group)) retire(part, child);
             }
         }
-        if (entry.state == State.ABSORBED && entry.holder != null) removeLater(entry.holder, item);
+        if (entry.state == State.ABSORBED && entry.holderKind == HolderKind.PLAYER && entry.holder != null) {
+            removeLater(entry.holder, item);
+        }
         Pair pair = pairs.get(item);
         if (pair != null && paired(item, entry)) {
             pairs.remove(item);
@@ -714,7 +1147,7 @@ public final class D4CCorpseRegistry extends SavedData {
 
     public boolean release(Item item, UUID token) {
         Entry e = instance(item, token);
-        if (e == null || grouped(e.state)) return false;
+        if (e == null || grouped(e.state) || springProtected(item, e)) return false;
         retire(item, e);
         return true;
     }
@@ -919,28 +1352,6 @@ public final class D4CCorpseRegistry extends SavedData {
         return true;
     }
 
-    /** Moves the identities already inside a carried composite into its empty anatomical slots. */
-    Map<Item, ItemStack> unbundleForSlots(ServerPlayer player, ItemStack stack) {
-        Item wrapper = stack.getItem();
-        ServerLevel level = player.serverLevel();
-        BlockPos pos = player.blockPosition();
-        Entry parent = valid(stack);
-        if (stack.getCount() != 1 || stack.has(D4CSaintCorpse.SEALED_STAND.get())
-                || parent == null && (enforced(player.server) || stack.has(D4CSaintCorpse.TOKEN.get()))
-                || parent != null && !craftInputIsAvailable(parent, stack, player, level, pos)) {
-            return Map.of();
-        }
-        Map<Item, Entry> children = parent == null ? Map.of() : groupedChildren(wrapper, parent);
-        Map<Item, ItemStack> result = new LinkedHashMap<>();
-        for (Item part : wrappedKinds(wrapper)) {
-            ItemStack output = new ItemStack(part);
-            if (parent != null) unpackPart(children.get(part), output, HolderKind.PLAYER, player.getUUID(), level, pos);
-            result.put(part, output);
-        }
-        if (parent != null) retire(wrapper, parent);
-        return result;
-    }
-
     private void unpackPart(Entry entry, ItemStack output, HolderKind kind, UUID holder, ServerLevel level, BlockPos pos) {
         entry.state = State.STACK;
         entry.group = null;
@@ -958,6 +1369,28 @@ public final class D4CCorpseRegistry extends SavedData {
         return instances(item).stream().filter(e -> bodyState(e) && player.equals(e.holder)).findFirst().orElse(null);
     }
 
+    /** A creature brought back from a copy may still name parts that fell when it died. */
+    void restoreNpcBody(LivingEntity npc) {
+        var body = new LinkedHashSet<ResourceLocation>();
+        instances.forEach((item, values) -> {
+            for (Entry entry : values.values()) {
+                if (entry.holderKind != HolderKind.NPC || !npc.getUUID().equals(entry.holder)) continue;
+                if (entry.state != State.STACK || D4CNpcCustody.carries(npc, entry.token, ItemStack.EMPTY)) {
+                    observe(entry, (ServerLevel) npc.level(), npc.blockPosition());
+                }
+                if (entry.state == State.ABSORBED) body.add(D4CSaintCorpse.id(item));
+            }
+        });
+        var copied = D4CSaintCorpse.absorbed(npc);
+        if (!body.equals(copied)) {
+            for (var id : copied) {
+                Item item = D4CSaintCorpse.part(id);
+                if (item != null && !body.contains(id)) D4CNpcCustody.clearComponents(npc, item);
+            }
+            D4CSaintCorpse.setAbsorbed(npc, body);
+        }
+    }
+
     boolean canAdoptBody(ServerPlayer player, Item item) {
         return !bodyWasTracked(player.getUUID(), item) && ordinaryUsed(item) < limit(item);
     }
@@ -966,13 +1399,38 @@ public final class D4CCorpseRegistry extends SavedData {
         return absorbedHistory.getOrDefault(player, Set.of()).contains(D4CSaintCorpse.id(item));
     }
 
-    private void absorbEntry(Item item, Entry entry, ServerPlayer player) {
-        entry.state = State.ABSORBED;
+    private void absorbEntry(Item item, Entry entry, LivingEntity holder) {
         entry.group = null;
-        entry.version++;
-        hold(entry, HolderKind.PLAYER, player.getUUID(), player.serverLevel(), player.blockPosition());
-        absorbedHistory.computeIfAbsent(player.getUUID(), ignored -> new LinkedHashSet<>()).add(D4CSaintCorpse.id(item));
-        changed();
+        moveOriginal(entry, holder, null);
+        if (holder instanceof ServerPlayer) {
+            absorbedHistory.computeIfAbsent(holder.getUUID(), ignored -> new LinkedHashSet<>()).add(D4CSaintCorpse.id(item));
+        }
+    }
+
+    /** A part an NPC absorbed while uniqueness was off. It takes a free ordinary slot like any unmarked stack. */
+    boolean adoptNpcBody(LivingEntity npc, Item item) {
+        if (!D4CSaintCorpse.isPart(item) || springOnly(item) || body(item, npc.getUUID()) != null) return false;
+        expire(npc.level().getGameTime());
+        if (available(item, false, null) == null) return false;
+        absorbEntry(item, create(item, State.ABSORBED), npc);
+        return true;
+    }
+
+    void observeCompanion(LivingEntity companion) {
+        var level = (ServerLevel) companion.level();
+        for (var entries : instances.values()) {
+            for (Entry entry : entries.values()) {
+                if (entry.holderKind != HolderKind.NPC || !companion.getUUID().equals(entry.holder)) continue;
+                if (entry.state == State.STACK && !D4CNpcCustody.carries(companion, entry.token, ItemStack.EMPTY)) {
+                    if (!entry.pending) {
+                        entry.pending = true;
+                        changed();
+                    }
+                } else {
+                    observe(entry, level, companion.blockPosition());
+                }
+            }
+        }
     }
 
     void absorbed(ServerPlayer player, Set<Item> parts) {
@@ -987,40 +1445,85 @@ public final class D4CCorpseRegistry extends SavedData {
     }
 
     boolean absorbStack(ServerPlayer player, ItemStack stack) {
+        return absorbStack(player, player, stack);
+    }
+
+    boolean absorbStack(ServerPlayer player, LivingEntity holder, ItemStack stack) {
         Entry entry = valid(stack);
-        Item item = stack.getItem();
-        if (entry == null || !craftInputIsAvailable(entry, stack, player, player.serverLevel(), player.blockPosition())) {
-            return false;
-        }
-        if (!isWrapper(item)) {
-            if (!D4CSaintCorpse.isPart(item) || body(item, player.getUUID()) != null
-                    || D4CSaintCorpse.isEye(item) && !sealMatches(entry, stack, player.serverLevel())) {
-                return false;
-            }
-            if (entry.sealed) {
+        if (entry == null) return false;
+        Runnable take = prepareAbsorption(player, holder, stack, entry);
+        if (take == null) return false;
+        if (!isWrapper(stack.getItem()) && entry.sealed) {
+            if (holder == player) {
                 var stand = D4CCorpseAwakenings.sealedIn(stack);
-                if (!D4CCorpseAwakenings.grant(player, stand, D4CSaintCorpse.id(item))) return false;
-            }
-            absorbEntry(item, entry, player);
+                if (!D4CCorpseAwakenings.grant(player, stand, D4CSaintCorpse.id(stack.getItem()))) return false;
+            } else if (!D4CCompanionAwakening.grantSealed(holder, stack)) return false;
+        }
+        take.run();
+        return true;
+    }
+
+    // The Stand user takes one of each kind in the same server call. Even a first sight must wait for all ten.
+    @Nullable
+    Runnable prepareUnsealedAbsorption(ServerPlayer player, ItemStack stack) {
+        if (recalled(stack) || stack.has(D4CSaintCorpse.SEALED_STAND.get())) return null;
+        Entry entry = valid(stack);
+        if (entry != null) return prepareAbsorption(player, player, stack, entry);
+        if (!enforced(player.server)) return () -> {};
+        Item item = stack.getItem();
+        if (stack.has(D4CSaintCorpse.TOKEN.get()) || stack.getCount() != 1 || body(item, player.getUUID()) != null) return null;
+        Slot slot = available(item, false, player.server);
+        if (slot == null) return null;
+        return () -> {
+            Entry adopted = allocate(slot, State.STACK);
+            rememberEyes(item, adopted, stack);
+            absorbEntry(item, adopted, player);
+        };
+    }
+
+    @Nullable
+    private Runnable prepareAbsorption(ServerPlayer player, LivingEntity holder, ItemStack stack, Entry entry) {
+        if (!craftInputIsAvailable(entry, stack, player, player.serverLevel(), player.blockPosition())) return null;
+        Item item = stack.getItem();
+        if (isWrapper(item)) return prepareWrapper(holder, item, entry);
+        if (!D4CSaintCorpse.isPart(item) || body(item, holder.getUUID()) != null
+                || D4CSaintCorpse.isEye(item) && !sealMatches(entry, stack, player.serverLevel())) return null;
+        return () -> {
+            absorbEntry(item, entry, holder);
             if (D4CSaintCorpse.isEye(item)) {
                 entry.sealed = false;
                 entry.sealPayload = null;
             }
-            return true;
-        }
-        Map<Item, Entry> children = groupedChildren(item, entry);
-        if (children.isEmpty() || children.keySet().stream().anyMatch(part -> body(part, player.getUUID()) != null)) {
-            return false;
-        }
-        children.forEach((part, child) -> absorbEntry(part, child, player));
-        retire(item, entry);
+        };
+    }
+
+    boolean absorbNpcWrapper(LivingEntity holder, ItemStack stack) {
+        if (!isWrapper(stack.getItem()) || stack.getCount() != 1) return false;
+        Entry parent = npcStack(holder, stack);
+        Runnable take = parent == null ? null : prepareWrapper(holder, stack.getItem(), parent);
+        if (take == null) return false;
+        take.run();
         return true;
+    }
+
+    @Nullable
+    private Runnable prepareWrapper(LivingEntity holder, Item item, Entry entry) {
+        Map<Item, Entry> children = groupedChildren(item, entry);
+        if (children.isEmpty() || children.keySet().stream().anyMatch(part -> body(part, holder.getUUID()) != null)) {
+            return null;
+        }
+        return () -> {
+            children.forEach((part, child) -> absorbEntry(part, child, holder));
+            retire(item, entry);
+        };
     }
 
     ItemStack drawnOut(Item item, ServerLevel level, UUID owner, @Nullable ServerPlayer receiver, BlockPos at) {
         ItemStack stack = new ItemStack(item);
-        if (!enforced(level.getServer())) return stack;
         Entry e = body(item, owner);
+        // A part tracked while uniqueness was on leaves the body with its entry, even with uniqueness now off;
+        // otherwise turning it back on would return the original to the body and demote this stack.
+        if (!enforced(level.getServer()) && (e == null || e.state != State.ABSORBED)) return stack;
         if (e == null || e.state != State.ABSORBED) return ItemStack.EMPTY;
         e.state = State.STACK;
         e.version++;
@@ -1047,10 +1550,83 @@ public final class D4CCorpseRegistry extends SavedData {
     }
 
     private boolean dropAtDeath(ServerPlayer player, ItemStack stack, @Nullable Entry entry) {
-        ServerLevel level = player.serverLevel();
-        ItemEntity drop = new ItemEntity(level, player.getX(), player.getY(), player.getZ(), stack);
-        drop.setDefaultPickUpDelay();
+        return dropOriginal(player.serverLevel(), player.position(), stack, entry);
+    }
+
+    static boolean holds(ItemStack stack, Item part) {
+        return stack.is(part) || isWrapper(stack.getItem()) && wrappedKinds(stack.getItem()).contains(part);
+    }
+
+    /**
+     * Lets one part fall out of a stack this body carries: the part itself, or one out of the finished corpse or the eye
+     * bundle, which is gone then, while its other parts stay with the body. Each of those has its place before anything
+     * falls, and is in it before the wrapper is gone.
+     *
+     * @param at where it falls straight down
+     * @param remove takes the stack out of its slot
+     * @return false when nothing has changed
+     */
+    boolean dropPartOf(LivingEntity body, ItemStack stack, Item part, net.minecraft.world.phys.Vec3 at, Runnable remove) {
+        ServerLevel level = (ServerLevel) body.level();
+        Entry entry = body instanceof ServerPlayer player
+                ? mayUseStack(player, stack) ? valid(stack) : null
+                : npcStack(body, stack);
+        if (entry == null && enforced(level.getServer())) return false;
+        Item item = stack.getItem();
+        if (!isWrapper(item)) {
+            if (!dropStraight(level, at, stack.copy(), entry)) return false;
+            remove.run();
+            return true;
+        }
+        if (entry == null && stack.has(D4CSaintCorpse.TOKEN.get())) return false;
+        Map<Item, Entry> children = entry == null ? Map.of() : groupedChildren(item, entry);
+        Entry fallen = children.get(part);
+        if (entry != null && fallen == null) return false;
+        List<Item> others = wrappedKinds(item).stream().filter(kind -> kind != part).toList();
+        Runnable keepOthers = body instanceof ServerPlayer player ? () -> keep(player, others, children)
+                : D4CNpcCustody.placesFor(body, stack, others, children, this);
+        if (keepOthers == null || !dropStraight(level, at, new ItemStack(part), fallen)) return false;
+        children.values().forEach(child -> child.group = null);
+        remove.run();
+        keepOthers.run();
+        if (entry != null) retire(item, entry);
+        return true;
+    }
+
+    // A player has room for all of them: what does not fit into the bag waits for it.
+    private void keep(ServerPlayer player, List<Item> kinds, Map<Item, Entry> entries) {
+        for (Item kind : kinds) {
+            Entry entry = entries.get(kind);
+            if (entry != null) deliverOriginal(entry, new ItemStack(kind), player);
+            else intoInventory(new ItemStack(kind), player);
+        }
+    }
+
+    boolean returnInParts(LivingEntity vessel, ItemStack corpse) {
+        Entry parent = valid(corpse);
+        Map<Item, Entry> children = parent == null ? Map.of() : groupedChildren(corpse.getItem(), parent);
+        Runnable place = D4CNpcCustody.placesFor(vessel, corpse, D4CSaintCorpse.parts(), children, this);
+        if (place == null) return false;
+        children.values().forEach(child -> child.group = null);
+        place.run();
+        if (parent != null) retire(corpse.getItem(), parent);
+        return true;
+    }
+
+    /** As {@link #dropOriginal}, without the toss of a death. */
+    boolean dropStraight(ServerLevel level, net.minecraft.world.phys.Vec3 at, ItemStack stack, @Nullable Entry entry) {
+        return dropOriginal(level, new ItemEntity(level, at.x, at.y, at.z, stack, 0.0D, 0.0D, 0.0D), entry);
+    }
+
+    boolean dropOriginal(ServerLevel level, net.minecraft.world.phys.Vec3 at, ItemStack stack, @Nullable Entry entry) {
+        ItemEntity drop = new ItemEntity(level, at.x, at.y, at.z, stack);
         D4CCorpseEvents.scatterDeathDrop(drop);
+        return dropOriginal(level, drop, entry);
+    }
+
+    private boolean dropOriginal(ServerLevel level, ItemEntity drop, @Nullable Entry entry) {
+        ItemStack stack = drop.getItem();
+        drop.setDefaultPickUpDelay();
         Entry before = entry == null ? null : Entry.load(entry.save());
         if (entry != null) {
             entry.state = State.STACK;
@@ -1060,11 +1636,17 @@ public final class D4CCorpseRegistry extends SavedData {
             changed();
         }
         if (level.addFreshEntity(drop)) return true;
-        if (before != null) {
-            instances.get(stack.getItem()).put(before.token, before);
-            changed();
-        }
+        // A death listener may have settled the trial while the drop was joining.
+        if (recalled(stack)) return true;
+        if (before != null) rollBack(stack.getItem(), entry, before);
         return false;
+    }
+
+    // Callers keep their reference after a failed handoff, so the registered object itself must roll back.
+    private void rollBack(Item item, Entry entry, Entry before) {
+        entry.restoreFrom(before);
+        instances.get(item).put(entry.token, entry);
+        changed();
     }
 
     boolean claimCarried(LivingEntity from, ItemStack stack, ServerPlayer to) {
@@ -1085,14 +1667,23 @@ public final class D4CCorpseRegistry extends SavedData {
                 && deliverClaim(new ItemStack(item), e, to);
     }
 
-    private boolean deliverClaim(ItemStack stack, @Nullable Entry entry, ServerPlayer to) {
+    boolean deliverClaim(ItemStack stack, @Nullable Entry entry, ServerPlayer to) {
         Item item = stack.getItem();
         Entry before = entry == null ? null : Entry.load(entry.save());
         ServerLevel level = to.serverLevel();
         // Claims have always supplied a token even with uniqueness disabled. A normal move reuses a
         // known entry, while an unrestricted first claim assigns a new token without applying quota.
         if (entry == null && !enforced(to.server)) {
+            var stand = stack.get(D4CSaintCorpse.SEALED_STAND.get());
+            Tag seal = stand != null && D4CSaintCorpse.isEye(item) ? encodeSeal(stand, level) : null;
+            // A sealed eye's first token carries its seal, or the stamped eye could never be absorbed again.
+            if (stand != null && D4CSaintCorpse.isEye(item) && seal == null) return false;
             entry = create(item, State.STACK);
+            if (seal != null) {
+                entry.eyeKnown = true;
+                entry.sealed = true;
+                entry.sealPayload = seal;
+            }
             if (isWrapper(item)) {
                 for (Item part : wrappedKinds(item)) {
                     Entry child = create(part, wrappedState(item));
@@ -1118,9 +1709,10 @@ public final class D4CCorpseRegistry extends SavedData {
             changed();
         }
         if (level.addFreshEntity(drop)) return true;
+        // A death listener may have settled the trial while the drop was joining.
+        if (recalled(stack)) return true;
         if (before != null) {
-            instances.get(item).put(before.token, before);
-            changed();
+            rollBack(item, entry, before);
         } else if (entry != null) {
             retire(item, entry);
         }
@@ -1202,6 +1794,16 @@ public final class D4CCorpseRegistry extends SavedData {
 
     Set<ResourceLocation> pendingRemovals(UUID owner) { return pendingRemovals.getOrDefault(owner, Set.of()); }
 
+    void recordLootedPalm(BlockPos center) {
+        if (lootedPalms.add(ChunkPos.asLong(center))) {
+            changed();
+        }
+    }
+
+    boolean palmLooted(long start) {
+        return lootedPalms.contains(start);
+    }
+
     void recordFinderPalm(ServerLevel level, BlockPos pos) {
         CompoundTag palm = new CompoundTag();
         palm.putString("Dimension", level.dimension().location().toString());
@@ -1209,11 +1811,6 @@ public final class D4CCorpseRegistry extends SavedData {
         finderPalms.add(palm);
         while (finderPalms.size() > FINDER_PALM_LIMIT) finderPalms.remove(0);
         changed();
-    }
-
-    @Nullable
-    BlockPos finderPalmNear(ServerLevel level, BlockPos pos, double radius) {
-        return findFinderPalm(level, at -> at.distSqr(pos) <= radius * radius);
     }
 
     @Nullable
@@ -1248,6 +1845,12 @@ public final class D4CCorpseRegistry extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
         tag.putUUID("WorldId", worldId);
+        ListTag split = new ListTag();
+        splitWrappers.forEach(id -> split.add(net.minecraft.nbt.NbtUtils.createUUID(id)));
+        tag.put("SplitWrappers", split);
+        ListTag trains = new ListTag();
+        interruptedTrains.forEach(id -> trains.add(net.minecraft.nbt.NbtUtils.createUUID(id)));
+        tag.put("InterruptedTrains", trains);
         tag.putLong("Revision", revision);
         ListTag rows = new ListTag();
         instances.forEach((item, values) -> values.values().forEach(e -> {
@@ -1276,6 +1879,7 @@ public final class D4CCorpseRegistry extends SavedData {
         ListTag palms = new ListTag();
         palms.addAll(finderPalms);
         tag.put("FinderPalms", palms);
+        tag.putLongArray("LootedPalms", lootedPalms.toLongArray());
         return tag;
     }
 
@@ -1315,6 +1919,12 @@ public final class D4CCorpseRegistry extends SavedData {
         D4CCorpseRegistry registry = new D4CCorpseRegistry();
         if (tag.hasUUID("WorldId")) registry.worldId = tag.getUUID("WorldId");
         registry.revision = tag.getLong("Revision");
+        for (Tag id : tag.getList("SplitWrappers", Tag.TAG_INT_ARRAY)) {
+            registry.splitWrappers.add(net.minecraft.nbt.NbtUtils.loadUUID(id));
+        }
+        for (Tag id : tag.getList("InterruptedTrains", Tag.TAG_INT_ARRAY)) {
+            registry.interruptedTrains.add(net.minecraft.nbt.NbtUtils.loadUUID(id));
+        }
         loadPartsByPlayer(tag.getCompound("PendingRemovals"), registry.pendingRemovals);
         loadPartsByPlayer(tag.getCompound("AbsorbedHistory"), registry.absorbedHistory);
         CompoundTag limits = tag.getCompound("Limits");
@@ -1355,7 +1965,11 @@ public final class D4CCorpseRegistry extends SavedData {
                 registry.instances(part).forEach(e -> e.provisional = false);
             }
         }
+        registry.springChanges = !registry.splitWrappers.isEmpty() || !registry.interruptedTrains.isEmpty()
+                || registry.instances.values().stream().flatMap(rows -> rows.values().stream())
+                        .anyMatch(entry -> entry.recalledThrough >= 0);
         registry.storage.load(tag.getCompound("Storages"));
+        for (long start : tag.getLongArray("LootedPalms")) registry.lootedPalms.add(start);
         ListTag palms = tag.getList("FinderPalms", Tag.TAG_COMPOUND);
         for (int i = 0; i < palms.size(); i++) registry.finderPalms.add(palms.getCompound(i));
         return registry;
@@ -1365,7 +1979,7 @@ public final class D4CCorpseRegistry extends SavedData {
         if (!instances.containsKey(item) || entry.state == State.UNASSIGNED) return;
         if (entry.token == null) entry.token = UUID.randomUUID();
         instances.get(item).putIfAbsent(entry.token, entry);
-        if (bodyState(entry) && entry.holder != null && D4CSaintCorpse.isPart(item)) {
+        if (bodyState(entry) && entry.holderKind == HolderKind.PLAYER && entry.holder != null && D4CSaintCorpse.isPart(item)) {
             absorbedHistory.computeIfAbsent(entry.holder, ignored -> new LinkedHashSet<>()).add(D4CSaintCorpse.id(item));
         }
     }

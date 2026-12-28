@@ -1,0 +1,135 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "rotp_sbr_extras:item/cigarette"
+  },
+  "base": {
+    "textures": {
+      "cigarette": "rotp_sbr_extras:item/cigarette",
+      "particle": "rotp_sbr_extras:item/cigarette"
+    },
+    "display": {
+      "ground": {
+        "rotation": [0, 0, 0],
+        "translation": [0, 2, 0],
+        "scale": [1, 1, 1]
+      },
+      "fixed": {
+        "rotation": [0, 0, 45],
+        "translation": [0, 0, 0],
+        "scale": [2.06, 2.06, 2.06]
+      },
+      "firstperson_righthand": {
+        "rotation": [0, 90, 20],
+        "translation": [-1.8, 4.75, 0.4],
+        "scale": [0.94, 0.94, 0.94]
+      },
+      "firstperson_lefthand": {
+        "rotation": [0, -90, -20],
+        "translation": [-1.8, 4.75, 0.4],
+        "scale": [0.94, 0.94, 0.94]
+      }
+    },
+    "elements": [
+      {
+        "name": "cigarette",
+        "from": [5.176, 6.99, 5.808],
+        "to": [10.176, 7.81, 6.628],
+        "rotation": {
+          "origin": [7.676, 7.4, 6.218],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [5.32, 6.99, 6.996],
+        "to": [10.32, 7.81, 7.816],
+        "rotation": {
+          "origin": [7.82, 7.4, 7.406],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [5.464, 6.99, 8.184],
+        "to": [10.464, 7.81, 9.004],
+        "rotation": {
+          "origin": [7.964, 7.4, 8.594],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [5.608, 6.99, 9.372],
+        "to": [10.608, 7.81, 10.192],
+        "rotation": {
+          "origin": [8.108, 7.4, 9.782],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [5.608, 8.19, 7.59],
+        "to": [10.608, 9.01, 8.41],
+        "rotation": {
+          "origin": [8.108, 8.6, 8],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      }
+    ]
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_sbr_extras:item/cigarettes/cigarette_5"
+      }
+    }
+  }
+}

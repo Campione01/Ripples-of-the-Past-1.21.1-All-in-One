@@ -11,11 +11,13 @@ import rotp.addons.twoh.client.canonfx.bolt.real.FrameSink;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
 import rotp.addons.twoh.client.canonfx.real.RealFxItem;
+import rotp.addons.twoh.client.selfoverwrite.VioletSink;
 
 /**
  * The true-damage hit's flash, realistic (the lane's a50_proto real_hit): a white-hot core, four rays along the
  * camera's up and right and four short diagonal glints, a white-gold diamond frame opening and fading, a white-gold
- * light, six shards and a small refraction ring. The hits and their ages are {@link TrueHitFx}'s.
+ * light, six shards and a small refraction ring; at an item that is written on the same in violet, without the ring. The
+ * hits and their ages are {@link TrueHitFx}'s.
  */
 @OnlyIn(Dist.CLIENT)
 public final class RealTrueHit implements RealFxItem {
@@ -54,7 +56,8 @@ public final class RealTrueHit implements RealFxItem {
     /** Every hit at {@code now}; right and up are the camera's unit vectors. */
     public static void render(ElectricSink out, Vec3 eye, double[] right, double[] up, float now) {
         for (TrueHitFx.Hit h : TrueHitFx.hits()) {
-            hit(out, TrueHitFx.shown(h.at(), eye), eye, right, up, h.scale(), now - h.first(), h.seed());
+            hit(h.written() ? VioletSink.over(out) : out, TrueHitFx.shown(h.place(), eye), eye, right, up, h.scale(),
+                    now - h.first(), h.seed());
         }
     }
 

@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 import com.mojang.blaze3d.systems.RenderSystem;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.client.overwrite.OwText;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.utils.GuiIcon;
@@ -50,15 +51,27 @@ public final class StandIcons {
         return BY_NAME.get(name.getString());
     }
 
+    /** The first Stand, by id, that a mod registers; null when it registers none (an owner's header then shows its group). */
+    @Nullable
+    static ResourceLocation firstOf(String namespace) {
+        ResourceLocation first = null;
+        for (ResourceLocation id : JojoRegistries.DEFAULT_STANDS_REG.keySet()) {
+            if (id.getNamespace().equals(namespace) && (first == null || id.getPath().compareTo(first.getPath()) < 0)) {
+                first = id;
+            }
+        }
+        return first;
+    }
+
     /** This client's Stand registry has the type. */
     public static boolean known(ResourceLocation stand) {
         return JojoRegistries.DEFAULT_STANDS_REG.get(stand) != null;
     }
 
-    /** A Stand's name as this client's Stand registry gives it; its id when this client does not have it. */
+    /** A Stand's name as this client's Stand registry gives it; its id in words when this client does not have it. */
     public static Component name(ResourceLocation stand) {
         StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(stand);
-        return type != null ? type.name.get() : Component.literal(stand.toString());
+        return type != null ? type.name.get() : Component.literal(OwText.words(stand.toString()));
     }
 
     @Nullable

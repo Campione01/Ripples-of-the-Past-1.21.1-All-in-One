@@ -1,0 +1,8 @@
+{
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause": "Suspendre traction d'ongle",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause.short": "Pause traction",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal": "Sceller Rafale tunnel",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal.short": "Sceller ongle",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery": "Interrompre Rafale tunnel",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery.short": "Interrompre"
+}

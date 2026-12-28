@@ -3,6 +3,10 @@ package rotp.addons.darkbluemoon.ability;
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
 import rotp.addons.darkbluemoon.DarkBlueMoonConfig;
 import rotp.addons.darkbluemoon.util.DbmWater;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -56,7 +60,8 @@ public class DbmChopAbility extends DbmStandAction {
         float damage = (float) DarkBlueMoonConfig.getDouble(inWater
                 ? DarkBlueMoonConfig.CHOP_WATER_DAMAGE : DarkBlueMoonConfig.CHOP_LAND_DAMAGE);
         double radius = DarkBlueMoonConfig.getDouble(inWater
-                ? DarkBlueMoonConfig.CHOP_WATER_RADIUS : DarkBlueMoonConfig.CHOP_LAND_RADIUS);
+                ? DarkBlueMoonConfig.CHOP_WATER_RADIUS : DarkBlueMoonConfig.CHOP_LAND_RADIUS)
+                * StandUserSize.stand(user).moveSizeScale();
         double knockback = DarkBlueMoonConfig.getDouble(inWater
                 ? DarkBlueMoonConfig.CHOP_WATER_KNOCKBACK : DarkBlueMoonConfig.CHOP_LAND_KNOCKBACK);
         Vec3 look = user.getLookAngle();
@@ -65,20 +70,24 @@ public class DbmChopAbility extends DbmStandAction {
 
         // 1.16 aimWithThisOrUser: what the Stand or its user aims at
         Entity aimedEntity = DbmTargets.aimedEntity(stand, user);
-        if (aimedEntity instanceof LivingEntity target && target != user && target != stand && target.isAlive()) {
-            Vec3 toTarget = target.position().subtract(start);
-            if (toTarget.length() <= radius && toTarget.normalize().dot(look) >= 0.3) {
-                hitAny = hitTarget(target, user, look, damage, knockback, inWater);
-            }
+        LivingEntity attemptedOwner;
+        if (aimedEntity != null && TargetContacts.owner(aimedEntity) instanceof LivingEntity target
+                && target != user && target != stand && target.isAlive() && inCone(aimedEntity, start, look, radius)) {
+            attemptedOwner = target;
+            hitAny = hitTarget(aimedEntity, target, user, look, damage, knockback, inWater);
+        }
+        else {
+            attemptedOwner = null;
         }
         if (!hitAny) {
-            for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, stand.getBoundingBox().inflate(radius),
-                    e -> e != user && e != stand && e.isAlive())) {
-                Vec3 toTarget = target.position().subtract(start);
-                if (toTarget.length() <= radius && toTarget.normalize().dot(look) >= 0.3) {
-                    hitAny = hitTarget(target, user, look, damage, knockback, inWater);
-                    break;
-                }
+            // A refused hit leaves the cone open, but never retry the same body through another part.
+            for (TargetContact hit : TargetContacts.partContacts(level, stand.getBoundingBox().inflate(radius), start,
+                    (contact, owner) -> owner != attemptedOwner && owner instanceof LivingEntity living
+                            && living != user && living != stand && living.isAlive()
+                            && (contact == owner || contact.isPickable() && stand.canAttack(living))
+                            && inCone(contact, start, look, radius))) {
+                hitAny = hitTarget(hit.contact(), (LivingEntity) hit.owner(), user, look, damage, knockback, inWater);
+                break;
             }
         }
         if (!hitAny && DarkBlueMoonConfig.getBool(DarkBlueMoonConfig.CHOP_BREAK_BLOCKS)
@@ -92,10 +101,15 @@ public class DbmChopAbility extends DbmStandAction {
         }
     }
 
-    private static boolean hitTarget(LivingEntity target, LivingEntity user, Vec3 look, float damage, double knockback,
-            boolean inWater) {
+    private static boolean inCone(Entity contact, Vec3 start, Vec3 look, double radius) {
+        Vec3 toTarget = contact.position().subtract(start);
+        return toTarget.length() <= radius && toTarget.normalize().dot(look) >= 0.3;
+    }
+
+    private static boolean hitTarget(Entity contact, LivingEntity target, LivingEntity user, Vec3 look,
+            float damage, double knockback, boolean inWater) {
         DamageSource source = user.damageSources().mobAttack(user);
-        boolean hurt = target.hurt(source, damage);
+        boolean hurt = contact.hurt(source, damage);
         if (hurt) {
             target.setDeltaMovement(target.getDeltaMovement().add(look.x * knockback, inWater ? 0.5 : 0.2, look.z * knockback));
             target.hurtMarked = true;
@@ -110,8 +124,9 @@ public class DbmChopAbility extends DbmStandAction {
     private static boolean breakBlocksInFront(Level level, StandEntity stand, Vec3 look, double radius) {
         boolean broke = false;
         BlockPos center = stand.blockPosition();
-        int r = DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.CHOP_BREAK_BLOCK_RADIUS);
-        int maxY = DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.CHOP_BLOCK_BREAK_MAX_Y);
+        float size = StandUserSize.of(stand).moveSizeScale();
+        int r = Math.round(DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.CHOP_BREAK_BLOCK_RADIUS) * size);
+        int maxY = Math.round(DarkBlueMoonConfig.getInt(DarkBlueMoonConfig.CHOP_BLOCK_BREAK_MAX_Y) * size);
         double dotThreshold = DarkBlueMoonConfig.getDouble(DarkBlueMoonConfig.CHOP_BLOCK_BREAK_DOT);
         boolean breakHard = DarkBlueMoonConfig.getBool(DarkBlueMoonConfig.CHOP_BREAK_HARD_BLOCKS);
         for (int x = -r; x <= r; x++) {
@@ -124,7 +139,9 @@ public class DbmChopAbility extends DbmStandAction {
                     }
                     Vec3 toBlock = new Vec3(pos.getX() + 0.5 - stand.getX(), pos.getY() + 0.5 - stand.getY(),
                             pos.getZ() + 0.5 - stand.getZ());
-                    if (toBlock.length() <= radius && toBlock.normalize().dot(look) >= dotThreshold) {
+                    if (toBlock.length() <= radius && toBlock.normalize().dot(look) >= dotThreshold
+                            && StandBlockBreaking.handsMayBreak(stand, pos)
+                            && StandBlockBreaking.hit(level, pos, stand)) {
                         level.destroyBlock(pos, false);
                         broke = true;
                     }

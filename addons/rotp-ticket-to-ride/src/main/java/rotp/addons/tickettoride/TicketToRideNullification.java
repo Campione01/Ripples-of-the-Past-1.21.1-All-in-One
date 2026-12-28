@@ -50,9 +50,11 @@ public final class TicketToRideNullification {
                     && !event.isCaster(TicketToRideAddon.woundState(creature).ownerUuid())) {
                 TearsWoundService.clear(creature);
             }
-            LoveTrainService.removeShared(creature);
-            if (!event.isCastersOwn(creature)) {
-                LoveTrainService.deactivate(creature);
+            if (!event.sparesHelp()) {
+                LoveTrainService.removeShared(creature);
+                if (!event.isCastersOwn(creature)) {
+                    LoveTrainService.deactivate(creature);
+                }
             }
             undoTraceOnCarried(level, creature);
         }

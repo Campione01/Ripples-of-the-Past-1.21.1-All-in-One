@@ -123,10 +123,12 @@ public final class DinosaurTools {
         Optional<? extends Integer> patch = stack.getComponentsPatch().get(DataComponents.MAX_DAMAGE);
         var marked = new DinosaurizedTool(UUID.randomUUID(), owner.getUUID(), owner.serverLevel().getGameTime(), 0,
                 patch == null ? Optional.empty() : patch.map(Integer::intValue));
-        int boosted = DinosaurToolRules.boostedMax(base, serverTuning().durability());
         stack.set(ScaryMonstersAddon.DINOSAURIZED_TOOL.get(), marked);
-        stack.set(DataComponents.MAX_DAMAGE, boosted);
-        stack.setDamageValue(DinosaurToolRules.scaleDamage(damage, base, boosted));
+        if (!DinosaurToolRules.hostsAnubis(stack)) {
+            int boosted = DinosaurToolRules.boostedMax(base, serverTuning().durability());
+            stack.set(DataComponents.MAX_DAMAGE, boosted);
+            stack.setDamageValue(DinosaurToolRules.scaleDamage(damage, base, boosted));
+        }
         DinosaurToolTracking.applied(owner, stack, marked);
         return Optional.empty();
     }
@@ -188,6 +190,7 @@ public final class DinosaurTools {
         int old = stack.getMaxDamage();
         int damage = stack.getDamageValue();
         stack.remove(ScaryMonstersAddon.DINOSAURIZED_TOOL.get());
+        if (DinosaurToolRules.hostsAnubis(stack)) return;
         if (base > 0) {
             stack.set(DataComponents.MAX_DAMAGE, base);
             stack.setDamageValue(DinosaurToolRules.scaleDamage(damage, old, base));
@@ -198,7 +201,7 @@ public final class DinosaurTools {
     }
 
     public static void calibrate(ItemStack stack) {
-        if (!isDinosaurized(stack)) return;
+        if (!isDinosaurized(stack) || DinosaurToolRules.hostsAnubis(stack)) return;
         int old = stack.getMaxDamage();
         int updated = DinosaurToolRules.boostedMax(baseMax(stack), serverTuning().durability());
         if (updated <= 0 || old == updated) return;

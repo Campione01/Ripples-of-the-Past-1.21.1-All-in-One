@@ -14,6 +14,7 @@ import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 
+import rotp.addons.cmoon.CMoonAddon;
 import rotp.addons.cmoon.entity.CMoonStandEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -31,6 +32,10 @@ public final class HeartInversionAbility
     public static final float DISABLE_BLOCKING_PROXIMITY_OFFSET = 0.25F;
     private static final ActionAnimIdentifier ANIMATION =
             ActionAnimIdentifier.getOrCreate("heavy_punch", false);
+    // the player's 1.21.1 default skin has a clip of its own for the finisher;
+    // cmoon_classic has none and keeps 1.16's heavy punch
+    private static final ActionAnimIdentifier DEFAULT_SKIN_ANIMATION =
+            ActionAnimIdentifier.getOrCreate("finisher", false);
 
     public HeartInversionAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
@@ -109,7 +114,17 @@ public final class HeartInversionAbility
     @Override
     public ActionAnimIdentifier getEntityAnim(
             EntityActionInstance action) {
-        return ANIMATION;
+        return isDefaultSkin(action.getPerformer())
+                ? DEFAULT_SKIN_ANIMATION
+                : ANIMATION;
+    }
+
+    /** No skin chosen is the default skin, rotp_cm:cmoon. */
+    static boolean isDefaultSkin(LivingEntity performer) {
+        return performer instanceof StandEntity stand
+                && stand.getStandSkin()
+                        .map(CMoonAddon.C_MOON.getId()::equals)
+                        .orElse(true);
     }
 
     public static final class HeartInversion

@@ -7,14 +7,16 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.HitResultUtil;
 
 final class BackGazeDetector {
     @Nullable
-    static LivingEntity detect(ServerPlayer carrier) {
+    static LivingEntity detect(LivingEntity carrier) {
         if (carrier.isSleeping() || carrier.getPose() == Pose.SLEEPING) {
             return null;
         }
@@ -43,7 +45,7 @@ final class BackGazeDetector {
         return closestPlayer != null ? closestPlayer : closestMob;
     }
 
-    private static boolean isCandidate(LivingEntity observer, ServerPlayer carrier) {
+    private static boolean isCandidate(LivingEntity observer, LivingEntity carrier) {
         if (observer == carrier || !observer.isAlive() || observer.isSpectator() || observer.isSleeping()
                 || observer instanceof StandEntity || observer.hasEffect(MobEffects.BLINDNESS)) {
             return false;
@@ -51,21 +53,31 @@ final class BackGazeDetector {
         if (observer instanceof ServerPlayer player) {
             return CheapTrickManager.canReceive(player);
         }
-        return observer instanceof Mob mob && !mob.isNoAi()
+        return observer instanceof Mob mob && !mob.isNoAi() && !(mob instanceof Warden)
                 && CheapTrickConfig.isMobCategorySupported(mob.getType().getCategory());
     }
 
-    private static boolean seesBack(LivingEntity observer, ServerPlayer carrier, double maxDistance, double tolerance) {
+    private static boolean seesBack(LivingEntity observer, LivingEntity carrier, double maxDistance, double tolerance) {
         Vec3 eye = observer.getEyePosition();
         Vec3 look = observer.getViewVector(1);
         Pose pose = carrier.getPose();
+        double scale = carrier instanceof Mob ? carrier.getBbHeight() / 1.8 : 1;
+        Vec3 feet = carrier.position();
+        if (carrier instanceof Mob) {
+            // The donor plane is 0.15 blocks behind the player's centre. Use the mob's rear face.
+            feet = feet.subtract(Vec3.directionFromRotation(0, carrier.yBodyRot)
+                    .scale(carrier.getBbWidth() / 2 - 0.15 * scale));
+        }
         Vec3 hit = pose == Pose.SWIMMING || pose == Pose.FALL_FLYING
                 ? BackGeometry.horizontalBackHit(carrier.getBoundingBox(), eye, look, maxDistance, tolerance)
-                : BackGeometry.standingBackHit(carrier.position(), carrier.yBodyRot, pose == Pose.CROUCHING, eye, look,
+                : BackGeometry.standingBackHit(feet, scale, carrier.yBodyRot, pose == Pose.CROUCHING, eye, look,
                         maxDistance, CheapTrickConfig.gazeHalfAngle(), CheapTrickConfig.gazeAreaWidth(),
                         CheapTrickConfig.gazeAreaHeight(), tolerance);
-        return hit != null && carrier.level().clip(
-                new ClipContext(eye, hit, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, observer))
-                .getType() == HitResult.Type.MISS;
+        if (hit == null) {
+            return false;
+        }
+        HitResult sight = HitResultUtil.clipBlocks(
+                new ClipContext(eye, hit, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, observer), carrier.level());
+        return sight.getType() == HitResult.Type.MISS && sight.getLocation().equals(hit);
     }
 }

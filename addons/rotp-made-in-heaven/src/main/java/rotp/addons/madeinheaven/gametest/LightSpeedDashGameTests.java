@@ -42,6 +42,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.Vec3;
@@ -126,6 +127,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashLowStamina")
     public static void dashStartsFrom50StaminaAndDrainsTheBar(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-low", true);
         Ability dash = fixture.dash();
         StandPower power = fixture.power();
@@ -182,6 +184,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashHeldRecheck")
     public static void dashEndsOnTheTickThatLeavesLessThan50Stamina(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-199", true);
         helper.runAfterDelay(2, () -> {
             try {
@@ -219,6 +222,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashAccelerationLost")
     public static void losingTheAccelerationEndsTheHeldDashWithItsMessage(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-lost", true);
         helper.runAfterDelay(2, () -> {
             try {
@@ -258,6 +262,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashFullHold")
     public static void fullDashLastsFiveHeldTicksAndCostsOnce(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-full", true);
         helper.runAfterDelay(2, () -> {
             try {
@@ -309,6 +314,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashOffArm")
     public static void dashAutoSummonsOnlyTheOffArm(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture retracted = user(helper, "mih-dash-arm-a", false);
         Fixture armsOut = user(helper, "mih-dash-arm-b", true);
         helper.runAfterDelay(2, () -> {
@@ -364,6 +370,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60, batch = "mihDashAfterimageBox")
     public static void afterimageHurtsAlliesInsideTheTwoBlockCube(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-box", true);
         ServerLevel level = helper.getLevel();
         ServerPlayer player = fixture.player();
@@ -420,8 +427,44 @@ public final class LightSpeedDashGameTests {
         });
     }
 
+    // The afterimage's 2 blocks are those of a user of size 1; the user's body size scales them.
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60, batch = "mihDashAfterimageSize")
+    public static void afterimageReachesByTheUsersBodySize(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
+        Fixture fixture = user(helper, "mih-dash-size", true);
+        ServerPlayer player = fixture.player();
+        Vec3 feet = player.position();
+        Mob near = target(helper.getLevel(), EntityType.COW, feet.add(2.0D, 0.0D, 0.0D));
+        Mob far = target(helper.getLevel(), EntityType.COW, feet.add(-3.2D, 0.0D, 0.0D));
+        Runnable end = () -> cleanup(fixture, near, far);
+        helper.runAfterDelay(2, () -> {
+            guarded(end, () -> {
+                accelerate(fixture);
+                fixture.power().setStamina(fixture.power().getMaxStamina());
+                helper.assertTrue(tryDash(fixture, InputMethod.HOLD), "Setup: the dash did not start");
+                AbilityInput.keyRelease(DASH_KEY, player);
+                AfterimageEntity afterimage = dashAfterimages(fixture).getFirst();
+                for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                    player.getAttribute(Attributes.SCALE).setBaseValue(size);
+                    for (Mob cow : List.of(near, far)) {
+                        cow.setHealth(cow.getMaxHealth());
+                        cow.invulnerableTime = 0;
+                    }
+                    afterimage.tick();
+                    boolean nearHurt = near.getHealth() < near.getMaxHealth();
+                    boolean farHurt = far.getHealth() < far.getMaxHealth();
+                    helper.assertTrue(nearHurt == (size >= 1.0D) && farHurt == (size > 1.0D), "At size " + size
+                            + " the afterimage hurt a cow 2 blocks away: " + nearHurt + ", 3.2 blocks away: " + farHurt);
+                }
+            });
+            end.run();
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60, batch = "mihDashAfterimageType")
     public static void afterimageDamageIsGeneric(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-type", true);
         ServerLevel level = helper.getLevel();
         ServerPlayer player = fixture.player();
@@ -467,6 +510,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashRelease")
     public static void releasingTheKeyEndsTheDash(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-hold", true);
         helper.runAfterDelay(2, () -> {
             try {
@@ -525,6 +569,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashCreativeCooldown")
     public static void creativeDashKeepsTheTechnicalCooldown(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture creative = user(helper, "mih-dash-creative", true);
         Fixture setting = user(helper, "mih-dash-no-cooldown", true);
         helper.runAfterDelay(2, () -> {
@@ -623,6 +668,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashCutByPunch")
     public static void anotherStandActionCutsTheDashOffOnThePress(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-cut", true);
         helper.runAfterDelay(2, () -> {
             try {
@@ -1152,6 +1198,7 @@ public final class LightSpeedDashGameTests {
     // the dash is refused with the port's message, on the press and on a held tick.
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashNoLegsCheck")
     public static void dashStillAsksForTheStandsLegsAsTheOwnerKept(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-legs", true);
         helper.runAfterDelay(2, () -> guarded(() -> cleanup(fixture), () -> {
             StandPower power = fixture.power();
@@ -1184,6 +1231,7 @@ public final class LightSpeedDashGameTests {
     // A dash that is running when the Stand loses its legs ends on the next held tick, as the other parts rule does.
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40, batch = "mihDashLegsLost")
     public static void dashEndsWhenTheStandLosesItsLegs(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-legs-lost", true);
         helper.runAfterDelay(2, () -> guarded(() -> cleanup(fixture), () -> {
             StandPower power = fixture.power();
@@ -1294,6 +1342,7 @@ public final class LightSpeedDashGameTests {
     // message, and a dash held when the stun came ended with it (tickHeldAction asked checkRequirements again).
     @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60, batch = "mihDashStunned")
     public static void dashIsRefusedAndEndedByAStunnedStandAsIn116(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         Fixture fixture = user(helper, "mih-dash-stun", true);
         helper.runAfterDelay(2, () -> guarded(() -> cleanup(fixture), () -> {
             StandPower power = fixture.power();
@@ -1974,6 +2023,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template="empty", templateNamespace=NAMESPACE, timeoutTicks=40, batch="mihDashPhysicalFloor07")
     public static void dashResolveStillRequiresPhysical50AfterEffectInit(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         nativeIdentities(helper);
         helper.runAfterDelay(2,()->{
             NativeAssertions assertions=new NativeAssertions(helper,"07");
@@ -2108,6 +2158,7 @@ public final class LightSpeedDashGameTests {
 
     @GameTest(template="empty", templateNamespace=NAMESPACE, timeoutTicks=40, batch="mihDashWalkField09")
     public static void dashWalkFieldMatchesDonorPhaseRuleWithoutVelocityMutation(GameTestHelper helper) {
+        enableDashDaylightCycle(helper);
         nativeIdentities(helper);
         helper.runAfterDelay(2,()->{
             NativeAssertions assertions=new NativeAssertions(helper,"09");
@@ -2316,6 +2367,27 @@ public final class LightSpeedDashGameTests {
         StandEntity stand = fixture.stand();
         stand.summonLockTicks = 0;
         LivingComponentAction.getComponent(stand).tick();
+    }
+
+    // Dash checks the live Overworld rule both on press and on held ticks.
+    private static void enableDashDaylightCycle(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel().getServer().overworld();
+        var daylight = level.getGameRules().getRule(GameRules.RULE_DAYLIGHT);
+        boolean originalRule = daylight.get();
+        long originalDay = level.getDayTime();
+        helper.testInfo.addListener(new GameTestListener() {
+            private void restore() {
+                daylight.set(originalRule, level.getServer());
+                level.setDayTime(originalDay);
+                level.updateSkyBrightness();
+            }
+
+            @Override public void testStructureLoaded(GameTestInfo info) {}
+            @Override public void testPassed(GameTestInfo info, GameTestRunner runner) { restore(); }
+            @Override public void testFailed(GameTestInfo info, GameTestRunner runner) { restore(); }
+            @Override public void testAddedForRerun(GameTestInfo oldInfo, GameTestInfo newInfo, GameTestRunner runner) { restore(); }
+        });
+        daylight.set(true, level.getServer());
     }
 
     private static void accelerate(Fixture fixture) {

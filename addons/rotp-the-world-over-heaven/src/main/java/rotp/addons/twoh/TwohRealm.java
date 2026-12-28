@@ -2,9 +2,12 @@ package rotp.addons.twoh;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
@@ -80,12 +83,24 @@ public final class TwohRealm {
 
     public interface Integration {
         default void opened(MinecraftServer server, UUID session, ServerPlayer caster, Vec3 centre, double radius) {}
+        /**
+         * The session ends; nobody has left the arena yet. It is called again while that is cleared out, and only then for one that was
+         * open when its server died.
+         */
+        default void closing(MinecraftServer server, UUID session) {}
         default void left(Entity entity, UUID session) {}
         default Entity beforeReturn(Entity entity, UUID session) {
             left(entity, session);
             return entity;
         }
-        default void closed(MinecraftServer server, UUID session) {}
+        /**
+         * The session is over, and all that leaves its arena has left or waits for its home to load. It is called again when the last
+         * of them is home, and only then for an arena that was open when its server died.
+         *
+         * @param ground whether a place in the level of the Dark Dimension lies in the arena
+         * @param homes  the place where one who wrote in there has his things back, by his id: his own entrance, else the caster's
+         */
+        default void closed(MinecraftServer server, UUID session, Predicate<BlockPos> ground, Function<UUID, GlobalPos> homes) {}
         default int[] ruleIndices(MinecraftServer server, UUID session) { return new int[0]; }
     }
 
@@ -197,6 +212,10 @@ public final class TwohRealm {
 
     public static boolean isInsideOwnRealm(ServerPlayer caster, Entity target) {
         return RealmService.isInsideOwnRealm(caster, target);
+    }
+
+    public static boolean isOwnRealmClosing(ServerPlayer caster) {
+        return RealmService.isOwnRealmClosing(caster);
     }
 
     public static boolean isInSession(Entity entity, UUID session) {

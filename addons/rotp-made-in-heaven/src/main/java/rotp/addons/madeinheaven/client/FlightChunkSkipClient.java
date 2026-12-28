@@ -2,8 +2,6 @@ package rotp.addons.madeinheaven.client;
 
 import java.util.List;
 
-import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.Connection;
@@ -14,8 +12,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import rotp.addons.madeinheaven.MadeInHeavenAddon;
 import rotp.addons.madeinheaven.MadeInHeavenClientConfig;
 import rotp.addons.madeinheaven.network.FlightChunkSkipPayloads;
@@ -23,9 +19,6 @@ import rotp.core.api.control.ClientFlightTransit;
 
 @EventBusSubscriber(modid = MadeInHeavenAddon.MOD_ID, value = Dist.CLIENT)
 public final class FlightChunkSkipClient {
-    private static final KeyMapping TOGGLE = new KeyMapping("rotp_mih.key.flightChunkSkip",
-            KeyConflictContext.IN_GAME, InputConstants.UNKNOWN, "key.categories.jojo_ripples");
-
     private static Connection preferenceConnection;
     private static boolean lastPreference;
 
@@ -63,13 +56,7 @@ public final class FlightChunkSkipClient {
         LocalPlayer player = Minecraft.getInstance().player;
         ClientFlightTransit.tick(player);
         if (player == null || !MadeInHeavenClientConfig.SPEC.isLoaded()) return;
-        boolean current = MadeInHeavenClientConfig.FLIGHT_CHUNK_SKIP.get();
-        boolean enabled = current;
-        while (TOGGLE.consumeClick()) enabled = !enabled;
-        if (enabled != current) {
-            MadeInHeavenClientConfig.FLIGHT_CHUNK_SKIP.set(enabled);
-            MadeInHeavenClientConfig.SPEC.save();
-        }
+        boolean enabled = MadeInHeavenClientConfig.FLIGHT_CHUNK_SKIP.get();
         Connection connection = player.connection.getConnection();
         if (connection.isConnected() && (connection != preferenceConnection || enabled != lastPreference)) {
             FlightChunkSkipPayloads.sendPreference(enabled);
@@ -82,15 +69,5 @@ public final class FlightChunkSkipClient {
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientFlightTransit.reset();
         preferenceConnection = null;
-    }
-
-    @EventBusSubscriber(modid = MadeInHeavenAddon.MOD_ID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
-    public static final class ModEvents {
-        private ModEvents() {}
-
-        @SubscribeEvent
-        public static void registerKeyMappings(RegisterKeyMappingsEvent event) {
-            event.register(TOGGLE);
-        }
     }
 }

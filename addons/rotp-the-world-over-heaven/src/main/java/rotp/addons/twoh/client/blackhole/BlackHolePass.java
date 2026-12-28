@@ -172,7 +172,7 @@ final class BlackHolePass {
             return false;
         }
         try {
-            copyDepth(into);
+            copyDepth(into, false);
             return true;
         } catch (RuntimeException | LinkageError failure) {
             failed = true;
@@ -207,11 +207,11 @@ final class BlackHolePass {
                         depthB = false;
                     }
                     case COPY_DEPTH_A -> {
-                        copyDepth(DEPTH_A);
+                        copyDepth(DEPTH_A, !underPack);
                         depthA = true;
                     }
                     case COPY_DEPTH_B -> {
-                        copyDepth(DEPTH_B);
+                        copyDepth(DEPTH_B, !underPack);
                         depthB = true;
                     }
                     case DRAW -> draw(mc, camera, cam, view, projection, underPack);
@@ -256,7 +256,8 @@ final class BlackHolePass {
 
     // ---- copies ----
 
-    private static void copyDepth(Target into) {
+    /** {@code finished}: the frame is, but for the hand, and no pack has drawn it ({@link BlackHoleDepthCopy#copyFinished}). */
+    private static void copyDepth(Target into, boolean finished) {
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         int source = main.getDepthTextureId();
         int w = main.width;
@@ -267,7 +268,11 @@ final class BlackHolePass {
         int[] scaled = CosmosRenderExtent.scaledOrNull(w, h);
         DEPTH_SCALE[0] = scaled == null ? 1.0F : scaled[0] / (float) w;
         DEPTH_SCALE[1] = scaled == null ? 1.0F : scaled[1] / (float) h;
-        BlackHoleDepthCopy.copy(source, into.fbo, into.width, into.height);
+        if (finished) {
+            BlackHoleDepthCopy.copyFinished(main, into.fbo);
+        } else {
+            BlackHoleDepthCopy.copy(source, into.fbo, into.width, into.height);
+        }
     }
 
     private static void copyColor() {

@@ -6,6 +6,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.util.functions.DamageUtil;
 
 import rotp.addons.yellowtemperance.YellowTemperanceAddon;
@@ -59,7 +60,7 @@ public final class ErosionService {
                 caster,
                 YellowTemperancePhase1Spec
                         .ATTACK_EROSION_DURATION,
-                amplifier);
+                amplifier, false);
     }
 
     public static void applyAbsorption(
@@ -72,7 +73,7 @@ public final class ErosionService {
                     caster,
                     YellowTemperancePhase1Spec
                             .ATTACK_EROSION_DURATION,
-                    0);
+                    0, true);
         }
     }
 
@@ -129,13 +130,13 @@ public final class ErosionService {
                             : YellowTemperanceConfig
                                     .EROSION_RESET_DURATION.get();
             UUID caster = casterId(target);
-            target.addEffect(new MobEffectInstance(
+            StandStatusOrigins.applyFromOwner(target, new MobEffectInstance(
                     YellowTemperanceAddon.EROSION,
                     duration,
                     nextAmplifier,
+                    erosion.isAmbient(),
                     false,
-                    true,
-                    true));
+                    erosion.showIcon()), caster, null);
             if (caster != null) {
                 target.getPersistentData().putUUID(
                         CASTER_KEY, caster);
@@ -167,25 +168,19 @@ public final class ErosionService {
         target.getPersistentData().remove(CASTER_KEY);
     }
 
-    public static boolean isOwnedBy(
-            LivingEntity target, LivingEntity caster) {
-        return caster != null
-                && caster.getUUID().equals(casterId(target));
-    }
-
     private static void apply(
             LivingEntity target,
             LivingEntity caster,
             int duration,
-            int amplifier) {
-        target.addEffect(
+            int amplifier, boolean showIcon) {
+        StandStatusOrigins.apply(target,
                 new MobEffectInstance(
                         YellowTemperanceAddon.EROSION,
                         duration,
                         amplifier,
                         false,
-                        true,
-                        true),
+                        false,
+                        showIcon),
                 caster);
         target.getPersistentData().putUUID(
                 CASTER_KEY, caster.getUUID());
@@ -208,7 +203,8 @@ public final class ErosionService {
         return user != null && YellowTemperanceAddon.isYellowTemperanceUser(user) ? StandPower.get(user) : null;
     }
 
-    private static UUID casterId(LivingEntity target) {
+    @Nullable
+    public static UUID casterId(LivingEntity target) {
         return target != null
                 && target.getPersistentData().hasUUID(CASTER_KEY)
                         ? target.getPersistentData()

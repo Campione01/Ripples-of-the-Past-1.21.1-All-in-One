@@ -17,7 +17,7 @@ import rotp.core.api.creature.OrderParam;
 
 /**
  * The order panel's order: the network ids of the dinosaurs picked, the order, and the stance for a Stance order. The
- * server keeps only the user's own dinosaurs; its answer goes to him with a fresh roster.
+ * server keeps only the user's own dinosaurs; he gets a fresh roster, and the reason if it was refused.
  */
 public record DinosaurOrderPayload(List<Integer> ids, ResourceLocation order, String mode) implements CustomPacketPayload {
     public static final Type<DinosaurOrderPayload> TYPE = new Type<>(ScaryMonstersAddon.id("dinosaur_order"));
@@ -45,8 +45,7 @@ public record DinosaurOrderPayload(List<Integer> ids, ResourceLocation order, St
 
     public static void handle(DinosaurOrderPayload payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer player)) return;
-        player.displayClientMessage(DinosaurCommand.order(player, payload.ids(), payload.order(), payload.mode()).message(),
-                true);
+        DinosaurCommand.tellRefusal(player, DinosaurCommand.order(player, payload.ids(), payload.order(), payload.mode()));
         DinosaurRosterPayload.send(player);
     }
 

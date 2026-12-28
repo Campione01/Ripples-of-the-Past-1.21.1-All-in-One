@@ -107,10 +107,10 @@ public final class TwohSealMovePickerGameTests {
             var ref = new TargetRef(TargetKind.MARK, mark.row());
             var operation = new Operation(seal, TargetMode.CROSSHAIR, 0, -1, move, false, null, -1);
             var selection = new OverwriteQuotes.Selection(ref, operation);
-            TwohOverwriteRuntime.quoteOperations(author, new OverwriteQuotes.Request(page.nonce(), 7, List.of(selection)));
+            TwohOverwriteChecks.quoteOperations(author, new OverwriteQuotes.Request(page.nonce(), 7, List.of(selection)));
             var quote = last(payloads, OverwriteQuotes.Reply.class).quotes().getFirst();
             helper.assertValueEqual(quote.status(), Code.OK, "UC-D34 the server's quote for sealing Return to Zero");
-            TwohOverwriteRuntime.arm(author, new OverwriteClientPayloads.Arm(page.nonce(), ref, operation, -1));
+            TwohOverwriteWrites.arm(author, new OverwriteClientPayloads.Arm(page.nonce(), ref, operation, -1));
             var result = last(payloads, OverwriteChargeV2Payload.class).results().getFirst();
             helper.assertValueEqual(result.code(), ResultCode.SUCCESS, "UC-D34 the seal must write immediately");
             var records = OverwriteStates.records(target).stream()

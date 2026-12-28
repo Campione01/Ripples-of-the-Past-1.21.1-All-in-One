@@ -11,6 +11,8 @@
       "CorpseStorageMinecartItemMixin",
       "CorpseStorageHorseMixin",
       "CorpseStorageEntityMixin",
+      "CorpseHistoryMixin",
+      "CorpseMandomMixin",
       "CorpseStorageEntityStorageMixin",
       "CorpseShapelessRecipeMixin",
       "CorpseCraftingResultSlotMixin",

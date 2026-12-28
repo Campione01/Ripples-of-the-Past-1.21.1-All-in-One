@@ -1,5 +1,6 @@
 package rotp.addons.tickettoride.client;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.client.entityrender.stand.StandEntityRenderer;
@@ -9,6 +10,8 @@ import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.client.util.functions.ClientUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+
+import org.joml.Matrix4f;
 
 import rotp.addons.tickettoride.TicketToRideAddon;
 import rotp.addons.tickettoride.entity.TicketToRideStandEntity;
@@ -35,6 +38,8 @@ public final class TicketToRideControllerRenderer
             TicketToRideAddon.id(
                     "textures/particle/"
                             + "love_train_light_wall.png");
+    /** A column's second face lies this much nearer the eye, on the same pixels: on one plane the two flickered. */
+    private static final float NEARER_FACE = 1.0F - 1.0F / 1024.0F;
 
     public TicketToRideControllerRenderer(
             EntityRendererProvider.Context context) {
@@ -106,7 +111,7 @@ public final class TicketToRideControllerRenderer
                         buffer,
                         visualContext.effectiveAlpha());
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucent(WALL_TEXTURE));
+                ModRenderTypes.standEmissive(WALL_TEXTURE));
         float radius = LoveTrainService.visualRadius(user);
         int columns = Math.max(
                 3,
@@ -115,6 +120,7 @@ public final class TicketToRideControllerRenderer
                         Math.round(
                                 (float) (Math.PI * 2.0D * radius
                                         / 1.5D))));
+        float height = 3.5F * StandUserSize.moveSizeScale(user);
         int submittedVertices = 0;
         Vec3 userOffset = user.getPosition(partialTick)
                 .subtract(entity.getPosition(partialTick));
@@ -137,7 +143,7 @@ public final class TicketToRideControllerRenderer
                     z0,
                     x1,
                     z1,
-                    3.5F);
+                    height);
             submittedVertices += 8;
         }
         poseStack.popPose();
@@ -158,26 +164,29 @@ public final class TicketToRideControllerRenderer
             float x1,
             float z1,
             float height) {
-        vertex(poseStack, vertices, x0, 0.0F, z0, 0.0F, 1.0F);
-        vertex(poseStack, vertices, x1, 0.0F, z1, 1.0F, 1.0F);
-        vertex(poseStack, vertices, x1, height, z1, 1.0F, 0.0F);
-        vertex(poseStack, vertices, x0, height, z0, 0.0F, 0.0F);
-        vertex(poseStack, vertices, x1, 0.0F, z1, 0.0F, 1.0F);
-        vertex(poseStack, vertices, x0, 0.0F, z0, 1.0F, 1.0F);
-        vertex(poseStack, vertices, x0, height, z0, 1.0F, 0.0F);
-        vertex(poseStack, vertices, x1, height, z1, 0.0F, 0.0F);
+        PoseStack.Pose pose = poseStack.last();
+        Matrix4f far = pose.pose();
+        Matrix4f near = new Matrix4f(far).scaleLocal(NEARER_FACE);
+        vertex(pose, far, vertices, x0, 0.0F, z0, 0.0F, 1.0F);
+        vertex(pose, far, vertices, x1, 0.0F, z1, 1.0F, 1.0F);
+        vertex(pose, far, vertices, x1, height, z1, 1.0F, 0.0F);
+        vertex(pose, far, vertices, x0, height, z0, 0.0F, 0.0F);
+        vertex(pose, near, vertices, x1, 0.0F, z1, 0.0F, 1.0F);
+        vertex(pose, near, vertices, x0, 0.0F, z0, 1.0F, 1.0F);
+        vertex(pose, near, vertices, x0, height, z0, 1.0F, 0.0F);
+        vertex(pose, near, vertices, x1, height, z1, 0.0F, 0.0F);
     }
 
     private static void vertex(
-            PoseStack poseStack,
+            PoseStack.Pose pose,
+            Matrix4f place,
             VertexConsumer vertices,
             float x,
             float y,
             float z,
             float u,
             float v) {
-        PoseStack.Pose pose = poseStack.last();
-        vertices.addVertex(pose.pose(), x, y, z)
+        vertices.addVertex(place, x, y, z)
                 .setColor(0xFFFFFFFF)
                 .setUv(u, v)
                 .setOverlay(OverlayTexture.NO_OVERLAY)

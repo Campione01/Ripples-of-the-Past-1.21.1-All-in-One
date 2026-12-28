@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["ArenaBucketMixin", "ArenaCraftingLeftoverMixin", "ArenaCraftingMixin", "ArenaSmeltingMixin", "ArenaSnowBucketMixin",
+    "ArenaStationMixin", "BlockEntityLevelAccessor", "DataStorageAccessor","HangingEntityInvoker", "ItemFrameAccessor", "VehicleDropInvoker"],
+  "injectors": {"defaultRequire": 1}
+}

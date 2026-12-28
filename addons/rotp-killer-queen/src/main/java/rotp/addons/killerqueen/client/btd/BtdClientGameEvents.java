@@ -76,6 +76,9 @@ public final class BtdClientGameEvents {
 
     @SubscribeEvent
     public static void registerCommands(RegisterClientCommandsEvent event) {
+        if (!BtdClientConfig.previewCommand()) {
+            return;
+        }
         event.getDispatcher().register(Commands.literal("rotp_zkq_btd")
                 .then(Commands.literal("preview")
                         .then(Commands.argument("look", StringArgumentType.word())

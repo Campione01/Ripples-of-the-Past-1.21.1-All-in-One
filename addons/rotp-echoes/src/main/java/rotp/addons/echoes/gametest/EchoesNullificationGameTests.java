@@ -306,6 +306,33 @@ public final class EchoesNullificationGameTests {
         });
     }
 
+    @GameTest(template = "empty", templateNamespace = "rotp_echoes_pilot",
+            timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS, batch = "rotpEchoesStandHarmWords")
+    public static void clearingStandHarmKeepsTheWordsForSlowFallingAndSpeed(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            Vec3 centre = h.absoluteVec(new Vec3(1.5D, 12.0D, 1.5D));
+            Zombie caster = caster(h.getLevel(), centre);
+            Pig target = pig(h, centre);
+            UUID owner = UUID.randomUUID();
+            try {
+                for (var word : List.of(EchoesOnomatopoeia.RUANMIANMIAN, EchoesOnomatopoeia.NUANNUAN)) {
+                    var attached = new EchoesOnomatopoeiaMark();
+                    attached.set(owner, word, 0);
+                    target.setData(EchoesAttachments.ONOMATOPOEIA_MARK, attached);
+                    StandNullificationEvent.postStandHarm(caster, target, DISABLER);
+                    h.assertTrue(EchoesOnomatopoeiaService.markOf(target) == attached, "Lost the attached word " + word);
+                }
+                mark(target, owner);
+                StandNullificationEvent.postStandHarm(caster, target, DISABLER);
+                h.assertTrue(EchoesOnomatopoeiaService.markOf(target) == null
+                        && !target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN), "Mengmeng or its slowness survived");
+            } finally {
+                target.discard();
+            }
+            h.succeed();
+        });
+    }
+
     private static void wordsBody(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 12.0D, 1.5D));

@@ -14,6 +14,8 @@ import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
@@ -158,6 +160,11 @@ public final class HarvestStandEntity extends StandEntity {
         noPhysics = true;
         setInvisible(true);
         Arrays.fill(pendingRespawnAt, -1L);
+    }
+
+    @Override
+    public boolean canHoldItems() {
+        return false;
     }
 
     @Override
@@ -671,10 +678,15 @@ public final class HarvestStandEntity extends StandEntity {
                 COMMAND_ENTITY_RANGE,
                 COMMAND_ENTITY_RANGE,
                 owner.level(),
-                entity -> entity instanceof LivingEntity
-                        && entity != owner
-                        && !(entity instanceof HarvestMemberEntity)
-                        && !(entity instanceof StandEntity),
+                contact -> {
+                    Entity body = hostileTarget ? TargetContacts.owner(contact) : contact;
+                    return body instanceof LivingEntity
+                            && body != owner
+                            && !(body instanceof HarvestMemberEntity)
+                            && !(body instanceof StandEntity)
+                            && (!hostileTarget || !body.isMultipartEntity() || contact.isPickable())
+                            && (contact == body || !PerceptionBlockers.isBlocked(owner, body));
+                },
                 owner,
                 0.0D,
                 StandSkillWalls.wallsHideEntities(

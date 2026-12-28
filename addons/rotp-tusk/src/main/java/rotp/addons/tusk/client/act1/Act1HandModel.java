@@ -18,7 +18,6 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.PlayerModelPart;
 import org.joml.Vector3f;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.client.TuskClientState;
@@ -26,6 +25,7 @@ import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.MountedExecutionAnimation;
 import rotp.addons.tusk.util.NailAirSlashMotion;
+import rotp.core.client.firstperson.FirstPersonRender;
 
 /** The first-person arms with their nails (0.8.0 Act1HandModel). */
 public class Act1HandModel extends HierarchicalModel<LivingEntity> {
@@ -35,11 +35,15 @@ public class Act1HandModel extends HierarchicalModel<LivingEntity> {
     private final ModelPart leftForm;
     private final ModelPart rightArm;
     private final ModelPart leftArm;
+    private final boolean slim;
     private final SpinningNailModel nails = new SpinningNailModel();
     private final Act2DrillAura drillAura = new Act2DrillAura();
     private final Vector3f animationCache = new Vector3f();
+    private boolean firstHandRight;
+    private float otherHandTime;
 
     public Act1HandModel(boolean slim) {
+        this.slim = slim;
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition tr = mesh.getRoot().addOrReplaceChild("transform", CubeListBuilder.create(),
                 PartPose.offsetAndRotation(0.0F, 2.0F, 0.0F, -1.6144F, 0.0F, 0.0F));
@@ -81,10 +85,14 @@ public class Act1HandModel extends HierarchicalModel<LivingEntity> {
         root.getAllParts().forEach(ModelPart::resetPose);
         AnimationDefinition anim = Act1Animations.Shooting;
         float time = 0.0F;
-        boolean act1 = state.getAct() == TuskAddon.ACT_1;
-        boolean right = (act1 ? player.getMainArm() : state.getFiringArm()) == HumanoidArm.RIGHT;
-        boolean both = state.isNailLeaping() || state.isShockwaving()
-                || act1 && (state.getChargeCount() > 5 || state.getShotTicks() > 0 && state.getShotCount() > 5);
+        float ticks = player.tickCount + partial;
+        boolean right = state.getFiringArm() == HumanoidArm.RIGHT;
+        boolean burst = state.usesBothHands();
+        if (!burst) {
+            firstHandRight = right;
+            otherHandTime = ticks;
+        }
+        boolean both = burst || state.isNailLeaping() || state.isShockwaving();
         rightForm.visible = right || both;
         leftForm.visible = !right || both;
         if (state.isNailLeaping()) {
@@ -94,12 +102,12 @@ public class Act1HandModel extends HierarchicalModel<LivingEntity> {
             anim = Act1Animations.Shockwave;
             time = state.getShockTicks() + partial;
         } else if (state.getShotTicks() > 0) {
-            anim = state.getShotCount() > 5 ? (right ? Act1Animations.FireBothLeft : Act1Animations.FireBothRight)
+            anim = burst ? (right ? Act1Animations.FireBothLeft : Act1Animations.FireBothRight)
                     : Act1Animations.Shoot;
             time = 10 - state.getShotTicks() + partial;
-        } else if (state.getChargeCount() > 5) {
-            anim = right ? Act1Animations.RaiseLeft : Act1Animations.RaiseRight;
-            time = Math.min(4.0F, state.getChargeTicks() - 21 + partial);
+        } else if (burst) {
+            anim = firstHandRight ? Act1Animations.RaiseLeft : Act1Animations.RaiseRight;
+            time = Math.min(4.0F, ticks - otherHandTime);
         }
         boolean slashing = NailAirSlashEffects.active(player);
         if (slashing) {
@@ -133,18 +141,35 @@ public class Act1HandModel extends HierarchicalModel<LivingEntity> {
             leftForm.yRot -= 0.3F * w;
             leftForm.zRot -= 0.4F * w;
         }
-        rightArm.getChild("sleeve").visible = player.isModelPartShown(PlayerModelPart.RIGHT_SLEEVE);
-        leftArm.getChild("sleeve").visible = player.isModelPartShown(PlayerModelPart.LEFT_SLEEVE);
+        rightArm.getChild("sleeve").visible = FirstPersonRender.showsOuterSleeve(player, HumanoidArm.RIGHT);
+        leftArm.getChild("sleeve").visible = FirstPersonRender.showsOuterSleeve(player, HumanoidArm.LEFT);
         float tint = player.hurtTime > 0 ? 0.6F : 1.0F;
+        int color = NailColors.argb(1.0F, tint, tint, 1.0F);
         root.render(stack, buffers.getBuffer(RenderType.entityTranslucent(player.getSkin().texture())), light,
-                OverlayTexture.NO_OVERLAY, NailColors.argb(1.0F, tint, tint, 1.0F));
-        float ticks = player.tickCount + partial;
+                OverlayTexture.NO_OVERLAY, color);
         if (rightForm.visible) {
+            renderLayers(stack, buffers, light, color, true, player, partial);
             renderNails(stack, buffers, true, ticks, player, state);
         }
         if (leftForm.visible) {
+            renderLayers(stack, buffers, light, color, false, player, partial);
             renderNails(stack, buffers, false, ticks, player, state);
         }
+    }
+
+    /** A worn sleeve and the other arm layers. The slim arm's box lies a pixel outwards of the player model's. */
+    private void renderLayers(PoseStack stack, MultiBufferSource buffers, int light, int color, boolean right,
+            AbstractClientPlayer player, float partial) {
+        stack.pushPose();
+        transform.translateAndRotate(stack);
+        (right ? rightForm : leftForm).translateAndRotate(stack);
+        (right ? rightArm : leftArm).translateAndRotate(stack);
+        if (slim) {
+            stack.translate(right ? -0.0625F : 0.0625F, 0.0F, 0.0F);
+        }
+        FirstPersonRender.renderLayersOnArm(player, stack, buffers, light,
+                right ? HumanoidArm.RIGHT : HumanoidArm.LEFT, partial, OverlayTexture.NO_OVERLAY, color, true);
+        stack.popPose();
     }
 
     private void renderNails(PoseStack stack, MultiBufferSource buffers, boolean right, float ticks,
@@ -175,14 +200,14 @@ public class Act1HandModel extends HierarchicalModel<LivingEntity> {
             int base = state.isExecutionCharging() ? (right ? 0 : 5)
                     : (right == (player.getMainArm() == HumanoidArm.RIGHT) ? 0 : 5);
             for (int i = 4; i >= 1; i--) {
-                renderFinger(stack, buffers, ticks, i, base + i - 1, player, state);
+                nails.renderFinger(stack, buffers, ticks, i, base + i - 1, player, state, true);
                 stack.translate(0.0, 0.0, -0.075);
             }
             stack.mulPose(Axis.XP.rotationDegrees(90.0F));
             stack.translate(0.0, 0.05, -0.1);
-            renderFinger(stack, buffers, ticks, 5, base + 4, player, state);
+            nails.renderFinger(stack, buffers, ticks, 5, base + 4, player, state, true);
         } else {
-            int mask = act1 ? 31 : state.airThrowTicks() > 0 ? state.airThrowMask()
+            int mask = state.airThrowTicks() > 0 ? state.airThrowMask()
                     : NailAirSlashMotion.readyMask(player, state, right ? HumanoidArm.RIGHT : HumanoidArm.LEFT);
             if (!act1 && mask != 0) {
                 stack.pushPose();
@@ -194,21 +219,5 @@ public class Act1HandModel extends HierarchicalModel<LivingEntity> {
             NailAirSlashEffects.firstPersonHand(stack, buffers, nails, ticks, state.getAct(), mask, right);
         }
         stack.popPose();
-    }
-
-    private void renderFinger(PoseStack stack, MultiBufferSource buffers, float ticks, int finger, int slot,
-            AbstractClientPlayer player, TuskState state) {
-        if (state.getAct() == TuskAddon.ACT_1) {
-            nails.renderNail(stack, buffers, ticks, finger);
-        } else if (state.isNailReady(slot) || state.isExecutionCharging() && slot == 0) {
-            boolean active = slot == state.getVisualNailSlot();
-            boolean charging = active && state.isCharging();
-            stack.pushPose();
-            float scale = SpinningNailModel.fingerScale(true, charging, state.getChargeTicks());
-            stack.scale(scale, scale, scale);
-            nails.renderDrillNail(stack, buffers, ticks, finger, player, slot, charging, state.getChargeTicks(),
-                    charging && state.getChargeTicks() >= 35);
-            stack.popPose();
-        }
     }
 }

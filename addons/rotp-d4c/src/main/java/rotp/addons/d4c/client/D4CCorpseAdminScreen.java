@@ -237,8 +237,8 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
             String shown = PaperKit.oneLine(font, line.getString(), windowWidth - 24);
             PaperKit.text(graphics, font, Component.literal(shown), x + (windowWidth - font.width(shown)) / 2, y + 18,
                     PaperKit.INK_SOFT);
-            if (within(x + 12, y + 17, windowWidth - 24, 10)) {
-                tooltip = s.mayEdit() ? limitHelp() : List.of(line);
+            if (!shown.equals(line.getString()) && within(x + 12, y + 17, windowWidth - 24, 10)) {
+                tooltip = List.of(line);
             }
         }
         graphics.fill(x + 8, y + HEADER - 2, x + windowWidth - 8, y + HEADER - 1, PaperKit.LINE_SOFT);
@@ -344,14 +344,6 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         String n = Integer.toString(shown);
         PaperKit.text(graphics, font, Component.literal(n), boxX + (BOX - font.width(n)) / 2, y + 7,
                 typed ? PaperKit.ACCENT : PaperKit.INK);
-        if (within(boxX, y + 3, BOX, PART_ROW - 6)) {
-            tooltip = limitHelp();
-        }
-    }
-
-    private static List<Component> limitHelp() {
-        return List.of(Component.translatable(KEY + "limit_help"),
-                Component.translatable(KEY + "limit_help.hover").withStyle(ChatFormatting.GRAY));
     }
 
     private static ItemStack icon(@Nullable ResourceLocation id) {
@@ -628,7 +620,8 @@ public final class D4CCorpseAdminScreen extends Screen implements IJojoMenuScree
         if (drafts > 0) {
             return Component.translatable(KEY + "draft_count", drafts);
         }
-        return result == null ? null : Component.translatable(result.messageKey());
+        String key = result == null ? null : result.messageKey();
+        return key == null ? null : Component.translatable(key);
     }
 
     static int colour(Result result) {

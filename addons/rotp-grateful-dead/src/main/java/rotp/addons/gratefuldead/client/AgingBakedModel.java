@@ -38,8 +38,11 @@ final class AgingBakedModel
             ModelData modelData) {
         ModelData originalData = originalModel.getModelData(
                 level, position, state, modelData);
-        float aging = AgingVisuals.blockCurve(
-                AgingBlockClientCache.getProgress(position));
+        float progress = AgingBlockClientCache.getProgress(position);
+        if (progress <= 0.0F) {
+            return originalData;
+        }
+        float aging = AgingVisuals.blockCurve(progress);
         return aging > 0.0F
                 ? originalData.derive()
                         .with(AGING, aging)

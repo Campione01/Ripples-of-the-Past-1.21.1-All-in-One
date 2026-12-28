@@ -49,6 +49,7 @@ import rotp.addons.stand_bearing_creatures.api.MobSupportInventories;
 import rotp.addons.stand_bearing_creatures.entity.goal.MobCreatureAIGameTests;
 import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.gametest.TemplateChunkLayout;
+import rotp.addons.stand_bearing_creatures.gametest.MobStandPoolGameTests;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.MobStandAI;
@@ -1522,7 +1523,7 @@ public final class FriendlySupportGameTests {
     }
 
     private static void give(Mob mob, ResourceLocation id) {
-        if (!MobPowerUtil.grantStand(mob, stand(id), true)) {
+        if (!MobStandPoolGameTests.grantForTest(mob, stand(id))) {
             throw new IllegalStateException("Fixture could not give " + id);
         }
         StandPower power = StandPower.get(mob);

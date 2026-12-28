@@ -214,8 +214,8 @@ public final class MandomEffectGameTests {
                 }
                 if (event.getEffectInstance().is(MobEffects.HEALTH_BOOST)) {
                     Tag state = event.getEffectInstance().save();
-                    int phase = MandomRewindService.sameEffectState(state, historical.healthBoost()) ? 0
-                            : MandomRewindService.sameEffectState(state, inverse.healthBoost()) ? 1 : 2;
+                    int phase = MandomEntityRestore.sameEffectState(state, historical.healthBoost()) ? 0
+                            : MandomEntityRestore.sameEffectState(state, inverse.healthBoost()) ? 1 : 2;
                     healthBoostAdded[phase]++;
                 }
             }
@@ -296,7 +296,7 @@ public final class MandomEffectGameTests {
             GameTestHelper helper, FakePlayer target, Holder<MobEffect> effect, Tag expected, String message) {
         MobEffectInstance actual = target.getEffect(effect);
         Tag found = actual != null ? actual.save() : null;
-        helper.assertTrue(MandomRewindService.sameEffectState(expected, found),
+        helper.assertTrue(MandomEntityRestore.sameEffectState(expected, found),
                 message + ": expected " + expected + ", found " + found);
     }
 

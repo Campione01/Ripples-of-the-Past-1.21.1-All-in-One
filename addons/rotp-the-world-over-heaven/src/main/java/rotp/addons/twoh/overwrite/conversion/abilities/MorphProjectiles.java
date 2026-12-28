@@ -13,6 +13,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.DragonFireball;
@@ -31,8 +32,12 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.alchemy.Potion;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
+import rotp.addons.twoh.overwrite.FormTrials;
+import rotp.core.api.entity.TargetContacts;
 
 final class MorphProjectiles {
     private static final double GHAST_MUZZLE_OFFSET = 1.75;
@@ -42,8 +47,11 @@ final class MorphProjectiles {
 
     static boolean cast(MorphAbilityContext context, MorphAbilitySpec spec) {
         ResourceLocation projectile = ResourceLocation.tryParse(spec.text("projectile", ""));
-        if (projectile == null || !ResourceLocation.DEFAULT_NAMESPACE.equals(projectile.getNamespace())) {
+        if (projectile == null) {
             return false;
+        }
+        if (!ResourceLocation.DEFAULT_NAMESPACE.equals(projectile.getNamespace())) {
+            return other(context, spec, projectile);
         }
         return switch (projectile.getPath()) {
             case "small_fireball" -> smallFireballs(context, spec);
@@ -58,8 +66,23 @@ final class MorphProjectiles {
             case "shulker_bullet" -> shulkerBullet(context, spec);
             case "dragon_fireball" -> spawn(context,
                     new DragonFireball(context.level(), context.player(), context.direction()), Vec3.ZERO);
-            default -> false;
+            default -> other(context, spec, projectile);
         };
+    }
+
+    /** Any other registered projectile, as its kind makes it. */
+    private static boolean other(MorphAbilityContext context, MorphAbilitySpec spec, ResourceLocation id) {
+        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+        // The sample tells whether its mod can make one at all.
+        if (type == null || !(FormTrials.sample(type, context.level().getServer().overworld()) instanceof Projectile)
+                || !(type.create(context.level()) instanceof Projectile projectile)) {
+            return false;
+        }
+        projectile.setOwner(context.player());
+        if (projectile instanceof AbstractArrow arrow) {
+            arrow.pickup = AbstractArrow.Pickup.DISALLOWED;
+        }
+        return shoot(context, spec, projectile, 1.5);
     }
 
     private static boolean smallFireballs(MorphAbilityContext context, MorphAbilitySpec spec) {
@@ -154,7 +177,7 @@ final class MorphProjectiles {
             return false;
         }
         // Native tracking requires a target even when needs_target is omitted.
-        LivingEntity target = context.target(range);
+        var target = context.attackTarget(range, false);
         if (target == null) {
             return false;
         }
@@ -166,7 +189,44 @@ final class MorphProjectiles {
             return false;
         }
         // The transformed player uses the floor attachment axis of a standing shulker.
-        return level.addFreshEntity(new ShulkerBullet(level, player, target, Direction.Axis.Y));
+        return level.addFreshEntity(target.contact() == target.owner()
+                ? new ShulkerBullet(level, player, target.owner(), Direction.Axis.Y)
+                : new PartBullet(level, player, target));
+    }
+
+    private static final class PartBullet extends ShulkerBullet {
+        private final MorphAbilityContext.AttackTarget target;
+
+        PartBullet(ServerLevel level, ServerPlayer owner, MorphAbilityContext.AttackTarget target) {
+            super(level, owner, target.contact(), Direction.Axis.Y);
+            this.target = target;
+        }
+
+        @Override
+        public void tick() {
+            // Unregistering a multipart body can leave the detached part itself unmarked.
+            if (target.owner().level() != level() || !target.present()) {
+                discard();
+                return;
+            }
+            super.tick();
+        }
+
+        @Override
+        protected void onHitEntity(EntityHitResult hit) {
+            Entity contact = hit.getEntity();
+            if (!(TargetContacts.owner(contact) instanceof LivingEntity body) || contact == body) {
+                super.onHitEntity(hit);
+                return;
+            }
+            // Vanilla hurts the limb but checks the limb itself for levitation.
+            var shooter = getOwner() instanceof LivingEntity living ? living : null;
+            var source = damageSources().mobProjectile(this, shooter);
+            if (contact.hurt(source, 4.0F) && level() instanceof ServerLevel server) {
+                EnchantmentHelper.doPostAttackEffects(server, body, source);
+                body.addEffect(new MobEffectInstance(MobEffects.LEVITATION, 200), shooter == null ? this : shooter);
+            }
+        }
     }
 
     private static boolean splashPotion(MorphAbilityContext context, MorphAbilitySpec spec) {
@@ -179,11 +239,13 @@ final class MorphProjectiles {
                         .applyInstantenousEffect(player, player, player, effect.getAmplifier(), 1.0));
                 return true;
             }
-            LivingEntity target = context.target(10.0);
-            if (target != null && context.canAffect(target)) {
-                Vec3 lead = target.getDeltaMovement();
-                Vec3 displacement = new Vec3(target.getX() + lead.x - player.getX(),
-                        target.getEyeY() - 1.1 - player.getY(), target.getZ() + lead.z - player.getZ());
+            var hit = context.attackTarget(10.0, false);
+            if (hit != null) {
+                LivingEntity target = hit.owner();
+                Vec3 lead = hit.contact().getDeltaMovement();
+                Vec3 aim = hit.aimPoint();
+                Vec3 displacement = new Vec3(aim.x + lead.x - player.getX(),
+                        aim.y - 1.1 - player.getY(), aim.z + lead.z - player.getZ());
                 double horizontal = displacement.horizontalDistance();
                 potion = witchAttackPotion(player, target, horizontal);
                 direction = displacement.add(0.0, horizontal * 0.2, 0.0);
@@ -198,6 +260,7 @@ final class MorphProjectiles {
         }
 
         var thrown = new ThrownPotion(context.level(), player);
+        if (spec.flag("witch_dynamic", false)) MorphPartImpacts.mark(thrown);
         thrown.setItem(PotionContents.createItemStack(Items.SPLASH_POTION, potion));
         thrown.shoot(direction.x, direction.y, direction.z, (float) spec.number("power", 0.75),
                 (float) spec.number("spread", 8.0));

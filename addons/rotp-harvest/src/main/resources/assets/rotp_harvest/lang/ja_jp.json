@@ -1,0 +1,13 @@
+{
+  "rotp_harvest.subtitle.hv_step": "ハーヴェストの足音",
+  "message.rotp_harvest.harvesting": "%s キーで解除",
+  "death.attack.rotp_harvest_punch": "%1$sは殴り倒された",
+  "death.attack.rotp_harvest_punch.player": "%sは%sに殴り倒された",
+  "death.attack.rotp_harvest_stab": "%1$sは突き刺された",
+  "death.attack.rotp_harvest_stab.player": "%sは%sに突き刺された",
+  "death.attack.rotp_harvest_bite": "%1$sは噛み砕かれた",
+  "death.attack.rotp_harvest_bite.player": "%sは%sに噛み砕かれた",
+  "entity.rotp_harvest.harvest": "ハーヴェスト",
+  "entity.rotp_harvest.harvest_stand": "ハーヴェスト",
+  "stand.rotp_harvest.harvest_stand": "ハーヴェスト"
+}

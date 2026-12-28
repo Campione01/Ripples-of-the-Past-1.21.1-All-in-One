@@ -51,30 +51,12 @@ public final class RevolverVisualClientHandler {
             return;
         }
         look = look.normalize();
-        Vec3 right = new Vec3(-look.z, 0.0D, look.x);
-        if (right.lengthSqr() < 1.0E-6D) {
-            right = Vec3.directionFromRotation(
-                    0.0F, shooter.getYRot() + 90.0F);
-        }
-        right = right.normalize();
-        if (shooter.getMainArm() == HumanoidArm.LEFT) {
-            right = right.reverse();
-        }
-        Vec3 up = right.cross(look);
-        up = up.lengthSqr() < 1.0E-6D
-                ? new Vec3(0.0D, 1.0D, 0.0D)
-                : up.normalize();
-
         boolean aiming = payload.aiming();
-        double sideOffset = aiming ? 0.02D : 0.22D;
-        double upOffset = aiming ? -0.02D : -0.1D;
-        double forwardOffset = aiming ? 0.92D : 0.78D;
-        float partialTick = minecraft.getTimer()
-                .getGameTimeDeltaPartialTick(true);
-        Vec3 muzzle = shooter.getEyePosition(partialTick)
-                .add(look.scale(forwardOffset))
-                .add(right.scale(sideOffset))
-                .add(up.scale(upOffset));
+        float partialTick = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
+        RevolverMuzzle frame = RevolverMuzzle.of(shooter, look, aiming, partialTick);
+        Vec3 right = frame.right();
+        Vec3 up = frame.up();
+        Vec3 muzzle = frame.position();
         boolean firstPerson = minecraft.getCameraEntity() == shooter
                 && minecraft.options.getCameraType().isFirstPerson();
         SexPistolsVisualDiagnostics.recordMuzzleAnchor(
@@ -323,4 +305,32 @@ public final class RevolverVisualClientHandler {
     private record PendingKickFlash(
             SexPistolsKickMuzzleFlashPayload payload,
             int ticksLeft) {}
+}
+
+// The held trajectory and the shot's flash share the same visible origin.
+record RevolverMuzzle(Vec3 position, Vec3 right, Vec3 up) {
+    static RevolverMuzzle of(LivingEntity shooter, Vec3 look, boolean aiming, float partialTick) {
+        Vec3 right = new Vec3(-look.z, 0.0D, look.x);
+        if (right.lengthSqr() < 1.0E-6D) {
+            right = Vec3.directionFromRotation(
+                    0.0F, shooter.getYRot() + 90.0F);
+        }
+        right = right.normalize();
+        if (shooter.getMainArm() == HumanoidArm.LEFT) {
+            right = right.reverse();
+        }
+        Vec3 up = right.cross(look);
+        up = up.lengthSqr() < 1.0E-6D
+                ? new Vec3(0.0D, 1.0D, 0.0D)
+                : up.normalize();
+
+        double sideOffset = aiming ? 0.02D : 0.22D;
+        double upOffset = aiming ? -0.02D : -0.1D;
+        double forwardOffset = aiming ? 0.92D : 0.78D;
+        Vec3 muzzle = shooter.getEyePosition(partialTick)
+                .add(look.scale(forwardOffset))
+                .add(right.scale(sideOffset))
+                .add(up.scale(upOffset));
+        return new RevolverMuzzle(muzzle, right, up);
+    }
 }

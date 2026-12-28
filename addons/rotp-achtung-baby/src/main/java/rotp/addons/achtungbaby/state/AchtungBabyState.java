@@ -13,6 +13,8 @@ public final class AchtungBabyState
     private static final String GHOST_PENALTY_UNTIL = "GhostPenaltyUntil";
 
     private boolean perfectInvisible;
+    private boolean standInvisible;
+    private boolean standInvisibilityRanOut;
     private boolean ghostMode;
     private int originalGameMode = -1;
     private long ghostStartTick;
@@ -20,6 +22,23 @@ public final class AchtungBabyState
 
     public boolean perfectInvisible() {
         return perfectInvisible;
+    }
+
+    public boolean standInvisible() {
+        return standInvisible;
+    }
+
+    public void setStandInvisible(boolean value) {
+        standInvisible = value;
+    }
+
+    /** Server. Whether that invisibility had run out by the end of the tick before. */
+    public boolean standInvisibilityRanOut() {
+        return standInvisibilityRanOut;
+    }
+
+    public void setStandInvisibilityRanOut(boolean value) {
+        standInvisibilityRanOut = value;
     }
 
     public boolean ghostMode() {
@@ -63,9 +82,10 @@ public final class AchtungBabyState
     }
 
     public boolean clear() {
-        boolean changed = perfectInvisible || ghostMode
+        boolean changed = perfectInvisible || standInvisible || ghostMode
                 || originalGameMode >= 0;
         perfectInvisible = false;
+        standInvisible = false;
         ghostMode = false;
         ghostStartTick = 0L;
         originalGameMode = -1;
@@ -73,8 +93,9 @@ public final class AchtungBabyState
     }
 
     public void applyClientSnapshot(
-            boolean perfect, boolean ghost) {
+            boolean perfect, boolean ghost, boolean stand) {
         perfectInvisible = perfect;
+        standInvisible = stand;
         ghostMode = ghost;
         originalGameMode = -1;
     }

@@ -11,6 +11,7 @@ import com.mojang.serialization.MapCodec;
 import rotp.addons.bastet.BastetAddon;
 import net.neoforged.neoforge.event.EventHooks;
 import rotp.addons.bastet.magnet.MagnetizedData;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -77,7 +78,7 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
                 .strength(3500000.0F)
                 .sound(SoundType.METAL)
                 .noOcclusion()
-                .noCollission();
+                .noCollission().forceSolidOn();
     }
 
     @Override
@@ -234,7 +235,7 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
     }
 
     private static void placeWallOutlet(Level level, LivingEntity user) {
-        HitResult ray = user.pick(PLACE_REACH, 1.0F, false);
+        HitResult ray = user.pick(PLACE_REACH * StandUserSize.stand(user).reachScale(), 1.0F, false);
         if (ray.getType() != HitResult.Type.BLOCK) {
             return;
         }

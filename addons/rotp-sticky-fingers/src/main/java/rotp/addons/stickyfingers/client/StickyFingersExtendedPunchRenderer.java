@@ -1,5 +1,8 @@
 package rotp.addons.stickyfingers.client;
 
+import java.util.function.Supplier;
+
+import rotp.core.client.ResourcePathChecker;
 import rotp.core.client.entityrender.entities.SimpleEntityRenderer;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
@@ -53,10 +56,51 @@ public final class StickyFingersExtendedPunchRenderer
     @Override
     public ResourceLocation getTextureLocation(
             StickyFingersExtendedPunchEntity entity) {
-        StandSkin standSkin = SimpleEntityRenderer.getStandSkin(entity);
-        return standSkin != null
-                ? standSkin.getTexture(BASE_TEXTURE)
-                : BASE_TEXTURE;
+        return attackTexture(SimpleEntityRenderer.getStandSkin(entity));
+    }
+
+    /**
+     * The donor draws both the launched arm and the Stand itself, while the
+     * punch is out, with the ranged-attack atlas: the opened zipper on the
+     * cut ends.
+     */
+    static ResourceLocation attackTexture(StandSkin standSkin) {
+        if (standSkin == null) {
+            return BASE_TEXTURE;
+        }
+        ResourcePathChecker ownArm =
+                standSkin.remapAssetPath(BASE_TEXTURE);
+        ResourcePathChecker ownBody = standSkin.remapAssetPath(
+                standSkin.standTypeId.withPath(
+                        "textures/entity/"
+                                + standSkin.standTypeId.getPath()
+                                + ".png"));
+        return ArmTexture.choose(
+                standSkin.isDefault,
+                ownArm.resourceExists() ? ownArm.path : null,
+                ownBody.resourceExists() ? ownBody.path : null,
+                () -> standSkin.getTexture(BASE_TEXTURE));
+    }
+
+    static final class ArmTexture {
+        private ArmTexture() {}
+
+        // The arm atlas repeats the body atlas' forearm and zipper islands,
+        // so a skin that only recolours the body (the usual skin pack) gets
+        // its own forearm from the body texture instead of the default arm.
+        static ResourceLocation choose(
+                boolean defaultSkin,
+                ResourceLocation ownArm,
+                ResourceLocation ownBody,
+                Supplier<ResourceLocation> inherited) {
+            if (ownArm != null) {
+                return ownArm;
+            }
+            if (!defaultSkin && ownBody != null) {
+                return ownBody;
+            }
+            return inherited.get();
+        }
     }
 
     @Override

@@ -228,7 +228,7 @@ public final class GerStaminaGameTests {
         }.start();
     }
 
-    /** 1.16 ReturnToZero.checkSpecificConditions refused a bar under 200 with no_stamina, in Resolve too. */
+    /** 1.16 ReturnToZero.checkSpecificConditions refused a bar under 200 with no_stamina, in Resolve too: the first use does. */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 100, batch = "ger_stamina_rtz")
     public static void returnToZeroKeepsTheDonorStaminaCondition(GameTestHelper helper) {
@@ -236,7 +236,6 @@ public final class GerStaminaGameTests {
             @Override
             boolean step() {
                 Actor actor = scene.actor();
-                GoldExperienceRequiemAddon.playerState(actor.user()).setReturnToZeroMarkAvailable(true);
                 StandEntityAbility ability = (StandEntityAbility) actor.power().getAbility("ger_return_to_zero");
                 actor.power().setStamina(150);
                 ConditionCheck shortBar = ability.checkSpecificConditions(actor.power());

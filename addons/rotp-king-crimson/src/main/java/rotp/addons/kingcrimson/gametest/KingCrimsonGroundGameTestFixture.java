@@ -14,11 +14,13 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
@@ -34,6 +36,7 @@ import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.boss.EnderDragonPart;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.level.ChunkPos;
@@ -233,8 +236,27 @@ final class KingCrimsonGroundGameTestFixture implements AutoCloseable {
     /** The real registered input with the finisher meter at 0.75, without ticking the installed action. */
     EntityActionInstance press(ActionTarget target, String baseName, String expectedName) {
         stand.setFinisherMeter(0.75F);
-        LivingComponentAction.getComponent(user).entityAim.setTarget(target);
-        LivingComponentAction.getComponent(stand).entityAim.setTarget(target);
+        var userAim = LivingComponentAction.getComponent(user).entityAim;
+        var standAim = LivingComponentAction.getComponent(stand).entityAim;
+        if (target.getEntity() instanceof EnderDragonPart) {
+            FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
+                codec.encode(buffer, target);
+                ActionTarget received = codec.decode(buffer);
+                userAim.setTargetFromClient(received, level);
+                standAim.setTargetFromClient(received, level);
+                premise(received.getEntity() == null && userAim.isClientEntityMissing() && standAim.isClientEntityMissing(),
+                        "Dragon part id must be missing from ordinary entity lookup for both aims");
+            }
+            finally {
+                buffer.release();
+            }
+        }
+        else {
+            userAim.setTarget(target);
+            standAim.setTarget(target);
+        }
         // 1.16 kept no pressed entity that is not living (StandEntityAction.checkStandTarget) and the strike aimed again
         // with the precision ray from the user's eyes: the user looks at a boat, as a client sending it as its crosshair
         Entity pressed = target.getMainEntity();

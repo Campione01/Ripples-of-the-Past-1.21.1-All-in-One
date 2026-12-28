@@ -4,6 +4,7 @@ import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -44,6 +45,11 @@ public final class OvaUltraPunchAbility
         setDefaultPhaseLength(ActionPhase.BUTTON_CHARGE, 30);
         cooldown(LEGACY_COOLDOWN);
         resolveLevelToUnlock(3);
+    }
+
+    @Override
+    public float getStaminaCost(Power<?> context) {
+        return LEGACY_STAMINA;
     }
 
     @Override
@@ -186,9 +192,9 @@ public final class OvaUltraPunchAbility
                 blockChance =
                         OvaSmashAbility.OvaSmashAction
                                 .disableBlockingChance(
-                                        stand, livingTarget)
+                                        stand, target.getEntity())
                         * StandMeleeReach.strikeFactor(
-                                stand, livingTarget);
+                                stand, target.getEntity());
                 OvaSmashAbility.OvaSmashAction
                         .disableStandBlocking(
                                 stand,

@@ -1,0 +1,15 @@
+// Public build of RotP In a Silent Way (rotp_inasilentway). The module identity is in gradle.properties;
+// the shared logic is in ../gradle/addon-module.gradle.
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+apply from: rootProject.file('gradle/addon-module.gradle')
+
+dependencies {
+    compileOnly project(':rotp-anubis')
+    compileOnly project(':rotp-spin')
+    compileOnly project(':rotp-stand-bearing-creatures')
+    compileOnly project(':rotp-tusk')
+}

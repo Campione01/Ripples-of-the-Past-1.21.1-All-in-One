@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_yellowtemperance:yellow_temperance_absorption",
+      "required": false
+    }
+  ]
+}

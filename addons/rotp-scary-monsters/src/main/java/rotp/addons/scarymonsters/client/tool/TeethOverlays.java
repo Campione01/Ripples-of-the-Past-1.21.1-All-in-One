@@ -52,7 +52,7 @@ import rotp.addons.scarymonsters.ScaryMonstersClientConfig;
 import rotp.addons.scarymonsters.tool.DinosaurTools;
 
 /**
- * The teeth of dinosaurized items on screen (design 6.5.3-6.5.5): made the first time an item or armour texture is
+ * The teeth of dinosaurized items on screen (design 6.5.3-6.5.5) and, in the same layer, their scales: made the first time an item or armour texture is
  * drawn, from the texture as the current resource packs give it, kept until the next resource reload. Render thread
  * only.
  */
@@ -117,7 +117,7 @@ public final class TeethOverlays {
         return elements;
     }
 
-    /** Worn armour on the vanilla humanoid model: the hanging teeth, then the bitten ones as a decal like a trim. */
+    /** Worn armour on the vanilla humanoid model: the hanging teeth, then the bitten ones and the scales as a decal like a trim. */
     public static void armour(ItemStack stack, PoseStack poseStack, MultiBufferSource buffer, LivingEntity entity,
             EquipmentSlot slot, int light, HumanoidModel<?> model) {
         if (!(stack.getItem() instanceof ArmorItem armour) || !DinosaurTools.isDinosaurized(stack)
@@ -260,12 +260,13 @@ public final class TeethOverlays {
                 }
             }
         }
-        int[] teeth = DinosaurTeeth.overlay(mask, width, height);
-        if (empty(teeth)) return null;
-        NativeImage pixels = image(teeth, width, height);
+        int[] layer = DinosaurScales.withTeeth(mask, DinosaurTeeth.overlay(mask, width, height), width, height, DinosaurScales.ITEM);
+        if (empty(layer)) return null;
+        int finer = DinosaurScales.finer(width, DinosaurScales.ITEM);
+        NativeImage pixels = image(layer, width * finer, height * finer);
         ResourceLocation texture = register("teeth/" + Integer.toHexString(key.hashCode()), pixels);
         // the sprite reads the same pixels the texture owns; only the texture is ever closed (at reload)
-        SpriteContents contents = new SpriteContents(texture, new FrameSize(width, height), pixels, ResourceMetadata.EMPTY);
+        SpriteContents contents = new SpriteContents(texture, new FrameSize(width * finer, height * finer), pixels, ResourceMetadata.EMPTY);
         TextureAtlasSprite sprite = new OverlaySprite(texture, contents);
         List<BakedQuad> quads = new ArrayList<>();
         FaceBakery bakery = new FaceBakery();
@@ -319,19 +320,21 @@ public final class TeethOverlays {
             boxes[i] = new int[layout[i].length];
             for (int j = 0; j < layout[i].length; j++) boxes[i][j] = layout[i][j] * scale;
         }
-        int[] teeth = DinosaurTeeth.armourOverlay(argb, width, height, boxes);
-        int[] hang = new int[teeth.length], bite = new int[teeth.length];
-        for (int i = 0; i < teeth.length; i++) {
-            if ((teeth[i] >>> 24) == 0) continue;
-            if ((argb[i] >>> 24) >= DinosaurTeeth.ALPHA_MIN) bite[i] = teeth[i];
-            else hang[i] = teeth[i];
+        int[] layer = DinosaurScales.withTeeth(argb, DinosaurTeeth.armourOverlay(argb, width, height, boxes), width, height, DinosaurScales.ARMOUR);
+        int finer = DinosaurScales.finer(width, DinosaurScales.ARMOUR);
+        int fineWidth = width * finer, fineHeight = height * finer;
+        int[] hang = new int[layer.length], bite = new int[layer.length];
+        for (int i = 0; i < layer.length; i++) {
+            if ((layer[i] >>> 24) == 0) continue;
+            if ((argb[i / fineWidth / finer * width + i % fineWidth / finer] >>> 24) >= DinosaurTeeth.ALPHA_MIN) bite[i] = layer[i];
+            else hang[i] = layer[i];
         }
         String name = "armour/" + Integer.toHexString(texture.hashCode()) + (inner ? "_inner" : "_outer");
         RenderType hangType = empty(hang) ? null
-                : RenderType.armorCutoutNoCull(register(name + "_hang", image(hang, width, height)));
+                : RenderType.armorCutoutNoCull(register(name + "_hang", image(hang, fineWidth, fineHeight)));
         // the decal factory is not memoized: one type per texture, made here
         RenderType biteType = empty(bite) ? null
-                : RenderType.createArmorDecalCutoutNoCull(register(name + "_bite", image(bite, width, height)));
+                : RenderType.createArmorDecalCutoutNoCull(register(name + "_bite", image(bite, fineWidth, fineHeight)));
         return hangType == null && biteType == null ? null : new ArmourTeeth(hangType, biteType);
     }
 

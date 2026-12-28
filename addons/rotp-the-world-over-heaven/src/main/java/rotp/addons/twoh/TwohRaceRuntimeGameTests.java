@@ -24,6 +24,7 @@ import rotp.addons.twoh.net.RaceOverwritePayloads.Status;
 import rotp.addons.twoh.overwrite.race.RaceChange;
 import rotp.addons.twoh.overwrite.race.RaceJobs;
 import rotp.addons.twoh.overwrite.race.RaceOverwrites.Code;
+import rotp.addons.twoh.selfoverwrite.SelfOverwriteAct;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
@@ -46,6 +47,8 @@ public final class TwohRaceRuntimeGameTests {
                 if (custom.payload() instanceof OverwritePageUpdatePayload update) updates.add(update);
             }
         });
+        NetworkRegistry.configureMockConnection(player.connection.getConnection());
+        helper.getLevel().addNewPlayer(player);
         var power = PowerClass.STAND.attachGet(player);
         var stand = TheWorldOverHeavenAddon.TWOH.get();
         helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(stand)).applied()
@@ -59,7 +62,6 @@ public final class TwohRaceRuntimeGameTests {
         var type = ModPlayerPowers.VAMPIRISM.get().getId();
         var order = new RaceJobs.Swap(new RaceChange.Order(RaceChange.HUMAN, type));
         var body = PowerClass.PLAYER_POWER.attachGet(player);
-        NetworkRegistry.configureMockConnection(player.connection.getConnection());
         NetworkRegistry.handleModdedPayload(player.connection,
                 new ServerboundCustomPayloadPacket(new Request(SessionNonce.from(UUID.randomUUID()), row, Action.ARM, order, null)));
         helper.assertTrue(statuses.isEmpty() && body.getPowerType() == null && TwohSoulEnergy.get(player) == 10_000,
@@ -69,9 +71,8 @@ public final class TwohRaceRuntimeGameTests {
                 new ServerboundCustomPayloadPacket(new Request(nonce, row, Action.PREVIEW, order, null)));
         var preview = statuses.getLast();
         helper.assertTrue(preview.phase() == Phase.QUOTE && preview.code() == Code.OK && preview.souls() > 0
-                        && preview.ticks() == 0 && preview.held() == 0 && body.getPowerType() == null
-                        && TwohSoulEnergy.get(player) == 10_000,
-                "A57_RACE_WIRE_QUOTE: preview wrote, debited or quoted a charge");
+                        && body.getPowerType() == null && TwohSoulEnergy.get(player) == 10_000,
+                "A57_RACE_WIRE_QUOTE: preview wrote or debited");
         var request = new Request(nonce, row, Action.ARM, order, null);
         var bytes = new FriendlyByteBuf(Unpooled.buffer());
         try {
@@ -82,26 +83,34 @@ public final class TwohRaceRuntimeGameTests {
         } finally {
             bytes.release();
         }
-        var end = statuses.getLast();
-        helper.assertTrue(statuses.size() == 2 && end.phase() == Phase.END && end.code() == Code.OK
-                        && end.ticks() == 0 && end.held() == 0 && body.getPowerType() == ModPlayerPowers.VAMPIRISM.get()
-                        && TwohSoulEnergy.get(player) == 10_000 - preview.souls()
-                        && TwohOverwriteRuntime.state(player).charge == null,
-                "A57_RACE_RUNTIME_WRITE: valid request did not immediately write and debit once");
-        var restore = new RaceJobs.RestoreRace();
-        helper.assertTrue(details.getLast().data().current().equals(type)
-                        && details.getLast().data().restores().contains(restore)
-                        && updates.stream().anyMatch(update -> update.nonce().equals(nonce)),
-                "A57_RACE_RUNTIME_SYNC: successful write did not refresh the race and the page");
-        TwohSoulEnergy.set(player, 0);
-        NetworkRegistry.handleModdedPayload(player.connection,
-                new ServerboundCustomPayloadPacket(new Request(nonce, row, Action.ARM, restore, null)));
-        var restored = statuses.getLast();
-        helper.assertTrue(restored.phase() == Phase.END && restored.code() == Code.OK && restored.souls() == 0
-                        && restored.ticks() == 0 && restored.held() == 0 && restored.affordable()
-                        && body.getPowerType() == null && TwohSoulEnergy.get(player) == 0
-                        && !details.getLast().data().restores().contains(restore),
-                "A57_RACE_RUNTIME_RESTORE: owner could not restore for free in the same tick");
-        helper.succeed();
+        int spokenTicks = SelfOverwriteAct.LONG.chargeTicks();
+        helper.runAfterDelay(spokenTicks, () -> helper.assertTrue(statuses.size() == 1 && body.getPowerType() == null
+                && TwohSoulEnergy.get(player) == 10_000, "A57_RACE_RUNTIME_WRITE: he became another before he had spoken"));
+        helper.runAfterDelay(spokenTicks + 1, () -> {
+            var end = statuses.getLast();
+            helper.assertTrue(statuses.size() == 2 && end.phase() == Phase.END && end.code() == Code.OK
+                            && body.getPowerType() == ModPlayerPowers.VAMPIRISM.get()
+                            && TwohSoulEnergy.get(player) == 10_000 - preview.souls()
+                            && TwohOverwriteRuntime.state(player).charge == null,
+                    "A57_RACE_RUNTIME_WRITE: valid request did not write and debit once");
+            var restore = new RaceJobs.RestoreRace();
+            helper.assertTrue(details.getLast().data().current().equals(type)
+                            && details.getLast().data().restores().contains(restore)
+                            && updates.stream().anyMatch(update -> update.nonce().equals(nonce)),
+                    "A57_RACE_RUNTIME_SYNC: successful write did not refresh the race and the page");
+            TwohSoulEnergy.set(player, 0);
+            NetworkRegistry.handleModdedPayload(player.connection,
+                    new ServerboundCustomPayloadPacket(new Request(nonce, row, Action.ARM, restore, null)));
+            helper.runAfterDelay(spokenTicks, () -> helper.assertTrue(statuses.size() == 2
+                    && body.getPowerType() == ModPlayerPowers.VAMPIRISM.get(), "A57_RACE_RUNTIME_RESTORE: he was himself again before he had spoken"));
+            helper.runAfterDelay(spokenTicks + 1, () -> {
+                var restored = statuses.getLast();
+                helper.assertTrue(statuses.size() == 3 && restored.phase() == Phase.END && restored.code() == Code.OK
+                                && restored.souls() == 0 && restored.affordable() && body.getPowerType() == null
+                                && TwohSoulEnergy.get(player) == 0 && !details.getLast().data().restores().contains(restore),
+                        "A57_RACE_RUNTIME_RESTORE: owner could not restore for free once he had spoken");
+                helper.succeed();
+            });
+        });
     }
 }

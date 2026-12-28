@@ -1,11 +1,17 @@
 package rotp.addons.kingcrimson.client;
 
+import java.util.function.Function;
+
 import rotp.core.client.firstperson.FirstPersonModelLayer;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexFormat;
 
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.effect.KingCrimsonHalfBlindnessEffect;
+import net.minecraft.Util;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -85,7 +91,7 @@ public final class KingCrimsonHalfBlindnessLayer extends RenderLayer<
             return;
         }
         VertexConsumer vertices = buffer.getBuffer(
-                RenderType.entityCutoutNoCull(texture));
+                HalfBlindnessRenderType.of(texture));
         getParentModel().renderToBuffer(
                 poseStack,
                 vertices,
@@ -122,5 +128,57 @@ public final class KingCrimsonHalfBlindnessLayer extends RenderLayer<
                 model,
                 texture,
                 partialTick);
+    }
+
+    /**
+     * The closed eye on the skin's own geometry: translucent like the player skin, so a shader pack's entity batching
+     * (Iris draws opaque types first) keeps it in the skin's pass, and pulled forward by a constant polygon offset, so
+     * the coplanar skin never covers it.
+     */
+    private static final class HalfBlindnessRenderType extends RenderType {
+        // No slope term: vanilla's layering offset grows at grazing angles and showed the eye through worn hats.
+        // 4 units stay above the clothes' own 2-unit depth bias under Iris.
+        private static final LayeringStateShard HALF_BLINDNESS_LAYERING =
+                new LayeringStateShard("rotp_kingcrimson_half_blindness_layering",
+                        () -> {
+                            RenderSystem.polygonOffset(0.0F, -4.0F);
+                            RenderSystem.enablePolygonOffset();
+                        },
+                        () -> {
+                            RenderSystem.polygonOffset(0.0F, 0.0F);
+                            RenderSystem.disablePolygonOffset();
+                        });
+        private static final Function<ResourceLocation, RenderType> TYPES =
+                Util.memoize(texture -> create(
+                        "rotp_kingcrimson_half_blindness",
+                        DefaultVertexFormat.NEW_ENTITY,
+                        VertexFormat.Mode.QUADS,
+                        1536,
+                        true,
+                        true,
+                        CompositeState.builder()
+                                .setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_SHADER)
+                                .setTextureState(new TextureStateShard(texture, false, false))
+                                .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                                .setCullState(NO_CULL)
+                                .setLightmapState(LIGHTMAP)
+                                .setOverlayState(OVERLAY)
+                                .setLayeringState(HALF_BLINDNESS_LAYERING)
+                                .createCompositeState(true)));
+
+        private HalfBlindnessRenderType() {
+            super("rotp_kingcrimson_half_blindness_types",
+                    DefaultVertexFormat.NEW_ENTITY,
+                    VertexFormat.Mode.QUADS,
+                    256,
+                    false,
+                    false,
+                    () -> {},
+                    () -> {});
+        }
+
+        static RenderType of(ResourceLocation texture) {
+            return TYPES.apply(texture);
+        }
     }
 }

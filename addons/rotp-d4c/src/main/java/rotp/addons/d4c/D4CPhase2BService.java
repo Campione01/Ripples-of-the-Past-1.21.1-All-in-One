@@ -9,8 +9,10 @@ import java.util.function.IntPredicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
@@ -44,6 +46,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -53,15 +56,14 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
-import top.theillusivec4.curios.api.CuriosApi;
 
 public final class D4CPhase2BService {
     private static final String ANNIHILATION_TARGET =
             "rotp_d4c.phase2b.annihilation_target";
-    private static final String LOVE_TRAIN_CORPSE =
+    static final String LOVE_TRAIN_CORPSE =
             "rotp_d4c.phase2b.love_train_corpse";
     // Love Train took the nine absorbed parts, not a complete stack
-    private static final String LOVE_TRAIN_ABSORBED_FORM =
+    static final String LOVE_TRAIN_ABSORBED_FORM =
             "rotp_d4c.phase2b.love_train_absorbed_form";
     // 1.16 feedback keys
     public static final String MSG_LOVE_TRAIN_REQUIRES_CORPSE =
@@ -132,10 +134,17 @@ public final class D4CPhase2BService {
         };
     }
 
+    /** What a {@link #refusalKey} shows. For a missing permission it names the key of the panel that gives it. */
+    public static Component refusalLine(String key) {
+        return D4CLoveTrainManga.MSG_VESSEL_NOT_ALLOWED.equals(key)
+                ? Component.translatable(key, Component.keybind("rotp_d4c.key.corpse_panel"))
+                : Component.translatable(key);
+    }
+
     public static void notify(LivingEntity user, String key) {
         if (user instanceof net.minecraft.world.entity.player.Player player
                 && !player.level().isClientSide()) {
-            player.displayClientMessage(Component.translatable(key), true);
+            player.displayClientMessage(refusalLine(key), true);
         }
     }
 
@@ -161,7 +170,7 @@ public final class D4CPhase2BService {
                 // which StandEntityAction.checkConditions (:98-106) asked only
                 // with the Stand out; with D4C away the server refuses.
                 case ANNIHILATION_MARK -> !standOut(clientPlayer)
-                        || findLookTarget(clientPlayer, 15.0D,
+                        || findLookTarget(clientPlayer, markRange(clientPlayer),
                                 markWallsHideEntities(clientPlayer)) != null
                         || clientMarkedTarget(clientPlayer) != null;
                 case ANNIHILATION -> !standOut(clientPlayer)
@@ -197,7 +206,7 @@ public final class D4CPhase2BService {
             case SWAP_WITH_MINION ->
                     !swapCandidates(player).isEmpty();
             case ANNIHILATION_MARK ->
-                    findLookTarget(player, 15.0D,
+                    findLookTarget(player, markRange(player),
                             markWallsHideEntities(player)) != null
                             || markedTarget(player) != null;
             case ANNIHILATION -> markedTarget(player) != null;
@@ -236,7 +245,7 @@ public final class D4CPhase2BService {
                 return mode.stamina();
             }
             LivingEntity looked = findLookTarget(
-                    player, 15.0D, markWallsHideEntities(player));
+                    player, markRange(player), markWallsHideEntities(player));
             LivingEntity marked = markedTarget(player);
             if (marked != null
                     && (looked == null
@@ -341,12 +350,6 @@ public final class D4CPhase2BService {
                 owner, D4CPhase2BSpec.MINION_AI_APPLY_RANGE)) {
             minion.setAiMode(mode);
         }
-        owner.displayClientMessage(
-                Component.translatable(
-                        "rotp_d4c.message.minion_ai_mode",
-                        Component.translatable(
-                                D4CMinionAiMode.langKey(mode))),
-                true);
         return true;
     }
 
@@ -444,11 +447,15 @@ public final class D4CPhase2BService {
         level.addFreshEntity(flag);
     }
 
+    private static double markRange(LivingEntity user) {
+        return 15.0D * StandUserSize.stand(user).rangeScale();
+    }
+
     // 1.16 al.aa: own minions or any annihilation player clone
     private static List<LivingEntity> swapCandidates(ServerPlayer owner) {
         return owner.level().getEntitiesOfClass(
                 LivingEntity.class,
-                owner.getBoundingBox().inflate(20.0D),
+                owner.getBoundingBox().inflate(20.0D * StandUserSize.stand(owner).rangeScale()),
                 entity -> entity != owner
                         && D4CRuntimeRules.isSwapCandidate(
                                 entity.isAlive(),
@@ -460,7 +467,7 @@ public final class D4CPhase2BService {
 
     private static boolean toggleMark(ServerPlayer owner) {
         LivingEntity looked = findLookTarget(
-                owner, 15.0D, markWallsHideEntities(owner));
+                owner, markRange(owner), markWallsHideEntities(owner));
         LivingEntity marked = markedTarget(owner);
         if (looked != null
                 && marked != null
@@ -637,7 +644,7 @@ public final class D4CPhase2BService {
         if (!isWithinSummonKickRange(player, entity)) {
             return ConditionCheck.createNegative("target_too_far");
         }
-        if (!(entity instanceof LivingEntity)) {
+        if (!(picked.getMainEntity() instanceof LivingEntity)) {
             return ConditionCheck.createNegative(MSG_SUMMON_KICK_NEED_TARGET);
         }
         return ConditionCheck.noMessage(
@@ -653,12 +660,14 @@ public final class D4CPhase2BService {
         StandPower power = StandPower.get(user);
         StandEntity stand = power != null
                 ? power.getSummonedStandEntity() : null;
-        ActionTarget target = LivingComponentAction.getAimTarget(user);
+        // The local HUD reads the pick it sends. On the server only the attack may recover a part id.
+        var aim = user.isLocalPlayer() ? null : LivingComponentAction.getAim(user);
+        ActionTarget target = aim != null ? aim.standAttackTarget(user) : LivingComponentAction.getAimTarget(user);
         if (stand == null) {
             return target;
         }
         if (target.getType() == ActionTarget.TargetType.ENTITY
-                && target.getEntity() == stand) {
+                && target.getMainEntity() == stand) {
             return ActionTarget.EMPTY;
         }
         if (target.getType() != ActionTarget.TargetType.EMPTY) {
@@ -680,21 +689,23 @@ public final class D4CPhase2BService {
         return ActionTargetRange.isEntityWithinRange(
                 ActionTargetRange.standPerformer(user),
                 target,
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                        * Mth.square(StandUserSize.stand(user).reachScale()));
     }
 
     @Nullable
-    private static LivingEntity summonKickTarget(
+    private static Entity summonKickTarget(
             LivingEntity user, ActionTarget picked) {
         if (picked.getType() != ActionTarget.TargetType.ENTITY
-                || !(picked.getEntity() instanceof LivingEntity living)
+                || !(picked.getMainEntity() instanceof LivingEntity living)
+                || !validContact(user, picked.getEntity(), living)
                 || living == user
                 || !living.isAlive()
                 || living.isRemoved()
-                || !isWithinSummonKickRange(user, living)) {
+                || !isWithinSummonKickRange(user, picked.getEntity())) {
             return null;
         }
-        return living;
+        return picked.getEntity();
     }
 
     public static boolean summonKick(
@@ -702,7 +713,7 @@ public final class D4CPhase2BService {
         if (!(user instanceof ServerPlayer owner)) {
             return false;
         }
-        LivingEntity target = summonKickTarget(owner, summonKickPick(owner));
+        Entity target = summonKickTarget(owner, summonKickPick(owner));
         if (target == null) {
             return false;
         }
@@ -923,15 +934,24 @@ public final class D4CPhase2BService {
     // vessel lost, out of range, the user logging out); clears what the
     // manual exit clears and gives the corpse back where it came from
     static void endMangaLoveTrain(ServerPlayer player, @Nullable String key) {
+        endMangaLoveTrain(player, key, false);
+    }
+
+    /** @param vesselIsKept see {@link D4CLoveTrainManga#returnToVessel} */
+    static void endMangaLoveTrain(ServerPlayer player, @Nullable String key, boolean vesselIsKept) {
         player.removeEffect(D4CAddon.LOVE_TRAIN);
         endExpiredLoveTrain(player);
-        returnLoveTrainCorpse(player);
+        returnLoveTrainCorpse(player, vesselIsKept);
         if (key != null) {
             notify(player, key);
         }
     }
 
     public static void returnLoveTrainCorpse(ServerPlayer player) {
+        returnLoveTrainCorpse(player, false);
+    }
+
+    private static void returnLoveTrainCorpse(ServerPlayer player, boolean vesselIsKept) {
         D4CLoveTrainManga.unbind(player);
         CompoundTag data = player.getPersistentData();
         if (!data.getBoolean(LOVE_TRAIN_CORPSE)) {
@@ -940,7 +960,7 @@ public final class D4CPhase2BService {
         data.remove(LOVE_TRAIN_CORPSE);
         boolean absorbedForm = data.getBoolean(LOVE_TRAIN_ABSORBED_FORM);
         data.remove(LOVE_TRAIN_ABSORBED_FORM);
-        if (!D4CLoveTrainManga.returnToVessel(player, absorbedForm)) {
+        if (!D4CLoveTrainManga.returnToVessel(player, absorbedForm, vesselIsKept)) {
             giveBack(player, absorbedForm);
         }
     }
@@ -964,11 +984,16 @@ public final class D4CPhase2BService {
         }
         ItemStack corpse =
                 new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        if (enforced && !registry.loveTrainReturned(player, previousHolder, false, corpse)) return;
+        giveBack(player, previousHolder, corpse);
+    }
+
+    static void giveBack(ServerPlayer player, UUID previousHolder, ItemStack corpse) {
+        if (D4CCorpseRegistry.enforced(player.server) && !D4CCorpseRegistry.get(player.server)
+                .loveTrainReturned(player, previousHolder, false, corpse)) return;
         if (player.isDeadOrDying()) {
             D4CCorpseEvents.keepUntilInventorySpace(player, corpse);
-        } else if (!player.getInventory().add(corpse)) {
-            player.drop(corpse, false);
+        } else {
+            D4CCorpseEvents.give(player, corpse);
         }
     }
 
@@ -978,16 +1003,17 @@ public final class D4CPhase2BService {
 
     public static boolean hasCorpseItem(LivingEntity entity, net.minecraft.world.item.Item item) {
         if (entity instanceof net.minecraft.world.entity.player.Player player) {
-            ItemStack slotted = D4CCorpseSlots.stack(player, item);
             ItemStack cursor = player.containerMenu.getCarried();
-            if (player.getInventory().contains(stack -> stack.is(item) && countsAsRealCorpse(entity, stack))
-                    || slotted.is(item) && countsAsRealCorpse(entity, slotted)
-                    || D4CSaintCorpse.isPart(item) && cursor.is(item) && countsAsRealCorpse(entity, cursor)) return true;
+            // Curios extends Inventory.contains to include accessories. Only vanilla inventory slots count here.
+            var inventory = player.getInventory();
+            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                var stack = inventory.getItem(slot);
+                if (stack.is(item) && countsAsRealCorpse(entity, stack)) return true;
+            }
+            if (D4CSaintCorpse.isPart(item) && cursor.is(item) && countsAsRealCorpse(entity, cursor)) return true;
         }
-        return CuriosApi.getCuriosInventory(entity)
-                .flatMap(handler -> handler.findFirstCurio(stack -> stack.is(item) && countsAsRealCorpse(entity, stack)))
-                .isPresent()
-                || D4CSaintCorpse.hasAbsorbed(entity, item);
+        else if (D4CNpcCustody.hasCarriedItem(entity, item)) return true;
+        return D4CSaintCorpse.hasAbsorbed(entity, item);
     }
 
     static boolean countsAsRealCorpse(LivingEntity entity, ItemStack stack) {
@@ -1011,14 +1037,6 @@ public final class D4CPhase2BService {
                 return true;
             }
         }
-        boolean worn = CuriosApi.getCuriosInventory(player).flatMap(handler -> handler
-                .findFirstCurio(stack -> stack.is(item) && (!enforced || registry.mayUseStack(player, stack)))
-                .map(result -> {
-                    if (enforced && !registry.loveTrainConsumed(player, result.stack())) return false;
-                    handler.setEquippedCurio(result.slotContext().identifier(), result.slotContext().index(), ItemStack.EMPTY);
-                    return true;
-                })).orElse(false);
-        if (worn) return true;
         if (!D4CSaintCorpse.isComplete(item) || !D4CSaintCorpse.absorbedAll(player)
                 || enforced && !registry.loveTrainConsumedBody(player)) return false;
         java.util.Set<net.minecraft.resources.ResourceLocation> left =
@@ -1061,15 +1079,18 @@ public final class D4CPhase2BService {
     @Nullable
     public static LivingEntity findPullInTarget(LivingEntity user) {
         Vec3 start = user.getEyePosition();
-        Vec3 end = start.add(user.getLookAngle().scale(4.0D));
+        double reach = 4.0D * StandUserSize.stand(user).reachScale();
+        Vec3 end = start.add(user.getLookAngle().scale(reach));
         LivingEntity nearest = null;
-        double nearestDistance = 4.0D;
+        double nearestDistance = reach;
         // 1.16 aa/aj:129-146: raw living boxes; blocks and synced aim do not participate.
-        for (LivingEntity candidate : user.level().getEntitiesOfClass(
-                LivingEntity.class, new AABB(start, end).inflate(1.0D),
-                entity -> entity != user && !entity.isSpectator()
-                        && canBePulledIn(user, entity))) {
-            var hit = candidate.getBoundingBox().clip(start, end);
+        for (Entity contact : TargetContacts.candidates(user.level(), user, new AABB(start, end).inflate(1.0D), null)) {
+            if (!(TargetContacts.owner(contact) instanceof LivingEntity candidate)
+                    || !validContact(user, contact, candidate)
+                    || candidate.isSpectator() || !canBePulledIn(user, candidate)) {
+                continue;
+            }
+            var hit = contact.getBoundingBox().clip(start, end);
             if (hit.isPresent()) {
                 double distance = start.distanceTo(hit.get());
                 if (distance < nearestDistance) {
@@ -1103,6 +1124,13 @@ public final class D4CPhase2BService {
         return PerceptionBlockers.anyBlockedIn(level, user, new AABB(door), PerceptionBlockers.Sight.AIM);
     }
 
+    // Ordinary targets keep each move's original checks, including pull-in's raw living boxes.
+    private static boolean validContact(LivingEntity user, Entity contact, LivingEntity body) {
+        return contact.level() == user.level() && body.level() == user.level() && !contact.isRemoved()
+                && (contact == body && !body.isMultipartEntity() || contact.isPickable())
+                && (contact == body || !PerceptionBlockers.isBlocked(user, body));
+    }
+
     /**
      * @param wallsHideEntities false: the entity ray runs the whole range
      * through blocks, as 1.16's rayTraceMultipleEntities did
@@ -1123,12 +1151,16 @@ public final class D4CPhase2BService {
                 range,
                 range,
                 user.level(),
-                entity -> entity instanceof LivingEntity
-                        && entity != user
-                        && !(entity instanceof StandEntity stand
-                                && stand.getUser() == user)
-                        && !(entity instanceof D4CMinionEntity)
-                        && !(entity instanceof D4CAnnihilationCloneEntity),
+                contact -> {
+                    Entity entity = TargetContacts.owner(contact);
+                    return entity instanceof LivingEntity living
+                            && validContact(user, contact, living)
+                            && entity != user
+                            && !(entity instanceof StandEntity stand
+                                    && stand.getUser() == user)
+                            && !(entity instanceof D4CMinionEntity)
+                            && !(entity instanceof D4CAnnihilationCloneEntity);
+                },
                 user,
                 0.0D,
                 wallsHideEntities);
@@ -1171,6 +1203,7 @@ public final class D4CPhase2BService {
         }
         Entity entity = target.getMainEntity();
         return entity instanceof LivingEntity living
+                && validContact(user, target.getEntity(), living)
                 && living != user
                 && !(entity instanceof StandEntity stand
                         && stand.getUser() == user)
@@ -1229,7 +1262,8 @@ public final class D4CPhase2BService {
                 || !owner.isAlive()
                 || !target.isAlive()
                 || !owner.level().dimension().equals(target.level().dimension())
-                || owner.distanceTo(target) > D4CPhase2BSpec.MARK_MAX_DISTANCE;
+                || owner.distanceTo(target)
+                        > D4CPhase2BSpec.MARK_MAX_DISTANCE * StandUserSize.stand(owner).rangeScale();
     }
 
     // a marker that left the server is gone (1.16 dropped its mark then)
@@ -1251,9 +1285,9 @@ public final class D4CPhase2BService {
         return true;
     }
 
-    // The Disabler ends Love Train by the manual exit, which gives the Saint
-    // Corpse back; the light wall goes with it, or alone on a creature that
-    // has no Love Train left
+    // The Disabler ends a Love Train that has no corpse by the manual exit; the
+    // light wall goes with it, or alone on a creature that has no Love Train
+    // left
     static boolean endLoveTrainByNullification(LivingEntity user) {
         boolean ended = user instanceof ServerPlayer player
                 && deactivateLoveTrain(player);

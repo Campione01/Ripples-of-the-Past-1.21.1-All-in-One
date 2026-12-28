@@ -1,0 +1,13 @@
+{
+  "structures": [
+    {
+      "structure": "rotp_rokakaka:tg_hospital_field_lab",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "rotp_rokakaka:site",
+    "site": "tg_hospital_field_lab",
+    "salt": 775014677
+  }
+}

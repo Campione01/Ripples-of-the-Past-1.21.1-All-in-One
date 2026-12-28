@@ -31,12 +31,12 @@ final class TwohItemWireViews {
         var auraView = aura == null ? null : new Grant(choices(aura.effects()), aura.ticks(), aura.remainingTicks());
         var mealView = meal == null ? null : new Grant(choices(meal.effects()), meal.ticks(), meal.ticks());
         int originalMax = stack.getItem().getDefaultInstance().getMaxDamage();
-        int extra = Math.max(0, stack.getMaxDamage() - originalMax);
+        int extra = TwohItemDurability.extra(stack);
         var neverUses = neverUses(stack);
         long neverBase = neverUses.isEmpty() ? -1 : neverConsumedBase(player, stack, meal != null);
         return new ItemProps(auraView, mealView, meal == null ? 0 : meal.paidPerItem(), originalMax, extra,
                 stack.has(DataComponents.UNBREAKABLE), unbreakablePrice(stack, originalMax), NeverConsumed.isPresent(stack),
-                neverUses, neverBase, TwohConfig.value(TwohConfig.NEVER_CONSUMED_INSTANT_COOLDOWN_SECONDS));
+                neverUses, neverBase);
     }
 
     static ItemRules rules() {
@@ -78,7 +78,7 @@ final class TwohItemWireViews {
         if (ProtectedAmmo.qualifies(stack)) {
             uses.add("shot");
         }
-        if (stack.is(NeverConsumedUse.THROWABLES)) {
+        if (NeverConsumedUse.thrown(stack)) {
             uses.add("thrown");
         }
         if (NeverConsumedUse.fuel(stack)) {

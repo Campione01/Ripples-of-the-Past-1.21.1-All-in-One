@@ -1,0 +1,11 @@
+{
+  "rotp_t:sbr/nail_pull_pause": {
+    "base": { "max_targets": 1, "duration_ticks": 100 }
+  },
+  "rotp_t:sbr/nail_barrage_seal": {
+    "base": { "max_targets": 1, "duration_ticks": 100 }
+  },
+  "rotp_t:sbr/barrage_recovery": {
+    "base": { "max_targets": 1, "max_path_cells": 30 }
+  }
+}

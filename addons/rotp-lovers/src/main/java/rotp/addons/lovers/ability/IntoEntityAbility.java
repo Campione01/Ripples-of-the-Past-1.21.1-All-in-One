@@ -129,23 +129,17 @@ public final class IntoEntityAbility
             LoversLinkService.LinkResult result =
                     LoversLinkService.toggleLink(
                             owner, stand, target);
-            String message = switch (result) {
-                case ATTACHED ->
-                        "rotp_lovers.message.attached";
-                case RETRACTED ->
-                        "rotp_lovers.message.retracted";
+            String refusal = switch (result) {
+                case ATTACHED, RETRACTED -> null;
                 case TARGET_OCCUPIED ->
                         "rotp_lovers.message.target_occupied";
                 case INVALID ->
                         "rotp_lovers.message.invalid_target";
             };
-            owner.displayClientMessage(
-                    result == LoversLinkService.LinkResult.ATTACHED
-                            ? Component.translatable(
-                                    message,
-                                    target.getDisplayName())
-                            : Component.translatable(message),
-                    false);
+            if (refusal != null) {
+                owner.displayClientMessage(
+                        Component.translatable(refusal), true);
+            }
             // 1.16 StandEntityTask paid staminaCost(100) after standPerform and ignored the result
             StandAbilityStamina.consume(
                     ability,

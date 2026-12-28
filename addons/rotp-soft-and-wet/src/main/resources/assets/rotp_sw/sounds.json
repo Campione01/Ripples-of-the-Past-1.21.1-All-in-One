@@ -25,25 +25,6 @@
       "rotp_sw:stand/soft_and_wet_punch"
     ]
   },
-  "soft_and_wet_bubbles": {
-    "subtitle": "rotp_sw.subtitle.soft_and_wet_bubbles",
-    "sounds": [
-      "rotp_sw:stand/soft_and_wet_bubbles"
-    ]
-  },
-  "soft_and_wet_shield_unsummon": {
-    "subtitle": "rotp_sw.subtitle.soft_and_wet_shield_unsummon",
-    "sounds": [
-      "rotp_sw:stand/soft_and_wet_shield_unsummon",
-      "rotp_sw:stand/soft_and_wet_shield_unsummon_2"
-    ]
-  },
-  "soft_and_wet_shield": {
-    "subtitle": "rotp_sw.subtitle.soft_and_wet_shield",
-    "sounds": [
-      "rotp_sw:stand/soft_and_wet_bubbles"
-    ]
-  },
   "soft_and_wet_barrage": {
     "subtitle": "rotp_sw.subtitle.soft_and_wet_punch",
     "sounds": [
@@ -117,12 +98,6 @@
     "subtitle": "rotp_sw.subtitle.explosive_pop",
     "sounds": [
       { "name": "minecraft:entity.firework_rocket.blast", "type": "event" }
-    ]
-  },
-  "overheat": {
-    "subtitle": "rotp_sw.subtitle.overheat",
-    "sounds": [
-      { "name": "minecraft:block.fire.extinguish", "type": "event" }
     ]
   },
   "explosive_spin": {

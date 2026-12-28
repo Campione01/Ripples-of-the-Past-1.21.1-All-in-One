@@ -21,7 +21,9 @@ import rotp.addons.twoh.TwohLightningBolt.ClusterCast;
 import rotp.addons.twoh.fx.DarkFogFxOptions;
 import rotp.addons.twoh.fx.ErosionWispFxOptions;
 import rotp.addons.twoh.fx.WhirlwindFxOptions;
+import rotp.addons.twoh.time.ZeroingContest;
 import rotp.core.api.creature.CreatureBonds;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.BlinkLanding;
 import rotp.core.core.JojoRegistries;
@@ -190,6 +192,10 @@ public final class TwohAttacks {
         Predicate<Entity> valid = target -> target instanceof LivingEntity living && canAffect(stand, living)
                 && living.getBoundingBox().distanceToSqr(eyes) <= reach * reach
                 && !PerceptionBlockers.isBlocked(aim, living, sight);
+        return lookTarget(aim, stand, reach, valid);
+    }
+
+    private static ActionTarget lookTarget(LivingEntity aim, StandEntity stand, double reach, Predicate<Entity> valid) {
         if (StandEntityPunchAbility.aimAssist(stand.getUser())) {
             return StandPrecisionRay.trace(aim, stand, reach, 0.0, false, true, valid);
         }
@@ -449,15 +455,18 @@ public final class TwohAttacks {
             if (hitsThisTick == 0 || !(level() instanceof ServerLevel server) || !activeStand(user, stand)) {
                 return;
             }
-            ActionTarget target = lookTarget(stand, stand, RUSH_SHOCKWAVE_REACH, PerceptionBlockers.Sight.AIM);
             Vec3 eyes = stand.getEyePosition();
+            ActionTarget target = lookTarget(stand, stand, RUSH_SHOCKWAVE_REACH,
+                    part -> TargetContacts.owner(part) instanceof LivingEntity body && canAffect(stand, body)
+                            && part.getBoundingBox().distanceToSqr(eyes) <= Mth.square(RUSH_SHOCKWAVE_REACH)
+                            && !PerceptionBlockers.isBlocked(stand, body, PerceptionBlockers.Sight.AIM));
             Vec3 pulse = eyes.add(stand.getLookAngle().scale(1.25));
             server.sendParticles(ParticleTypes.SWEEP_ATTACK, pulse.x, pulse.y, pulse.z, 1, 0, 0, 0, 0);
             if (target.getMainEntity() instanceof LivingEntity living && canAffect(stand, living)) {
                 stand.turnTowardsStrike(target);
                 DamageSource damage = makeBarrageDamageSource(stand, living);
                 float amount = StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision());
-                if (standEntityAttack(stand, living, damage, amount)) {
+                if (standEntityAttack(stand, target.getEntity(), damage, amount)) {
                     if (finalHit && living.isAlive()) {
                         launch(living, stand.position(), RUSH_KNOCKBACK, RUSH_LAUNCH_PITCH, stand.getYRot());
                         living.addEffect(new MobEffectInstance(VULNERABLE, RUSH_VULNERABLE_TICKS), user);
@@ -515,12 +524,16 @@ public final class TwohAttacks {
 
     private static final Set<LightningAction> ACTIVE_LIGHTNING_FIELDS = Collections.newSetFromMap(new WeakHashMap<>());
 
-    public static Set<UUID> stopFieldsIn(ServerLevel level, AABB region) {
+    private static final Set<WhirlwindAction> ACTIVE_WHIRLWINDS = Collections.newSetFromMap(new WeakHashMap<>());
+
+    /** Stops the fields in the region that this Return to Zero may stop, see {@link ZeroingContest}. */
+    public static Set<UUID> stopFieldsIn(ServerLevel level, AABB region, LivingEntity requiem) {
         Set<UUID> affected = new HashSet<>();
         var fields = ACTIVE_DARK_FIELDS.iterator();
         while (fields.hasNext()) {
             DarkAction field = fields.next();
-            if (field.level() == level && field.getPhase() == ActionPhase.PERFORM && field.overlaps(region)) {
+            if (field.level() == level && field.getPhase() == ActionPhase.PERFORM && field.overlaps(region)
+                    && ZeroingContest.mayStop(requiem, field.casterId, () -> ZeroingContest.reaches(requiem, field::comesTo))) {
                 field.fieldStopped = true;
                 affected.add(field.casterId);
                 fields.remove();
@@ -529,9 +542,23 @@ public final class TwohAttacks {
         var lightning = ACTIVE_LIGHTNING_FIELDS.iterator();
         while (lightning.hasNext()) {
             LightningAction field = lightning.next();
-            if (field.stopIn(level, region)) {
-                affected.add(field.getPowerUser().getUUID());
+            UUID caster = field.getPowerUser().getUUID();
+            if (field.strikes(level, region)
+                    && ZeroingContest.mayStop(requiem, caster, () -> ZeroingContest.reaches(requiem, box -> field.strikes(level, box)))) {
+                field.cast = null;
+                affected.add(caster);
                 lightning.remove();
+            }
+        }
+        var whirlwinds = ACTIVE_WHIRLWINDS.iterator();
+        while (whirlwinds.hasNext()) {
+            WhirlwindAction field = whirlwinds.next();
+            UUID caster = field.getPowerUser().getUUID();
+            if (field.level() == level && field.strikes(region)
+                    && ZeroingContest.mayStop(requiem, caster, () -> ZeroingContest.reaches(requiem, field::strikes))) {
+                field.center = null;
+                affected.add(caster);
+                whirlwinds.remove();
             }
         }
         return Set.copyOf(affected);
@@ -581,8 +608,19 @@ public final class TwohAttacks {
         }
 
         private boolean overlaps(AABB region) {
-            double radius = tornado ? Math.max(fogRadius, DARK_TORNADO_RADIUS) : fogRadius;
+            double radius = radius();
             return position != null && region.distanceToSqr(position) <= radius * radius;
+        }
+
+        private double radius() {
+            return tornado ? Math.max(fogRadius, DARK_TORNADO_RADIUS) : fogRadius;
+        }
+
+        /** Whether it is there already or on its way there. */
+        private boolean comesTo(AABB box) {
+            if (overlaps(box)) return true;
+            double left = burstTick < 0 ? Math.max(0, DARK_TRAVEL_TICKS - getPhaseTick()) : 0;
+            return box.inflate(radius()).clip(position, position.add(velocity.scale(left))).isPresent();
         }
 
         @Override
@@ -655,7 +693,7 @@ public final class TwohAttacks {
         }
 
         private void burst(ServerLevel server, StandEntity stand) {
-            for (LivingEntity target : targetsAround(server, stand, position, DARK_TORNADO_RADIUS)) {
+            for (LivingEntity target : targetsAround(server, stand, position, fogRadius)) {
                 if (fieldStopped) {
                     return;
                 }
@@ -708,9 +746,27 @@ public final class TwohAttacks {
                 lift = TwohCorpsePower.of(user).whirlwindLift();
                 sendFx(server, new WhirlwindFxOptions(WHIRLWIND_RADIUS, WHIRLWIND_LEAD_TICKS,
                         WHIRLWIND_LIVE_TICKS), center);
+                // Its place is chosen with the cast, so it is on its way there before it strikes.
+                ACTIVE_WHIRLWINDS.add(this);
             } else {
                 center = null;
             }
+        }
+
+        private boolean strikes(AABB box) {
+            return center != null && box.distanceToSqr(center) <= WHIRLWIND_RADIUS * WHIRLWIND_RADIUS;
+        }
+
+        @Override
+        public void actionPerformEnd() {
+            ACTIVE_WHIRLWINDS.remove(this);
+            super.actionPerformEnd();
+        }
+
+        @Override
+        public void onActionCleared(@Nullable EntityActionInstance next) {
+            ACTIVE_WHIRLWINDS.remove(this);
+            super.onActionCleared(next);
         }
 
         @Override
@@ -730,7 +786,8 @@ public final class TwohAttacks {
         LivingEntity user = stand.getUser();
         DamageSource damage = new DamageSource(type.get(), user);
         for (LivingEntity target : targetsAround(level, stand, center, WHIRLWIND_RADIUS)) {
-            if (areaTarget(stand, target) && hit.add(target.getUUID()) && target.hurt(damage, WHIRLWIND_DAMAGE)) {
+            if (areaTarget(stand, target) && hit.add(target.getUUID())
+                    && TwohTrueDamage.skillHit(target, damage, WHIRLWIND_DAMAGE)) {
                 Vec3 movement = target.getDeltaMovement();
                 target.setDeltaMovement(movement.x, lift, movement.z);
                 target.hasImpulse = true;
@@ -822,16 +879,12 @@ public final class TwohAttacks {
             }
         }
 
-        private boolean stopIn(ServerLevel level, AABB region) {
+        private boolean strikes(ServerLevel level, AABB region) {
             if (cast == null || level() != level || getPhase() != ActionPhase.PERFORM) {
                 return false;
             }
             double reach = cast.radius() + LIGHTNING_HIT_RADIUS;
-            if (region.distanceToSqr(cast.centre()) > reach * reach) {
-                return false;
-            }
-            cast = null;
-            return true;
+            return region.distanceToSqr(cast.centre()) <= reach * reach;
         }
 
         @Override
@@ -886,7 +939,7 @@ public final class TwohAttacks {
                 }
                 UUID id = target.getUUID();
                 int landed = hits.getOrDefault(id, 0);
-                if (landed >= maxHits || (armed && !TwohArmament.mayHit(user, target))) {
+                if (landed >= maxHits || (armed && !TwohTrueDamage.mayHitWithBolt(user, target))) {
                     continue;
                 }
                 if (bolt.hurtAndCheckDamage(target, source, strength.lightningDamage())) {
@@ -938,8 +991,8 @@ public final class TwohAttacks {
         double radiusSqr = Mth.square(LIGHTNING_HIT_RADIUS);
         for (LivingEntity target : server.getEntitiesOfClass(LivingEntity.class, area,
                 target -> target.getBoundingBox().distanceToSqr(impact) <= radiusSqr
-                        && TwohArmament.mayHit(owner, target))) {
-            target.hurt(source, strength.lightningDamage());
+                        && TwohTrueDamage.mayHitWithBolt(owner, target))) {
+            TwohTrueDamage.skillHit(target, source, strength.lightningDamage());
         }
     }
 }

@@ -98,8 +98,10 @@ public final class D4CCorpseAdminPayloads {
     public enum Result {
         OK, APPLIED, UNCHANGED, DENIED, WRONG_WORLD, STALE, UNKNOWN_PART, INVALID_PAGE, INVALID_LIMIT, LIMIT_OCCUPIED;
 
+        /** The line for this answer; null for {@link #OK} and {@link #APPLIED}, which the page shows by its numbers. */
+        @Nullable
         public String messageKey() {
-            return SCREEN_KEY + "result." + name().toLowerCase(Locale.ROOT);
+            return this == OK || this == APPLIED ? null : SCREEN_KEY + "result." + name().toLowerCase(Locale.ROOT);
         }
     }
 
@@ -140,6 +142,7 @@ public final class D4CCorpseAdminPayloads {
         }, buffer -> new Reply(readEnum(buffer, Result.values()),
                 buffer.readNullable(D4CCorpseAdminPayloads::readSnapshot)));
 
+        @Nullable
         public String messageKey() {
             return result.messageKey();
         }

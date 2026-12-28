@@ -10,12 +10,10 @@ import rotp.addons.maidinheaven.compat.tlm.hooks.TlmHooks;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.core.powersystem.standpower.StandInstance;
 
-import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.Inventory;
 
@@ -46,12 +44,14 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
     static final int SIDE_BUTTON = 44;
     static final int MIDDLE_BUTTON = 68;
     static final int GAP = 4;
+    static final int CORPSE_BUTTON = (INNER_WIDTH - GAP) / 2;
     static final int NOTICE_Y = BUTTON_Y - 12;
     static final int NOTICE_HEIGHT = 11;
 
     private MihButton extract;
     private MihButton backpack;
     private MihButton returnStand;
+    private int titleWidth = INNER_WIDTH;
     private MihToggleRow fight;
     private MihToggleRow vessel;
     private long confirmUntil;
@@ -66,6 +66,12 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
         MihUi.listenForNotices();
         MihUi.clearNotice();
         int x = leftPos + INNER_X;
+        titleWidth = INNER_WIDTH;
+        if (TlmClientCompat.canShowCorpse()) {
+            titleWidth -= CORPSE_BUTTON + GAP;
+            addRenderableWidget(new MihButton(x + titleWidth + GAP, topPos + TITLE_Y, CORPSE_BUTTON, TITLE_HEIGHT,
+                    Component.translatable(KEY + "corpse"), pressed -> ask(MihPanelMenu.OPEN_CORPSE)));
+        }
         fight = addRenderableWidget(new MihToggleRow(x, topPos + FIGHT_Y, INNER_WIDTH,
                 Component.translatable(KEY + "fight"), menu::fight, () -> click(MihPanelMenu.TOGGLE_FIGHT)));
         vessel = addRenderableWidget(new MihToggleRow(x, topPos + VESSEL_Y, INNER_WIDTH,
@@ -124,21 +130,12 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
         boolean offered = menu.vesselAvailable();
         vessel.visible = offered;
         vessel.active = offered;
-        vessel.setTooltip(offered ? Tooltip.create(vesselTooltip(menu.vesselStage())) : null);
+        vessel.setTooltip(offered && menu.vesselStage() > 0
+                ? Tooltip.create(Component.translatable(KEY + "vessel.stage", menu.vesselStage())) : null);
     }
 
     private Component backpackLabel() {
         return Component.translatable(KEY + "backpack", menu.discs());
-    }
-
-    /** What the switch allows, that switching it off ends nothing under way, and her stage while she is the vessel. */
-    static Component vesselTooltip(int stage) {
-        MutableComponent tooltip = Component.translatable(KEY + "vessel.tooltip")
-                .append("\n").append(Component.translatable(KEY + "vessel.tooltip.rule").withStyle(ChatFormatting.GRAY));
-        if (stage > 0) {
-            tooltip.append("\n").append(Component.translatable(KEY + "vessel.stage", stage).withStyle(ChatFormatting.GRAY));
-        }
-        return tooltip;
     }
 
     private void click(int button) {
@@ -151,7 +148,7 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         super.renderBg(graphics, partialTick, mouseX, mouseY);
         int x = leftPos + INNER_X;
-        MihUi.sprite(graphics, MihUi.ROW, x, topPos + TITLE_Y, INNER_WIDTH, TITLE_HEIGHT);
+        MihUi.sprite(graphics, MihUi.ROW, x, topPos + TITLE_Y, titleWidth, TITLE_HEIGHT);
         for (int row = 0; row < 2; row++) {
             int y = topPos + STAND_Y + row * STAND_ROW;
             MihUi.sprite(graphics, MihUi.ROW, x, y, STAND_ROW, STAND_ROW);
@@ -164,7 +161,7 @@ public final class MihPanelScreen extends MaidTaskConfigGui<MihPanelMenu> {
         super.renderAddition(graphics, mouseX, mouseY, partialTick);
         int x = leftPos + INNER_X;
         int titleY = topPos + TITLE_Y;
-        MihUi.line(graphics, font, title, x + 4, titleY, x + INNER_WIDTH - 4, titleY + TITLE_HEIGHT, MihUi.TEXT_LIGHT,
+        MihUi.line(graphics, font, title, x + 4, titleY, x + titleWidth - 4, titleY + TITLE_HEIGHT, MihUi.TEXT_LIGHT,
                 true, true);
         Optional<StandInstance> hers = MihMaids.standOf(getMaid());
         Optional<StandInstance> yours = MihMaids.standOf(minecraft.player);

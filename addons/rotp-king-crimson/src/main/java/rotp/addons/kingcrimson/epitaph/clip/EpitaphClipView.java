@@ -24,7 +24,6 @@ public final class EpitaphClipView {
     public static final float FILTER_ALPHA = 0.20F;
     public static final int MIN_OPACITY = 10;
     public static final int MAX_OPACITY = 100;
-    public static final int HINT_PERIOD_TICKS = 40;
 
     private EpitaphClipView() {}
 

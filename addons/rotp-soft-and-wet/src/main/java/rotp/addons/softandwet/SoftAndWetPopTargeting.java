@@ -13,28 +13,37 @@ import rotp.addons.softandwet.entity.CombatBubbleEntity;
 import rotp.addons.softandwet.entity.EncasementBubbleEntity;
 import rotp.addons.softandwet.entity.PlunderBubbleEntity;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.stand.StandUserSize;
 
 import static rotp.addons.softandwet.SoftAndWetTuning.BUBBLE_CONTROL_RANGE;
 import static rotp.addons.softandwet.SoftAndWetTuning.BUBBLE_POP_ANGLE;
 
 public final class SoftAndWetPopTargeting {
-    private static final double RANGE_SQUARED = BUBBLE_CONTROL_RANGE * BUBBLE_CONTROL_RANGE;
     private static final double ANGLE_COSINE = Math.cos(Math.toRadians(BUBBLE_POP_ANGLE));
 
     private SoftAndWetPopTargeting() {}
 
+    public static double range(LivingEntity user) {
+        return BUBBLE_CONTROL_RANGE * StandUserSize.stand(user).rangeScale();
+    }
+
     public static Optional<Candidate> pick(Vec3 eyes, Vec3 direction, Iterable<Candidate> ownedCandidates) {
+        return pick(eyes, direction, ownedCandidates, BUBBLE_CONTROL_RANGE);
+    }
+
+    public static Optional<Candidate> pick(Vec3 eyes, Vec3 direction, Iterable<Candidate> ownedCandidates,
+            double range) {
         Vec3 aim = direction.normalize();
         if (aim.lengthSqr() == 0) {
             return Optional.empty();
         }
-        Vec3 rayEnd = eyes.add(aim.scale(BUBBLE_CONTROL_RANGE));
+        Vec3 rayEnd = eyes.add(aim.scale(range));
         Candidate best = null;
         double distance = Double.POSITIVE_INFINITY;
         for (Candidate candidate : ownedCandidates) {
             Vec3 toCenter = candidate.bounds().getCenter().subtract(eyes);
             double squared = toCenter.lengthSqr();
-            if (!candidate.perceivable() || squared > RANGE_SQUARED) {
+            if (!candidate.perceivable() || squared > range * range) {
                 continue;
             }
             boolean direct = candidate.bounds().contains(eyes) || candidate.bounds().clip(eyes, rayEnd).isPresent();
@@ -51,7 +60,7 @@ public final class SoftAndWetPopTargeting {
 
     public static List<Candidate> candidates(LivingEntity user) {
         UUID owner = user.getUUID();
-        AABB range = new AABB(user.getEyePosition(), user.getEyePosition()).inflate(BUBBLE_CONTROL_RANGE);
+        AABB range = new AABB(user.getEyePosition(), user.getEyePosition()).inflate(range(user));
         return user.level().getEntities(user, range,
                 entity -> entity.isAlive() && owner.equals(ownerOf(entity))).stream()
                 .map(entity -> new Candidate(entity.getId(), entity.getBoundingBox(), canPerceive(user, entity)))

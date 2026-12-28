@@ -5,15 +5,21 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
@@ -22,9 +28,12 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.net.MorphAbilityPayload.Cue;
 import rotp.addons.twoh.net.MorphAbilityPayload.Effect;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.subsystems.target.ActionTarget;
 
 @GameTestHolder("rotp_twoh")
 @PrefixGameTestTemplate(false)
@@ -40,7 +49,7 @@ public final class MorphCombatAbilityGameTests {
         Cow target = cowAt(helper, TARGET_POSITION);
         MorphAbilityFixtures.aim(guardian, target.getEyePosition());
         helper.assertTrue(guardian.hasLineOfSight(target), "Guardian beam fixture began with an obstructed target");
-        var packets = recordBeamPackets(helper, guardian);
+        var packets = recordEffects(helper, guardian);
         helper.assertTrue(MorphAbilityService.cast(guardian, 0), "Guardian beam did not start on the aimed target");
         MorphAbilityFixtures.aim(guardian, guardian.getEyePosition().add(-1, 0, 0));
         helper.runAfterDelay(79, () -> helper.assertTrue(target.getHealth() == 30,
@@ -57,12 +66,52 @@ public final class MorphCombatAbilityGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "m4BeamDragonHead", timeoutTicks = 120)
+    public static void guardianBeamTracksAimedDragonHeadAndDealsBothHits(GameTestHelper helper) {
+        ServerPlayer guardian = morphAtStart(helper, EntityType.GUARDIAN);
+        var dragon = aimAtDragonHead(helper, guardian);
+        var packets = recordEffects(helper, guardian);
+        float before = dragon.getHealth();
+        Vec3 start = dragon.head.getBoundingBox().getCenter();
+        helper.assertTrue(MorphAbilityService.cast(guardian, 0), "Guardian beam ignored the exposed dragon head");
+        helper.assertValueEqual(packets.getFirst(), new Effect(Cue.BEAM_START, guardian.getId(), -1,
+                guardian.getEyePosition(), start, 80), "Guardian beam start must send the head position without a target id");
+
+        MorphAbilityFixtures.aim(guardian, guardian.getEyePosition().add(-1, 0, 0));
+        dragon.head.setPos(dragon.head.position().add(0, 0, 2));
+        Vec3 progress = dragon.head.getBoundingBox().getCenter();
+        helper.runAfterDelay(78, () -> {
+            helper.assertTrue(dragon.hits.isEmpty(), "Guardian beam hit the head before the lock expired");
+            helper.assertValueEqual(packets.size(), 16, "Guardian beam start and progress packet count");
+            for (int i = 1; i < packets.size(); i++) {
+                helper.assertValueEqual(packets.get(i), new Effect(Cue.BEAM_PROGRESS, guardian.getId(), -1,
+                        guardian.getEyePosition(), progress, 80 - 5 * i), "Guardian beam progress at step " + i);
+            }
+            dragon.head.setPos(dragon.head.position().add(0, 1, 0));
+        });
+        helper.runAfterDelay(81, () -> {
+            helper.assertValueEqual(packets.size(), 17, "Guardian beam must send exactly one terminal cue");
+            helper.assertValueEqual(packets.getLast(), new Effect(Cue.BEAM_END, guardian.getId(), -1,
+                    guardian.getEyePosition(), dragon.head.getBoundingBox().getCenter(), 0),
+                    "Guardian beam end must follow the head without a target id");
+            helper.assertTrue(dragon.hits.size() == 2 && dragon.hits.getFirst().part() == dragon.head
+                            && dragon.hits.getLast().part() == dragon.head && before - dragon.getHealth() == 12,
+                    "Guardian beam must land both full hits on the locked head");
+            var magic = dragon.hits.getFirst().source();
+            var attack = dragon.hits.getLast().source();
+            helper.assertTrue(magic.is(DamageTypes.INDIRECT_MAGIC) && magic.getEntity() == guardian
+                            && attack.is(DamageTypes.PLAYER_ATTACK) && attack.getEntity() == guardian,
+                    "Guardian beam lost its magic or attack source on the dragon head");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "m4BeamCancelled", timeoutTicks = 120)
     public static void guardianBeamSyncCancelsWhenTheFormIsCleared(GameTestHelper helper) {
         ServerPlayer guardian = guardianAtStart(helper);
         Cow target = cowAt(helper, TARGET_POSITION);
         MorphAbilityFixtures.aim(guardian, target.getEyePosition());
-        var packets = recordBeamPackets(helper, guardian);
+        var packets = recordEffects(helper, guardian);
         helper.assertTrue(MorphAbilityService.cast(guardian, 0), "Guardian cancel fixture could not start the lock");
 
         helper.runAfterDelay(12, () -> {
@@ -164,6 +213,26 @@ public final class MorphCombatAbilityGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "m4SonicDragonHead")
+    public static void wardenSonicBoomHitsAimedDragonHead(GameTestHelper helper) {
+        ServerPlayer warden = morphAtStart(helper, EntityType.WARDEN);
+        var dragon = aimAtDragonHead(helper, warden);
+        var packets = recordEffects(helper, warden);
+        float before = dragon.getHealth();
+        helper.assertTrue(MorphAbilityService.cast(warden, 0), "Warden sonic boom did not cast");
+        helper.assertTrue(dragon.hits.size() == 1 && dragon.hits.getFirst().part() == dragon.head
+                        && before - dragon.getHealth() == 10,
+                "Warden sonic boom must land once at full damage on the aimed head");
+        var source = dragon.hits.getFirst().source();
+        helper.assertTrue(source.is(DamageTypes.SONIC_BOOM) && source.getEntity() == warden,
+                "Warden sonic boom lost its native damage type or caster on the dragon head");
+        helper.assertTrue(packets.size() == 1 && packets.getFirst().cue() == Cue.SONIC_BOOM
+                        && packets.getFirst().targetEntityId() >= 0
+                        && packets.getFirst().to().equals(dragon.head.getBoundingBox().getCenter()),
+                "Sonic boom must signal a hit at the exposed head");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", batch = "m4SonicCanceled")
     public static void wardenSonicBoomDoesNotPushAfterCanceledDamage(GameTestHelper helper) {
         ServerPlayer warden = morphAtStart(helper, EntityType.WARDEN);
@@ -195,6 +264,7 @@ public final class MorphCombatAbilityGameTests {
         target.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);
         Cow outside = cowAt(helper, new Vec3(3.5, 1, 3.5));
         var illager = helper.spawnWithNoFreeWill(EntityType.PILLAGER, new Vec3(0.5, 1, 2.5));
+        MorphAbilityGameTests.cleanup(helper, illager::discard);
         float illagerHealth = illager.getHealth();
 
         helper.assertTrue(MorphAbilityService.cast(ravager, 0), "Ravager roar did not cast");
@@ -211,10 +281,58 @@ public final class MorphCombatAbilityGameTests {
         helper.succeed();
     }
 
-    private static List<Effect> recordBeamPackets(GameTestHelper helper, ServerPlayer guardian) {
+    private static ObservedDragon aimAtDragonHead(GameTestHelper helper, ServerPlayer caster) {
+        var level = helper.getLevel();
+        caster.setPos(caster.position().add(0, 8, 0));
+        var dragon = new ObservedDragon(level);
+        dragon.removeFreeWill();
+        dragon.setPos(caster.position().add(0, 12, 0));
+        helper.assertTrue(level.addFreshEntity(dragon), "Could not register the dragon and its parts");
+        MorphAbilityGameTests.cleanup(helper, dragon::discard);
+        // Parts have no separate level-join event. Keep them in this fixture for the entire lock.
+        var isolation = TwohTestIsolation.of(helper).allow(dragon);
+        for (var part : dragon.getSubEntities()) {
+            isolation.allow(part);
+            part.setPos(dragon.position());
+        }
+        dragon.head.setPos(caster.getEyePosition().add(4, -0.5, 0));
+        MorphAbilityFixtures.aim(caster, dragon.head.getBoundingBox().getCenter());
+        var wire = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
+            codec.encode(wire, new ActionTarget(dragon.head));
+            LivingComponentAction.getComponent(caster).entityAim.setTargetFromClient(codec.decode(wire), level);
+        } finally {
+            wire.release();
+        }
+        return dragon;
+    }
+
+    private record DragonHit(EnderDragonPart part, DamageSource source) {}
+
+    private static final class ObservedDragon extends EnderDragon {
+        private final List<DragonHit> hits = new ArrayList<>();
+
+        ObservedDragon(ServerLevel level) {
+            super(EntityType.ENDER_DRAGON, level);
+        }
+
+        @Override
+        public void aiStep() {
+            // Only the test moves the head during the 80-tick lock.
+        }
+
+        @Override
+        public boolean hurt(EnderDragonPart part, DamageSource source, float damage) {
+            hits.add(new DragonHit(part, source));
+            return super.hurt(part, source, damage);
+        }
+    }
+
+    private static List<Effect> recordEffects(GameTestHelper helper, ServerPlayer caster) {
         List<Effect> packets = new ArrayList<>();
         var restore = MorphAbilityService.observeEffects((viewer, effect) -> {
-            if (viewer == guardian && effect.casterEntityId() == guardian.getId()) {
+            if (viewer == caster && effect.casterEntityId() == caster.getId()) {
                 packets.add(effect);
             }
         });
@@ -239,6 +357,7 @@ public final class MorphCombatAbilityGameTests {
 
     private static Cow cowAt(GameTestHelper helper, Vec3 position) {
         Cow cow = helper.spawnWithNoFreeWill(EntityType.COW, position);
+        MorphAbilityGameTests.cleanup(helper, cow::discard);
         cow.setNoGravity(true);
         cow.getAttribute(Attributes.MAX_HEALTH).setBaseValue(30);
         cow.setHealth(30);

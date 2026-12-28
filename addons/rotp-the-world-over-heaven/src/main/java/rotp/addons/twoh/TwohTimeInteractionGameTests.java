@@ -6,6 +6,7 @@ import java.util.function.Consumer;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -17,13 +18,13 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import rotp.addons.twoh.net.TimeImmunityPayload;
 import rotp.addons.twoh.time.TwohPowerImmunity;
 import rotp.addons.twoh.time.TwohTimeImmunity;
 import rotp.core.api.power.PowerAbilityScope;
@@ -65,7 +66,7 @@ public final class TwohTimeInteractionGameTests {
     private TwohTimeInteractionGameTests() {}
 
     @GameTest(template = "empty", batch = BATCH)
-    public static void o53ForeignTimeAndHud(GameTestHelper helper) {
+    public static void o53ForeignTime(GameTestHelper helper) {
         var holder = trackedPlayer(helper);
         var power = grant(helper, holder, TheWorldOverHeavenAddon.TWOH.get());
         helper.assertTrue(power.getPowerType().summon(holder, power), "TWOH summon failed");
@@ -75,12 +76,6 @@ public final class TwohTimeInteractionGameTests {
         var bystander = helper.spawn(EntityType.PIG, new BlockPos(2, 2, 1));
         bystander.setPos(holder.position());
         var state = helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
-        List<TimeImmunityPayload> updates = new ArrayList<>();
-        var previousSender = TwohTimeImmunity.setHudSender((player, payload) -> {
-            if (player == holder) {
-                updates.add(payload);
-            }
-        });
         try {
             installOrdinary(helper, state, stopper);
             helper.assertTrue(state.canPlayerSeeAndMove(holder).equals(TimeStopState.Awareness.FREE)
@@ -99,30 +94,19 @@ public final class TwohTimeInteractionGameTests {
                     && !TimeImmunities.sharesAcceleration(bystander) && !TimeImmunities.exemptFromSlow(bystander)
                     && !TimeImmunities.exemptFromRewind(bystander, rewindPoint),
                     "C5 questions must cover both bodies and leave an ordinary entity alone");
-            postLevelTick(helper);
-            postLevelTick(helper);
-            var expected = new TimeImmunityPayload(List.of(new TimeImmunityPayload.Effect(
-                    TimeImmunityPayload.Kind.TIME_STOP, stopper.getDisplayName().getString(), 1)));
-            helper.assertTrue(updates.equals(List.of(expected)), "HUD must describe the foreign stop once");
             var previousSetting = TwohTimeImmunity.setEnabled(() -> false);
             try {
                 helper.assertTrue(!TimeEraseWitnesses.keepsPlace(holder, stopper)
                         && !TimeImmunities.sharesAcceleration(holder) && !TimeImmunities.exemptFromSlow(holder)
                         && !TimeImmunities.exemptFromRewind(holder, rewindPoint) && state.shouldFreeze(holder),
                         "The time immunity switch must disable all protections");
-                postLevelTick(helper);
-                helper.assertTrue(updates.equals(List.of(expected, TimeImmunityPayload.EMPTY)),
-                        "The HUD must clear after immunity stops");
             }
             finally {
                 TwohTimeImmunity.setEnabled(previousSetting);
             }
-            assertWireRoundTrip(helper, new TimeImmunityPayload(List.of(expected.effects().getFirst(),
-                    new TimeImmunityPayload.Effect(TimeImmunityPayload.Kind.TIME_ACCELERATION, "Accelerator", 3.25F))));
         }
         finally {
             state.removeInstance(stopper.getId());
-            TwohTimeImmunity.setHudSender(previousSender);
         }
         helper.succeed();
     }
@@ -216,6 +200,38 @@ public final class TwohTimeInteractionGameTests {
         helper.succeed();
     }
 
+    /** The Corpse's sign on whoever holds a part of it is no power, so nothing is negated for him who holds one. */
+    @GameTest(template = "empty", batch = BATCH)
+    public static void thePartOfTheCorpseHeHoldsIsNoContact(GameTestHelper helper) {
+        var part = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_right_arm"));
+        var sign = BuiltInRegistries.MOB_EFFECT.getHolder(ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saints_corpse"));
+        helper.assertTrue(sign.isPresent() && part != Items.AIR, "This test needs rotp_d4c in this run");
+        var holder = trackedPlayer(helper);
+        grant(helper, holder, TheWorldOverHeavenAddon.TWOH.get());
+        List<Kind> cues = new ArrayList<>();
+        var previousSender = TwohPowerImmunity.setContactFx((body, kind) -> {
+            if (body == holder) {
+                cues.add(kind);
+            }
+        });
+        try {
+            holder.getInventory().setItem(0, new ItemStack(part));
+            int signed = 0;
+            for (int tick = 0; tick < 40; tick++) {
+                holder.tickCount++;
+                holder.doTick();
+                signed += holder.hasEffect(sign.get()) ? 1 : 0;
+            }
+            helper.assertTrue(PowerEffectImmunity.isProtected(holder), "The holder has to be immune in this test");
+            helper.assertTrue(cues.isEmpty() && signed == 40,
+                    "40 ticks with a part of the Corpse: its sign in " + signed + ", negated contacts " + cues);
+        }
+        finally {
+            TwohPowerImmunity.setContactFx(previousSender);
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", batch = BATCH)
     public static void o71PowerVerdictsAndGuard(GameTestHelper helper) {
         var holder = trackedPlayer(helper);
@@ -304,7 +320,7 @@ public final class TwohTimeInteractionGameTests {
         return new Query(target, source, powerClass, SOURCE, kind, Intent.HARMFUL, consented, null);
     }
 
-    private static void installOrdinary(GameTestHelper helper, TimeStopState state, TwohMockPlayer stopper) {
+    static void installOrdinary(GameTestHelper helper, TimeStopState state, TwohMockPlayer stopper) {
         trainTimeStop(helper, grant(helper, stopper, ModStands.THE_WORLD.get()));
         stopper.addEffect(new MobEffectInstance(ModStatusEffects.TIME_STOP, 100, 0, false, false, true));
         var stop = TimeStopState.Instance.of(stopper.getId(), 100, 100, stopper.chunkPosition(), 1, stopper,
@@ -349,10 +365,6 @@ public final class TwohTimeInteractionGameTests {
                 "Fixture time stop must be unlocked");
     }
 
-    private static void postLevelTick(GameTestHelper helper) {
-        NeoForge.EVENT_BUS.post(new LevelTickEvent.Post(() -> true, helper.getLevel()));
-    }
-
     @GameTest(template = "empty", batch = BATCH)
     public static void o56ContactEffectWireUsesOneCategoryByte(GameTestHelper helper) {
         var kinds = Kind.values();
@@ -376,17 +388,5 @@ public final class TwohTimeInteractionGameTests {
             }
         }
         helper.succeed();
-    }
-
-    private static void assertWireRoundTrip(GameTestHelper helper, TimeImmunityPayload payload) {
-        var buffer = new FriendlyByteBuf(Unpooled.buffer());
-        try {
-            TimeImmunityPayload.STREAM_CODEC.encode(buffer, payload);
-            helper.assertTrue(payload.equals(TimeImmunityPayload.STREAM_CODEC.decode(buffer)) && !buffer.isReadable(),
-                    "The HUD payload did not preserve effect kind, owner and shared rate");
-        }
-        finally {
-            buffer.release();
-        }
     }
 }

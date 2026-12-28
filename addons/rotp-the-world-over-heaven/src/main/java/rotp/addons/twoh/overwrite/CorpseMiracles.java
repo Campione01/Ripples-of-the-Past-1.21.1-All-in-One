@@ -3,6 +3,7 @@ package rotp.addons.twoh.overwrite;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -22,6 +23,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.GsonHelper;
 import net.minecraft.util.profiling.ProfilerFiller;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.neoforged.bus.api.IEventBus;
@@ -39,6 +41,7 @@ public final class CorpseMiracles {
     private static final double LIGHT_RANGE = 8;
     private static final String PROTECTED_UNTIL = "rotp_twoh:corpse_light_will_until";
     private static final ResourceLocation DATA = TheWorldOverHeavenAddon.id("rotp_twoh/corpse_light.json");
+    private static final ResourceLocation LOVE_TRAIN = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "love_train");
     private static final ResourceLocation FIRE = TheWorldOverHeavenAddon.id("set_fire");
     private static final ResourceLocation FREEZE = TheWorldOverHeavenAddon.id("set_freeze");
     private static final DustParticleOptions GOLD = new DustParticleOptions(new Vector3f(1, 0.72F, 0.2F), 1);
@@ -58,11 +61,25 @@ public final class CorpseMiracles {
         var custody = CorpseCustody.get();
         return custody != null && (custody.countParts(target) == CorpsePower.PART_COUNT || custody.hostingLoveTrain(target))
                 || target.getActiveEffects().stream().anyMatch(effect ->
-                effect.getEffect().is(ResourceLocation.fromNamespaceAndPath("rotp_d4c", "love_train"))
+                effect.getEffect().is(LOVE_TRAIN)
                         || effect.getEffect().is(ResourceLocation.fromNamespaceAndPath("rotp_d4c", "love_train_light_wall")));
     }
 
-    private static int partCount(LivingEntity holder) {
+    /**
+     * Ends the Love Train of a user on the server, as D4C ends one it cannot keep up; somebody without one is left alone.
+     * The Corpse is back with whoever gave it before this returns.
+     */
+    public static void endLoveTrain(LivingEntity user) {
+        var custody = CorpseCustody.get();
+        if (custody == null) return;
+        var running = user.getActiveEffects().stream().map(MobEffectInstance::getEffect)
+                .filter(effect -> effect.is(LOVE_TRAIN)).findFirst();
+        if (running.isPresent() && user.removeEffect(running.get()) && user instanceof ServerPlayer player) {
+            custody.afterLoveTrain(player);
+        }
+    }
+
+    public static int partCount(LivingEntity holder) {
         var custody = CorpseCustody.get();
         return custody == null ? 0 : custody.countParts(holder);
     }
@@ -110,15 +127,15 @@ public final class CorpseMiracles {
     private static boolean clearRecords(LivingEntity holder, LivingEntity target, ServerLevel level,
             Consumer<ServerPlayer> sync) {
         boolean changed = false;
-        for (var current : OverwriteStates.records(target)) {
-            var record = current;
-            while (record != null && record.hostile() && rules.operations().contains(record.operation())
+        var open = new ArrayDeque<>(OverwriteStates.records(target));
+        for (var record = open.poll(); record != null; record = open.poll()) {
+            if (record.hostile() && rules.operations().contains(record.operation())
                     && !holder.getUUID().equals(record.author()) && OverwriteStates.active(target, record)
                     && OverwriteStates.restore(target, record.id())) {
                 changed = true;
                 var author = level.getServer().getPlayerList().getPlayer(record.author());
                 if (author != null && author != target) sync.accept(author);
-                record = record.realm() == null ? null : record.realm().previous();
+                if (record.realm() != null) open.addAll(record.realm().covered());
             }
         }
         return changed;

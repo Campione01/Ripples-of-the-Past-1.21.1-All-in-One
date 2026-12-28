@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 
 import rotp.addons.madeinheaven.network.CriticalPointPayload;
 import rotp.addons.madeinheaven.network.CriticalPointPayload.Phase;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,7 +34,9 @@ public final class CriticalPointService {
             return;
         }
         MinecraftServer server = owner.getServer();
-        data.beginCritical(session, server.getTickCount());
+        long point = server.overworld().getGameTime();
+        data.beginCritical(session, owner.getUUID(), point, server.getTickCount());
+        data.resetOrbit.begin(owner, point);
         Set<UUID> knownPlayers = knownPlayers(server);
         knownPlayers.forEach(data::trackCriticalParticipant);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
@@ -63,6 +66,7 @@ public final class CriticalPointService {
             data.trackCriticalParticipant(player.getUUID());
         }
         int elapsed = data.stepCritical(serverTick);
+        data.resetOrbit.tick(server, END_TICK - elapsed);
         if (elapsed == COSMIC_TICKS) {
             syncAll(server, data);
         }
@@ -70,6 +74,8 @@ public final class CriticalPointService {
             ServerLevel overworld = server.overworld();
             overworld.setDayTime(0L);
             overworld.setWeatherParameters(ServerLevel.RAIN_DELAY.sample(overworld.getRandom()), 0, false, false);
+            data.resetOrbit.prepare(server);
+            data.resetOrbit.finish(server, data.resetCount() + 1);
             data.queueCriticalArrivals();
             for (ServerPlayer player : online) {
                 arrive(player, data);
@@ -122,7 +128,7 @@ public final class CriticalPointService {
         if (!data.awaitsCriticalArrival(uuid)) {
             return;
         }
-        if (player.isAlive()) {
+        if (player.isAlive() && !data.exemptFromCrossing(player)) {
             DimensionTransition target = player.findRespawnPositionAndUseSpawnBlock(true, DimensionTransition.DO_NOTHING);
             Vec3 position = target.pos();
             player.stopRiding();
@@ -141,9 +147,8 @@ public final class CriticalPointService {
 
     private static void syncAll(MinecraftServer server, UniverseSavedData data) {
         CriticalPointPayload payload = snapshot(data);
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            PacketDistributor.sendToPlayer(player, payload);
-        }
+        // This snapshot belongs to one server-wide session. Encode one packet for all recipients.
+        server.getPlayerList().broadcastAll(new ClientboundCustomPayloadPacket(payload));
     }
 
     static CriticalPointPayload snapshot(UniverseSavedData data) {

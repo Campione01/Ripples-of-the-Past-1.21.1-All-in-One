@@ -20,6 +20,7 @@
   ],
   "client": [
     "MotionVisionRenderMixin",
+    "client.MotionVisionGlowMixin",
     "client.ItemRendererGlintMixin",
     "client.HumanoidArmorGlintMixin",
     "client.ElytraGlintMixin",

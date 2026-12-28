@@ -1,0 +1,198 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "rotp_sbr_extras:item/cigarette_pack"
+  },
+  "base": {
+    "textures": {
+      "cigarette": "rotp_sbr_extras:item/cigarette",
+      "particle": "rotp_sbr_extras:item/cigarette_pack",
+      "cigarette_pack": "rotp_sbr_extras:item/cigarette_pack"
+    },
+    "display": {
+      "ground": {
+        "rotation": [0, 0, 0],
+        "translation": [0, 3, 0.2],
+        "scale": [1, 1, 1]
+      },
+      "fixed": {
+        "rotation": [0, 0, 0],
+        "translation": [0, 0, 0],
+        "scale": [1.94, 1.94, 1.94]
+      },
+      "thirdperson_righthand": {
+        "rotation": [90, 180, 0],
+        "translation": [0, 1.05, 1.32],
+        "scale": [0.9, 0.9, 0.9]
+      },
+      "firstperson_righthand": {
+        "rotation": [12, -25, 0],
+        "translation": [-0.8, 4.25, -0.6],
+        "scale": [1, 1, 1]
+      },
+      "thirdperson_lefthand": {
+        "rotation": [90, 180, 0],
+        "translation": [0, 1.05, 1.32],
+        "scale": [0.9, 0.9, 0.9]
+      },
+      "firstperson_lefthand": {
+        "rotation": [12, -25, 0],
+        "translation": [-0.8, 4.25, -0.6],
+        "scale": [1, 1, 1]
+      }
+    },
+    "elements": [
+      {
+        "name": "wall_back",
+        "from": [6, 5, 7],
+        "to": [10, 10, 7.25],
+        "faces": {
+          "north": {"uv": [4.5, 0, 8.5, 5], "texture": "#cigarette_pack"},
+          "south": {"uv": [0, 8, 4, 13], "texture": "#cigarette_pack"},
+          "east": {"uv": [14, 0, 14.5, 0.5], "texture": "#cigarette_pack"},
+          "west": {"uv": [13, 0, 13.5, 0.5], "texture": "#cigarette_pack"},
+          "up": {"uv": [13.5, 0, 14, 0.5], "texture": "#cigarette_pack"},
+          "down": {"uv": [14, 0, 14.5, 0.5], "texture": "#cigarette_pack"}
+        }
+      },
+      {
+        "name": "wall_front",
+        "from": [6, 5, 8.75],
+        "to": [10, 9.5, 9],
+        "faces": {
+          "south": {"uv": [0, 0.5, 4, 5], "texture": "#cigarette_pack"},
+          "north": {"uv": [0, 8.5, 4, 13], "texture": "#cigarette_pack"},
+          "east": {"uv": [14, 0, 14.5, 0.5], "texture": "#cigarette_pack"},
+          "west": {"uv": [13, 0, 13.5, 0.5], "texture": "#cigarette_pack"},
+          "up": {"uv": [13.5, 0, 14, 0.5], "texture": "#cigarette_pack"},
+          "down": {"uv": [14, 0, 14.5, 0.5], "texture": "#cigarette_pack"}
+        }
+      },
+      {
+        "name": "wall_left",
+        "from": [6, 5, 7.25],
+        "to": [6.25, 10, 8.75],
+        "faces": {
+          "west": {"uv": [9, 0, 10.5, 5], "texture": "#cigarette_pack"},
+          "east": {"uv": [0, 8, 1.5, 13], "texture": "#cigarette_pack"},
+          "up": {"uv": [13.5, 0, 14, 0.5], "texture": "#cigarette_pack"},
+          "down": {"uv": [14, 0, 14.5, 0.5], "texture": "#cigarette_pack"},
+          "south": {"uv": [13, 0, 13.5, 0.5], "texture": "#cigarette_pack"}
+        }
+      },
+      {
+        "name": "wall_right",
+        "from": [9.75, 5, 7.25],
+        "to": [10, 10, 8.75],
+        "faces": {
+          "east": {"uv": [11, 0, 12.5, 5], "texture": "#cigarette_pack"},
+          "west": {"uv": [0, 8, 1.5, 13], "texture": "#cigarette_pack"},
+          "up": {"uv": [13.5, 0, 14, 0.5], "texture": "#cigarette_pack"},
+          "down": {"uv": [14, 0, 14.5, 0.5], "texture": "#cigarette_pack"},
+          "south": {"uv": [13, 0, 13.5, 0.5], "texture": "#cigarette_pack"}
+        }
+      },
+      {
+        "name": "bottom",
+        "from": [6.25, 5, 7.25],
+        "to": [9.75, 5.25, 8.75],
+        "faces": {
+          "up": {"uv": [9, 8, 12.5, 9.5], "texture": "#cigarette_pack"},
+          "down": {"uv": [9, 10, 12.5, 11.5], "texture": "#cigarette_pack"}
+        }
+      },
+      {
+        "name": "lid",
+        "from": [6.5, 9, 4.9],
+        "to": [9.5, 11, 7],
+        "faces": {
+          "north": {"uv": [5, 5.5, 8, 7.5], "texture": "#cigarette_pack"},
+          "south": {"uv": [5, 8, 8, 10], "texture": "#cigarette_pack"},
+          "up": {"uv": [0.5, 5.5, 3.5, 7.5], "texture": "#cigarette_pack"},
+          "down": {"uv": [5, 5.5, 8, 7.5], "texture": "#cigarette_pack"}
+        }
+      },
+      {
+        "name": "lid_left",
+        "from": [6, 9, 4.9],
+        "to": [6.5, 11, 7],
+        "faces": {
+          "north": {"uv": [4.5, 5.5, 5, 7.5], "texture": "#cigarette_pack"},
+          "south": {"uv": [13, 0, 13.5, 2], "texture": "#cigarette_pack"},
+          "west": {"uv": [9, 5.5, 11, 7.5], "texture": "#cigarette_pack"},
+          "up": {"uv": [0, 5.5, 0.5, 7.5], "texture": "#cigarette_pack"},
+          "down": {"uv": [14, 0, 14.5, 0.5], "texture": "#cigarette_pack"}
+        }
+      },
+      {
+        "name": "lid_right",
+        "from": [9.5, 9, 4.9],
+        "to": [10, 11, 7],
+        "faces": {
+          "north": {"uv": [8, 5.5, 8.5, 7.5], "texture": "#cigarette_pack"},
+          "south": {"uv": [14, 0, 14.5, 2], "texture": "#cigarette_pack"},
+          "east": {"uv": [9, 5.5, 11, 7.5], "texture": "#cigarette_pack"},
+          "up": {"uv": [3.5, 5.5, 4, 7.5], "texture": "#cigarette_pack"},
+          "down": {"uv": [14, 0, 14.5, 0.5], "texture": "#cigarette_pack"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [7.59, 5.25, 7.4],
+        "to": [7.98, 10.98, 7.79],
+        "faces": {
+          "south": {"uv": [14, 4, 15, 15], "texture": "#cigarette"},
+          "north": {"uv": [15, 4, 16, 15], "texture": "#cigarette"},
+          "west": {"uv": [14, 4, 15, 15], "texture": "#cigarette"},
+          "east": {"uv": [15, 4, 16, 15], "texture": "#cigarette"},
+          "up": {"uv": [3, 9, 4, 10], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [7.59, 5.25, 8.2],
+        "to": [7.98, 10.7, 8.59],
+        "faces": {
+          "south": {"uv": [14, 4, 15, 15], "texture": "#cigarette"},
+          "north": {"uv": [15, 4, 16, 15], "texture": "#cigarette"},
+          "west": {"uv": [14, 4, 15, 15], "texture": "#cigarette"},
+          "east": {"uv": [15, 4, 16, 15], "texture": "#cigarette"},
+          "up": {"uv": [4, 9, 5, 10], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [8.02, 5.25, 7.4],
+        "to": [8.41, 10.98, 7.79],
+        "faces": {
+          "south": {"uv": [14, 4, 15, 15], "texture": "#cigarette"},
+          "north": {"uv": [15, 4, 16, 15], "texture": "#cigarette"},
+          "west": {"uv": [14, 4, 15, 15], "texture": "#cigarette"},
+          "east": {"uv": [15, 4, 16, 15], "texture": "#cigarette"},
+          "up": {"uv": [3, 9, 4, 10], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [8.02, 5.25, 8.2],
+        "to": [8.41, 10.7, 8.59],
+        "faces": {
+          "south": {"uv": [14, 4, 15, 15], "texture": "#cigarette"},
+          "north": {"uv": [15, 4, 16, 15], "texture": "#cigarette"},
+          "west": {"uv": [14, 4, 15, 15], "texture": "#cigarette"},
+          "east": {"uv": [15, 4, 16, 15], "texture": "#cigarette"},
+          "up": {"uv": [4, 9, 5, 10], "texture": "#cigarette"}
+        }
+      }
+    ]
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_sbr_extras:item/cigarettes/cigarette_pack_4"
+      }
+    }
+  }
+}

@@ -9,6 +9,7 @@ import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.util.TuskParticleEmitter;
 import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.core.api.entity.TargetContact;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.customobjects.DamageSourceModified;
@@ -118,6 +119,14 @@ public final class TuskMountedBarrageAbility extends StandEntityBarrageAbility {
         }
 
         public boolean strike(TuskEntity stand, LivingEntity victim) {
+            return strikeEntity(stand, TuskMultipartTargets.dragonHeadOrFirstBodyPart(victim));
+        }
+
+        public boolean strikeContact(TuskEntity stand, TargetContact hit) {
+            return strikeEntity(stand, hit.contact());
+        }
+
+        private boolean strikeEntity(TuskEntity stand, Entity hitEntity) {
             DamageSource source = makeBarrageDamageSource();
             DamageSourceModified modified = (DamageSourceModified) source;
             modified.jojo_ripples$modifyKnockback(0, 0);
@@ -126,12 +135,11 @@ public final class TuskMountedBarrageAbility extends StandEntityBarrageAbility {
             // The core's Stand hit path bypasses the vanilla hurt cooldown.
             float damage = StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision())
                     * hitsThisTick;
-            Entity hitEntity = TuskMultipartTargets.hitEntity(victim);
             boolean hurt = standEntityAttack(stand, hitEntity, source, damage);
             // The donor wraps each barrage hit in a plain punch carrying one finisher increment.
             stand.addFinisherMeter(0.005F);
             if (hurt || modified.jojo_ripples$barrageHitsCount() < hitsThisTick) {
-                TrBarrageHitSoundPacket.send(stand, true, getBarrageHitSound(), victim.getBoundingBox().getCenter());
+                TrBarrageHitSoundPacket.send(stand, true, getBarrageHitSound(), hitEntity.getBoundingBox().getCenter());
             }
             if (hurt && stand.level() instanceof ServerLevel level) {
                 var particle = switch (level.random.nextInt(3)) {

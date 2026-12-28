@@ -5,7 +5,9 @@ import java.io.Reader;
 import javax.annotation.Nullable;
 
 import com.google.gson.JsonParser;
+import com.mojang.logging.LogUtils;
 
+import org.slf4j.Logger;
 import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
@@ -20,6 +22,7 @@ import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
  * with the core's Gecko parser on every resource reload; 1.16 drew them through GeckoLib.
  */
 public final class BeachBoyModels implements ResourceManagerReloadListener {
+    private static final Logger LOGGER = LogUtils.getLogger();
     public static final BeachBoyModels INSTANCE = new BeachBoyModels();
     @Nullable private ModelPart rod;
     @Nullable private ModelPart rodRoll;
@@ -76,6 +79,7 @@ public final class BeachBoyModels implements ResourceManagerReloadListener {
             return ParseModEntityModel.parse(JsonParser.parseReader(reader), ModelFormat.GECKO).bakeRoot();
         }
         catch (Exception e) {
+            LOGGER.warn("Model {} cannot be read; it is not drawn", path, e);
             return null;
         }
     }

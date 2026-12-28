@@ -239,7 +239,7 @@ public final class ScaryMonstersAbility extends StandEntityAbility {
                 MakeDinosaurChannel.stop(player, MakeDinosaurChannel.Broken.STAND);
             }
             if (mode == Mode.DINOSAURIZE_TOOL && getPowerUser() instanceof ServerPlayer player) {
-                DinosaurToolChannel.stop(player, MakeDinosaurChannel.Broken.STAND);
+                DinosaurToolChannel.stop(player);
             }
         }
 
@@ -256,7 +256,7 @@ public final class ScaryMonstersAbility extends StandEntityAbility {
                 MakeDinosaurChannel.stop(player, MakeDinosaurChannel.Broken.RELEASED);
             }
             if (mode == Mode.DINOSAURIZE_TOOL && getPowerUser() instanceof ServerPlayer player) {
-                DinosaurToolChannel.stop(player, MakeDinosaurChannel.Broken.RELEASED);
+                DinosaurToolChannel.stop(player);
             }
             if (mode.held) startRecovery();
         }

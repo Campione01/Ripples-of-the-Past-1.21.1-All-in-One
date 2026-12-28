@@ -1,5 +1,6 @@
 package rotp.addons.stonefree.effect;
 
+import rotp.core.api.interplay.InterplayCue;
 import rotp.core.customobjects.StatusEffectModified;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -35,7 +36,9 @@ public final class MobiusStripEffect extends StatusEffectModified {
             return true;
         }
 
-        StoneFreeServices.removeInversion(entity);
+        if (StoneFreeServices.tryRemoveInversions(entity) && !entity.level().isClientSide()) {
+            InterplayCue.send(StoneFreeAddon.id("mobius_counter"), entity);
+        }
         StandPower power = StandPower.get(entity);
         if (power != null) {
             power.consumeStamina(10.0F * inversionLevel);

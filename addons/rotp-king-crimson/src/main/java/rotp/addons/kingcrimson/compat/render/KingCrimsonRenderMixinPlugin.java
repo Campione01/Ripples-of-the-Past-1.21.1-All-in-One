@@ -12,14 +12,13 @@ import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 public final class KingCrimsonRenderMixinPlugin implements IMixinConfigPlugin {
     @Override
     public List<String> getMixins() {
-        // Avoid giving Mixin an optional target to resolve until the raw host has passed the client-side check.
-        return FMLEnvironment.dist == Dist.CLIENT && KingCrimsonRenderHooks.irisCompositeAvailable()
-                ? List.of("TimeEraseIrisCompositeMixin") : List.of();
+        return List.of();
     }
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return true;
+        return !mixinClassName.equals("rotp.addons.kingcrimson.mixin.TimeEraseIrisCompositeMixin")
+                || FMLEnvironment.dist == Dist.CLIENT && KingCrimsonRenderHooks.irisCompositeAvailable();
     }
 
     @Override

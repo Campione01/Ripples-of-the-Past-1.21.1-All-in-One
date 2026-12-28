@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rotp_d4c:saint_corpse_ears", "required": false },
+    { "id": "rotp_d4c:saint_corpse_right_arm", "required": false }
+  ]
+}

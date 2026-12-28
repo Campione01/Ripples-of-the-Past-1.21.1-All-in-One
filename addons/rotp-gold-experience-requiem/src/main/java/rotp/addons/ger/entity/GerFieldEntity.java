@@ -5,9 +5,6 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
-import rotp.core.init.power.ModStands;
-import rotp.core.powersystem.standpower.StandPower;
-
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -19,9 +16,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.Level;
 
+// It stays where it was cast: 1.16 sent the Disabler domain with the cast position as its fixed center.
 public final class GerFieldEntity extends Entity {
     public static final int DISABLER = 0;
-    public static final int EVOLUTION = 1;
 
     private static final EntityDataAccessor<Optional<UUID>> OWNER_UUID =
             SynchedEntityData.defineId(
@@ -123,29 +120,9 @@ public final class GerFieldEntity extends Entity {
                 || owner == null
                 || owner.level() != serverLevel
                 || !owner.isAlive()
-                || !hasExpectedPower(owner)) {
+                || !GoldExperienceRequiemAddon.isGerUser(owner)) {
             discard();
-            return;
         }
-        // 1.16 sent the Disabler domain with the cast position as its
-        // fixed center
-        if (getKind() != DISABLER) {
-            setPos(owner.position());
-        }
-    }
-
-    private boolean hasExpectedPower(ServerPlayer owner) {
-        if (getKind() == DISABLER) {
-            return GoldExperienceRequiemAddon.isGerUser(owner);
-        }
-        StandPower power = StandPower.get(owner);
-        return power != null
-                && power.hasPower()
-                && (power.getPowerType()
-                                == ModStands.GOLD_EXPERIENCE.get()
-                        || power.getPowerType()
-                                == GoldExperienceRequiemAddon
-                                        .GER_STAND.get());
     }
 
     @Override

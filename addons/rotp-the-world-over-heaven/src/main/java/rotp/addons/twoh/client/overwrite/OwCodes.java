@@ -3,6 +3,7 @@ package rotp.addons.twoh.client.overwrite;
 import java.util.Locale;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.client.hud.CorpsePart;
 
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -56,19 +57,10 @@ public final class OwCodes {
 
     /**
      * The design's section-5 groups; a group with nothing that fits the target is not shown. TIME (ADDENDUM-62 A, the
-     * time flow) is written on the page's Time Flow tab; its colour is the hourglass's sand, for the charge and release.
-     * CORPSE is the Saint's Corpse's own writes (owner decision 4), in the relic's old gold.
+     * time flow) is written on the page's Time Flow tab. CORPSE is the Saint's Corpse's own writes (owner decision 4).
      */
     public enum Group {
-        VITAL(0xFFD04A4A), ATTRIBUTES(0xFF3FA34D), WILL(0xFF8E5BD0), POSITION(0xFF2F9FBF), EXISTENCE(0xFF2B2B3A),
-        BLOCK(0xFF8A6A3A), ITEM(0xFFB08A2E), PROJECTILE(0xFF6A7A8A), NEGATION(0xFF8EB4E8), TIME(0xFFE2A03A),
-        CORPSE(0xFFD9B44A);
-
-        public final int colour;
-
-        Group(int colour) {
-            this.colour = colour;
-        }
+        VITAL, ATTRIBUTES, WILL, POSITION, EXISTENCE, BLOCK, ITEM, PROJECTILE, NEGATION, TIME, CORPSE;
 
         public Component label() {
             return Component.translatable("overwrite.rotp_twoh.group." + lower(this));
@@ -87,7 +79,7 @@ public final class OwCodes {
         NOT_OWNED, TOO_RARE, SPECIAL,
         // the Saint's Corpse (ADDENDUM-50 and 53): a threshold of parts not met, and something past the limit his
         // parts allow; the refusal's requirement says which parts
-        CORPSE_THRESHOLD, CORPSE_LIMIT,
+        CORPSE_THRESHOLD, CORPSE_LIMIT, REVIVE_PART, REVIVE_ALL,
         // the corpse-limits lane's position refusals (limits\HANDOFF-MAIN.md), if the main line registers them
         POSITION_UNSAFE, POSITION_RETURN_LOCKED, POSITION_HISTORY_UNAVAILABLE,
         // the main line's v2 wire (OverwriteAvailability.Code, 2026-11-27): no return point recorded, a meal grant on
@@ -98,9 +90,29 @@ public final class OwCodes {
         STAND_PROOF,
         // the server's ALREADY_EXISTS for an individual time: the target already runs at the rate asked (x1 on a target
         // nobody has touched included)
-        SAME_RATE;
+        SAME_RATE, ASCENSION_REQUIRED,
+        // the price is no longer the one shown: nothing was written
+        PRICE_CHANGED,
+        // the server's POSITION_UNSAFE, ALREADY_EXISTS and corpse codes as inContext reads them: what it would become
+        // or what would go back has no place there, the target is so already, it bears nothing that could be taken back,
+        // and it holds as many parts of the Saint's Corpse as he does
+        NO_ROOM, ALREADY_SO, NOTHING_TO_RESTORE, FEWER_PARTS,
+        // an erase over an area with nothing in it, and a speed that the body's present form sets
+        AREA_EMPTY, FORM_DECIDES,
+        // a seal on one cell of a store that spans several blocks
+        PART_OF_WHOLE,
+        // the block or thing is a being in another form: it is not erased, and nothing is put in its place
+        BEING_INSIDE,
+        // the server's NO_ROOM for a thing on its way to him
+        BAG_FULL;
 
         public Component label() {
+            if (this == REVIVE_ALL) return CorpseCaps.Need.ALL.needs();
+            if (this == REVIVE_PART) {
+                var unlock = CorpseLimitText.unlock(TheWorldOverHeavenAddon.id("revive"),
+                        values -> values.getOrDefault("general_targets", 0D) != 0);
+                return (unlock.need() != null ? unlock.need() : CorpseCaps.Need.part(CorpsePart.HEART)).needs();
+            }
             return Component.translatable("overwrite.rotp_twoh.state." + lower(this));
         }
     }
@@ -111,24 +123,38 @@ public final class OwCodes {
      * cannot be created.
      */
     public static StateCode special(TargetKind target, @javax.annotation.Nullable String opPath) {
-        return target == TargetKind.HELD || "pos_pull".equals(opPath) || "erase".equals(opPath)
-                || INDIVIDUAL_TIME.equals(opPath) ? StateCode.STAND_PROOF : StateCode.SPECIAL;
+        return target == TargetKind.HELD || target == TargetKind.CELL && !"form".equals(opPath) || "pos_pull".equals(opPath)
+                || "erase".equals(opPath) || INDIVIDUAL_TIME.equals(opPath) || opPath != null && opPath.startsWith("block_")
+                ? StateCode.STAND_PROOF : StateCode.SPECIAL;
     }
 
-    /**
-     * A server refusal in its operation's context: SPECIAL as {@link #special} reads it, and ALREADY_EXISTS of an
-     * individual time as its own (the creation's "already in this world" says nothing of a rate); the rest as it came.
-     */
+    /** A server refusal in its operation's context; one that reads the same everywhere as it came. */
     public static StateCode inContext(StateCode state, TargetKind target, @javax.annotation.Nullable String opPath) {
-        if (state == StateCode.SPECIAL) {
-            return special(target, opPath);
-        }
-        return state == StateCode.ALREADY_EXISTS && INDIVIDUAL_TIME.equals(opPath) ? StateCode.SAME_RATE : state;
+        return switch (state) {
+            case SPECIAL -> special(target, opPath);
+            case ALREADY_EXISTS -> already(opPath);
+            // an undo says it of things and blocks alone: for a being that comes back, room is made
+            case POSITION_UNSAFE -> "form".equals(opPath) || "restore_truth".equals(opPath) ? StateCode.NO_ROOM : state;
+            case NO_ROOM -> "cell_take".equals(opPath) ? StateCode.BAG_FULL : state;
+            case CORPSE_THRESHOLD -> "corpse_passive_suppression".equals(opPath) ? StateCode.FEWER_PARTS : state;
+            default -> state;
+        };
     }
 
-    /** A charge's ALREADY_EXISTS of an individual time: a refusal for its rate, not the creation's result. */
-    public static boolean sameRate(@javax.annotation.Nullable ResultCode code, @javax.annotation.Nullable String opPath) {
-        return code == ResultCode.ALREADY_EXISTS && INDIVIDUAL_TIME.equals(opPath);
+    /** Only one brought back can be "in this world already"; of anything else ALREADY_EXISTS says that it is so. */
+    private static StateCode already(@javax.annotation.Nullable String opPath) {
+        return switch (opPath) {
+            case "revive" -> StateCode.ALREADY_EXISTS;
+            case INDIVIDUAL_TIME -> StateCode.SAME_RATE;
+            case "restore_truth" -> StateCode.NOTHING_TO_RESTORE;
+            case null -> StateCode.ALREADY_EXISTS;
+            default -> StateCode.ALREADY_SO;
+        };
+    }
+
+    /** A charge's ALREADY_EXISTS that is a refusal with its own reason, not the result of one brought back. */
+    public static boolean alreadySo(@javax.annotation.Nullable ResultCode code, @javax.annotation.Nullable String opPath) {
+        return code == ResultCode.ALREADY_EXISTS && already(opPath) != StateCode.ALREADY_EXISTS;
     }
 
     /** The corpse-limits lane's draft names for a threshold refusal (its Requirement.rejection()). */
@@ -143,22 +169,44 @@ public final class OwCodes {
         return parse(StateCode.class, name, null);
     }
 
+    /** Revive distinguishes ordinary creatures from players and bosses before the threshold names collapse. */
+    public static StateCode state(String name, @javax.annotation.Nullable String opPath) {
+        if ("revive".equals(opPath)) {
+            if ("CORPSE_PART_REQUIRED".equals(name)) return StateCode.REVIVE_PART;
+            if ("CORPSE_ALL_NINE_REQUIRED".equals(name)) return StateCode.REVIVE_ALL;
+        }
+        return state(name);
+    }
+
     /** How one entry of a charge ended; a refusal can carry the {@link StateCode} that names its reason. */
     public enum ResultCode {
         SUCCESS, CANCELLED, INTERRUPTED, NO_SOULS, TARGET_LOST, OUT_OF_REACH, REFUSED_PROTECTED, COUNTERED, REFUSED,
-        OFFLINE, ALREADY_EXISTS,
+        OFFLINE, ALREADY_EXISTS, AREA_EMPTY, FORM_DECIDES,
         // ADDENDUM-53: written, held to the limit the Saint's Corpse allows (the frontend's name for the server's CLAMP)
-        CLAMPED;
+        CLAMPED,
+        // an undo that is done as soon as its thing can be reached
+        WAITS,
+        // written as far as the target's own body let it: no part of the Saint's Corpse would help
+        CLAMPED_BY_TARGET,
+        // not written, and for no reason of its own: the page changed as he pressed
+        TRY_AGAIN,
+        // an undo that is done as soon as its place is free
+        OCCUPIED,
+        // an undo that goes on before his eyes
+        RUNNING;
 
         public String key() {
-            return "overwrite.rotp_twoh.result." + lower(this);
+            return switch (this) {
+                case WAITS -> "message.rotp_twoh.overwrite.form_waits";
+                case OCCUPIED -> "gui.rotp_twoh.external.occupied";
+                default -> "overwrite.rotp_twoh.result." + lower(this);
+            };
         }
     }
 
     /** A dead record's category, shown as a badge beside its name. */
     public enum DeadCategory {
-        // ERASED: a player the user erased (the v2 wire's DeadRow); its price restores his truth, not a revive
-        FOLLOWER, PLAYER, OTHER, ERASED;
+        FOLLOWER, PLAYER, OTHER;
 
         public Component label() {
             return Component.translatable("gui.rotp_twoh.page.dead." + lower(this));
@@ -169,19 +217,6 @@ public final class OwCodes {
         }
     }
 
-    /** What makes souls drain each second on the soul row. */
-    public enum OvertimeKind {
-        TIME_STOP, REALM, BLACK_HOLE, FIST_ERASE;
-
-        public Component label() {
-            return Component.translatable("hud.rotp_twoh.overtime." + lower(this));
-        }
-
-        public ResourceLocation sprite() {
-            return OwCodes.sprite("overtime/" + lower(this));
-        }
-    }
-
     /** What a form change turns its source into (server brief 8.4): a block, an item or an entity type. */
     public enum FormKind {
         BLOCK, ITEM, ENTITY
@@ -189,10 +224,10 @@ public final class OwCodes {
 
     /**
      * A row of the server's lists; the client only ever sends these back, never an id or a position. STAND is a marked
-     * Stand (the v8 page's Stand rows): its user and type, whether summoned or recalled.
+     * Stand (the v8 page's Stand rows): its user and type, whether summoned or recalled. CELL is one of {@link OwCells}.
      */
     public enum TargetKind {
-        MARK, DEAD, CROSSHAIR, CROSSHAIR_FRONT, SELF, HELD, WORLD, STAND, NONE
+        MARK, DEAD, CROSSHAIR, CROSSHAIR_FRONT, SELF, HELD, WORLD, STAND, NONE, CELL
     }
 
     /** What the crosshair row locked when the page opened. */

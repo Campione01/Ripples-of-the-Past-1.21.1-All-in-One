@@ -6,5 +6,7 @@
 
   "tooltip.rotp_mandom.ringo_clock": "Tylko %s sekund. Ani sekundy dłużej, ani sekundy krócej. Dokładnie przez %s sekund.",
   "item.rotp_mandom.ringo_clock.reference_quote": "To jest świat mężczyzn.",
-  "item.rotp_mandom.ringo_clock": "Zegarek Ringo"
+  "item.rotp_mandom.ringo_clock": "Zegarek Ringo",
+  "rotp_mandom.configuration.outpostClockChance": "Zegarek Ringo: posterunek rozbójników (%)",
+  "rotp_mandom.configuration.outpostClockChance.tooltip": "Szansa dla każdej skrzyni."
 }

@@ -56,6 +56,7 @@ public final class TwohSealedHitAnswerGameTests {
             PowerClass.STAND.attachGet(victim).setStand(ModStands.THE_WORLD.get());
             PowerClass.STAND.attachGet(attacker).setStand(ModStands.THE_WORLD.get());
             var cow = helper.spawnWithNoFreeWill(EntityType.COW, 2, 1, 1);
+            TwohTestIsolation.of(helper).allow(cow);
             var seal = OverwriteDefinitions.current().operation(TheWorldOverHeavenAddon.id("seal_ability"));
             helper.assertTrue(seal != null, "UC-D41 the single-skill seal is missing");
             var blows = List.of(level.damageSources().mobAttack(cow), level.damageSources().playerAttack(attacker),
@@ -112,6 +113,7 @@ public final class TwohSealedHitAnswerGameTests {
             var power = user.power();
             assertPastSpawnGrace(helper, player);
             var cow = helper.spawnWithNoFreeWill(EntityType.COW, 2, 1, 1);
+            TwohTestIsolation.of(helper).allow(cow);
             var blow = helper.getLevel().damageSources().mobAttack(cow);
             seal(helper, player);
             helper.assertTrue(StandOverwrites.isZeroingSealed(player), "UC-D41 the seal did not reach Return to Zero");
@@ -144,6 +146,7 @@ public final class TwohSealedHitAnswerGameTests {
             var power = user.power();
             assertPastSpawnGrace(helper, player);
             var cow = helper.spawnWithNoFreeWill(EntityType.COW, 2, 1, 1);
+            TwohTestIsolation.of(helper).allow(cow);
             var blow = helper.getLevel().damageSources().mobAttack(cow);
             seal(helper, player);
             power.setStamina(power.getMaxStamina());
@@ -177,6 +180,7 @@ public final class TwohSealedHitAnswerGameTests {
             var power = user.power();
             assertPastSpawnGrace(helper, player);
             var cow = helper.spawnWithNoFreeWill(EntityType.COW, 2, 1, 1);
+            TwohTestIsolation.of(helper).allow(cow);
             var blow = helper.getLevel().damageSources().mobAttack(cow);
             helper.assertTrue(!StandOverwrites.isZeroingSealed(player), "UC-D41 Return to Zero is sealed on a new user");
 
@@ -195,9 +199,9 @@ public final class TwohSealedHitAnswerGameTests {
         });
     }
 
-    private record Requiem(TwohMockPlayer player, StandPower power) {}
+    record Requiem(TwohMockPlayer player, StandPower power) {}
 
-    private static boolean withoutGer(GameTestHelper helper) {
+    static boolean withoutGer(GameTestHelper helper) {
         if (ModList.get().isLoaded(GER)) {
             return false;
         }
@@ -214,7 +218,7 @@ public final class TwohSealedHitAnswerGameTests {
         return player;
     }
 
-    private static Requiem requiem(GameTestHelper helper) {
+    static Requiem requiem(GameTestHelper helper) {
         var type = JojoRegistries.DEFAULT_STANDS_REG.get(ResourceLocation.fromNamespaceAndPath(GER, "ger_stand"));
         helper.assertTrue(type != null, "UC-D41 the GER Stand is not registered");
         var player = joined(helper);

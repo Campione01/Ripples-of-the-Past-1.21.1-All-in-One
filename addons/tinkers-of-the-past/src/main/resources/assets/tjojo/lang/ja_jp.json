@@ -1,0 +1,23 @@
+{
+  "block.tjojo.stand_arrow_alloy_block": "スタンドの矢合金ブロック",
+  "block.tjojo.stand_arrow_alloy_block.tooltip": "ビーコンの土台として使用できる",
+  "item.tjojo.stand_arrow_alloy_nugget": "スタンドの矢合金塊",
+  "block.tjojo.meteor_block": "隕石ブロック",
+  "block.tjojo.meteor_block.tooltip": "ビーコンの土台として使用できる",
+  "item.tjojo.meteor_ingot": "隕石インゴット",
+  "item.tjojo.meteor_nugget": "隕石塊",
+  "block.tjojo.molten_stand_arrow_alloy": "溶融スタンドの矢合金",
+  "fluid_type.tjojo.molten_stand_arrow_alloy": "溶融スタンドの矢合金",
+  "item.tjojo.molten_stand_arrow_alloy_bucket": "溶融スタンドの矢合金入りバケツ",
+  "block.tjojo.molten_meteor": "溶融隕石",
+  "fluid_type.tjojo.molten_meteor": "溶融隕石",
+  "item.tjojo.molten_meteor_bucket": "溶融隕石入りバケツ",
+  "material.tjojo.stand_arrow_alloy": "スタンドの矢合金",
+  "material.tjojo.meteor": "隕石",
+  "modifier.tjojo.stando_arrow": "スタンドの矢",
+  "modifier.tjojo.stando_arrow.flavor": "「引力」を信じるか？",
+  "modifier.tjojo.stando_arrow.description": "このツールで斬りつけると、対象にスタンド能力を与えることがある。",
+  "modifier.tjojo.meteor_virus": "隕石ウイルス",
+  "modifier.tjojo.meteor_virus.flavor": "グリーンランドより",
+  "modifier.tjojo.meteor_virus.description": "未精製のため、標的にウイルスを感染させる"
+}

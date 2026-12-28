@@ -1,26 +1,37 @@
 package rotp.addons.yellowtemperance.client;
 
+import java.lang.reflect.Field;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.Map;
-import java.util.UUID;
+import java.util.WeakHashMap;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.client.render.ClothesLook;
+import rotp.core.api.client.render.ClothesLookPolicies;
+import rotp.core.api.client.render.WornPose;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc;
 import rotp.core.client.entityanim.pose.AnimFramePose;
 import rotp.core.client.entityanim.pose.AnimatedEntity;
-import rotp.core.client.rendertype.AlphaMultiBufferSource;
+import rotp.core.client.entityrender.stand.StandEntityRenderer;
+import rotp.core.client.entityrender.stand.StandEntityRenderState;
+import rotp.core.client.entityrender.stand.StandOpacityPolicy;
+import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.ModRenderTypes;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
-import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import rotp.addons.yellowtemperance.YellowTemperanceConfig;
 import rotp.addons.yellowtemperance.disguise.DisguiseMode;
+import rotp.addons.yellowtemperance.disguise.DisguisePolicy;
 import rotp.addons.yellowtemperance.disguise.YellowTemperanceDisguiseState;
 import rotp.addons.yellowtemperance.entity.YellowTemperanceControllerEntity;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
@@ -32,6 +43,7 @@ import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -40,17 +52,27 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.WalkAnimationState;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
 
 public final class YellowTemperanceDisguiseLayer extends RenderLayer<
         AbstractClientPlayer,
         PlayerModel<AbstractClientPlayer>> {
     private static final Map<VisualKey, LivingEntity> DUMMIES =
             new HashMap<>();
+    private static final long RETRY_MILLIS = 1_000L;
+    private static final Map<VisualKey, Long> RETRY_AT = new HashMap<>();
     private static final AnimFramePose WEARER_POSE = new AnimFramePose();
     // Past any summon clip, which 1.16's disguised Stand never played: it only grew in.
     private static final int BESIDE_DUMMY_AGE = 1000;
     private static ClientLevel cachedLevel;
+    private static final Field SHADOW_RADIUS =
+            ObfuscationReflectionHelper.findField(EntityRenderer.class, "shadowRadius");
+    private static final Map<EntityRenderer<?>, Float> ORIGINAL_SHADOW = new IdentityHashMap<>();
+    private static final Field ATTACK_TICK =
+            ObfuscationReflectionHelper.findField(IronGolem.class, "attackAnimationTick");
+    private static final Map<AbstractClientPlayer, Integer> GOLEM_SWING_END = new WeakHashMap<>();
 
     private final PlayerModel<AbstractClientPlayer> normalModel;
     private final PlayerModel<AbstractClientPlayer> slimModel;
@@ -86,52 +108,51 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
                         != DisguiseMode.PLAYER) {
             return;
         }
-        MultiBufferSource alphaBuffer =
-                AlphaMultiBufferSource.wrap(
-                        buffer,
-                        state.alpha());
-        if (state.disguise().mode()
-                == DisguiseMode.PLAYER) {
-            renderPlayer(
-                    state.disguise(),
-                    player,
-                    poseStack,
-                    alphaBuffer,
-                    packedLight,
-                    limbSwing,
-                    limbSwingAmount,
-                    ageInTicks,
-                    netHeadYaw,
-                    headPitch);
-            return;
+        renderPlayer(state.disguise(), player, poseStack, buffer, packedLight);
+    }
+
+    // The dispatcher draws the shadow after the player render returns. Restore it before the next wearer.
+    static void restoreShadow(EntityRenderer<?> renderer) {
+        Float radius = ORIGINAL_SHADOW.remove(renderer);
+        if (radius != null) {
+            setShadow(renderer, radius);
         }
     }
 
-    // Full entity renderers need the entity frame, not a player layer's model frame.
-    static void renderEntityDisguise(
+    private static void setShadow(EntityRenderer<?> renderer, float radius) {
+        try {
+            SHADOW_RADIUS.setFloat(renderer, radius);
+        }
+        catch (IllegalAccessException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static void copyShadow(EntityRenderer<?> renderer, EntityRenderer<?> replacement) {
+        try {
+            ORIGINAL_SHADOW.putIfAbsent(renderer, SHADOW_RADIUS.getFloat(renderer));
+            setShadow(renderer, SHADOW_RADIUS.getFloat(replacement));
+        }
+        catch (IllegalAccessException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    static boolean renderEntityDisguise(
             AbstractClientPlayer player,
-            PlayerModel<?> userModel,
+            PlayerRenderer renderer,
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight,
             float partialTick) {
-        if (player.isSpectator()) {
-            return;
+        YellowTemperanceDisguiseState disguise = YellowTemperanceDisguiseState.of(player);
+        LivingEntity dummy = dummy(disguise.mode(), disguise.disguiseId().orElse(null));
+        if (dummy == null) {
+            return false;
         }
-        YellowTemperanceVisuals.RenderState state =
-                YellowTemperanceVisuals.resolve(player, partialTick);
-        if (state == null
-                || !state.disguise().isDisguised()
-                || state.disguise().mode() == DisguiseMode.PLAYER) {
-            return;
-        }
-        LivingEntity dummy = dummy(state.disguise().mode(),
-                state.disguise().disguiseId().orElse(null));
-        if (dummy != null) {
-            renderEntity(dummy, state.disguise(), player, userModel, poseStack,
-                    AlphaMultiBufferSource.wrap(buffer, state.alpha()),
-                    packedLight, partialTick);
-        }
+        renderEntity(dummy, disguise, player, renderer.getModel(), poseStack, buffer, packedLight, partialTick);
+        copyShadow(renderer, Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(dummy));
+        return true;
     }
 
     /**
@@ -177,13 +198,7 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
                     position.y - camera.y,
                     position.z - camera.z);
             poseStack.scale(scale, scale, scale);
-            EntityRenderer<? super LivingEntity> renderer = dispatcher.getRenderer(dummy);
-            renderer.render(
-                    dummy,
-                    yRot,
-                    partialTick,
-                    poseStack,
-                    AlphaMultiBufferSource.wrap(buffer, state.alpha()),
+            renderStand(dummy, user, true, yRot, partialTick, poseStack, buffer,
                     dispatcher.getPackedLightCoords(dummy, partialTick));
         }
         finally {
@@ -228,11 +243,58 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
                         state.disguise().disguiseId().orElse(null)) != null;
     }
 
+    /**
+     * A player disguise wears that player's clothes, as this client sees him wear them, and never the user's own. The user
+     * still sees his own arm in first person, so the sleeve there has its shape.
+     */
+    @Nullable
+    static ClothesLook clothesLook(
+            LivingEntity wearer, boolean firstPerson) {
+        YellowTemperanceVisuals.RenderState state =
+                YellowTemperanceVisuals.resolve(wearer, 1.0F);
+        if (!(wearer instanceof AbstractClientPlayer player)
+                || state == null
+                || state.disguise().mode() != DisguiseMode.PLAYER
+                || state.disguise().playerId().isEmpty()) {
+            return null;
+        }
+        PlayerSkin arms = firstPerson
+                ? player.getSkin()
+                : playerSkin(state.disguise());
+        return ClothesLook.ofPlayer(
+                state.disguise().playerId().get(),
+                arms.model() == PlayerSkin.Model.SLIM);
+    }
+
+    private static PlayerSkin playerSkin(
+            YellowTemperanceDisguiseState disguise) {
+        Minecraft minecraft = Minecraft.getInstance();
+        var connection = minecraft.getConnection();
+        var info = connection != null
+                ? connection.getPlayerInfo(
+                        disguise.playerId().orElseThrow())
+                : null;
+        return info != null
+                ? info.getSkin()
+                : minecraft.getSkinManager().getInsecureSkin(
+                        disguise.profile().orElseThrow());
+    }
+
+    static void clearCache(ClientLevel level) {
+        if (cachedLevel == level) {
+            clearCache();
+        }
+    }
+
     public static void clearCache() {
+        ORIGINAL_SHADOW.forEach(YellowTemperanceDisguiseLayer::setShadow);
+        ORIGINAL_SHADOW.clear();
+        GOLEM_SWING_END.clear();
         for (LivingEntity entity : DUMMIES.values()) {
             entity.remove(Entity.RemovalReason.DISCARDED);
         }
         DUMMIES.clear();
+        RETRY_AT.clear();
         cachedLevel = null;
     }
 
@@ -241,44 +303,20 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
             AbstractClientPlayer wearer,
             PoseStack poseStack,
             MultiBufferSource buffer,
-            int packedLight,
-            float limbSwing,
-            float limbSwingAmount,
-            float ageInTicks,
-            float netHeadYaw,
-            float headPitch) {
-        UUID uuid = disguise.playerId().orElse(null);
-        if (uuid == null) {
+            int packedLight) {
+        if (disguise.playerId().isEmpty()) {
             return;
         }
-        Minecraft minecraft = Minecraft.getInstance();
-        var connection = minecraft.getConnection();
-        var info = connection != null
-                ? connection.getPlayerInfo(uuid)
-                : null;
-        PlayerSkin skin = info != null
-                ? info.getSkin()
-                : minecraft.getSkinManager().getInsecureSkin(
-                        new GameProfile(
-                                uuid,
-                                disguise.playerName()));
+        PlayerSkin skin = playerSkin(disguise);
         PlayerModel<AbstractClientPlayer> model =
                 skin.model() == PlayerSkin.Model.SLIM
                         ? slimModel
                         : normalModel;
         poseStack.pushPose();
         try {
-            float scale = transitionScale(disguise, ageInTicks);
-            poseStack.scale(scale, scale, scale);
-            getParentModel().copyPropertiesTo(model);
+            WornPose.copyToBody(wearer, getParentModel(), model);
             model.setAllVisible(true);
-            model.setupAnim(
-                    wearer,
-                    limbSwing,
-                    limbSwingAmount,
-                    ageInTicks,
-                    netHeadYaw,
-                    headPitch);
+            ClothesLookPolicies.hideCoveredOuterLayer(model);
             VertexConsumer vertices = buffer.getBuffer(
                     ModRenderTypes.standTranslucentCull(
                             skin.texture()));
@@ -298,39 +336,60 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
             LivingEntity dummy,
             YellowTemperanceDisguiseState disguise,
             AbstractClientPlayer wearer,
-            PlayerModel<?> userModel,
+            PlayerModel<AbstractClientPlayer> userModel,
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight,
             float partialTick) {
         copyFrame(wearer, dummy);
-        if (dummy instanceof StandEntity) {
-            // The dummy is outside the level, so no Stand clip is ever posed on it;
-            // it takes the wearer's posed head and limbs instead (1.16 CopyBipedUserPose).
-            ((AnimatedEntity) dummy).jojo_ripples$setModelPose(
-                    AnimatedEntity.PoseType.FINAL, wearerPose(userModel));
-        }
-        EntityRenderDispatcher dispatcher =
-                Minecraft.getInstance()
-                        .getEntityRenderDispatcher();
         poseStack.pushPose();
         try {
-            float scale = transitionScale(
-                    disguise,
-                    wearer.tickCount + partialTick);
-            poseStack.scale(scale, scale, scale);
-            EntityRenderer<? super LivingEntity> renderer =
-                    dispatcher.getRenderer(dummy);
-            renderer.render(
-                    dummy,
-                    wearer.getYRot(),
-                    partialTick,
-                    poseStack,
-                    buffer,
-                    packedLight);
+            if (disguise.mode() == DisguiseMode.STAND_SELF && dummy instanceof StandEntity stand) {
+                // Pre runs after setModelProperties but before vanilla animates this shared player model.
+                float walk = wearer.walkAnimation.position(partialTick);
+                float speed = wearer.walkAnimation.speed(partialTick);
+                float yaw = Mth.rotLerp(partialTick, wearer.yHeadRotO, wearer.yHeadRot)
+                        - Mth.rotLerp(partialTick, wearer.yBodyRotO, wearer.yBodyRot);
+                userModel.attackTime = wearer.getAttackAnim(partialTick);
+                userModel.riding = wearer.isPassenger() && wearer.getVehicle().shouldRiderSit();
+                userModel.young = wearer.isBaby();
+                userModel.prepareMobModel(wearer, walk, speed, partialTick);
+                userModel.setupAnim(wearer, walk, speed, wearer.tickCount + partialTick,
+                        Mth.wrapDegrees(yaw), wearer.getViewXRot(partialTick));
+                ((AnimatedEntity) dummy).jojo_ripples$setModelPose(
+                        AnimatedEntity.PoseType.FINAL, wearerPose(userModel));
+                float scale = transitionScale(disguise, wearer.tickCount + partialTick);
+                poseStack.scale(scale, scale, scale);
+                renderStand(stand, wearer, false, wearer.getYRot(), partialTick, poseStack, buffer, packedLight);
+            }
+            else {
+                EntityRenderer<? super LivingEntity> renderer =
+                        Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(dummy);
+                renderer.render(dummy, wearer.getYRot(), partialTick, poseStack, buffer, packedLight);
+            }
         }
         finally {
             poseStack.popPose();
+        }
+    }
+
+    // A dummy has no power user. Use the real owner's setting exactly once for the beside Stand,
+    // and keep a Stand worn as the user's body opaque like the other disguises.
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void renderStand(StandEntity dummy, AbstractClientPlayer wearer, boolean beside,
+            float yaw, float partialTick, PoseStack stack, MultiBufferSource buffer, int light) {
+        EntityRenderer<? super StandEntity> renderer =
+                Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(dummy);
+        if (renderer instanceof StandEntityRenderer standRenderer) {
+            StandEntityRenderState state = standRenderer.createRenderState(dummy, partialTick);
+            float alpha = beside ? StandOpacityPolicy.apply(1.0F, wearer) : 1.0F;
+            state.visualContext = new StandVisualContext(1.0F, alpha, alpha,
+                    StandOpacityPolicy.isOwnStandUser(wearer), false, false);
+            state.alpha = alpha;
+            standRenderer.render(dummy, state, yaw, partialTick, stack, buffer, light);
+        }
+        else {
+            renderer.render(dummy, yaw, partialTick, stack, buffer, light);
         }
     }
 
@@ -362,6 +421,22 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
         dummy.swinging = wearer.swinging;
         dummy.swingingArm = wearer.swingingArm;
         dummy.swingTime = wearer.swingTime;
+        if (dummy instanceof IronGolem golem) {
+            // The off-level dummy never ticks and is shared by wearers. Use the wearer's clock.
+            int end = GOLEM_SWING_END.getOrDefault(wearer, 0);
+            if (wearer.swinging && end <= wearer.tickCount) {
+                end = wearer.tickCount + 10 - Math.max(0, wearer.swingTime);
+                GOLEM_SWING_END.put(wearer, end);
+            }
+            int remaining = Math.max(0, end - wearer.tickCount);
+            try {
+                ATTACK_TICK.setInt(golem, remaining);
+            }
+            catch (IllegalAccessException error) {
+                throw new IllegalStateException(error);
+            }
+            golem.setAggressive(remaining > 0);
+        }
         dummy.hurtTime = wearer.hurtTime;
         dummy.hurtDuration = wearer.hurtDuration;
         copyWalkAnimation(wearer.walkAnimation, dummy.walkAnimation);
@@ -410,6 +485,12 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
                 1.0F);
     }
 
+    /** The dummy renderEntityDisguise draws in the user's place, or null where he is drawn as himself. */
+    static LivingEntity drawnAs(LivingEntity user) {
+        YellowTemperanceDisguiseState disguise = YellowTemperanceDisguiseState.of(user);
+        return dummy(disguise.mode(), disguise.disguiseId().orElse(null));
+    }
+
     private static LivingEntity dummy(
             DisguiseMode mode, ResourceLocation id) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -428,6 +509,10 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
         if (cached != null) {
             return cached;
         }
+        long now = Util.getMillis();
+        if (now < RETRY_AT.getOrDefault(key, 0L)) {
+            return null;
+        }
         try {
             LivingEntity created = switch (mode) {
                 case ENTITY -> createEntity(level, id);
@@ -435,13 +520,16 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
                 default -> null;
             };
             if (created != null) {
+                RETRY_AT.remove(key);
                 DUMMIES.put(key, created);
+                return created;
             }
-            return created;
         }
         catch (RuntimeException | LinkageError ignored) {
-            return null;
+            // The same failing type can be requested again by the HUD in this frame.
         }
+        RETRY_AT.put(key, now + RETRY_MILLIS);
+        return null;
     }
 
     private static LivingEntity createEntity(
@@ -458,8 +546,8 @@ public final class YellowTemperanceDisguiseLayer extends RenderLayer<
             ClientLevel level, ResourceLocation id) {
         Object standType = JojoRegistries.DEFAULT_STANDS_REG
                 .getOptional(id).orElse(null);
-        if (!(standType
-                instanceof EntityStandType entityStandType)) {
+        if (!(standType instanceof EntityStandType entityStandType)
+                || !DisguisePolicy.isAllowedStand(id, standType)) {
             return null;
         }
         Entity entity = entityStandType.getEntityType().create(level);

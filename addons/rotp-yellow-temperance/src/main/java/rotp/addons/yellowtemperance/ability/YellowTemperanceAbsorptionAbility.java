@@ -3,6 +3,7 @@ package rotp.addons.yellowtemperance.ability;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -37,7 +38,9 @@ import rotp.addons.yellowtemperance.entity.YellowTemperanceControllerEntity;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -108,6 +111,11 @@ public final class YellowTemperanceAbsorptionAbility
                 : null;
     }
 
+    private static double absorptionRangeSqr(LivingEntity user) {
+        return YellowTemperancePhase1Spec.ABSORPTION_RANGE_SQR
+                * Mth.square(StandUserSize.stand(user).reachScale());
+    }
+
     // 1.16 PowerBaseImpl.checkRequirements: the crosshair target first
     // (ENTITY requirement, checkRangeAndTarget with the 7.5 range,
     // YellowTemperanceAbsorption.checkTarget living), then 'peaceful'. A
@@ -129,7 +137,7 @@ public final class YellowTemperanceAbsorptionAbility
         }
         if (!ActionTargetRange.isEntityWithinRange(
                 ActionTargetRange.standPerformer(user), target,
-                YellowTemperancePhase1Spec.ABSORPTION_RANGE_SQR)) {
+                absorptionRangeSqr(user))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         if (!(target instanceof LivingEntity) || target == user) {
@@ -229,17 +237,14 @@ public final class YellowTemperanceAbsorptionAbility
             // 1.16: Hamon energy (dmg * 0.5) or a Hamon charge blocks the
             // tick; the helper sends the sparks and spark sound on the
             // user's aim. The hold keeps running.
+            DamageSource source = new DamageSource(
+                    DamageUtil.type(level, YellowTemperanceAddon.YT_ABSORPTION), user, user);
             if (HamonProtectionAbility.preventBlockDamage(
-                    target,
-                    level.damageSources().indirectMagic(user, user),
+                    target, source,
                     YellowTemperancePhase1Spec.ABSORPTION_DAMAGE)) {
                 return;
             }
-            if (DamageUtil.hurtThroughInvulTicks(
-                    target,
-                    level.damageSources().magic(),
-                    YellowTemperancePhase1Spec
-                            .ABSORPTION_DAMAGE)) {
+            if (target.hurt(source, YellowTemperancePhase1Spec.ABSORPTION_DAMAGE)) {
                 extendDebuff(
                         target,
                         user,
@@ -251,7 +256,7 @@ public final class YellowTemperanceAbsorptionAbility
                 if (user instanceof Player player
                         && ability instanceof YellowTemperanceAbsorptionAbility absorption
                         && absorption.recordSuccessfulAbsorption(player)) {
-                    player.getFoodData().eat(1, 0.1F);
+                    player.getFoodData().eat(1, 0.0F);
                 }
             }
         }
@@ -319,8 +324,7 @@ public final class YellowTemperanceAbsorptionAbility
             return user != null && target != null
                     && ActionTargetRange.isEntityWithinRange(
                             controller != null ? controller : user, target,
-                            YellowTemperancePhase1Spec
-                                    .ABSORPTION_RANGE_SQR)
+                            absorptionRangeSqr(user))
                     && YellowTemperanceGameEvents.canAffect(
                             user, target, controller);
         }

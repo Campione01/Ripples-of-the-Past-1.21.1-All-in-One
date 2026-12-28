@@ -7,8 +7,8 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
 logoFile="icon.png"
-authors="StandoByte, silentevermore, TheDoGGyS"
-credits="Bounded 1.21.1 port of the original RotP Whitesnake addon by ArchLunatic and contributors; SFX credit: LAMBIRNO"
+authors="Makuta Zeml"
+credits="Bounded 1.21.1 port of the original RotP Whitesnake addon by ArchLunatic and contributors; SFX credit: LAMBIRNO; StandoByte; Legacy authors: silentevermore, TheDoGGyS"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

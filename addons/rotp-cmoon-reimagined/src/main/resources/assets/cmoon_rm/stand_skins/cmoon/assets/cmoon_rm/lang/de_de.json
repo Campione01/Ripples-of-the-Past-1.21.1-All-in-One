@@ -1,0 +1,13 @@
+{
+  "cmoon_rm.ability.punch": "Inversionsschlag",
+  "cmoon_rm.ability.barrage": "Inversions-Schlagsalve",
+  "cmoon_rm.ability.heavy_punch": "Schwerer Schlag",
+  "cmoon_rm.ability.heavy_charged": "Geladener schwerer Schlag",
+  "cmoon_rm.ability.guard": "Blocken",
+  "cmoon_rm.ability.gravity_change": "Schwerkraftrichtung ändern",
+  "effect.cmoon_rm.arms_inversion": "Arm-Inversion",
+  "cmoon_rm.subtitle.summon": "C-Moon erscheint",
+  "cmoon_rm.subtitle.unsummon": "C-Moon zieht sich zurück",
+  "cmoon_rm.subtitle.barrage": "C-Moon greift an",
+  "cmoon_rm.subtitle.gravity_shift": "Schwerkraft ändert sich"
+}

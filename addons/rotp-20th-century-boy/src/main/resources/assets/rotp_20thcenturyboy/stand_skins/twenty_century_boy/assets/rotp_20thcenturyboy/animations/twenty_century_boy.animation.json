@@ -1,0 +1,21 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "ui_pose": {
+      "loop": true,
+      "animation_length": 2,
+      "bones": {
+        "body": {"rotation":[0,-7.5,3]},
+        "torso": {"rotation":[0,-7.5,0]},
+        "head": {"rotation":["query.head_x_rotation - 1","query.head_y_rotation + 15",-3]},
+        "left_arm": {"rotation":[-12,0,-13]},
+        "right_arm": {"rotation":[-30,-8,12]},
+        "right_arm_bend": {"rotation":[-24,0,0]},
+        "left_leg": {"rotation":[0,-6,-9]},
+        "right_leg": {"rotation":[-3,8,7]},
+        "antenna_left": {"rotation":[0,0,0]},
+        "antenna_right": {"rotation":[0,0,0]}
+      }
+    }
+  }
+}

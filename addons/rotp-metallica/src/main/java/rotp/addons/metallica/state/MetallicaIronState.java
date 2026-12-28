@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import rotp.addons.metallica.MetallicaAddon;
 import rotp.addons.metallica.MetallicaPhase1Spec;
+import net.minecraft.ResourceLocationException;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -170,7 +171,7 @@ public final class MetallicaIronState
             sourceDimension = ResourceLocation.parse(
                     tag.getString("SourceDimension"));
             expiresAt = tag.getLong("ExpiresAt");
-        } catch (RuntimeException ignored) {
+        } catch (ResourceLocationException noDimension) {
             sourceOwner = null;
             sourceDimension = null;
             expiresAt = 0L;

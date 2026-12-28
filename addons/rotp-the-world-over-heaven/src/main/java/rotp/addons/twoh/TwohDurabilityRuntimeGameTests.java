@@ -173,7 +173,7 @@ public final class TwohDurabilityRuntimeGameTests {
         helper.succeed();
     }
 
-    private static final class Book {
+    static final class Book {
         final GameTestHelper helper;
         final TwohMockPlayer player;
         final List<OverwriteChargeV2Payload> results = new ArrayList<>();
@@ -208,17 +208,36 @@ public final class TwohDurabilityRuntimeGameTests {
             return quotes.getFirst().quotes().getFirst();
         }
 
+        /** The price of every change of the item editor at once. */
+        OverwriteQuotes.Quote quote(SessionNonce nonce, Operation operation, ItemEdit edit) {
+            int before = quotes.size();
+            var request = new OverwriteQuotes.Request(nonce, before + 1,
+                    List.of(new OverwriteQuotes.Selection(MAIN_HAND, operation, edit)));
+            NetworkRegistry.handleModdedPayload(player.connection, new ServerboundCustomPayloadPacket(request));
+            helper.assertTrue(quotes.size() == before + 1, "The item editor's price did not come");
+            return quotes.getLast().quotes().getFirst();
+        }
+
         ChargeResult write(SessionNonce nonce, Operation operation, @Nullable ItemEdit edit, ResultCode expected) {
+            var result = press(nonce, operation, edit);
+            helper.assertTrue(result.code() == expected, "A53 expected " + expected + " for the held item: " + result);
+            return result;
+        }
+
+        ChargeResult press(SessionNonce nonce, Operation operation, @Nullable ItemEdit edit) {
+            return press(nonce, operation, edit, -1);
+        }
+
+        ChargeResult press(SessionNonce nonce, Operation operation, @Nullable ItemEdit edit, long shownTotal) {
             int before = results.size();
-            var request = new Arm(nonce, MAIN_HAND, operation, -1, List.of(), edit);
+            var request = new Arm(nonce, MAIN_HAND, operation, -1, List.of(), edit).withShownTotal(shownTotal);
             NetworkRegistry.handleModdedPayload(player.connection, new ServerboundCustomPayloadPacket(request));
             helper.assertTrue(results.size() == before + 1, "A53 pressing Write must return one immediate result: " + operation);
             var end = results.getLast();
             helper.assertTrue(end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1,
                     "A53 the held-item press started a charge or returned no row result: " + end);
             var result = end.results().getFirst();
-            helper.assertTrue(result.code() == expected && result.target().target().equals(MAIN_HAND),
-                    "A53 expected " + expected + " for the held item: " + result);
+            helper.assertTrue(result.target().target().equals(MAIN_HAND), "A53 the result names another target: " + result);
             return result;
         }
     }

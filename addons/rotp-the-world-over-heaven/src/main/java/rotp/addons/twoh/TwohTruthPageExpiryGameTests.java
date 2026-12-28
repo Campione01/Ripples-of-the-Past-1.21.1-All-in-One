@@ -40,18 +40,18 @@ public final class TwohTruthPageExpiryGameTests {
             helper.assertTrue(page.expiresAt() == openedAt + 600, "A new Truth Page must have 600 idle ticks");
 
             clock.setGameTime(openedAt + 50);
-            helper.assertTrue(TwohOverwriteRuntime.acceptRequest(player, nonce), "The live page nonce must be admitted");
+            helper.assertTrue(TwohOverwriteSession.acceptRequest(player, nonce), "The live page nonce must be admitted");
             helper.assertTrue(page.expiresAt() == openedAt + 650, "Admission must roll expiry to now plus 600 ticks");
             helper.assertTrue(updates.size() == updateCount, "A 50-tick extension sent an extra page update");
 
             clock.setGameTime(openedAt + 150);
             var wrongNonce = new SessionNonce(nonce.high() ^ 1L, nonce.low());
-            TwohOverwriteRuntime.acceptRequest(player, wrongNonce);
+            TwohOverwriteSession.acceptRequest(player, wrongNonce);
             helper.assertTrue(page.expiresAt() == openedAt + 650 && updates.size() == updateCount,
                     "A mismatched nonce renewed or advertised the page");
 
             clock.setGameTime(openedAt + 200);
-            helper.assertTrue(TwohOverwriteRuntime.acceptRequest(player, nonce), "The live page must still admit requests");
+            helper.assertTrue(TwohOverwriteSession.acceptRequest(player, nonce), "The live page must still admit requests");
             long renewedExpiry = openedAt + 800;
             helper.assertTrue(page.expiresAt() == renewedExpiry, "The renewal did not set expiry to now plus 600 ticks");
             helper.assertTrue(updates.size() == updateCount + 1, "The eligible renewal must send one page update");
@@ -62,7 +62,7 @@ public final class TwohTruthPageExpiryGameTests {
             clock.setGameTime(renewedExpiry - 1);
             helper.assertTrue(page.alive(player), "The page expired before 600 idle ticks");
             clock.setGameTime(renewedExpiry);
-            TwohOverwriteRuntime.acceptRequest(player, nonce);
+            TwohOverwriteSession.acceptRequest(player, nonce);
             helper.assertTrue(page.expiresAt() == renewedExpiry && updates.size() == updateCount + 1,
                     "A request at the idle deadline revived or advertised the expired page");
             tickPage(player);
@@ -86,14 +86,14 @@ public final class TwohTruthPageExpiryGameTests {
             for (long elapsed = 400; elapsed <= 5_600; elapsed += 400) {
                 long now = openedAt + elapsed;
                 clock.setGameTime(now);
-                helper.assertTrue(TwohOverwriteRuntime.acceptRequest(player, nonce),
+                helper.assertTrue(TwohOverwriteSession.acceptRequest(player, nonce),
                         "The active page did not admit the request at elapsed tick " + elapsed);
                 helper.assertTrue(page.expiresAt() == Math.min(now + 600, cap),
                         "The page expiry did not roll within its lifetime cap at elapsed tick " + elapsed);
             }
 
             clock.setGameTime(cap - 1);
-            helper.assertTrue(page.alive(player) && TwohOverwriteRuntime.acceptRequest(player, nonce),
+            helper.assertTrue(page.alive(player) && TwohOverwriteSession.acceptRequest(player, nonce),
                     "The page must still be active one tick before the lifetime cap");
             helper.assertTrue(page.expiresAt() == cap, "Late activity moved expiry beyond the lifetime cap");
 

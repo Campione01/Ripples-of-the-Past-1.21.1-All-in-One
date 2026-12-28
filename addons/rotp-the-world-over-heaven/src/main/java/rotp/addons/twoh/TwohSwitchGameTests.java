@@ -67,6 +67,7 @@ public final class TwohSwitchGameTests {
             // Login sync sends mod payloads before the player is added to the real player list.
             NetworkRegistry.configureMockConnection(transport);
             server.getPlayerList().placeNewPlayer(transport, player, cookie);
+            TwohTestIsolation.of(helper).guard(player);
             player.setPos(helper.absoluteVec(new Vec3(0.5, 1.0, 0.5)));
             var power = PowerClass.STAND.attachGet(player);
             var world = ModStands.THE_WORLD.get();
@@ -98,7 +99,7 @@ public final class TwohSwitchGameTests {
                             instance.ticksLeft() == TimeStopOvertimePolicy.EXTENSION_TICKS).isPresent(),
                     "The fixture did not enter a paid overtime segment");
             helper.assertValueEqual(TwohSoulEnergy.get(player), 2749L, "The first overtime second was paid");
-            TwohOvertimePreferences.update(player, false, true, true);
+            TwohOvertimePreferences.update(player, false, true);
             var preferences = TwohOvertimePreferences.get(player);
 
             TwohConfig.ENABLE_THE_WORLD_OVER_HEAVEN.set(false);

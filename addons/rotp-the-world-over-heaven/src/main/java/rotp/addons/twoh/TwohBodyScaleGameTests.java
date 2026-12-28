@@ -26,6 +26,7 @@ import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.PowerClass;
 import virtuoel.pehkui.api.ScaleTypes;
 
@@ -130,17 +131,21 @@ public final class TwohBodyScaleGameTests {
         helper.runAfterDelay(9, () -> {
             near(helper, pig.getBoundingBox().getXsize(), width * 0.5, "Restore preserves other effect");
             helper.assertTrue(LivingOverwriteHandlers.applyRealmPriced(author, pig, size(), "", 100,
-                    null, 0, UUID.randomUUID()), "Temporary size write failed");
+                    null, 0, UUID.randomUUID(), 0), "Temporary size write failed");
             pig.tickCount = 1;
         });
         helper.runAfterDelay(12, () -> {
             near(helper, pig.getBoundingBox().getXsize(), width, "Temporary scale was applied");
+            helper.assertTrue(!StandUserSize.stepTowardNaturalSize(pig, 0.005F),
+                    "A temporary overwrite must lock recovery even when the combined size is one");
             pig.tickCount = 20;
             NeoForge.EVENT_BUS.post(new EntityTickEvent.Pre(pig));
             helper.assertTrue(OverwriteStates.records(pig).isEmpty(), "Closed-session size did not expire");
         });
         helper.runAfterDelay(15, () -> {
             near(helper, pig.getBoundingBox().getXsize(), width * 0.5, "Expiry preserves other effect");
+            helper.assertTrue(StandUserSize.stepTowardNaturalSize(pig, 0.005F),
+                    "Expiry must release the underlying scale for recovery");
             helper.succeed();
         });
     }
@@ -192,21 +197,21 @@ public final class TwohBodyScaleGameTests {
         }
         var bound = new TwohOverwriteRuntime.Bound(TargetKind.SELF, null, false);
         var order = new TwohOverwriteOrder(SIZE, TargetMode.SELF, 100, "", "", false, null);
-        var check = TwohOverwriteRuntime.check(player, bound, order);
+        var check = TwohOverwriteChecks.check(player, bound, order);
         helper.assertTrue(check.code() == Code.POSITION_UNSAFE && check.cost() == 0 && !write(player, player, 100),
                 "Self growth must refuse when the surrounding blocks leave no room: " + check);
         near(helper, own.getScale(), 1, "Refusal does not resize the player");
         helper.succeed();
     }
 
-    private static boolean write(ServerPlayer author, LivingEntity target, double magnitude) {
+    static boolean write(ServerPlayer author, LivingEntity target, double magnitude) {
         return LivingOverwriteHandlers.apply(author, target, size(), "", magnitude, null, 0);
     }
 
     private static TwohOverwriteRuntime.Check quote(ServerPlayer author, LivingEntity target, ResourceLocation id,
             double magnitude) {
         var binding = new TwohOverwriteRuntime.Bound(TargetKind.CROSSHAIR, target.getUUID(), false);
-        return TwohOverwriteRuntime.check(author, binding,
+        return TwohOverwriteChecks.check(author, binding,
                 new TwohOverwriteOrder(id, TargetMode.CROSSHAIR, magnitude, "", "", false, null));
     }
 
@@ -215,7 +220,7 @@ public final class TwohBodyScaleGameTests {
                 new TwohOverwriteOrder(SIZE, TargetMode.SELF, magnitude, "", "", false, null));
     }
 
-    private static ServerPlayer author(GameTestHelper helper) {
+    static ServerPlayer author(GameTestHelper helper) {
         var player = new TwohMockPlayer(helper);
         var type = TheWorldOverHeavenAddon.TWOH.get();
         var power = PowerClass.STAND.attachGet(player);
@@ -225,7 +230,7 @@ public final class TwohBodyScaleGameTests {
     }
 
     @SuppressWarnings("unchecked")
-    private static void hold(ServerPlayer player, Set<ResourceLocation> parts) {
+    static void hold(ServerPlayer player, Set<ResourceLocation> parts) {
         var publication = (AttachmentType<Set<ResourceLocation>>) NeoForgeRegistries.ATTACHMENT_TYPES.get(
                 ResourceLocation.fromNamespaceAndPath("rotp_d4c", "held_saint_corpse"));
         if (publication != null) {

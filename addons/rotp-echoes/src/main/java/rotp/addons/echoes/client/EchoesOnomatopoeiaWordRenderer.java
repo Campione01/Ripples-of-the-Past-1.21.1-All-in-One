@@ -4,6 +4,7 @@ import java.io.Reader;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
 import rotp.core.powersystem.standpower.StandPower;
@@ -12,6 +13,7 @@ import rotp.addons.echoes.RotpEchoes;
 import rotp.addons.echoes.entity.EchoesOnomatopoeiaWordEntity;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.logging.LogUtils;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
@@ -29,6 +31,7 @@ import net.minecraft.util.Mth;
  * renderer): the author's onomatopoeia_block model and texture, seen only by Stand users.
  */
 public final class EchoesOnomatopoeiaWordRenderer extends EntityRenderer<EchoesOnomatopoeiaWordEntity> {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final ResourceLocation MODEL = RotpEchoes.id("geo/onomatopoeia_block.geo.json");
     private static final ResourceLocation TEXTURE = RotpEchoes.id("textures/entity/onomatopoeia_block.png");
     @Nullable private final ModelPart model;
@@ -42,6 +45,7 @@ public final class EchoesOnomatopoeiaWordRenderer extends EntityRenderer<EchoesO
                 baked = ParseModEntityModel.parse(JsonParser.parseReader(reader), ModelFormat.GECKO).bakeRoot();
             }
             catch (Exception e) {
+                LOGGER.warn("Model {} cannot be read; the words are not drawn", MODEL, e);
                 baked = null;
             }
         }

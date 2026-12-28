@@ -1,5 +1,8 @@
 package rotp.addons.stand_bearing_creatures.event;
 
+import java.util.Map;
+import java.util.WeakHashMap;
+
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
@@ -17,11 +20,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
-import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.EntityHitResult;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -46,18 +47,12 @@ import org.slf4j.Logger;
 @EventBusSubscriber(modid = MobsWithPowersAddon.MOD_ID)
 public final class MobPowerEvents {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final ResourceLocation BABY_DAMAGE_ID =
-            ResourceLocation.fromNamespaceAndPath(
-                    MobsWithPowersAddon.MOD_ID,
-                    "baby_stand_damage");
-    private static final ResourceLocation BABY_SPEED_ID =
-            ResourceLocation.fromNamespaceAndPath(
-                    MobsWithPowersAddon.MOD_ID,
-                    "baby_stand_speed");
-    private static final ResourceLocation BABY_REACH_ID =
-            ResourceLocation.fromNamespaceAndPath(
-                    MobsWithPowersAddon.MOD_ID,
-                    "baby_stand_reach");
+    private static final ResourceLocation BABY_DAMAGE_ID = MobsWithPowersAddon.id("baby_stand_damage");
+    private static final ResourceLocation BABY_SPEED_ID = MobsWithPowersAddon.id("baby_stand_speed");
+    // a dropped disc counts as put out once it is in the world: a later drops listener (a realm's rule, a grave) may still
+    // take it out of the drops, and a record for a disc that never came would keep its Stand out for good
+    private static final Map<ItemEntity, Mob> DISCS_ON_THE_WAY = new WeakHashMap<>();
+    private static final ResourceLocation BABY_REACH_ID = MobsWithPowersAddon.id("baby_stand_reach");
     private static boolean warnedMissingAdvancement;
 
     @SubscribeEvent
@@ -79,7 +74,16 @@ public final class MobPowerEvents {
         if (event.getLevel().isClientSide()) {
             return;
         }
+        if (event.getEntity() instanceof ItemEntity item) {
+            Mob dropper = DISCS_ON_THE_WAY.remove(item);
+            if (dropper != null) {
+                StandDiscItem.markPutOut(dropper, item.getItem());
+            }
+            return;
+        }
         if (event.getEntity() instanceof StandEntity stand) {
+            // Clear only our old height penalties if a restored Stand still carries them.
+            removeLegacyBabyModifiers(stand);
             if (MobPowerUtil.isStandEntityPowerEligible(stand)) {
                 MobPowerUtil.attachPowers((LivingEntity) stand);
             }
@@ -130,11 +134,8 @@ public final class MobPowerEvents {
             return;
         }
 
-        float chance = MobPowerConfig
-                .PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB
-                .get()
-                / 100.0F;
-        if (mob.getRandom().nextFloat() < chance) {
+        double chance = MobPowerConfig.PERCENTAGE_CHANCE_TO_GETTING_A_STAND_FOR_MOB.getAsDouble();
+        if (mob.getRandom().nextDouble() < chance / 100.0D) {
             if (MobPowerUtil.convertBabyVillager(mob) == null
                     && !MobPowerUtil.keptFromBoyIIMan(mob)) {
                 StandType stand = MobPowerUtil.randomStand(
@@ -157,16 +158,6 @@ public final class MobPowerEvents {
         if (event.getEntity() instanceof LivingEntity living
                 && !living.level().isClientSide()) {
             ManualHeldInput.tick(living);
-        }
-        if (event.getEntity() instanceof StandEntity stand
-                && !stand.level().isClientSide()) {
-            updateMobOwnedStand(stand);
-            return;
-        }
-        if (!(event.getEntity() instanceof Mob mob)
-                || mob.level().isClientSide()
-                || !MobPowerUtil.isEligibleMob(mob)) {
-            return;
         }
     }
 
@@ -200,13 +191,14 @@ public final class MobPowerEvents {
             return;
         }
         power.getStandInstance().ifPresent(stand -> {
-            ItemStack disc = StandDiscItem.withStand(stand);
-            event.getDrops().add(new ItemEntity(
+            ItemEntity drop = new ItemEntity(
                     mob.level(),
                     mob.getX(),
                     mob.getY(),
                     mob.getZ(),
-                    disc));
+                    StandDiscItem.withStand(stand));
+            DISCS_ON_THE_WAY.put(drop, mob);
+            event.getDrops().add(drop);
         });
     }
 
@@ -257,51 +249,7 @@ public final class MobPowerEvents {
         }
     }
 
-    private static void updateMobOwnedStand(StandEntity stand) {
-        if (!(stand.getUser() instanceof Mob owner)
-                || !MobPowerUtil.isEligibleMob(owner)) {
-            removeBabyModifiers(stand);
-            return;
-        }
-
-        double factor = 1.0D - owner.getBbHeight() / 1.5D;
-        if (factor <= 0.0D) {
-            removeBabyModifiers(stand);
-            return;
-        }
-        updateModifier(
-                stand.getAttribute(Attributes.ATTACK_DAMAGE),
-                BABY_DAMAGE_ID,
-                -2.0D * factor);
-        updateModifier(
-                stand.getAttribute(Attributes.ATTACK_SPEED),
-                BABY_SPEED_ID,
-                -2.5D * factor);
-        updateModifier(
-                stand.getAttribute(
-                        Attributes.ENTITY_INTERACTION_RANGE),
-                BABY_REACH_ID,
-                -2.0D * factor);
-    }
-
-    private static void updateModifier(
-            AttributeInstance attribute,
-            ResourceLocation id,
-            double amount) {
-        if (attribute == null) {
-            return;
-        }
-        AttributeModifier current = attribute.getModifier(id);
-        if (current == null || current.amount() != amount) {
-            attribute.addOrUpdateTransientModifier(
-                    new AttributeModifier(
-                            id,
-                            amount,
-                            AttributeModifier.Operation.ADD_VALUE));
-        }
-    }
-
-    private static void removeBabyModifiers(StandEntity stand) {
+    private static void removeLegacyBabyModifiers(StandEntity stand) {
         removeModifier(
                 stand.getAttribute(Attributes.ATTACK_DAMAGE),
                 BABY_DAMAGE_ID);

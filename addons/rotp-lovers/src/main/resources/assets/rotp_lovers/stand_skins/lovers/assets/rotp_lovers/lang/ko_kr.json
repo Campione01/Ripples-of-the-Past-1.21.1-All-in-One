@@ -1,0 +1,12 @@
+{
+  "entity.rotp_lovers.lovers": "러버즈",
+  "stand.rotp_lovers.lovers": "러버즈",
+  "rotp_lovers.ability.into_entity": "개체 침투",
+  "rotp_lovers.ability.retract": "개체에서 회수",
+  "rotp_lovers.config.multiple_damage": "피해 배율",
+  "rotp_lovers.configuration.title": "RotP - 러버즈 설정",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml": "공통 설정",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "러버즈 공통 설정",
+  "rotp_lovers.configuration.Lovers Settings": "러버즈 설정",
+  "rotp_lovers.config.multiple_damage.tooltip": "러버즈가 깃든 생물에게 전가되는 공격의 피해 배율입니다."
+}

@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
@@ -23,6 +24,7 @@ import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -74,6 +76,7 @@ public final class OpExecutor {
         if (ops.isEmpty()) {
             return;
         }
+        ItemMover.Claims claims = ItemMover.Claims.of(ops);
         EpitaphSandbox.setReplaying(true);
         replaying = session;
         try {
@@ -85,7 +88,7 @@ public final class OpExecutor {
                     continue;
                 }
                 try {
-                    if (!carryOut(session, tick, ops, i, op)) {
+                    if (!carryOut(session, tick, ops, i, op, claims)) {
                         session.record().countSkipped();
                     }
                     if (session.touchesWalked(op)) {
@@ -170,7 +173,8 @@ public final class OpExecutor {
     }
 
     // False when the op found nothing to act on.
-    private static boolean carryOut(EpitaphSession session, int tick, List<RecordedOp> ops, int index, RecordedOp op) {
+    private static boolean carryOut(EpitaphSession session, int tick, List<RecordedOp> ops, int index, RecordedOp op,
+            ItemMover.Claims claims) {
         ServerLevel level = session.level();
         switch (op) {
             case RecordedOp.SetBlock set -> {
@@ -215,7 +219,7 @@ public final class OpExecutor {
                 explodingIn = null;
             }
             case RecordedOp.Spawn spawn -> {
-                return spawn(session, tick, ops, index, spawn);
+                return claims.laidDown().contains(spawn.child()) || spawn(session, tick, ops, index, spawn);
             }
             case RecordedOp.StandSummon summon -> {
                 return ActionMirror.summon(session, tick, summon);
@@ -232,8 +236,12 @@ public final class OpExecutor {
                     // Gone already: the action that took it away in the room has just run on its body.
                     return session.isGone(remove.actor());
                 }
+                if (claims.takenUp().contains(remove.actor())) {
+                    return true;
+                }
+                // Orbs that become one, or have had their time, do so for real by themselves: the one that stays has it all.
                 if (EpitaphProtectedItems.protectsCarrier(body)
-                        || body instanceof ItemEntity && protectsPickup(session, ops, index, remove)) {
+                        || body instanceof ExperienceOrb && session.bodyOf(remove.by()) instanceof ExperienceOrb) {
                     return false;
                 }
                 if (!(body instanceof ItemEntity || body instanceof ExperienceOrb || body instanceof StandEntity)) {
@@ -301,8 +309,12 @@ public final class OpExecutor {
                 warnIfUncaused(session, tick, ops, gone.victim(), victim, "taking off of " + gone.effect().getRegisteredName());
                 victim.removeEffect(gone.effect());
             }
-            case RecordedOp.Equip equip -> {
-                return equip(session, equip);
+            case RecordedOp.ItemMoves moves -> {
+                return ItemMover.carryOut(session, tick, ops, moves);
+            }
+            // The item flying to whoever takes it up: shown when it is taken up for real.
+            case RecordedOp.Packets packets when claims.takenUp().contains(packets.about()) -> {
+                return true;
             }
             case RecordedOp.Mount mount -> {
                 Entity rider = session.bodyOf(mount.actor());
@@ -397,19 +409,40 @@ public final class OpExecutor {
         CompoundTag data = spawn.data().copy();
         data.remove("Passengers");
         session.room().uuids().toReals(data);
-        if (entity instanceof ItemEntity && EpitaphProtectedItems.protectsSavedStack(
-                data.getCompound("Item"), level.registryAccess())) {
+        if (EpitaphProtectedItems.protectsItself(entity, data)) {
             return false;
         }
-        EpitaphProtectedItems.prepareEntityState(data, new CompoundTag(), level.registryAccess());
+        EpitaphProtectedItems.prepareEntityState(entity, data, new CompoundTag());
         entity.load(data);
-        // The id and the UUID its phantom has: neither was ever in the world.
+        return join(session, tick, spawn, entity);
+    }
+
+    // The id and the UUID its phantom has: neither was ever in the world.
+    private static boolean join(EpitaphSession session, int tick, RecordedOp.Spawn spawn, Entity entity) {
         entity.setId(spawn.child().id());
-        if (!level.addFreshEntity(entity)) {
+        if (!session.level().addFreshEntity(entity)) {
             return false;
         }
         session.bindNewBody(entity, spawn.free() ? null : session.record().track(spawn.child()), tick);
         return true;
+    }
+
+    /**
+     * An item laid down as foreseen, with the stack that really is laid down.
+     *
+     * @return null when the world did not take it, and nobody else has it
+     */
+    @Nullable
+    static ItemEntity layDown(EpitaphSession session, int tick, RecordedOp.Spawn spawn, ItemStack stack) {
+        if (!(spawn.type().create(session.level()) instanceof ItemEntity item)) {
+            return null;
+        }
+        CompoundTag data = spawn.data().copy();
+        session.room().uuids().toReals(data);
+        item.load(data);
+        item.setItem(stack);
+        // Whoever cancels its coming may have taken it over: then it is removed, or its stack is gone.
+        return join(session, tick, spawn, item) || item.isRemoved() || item.getItem().isEmpty() ? item : null;
     }
 
     // A conversion spawns its successor, then records the source discarding itself.
@@ -421,48 +454,6 @@ public final class OpExecutor {
             }
         }
         return false;
-    }
-
-    // The room records the source removal before the equip. Decide whether the whole pickup is allowed before either.
-    private static boolean protectsPickup(EpitaphSession session, List<RecordedOp> ops, int index,
-            RecordedOp.Remove remove) {
-        for (int i = index + 1; i < ops.size(); i++) {
-            if (ops.get(i) instanceof RecordedOp.Equip equip && equip.actor().equals(remove.by())
-                    && equip.taken().contains(remove.actor())
-                    && session.bodyOf(equip.actor()) instanceof LivingEntity wearer
-                    && protectsEquip(session, equip, wearer)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean protectsEquip(EpitaphSession session, RecordedOp.Equip equip, LivingEntity wearer) {
-        return EpitaphProtectedItems.protects(wearer.getItemBySlot(equip.slot()))
-                || EpitaphProtectedItems.protects(equip.stack())
-                || equip.taken().stream().map(session::bodyOf).anyMatch(EpitaphProtectedItems::protectsDrop);
-    }
-
-    // What the actor took from the ground for this slot must still lie there: else it wears nothing new.
-    private static boolean equip(EpitaphSession session, RecordedOp.Equip equip) {
-        if (!(session.bodyOf(equip.actor()) instanceof LivingEntity wearer) || !wearer.isAlive()
-                || protectsEquip(session, equip, wearer)) {
-            return false;
-        }
-        for (ActorKey taken : equip.taken()) {
-            if (!(session.bodyOf(taken) instanceof ItemEntity)) {
-                return false;
-            }
-        }
-        for (ActorKey taken : equip.taken()) {
-            Entity item = session.bodyOf(taken);
-            if (item != null) {
-                session.unbind(item);
-                item.discard();
-            }
-        }
-        wearer.setItemSlot(equip.slot(), equip.stack().copy());
-        return true;
     }
 
     // Sounds, particles, events and packets: the same call for real.
@@ -506,6 +497,10 @@ public final class OpExecutor {
                     return false;
                 }
                 for (Packet<?> packet : PacketBytes.decode(packets.bytes(), level.registryAccess())) {
+                    if (packet instanceof ClientboundSetEquipmentPacket) {
+                        // What a body really holds and wears it tells by itself (PuppetTick).
+                        continue;
+                    }
                     if (packets.andSelf()) {
                         level.getChunkSource().broadcastAndSend(about, packet);
                     } else {

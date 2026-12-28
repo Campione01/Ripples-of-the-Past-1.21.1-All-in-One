@@ -6,12 +6,22 @@ import rotp.core.api.RotpAddonApi;
 import rotp.core.api.client.render.StandMaterialTintPolicies;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudRef;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.Placement;
+import rotp.core.client.ui.hud_misc.LongGauge;
+import rotp.core.client.ui.utils.BlitFloat;
 import rotp.core.init.ModParticles;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.nextalbum.NextAlbumIds;
 import rotp.addons.nextalbum.network.ResolveDownedGiveUpPayload;
 import rotp.addons.nextalbum.state.ResolveDowned;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.DeathScreen;
@@ -30,7 +40,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
+import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
@@ -48,7 +58,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class ResolveDownedClient {
     private static final ResourceLocation ADDITIONAL_UI =
             ResourceLocation.fromNamespaceAndPath("jojo_ripples", "textures/gui/additional.png");
-    private static final int BAR_WIDTH = 182;
+    public static final String ID = "rotp_nextalbum:downed_timer";
+    private static final int CLASSIC_WIDTH = 182;
     private static boolean lastGiveUpPacket;
 
     private ResolveDownedClient() {}
@@ -196,33 +207,53 @@ public final class ResolveDownedClient {
         entity.deathTime = ResolveDowned.DOWNED_POSE_TICKS;
     }
 
-    // 0.1.13 replaced the experience bar with the time left, on the core's bar sprite.
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void renderTimer(RenderGuiLayerEvent.Pre event) {
-        boolean bar = VanillaGuiLayers.EXPERIENCE_BAR.equals(event.getName());
-        if (!bar && !VanillaGuiLayers.EXPERIENCE_LEVEL.equals(event.getName())) {
+    // 0.1.13 replaced the experience bar with the time left, on the core's bar sprite: the classic look's bar. The new
+    // look's is the core's bronze soul gauge (R775). It holds the core HUD layout's XP slot, and the core hides
+    // vanilla's bar and level while it does.
+    public static void registerLayer(RegisterGuiLayersEvent event) {
+        event.registerAbove(VanillaGuiLayers.EXPERIENCE_BAR, NextAlbumIds.id("downed_timer"),
+                ResolveDownedClient::renderTimer);
+        HudLayout.register(HudSpec.builder(ID, NextAlbumIds.MOD_ID).anchor(HudAnchor.above(HudRef.HOTBAR))
+                .xpSlot(3).box(frame -> box(frame.width(), frame.height()))
+                .visible(() -> view() != null).relevant(() -> view() != null)
+                .preview((graphics, frame, box) -> drawBar(graphics, box.x(), box.y(), 0.6F))
+                .tags("any").build());
+    }
+
+    static ResolveDowned.View view() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        return player != null && !player.isSpectator() ? ResolveDowned.clientView(player) : null;
+    }
+
+    public static HudBox box(int guiWidth, int guiHeight) {
+        int width = UiLook.classic() ? CLASSIC_WIDTH : LongGauge.WIDTH;
+        return new HudBox(guiWidth / 2 - width / 2, guiHeight - 32 + 3, width, 5);
+    }
+
+    public static void renderTimer(GuiGraphics graphics, DeltaTracker deltaTracker) {
+        ResolveDowned.View view = view();
+        if (view == null || Minecraft.getInstance().options.hideGui) {
             return;
         }
-        Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
-        ResolveDowned.View view = player != null && !player.isSpectator()
-                ? ResolveDowned.clientView(player)
-                : null;
-        if (view == null) {
+        HudBox box = box(graphics.guiWidth(), graphics.guiHeight());
+        try (Placement p = HudLayout.place(graphics, ID, box)) {
+            if (p.shown()) {
+                float remaining = view.duration() <= 0 ? 0.0F : (float) view.ticksLeft() / view.duration();
+                drawBar(graphics, box.x(), box.y(), remaining);
+            }
+        }
+    }
+
+    private static void drawBar(GuiGraphics graphics, int x, int y, float remaining) {
+        if (!UiLook.classic()) {
+            LongGauge.render(graphics, Minecraft.getInstance(), LongGauge.SOUL, x, y,
+                    (int) (remaining * (LongGauge.WIDTH + 1)), BlitFloat.NO_TINT);
             return;
         }
-        event.setCanceled(true);
-        if (!bar) {
-            return;
-        }
-        GuiGraphics graphics = event.getGuiGraphics();
-        int x = graphics.guiWidth() / 2 - 91;
-        int y = graphics.guiHeight() - 32 + 3;
-        float remaining = view.duration() <= 0 ? 0.0F : (float) view.ticksLeft() / view.duration();
-        int fill = (int) (remaining * (BAR_WIDTH + 1));
-        graphics.blit(ADDITIONAL_UI, x, y, 0, 0.0F, 208.0F, BAR_WIDTH, 5, 256, 256);
+        int fill = (int) (remaining * (CLASSIC_WIDTH + 1));
+        graphics.blit(ADDITIONAL_UI, x, y, 0, 0.0F, 208.0F, CLASSIC_WIDTH, 5, 256, 256);
         if (fill > 0) {
-            graphics.blit(ADDITIONAL_UI, x, y, 0, 0.0F, 213.0F, Math.min(fill, BAR_WIDTH), 5, 256, 256);
+            graphics.blit(ADDITIONAL_UI, x, y, 0, 0.0F, 213.0F, Math.min(fill, CLASSIC_WIDTH), 5, 256, 256);
         }
     }
 

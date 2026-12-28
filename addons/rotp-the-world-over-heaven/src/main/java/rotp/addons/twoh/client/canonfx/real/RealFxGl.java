@@ -150,7 +150,7 @@ public final class RealFxGl {
     }
 
     /** How a pass mixes into its target. */
-    public enum Blend { NONE, ADD, OVER, MAX, MIN, MIX, SCREEN }
+    public enum Blend { NONE, ADD, OVER, MAX, MIN, MIX, SCREEN, LIT }
 
     public static void blend(Blend b) {
         switch (b) {
@@ -185,6 +185,12 @@ public final class RealFxGl {
                 glEnable(GL_BLEND);
                 glBlendEquation(GL_FUNC_ADD);
                 glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ZERO, GL_ONE);
+            }
+            case LIT -> {
+                // what is there times twice the colour: a half leaves it, more lights it, less takes light away
+                glEnable(GL_BLEND);
+                glBlendEquation(GL_FUNC_ADD);
+                glBlendFuncSeparate(GL_DST_COLOR, GL_SRC_COLOR, GL_ZERO, GL_ONE);
             }
         }
     }

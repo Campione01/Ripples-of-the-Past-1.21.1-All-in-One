@@ -1,16 +1,19 @@
 package rotp.addons.metallica.ability;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.List;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
-import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.metallica.MetallicaAddon;
@@ -60,6 +63,17 @@ public final class MetallicaVictimBladesAbility
                         .VICTIM_BLADES_COOLDOWN_TICKS);
     }
 
+    static void markWithSword(LivingEntity user, LivingEntity target) {
+        if (VictimBladesAction.isCanonicalTarget(user, target) && target.addEffect(lackOfIron(), user)) {
+            MetallicaAddon.ironState(target).mark(target, user);
+        }
+    }
+
+    private static MobEffectInstance lackOfIron() {
+        return new MobEffectInstance(MetallicaAddon.LACK_OF_IRON,
+                MetallicaPhase1Spec.LACK_OF_IRON_DURATION_TICKS, 0, false, false, true);
+    }
+
     private static final class VictimBladesAction
             extends EntityActionInstance {
         private boolean started;
@@ -93,10 +107,9 @@ public final class MetallicaVictimBladesAbility
                 return;
             }
             if (!started) {
-                JojoModUtil.sayVoiceLine(
-                        user,
-                        MetallicaAddon
-                                .USER_CREATE_BLADES);
+                if (getPerformer() instanceof StandEntity stand) {
+                    StandUtil.playStandEntitySound(stand, MetallicaAddon.USER_CREATE_BLADES.get(), 1.0F, 1.0F);
+                }
                 started = true;
             }
             // 1.16: Stand attack damage / 12; POWER / 12 without a Stand body
@@ -111,7 +124,8 @@ public final class MetallicaVictimBladesAbility
                             LivingEntity.class,
                             user.getBoundingBox().inflate(
                                     MetallicaPhase1Spec
-                                            .MAX_RANGE),
+                                            .MAX_RANGE
+                                            * StandUserSize.stand(user).rangeScale()),
                             target -> isCanonicalTarget(
                                     user, target));
             for (LivingEntity target : targets) {
@@ -143,23 +157,12 @@ public final class MetallicaVictimBladesAbility
                 LivingEntity user,
                 LivingEntity target,
                 float damage) {
-            target.addEffect(
-                    new MobEffectInstance(
-                            MetallicaAddon.LACK_OF_IRON,
-                            MetallicaPhase1Spec
-                                    .LACK_OF_IRON_DURATION_TICKS,
-                            0,
-                            false,
-                            false,
-                            true),
-                    user);
+            target.addEffect(lackOfIron(), user);
             MetallicaAddon.ironState(target)
                     .mark(target, user);
             // 1.16: plain GENERIC hurt, so the 10-tick hurt cooldown
             // and Resistance apply (generic ignores armor in both)
-            target.hurt(
-                    level.damageSources().generic(),
-                    damage);
+            Elements.hurtAs(target, DamageTypes.GENERIC, damage, user, user);
 
             if (!target.getMainHandItem().isEmpty()
                     || target.tickCount % 20 != 0) {

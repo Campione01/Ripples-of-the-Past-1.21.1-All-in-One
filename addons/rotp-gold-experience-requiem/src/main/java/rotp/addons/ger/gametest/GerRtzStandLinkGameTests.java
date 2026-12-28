@@ -1,8 +1,12 @@
 package rotp.addons.ger.gametest;
 
+import java.util.List;
+
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -11,6 +15,7 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.state.GerRtzRewindService;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.ZeroingEvent;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -19,30 +24,36 @@ import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
- * Return to Zero restores a mob by loading its saved data, which puts a new Stand power on it. A Stand that outlives its
- * user's removal (a King Crimson time erase decoy's, EV2 lane C's ownerless Stand) was left to nobody by that.
+ * The Stands of creatures at a Return to Zero: one that is after the user goes back to what it was, its Stand with it, and
+ * has the body of that Stand once; one that is not keeps the Stand it got since.
  */
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerRtzStandLinkGameTests {
-    private static final int MARK_CHUNK_RADIUS = 2;
-    private static final float STAMINA_AFTER_MARK = 1;
+    private static final float STAMINA_SINCE = 1;
 
     private GerRtzStandLinkGameTests() {}
 
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 200, batch = "ger_rtz_stand_link")
-    public static void aRestoredMobKeepsItsStandAndLosesOneItsSavedDataDoesNotHave(GameTestHelper helper) {
+    public static void aHostileMobHasItsStandOfThenAgainAndAFriendlyOneKeepsWhatItGot(GameTestHelper helper) {
         new StandLinkSequence(helper).start();
     }
 
     private static final class StandLinkSequence extends Sequence {
         private Actor owner;
-        private LivingEntity keeper;
-        private LivingEntity gainer;
-        private StandEntity keptStand;
+        private GerRtzUses uses;
+        private Mob keeper;
+        private Mob gainer;
+        private Mob friend;
         private StandEntity gainedStand;
-        private StandPower keeperPowerAtRewind;
+        private StandEntity friendsStand;
+        private float staminaThen = -1;
+        private float staminaAtPress = -1;
+        /** As the zero left it, before the next tick of the Stand's stamina. */
+        private float staminaBack = -1;
+        private boolean changed;
+        private boolean lookedAt;
 
         StandLinkSequence(GameTestHelper helper) {
             super(helper, "rtz/stand-link", 150);
@@ -60,7 +71,7 @@ public final class GerRtzStandLinkGameTests {
             scene.premise(starPlatinum().summon(user, power), "the mob summoned its Stand");
             StandEntity stand = power.getSummonedStandEntity();
             scene.premise(stand != null && stand.getUser() == user, "the Stand is the mob's");
-            // The decoy's Stand is this way: only its user's removal code takes it away.
+            // A time erase decoy's Stand is this way: only its user's removal code takes it away.
             stand.healthLinkedWithUser = false;
             stand.setNoGravity(true);
             stand.noPhysics = true;
@@ -68,58 +79,87 @@ public final class GerRtzStandLinkGameTests {
             return stand;
         }
 
-        private void rewindOverBothMobs() {
+        private void setUp() {
             Vec3 at = scene.origin;
             owner = scene.actor();
+            uses = new GerRtzUses(scene, owner);
             keeper = scene.cow(at.add(2, 0, 0));
             gainer = scene.cow(at.add(-2, 0, 0));
-            keptStand = grantAndSummon(keeper);
-            StandPower keeperPower = StandPower.get(keeper);
-            float markedStamina = keeperPower.getMaxStamina() / 2;
-            scene.premise(markedStamina > STAMINA_AFTER_MARK, "the Stand has stamina");
-            keeperPower.setStamina(markedStamina);
-            StandPower gainerPower = PowerClass.STAND.attachGet(gainer);
-            scene.premise(gainerPower.getPowerType() == null, "the other mob has no Stand at the mark");
+            friend = scene.cow(at.add(0, 0, 3));
+            grantAndSummon(keeper);
+            StandPower power = StandPower.get(keeper);
+            scene.premise(power.getMaxStamina() / 2 > STAMINA_SINCE, "the Stand has stamina");
+            power.setStamina(power.getMaxStamina() / 2);
+            scene.premise(PowerClass.STAND.attachGet(gainer).getPowerType() == null,
+                    "the other mob has no Stand at the first use");
+            uses.beforeZeroed(() -> staminaAtPress = StandPower.get(keeper).getStamina());
+            scene.listen(ZeroingEvent.class, event -> {
+                if (event.getUser() == owner.user()) {
+                    staminaBack = StandPower.get((LivingEntity) scene.bodyOf(keeper)).getStamina();
+                }
+            });
+        }
 
-            scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), MARK_CHUNK_RADIUS)
-                            == GerRtzRewindService.Result.SUCCESS,
-                    "the mark is set");
-            keeperPower.setStamina(STAMINA_AFTER_MARK);
+        private void change() {
+            StandPower.get(keeper).setStamina(STAMINA_SINCE);
             gainedStand = grantAndSummon(gainer);
-            helper.assertTrue(
-                    GerRtzRewindService.rewind(scene.level, owner.user(), owner.user(), owner.power(), 0)
-                            == GerRtzRewindService.Result.SUCCESS,
-                    "Return to Zero ran");
-
-            keeperPowerAtRewind = StandPower.get(keeper);
-            helper.assertTrue(keeperPowerAtRewind != keeperPower,
-                    "the reload is what this test is about: the mob has a new power");
-            helper.assertTrue(keeperPowerAtRewind.getStamina() == markedStamina,
-                    "the mob's own state came back: stamina " + keeperPowerAtRewind.getStamina()
-                            + ", at the mark " + markedStamina);
-            StandPower restoredGainer = StandPower.get(gainer);
-            helper.assertTrue(restoredGainer != null && restoredGainer.getPowerType() == null && !restoredGainer.isSummoned(),
-                    "the other mob has no Stand again");
-            helper.assertTrue(gainedStand.isRemoved(),
-                    "a Stand the restored mob does not have is not left behind");
+            friendsStand = grantAndSummon(friend);
+            keeper.setTarget(owner.user());
+            gainer.setTarget(owner.user());
         }
 
         @Override
         boolean step() {
             if (owner == null) {
-                rewindOverBothMobs();
+                setUp();
+                return false;
             }
-            helper.assertTrue(!keptStand.isRemoved(), "the mob's own Stand stays");
-            helper.assertTrue(keeperPowerAtRewind.getSummonedStandEntity() == keptStand,
-                    "the restored power knows the mob's Stand");
-            helper.assertTrue(keptStand.getUserPower() == keeperPowerAtRewind,
-                    "the Stand follows the restored power");
-            helper.assertTrue(StandPower.get(keeper) == keeperPowerAtRewind, "the mob keeps the restored power");
+            if (!changed) {
+                if (uses.begun()) {
+                    changed = true;
+                    change();
+                }
+                else {
+                    // noted at the end of this tick
+                    staminaThen = StandPower.get(keeper).getStamina();
+                }
+                return false;
+            }
+            if (!uses.zeroed()) {
+                return false;
+            }
+            LivingEntity keeperNow = (LivingEntity) scene.bodyOf(keeper);
+            LivingEntity gainerNow = (LivingEntity) scene.bodyOf(gainer);
+            helper.assertTrue(keeperNow != null && gainerNow != null, "both mobs are there");
+            StandPower power = StandPower.get(keeperNow);
+            StandEntity stand = power.getSummonedStandEntity();
+            if (!lookedAt) {
+                lookedAt = true;
+                scene.premise(staminaAtPress >= STAMINA_SINCE && staminaAtPress < staminaThen,
+                        "the hostile mob has less stamina at the second use than at the first");
+                helper.assertTrue(staminaBack == staminaAtPress,
+                        "the hostile mob has " + staminaBack + " stamina, at the first use " + staminaThen
+                                + ", at the second " + staminaAtPress);
+                StandPower gainerPower = StandPower.get(gainerNow);
+                helper.assertTrue((gainerPower == null || gainerPower.getPowerType() == null && !gainerPower.isSummoned())
+                                && gainedStand.isRemoved(),
+                        "the other mob has no Stand again, and none is left behind");
+                helper.assertTrue(StandPower.get(friend).getSummonedStandEntity() == friendsStand
+                                && !friendsStand.isRemoved() && !friend.isRemoved(),
+                        "the friendly mob keeps the Stand it got since");
+            }
+            helper.assertTrue(stand != null && !stand.isRemoved() && stand.getUserPower() == power
+                            && stand.getUser() == keeperNow,
+                    "the mob that went back and its Stand know each other: " + stand);
+            List<StandEntity> bodies = scene.level.getEntitiesOfClass(StandEntity.class,
+                    new AABB(scene.origin, scene.origin).inflate(16.0D),
+                    body -> keeper.getUUID().equals(body.getUser() != null ? body.getUser().getUUID() : null));
+            helper.assertTrue(bodies.size() == 1, "the Stand of the mob that went back is there once: " + bodies);
             if (GerRtzRewindService.hasActivePresentation(owner.user())) {
                 return false;
             }
-            starPlatinum().forceUnsummon(keeper, keeperPowerAtRewind);
-            helper.assertTrue(keptStand.isRemoved(), "the mob's own removal path reaches its Stand");
+            starPlatinum().forceUnsummon(keeperNow, power);
+            helper.assertTrue(stand.isRemoved(), "the mob's own removal path reaches its Stand");
             return true;
         }
     }

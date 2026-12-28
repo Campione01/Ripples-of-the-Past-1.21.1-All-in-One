@@ -52,6 +52,8 @@ import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohRealm;
 import rotp.addons.twoh.TwohRealmGameTests;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
+import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.realm.RealmArrivalFixtures;
 import rotp.addons.twoh.realm.RealmService;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
@@ -108,12 +110,8 @@ public final class TwohManualWorldRuleGameTests {
             assertCropGrowth(f, wheat, f.outside, 1, "Outside natural growth");
             WorldRuleZone quarter = f.cast("crop_slowdown", "quarter_growth", Scope.AREA, Form.HELD);
             assertCropGrowth(f, wheat, f.center, 4, "Overlapping half and quarter rules");
-            var failedVanillaRoll = new LegacyRandomSource(0) {
-                @Override public int nextInt(int bound) { return bound - 1; }
-            };
             f.set(f.center, wheat.defaultBlockState());
-            f.level.getRandom().setSeed(4_096);
-            f.level.getBlockState(f.center).randomTick(f.level, f.center, failedVanillaRoll);
+            tickWheat(f, f.center, 4_096L, false);
             test.assertTrue(wheat.getAge(f.level.getBlockState(f.center)) == 0,
                     "The slowdown should leave vanilla's failed growth roll intact");
             f.level.setBlockAndUpdate(f.center, wheat.defaultBlockState());
@@ -127,17 +125,30 @@ public final class TwohManualWorldRuleGameTests {
         test.succeed();
     }
 
-    // These seeds cover all four results of the world-RNG roll. The separate input always passes vanilla's roll.
+    private static void tickWheat(Fixture f, BlockPos pos, long slowdownSeed, boolean vanillaPasses) {
+        // Ecliptic Seasons checks the world RNG before CropBlock runs. Its nextInt(1000) rolls zero here.
+        f.level.getRandom().setSeed(2_082L);
+        var vanilla = new LegacyRandomSource(0) {
+            private boolean rolled;
+
+            @Override
+            public int nextInt(int bound) {
+                rolled = true;
+                // CropBlock posts the growth event immediately after its own roll.
+                f.level.getRandom().setSeed(slowdownSeed);
+                return vanillaPasses ? 0 : bound - 1;
+            }
+        };
+        f.level.getBlockState(pos).randomTick(f.level, pos, vanilla);
+        f.test.assertTrue(vanilla.rolled, "Wheat must reach its vanilla growth roll, seed " + slowdownSeed);
+    }
+
+    // These seeds cover all four results of the slowdown roll.
     private static void assertCropGrowth(Fixture f, CropBlock crop, BlockPos pos, int divisor, String context) {
         long[] seeds = {0L, 4_096L, 6_144L, 8_192L};
-        RandomSource vanilla = new LegacyRandomSource(0) {
-            @Override public int nextInt(int bound) { return 0; }
-        };
         for (long seed : seeds) {
-            BlockState wheat = crop.defaultBlockState();
-            f.set(pos, wheat);
-            f.level.getRandom().setSeed(seed);
-            wheat.randomTick(f.level, pos, vanilla);
+            f.set(pos, crop.defaultBlockState());
+            tickWheat(f, pos, seed, true);
             boolean grew = crop.getAge(f.level.getBlockState(pos)) == 1;
             f.test.assertTrue(grew == (RandomSource.create(seed).nextInt(divisor) == 0), context + ", seed " + seed);
         }
@@ -308,6 +319,9 @@ public final class TwohManualWorldRuleGameTests {
             var enteringZombie = f.loadMonster(new Zombie(EntityType.ZOMBIE, f.level), outsidePos);
             var warden = f.loadMonster(new Warden(EntityType.WARDEN, f.level), insidePos.above(4));
             var enteringZoglin = f.loadMonster(new Zoglin(EntityType.ZOGLIN, f.level), outsidePos.above(4));
+            var walker = f.track(new TwohMockPlayer(test), outsidePos);
+            var chaser = f.loadMonster(new Zombie(EntityType.ZOMBIE, f.level), outsidePos.above(6));
+            chaser.setTarget(walker);
             zombie.setTarget(outside);
             enteringZombie.setTarget(outside);
             warden.setAttackTarget(inside);
@@ -320,7 +334,8 @@ public final class TwohManualWorldRuleGameTests {
             test.assertTrue(zombie.getTarget() == null,
                     "Activation must immediately clear the loaded monster's player target even if the player is outside");
             test.assertTrue(warden.getTarget() == null, "Activation must immediately erase the Warden's player attack memory");
-            test.assertTrue(enteringZombie.getTarget() == outside && enteringZoglin.getTarget() == outside,
+            test.assertTrue(enteringZombie.getTarget() == outside && enteringZoglin.getTarget() == outside
+                            && chaser.getTarget() == walker,
                     "Activation must preserve the targets of monsters outside the area");
 
             enteringZombie.setTarget(inside);
@@ -337,6 +352,7 @@ public final class TwohManualWorldRuleGameTests {
             warden.setAttackTarget(cow);
             enteringZombie.setPos(insidePos.above(8).getCenter());
             enteringZoglin.setPos(insidePos.above(12).getCenter());
+            walker.setPos(insidePos.above(2).getCenter());
             int previousTick = enteringZombie.tickCount;
             int previousBrainTick = enteringZoglin.tickCount;
             test.runAfterDelay(2, () -> {
@@ -344,6 +360,8 @@ public final class TwohManualWorldRuleGameTests {
                     test.assertTrue(enteringZombie.tickCount > previousTick && enteringZoglin.tickCount > previousBrainTick
                                     && enteringZombie.getTarget() == null && enteringZoglin.getTarget() == null,
                             "Both loaded monsters must clear their player targets after entering and ticking in the area");
+                    test.assertTrue(chaser.getTarget() != walker,
+                            "A monster outside kept chasing a player who stepped into the area");
                     enteringZombie.setTarget(outside);
                     enteringZoglin.getBrain().setMemoryWithExpiry(MemoryModuleType.ATTACK_TARGET, outside, 200);
                     test.assertTrue(enteringZombie.getTarget() == null && enteringZoglin.getTarget() == null,
@@ -418,6 +436,10 @@ public final class TwohManualWorldRuleGameTests {
                                 && f.cow(heaven, newInside).hurt(heaven.damageSources().drown(), 4)
                                 && f.cow(heaven, newInside).hurt(heaven.damageSources().freeze(), 4),
                         "The next realm session should begin without the prior manual rules");
+                WorldRuleZone undone = f.cast("no_freezing", "", Scope.REALM, Form.INSCRIBED);
+                test.assertTrue(TwohWorldRules.restore(f.owner, undone.id()) == Code.OK
+                                && f.cow(heaven, newInside).hurt(heaven.damageSources().freeze(), 4),
+                        "The author should undo an inscription of a running session before it ends");
             } finally {
                 RealmService.back(f.owner);
             }
@@ -496,6 +518,7 @@ public final class TwohManualWorldRuleGameTests {
             monster.setPersistenceRequired();
             test.assertTrue(level.addFreshEntity(monster) && level.getEntity(monster.getId()) == monster,
                     "The fixture should load " + monster.getType());
+            TwohTestIsolation.of(test).allow(monster);
             return monster;
         }
 

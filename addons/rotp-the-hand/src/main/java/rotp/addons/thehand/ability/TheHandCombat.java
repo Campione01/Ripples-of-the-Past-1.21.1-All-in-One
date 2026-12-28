@@ -5,6 +5,8 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -28,6 +30,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
@@ -126,10 +129,11 @@ public final class TheHandCombat {
             float damage,
             float preparation,
             boolean barrage) {
+        Entity owner = TargetContacts.owner(target);
         if (!(stand.level() instanceof ServerLevel)
                 || target == null
-                || target == stand
-                || target == stand.getUser()
+                || owner == stand
+                || owner == stand.getUser()
                 || !Float.isFinite(damage)
                 || damage <= 0.0F) {
             return false;
@@ -137,7 +141,7 @@ public final class TheHandCombat {
         DamageSource source = makeErasureDamageSource(stand);
         // Owner T2: past the base reach the erasure falls with the damage the core weakens; read while the action runs.
         float reach = StandMeleeReach.strikeFactor(stand, target);
-        float absorptionBefore = target instanceof LivingEntity living
+        float absorptionBefore = owner instanceof LivingEntity living
                 ? ErasedHealthService.absorptionBeforeHit(living)
                 : 0.0F;
         boolean hurt = EntityActionInstance.standEntityAttack(
@@ -145,7 +149,7 @@ public final class TheHandCombat {
         if (!hurt) {
             return false;
         }
-        if (target instanceof LivingEntity living) {
+        if (owner instanceof LivingEntity living) {
             ErasedHealthService.applyAfterSuccessfulHit(
                     stand, living, damage * reach, absorptionBefore);
             erodeArmor(
@@ -153,7 +157,7 @@ public final class TheHandCombat {
                     barrage ? 1.0F : Math.max(preparation, 0.0F),
                     barrage,
                     reach);
-        } else if (target instanceof RoadRollerEntity roadRoller) {
+        } else if (owner instanceof RoadRollerEntity roadRoller) {
             ErasedHealthService.applyRoadRollerAfterSuccessfulHit(
                     stand, roadRoller, damage * reach);
         }
@@ -168,8 +172,8 @@ public final class TheHandCombat {
             return 0;
         }
         double reach = Math.max(stand.getEffectiveRange(), 1.0D);
-        List<Entity> targets = stand.level().getEntities(
-                stand,
+        List<Entity> targets = TargetContacts.candidates(
+                stand.level(), stand,
                 stand.getBoundingBox().inflate(reach),
                 target -> canSweepErase(stand, target));
         int erased = 0;
@@ -386,6 +390,10 @@ public final class TheHandCombat {
         }
     }
 
+    private static double teleportRange(LivingEntity source) {
+        return TELEPORT_RANGE * StandUserSize.stand(source).rangeScale();
+    }
+
     // 1.16 JojoModUtil.rayTrace(eyes, look, 12, ..., 0.0, 0.0): hitboxes
     // grown by the pick radius only, blocks by their outline shape, and an
     // entity in the source's own root vehicle skipped unless the rider may
@@ -398,7 +406,7 @@ public final class TheHandCombat {
         Level level = source.level();
         Vec3 start = source.getEyePosition(1.0F);
         Vec3 direction = source.getLookAngle();
-        Vec3 fullEnd = start.add(direction.scale(TELEPORT_RANGE));
+        Vec3 fullEnd = start.add(direction.scale(teleportRange(source)));
         BlockHitResult blockHit = level.clip(new ClipContext(
                 start,
                 fullEnd,
@@ -487,8 +495,9 @@ public final class TheHandCombat {
         Vec3 destination = source.getEyePosition(1.0F).add(
                 source.getLookAngle().scale(source.getBbWidth()));
         Vec3 movement = destination.subtract(attracted.position());
-        if (movement.lengthSqr() > TELEPORT_RANGE * TELEPORT_RANGE) {
-            movement = movement.normalize().scale(TELEPORT_RANGE);
+        double range = teleportRange(source);
+        if (movement.lengthSqr() > Mth.square(range)) {
+            movement = movement.normalize().scale(range);
         }
         Vec3 result = attracted.position().add(movement);
         attracted.teleportTo(result.x, result.y, result.z);

@@ -3,6 +3,8 @@ package rotp.addons.wonderofu.entity;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.util.functions.DamageUtil;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -212,6 +214,7 @@ public final class CarCalamityEntity extends Mob {
     private void explode(ServerLevel serverLevel) {
         // The caster may be dead or gone; the blast is then the car's own.
         LivingEntity caster = resolveLiving(serverLevel, getOwnerUuid());
+        float size = StandUserSize.stand(caster).moveSizeScale();
         DamageSource damageSource = DamageUtil.make(
                 serverLevel,
                 WonderOfUDamageTypes.CALAMITY_CAR,
@@ -223,25 +226,25 @@ public final class CarCalamityEntity extends Mob {
                         && JojoModUtil.breakingBlocksEnabled(serverLevel, caster)
                         ? Level.ExplosionInteraction.MOB
                         : Level.ExplosionInteraction.NONE;
-        serverLevel.explode(
+        StandBlockBreaking.blast(caster, () -> serverLevel.explode(
                 this,
                 damageSource,
                 createDamageCalculator(),
                 getX(),
                 getY(),
                 getZ(),
-                EXPLOSION_RADIUS,
+                EXPLOSION_RADIUS * size,
                 false,
-                interaction);
+                interaction));
         serverLevel.sendParticles(
                 ParticleTypes.EXPLOSION,
                 getX(),
                 getY(),
                 getZ(),
                 EXPLOSION_PARTICLE_COUNT,
-                3.0D,
-                3.0D,
-                3.0D,
+                3.0D * size,
+                3.0D * size,
+                3.0D * size,
                 0.1D);
         serverLevel.sendParticles(
                 ParticleTypes.LARGE_SMOKE,
@@ -249,9 +252,9 @@ public final class CarCalamityEntity extends Mob {
                 getY(),
                 getZ(),
                 SMOKE_PARTICLE_COUNT,
-                3.0D,
-                3.0D,
-                3.0D,
+                3.0D * size,
+                3.0D * size,
+                3.0D * size,
                 0.1D);
         removeWithReason(CarRemovalReason.COLLISION);
     }

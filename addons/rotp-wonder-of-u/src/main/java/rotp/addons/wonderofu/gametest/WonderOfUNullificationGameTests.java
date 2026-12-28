@@ -77,6 +77,33 @@ public final class WonderOfUNullificationGameTests {
         helper.succeed();
     }
 
+    // R775: a hazard whose owner no longer holds Wonder of U is taken out before its tick, so its last fuse tick blows nothing
+    @GameTest(template = "empty", batch = "wou_unauthorized_hazard", timeoutTicks = 40)
+    public static void anUnauthorizedHazardOnItsLastFuseTickDoesNotExplode(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        Vec3 centre = helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D));
+        Zombie owner = user(level, centre.add(0.0D, 0.0D, 2.0D));
+        var witness = EntityType.PIG.create(level);
+        witness.moveTo(centre.x + 1.0D, centre.y, centre.z, 0.0F, 0.0F);
+        witness.setNoAi(true);
+        level.addFreshEntity(witness);
+        PrimedTnt tnt = tnt(level, centre, stand(level), owner);
+        tnt.setFuse(1);
+        owner.discard();
+        float health = witness.getHealth();
+        helper.runAfterDelay(3, () -> {
+            try {
+                helper.assertTrue(tnt.isRemoved() && witness.getHealth() == health,
+                        "An unauthorized hazard went off on its last fuse tick: health " + witness.getHealth());
+                LOGGER.info("R775_WOU_HAZARD_PASS unauthorized_tick ");
+            }
+            finally {
+                discard(tnt, witness);
+            }
+            helper.succeed();
+        });
+    }
+
     // R773 WU2: a car of another owner in range is removed through the car's own path, and its Stand lets go of it; a car
     // out of range and the caster's own stay.
     @GameTest(template = "empty", batch = "wou_stand_nullification_car", timeoutTicks = 40)

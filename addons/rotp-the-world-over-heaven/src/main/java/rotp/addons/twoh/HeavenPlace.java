@@ -66,8 +66,13 @@ public final class HeavenPlace {
         }
         BlockPos from = center.offset(-FOOTHOLD_HALF_WIDTH, 0, -FOOTHOLD_HALF_WIDTH);
         BlockPos to = center.offset(FOOTHOLD_HALF_WIDTH, 0, FOOTHOLD_HALF_WIDTH);
-        if (!level.isInWorldBounds(from) || !level.isInWorldBounds(to) || !level.hasChunksAt(from, to)) {
+        if (!level.isInWorldBounds(from) || !level.isInWorldBounds(to)) {
             return false;
+        }
+        for (int cx = from.getX() >> 4; cx <= to.getX() >> 4; cx++) {
+            for (int cz = from.getZ() >> 4; cz <= to.getZ() >> 4; cz++) {
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
+            }
         }
 
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, center.getX(), center.getZ()) - 1;

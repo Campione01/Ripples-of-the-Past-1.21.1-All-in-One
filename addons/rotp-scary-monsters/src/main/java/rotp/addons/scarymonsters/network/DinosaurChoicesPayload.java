@@ -48,7 +48,7 @@ public record DinosaurChoicesPayload(CompoundTag choices) implements CustomPacke
     public static void handle(DinosaurChoicesPayload payload, IPayloadContext context) {
         var player = context.player();
         if (!player.level().isClientSide() || payload.choices() == null) return;
-        player.getData(ScaryMonstersAddon.CHOICES).deserializeNBT(player.registryAccess(), payload.choices());
+        player.getData(ScaryMonstersAddon.CHOICES).accept(player.registryAccess(), payload.choices());
         if (payload.opensPicker()) ChooseDinosaurScreen.open();
     }
 

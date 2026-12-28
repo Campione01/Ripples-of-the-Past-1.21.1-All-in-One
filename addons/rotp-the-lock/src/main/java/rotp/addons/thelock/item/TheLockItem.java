@@ -43,6 +43,12 @@ public final class TheLockItem extends Item {
                 && TheLockAddon.controller(owner) != null;
     }
 
+    // The creative tab also supplies an ordinary, unbound decorative lock.
+    private static boolean isBoundLock(ItemStack stack) {
+        return stack.is(TheLockAddon.THE_LOCK_ITEM.get())
+                && stack.has(TheLockAddon.LOCK_ITEM_OWNER.get());
+    }
+
     @Override
     public void inventoryTick(
             ItemStack stack,
@@ -51,6 +57,7 @@ public final class TheLockItem extends Item {
             int itemSlot,
             boolean isSelected) {
         if (!level.isClientSide()
+                && isBoundLock(stack)
                 && (!(entity instanceof LivingEntity living)
                         || !isActiveOwned(stack, living))) {
             stack.setCount(0);
@@ -60,6 +67,9 @@ public final class TheLockItem extends Item {
     @Override
     public boolean onEntityItemUpdate(
             ItemStack stack, ItemEntity entity) {
+        if (!isBoundLock(stack)) {
+            return false;
+        }
         if (!entity.level().isClientSide()) {
             entity.discard();
         }
@@ -81,7 +91,7 @@ public final class TheLockItem extends Item {
                 slot++) {
             ItemStack stack =
                     player.getInventory().getItem(slot);
-            if (!stack.is(TheLockAddon.THE_LOCK_ITEM.get())) {
+            if (!isBoundLock(stack)) {
                 continue;
             }
             if (keep.isEmpty() && isOwnedBy(stack, player)) {
@@ -105,7 +115,7 @@ public final class TheLockItem extends Item {
                     slot++) {
                 ItemStack stack =
                         player.getInventory().getItem(slot);
-                if (stack.is(TheLockAddon.THE_LOCK_ITEM.get())) {
+                if (isBoundLock(stack)) {
                     player.getInventory().setItem(
                             slot, ItemStack.EMPTY);
                 }
@@ -114,14 +124,12 @@ public final class TheLockItem extends Item {
             return;
         }
 
-        if (holder.getMainHandItem().is(
-                TheLockAddon.THE_LOCK_ITEM.get())) {
+        if (isBoundLock(holder.getMainHandItem())) {
             holder.setItemInHand(
                     net.minecraft.world.InteractionHand.MAIN_HAND,
                     ItemStack.EMPTY);
         }
-        if (holder.getOffhandItem().is(
-                TheLockAddon.THE_LOCK_ITEM.get())) {
+        if (isBoundLock(holder.getOffhandItem())) {
             holder.setItemInHand(
                     net.minecraft.world.InteractionHand.OFF_HAND,
                     ItemStack.EMPTY);
@@ -135,14 +143,12 @@ public final class TheLockItem extends Item {
         }
         for (Slot slot : player.containerMenu.slots) {
             ItemStack stack = slot.getItem();
-            if (stack != keep
-                    && stack.is(TheLockAddon.THE_LOCK_ITEM.get())) {
+            if (stack != keep && isBoundLock(stack)) {
                 slot.set(ItemStack.EMPTY);
             }
         }
         ItemStack carried = player.containerMenu.getCarried();
-        if (carried != keep
-                && carried.is(TheLockAddon.THE_LOCK_ITEM.get())) {
+        if (carried != keep && isBoundLock(carried)) {
             player.containerMenu.setCarried(ItemStack.EMPTY);
         }
     }

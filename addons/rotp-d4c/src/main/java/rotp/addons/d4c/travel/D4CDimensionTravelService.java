@@ -10,6 +10,7 @@ import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.timestop.TimeStopState;
 
@@ -137,11 +138,6 @@ public final class D4CDimensionTravelService {
         }
 
         data.putString(SELECTED_TARGET, targetId.toString());
-        player.displayClientMessage(
-                Component.translatable(
-                        "rotp_d4c.message.dimension_selected",
-                        D4CDimensionTargets.label(targetId)),
-                true);
         return true;
     }
 
@@ -360,7 +356,7 @@ public final class D4CDimensionTravelService {
     public static boolean teleportTarget(
             ServerPlayer owner, Entity targetEntity) {
         ResourceLocation targetId = selectedDestinationId(owner);
-        if (targetId == null || !targetEntity.isAlive()) {
+        if (targetId == null || !targetEntity.isAlive() || TargetContacts.owner(targetEntity) != targetEntity) {
             return false;
         }
         ServerLevel targetLevel = owner.getServer().getLevel(
@@ -499,6 +495,10 @@ public final class D4CDimensionTravelService {
             ResourceLocation current,
             ResourceLocation portalTarget,
             Entity entity) {
+        // A contact with a limb cannot transfer it as a new copy of its parent.
+        if (TargetContacts.owner(entity) != entity) {
+            return null;
+        }
         if (!current.equals(portalTarget)) {
             return portalTarget;
         }
@@ -728,6 +728,8 @@ public final class D4CDimensionTravelService {
         if (entity instanceof ServerPlayer player) {
             StandPower power = StandPower.get(player);
             if (power != null && power.hasPower()) {
+                // recalled here, the Stand would drop what it holds in the world its user leaves
+                power.returnHeldItems();
                 power.getPowerType().forceUnsummon(player, power);
             }
         }

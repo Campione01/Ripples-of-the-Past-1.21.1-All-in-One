@@ -1,5 +1,7 @@
 package rotp.addons.beachboy.network;
 
+import java.util.function.Consumer;
+
 import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 import rotp.addons.beachboy.entity.BeachBoyStandEntity;
@@ -11,6 +13,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -31,6 +34,22 @@ public final class BeachBoyPayloads {
                 BeachBoySettingsPayload::handle);
         registrar.playToClient(BeachBoySwimPosePayload.TYPE, BeachBoySwimPosePayload.STREAM_CODEC,
                 BeachBoySwimPosePayload::handle);
+        registrar.playToClient(HeardSound.TYPE, HeardSound.STREAM_CODEC,
+                (payload, context) -> playHeardSound.accept(payload.sound()));
+    }
+
+    // A vanilla position packet carries no client attenuation distance or indication that it was relayed.
+    public static Consumer<ClientboundSoundPacket> playHeardSound;
+
+    public record HeardSound(ClientboundSoundPacket sound) implements CustomPacketPayload {
+        private static final Type<HeardSound> TYPE = new Type<>(BeachBoyAddon.id("heard_sound"));
+        private static final StreamCodec<RegistryFriendlyByteBuf, HeardSound> STREAM_CODEC =
+                ClientboundSoundPacket.STREAM_CODEC.map(HeardSound::new, HeardSound::sound);
+
+        @Override
+        public Type<HeardSound> type() {
+            return TYPE;
+        }
     }
 
     /** 1.16 BeachBoyLineLengthPacket: the mouse wheel over the rod pays the line out or reels it in by one step. */

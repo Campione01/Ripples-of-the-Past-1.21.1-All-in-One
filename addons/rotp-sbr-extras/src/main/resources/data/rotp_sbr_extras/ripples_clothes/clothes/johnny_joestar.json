@@ -1,0 +1,39 @@
+{
+  "character": "jojo_ripples:johnny",
+  "story_part": "jojo_ripples:p7",
+  "authors": "sbraddon team (original designs)",
+  "pieces": {
+    "head": {
+      "asset_id": "rotp_sbr_extras:johnny_joestar",
+      "item_model": "rotp_sbr_extras:johnny_joestar_head",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.johnny_joestar_head"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    },
+    "chest": {
+      "asset_id": "rotp_sbr_extras:johnny_joestar",
+      "item_model": "rotp_sbr_extras:johnny_joestar_chest",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.johnny_joestar_chest"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    },
+    "legs": {
+      "asset_id": "rotp_sbr_extras:johnny_joestar",
+      "item_model": "rotp_sbr_extras:johnny_joestar_legs",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.johnny_joestar_legs"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    },
+    "feet": {
+      "asset_id": "rotp_sbr_extras:johnny_joestar",
+      "item_model": "rotp_sbr_extras:johnny_joestar_feet",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.johnny_joestar_feet"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    }
+  }
+}

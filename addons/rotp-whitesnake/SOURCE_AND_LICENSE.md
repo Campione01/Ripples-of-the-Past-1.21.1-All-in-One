@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-whitesnake`, mod id `rotp_whitesnake`, version `1.1.1-alpha.27-mc1.21.1`.
+- Module: `rotp-whitesnake`, mod id `rotp_whitesnake`, version `1.1.1-alpha.28-mc1.21.1`.
 - Original 1.16.5 add-on: `RotP-Whitesnake-BETA-1.1.1.jar` (RotP Whitesnake, mod id `rotp_whitesnake`), by StandoByte, silentevermore, TheDoGGyS; declared license: GNU GPL v3.0; SHA-256 `B37D7EC539B06315859EC78D762A01E8198B6DA97EA20225EFB7968645CEE41D`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -57,32 +57,22 @@ the server-authoritative Melt Your Heart gameplay loop, and Disguise. The disc s
 register `whitesnake_throw_disc`, `whitesnake_remove_stand_disc`,
 `removing_the_memory_disk`, `memory_disc_item`, and the shared `disc`
 projectile. Stand removal, insertion, and projectile replacement use only the
-pinned public `StandPowerTransitions` API. Extracted Stand discs additionally
-carry a persistent and network-synchronized `stand_disc_authority` component
-with the original Stand owner's UUID, a random extraction UUID, the Stand ID,
-and a bounded display name. The normalized owner holds the matching
-`stand_disc_loss_state` serializable attachment.
+pinned public `StandPowerTransitions` API. As in the original addon an
+extracted disc is an ordinary Stand disc that anybody can take in: by the core
+Stand-disc right-click path, by a dispenser, by the direct insertion or by a
+throw. The progress stays with the user the Stand was taken from, in the core
+`StandTypePersistentData` of the core Stand power; the taker starts from
+progress of their own. In creative mode the disc stays in the hand, as every
+core Stand disc does.
 
-Stand-disc extraction snapshots only the core `StandTypePersistentData`
-payload and the core `StandAwakening` ownership payload through their public
-`serializeNBT` contracts. A valid direct or thrown restoration first matches
-owner UUID, extraction UUID, Stand ID, item Stand identity, and attachment
-state, then inserts through `StandPowerTransitions`. It reapplies those
-payloads through the public `deserializeNBT`, `StandPower.afterNbtRead`,
-`syncOnUpdate`, and awakening `sync` persistence/synchronization contracts.
-This preserves unlocked skills, ability locks and training, XP, resolve level,
-awakening/control stage, prior-Stand ownership, and fated/canon Stand state
-across save, relog, unload, dimension transfer, and Player clone/death without
-serializing the whole player or whole `StandPower`. Transient stamina,
-cooldowns, resolve counters, and active effects are not part of the extracted
-disc state.
-
-The first valid restore consumes the attachment token, so copied or stale
-discs cannot restore a second time. Authority-bound Stand discs are always
-consumed on success, are returned after a failed throw even in creative mode,
-and cannot invoke the core Stand-disc right-click replacement path. Unbound
-core Stand discs retain the legacy direct insertion and thrown replacement
-behavior.
+Versions before R775 bound such a disc to its owner by the persistent and
+network-synchronized `stand_disc_authority` component and kept that owner's
+`StandTypePersistentData` and `StandAwakening` in the `stand_disc_loss_state`
+serializable attachment. Both are only read from old saves now: the reserve
+made for the owner ends before the disc is used, and at the login the core
+`StandProgression` raises the progress to the kept one, never lowering it, and
+the state is cleared. Neither the whole player nor the whole `StandPower` is
+serialized.
 
 The memory disc uses a persistent and network-synchronized typed item component
 containing only the normalized target UUID, a random extraction UUID, and a
@@ -184,7 +174,11 @@ The full official repository history shows that commit
 The effect is therefore restored with its uncurable status, 50-tick damage
 cadence, cloud particles, healing cancellation, amplifier-selected global
 living-entity overlay, and first-person arm overlay. All 24 exact Melt
-entity-overlay PNGs are active. The common `showGlintOnWhitesnake` config is
+entity-overlay PNGs are active. No release shipped an icon for the effect
+(the BETA-1.1.1 JAR has neither the effect nor `textures/mob_effect/`), so
+`textures/mob_effect/melt_heart_effect.png` is painted for this port (R775):
+an 18x18 heart searing and melting into a puddle of Melt Your Heart's goo, in
+the reds and oranges of the entity overlay and the goo's own palette. The common `showGlintOnWhitesnake` config is
 also registered with its original true default even though the legacy
 renderer never consumed it; only its unregistered synchronization packet
 helpers remain unreachable. The registered empty mixin declaration is
@@ -192,8 +186,8 @@ retained as a Java 21 no-op config through the JAR `MixinConfigs` manifest.
 
 The registered `whitesnake_barrage` event and exact deleted
 `whitesnake_barrage_sound.ogg` are restored from its deletion-parent commit.
-The referenced `pucci_punch2.ogg` is likewise restored byte-for-byte from its
-deletion-parent commit. The Stand OST hook uses seven registered, explicitly
+The referenced `pucci_punch2.ogg` comes from its deletion-parent commit.
+Its original bytes remain in the source archive and the game uses a mono mix. The Stand OST hook uses seven registered, explicitly
 silent variants. The active sound index omits the two clips that are source blocked:
 `whitesnake_ost.ogg` and the combo event's first
 `stand_user/whitesnake_punch_combo.ogg` variant were never published in the
@@ -214,6 +208,8 @@ icon, duplicate `_whitesnake.png`, and donor `fmcui_bg.png` are retained under
 restored byte-for-byte at
 `assets/rotp_whitesnake/textures/gui/fmcui_bg.png`; the current searchable,
 scrolling disguise screen uses its original base and hover button states.
+Since R775 it lays them out as 1.16 did again: 24 pixel slots with each
+creature's head icon, the name on hover, grouped under each mod's name.
 Earlier combo, barrage-cry,
 and predecessor disc-removal clips removed by explicit sound redesigns are
 retained under commit-keyed history archives. No sound event, action,

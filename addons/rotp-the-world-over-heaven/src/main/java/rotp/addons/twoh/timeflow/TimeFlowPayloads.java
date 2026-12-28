@@ -31,24 +31,38 @@ public final class TimeFlowPayloads {
     static final int MAX_EDIT_PART_BYTES = 24 * 1024;
     static final int MAX_STATE_PART_BYTES = 256 * 1024;
     static final int EDIT_IDLE_TICKS = 100;
-    private static final int EDIT_CHOICE_BYTES = MAX_EDIT_PART_BYTES - 64;
+    private static final int EDIT_CHOICE_BYTES = MAX_EDIT_PART_BYTES - 80;
     private static final int ENTITY_CHOICE_BYTES = 17;
     private static final AtomicLong STATE_SEQUENCE = new AtomicLong();
 
     private TimeFlowPayloads() {}
 
-    public record Edit(SessionNonce nonce, int revision, boolean arm, int part, int entityCount, int typeCount,
-            TimeFlowSpec spec) implements CustomPacketPayload {
+    /** What the settings are sent for: a price, the write itself, or an area to place with the crosshair. */
+    public enum Purpose { PREVIEW, WRITE, AIM }
+
+    /** {@code shownSouls}: the price on the page as he presses (WRITE), -1 for none; what costs more by now is not written. */
+    public record Edit(SessionNonce nonce, int revision, Purpose purpose, int part, int entityCount, int typeCount,
+            TimeFlowSpec spec, long shownSouls) implements CustomPacketPayload {
         public static final Type<Edit> TYPE = new Type<>(TheWorldOverHeavenAddon.id("time_flow_edit_v2"));
         public static final StreamCodec<FriendlyByteBuf, Edit> STREAM_CODEC =
                 StreamCodec.of(TimeFlowPayloads::writeEdit, TimeFlowPayloads::readEdit);
 
-        public Edit(SessionNonce nonce, int revision, boolean arm, TimeFlowSpec spec) {
-            this(nonce, revision, arm, 0, spec.entities().size(), spec.types().size(), spec);
+        public Edit(SessionNonce nonce, int revision, Purpose purpose, TimeFlowSpec spec, long shownSouls) {
+            this(nonce, revision, purpose, 0, spec.entities().size(), spec.types().size(), spec, shownSouls);
+        }
+
+        public Edit(SessionNonce nonce, int revision, Purpose purpose, TimeFlowSpec spec) {
+            this(nonce, revision, purpose, spec, -1);
+        }
+
+        public Edit(SessionNonce nonce, int revision, Purpose purpose, int part, int entityCount, int typeCount,
+                TimeFlowSpec spec) {
+            this(nonce, revision, purpose, part, entityCount, typeCount, spec, -1);
         }
 
         public Edit {
-            if (revision < 0 || part < 0 || entityCount < spec.entities().size() || typeCount < spec.types().size()
+            if (revision < 0 || part < 0 || shownSouls < -1 || shownSouls >= 0 && purpose != Purpose.WRITE
+                    || entityCount < spec.entities().size() || typeCount < spec.types().size()
                     || (entityCount != 0 || typeCount != 0) && spec.entities().isEmpty() && spec.types().isEmpty()) {
                 throw new IllegalArgumentException("Invalid time-flow edit fragment");
             }
@@ -93,8 +107,8 @@ public final class TimeFlowPayloads {
                     remaining -= bytes;
                     nextType = null;
                 }
-                return new Edit(edit.nonce(), edit.revision(), edit.arm(), part++, edit.entityCount(), edit.typeCount(),
-                        withChoices(spec, exact, kinds));
+                return new Edit(edit.nonce(), edit.revision(), edit.purpose(), part++, edit.entityCount(), edit.typeCount(),
+                        withChoices(spec, exact, kinds), edit.shownSouls());
             }
         };
     }
@@ -155,10 +169,12 @@ public final class TimeFlowPayloads {
         boolean append(Edit fragment, long now) {
             TimeFlowSpec spec = fragment.spec();
             TimeFlowSpec original = first.spec();
-            if (fragment.part() != nextPart || fragment.arm() != first.arm()
+            if (fragment.part() != nextPart || fragment.purpose() != first.purpose()
+                    || fragment.shownSouls() != first.shownSouls()
                     || fragment.entityCount() != first.entityCount() || fragment.typeCount() != first.typeCount()
                     || spec.scope() != original.scope() || spec.radiusChunks() != original.radiusChunks()
                     || spec.multiplier() != original.multiplier() || spec.thought() != original.thought()
+                    || spec.permanent() != original.permanent()
                     || spec.entities().size() > first.entityCount() - entities.size()
                     || spec.types().size() > first.typeCount() - types.size()
                     || !addUnique(entities, spec.entities()) || !addUnique(types, spec.types())) {
@@ -174,7 +190,8 @@ public final class TimeFlowPayloads {
         }
 
         Edit finish() {
-            return new Edit(first.nonce(), first.revision(), first.arm(), withChoices(first.spec(), entities, types));
+            return new Edit(first.nonce(), first.revision(), first.purpose(), withChoices(first.spec(), entities, types),
+                    first.shownSouls());
         }
     }
 
@@ -188,7 +205,7 @@ public final class TimeFlowPayloads {
     private static TimeFlowSpec withChoices(TimeFlowSpec source, Map<UUID, Boolean> entities,
             Map<ResourceLocation, Boolean> types) {
         return new TimeFlowSpec(source.scope(), source.radiusChunks(), source.multiplier(), source.thought(),
-                entities, types);
+                entities, types, source.permanent());
     }
 
     private static int typeChoiceBytes(ResourceLocation type) {
@@ -206,17 +223,18 @@ public final class TimeFlowPayloads {
         }
         buf.writeUUID(edit.nonce().value());
         buf.writeVarInt(edit.revision());
-        buf.writeBoolean(edit.arm());
+        buf.writeEnum(edit.purpose());
         buf.writeVarInt(edit.part());
         buf.writeVarInt(edit.entityCount());
         buf.writeVarInt(edit.typeCount());
         writeSpec(buf, edit.spec());
+        buf.writeLong(edit.shownSouls());
     }
 
     private static Edit readEdit(FriendlyByteBuf buf) {
         if (buf.readableBytes() > MAX_EDIT_PART_BYTES) throw new DecoderException("Time-flow edit fragment is too large");
-        var edit = new Edit(SessionNonce.from(buf.readUUID()), buf.readVarInt(), buf.readBoolean(), buf.readVarInt(),
-                buf.readVarInt(), buf.readVarInt(), readSpec(buf));
+        var edit = new Edit(SessionNonce.from(buf.readUUID()), buf.readVarInt(), readEnum(buf, Purpose.values()),
+                buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), readSpec(buf), buf.readLong());
         requireEnd(buf);
         return edit;
     }
@@ -232,9 +250,11 @@ public final class TimeFlowPayloads {
         @Override public Type<Stop> type() { return TYPE; }
     }
 
-    public record Reply(int revision, boolean armed, TimeFlowSpec request, Code code, long souls, int ritualTicks) {}
+    /** {@code taken}: whether he now speaks the write, or may aim the area. */
+    public record Reply(int revision, boolean taken, TimeFlowSpec request, Code code, long souls) {}
 
-    public record State(@Nullable SessionNonce nonce, Limits limits, @Nullable TimeFlowSpec armed,
+    /** {@code aimed}: the area he is placing with the crosshair. */
+    public record State(@Nullable SessionNonce nonce, Limits limits, @Nullable TimeFlowSpec aimed,
             @Nullable Reply reply, List<ActiveRow> fields) {
         public State {
             fields = List.copyOf(fields);
@@ -323,6 +343,7 @@ public final class TimeFlowPayloads {
         buf.writeVarInt(spec.radiusChunks());
         buf.writeFloat(spec.multiplier());
         buf.writeEnum(spec.thought());
+        buf.writeBoolean(spec.permanent());
         buf.writeVarInt(spec.entities().size());
         spec.entities().forEach((key, affect) -> {
             buf.writeUUID(key);
@@ -340,9 +361,10 @@ public final class TimeFlowPayloads {
         int radius = buf.readVarInt();
         float multiplier = buf.readFloat();
         var thought = readEnum(buf, TimeFlowSpec.Thought.values());
+        boolean permanent = buf.readBoolean();
         var entities = readChoices(buf, ENTITY_CHOICE_BYTES, input -> input.readUUID());
         var types = readChoices(buf, 2, input -> ResourceLocation.parse(input.readUtf(TimeFlowSpec.MAX_TYPE_ID_LENGTH)));
-        return new TimeFlowSpec(scope, radius, multiplier, thought, entities, types);
+        return new TimeFlowSpec(scope, radius, multiplier, thought, entities, types, permanent);
     }
 
     private static <K> Map<K, Boolean> readChoices(FriendlyByteBuf buf, int minEntryBytes,
@@ -387,17 +409,16 @@ public final class TimeFlowPayloads {
         buf.writeFloat(limits.minimum());
         buf.writeFloat(limits.maximum());
         buf.writeVarInt(limits.absorbedParts());
-        buf.writeBoolean(state.armed() != null);
-        if (state.armed() != null) writeSpec(buf, state.armed());
+        buf.writeBoolean(state.aimed() != null);
+        if (state.aimed() != null) writeSpec(buf, state.aimed());
         buf.writeBoolean(state.reply() != null);
         if (state.reply() != null) {
             Reply reply = state.reply();
             buf.writeVarInt(reply.revision());
-            buf.writeBoolean(reply.armed());
+            buf.writeBoolean(reply.taken());
             writeSpec(buf, reply.request());
             buf.writeEnum(reply.code());
             buf.writeVarLong(reply.souls());
-            buf.writeVarInt(reply.ritualTicks());
         }
         buf.writeVarInt(state.fields().size());
         for (ActiveRow field : state.fields()) {
@@ -416,15 +437,15 @@ public final class TimeFlowPayloads {
         SessionNonce nonce = buf.readBoolean() ? SessionNonce.from(buf.readUUID()) : null;
         var limits = new Limits(buf.readBoolean(), buf.readVarInt(), buf.readBoolean(), buf.readBoolean(),
                 buf.readBoolean(), buf.readFloat(), buf.readFloat(), buf.readVarInt());
-        TimeFlowSpec armed = buf.readBoolean() ? readSpec(buf) : null;
+        TimeFlowSpec aimed = buf.readBoolean() ? readSpec(buf) : null;
         Reply reply = buf.readBoolean() ? new Reply(buf.readVarInt(), buf.readBoolean(), readSpec(buf),
-                readEnum(buf, Code.values()), buf.readVarLong(), buf.readVarInt()) : null;
+                readEnum(buf, Code.values()), buf.readVarLong()) : null;
         int size = readCount(buf, 16);
         var active = new ArrayList<ActiveRow>();
         for (int i = 0; i < size; i++) {
             active.add(new ActiveRow(buf.readUUID(), readSpec(buf), buf.readResourceLocation(),
                     buf.readInt(), buf.readInt(), buf.readBoolean() ? buf.readUUID() : null, buf.readBoolean()));
         }
-        return new State(nonce, limits, armed, reply, active);
+        return new State(nonce, limits, aimed, reply, active);
     }
 }

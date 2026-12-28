@@ -1,4 +1,12 @@
 {
   "stand.rotp_lovers.lovers": "『戀人』",
+  "rotp_lovers.ability.into_entity": "進入生物",
+  "rotp_lovers.ability.retract": "收回替身",
+  "rotp_lovers.config.multiple_damage": "傷害倍數",
+  "rotp_lovers.configuration.title": "戀人設定",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml": "通用設定",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "戀人通用設定",
+  "rotp_lovers.configuration.Lovers Settings": "戀人設定",
+  "rotp_lovers.config.multiple_damage.tooltip": "戀人使用者受到攻擊時，轉給體內有戀人的生物的傷害倍率。",
   "entity.rotp_lovers.lovers": "戀人"
 }

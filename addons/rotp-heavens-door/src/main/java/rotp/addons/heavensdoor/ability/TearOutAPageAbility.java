@@ -1,5 +1,6 @@
 package rotp.addons.heavensdoor.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -19,6 +20,7 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -86,7 +88,8 @@ public final class TearOutAPageAbility
         // 1.16 Action.checkRangeAndTarget answered first: 8 blocks from the
         // Stand, 4 without a line of sight
         if (!ActionTargetRange.isEntityWithinRange(performer, target,
-                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                        * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         String refusal = BookStateService.tearRefusal(user, target);

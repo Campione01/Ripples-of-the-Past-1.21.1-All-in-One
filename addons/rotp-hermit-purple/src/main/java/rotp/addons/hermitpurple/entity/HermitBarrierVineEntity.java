@@ -2,6 +2,7 @@ package rotp.addons.hermitpurple.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
@@ -13,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -135,6 +137,7 @@ public final class HermitBarrierVineEntity
                     || user.distanceToSqr(this)
                             > HermitPurpleSpec.BARRIER_RANGE
                             * HermitPurpleSpec.BARRIER_RANGE
+                            * Mth.square(StandUserSize.stand(user).rangeScale())
                     || !level().hasChunkAt(blockPosition())) {
                 discard();
             }

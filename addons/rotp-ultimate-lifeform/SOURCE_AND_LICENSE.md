@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-ultimate-lifeform`, mod id `rotp_ul`, version `1.0.0-port.30`.
+- Module: `rotp-ultimate-lifeform`, mod id `rotp_ul`, version `1.0.0-port.31`.
 - Original 1.16.5 add-on: `RotP-UltimateLifeform-1.0.jar` (RotP Ultimate Lifeform, mod id `rotp_ul`), by HK47bot, StandoByte, hkelemei; declared license: GNU GPL v3.0; SHA-256 `671F002096136DA9A342CEC1DC3031D2E8A6F47CCDECAA028075F7625D5B3C17`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -46,3 +46,11 @@ packaged at the original particle path. Run
 verify the B8 source archive from the canonical JAR. Exact paths, byte counts,
 adaptation ownership, and hashes are recorded in
 `migration/manifests/legacy-resource-retention.json`.
+
+### Port-authored HUD art (R775)
+
+`assets/rotp_ul/textures/gui/ulf_rims.png` is not from the legacy JAR. It was
+drawn for this port from the core's own R775 bar art: the forged gold that the
+Hamon charge spreads along the rails of the core's thin stamina bar. The energy
+bar itself and the gold of the big bars are the core's pictures. The classic
+look still draws the legacy `ulf_overlay.png`.

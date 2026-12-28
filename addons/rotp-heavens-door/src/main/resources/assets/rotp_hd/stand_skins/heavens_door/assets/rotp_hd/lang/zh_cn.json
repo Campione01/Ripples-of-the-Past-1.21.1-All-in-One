@@ -8,9 +8,11 @@
   "ability.rotp_hd.heavens_door_remove_book": "解除书本",
   "ability.rotp_hd.heavens_door_tear_out_a_page": "撕下一页",
   "ability.rotp_hd.heavens_door_return_pages": "归还一页",
-  "rotp_hd.message.no_owned_book": "范围内没有你拥有的书本目标。",
-  "rotp_hd.message.no_page_to_return": "没有可归还的书页。",
-  "rotp_hd.message.cannot_tear_page": "无法从该目标撕下书页。",
-  "jojo.message.action_condition.no_page": "主手需要持有有效书页。",
-  "rotp_hd.message.book_snapshot": "%1$s | 生命 %2$s/%3$s | 存活 %4$s 秒 | 体型 %5$s x %6$s | 替身 %7$s | 缺失书页 %8$s | 剩余 %9$s 刻"
+  "rotp_hd.message.no_owned_book": "范围内没有被你翻开成书的人",
+  "rotp_hd.message.no_page_to_return": "拿着撕下的书页靠近它原来的主人",
+  "rotp_hd.message.cannot_tear_page": "无法从对方身上撕下书页",
+  "jojo.message.action_condition.no_page": "你需要手持一张书页",
+  "rotp_hd.message.book_snapshot": "%1$s | 生命 %2$s/%3$s | 存活 %4$s 秒 | 体型 %5$s x %6$s | 替身 %7$s | 缺失书页 %8$s | 剩余 %9$s 秒",
+  "subtitles.rotp_hd.rohan_summon": "天堂之门",
+  "subtitles.rotp_hd.heavens_door_write_command": "天堂之门写下了什么"
 }

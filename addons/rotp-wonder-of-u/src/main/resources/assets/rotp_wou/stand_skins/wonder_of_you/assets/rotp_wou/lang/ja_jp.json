@@ -1,0 +1,15 @@
+{
+  "entity.rotp_wou.wonder_of_you": "ワンダー・オブ・U",
+  "entity.rotp_wou.car_projectile": "乗用車",
+  "stand.rotp_wou.wonder_of_you": "ワンダー・オブ・U",
+  "rotp_wou.ability.punch": "打撃",
+  "rotp_wou.ability.heavy_punch": "強打撃",
+  "rotp_wou.ability.heavy_charged": "チャージ強パンチ",
+  "rotp_wou.ability.finisher_punch": "フィニッシャー",
+  "rotp_wou.ability.guard": "ガード",
+  "rotp_wou.ability.calamity_passive": "厄災：受動",
+  "rotp_wou.ability.calamity_active": "厄災：能動",
+  "rotp_wou.ability.calamity_car_attack": "車アタック！？",
+  "rotp_wou.ability.lightning_strike": "落雷",
+  "rotp_wou.ability.explosion": "爆発"
+}

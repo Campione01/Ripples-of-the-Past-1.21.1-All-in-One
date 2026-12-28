@@ -14,6 +14,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -32,7 +33,7 @@ public final class CuriosSlotOverwriteGameTests {
         var position = helper.absolutePos(new BlockPos(1, 2, 1)).getCenter();
         player.setPos(position.x, position.y, position.z);
         try {
-            boolean loaded = CuriosSlotOverwrites.loaded();
+            boolean loaded = ModList.get().isLoaded("curios");
             boolean offered = OverwriteDefinitions.current().operation(CuriosSlotOverwrites.ID) != null;
             helper.assertTrue(offered == loaded, "Curios slot operation availability disagrees with mod loading");
             if (loaded) {
@@ -54,6 +55,12 @@ public final class CuriosSlotOverwriteGameTests {
     private static final class Present {
         private static final String SLOT = "twoh_fixture";
 
+        private static void preview(GameTestHelper helper, ServerPlayer player, int current, int delta, int after) {
+            var view = CuriosSlotOverwrites.slots(player).stream().filter(row -> SLOT.equals(row.id())).findFirst().orElseThrow();
+            helper.assertValueEqual(view.count(), current, "Current slots");
+            helper.assertValueEqual(view.after(delta), after, "Slots after writing " + delta + " over " + current);
+        }
+
         private static void check(GameTestHelper helper, ServerPlayer player) {
             var inventory = CuriosApi.getCuriosInventory(player).orElseThrow();
             helper.assertTrue(Set.copyOf(CuriosSlotOverwrites.slotIds()).equals(CuriosApi.getSlots(false).keySet())
@@ -63,6 +70,13 @@ public final class CuriosSlotOverwriteGameTests {
                             .collect(Collectors.toSet()).equals(inventory.getCurios().keySet()),
                     "Target catalogue does not match its Curios inventory");
             var slot = inventory.getStacksHandler(SLOT).orElseThrow();
+            preview(helper, player, 1, 1, 2);
+            CuriosSlotOverwrites.attach(player, SLOT, 1);
+            preview(helper, player, 2, 1, 2);
+            preview(helper, player, 2, 2, 3);
+            CuriosSlotOverwrites.attach(player, SLOT, 2);
+            preview(helper, player, 3, 0, 1);
+            CuriosSlotOverwrites.detach(player, SLOT);
             var nativeId = ResourceLocation.fromNamespaceAndPath("rotp_twoh", "test_native_slot_modifier");
             var nativeModifier = new AttributeModifier(nativeId, 2, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL);
             slot.addPermanentModifier(nativeModifier);

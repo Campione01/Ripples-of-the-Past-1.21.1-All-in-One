@@ -22,12 +22,12 @@ import rotp.addons.twoh.overwrite.IndividualTimeOverwrite;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteAvailability;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
+import rotp.addons.twoh.overwrite.OverwriteCost;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.individualtime.IndividualTimePolicy;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
-import rotp.addons.twoh.overwrite.revive.ReviveSnapshot;
 import rotp.core.powersystem.PowerClass;
 
 /**
@@ -72,6 +72,7 @@ public final class TwohIndividualTimeWritableGameTests {
         var author = author(helper);
         var definition = definition(helper);
         var golem = helper.spawnWithNoFreeWill(EntityType.IRON_GOLEM, new BlockPos(2, 1, 2));
+        TwohTestIsolation.of(helper).guard(golem);
         for (double rate : new double[] {0.25, 2.5}) {
             var quote = quoteTarget(author, golem, rate);
             helper.assertTrue(quote.code() == Code.OK && quote.cost() > 0,
@@ -197,7 +198,7 @@ public final class TwohIndividualTimeWritableGameTests {
             for (double rate : new double[] {0.5, 1, 2}) {
                 helper.assertValueEqual(IndividualTimeOverwrite.check(author, friend, rate), Code.OK,
                         "D02 a player held at x1/4 was refused x" + rate + " where players cannot be harmed");
-                helper.assertTrue(LivingOverwriteHandlers.beneficial(friend, definition, "", rate),
+                helper.assertTrue(LivingOverwriteHandlers.beneficial(author, friend, definition, "", rate),
                         "D02 x" + rate + " on a player held at x1/4 was told as a harm");
                 helper.assertTrue(LivingOverwriteHandlers.valid(author, friend, definition, "", rate, null),
                         "D02 the living gate refused x" + rate + " on a player held at x1/4 where players cannot be harmed");
@@ -228,7 +229,7 @@ public final class TwohIndividualTimeWritableGameTests {
             server.setPvpAllowed(false);
             helper.assertValueEqual(IndividualTimeOverwrite.check(author, friend, 0.5), Code.PVP_OFF,
                     "D02 a player whose clock nobody wrote was offered x1/2 where players cannot be harmed");
-            helper.assertTrue(!LivingOverwriteHandlers.beneficial(friend, definition, "", 0.5),
+            helper.assertTrue(!LivingOverwriteHandlers.beneficial(author, friend, definition, "", 0.5),
                     "D02 x1/2 on a player whose clock nobody wrote was not told as a harm");
             server.setPvpAllowed(true);
             helper.assertValueEqual(IndividualTimeOverwrite.check(author, friend, 0.5), Code.OK,
@@ -239,7 +240,7 @@ public final class TwohIndividualTimeWritableGameTests {
                 server.setPvpAllowed(true);
                 helper.assertValueEqual(IndividualTimeOverwrite.check(author, friend, rate), Code.OK,
                         "D02 a player held at x2 was refused x" + rate + " where players can be harmed");
-                helper.assertTrue(!LivingOverwriteHandlers.beneficial(friend, definition, "", rate),
+                helper.assertTrue(!LivingOverwriteHandlers.beneficial(author, friend, definition, "", rate),
                         "D02 x" + rate + " on a player held at x2 was not told as a harm");
                 helper.assertTrue(LivingOverwriteHandlers.valid(author, friend, definition, "", rate, null),
                         "D02 the living gate refused x" + rate + " on a player held at x2 where players can be harmed");
@@ -443,7 +444,7 @@ public final class TwohIndividualTimeWritableGameTests {
     /** What the page's facts of the target say of the order, with the runtime's own reading of whether it is a harm. */
     private static Code factsCheck(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition, double rate) {
         return OverwriteAvailability.check(definition, TwohOverwriteView.facts(author, TargetKind.CROSSHAIR, target).availability(),
-                TwohOverwriteView.rules(), rate, "", "", LivingOverwriteHandlers.beneficial(target, definition, "", rate));
+                TwohOverwriteView.rules(), rate, "", "", LivingOverwriteHandlers.beneficial(author, target, definition, "", rate));
     }
 
     private static void restore(GameTestHelper helper, LivingEntity target) {
@@ -460,15 +461,17 @@ public final class TwohIndividualTimeWritableGameTests {
     private static void pricedAs(GameTestHelper helper, ServerPlayer author, LivingEntity target,
             OverwriteOperationDefinition definition, double rate, boolean beneficial, String what, TwohOverwriteRuntime.Check quote) {
         var formula = TwohOverwriteView.cost();
-        var kind = TwohOverwriteView.livingKind(ReviveSnapshot.kindBitsOf(target));
-        double base = definition.optionBaseCost("");
+        var kind = TwohOverwriteView.livingKind(author, target);
+        double base = definition.optionBaseCost("")
+                * OverwriteCost.timeFactor(IndividualTimeOverwrite.durationTicks(author, target, rate), target != author);
         long asBenefit = IndividualTimePolicy.price(formula, base, rate, formula.livingFactor(kind, target.getMaxHealth(), true), 1.0,
                 TwohOverwriteView.multiplier());
         long asHarm = IndividualTimePolicy.price(formula, base, rate, formula.livingFactor(kind, target.getMaxHealth(), false), 1.0,
                 TwohOverwriteView.multiplier());
-        helper.assertTrue(asBenefit != asHarm, "D02_PREMISE: " + what + " costs the same as a benefit and as a harm: " + asBenefit);
+        helper.assertTrue(target == author ? asBenefit == asHarm : asBenefit != asHarm,
+                "D02_PREMISE: " + what + " costs " + asBenefit + " as a benefit and " + asHarm + " as a harm");
         helper.assertTrue(quote.code() == Code.OK, "D02 " + what + " was refused: " + quote);
-        helper.assertTrue(LivingOverwriteHandlers.beneficial(target, definition, "", rate) == beneficial,
+        helper.assertTrue(LivingOverwriteHandlers.beneficial(author, target, definition, "", rate) == beneficial,
                 "D02 the gate did not read " + what + " as " + (beneficial ? "a benefit" : "a harm"));
         helper.assertTrue(quote.cost() == (beneficial ? asBenefit : asHarm),
                 "D02 " + what + " was priced " + quote.cost() + ", not as the " + (beneficial ? "benefit " + asBenefit : "harm " + asHarm)
@@ -480,12 +483,12 @@ public final class TwohIndividualTimeWritableGameTests {
     }
 
     private static TwohOverwriteRuntime.Check quoteSelf(ServerPlayer author, double rate) {
-        return TwohOverwriteRuntime.check(author, new TwohOverwriteRuntime.Bound(TargetKind.SELF, null, false),
+        return TwohOverwriteChecks.check(author, new TwohOverwriteRuntime.Bound(TargetKind.SELF, null, false),
                 new TwohOverwriteOrder(IndividualTimePolicy.ID, TargetMode.SELF, rate, "", "", false, null));
     }
 
     private static TwohOverwriteRuntime.Check quoteTarget(ServerPlayer author, LivingEntity target, double rate) {
-        return TwohOverwriteRuntime.check(author, new TwohOverwriteRuntime.Bound(TargetKind.CROSSHAIR, target.getUUID(), false),
+        return TwohOverwriteChecks.check(author, new TwohOverwriteRuntime.Bound(TargetKind.CROSSHAIR, target.getUUID(), false),
                 new TwohOverwriteOrder(IndividualTimePolicy.ID, TargetMode.CROSSHAIR, rate, "", "", false, null));
     }
 }

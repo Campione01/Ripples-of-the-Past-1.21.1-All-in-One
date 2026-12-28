@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "rotp_d4c:item/desert_rumor_map"
+  }
+}

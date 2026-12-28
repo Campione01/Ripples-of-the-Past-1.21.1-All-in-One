@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-vampire-climb`, mod id `rotp_vamp_climb`, version `1.0.1-port.7`.
+- Module: `rotp-vampire-climb`, mod id `rotp_vamp_climb`, version `1.0.1-port.8`.
 - Original 1.16.5 add-on: `RotP-吸血鬼爬墙-1.16.5-1.0.1.jar` (RotP 吸血鬼爬墙, mod id `rotp_vamp_climb`), by Weever; declared license: GNU GPL v3.0; SHA-256 `671A62D7B51E75DDDD3D05AF757A9D5C0F136ABDE7C1F058E1ABB8F3CDA709A6`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-10); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -35,5 +35,10 @@ VampireClimbClientEvents.clientSetup
 registers the layer, and
 VampireClimbArmLayer.render
 draws it for the visible, non-spectator local player while wall climbing with
-both hands empty. This replaces the donor's reflected private-renderer path
-without reflection, a mixin, or a renderer takeover.
+both hands empty, and only while the climb can go on, so a climb action the
+client still holds after the climb ended draws nothing. This replaces the
+donor's reflected private-renderer path without reflection, a mixin, or a
+renderer takeover. As in the donor, the arm
+stands where vanilla draws a bare arm on the off side: the layer undoes the
+main arm's place, takes the off side's, and has the core draw the user's own
+off arm there, with its worn sleeve and arm layers.

@@ -1,3 +1,4 @@
 {
-  "rotp_vamp_climb.ability.vampirism_wall_climb": "Лазание по стенам"
+  "rotp_vamp_climb.ability.vampirism_wall_climb": "Лазание по стенам",
+  "jojo.message.action_condition.wall": "Требуется стена"
 }

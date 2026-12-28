@@ -1,0 +1,23 @@
+{
+  "block.tjojo.stand_arrow_alloy_block": "Блок сплаву Стріли Станду",
+  "block.tjojo.stand_arrow_alloy_block.tooltip": "Можна використовувати як основу маяка",
+  "item.tjojo.stand_arrow_alloy_nugget": "Самородок сплаву Стріли Станду",
+  "block.tjojo.meteor_block": "Блок метеорита",
+  "block.tjojo.meteor_block.tooltip": "Можна використовувати як основу маяка",
+  "item.tjojo.meteor_ingot": "Злиток метеорита",
+  "item.tjojo.meteor_nugget": "Самородок метеорита",
+  "block.tjojo.molten_stand_arrow_alloy": "Розплавлений сплав Стріли Станду",
+  "fluid_type.tjojo.molten_stand_arrow_alloy": "Розплавлений сплав Стріли Станду",
+  "item.tjojo.molten_stand_arrow_alloy_bucket": "Відро розплавленого сплаву Стріли Станду",
+  "block.tjojo.molten_meteor": "Розплавлений метеорит",
+  "fluid_type.tjojo.molten_meteor": "Розплавлений метеорит",
+  "item.tjojo.molten_meteor_bucket": "Відро розплавленого метеорита",
+  "material.tjojo.stand_arrow_alloy": "Сплав Стріли Станду",
+  "material.tjojo.meteor": "Метеорит",
+  "modifier.tjojo.stando_arrow": "Стріла Станду",
+  "modifier.tjojo.stando_arrow.flavor": "Чи вірите ви у гравітацію?",
+  "modifier.tjojo.stando_arrow.description": "Удар цим інструментом може надати цілі Станд.",
+  "modifier.tjojo.meteor_virus": "Метеоритний вірус",
+  "modifier.tjojo.meteor_virus.flavor": "Із Гренландії",
+  "modifier.tjojo.meteor_virus.description": "Неочищений, передає вірус жертві"
+}

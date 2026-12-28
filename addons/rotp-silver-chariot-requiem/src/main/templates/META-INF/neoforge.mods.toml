@@ -6,8 +6,8 @@ license="GNU GPL v3.0"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="Babelmoth, TheDoGGy"
-credits="Babelmoth, TheDoGGy, StandoByte"
+authors="Babelmoth, TheDoGGyS"
+credits="Babelmoth, TheDoGGyS, StandoByte"
 description='''${mod_description}
 
 This replacement module merges the Silver Chariot Requiem slices from
@@ -35,3 +35,6 @@ type="required"
 versionRange="[${core_mod_version}]"
 ordering="AFTER"
 side="BOTH"
+
+[modproperties.${mod_id}]
+"standAuthor_rotp_nextalbum:silver_chariot_requiem"="Babelmoth, TheDoGGyS"

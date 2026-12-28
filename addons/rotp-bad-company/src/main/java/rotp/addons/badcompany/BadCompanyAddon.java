@@ -25,12 +25,14 @@ import rotp.addons.badcompany.entity.BadCompanyBulletEntity;
 import rotp.addons.badcompany.entity.BadCompanyHelicopterEntity;
 import rotp.addons.badcompany.entity.BadCompanyMineEntity;
 import rotp.addons.badcompany.entity.BadCompanyMissileEntity;
+import rotp.addons.badcompany.entity.BadCompanyOrders;
 import rotp.addons.badcompany.entity.BadCompanySoldierEntity;
 import rotp.addons.badcompany.entity.BadCompanyStandEntity;
 import rotp.addons.badcompany.entity.BadCompanyTankEntity;
 import rotp.addons.badcompany.network.BadCompanySelectionPayloads;
 import rotp.addons.badcompany.stand.BadCompanyStandType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.effect.MobEffect;
@@ -67,6 +69,15 @@ public final class BadCompanyAddon {
             ATTACHMENT_TYPES.register(
                     "recalled_mines",
                     () -> AttachmentType.builder(() -> new BadCompanyStandEntity.RecalledMines()).build());
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<BadCompanyOrders>> BAD_COMPANY_ORDERS =
+            ATTACHMENT_TYPES.register("bad_company_orders", () -> AttachmentType.builder(() -> BadCompanyOrders.DEFAULT)
+                    .serialize(BadCompanyOrders.CODEC).copyOnDeath()
+                    .sync((holder, player) -> holder == player, ByteBufCodecs.fromCodec(BadCompanyOrders.CODEC))
+                    .build());
+    // mobGriefing is a server rule. The owner's command HUD needs it even while the Stand is away.
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<Boolean>> MISSILE_MODE_ALLOWED =
+            ATTACHMENT_TYPES.register("missile_mode_allowed", () -> AttachmentType.builder(() -> true)
+                    .sync((holder, player) -> holder == player, ByteBufCodecs.BOOL).build());
     public static final DeferredRegister<StandType> STAND_TYPES =
             DeferredRegister.create(
                     JojoRegistries.DEFAULT_STANDS_REG, MOD_ID);

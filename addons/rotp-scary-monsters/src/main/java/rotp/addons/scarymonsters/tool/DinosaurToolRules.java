@@ -64,18 +64,25 @@ public final class DinosaurToolRules {
     }
 
     public static Optional<ToolRefusal> refusal(ItemStack stack) {
+        boolean home = hostsAnubis(stack);
         return firstRefusal(reason -> switch (reason) {
             case EMPTY_HAND -> stack.isEmpty();
-            case BLOCK_ITEM -> stack.getItem() instanceof BlockItem;
-            case NO_DURABILITY -> !stack.has(DataComponents.MAX_DAMAGE) || !stack.has(DataComponents.DAMAGE);
-            case UNBREAKABLE -> stack.has(DataComponents.UNBREAKABLE);
-            case MOD_MANAGED -> customDurability(stack.getItem().getClass());
-            case ENCHANTED -> enchanted(stack);
+            case BLOCK_ITEM -> !home && stack.getItem() instanceof BlockItem;
+            case NO_DURABILITY -> !home && (!stack.has(DataComponents.MAX_DAMAGE) || !stack.has(DataComponents.DAMAGE));
+            case UNBREAKABLE -> !home && stack.has(DataComponents.UNBREAKABLE);
+            case MOD_MANAGED -> !home && customDurability(stack.getItem().getClass());
+            case ENCHANTED -> !home && enchanted(stack);
             case ALREADY -> DinosaurTools.isDinosaurized(stack);
-            case BLACKLISTED -> ObjectRules.neverDinosaurify(stack) || ScaryInfections.isCorpsePart(stack)
+            case BLACKLISTED -> ObjectRules.neverDinosaurify(home ? rotp.addons.anubis.dwelling.Dwellings.plainCopyOf(stack) : stack)
+                    || ScaryInfections.isCorpsePart(stack)
                     || BuiltInRegistries.ITEM.getKey(stack.getItem()).equals(ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_replica"));
             case CAP_FULL, NOT_YOURS -> false;
         });
+    }
+
+    static boolean hostsAnubis(ItemStack stack) {
+        var mods = net.neoforged.fml.ModList.get();
+        return mods != null && mods.isLoaded("rotp_anubis") && rotp.addons.anubis.api.Dwelling.of(stack) != null;
     }
 
     static Optional<ToolRefusal> firstRefusal(Predicate<ToolRefusal> fails) {

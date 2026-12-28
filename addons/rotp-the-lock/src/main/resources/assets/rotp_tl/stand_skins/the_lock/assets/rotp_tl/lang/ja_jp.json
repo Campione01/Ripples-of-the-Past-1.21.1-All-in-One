@@ -1,0 +1,8 @@
+{
+  "entity.rotp_tl.the_lock": "ザ・ロック",
+  "stand.rotp_tl.the_lock": "ザ・ロック",
+  "item.rotp_tl.the_lock": "ザ・ロック",
+  "rotp_tl.ability.the_lock_set_lock": "錠前をかける",
+  "rotp_tl.ability.the_lock_remove_lock": "錠前を外す",
+  "rotp_tl.ability.the_lock_check_target": "相手を調べる"
+}

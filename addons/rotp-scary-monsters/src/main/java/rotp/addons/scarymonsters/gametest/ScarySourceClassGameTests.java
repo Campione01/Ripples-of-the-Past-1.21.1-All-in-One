@@ -48,6 +48,9 @@ public final class ScarySourceClassGameTests {
                 block(h, placed, Blocks.CHEST, EnumSet.of(SourceClass.CONTAINER));
                 // a barrel is also the fisherman's job site
                 block(h, placed, Blocks.BARREL, EnumSet.of(SourceClass.CONTAINER, SourceClass.WORKSTATION));
+                // A sealed block answers no machine, as this barrel does when it is asked as stone, but it still holds things.
+                Set<SourceClass> shut = SourceClasses.ofBlock(h.getLevel(), placed.getLast(), Blocks.STONE.defaultBlockState());
+                h.assertTrue(shut.equals(EnumSet.of(SourceClass.CONTAINER)), "A barrel without an item handler is in " + shut);
                 block(h, placed, Blocks.WHITE_BED, EnumSet.of(SourceClass.SLEEPABLE));
                 block(h, placed, Blocks.LANTERN, EnumSet.of(SourceClass.LIGHT));
                 // the coordinator's light rule: an unlit furnace is fire only (forge_spino's), a lamp that is off a light

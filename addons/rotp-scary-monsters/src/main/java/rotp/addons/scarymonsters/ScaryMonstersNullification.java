@@ -25,10 +25,11 @@ public final class ScaryMonstersNullification {
         for (LivingEntity target : targets) {
             endPendingInfection(event, target);
             if (target instanceof ServerPlayer player && event.isContact()) releaseCaptive(event, player);
-            if (!event.isCastersOwn(target)) {
+            if (target == event.getTarget() || !event.isCastersOwn(target)) {
                 ScaryMonstersService.endKnockdown(target);
                 target.removeEffect(ScaryMonstersAddon.BLEEDING);
-                if (target instanceof ServerPlayer player) {
+                // A freed target's forms and vision are its own.
+                if (target != event.getTarget() && target instanceof ServerPlayer player) {
                     ScaryMonstersService.disableDinosaurForm(player, true);
                     ScaryMonstersService.disableDragonForm(player);
                     ScaryMonstersService.disableDynamicVision(player);
@@ -37,6 +38,7 @@ public final class ScaryMonstersNullification {
         }
         for (ScaryDinosaurEntity dinosaur : level.getEntitiesOfClass(ScaryDinosaurEntity.class, event.getRegion(),
                 candidate -> candidate.isAlive() && event.isInRange(candidate) && !candidate.isPlayerControlled()
+                        && (!event.sparesHelp() || candidate.getPossessedPlayerUuid() != null)
                         && !event.isCaster(candidate.getOwnerUuid()))) {
             CreatureDisguise.reveal(dinosaur);
             SourcePose.reveal(dinosaur);

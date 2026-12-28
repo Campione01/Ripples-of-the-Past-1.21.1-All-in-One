@@ -9,4 +9,9 @@ public final class BastetEntity extends StandEntity {
     public BastetEntity(EntityType<? extends BastetEntity> type, Level level) {
         super(type, level);
     }
+
+    @Override
+    public boolean canHoldItems() {
+        return false;
+    }
 }

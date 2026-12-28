@@ -25,7 +25,7 @@ public final class BallBreakerClient {
         }
         float alpha = stand.clientStuff.getAlpha(stand, 1);
         int sparks = BallBreakerAura.sparkCount(SpinConfig.BALL_BREAKER_AURA_SPARKS.get(), alpha);
-        double radius = SpinConfig.BALL_BREAKER_AURA_RADIUS.get();
+        double radius = SpinConfig.BALL_BREAKER_AURA_RADIUS.get() * stand.getScale();
         double height = BallBreakerAura.verticalRadius(stand.getBbHeight(), radius);
         RandomSource random = stand.getRandom();
         for (int i = 0; i < sparks; i++) {

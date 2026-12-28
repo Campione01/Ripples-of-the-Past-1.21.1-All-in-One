@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "jojo_ripples:pillarman",
+    {
+      "id": "rotp_ul:ultimate_lifeform",
+      "required": false
+    }
+  ]
+}

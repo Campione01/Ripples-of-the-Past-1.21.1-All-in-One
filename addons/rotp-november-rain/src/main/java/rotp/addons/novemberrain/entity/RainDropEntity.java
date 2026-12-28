@@ -1,31 +1,31 @@
 package rotp.addons.novemberrain.entity;
 
 import rotp.core.powersystem.standpower.entity.StandEntity;
-import rotp.core.util.functions.JojoModUtil;
 
 import rotp.addons.novemberrain.NovemberRainAddon;
+import rotp.addons.novemberrain.ability.RainBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.syncher.SynchedEntityData;
-import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.ThrowableProjectile;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /**
- * The remake's rain_drop (RainDropEntity): a throwable without gravity that lives 20 ticks, hurts the first entity it
- * meets that is neither its thrower nor a Stand, and breaks a block it meets whose hardness is 10 or less (with drops)
- * where the server lets its thrower break it (the core's block-breaking game rule and JojoModUtil.canEntityDestroy; the
- * remake asked neither).
+ * The remake's rain_drop (RainDropEntity): a throwable without gravity that lives 20 ticks and hurts the first entity it
+ * meets that is neither its thrower nor a Stand. A block it meets takes ordinary rain's damage (RainBlocks.dropHit): a
+ * dry sponge is soaked, a single slab shatters with its drop where the server lets the thrower break it, anything else
+ * stays (the remake broke any block of hardness 10 or less; only the rain thread digs now).
  */
 public class RainDropEntity extends ThrowableProjectile {
     public static final float DEFAULT_DAMAGE = 3.5F;
-    public static final float MAX_BLOCK_HARDNESS = 10.0F;
     public static final int LIFETIME_TICKS = 20;
 
     private float damage = DEFAULT_DAMAGE;
@@ -56,6 +56,10 @@ public class RainDropEntity extends ThrowableProjectile {
         if (level().isClientSide()) {
             return;
         }
+        if (hitsWaterFirst(result.getLocation())) {
+            discard();
+            return;
+        }
         if (result.getType() == HitResult.Type.ENTITY) {
             Entity target = ((EntityHitResult) result).getEntity();
             Entity owner = getOwner();
@@ -66,21 +70,26 @@ public class RainDropEntity extends ThrowableProjectile {
         }
         else if (result.getType() == HitResult.Type.BLOCK) {
             BlockPos pos = ((BlockHitResult) result).getBlockPos();
-            BlockState state = level().getBlockState(pos);
-            float blockHardness = state.getDestroySpeed(level(), pos);
-            if (blockHardness != -1.0F && blockHardness <= MAX_BLOCK_HARDNESS
-                    && level() instanceof ServerLevel serverLevel && getOwner() instanceof LivingEntity thrower
-                    && JojoModUtil.canEntityDestroy(serverLevel, pos, state, thrower)) {
-                level().destroyBlock(pos, true);
+            if (getOwner() instanceof LivingEntity thrower) {
+                RainBlocks.dropHit(level(), pos, this, thrower);
             }
             discard();
         }
     }
 
+    private boolean hitsWaterFirst(Vec3 end) {
+        BlockHitResult first = level().clip(new ClipContext(position(), end,
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.WATER, this));
+        return first.getType() == HitResult.Type.BLOCK
+                && level().getFluidState(first.getBlockPos()).is(FluidTags.WATER)
+                && first.getLocation().distanceToSqr(position()) < end.distanceToSqr(position());
+    }
+
     @Override
     public void tick() {
+        boolean crossedWater = !level().isClientSide() && hitsWaterFirst(position().add(getDeltaMovement()));
         super.tick();
-        if (tickCount > LIFETIME_TICKS) {
+        if (crossedWater || tickCount > LIFETIME_TICKS) {
             discard();
         }
     }

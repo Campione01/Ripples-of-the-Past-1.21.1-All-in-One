@@ -8,7 +8,6 @@
   "effect.rejojo.slowburn": "Quemadura lenta",
   "rejojo.configuration.title": "Configuración de Ripples of the Past Reworked",
   "rejojo.configuration.Ripples of the Past Reworked": "Reworked",
-  "rejojo.configuration.Ripples of the Past Reworked.tooltip": "Ajustes de Ripples of the Past Reworked.",
   "rejojo.config.enableTSResolve": "Recompensa de determinación",
   "rejojo.config.enableTSResolve.tooltip": "Activa las recompensas de determinación de The World por cada tick y al final del tiempo detenido. Las recompensas de la apisonadora y de los cuchillos múltiples son independientes.",
   "rejojo.config.enableNewTSIcons": "Iconos propios por Stand",

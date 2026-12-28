@@ -5,6 +5,7 @@ import java.util.Optional;
 import rotp.addons.diverdown.entity.DiverDownStandEntity;
 import rotp.addons.diverdown.state.DiverDownAuthority;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -45,6 +46,12 @@ public final class DiverDownTargeting {
             ResourceLocation.withDefaultNamespace("creative_mode_block_range");
 
     private DiverDownTargeting() {}
+
+    static double range(Entity aiming) {
+        return aiming instanceof LivingEntity living
+                ? RANGE * StandUserSize.stand(living).reachScale()
+                : RANGE;
+    }
 
     public static LivingEntity living(
             LivingEntity owner,
@@ -103,7 +110,7 @@ public final class DiverDownTargeting {
             LivingEntity owner, DiverDownStandEntity stand, Entity aimer, boolean wallsHideEntities) {
         Vec3 start = aimer.getEyePosition();
         Vec3 fullEnd = start.add(
-                aimer.getLookAngle().scale(aimer == stand ? standReach(stand) : RANGE));
+                aimer.getLookAngle().scale(aimer == stand ? standReach(stand) : range(aimer)));
         BlockHitResult blockHit = owner.level().clip(
                 new ClipContext(
                         start,
@@ -368,7 +375,7 @@ public final class DiverDownTargeting {
     public static HitResult firstHit(
             Entity aiming, DiverDownStandEntity stand) {
         Vec3 start = aiming.getEyePosition();
-        Vec3 fullEnd = start.add(aiming.getLookAngle().scale(RANGE));
+        Vec3 fullEnd = start.add(aiming.getLookAngle().scale(range(aiming)));
         BlockHitResult blockHit = aiming.level().clip(new ClipContext(
                 start,
                 fullEnd,
@@ -396,7 +403,7 @@ public final class DiverDownTargeting {
 
     public static BlockHitResult block(Entity aiming) {
         Vec3 start = aiming.getEyePosition();
-        Vec3 end = start.add(aiming.getLookAngle().scale(RANGE));
+        Vec3 end = start.add(aiming.getLookAngle().scale(range(aiming)));
         return aiming.level().clip(new ClipContext(
                 start,
                 end,

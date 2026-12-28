@@ -28,15 +28,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import rotp.addons.spin.SpinAddon;
-import rotp.addons.spin.ability.SpinLessonAbilities;
 import rotp.addons.spin.ability.SpinMountDash;
 import rotp.addons.spin.ability.SpinScan;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.power.SpinPage.SkillStatus;
 import rotp.core.powersystem.Power;
-import rotp.core.powersystem.PowerClass;
-import rotp.core.powersystem.entityaction.ActionPhase;
-import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -60,12 +56,10 @@ public final class SpinData extends PlayerPowerData {
     private boolean migratedClaimPending;
     private Overwrite overwrite = Overwrite.NONE;
     private long handFrameUntil;
-    private int handFrameDuration;
     private int gallopHalfTicks, slowTicks;
     private double horseSpeed, horseX, horseZ;
     private Entity lastHorse;
     private long detourUntil;
-    private int detourDuration;
     private final Map<String, Cooldown> cooldowns = new HashMap<>();
     private float syncedEnergy, syncedMax, syncedCost;
     private int syncedLesson = SpinLessons.FIRST;
@@ -75,7 +69,6 @@ public final class SpinData extends PlayerPowerData {
     private int syncedSkillFlags = LESSONS_ACTIVE;
     private long syncedSealedSkills;
     private PracticeRequirements syncedPractice = new PracticeRequirements(0, 0, 0, 0);
-    private Progress syncedProgress = new Progress(0, 0, false, 0, 0, 0, 0);
 
     public SpinData() {
         super(SpinAddon.SPIN.get());
@@ -248,10 +241,7 @@ public final class SpinData extends PlayerPowerData {
 
     public static void onLogin(ServerPlayer user) {
         if (!SpinConfig.AUTO_CLAIM_MIGRATED_SKILLS.get() || !SpinConfig.LESSONS_ENABLED.get()) return;
-        of(user).filter(data -> data.migratedClaimPending).ifPresent(data -> {
-            int count = data.claimEligible(user, true);
-            if (count > 0) user.sendSystemMessage(Component.translatable("commands.rotp_spin.spinskills.learned_all", count));
-        });
+        of(user).filter(data -> data.migratedClaimPending).ifPresent(data -> data.claimEligible(user, true));
     }
 
     public Overwrite overwrite() { return overwrite; }
@@ -276,7 +266,6 @@ public final class SpinData extends PlayerPowerData {
     public float displayCost() { return syncedCost; }
     public int displayChargeTicks() { return syncedChargeTicks; }
     public float displayChippedMax() { return syncedChippedMax; }
-    public Progress displayProgress() { return syncedProgress; }
 
     public static boolean hasEnergy(LivingEntity user, float amount) {
         return Float.isFinite(amount) && (amount <= 0.0F
@@ -307,7 +296,7 @@ public final class SpinData extends PlayerPowerData {
         tickHorseback(user);
         if ((int) Math.floor(state.get()) != (int) Math.floor(syncedEnergy)
                 || max != syncedMax || cost != syncedCost || effectiveLesson() != syncedLesson || skillFlags(user) != syncedSkillFlags
-                || !PracticeRequirements.current().equals(syncedPractice) || !progressFor(user).equals(syncedProgress)) {
+                || !PracticeRequirements.current().equals(syncedPractice)) {
             syncToPlayer(user);
         }
     }
@@ -433,7 +422,6 @@ public final class SpinData extends PlayerPowerData {
 
     public void frameGoldenRectangle(long time, int duration) {
         handFrameUntil = SpinGolden.handFrameUntil(time, duration);
-        handFrameDuration = duration;
     }
 
     public boolean hasHandFrame(long time) {
@@ -523,7 +511,6 @@ public final class SpinData extends PlayerPowerData {
         if (data == null || !data.hasGallopSuperSpin()) return;
         int capacity = SpinConfig.SUPER_SPIN_GALLOP_TICKS.get() * 2;
         data.gallopHalfTicks = capacity - Math.round(capacity * fraction);
-        data.syncToPlayer(player);
     }
 
     public float gallopProgress() {
@@ -540,22 +527,6 @@ public final class SpinData extends PlayerPowerData {
                 && (overwrite.lessonDelta() >= 0 || effectiveLesson() >= 4);
     }
 
-    private Progress progressFor(ServerPlayer user) {
-        long time = user.level().getGameTime();
-        int lesson = effectiveLesson();
-        boolean framed = lesson >= 4 && hasHandFrame(time);
-        boolean detour = hasDetourSpin(time);
-        boolean natural = lesson >= 4 && naturallyCalibrated(user.level(), user, lesson);
-        float gallop = lesson >= 4 && !isSealed(user, SpinSkill.SUPER_SPIN) ? gallopProgress() : 0;
-        int hold = SpinConfig.HAND_FRAME_HOLD_TICKS.get();
-        var action = LivingComponentAction.getCurEntityAction(user, PowerClass.PLAYER_POWER);
-        float charge = lesson >= 4 && action instanceof SpinLessonAbilities.GoldenFrame.FrameAction frame
-                && !frame.isOver() && frame.getPhase() == ActionPhase.PERFORM && frame.getPhaseTick() < hold
-                ? frame.getPhaseTick() / (float) hold : 0;
-        return new Progress(gallop, charge, natural, framed ? handFrameUntil : 0, framed ? handFrameDuration : 0,
-                detour ? detourUntil : 0, detour ? detourDuration : 0);
-    }
-
     private static boolean healthy(AbstractHorse horse) {
         return SpinSuperSpin.isHealthy(horse.getHealth(), horse.getMaxHealth(), SpinConfig.SUPER_SPIN_HORSE_MIN_HEALTH.get());
     }
@@ -569,7 +540,6 @@ public final class SpinData extends PlayerPowerData {
                 SpinConfig.SUPER_SPIN_DETOUR_RANGE.get())) return false;
         int duration = SpinConfig.SUPER_SPIN_DETOUR_DURATION_TICKS.get();
         data.detourUntil = SpinSuperSpin.detourUntil(user.level().getGameTime(), duration);
-        data.detourDuration = duration;
         horse.makeMad();
         horse.playSound(SoundEvents.HORSE_ANGRY, 1.0F, 1.0F);
         float kick = SpinConfig.SUPER_SPIN_DETOUR_KICK_DAMAGE.get().floatValue();
@@ -592,7 +562,6 @@ public final class SpinData extends PlayerPowerData {
         syncedSealedSkills = 0;
         for (SpinSkill skill : overwrite.sealedSkills()) syncedSealedSkills |= skill.flag();
         syncedPractice = PracticeRequirements.current();
-        syncedProgress = progressFor(user);
         super.syncToPlayer(user);
     }
 
@@ -613,7 +582,6 @@ public final class SpinData extends PlayerPowerData {
         }
         tag.put("LearnedSkills", skills);
         tag.putLong("HandFrameUntil", handFrameUntil);
-        tag.putInt("HandFrameDuration", handFrameDuration);
         var timers = new CompoundTag();
         cooldowns.forEach((name, value) -> timers.putIntArray(name, new int[]{value.left, value.total}));
         tag.put("SpinCooldowns", timers);
@@ -640,8 +608,6 @@ public final class SpinData extends PlayerPowerData {
         }
         overwrite = Overwrite.NONE;
         handFrameUntil = tag.getLong("HandFrameUntil");
-        handFrameDuration = tag.contains("HandFrameDuration") ? tag.getInt("HandFrameDuration")
-                : SpinConfig.HAND_FRAME_DURATION_TICKS.get();
         cooldowns.clear();
         var timers = tag.getCompound("SpinCooldowns");
         for (String name : timers.getAllKeys()) {
@@ -681,13 +647,6 @@ public final class SpinData extends PlayerPowerData {
         buf.writeVarInt(syncedPractice.hijacks());
         buf.writeVarInt(syncedPractice.lesson4Hits());
         buf.writeVarInt(syncedPractice.lesson5Hits());
-        buf.writeFloat(syncedProgress.gallop());
-        buf.writeFloat(syncedProgress.calibrationCharge());
-        buf.writeBoolean(syncedProgress.naturallyCalibrated());
-        buf.writeVarLong(syncedProgress.calibrationUntil());
-        buf.writeVarInt(syncedProgress.calibrationDuration());
-        buf.writeVarLong(syncedProgress.detourUntil());
-        buf.writeVarInt(syncedProgress.detourDuration());
     }
 
     @Override
@@ -720,25 +679,6 @@ public final class SpinData extends PlayerPowerData {
         syncedSkillFlags = buf.readUnsignedByte();
         syncedSealedSkills = buf.readVarLong();
         syncedPractice = new PracticeRequirements(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
-        syncedProgress = new Progress(buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readVarLong(), buf.readVarInt(),
-                buf.readVarLong(), buf.readVarInt());
-    }
-
-    public record Progress(float gallop, float calibrationCharge, boolean naturallyCalibrated, long calibrationUntil, int calibrationDuration,
-            long detourUntil, int detourDuration) {
-        public float calibration(long time) {
-            if (calibrationCharge > 0) return calibrationCharge;
-            float timed = remaining(time, calibrationUntil, calibrationDuration);
-            return timed > 0 ? timed : naturallyCalibrated ? 1 : 0;
-        }
-
-        public float detour(long time) {
-            return remaining(time, detourUntil, detourDuration);
-        }
-
-        private static float remaining(long time, long until, int duration) {
-            return duration > 0 ? Mth.clamp((until - time) / (float) duration, 0, 1) : 0;
-        }
     }
 
     public record Overwrite(int lessonDelta, int masteryBonus, boolean calibrated, Set<SpinSkill> sealedSkills) {

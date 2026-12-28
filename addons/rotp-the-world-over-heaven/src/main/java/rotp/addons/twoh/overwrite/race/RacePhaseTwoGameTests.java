@@ -1,6 +1,5 @@
 package rotp.addons.twoh.overwrite.race;
 
-import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -9,23 +8,29 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
-import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohRealmGameTests;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
+import rotp.addons.twoh.realm.RealmArrivalFixtures;
+import rotp.addons.twoh.realm.RealmService;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
-import rotp.addons.twoh.overwrite.race.RaceOrder.Operation;
+import rotp.addons.twoh.overwrite.race.RaceOrder.Field;
 import rotp.addons.twoh.overwrite.race.RaceOverwrites.Code;
 import rotp.addons.twoh.overwrite.race.RaceStageOneGameTests.Fixture;
+import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
@@ -39,7 +44,9 @@ import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.power.ModPlayerPowers;
+import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -104,7 +111,7 @@ public final class RacePhaseTwoGameTests {
             TwohSoulEnergy.set(actor, 0);
             var restore = new RaceJobs.RestoreRace();
             var undo = RaceJobs.preview(actor, actor, restore);
-            helper.assertTrue(undo.code() == Code.OK && undo.souls() == 0 && undo.ticks() == 0
+            helper.assertTrue(undo.code() == Code.OK && undo.souls() == 0
                             && RaceJobs.view(actor, actor).restores().contains(restore)
                             && RaceJobs.release(actor, actor, restore, undo) == Code.OK && RaceChange.current(actor) == null
                             && TwohSoulEnergy.get(actor) == 0
@@ -197,29 +204,11 @@ public final class RacePhaseTwoGameTests {
     }
 
     @GameTest(template = "empty")
-    public static void a57LegacyHalfMovesToCoreWithoutTwohDoubleReduction(GameTestHelper helper) {
-        try (Fixture actor = new Fixture(helper, "A57LegacyHalf")) {
-            actor.author();
-            actor.body().setPowerType(ModPlayerPowers.VAMPIRISM.get());
-            var order = new RaceOrder(Operation.HAMON_HALF, null, 0, "", Map.of());
-            helper.assertTrue(RaceOverwrites.release(actor, actor, order) == Code.OK, "Fixture could not create the phase-one legacy row");
-            long funds = TwohSoulEnergy.get(actor);
-            RaceTraits.sunlightTick(new EntityTickEvent.Pre(actor));
-            helper.assertTrue(RaceWeaknesses.HALF.equals(EntityWeaknesses.activeGrade(actor, RaceWeaknesses.HAMON))
-                            && !RaceRecords.active(actor, Operation.HAMON_HALF)
-                            && WeaknessWrites.get(actor.server).find(actor.getUUID(), RaceWeaknesses.HAMON)
-                                    .filter(row -> row.author().equals(actor.getUUID()) && row.paid() > 0).isPresent()
-                            && TwohSoulEnergy.get(actor) == funds,
-                    "A57_C13_LEGACY: migration lost the grade, author or cost, or left a second reduction row");
-        }
-        helper.succeed();
-    }
-
-    @GameTest(template = "empty")
     public static void a57NativeMobStartsAsPillarmanAndCanReopenItsTraining(GameTestHelper helper) {
         try (Fixture actor = new Fixture(helper, "A57PillarMob")) {
             actor.author();
             var mob = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 1, 2, 1);
+            TwohTestIsolation.of(helper).guard(mob);
             mob.setHealth(7);
             helper.assertTrue(OverwriteMarks.contact(actor, mob), "Fixture could not mark the Villager");
             var pillarId = ResourceLocation.parse("jojo_ripples:pillarman");
@@ -239,6 +228,52 @@ public final class RacePhaseTwoGameTests {
             helper.assertTrue(returning.archived() && RaceChange.release(actor, mob, reopen, returning) == Code.OK
                             && power.getCurTypeData(ModPlayerPowers.PILLAR_MAN).orElseThrow().getMode() == PillarmanMode.WIND,
                     "A57_RACE_MOB_REOPEN: the Villager could not resume its archived Pillarman mode");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void markedWolfKeepsItsOwnerThroughRaceChangeAndAuthorRestore(GameTestHelper helper) {
+        try (Fixture author = new Fixture(helper, "RaceWolfWriter"); Fixture owner = new Fixture(helper, "RaceWolfOwner")) {
+            author.author();
+            owner.author();
+            var wolf = helper.spawnWithNoFreeWill(EntityType.WOLF, 1, 2, 1);
+            wolf.tame(owner);
+            CreatureBonds.invalidate(wolf);
+            // A Stand makes the marked-other price distinct from the follower rate even on a wolf.
+            try (var ignored = StandUniqueness.override()) {
+                PowerClass.STAND.attachGet(wolf).setStand(ModStands.MAGICIANS_RED.get());
+            }
+            helper.assertTrue(CreatureBonds.isBondedTo(wolf, owner.getUUID()), "Fixture wolf lacks its owner's bond");
+            var swap = new RaceJobs.Swap(new RaceChange.Order(null, vampireId()));
+            long funds = TwohSoulEnergy.get(author);
+            helper.assertTrue(RaceJobs.preview(author, wolf, swap).code() == Code.NEEDS_MARK,
+                    "An unmarked wolf was eligible for a race change");
+            helper.assertTrue(OverwriteMarks.contact(author, wolf), "Fixture could not mark another player's wolf");
+            var quote = RaceJobs.preview(author, wolf, swap);
+            helper.assertTrue(quote.code() == Code.OK && quote.souls() == RacePricing.quote(author, wolf, 200, false)
+                            && quote.souls() != RacePricing.quote(author, wolf, 200, true),
+                    "A marked wolf belonging to another player did not get the marked-other quote: " + quote);
+            helper.assertTrue(RaceJobs.release(author, wolf, swap, quote) == Code.OK && vampireId().equals(RaceChange.current(wolf))
+                            && TwohSoulEnergy.get(author) == funds - quote.souls()
+                            && wolf.isOwnedBy(owner) && CreatureBonds.isBondedTo(wolf, owner.getUUID()),
+                    "Changing the wolf's race failed, charged the wrong price or disturbed its bond");
+            var restore = new RaceJobs.RestoreRace();
+            helper.assertTrue(OverwriteMarks.contact(owner, wolf) && RaceJobs.preview(owner, wolf, restore).code() == Code.OWNED_RECORD
+                            && RaceChange.restore(owner, wolf) == Code.OWNED_RECORD,
+                    "The wolf's owner could revoke another author's race change");
+            var undo = RaceJobs.preview(author, wolf, restore);
+            helper.assertTrue(undo.code() == Code.OK && RaceJobs.release(author, wolf, restore, undo) == Code.OK
+                            && RaceChange.current(wolf) == null && TwohSoulEnergy.get(author) == funds - quote.souls()
+                            && wolf.isOwnedBy(owner) && CreatureBonds.isBondedTo(wolf, owner.getUUID()),
+                    "The author could not freely restore the wolf's original race and bond");
+            if (TwohCorpseLimits.restrictionsEnabled()) {
+                author.getInventory().clearContent();
+                author.tickCount += 20;
+                NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(author));
+                helper.assertTrue(RaceJobs.preview(author, wolf, swap).code() == Code.CORPSE_LIMIT,
+                        "A marked wolf belonging to another player bypassed the head requirement");
+            }
         }
         helper.succeed();
     }
@@ -366,6 +401,29 @@ public final class RacePhaseTwoGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "twoh_zeroing_realm_race")
+    public static void zeroingCannotRestoreRaceInTheRealm(GameTestHelper helper) throws java.io.IOException {
+        var level = helper.getLevel();
+        var realm = TwohRealmGameTests.heavenLevel(level);
+        try (Fixture actor = new Fixture(helper, "RealmRace")) {
+            actor.author();
+            var order = new RaceChange.Order(null, vampireId());
+            helper.assertTrue(RaceChange.release(actor, actor, order, RaceChange.preview(actor, actor, order)) == Code.OK,
+                    "Could not apply a race before admission");
+            helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(actor), 60) && actor.level() == realm,
+                    "Could not enter the realm");
+            try {
+                ZeroingEvent.post(actor, realm, actor.getBoundingBox(), false);
+                helper.assertTrue(vampireId().equals(RaceChange.current(actor)), "Zeroing changed a race in the realm");
+            } finally {
+                RealmService.back(actor);
+            }
+            ZeroingEvent.post(actor, level, actor.getBoundingBox(), false);
+            helper.assertTrue(RaceChange.current(actor) == null, "Zeroing outside the realm did not recover");
+        }
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", batch = "a57_race_whole_world", timeoutTicks = 180)
     public static void a57WholeRewindKeepsWrittenRaceButRestoresMobHealth(GameTestHelper helper) {
         var level = helper.getLevel();
@@ -375,6 +433,7 @@ public final class RacePhaseTwoGameTests {
         mob.setHealth(13);
         PowerClass.PLAYER_POWER.attachGet(mob).setPowerType(ModPlayerPowers.HAMON.get());
         var removedMob = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 2, 2, 3);
+        TwohTestIsolation.of(helper).guard(mob, removedMob);
         removedMob.setHealth(12);
         PowerClass.PLAYER_POWER.attachGet(removedMob).setPowerType(ModPlayerPowers.HAMON.get());
         var removedId = removedMob.getUUID();
@@ -419,6 +478,60 @@ public final class RacePhaseTwoGameTests {
                         actor.close();
                     }
                 }).thenSucceed();
+    }
+
+    /** Whoever was overwritten at the mark is so again after the rewind. */
+    @GameTest(template = "empty", batch = "a57_race_rewind_undone", timeoutTicks = 180)
+    public static void aRaceUndoneSinceTheMarkCanBeUndoneOnceMoreAfterTheRewind(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var actor = new Fixture(helper, "A57RewindUndone");
+        actor.author();
+        var mob = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 2, 2, 1);
+        TwohTestIsolation.of(helper).guard(mob);
+        var id = mob.getUUID();
+        var power = PowerClass.PLAYER_POWER.attachGet(mob);
+        power.setPowerType(ModPlayerPowers.HAMON.get());
+        power.getCurTypeData(ModPlayerPowers.HAMON).orElseThrow().setBreathingLevel(70);
+        Consumer<RaceJobs.Edit> write = edit -> {
+            var target = (LivingEntity) level.getEntity(id);
+            helper.assertTrue(OverwriteMarks.contact(actor, target), "The fixture could not mark the villager");
+            helper.assertValueEqual(RaceJobs.release(actor, target, edit, RaceJobs.preview(actor, target, edit)), Code.OK, "What came of " + edit);
+        };
+        var restore = new RaceJobs.RestoreRace();
+        Consumer<Boolean> assertVampire = vampire -> {
+            var page = RaceJobs.view(actor, (LivingEntity) level.getEntity(id));
+            helper.assertValueEqual(page.current(), vampire ? vampireId() : hamonId(), "The villager's race");
+            helper.assertValueEqual(page.currentTraining().getOrDefault(Field.BREATHING, 0.0), vampire ? 0.0 : 70.0, "The villager's breathing");
+            helper.assertValueEqual(page.restores(), vampire ? List.of(restore) : List.of(), "What can be undone on the villager");
+        };
+        write.accept(new RaceJobs.Swap(new RaceChange.Order(hamonId(), vampireId())));
+        var mark = WorldHistory.openWholeWorld(level.getServer(),
+                WholeWorldRequest.of(TheWorldOverHeavenAddon.id("test_race_rewind_undone"), null)).session();
+        helper.assertTrue(mark != null, "The fixture could not mark the world");
+        boolean[] finished = { false };
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(mark.state() == HistorySession.State.OPEN, "Waiting for the world's mark"))
+                .thenExecute(() -> {
+                    assertVampire.accept(true);
+                    write.accept(restore);
+                    assertVampire.accept(false);
+                    WorldHistory.runAtSafePoint(level.getServer(), () -> finished[0] =
+                            mark.prepareRewind(RewindRequest.EVERYTHING.leaving(actor.getUUID())).run());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(finished[0], "Waiting for the rewind"))
+                .thenExecute(() -> {
+                    try {
+                        assertVampire.accept(true);
+                        write.accept(restore);
+                        assertVampire.accept(false);
+                    } finally {
+                        mark.close();
+                        var returned = level.getEntity(id);
+                        if (returned != null) returned.discard();
+                        actor.close();
+                    }
+                })
+                .thenSucceed();
     }
 
     private static ResourceLocation hamonId() { return ModPlayerPowers.HAMON.get().getId(); }

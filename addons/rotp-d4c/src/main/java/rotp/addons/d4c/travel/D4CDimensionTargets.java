@@ -15,6 +15,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.dimension.LevelStem;
+import rotp.core.api.world.DimensionNames;
 
 public final class D4CDimensionTargets {
     public static final ResourceLocation OVERWORLD =
@@ -56,9 +57,6 @@ public final class D4CDimensionTargets {
                     "twilightforest"));
 
     private static final Map<ResourceLocation, String> LABEL_KEYS = Map.of(
-            OVERWORLD, "rotp_d4c.dimension.overworld",
-            NETHER, "rotp_d4c.dimension.nether",
-            END, "rotp_d4c.dimension.end",
             PARALLEL_WORLD, "rotp_d4c.dimension.parallel_world",
             LEGACY_ORDER.get(4), "rotp_d4c.dimension.atum",
             LEGACY_ORDER.get(5), "rotp_d4c.dimension.deep_dark",
@@ -72,7 +70,7 @@ public final class D4CDimensionTargets {
         return ResourceKey.create(Registries.DIMENSION, id);
     }
 
-    /** The module's name, else the dimension mod's key, else the id's. */
+    /** The module's name for its own and the 1.16 menu's, else the core's. */
     public static Component label(ResourceLocation id) {
         String key = LABEL_KEYS.get(id);
         if (key != null) {
@@ -83,10 +81,7 @@ public final class D4CDimensionTargets {
             return Component.translatable(
                     "rotp_d4c.dimension.parallel_of", label(source));
         }
-        return Component.translatableWithFallback(
-                D4CDimensionRules.translationKey(
-                        id.getNamespace(), id.getPath()),
-                D4CDimensionRules.fallbackName(id.getPath()));
+        return DimensionNames.of(id);
     }
 
     /** Has a stem in the dimension registry: no runtime-made level. */

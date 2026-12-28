@@ -1,0 +1,178 @@
+{
+  "ambientocclusion": false,
+  "render_type": "minecraft:cutout",
+  "textures": {
+    "particle": "rotp_spin:block/cholla_cactus",
+    "stem": "rotp_spin:block/cholla_cactus"
+  },
+  "elements": [
+    {
+      "name": "West arm spines",
+      "from": [
+        4.05,
+        2.55,
+        8.4
+      ],
+      "to": [
+        11.05,
+        9.55,
+        8.4
+      ],
+      "rotation": {
+        "origin": [
+          7.55,
+          2.55,
+          8.4
+        ],
+        "axis": "z",
+        "angle": 45
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            14,
+            9,
+            7,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            14,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "West fork spines",
+      "from": [
+        2.38,
+        6.34,
+        8.02
+      ],
+      "to": [
+        6.38,
+        10.34,
+        8.02
+      ],
+      "rotation": {
+        "origin": [
+          4.38,
+          5.34,
+          8.02
+        ],
+        "axis": "x",
+        "angle": -45
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            12,
+            5,
+            16,
+            9
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            16,
+            5,
+            12,
+            9
+          ]
+        }
+      }
+    },
+    {
+      "name": "East arm spines",
+      "from": [
+        4.88,
+        2.8,
+        8.24
+      ],
+      "to": [
+        11.88,
+        9.8,
+        8.24
+      ],
+      "rotation": {
+        "origin": [
+          8.38,
+          2.8,
+          8.24
+        ],
+        "axis": "z",
+        "angle": -45
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            9,
+            7,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            0,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "South arm spines",
+      "from": [
+        4.84,
+        2.63,
+        8.5
+      ],
+      "to": [
+        11.84,
+        9.63,
+        8.5
+      ],
+      "rotation": {
+        "origin": [
+          8.34,
+          2.63,
+          8.5
+        ],
+        "axis": "x",
+        "angle": 45
+      },
+      "faces": {
+        "south": {
+          "texture": "#stem",
+          "uv": [
+            7,
+            9,
+            0,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#stem",
+          "uv": [
+            0,
+            9,
+            7,
+            16
+          ]
+        }
+      }
+    }
+  ]
+}

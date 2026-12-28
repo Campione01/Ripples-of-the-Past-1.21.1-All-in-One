@@ -1,0 +1,15 @@
+{
+  "action.rejojo.the_world_ts_blink_recovery": "Відновлення Руйнівника часу",
+  "action.rejojo.star_platinum_heavy_punch_ts": "Швидкий удар",
+  "action.rejojo.star_platinum_uppercut_ts": "Швидкий аперкот",
+  "rejojo.ability.rejojo_the_world_ts_blink_recovery": "Відновлення Руйнівника часу",
+  "rejojo.ability.rejojo_star_platinum_heavy_punch_ts": "Швидкий удар",
+  "rejojo.ability.rejojo_star_platinum_uppercut_ts": "Швидкий аперкот",
+  "effect.rejojo.slowburn": "Повільний опік",
+  "rejojo.config.enableNewTSIcons": "Окремі значки Зупинки часу за Стандом",
+  "rejojo.config.enableTSResolve": "Рішучість за Зупинку часу",
+  "rejojo.configuration.title": "Налаштування Ripples of the Past Reworked",
+  "rejojo.configuration.Ripples of the Past Reworked": "Reworked",
+  "rejojo.config.enableTSResolve.tooltip": "Надає Рішучість під час і наприкінці Зупинки часу За Вардо.",
+  "rejojo.config.enableNewTSIcons.tooltip": "Використовує окремі значки Зупинки часу для Стар Платинум і За Вардо."
+}

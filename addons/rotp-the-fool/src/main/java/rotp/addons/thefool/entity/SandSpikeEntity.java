@@ -1,5 +1,10 @@
 package rotp.addons.thefool.entity;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Elements;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -11,21 +16,25 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import rotp.addons.thefool.TheFoolAddon;
 import rotp.addons.thefool.sand.SandUtil;
+import rotp.core.api.stand.StandUserSize;
 
 /** A sand spike: it rises for 8 ticks, strikes once at age 8 and crumbles at 24. One hit per target over a whole cast. */
 public class SandSpikeEntity extends Entity {
     public static final int WARMUP = 8;
     public static final int LIFETIME = 24;
+    private static final EntityDataAccessor<Float> SIZE =
+            SynchedEntityData.defineId(SandSpikeEntity.class, EntityDataSerializers.FLOAT);
     @Nullable private UUID ownerId;
     private float damage;
     private final Set<Integer> alreadyHit = new HashSet<>();
@@ -41,6 +50,7 @@ public class SandSpikeEntity extends Entity {
         this.ownerId = owner.getUUID();
         this.damage = damage;
         this.sharedHits = sharedHits;
+        entityData.set(SIZE, StandUserSize.moveSizeScale(owner));
         setPos(x, y, z);
     }
 
@@ -54,7 +64,27 @@ public class SandSpikeEntity extends Entity {
     }
 
     @Override
-    protected void defineSynchedData(SynchedEntityData.Builder builder) {}
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        builder.define(SIZE, 1.0F);
+    }
+
+    /** The size of its caster's moves when it was raised. */
+    public float getSize() {
+        return entityData.get(SIZE);
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (SIZE.equals(key)) {
+            refreshDimensions();
+        }
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        return super.getDimensions(pose).scale(getSize());
+    }
 
     @Override
     public void tick() {
@@ -63,7 +93,8 @@ public class SandSpikeEntity extends Entity {
         if (level.isClientSide()) {
             if (tickCount < WARMUP) {
                 level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.SAND.defaultBlockState()),
-                        getX() + (random.nextDouble() - 0.5) * 0.6, getY(), getZ() + (random.nextDouble() - 0.5) * 0.6,
+                        getX() + (random.nextDouble() - 0.5) * 0.6 * getSize(), getY(),
+                        getZ() + (random.nextDouble() - 0.5) * 0.6 * getSize(),
                         0.0, 0.1, 0.0);
             }
             return;
@@ -72,7 +103,7 @@ public class SandSpikeEntity extends Entity {
             strike((ServerLevel) level);
         }
         if (tickCount >= LIFETIME) {
-            SandUtil.sandBurst(level, getX(), getY() + 0.8, getZ(), 10, 0.3, 0.05);
+            SandUtil.sandBurst(level, getX(), getY() + 0.8 * getSize(), getZ(), 10, 0.3 * getSize(), 0.05);
             discard();
         }
     }
@@ -80,8 +111,11 @@ public class SandSpikeEntity extends Entity {
     private void strike(ServerLevel level) {
         Entity ownerEntity = ownerId != null ? level.getEntity(ownerId) : null;
         LivingEntity owner = ownerEntity instanceof LivingEntity living ? living : null;
-        AABB box = new AABB(getX() - 0.6, getY(), getZ() - 0.6, getX() + 0.6, getY() + 2.0, getZ() + 0.6);
-        for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box)) {
+        double side = 0.6 * getSize();
+        AABB box = new AABB(getX() - side, getY(), getZ() - side, getX() + side, getY() + 2.0 * getSize(), getZ() + side);
+        for (var hit : TargetContacts.partContacts(level, box, position(),
+                (contact, body) -> body instanceof LivingEntity)) {
+            LivingEntity target = (LivingEntity) hit.owner();
             if (ownerId != null && target.getUUID().equals(ownerId)) {
                 continue;
             }
@@ -93,14 +127,14 @@ public class SandSpikeEntity extends Entity {
             }
             Set<Integer> hits = sharedHits != null ? sharedHits : alreadyHit;
             if (hits.add(target.getId())) {
-                DamageSource src = owner instanceof Player player ? damageSources().playerAttack(player)
-                        : owner != null ? damageSources().mobAttack(owner) : damageSources().generic();
-                target.hurt(src, damage);
+                var type = owner instanceof Player ? DamageTypes.PLAYER_ATTACK
+                        : owner != null ? DamageTypes.MOB_ATTACK : DamageTypes.GENERIC;
+                Elements.hurtAs(hit.contact(), type, damage, owner, this);
                 target.setDeltaMovement(target.getDeltaMovement().add(0.0, 0.35, 0.0));
                 target.hurtMarked = true;
             }
         }
-        SandUtil.sandBurst(level, getX(), getY() + 1.0, getZ(), 14, 0.3, 0.08);
+        SandUtil.sandBurst(level, getX(), getY() + getSize(), getZ(), 14, 0.3 * getSize(), 0.08);
         SandUtil.crumbleSound(level, getX(), getY(), getZ());
     }
 
@@ -111,6 +145,7 @@ public class SandSpikeEntity extends Entity {
         }
         damage = nbt.getFloat("Damage");
         tickCount = nbt.getInt("Age");
+        entityData.set(SIZE, nbt.contains("Size") ? nbt.getFloat("Size") : 1.0F);
     }
 
     @Override
@@ -120,6 +155,7 @@ public class SandSpikeEntity extends Entity {
         }
         nbt.putFloat("Damage", damage);
         nbt.putInt("Age", tickCount);
+        nbt.putFloat("Size", getSize());
     }
 
     @Override

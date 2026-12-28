@@ -1,5 +1,6 @@
 package rotp.addons.mandom.client;
 
+import rotp.core.api.client.render.BodyJoints;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
@@ -58,13 +59,16 @@ public final class MandomUserLayer<
         if (state == null) {
             return;
         }
+        poseStack.pushPose();
         if (getParentModel() instanceof HumanoidModel<?> humanoid) {
+            BodyJoints.toChest(humanoid, poseStack);
             model.copyRightArmPose(humanoid.rightArm);
         }
         else {
             model.resetRightArmPose();
         }
         renderModel(model, poseStack, buffer, packedLight, state);
+        poseStack.popPose();
     }
 
     static void installFirstPersonModel(

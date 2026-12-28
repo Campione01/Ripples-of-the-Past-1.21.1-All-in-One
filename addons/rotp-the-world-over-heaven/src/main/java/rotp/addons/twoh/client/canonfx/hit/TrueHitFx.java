@@ -4,11 +4,13 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.Supplier;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 import rotp.addons.twoh.client.canonfx.CanonRandom;
 import rotp.addons.twoh.client.canonfx.FxDraw;
@@ -32,8 +34,20 @@ public final class TrueHitFx {
     static final float[] ARM = {3.0F, 4.0F, 2.5F, 1.5F};
     static final float[] FRAME_ALPHA = {1.0F, 0.85F, 0.6F, 0.35F, 0.15F};
 
-    /** A hit: where, its scale, when it was first seen (-1 until the next frame), and its shards' seed. */
-    public record Hit(Vec3 at, float scale, float first, long seed) {}
+    /**
+     * A hit: where, its scale, when it was first seen (-1 until the next frame), its shards' seed, and what it stays with
+     * when that moves: null for a hit, given for an item that is written on.
+     */
+    public record Hit(Vec3 at, float scale, float first, long seed, @Nullable Supplier<Vec3> anchor) {
+        public Vec3 place() {
+            return anchor == null ? at : anchor.get();
+        }
+
+        /** No hit, but what is written on an item: the aura's violet in either style. */
+        public boolean written() {
+            return anchor != null;
+        }
+    }
 
     private static final Deque<Hit> PENDING = new ArrayDeque<>();
     private static final List<Hit> HITS = new ArrayList<>();
@@ -42,15 +56,24 @@ public final class TrueHitFx {
 
     /** A true-damage hit from the server (rotp_twoh:true_hit), on the client thread. */
     public static void accept(double x, double y, double z, float scale) {
-        long seed = Double.doubleToLongBits(x) * 31L + Double.doubleToLongBits(y) * 17L + Double.doubleToLongBits(z);
-        PENDING.add(new Hit(new Vec3(x, y, z), scale, -1.0F, seed));
+        add(new Vec3(x, y, z), scale, null);
+    }
+
+    /** The same flash for a written item, at a place that moves: a hand, where it lies, a spot of the viewer's own view. */
+    public static void follow(Supplier<Vec3> anchor, float scale) {
+        add(anchor.get(), scale, anchor);
+    }
+
+    private static void add(Vec3 at, float scale, @Nullable Supplier<Vec3> anchor) {
+        long seed = Double.doubleToLongBits(at.x) * 31L + Double.doubleToLongBits(at.y) * 17L + Double.doubleToLongBits(at.z);
+        PENDING.add(new Hit(at, scale, -1.0F, seed, anchor));
     }
 
     /** Frame start: the new hits count from now; the old ones go, and at most {@link #CAP} stay, the newest. */
     public static void beginFrame(float now) {
         while (!PENDING.isEmpty()) {
             Hit h = PENDING.poll();
-            HITS.add(new Hit(h.at(), h.scale(), now, h.seed()));
+            HITS.add(new Hit(h.at(), h.scale(), now, h.seed(), h.anchor()));
         }
         HITS.removeIf(h -> now - h.first() >= TICKS || now < h.first());
         while (HITS.size() > CAP) {
@@ -132,7 +155,7 @@ public final class TrueHitFx {
         return out;
     }
 
-    /** The classic flashes, at AFTER_PARTICLES. */
+    /** The classic flashes of the hits, at AFTER_PARTICLES; what is written on an item is the pixel flames'. */
     public static void render(FxDraw.Ctx ctx, float now) {
         if (HITS.isEmpty()) {
             return;
@@ -141,8 +164,11 @@ public final class TrueHitFx {
         Vector3f left = ctx.left();
         Vector3f up = ctx.up();
         for (Hit h : HITS) {
+            if (h.written()) {
+                continue;
+            }
             float age = now - h.first();
-            Vec3 p = shown(h.at(), ctx.camera());
+            Vec3 p = shown(h.place(), ctx.camera());
             float t = FxDraw.PX * h.scale();
             for (float[] q : classicTexels(age, h.seed(), h.scale())) {
                 float right = q[0] * t;

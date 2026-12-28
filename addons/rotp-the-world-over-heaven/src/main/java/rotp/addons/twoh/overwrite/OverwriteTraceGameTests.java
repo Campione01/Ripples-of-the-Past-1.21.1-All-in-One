@@ -27,6 +27,7 @@ import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -81,7 +82,7 @@ public final class OverwriteTraceGameTests {
             helper.assertValueEqual(local.status(), Status.OK, "B42 local pull fixture");
             var ordinary = local.plan().charges().getFirst();
             var snapshots = ReviveRecords.get(author.server);
-            helper.assertTrue(snapshots.live(author.getUUID(), id) != null, "B42 contact must have a live snapshot first");
+            helper.assertTrue(snapshots.live(author.getUUID(), id) == null, "B42 contact registered the target for revival");
 
             LivingEntity remote = travel(marked, nether, NETHER);
             LivingEntity other = travel(unmarked, nether, NETHER.add(3, 0, 0));
@@ -94,7 +95,7 @@ public final class OverwriteTraceGameTests {
             helper.assertTrue(!OverwriteMarks.hasMark(author, remote) && OverwriteMarks.resolve(author, liveMark) == null,
                     "B42 trace cannot enter the ordinary mark resolver");
             helper.assertTrue(OverwriteMarks.resolveTrace(author, id) == remote, "B42 loaded remote entity must resolve");
-            helper.assertTrue(snapshots.live(author.getUUID(), id) == null, "B42 trace loses its general revival snapshot");
+            helper.assertTrue(snapshots.live(author.getUUID(), id) == null, "B42 trace registered the target for revival");
             helper.assertValueEqual(plan(author, "pos_pull", other).status(), Status.WRONG_TARGET,
                     "B42 unmarked remote entity cannot be pulled");
             helper.assertValueEqual(plan(author, "pos_swap", remote).status(), Status.WRONG_TARGET,
@@ -124,6 +125,34 @@ public final class OverwriteTraceGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohTrace", timeoutTicks = SOURCE_TIMEOUT_TICKS)
+    public static void b42RemoteDeathClearsEveryAuthorTrace(GameTestHelper helper) {
+        withReadyNether(helper, nether -> {
+            var first = author(helper);
+            var second = author(helper);
+            var marked = helper.spawn(EntityType.COW, new BlockPos(3, 2, 0));
+            UUID id = marked.getUUID();
+            try {
+                helper.assertTrue(OverwriteMarks.contact(first, marked) && OverwriteMarks.contact(second, marked),
+                        "Both authors need the same live target");
+                OverwriteMarks.onLogout(new PlayerEvent.PlayerLoggedOutEvent(second));
+                LivingEntity remote = travel(marked, nether, NETHER);
+                helper.assertTrue(OverwriteMarks.isTrace(first, id), "The first author's contact did not become a trace");
+                // The second author's saved local mark has not yet rebound to the remote creature.
+                OverwriteMarks.onLogin(new PlayerEvent.PlayerLoggedInEvent(second));
+                helper.assertTrue(OverwriteMarks.version(second) != 0, "Missing unbound contact after login");
+                remote.kill();
+                helper.assertTrue(!OverwriteMarks.hasPositionHistoryMark(remote) && !OverwriteMarks.isTrace(first, id)
+                                && OverwriteMarks.version(first) == 0 && OverwriteMarks.version(second) == 0,
+                        "A remote death kept a trace or a saved contact in the original dimension");
+            } finally {
+                OverwriteMarks.clear(first);
+                OverwriteMarks.clear(second);
+                discardEverywhere(helper, id);
+            }
+        });
+    }
+
+    @GameTest(template = "empty", batch = "twohTrace", timeoutTicks = SOURCE_TIMEOUT_TICKS)
     public static void b42TraceGraceKeepsUnloadedRowsAndExpiresAtTheCorpseWindow(GameTestHelper helper) {
         withReadyNether(helper, level -> testTraceGrace(helper, level));
     }
@@ -149,10 +178,11 @@ public final class OverwriteTraceGameTests {
             helper.assertTrue(!OverwriteMarks.isTrace(author, ordinary.getUUID()), "B42 an ordinary unload is not a trace");
             LivingEntity remote = travel(marked, nether, NETHER);
             var initial = Objects.requireNonNull(OverwriteMarks.traceInfo(author, id));
-            int duration = TwohCorpsePower.of(author).traceTicks();
-            helper.assertValueEqual(initial.expiresAt(), start + duration, "B42 trace grace uses the actual corpse duration");
+            int grace = TwohCorpsePower.of(author).traceTicks();
+            long duration = Math.min(grace, OverwriteMarks.durationTicks(author));
+            helper.assertValueEqual(initial.expiresAt(), start + duration, "B42 trace ends at the earlier deadline");
             if (defaultScale) {
-                helper.assertValueEqual(initial.expiresAt() - start, hasD4c ? 1600L : 1200L,
+                helper.assertValueEqual((long) grace, hasD4c ? 1600L : 1200L,
                         "B42 one equipped corpse part adds 20 seconds at the default scale");
             }
             remote.setRemoved(Entity.RemovalReason.UNLOADED_TO_CHUNK);

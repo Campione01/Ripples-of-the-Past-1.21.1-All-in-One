@@ -23,10 +23,13 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class MeteoriteEntity extends Entity {
     public static final float LEGACY_SIZE = 6.0F;
+    public static final double LEGACY_THROWABLE_DRAG = 0.99D;
     public static final double SPEED_PER_TICK = 1.0D;
     public static final float EXPLOSION_POWER = 4.0F;
     public static final double ARRIVAL_DISTANCE_SQR = 12.25D;
@@ -39,6 +42,8 @@ public final class MeteoriteEntity extends Entity {
     private static final String TARGET_TAG = "Target";
     private static final String SIZE_TAG = "Size";
     private static final String VERTICAL_TAG = "VerticalAttraction";
+    private static final String AGE_TAG = "Age";
+    private static final String ORPHAN_TAG = "OrphanTicks";
 
     private static final EntityDataAccessor<Optional<UUID>>
             CONTROLLER_UUID = SynchedEntityData.defineId(
@@ -61,6 +66,8 @@ public final class MeteoriteEntity extends Entity {
                     MeteoriteEntity.class,
                     EntityDataSerializers.BOOLEAN);
 
+    // saved with the meteor: tickCount starts again at 0 when its chunk loads, and the limits would start over with it
+    private int age;
     private int orphanTicks;
 
     public MeteoriteEntity(
@@ -132,9 +139,15 @@ public final class MeteoriteEntity extends Entity {
         if (!(level() instanceof ServerLevel serverLevel)) {
             return;
         }
-        if (tickCount >= MAX_LIFETIME_TICKS) {
+        if (++age >= MAX_LIFETIME_TICKS) {
             discard();
             return;
+        }
+        // The donor's ThrowableEntity tick carried the previous velocity before homing.
+        Vec3 carried = getDeltaMovement();
+        if (carried.lengthSqr() > 1.0E-7D) {
+            setPos(position().add(carried));
+            setDeltaMovement(carried.scale(LEGACY_THROWABLE_DRAG));
         }
         if (!serverLevel.getBlockState(blockPosition()).isAir()) {
             explode(serverLevel);
@@ -143,7 +156,7 @@ public final class MeteoriteEntity extends Entity {
 
         LivingEntity target = resolveTarget(serverLevel);
         StandEntity controller = resolveController();
-        if (target == null || controller == null) {
+        if (target == null) {
             if (++orphanTicks >= ORPHAN_GRACE_TICKS) {
                 discard();
             }
@@ -167,11 +180,11 @@ public final class MeteoriteEntity extends Entity {
         AABB swept = getBoundingBox()
                 .expandTowards(movement)
                 .inflate(1.0D);
-        if (!serverLevel.getEntities(
-                this,
-                swept,
-                entity -> entity.isAlive()
-                        && entity != controller).isEmpty()) {
+        if (!TargetContacts.candidates(serverLevel, this, swept, entity -> {
+            Entity body = TargetContacts.owner(entity);
+            return entity.isAlive() && !entity.isSpectator()
+                    && body.isAlive() && !body.isSpectator() && body != controller;
+        }).isEmpty()) {
             explode(serverLevel);
             return;
         }
@@ -219,14 +232,14 @@ public final class MeteoriteEntity extends Entity {
 
     private void explode(ServerLevel level) {
         LivingEntity target = resolveTarget(level);
-        level.explode(
+        StandBlockBreaking.blast(resolveController(), () -> level.explode(
                 null,
                 getX(),
                 getY(),
                 getZ(),
-                EXPLOSION_POWER,
+                EXPLOSION_POWER * getMeteorSize() / LEGACY_SIZE,
                 false,
-                Level.ExplosionInteraction.TNT);
+                Level.ExplosionInteraction.TNT));
         if (target != null
                 && distanceToSqr(target)
                         < LEGACY_TARGET_PULSE_DISTANCE_SQR) {
@@ -287,6 +300,11 @@ public final class MeteoriteEntity extends Entity {
     }
 
     @Override
+    public boolean displayFireAnimation() {
+        return true; // Always show the donor flame, even while immune to fire.
+    }
+
+    @Override
     public boolean fireImmune() {
         return true;
     }
@@ -310,6 +328,8 @@ public final class MeteoriteEntity extends Entity {
                 .ifPresent(uuid -> tag.putUUID(TARGET_TAG, uuid));
         tag.putFloat(SIZE_TAG, getMeteorSize());
         tag.putBoolean(VERTICAL_TAG, isVerticalAttraction());
+        tag.putInt(AGE_TAG, age);
+        tag.putInt(ORPHAN_TAG, orphanTicks);
     }
 
     @Override
@@ -333,5 +353,7 @@ public final class MeteoriteEntity extends Entity {
         entityData.set(
                 VERTICAL_ATTRACTION,
                 tag.getBoolean(VERTICAL_TAG));
+        age = tag.getInt(AGE_TAG);
+        orphanTicks = tag.getInt(ORPHAN_TAG);
     }
 }

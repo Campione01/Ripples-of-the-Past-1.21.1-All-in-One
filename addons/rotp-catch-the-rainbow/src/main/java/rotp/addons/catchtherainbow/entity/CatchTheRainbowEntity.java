@@ -5,6 +5,8 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -433,14 +435,15 @@ public final class CatchTheRainbowEntity extends StandEntity {
         bladeRainTicks = 0;
 
         AABB area = user.getBoundingBox().inflate(
-                FALLING_BLADE_RADIUS);
-        for (LivingEntity target : level().getEntitiesOfClass(
-                LivingEntity.class,
-                area,
-                candidate -> candidate != user
+                FALLING_BLADE_RADIUS * StandUserSize.stand(user).rangeScale());
+        for (var hit : TargetContacts.partContacts(level(), area, user.position(),
+                (contact, candidate) -> candidate instanceof LivingEntity
+                        && candidate != user
                         && candidate.isAlive()
                         && !(candidate instanceof StandEntity)
-                        && RainExposure.isExposedToRain(candidate))) {
+                        && (contact == candidate || contact.isPickable())
+                        && RainExposure.isExposedToRain(contact))) {
+            Entity target = hit.contact();
             // 1.16 SpawnBlade charged 20 without checking the result: at 0
             // stamina the blades keep falling and the toggle stays on.
             if (!creative && power != null) {
@@ -493,8 +496,9 @@ public final class CatchTheRainbowEntity extends StandEntity {
         rainStopSampleTime = time;
 
         Map<Integer, Vec3> seen = new HashMap<>();
-        AABB area = user.getBoundingBox().inflate(RAIN_STOP_RADIUS);
-        double radiusSqr = RAIN_STOP_RADIUS * RAIN_STOP_RADIUS;
+        double radius = RAIN_STOP_RADIUS * StandUserSize.stand(user).moveSizeScale();
+        AABB area = user.getBoundingBox().inflate(radius);
+        double radiusSqr = radius * radius;
         for (LivingEntity target : level().getEntitiesOfClass(
                 LivingEntity.class,
                 area,
@@ -718,6 +722,12 @@ public final class CatchTheRainbowEntity extends StandEntity {
 
     @Override
     public boolean isPushable() {
+        return false;
+    }
+
+    // only the mask on its user's face is drawn: a thing handed over would hang in the air
+    @Override
+    public boolean canHoldItems() {
         return false;
     }
 

@@ -27,7 +27,6 @@ import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 /** Server-only Justice disguise and merchant session state; call on the logical server thread. */
 public final class JusticeDisguise {
 	private static final int TARGET_INTERVAL = 10;
-	private static final double RADIUS_SQR = JusticeFogPuppet.RADIUS * JusticeFogPuppet.RADIUS;
 	private static final Map<MinecraftServer, ServerState> SERVERS = new IdentityHashMap<>();
 
 	private JusticeDisguise() {}
@@ -88,13 +87,14 @@ public final class JusticeDisguise {
 		if (mode == Mode.NONE || level.getGameTime() % TARGET_INTERVAL != 0) return;
 		ServerState state = SERVERS.get(caster.server);
 		UUID owner = caster.getUUID();
-		var area = caster.getBoundingBox().inflate(JusticeFogPuppet.RADIUS);
+		double radius = JusticeFogPuppet.radius(caster);
+		var area = caster.getBoundingBox().inflate(radius);
 		for (Monster mob : level.getEntitiesOfClass(Monster.class, area,
-				entity -> entity.isAlive() && entity.getTarget() == caster && caster.distanceToSqr(entity) <= RADIUS_SQR)) {
+				entity -> entity.isAlive() && entity.getTarget() == caster && caster.distanceToSqr(entity) <= radius * radius)) {
 			if (!state.isReleased(owner, mob)) setDisguiseTarget(state, owner, mob, null);
 		}
 		for (IronGolem golem : level.getEntitiesOfClass(IronGolem.class, area,
-				entity -> entity.isAlive() && caster.distanceToSqr(entity) <= RADIUS_SQR)) {
+				entity -> entity.isAlive() && caster.distanceToSqr(entity) <= radius * radius)) {
 			if (state.isReleased(owner, golem)) continue;
 			if (mode == Mode.ZOMBIE) setDisguiseTarget(state, owner, golem, caster);
 			else if (golem.getTarget() == caster) setDisguiseTarget(state, owner, golem, null);

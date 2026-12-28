@@ -1,0 +1,8 @@
+{
+  "type": "rotp_rokakaka:site",
+  "site": "tg_hospital_field_lab",
+  "biomes": "#rotp_rokakaka:has_structure/tg_hospital_field_lab",
+  "step": "surface_structures",
+  "terrain_adaptation": "none",
+  "spawn_overrides": {}
+}

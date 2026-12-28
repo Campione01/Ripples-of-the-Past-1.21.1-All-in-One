@@ -18,8 +18,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
  * <ul>
  * <li>D1: another user's Annihilation Mark on a creature in range is lifted.</li>
  * <li>D2, D3, D4: another user's annihilation clones, minions and flags in range are discarded.</li>
- * <li>D6: Love Train of another user in range ends by its manual exit (the Saint Corpse comes back), and its light
- * wall with it. It runs before the core's clear, which would take the effects away without the corpse.</li>
+ * <li>D6: Love Train runs on, for its user has the whole Saint Corpse (owner, R775). What runs of it or of its light wall
+ * without the corpse ends by the manual exit, before the core's clear.</li>
  * <li>D5: parallel world travel is a route; whoever is in a parallel world would be stranded, so it stays.</li>
  * </ul>
  */

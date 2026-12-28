@@ -14,6 +14,7 @@ import rotp.addons.stickyfingers.block.StickyFingersZipperBlock;
 import rotp.addons.stickyfingers.network.ZipperInGroundPayload;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.damagesource.DamageTypes;
@@ -115,6 +116,7 @@ public final class ZipperInGround {
         }
         Level level = player.level();
         BlockPos feet = player.blockPosition();
+        if (unavailable(level, feet)) return;
         if (isOpenZipper(level.getBlockState(feet))) {
             IN_GROUND.add(id);
         } else if (isBlockFree(level, feet.above())
@@ -124,6 +126,11 @@ public final class ZipperInGround {
         }
     }
 
+    static boolean unavailable(BlockGetter level, BlockPos pos) {
+        return level instanceof ServerLevel server
+                && server.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null;
+    }
+
     // 1.16 ZipperUtil.isBlockZipper: the donor's zipper block sits in
     // the free cell its zipper faces, not in the block behind it.
     static boolean isZipperFront(BlockGetter level, BlockPos cell) {
@@ -131,8 +138,9 @@ public final class ZipperInGround {
             return false;
         }
         for (Direction facing : Direction.values()) {
-            BlockState behind = level.getBlockState(
-                    cell.relative(facing.getOpposite()));
+            BlockPos neighbor = cell.relative(facing.getOpposite());
+            if (unavailable(level, neighbor)) continue;
+            BlockState behind = level.getBlockState(neighbor);
             if (behind.is(StickyFingersAddon.STICKY_FINGERS_ZIPPER.get())
                     && behind.getValue(StickyFingersZipperBlock.FACING)
                             == facing) {
@@ -222,7 +230,7 @@ public final class ZipperInGround {
         // A zipper is ruled out before its shape is asked for: the open
         // shape looks at the neighbours through this very check.
         return !state.is(StickyFingersAddon.STICKY_FINGERS_ZIPPER.get())
-                && !state.getFluidState().is(FluidTags.WATER)
+                && !state.getFluidState().is(FluidTags.LAVA)
                 && (state.isAir()
                         || state.canBeReplaced()
                         || state.getCollisionShape(level, pos).isEmpty());
@@ -248,14 +256,17 @@ public final class ZipperInGround {
                     // A zipper is aimed at as the whole block it took
                     // over: through its thin outline the ray reached the
                     // block behind, zipped it too and refused presses.
+                    BlockState aimed = state.is(StickyFingersAddon
+                                    .STICKY_FINGERS_ZIPPER.get())
+                            ? StickyFingersZipperBlock.shapedBlock(level, pos)
+                            : state;
                     return level.clipWithInteractionOverride(
                             ctx.getFrom(),
                             ctx.getTo(),
                             pos,
-                            state.is(StickyFingersAddon
-                                            .STICKY_FINGERS_ZIPPER.get())
+                            aimed == null
                                     ? Shapes.block()
-                                    : ctx.getBlockShape(state, level, pos),
+                                    : ctx.getBlockShape(aimed, level, pos),
                             state);
                 },
                 ctx -> {

@@ -6,15 +6,19 @@ import java.util.Map;
 import javax.annotation.Nullable;
 
 import org.joml.Quaternionf;
+import org.slf4j.Logger;
 
 import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.util.Mth;
+import rotp.core.util.mod.LogOnce;
 import rotp.addons.scarymonsters.ScaryMonstersService;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
@@ -22,7 +26,9 @@ import rotp.addons.scarymonsters.kind.DinosaurKind;
 
 /** A kind's portrait on the Choose Dinosaur screen: a dinosaur of that kind and size, drawn as an inventory draws. */
 final class DinosaurPortrait {
-    private static final float FACING = 205.0F;
+    private static final Logger LOGGER = LogUtils.getLogger();
+    /** The view the picker has always shown: the renderer turns the model to the body's yaw, so the body's is 0. */
+    private static final float FACING = 0.0F;
     private static final float CAMERA_PITCH = 10.0F;
     private static final Map<String, ScaryDinosaurEntity> PROXIES = new HashMap<>();
 
@@ -43,6 +49,7 @@ final class DinosaurPortrait {
         Quaternionf pose = new Quaternionf().rotateZ((float) Math.PI).mul(camera);
         EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         graphics.enableScissor(x, y, x + box, y + box);
+        PoseStack.Pose outer = graphics.pose().last();
         graphics.pose().pushPose();
         try {
             entity.setYRot(FACING);
@@ -62,12 +69,15 @@ final class DinosaurPortrait {
                     graphics.bufferSource(), LightTexture.FULL_BRIGHT));
             graphics.flush();
         }
-        catch (RuntimeException ignored) {
-            // a kind's model that cannot be drawn shows an empty cell
+        catch (RuntimeException undrawable) {
+            LogOnce.debug(LOGGER, kind.id(), "{} cannot be drawn in the portrait; its cell stays empty", kind.id(), undrawable);
         }
         finally {
             dispatcher.setRenderShadow(true);
-            graphics.pose().popPose();
+            // A model that failed half way left its own poses on the stack.
+            while (graphics.pose().last() != outer) {
+                graphics.pose().popPose();
+            }
             Lighting.setupFor3DItems();
             graphics.disableScissor();
         }

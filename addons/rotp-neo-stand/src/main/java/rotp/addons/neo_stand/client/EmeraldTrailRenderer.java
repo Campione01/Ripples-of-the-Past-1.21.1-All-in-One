@@ -28,6 +28,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.WorldRenderBuffers;
 
 @EventBusSubscriber(
         modid = NeoStandAddon.MOD_ID,
@@ -83,8 +84,7 @@ public final class EmeraldTrailRenderer {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (event.getStage()
-                != RenderLevelStageEvent.Stage.AFTER_PARTICLES
+        if (!WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)
                 || TRAILS.isEmpty()) {
             return;
         }

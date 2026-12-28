@@ -1,5 +1,5 @@
 {
-  "message.rotp_harvest.harvesting": "按 %s 键退出",
+  "message.rotp_harvest.harvesting": "按 %s 退出",
   "death.attack.rotp_harvest_punch": "%1$s 被重拳击倒",
   "death.attack.rotp_harvest_punch.player": "%s 被 %s 的重拳击倒",
   "death.attack.rotp_harvest_stab": "%1$s 被刺穿",

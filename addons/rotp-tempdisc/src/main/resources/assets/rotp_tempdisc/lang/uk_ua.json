@@ -1,0 +1,7 @@
+{
+  "rotp_tempdisc.configuration.title": "Конфігурація тимчасового Диска Станду RotP",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "Загальні налаштування",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "Налаштування тимчасового Диска Станду",
+  "rotp_tempdisc.configuration.durationSeconds": "Тривалість позики (секунди)",
+  "rotp_tempdisc.configuration.cooldownSeconds": "Перезарядка після позики (секунди)"
+}

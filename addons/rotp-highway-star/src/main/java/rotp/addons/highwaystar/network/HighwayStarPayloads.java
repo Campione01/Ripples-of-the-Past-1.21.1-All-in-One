@@ -17,9 +17,13 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -80,8 +84,7 @@ public final class HighwayStarPayloads {
         smelled.setSelectedTrackingTarget(payload.target());
         StandPower power = StandPower.get(player);
         if (power != null && power.getSummonedStandEntity() instanceof HighwayStarEntity hs) {
-            player.level().playSound(null, player.getX(), player.getY(), player.getZ(),
-                    HighwayStarAddon.TRACKING_VOICE.get(), player.getSoundSource(), 1.0F, 1.0F);
+            playTrackingVoice(player, hs);
             hs.setTrackingTarget(payload.target());
             if (hs.isSplit()) {
                 int i = 0;
@@ -93,6 +96,29 @@ public final class HighwayStarPayloads {
                 hs.forceSplit();
             }
         }
+    }
+
+    private static void playTrackingVoice(ServerPlayer player, HighwayStarEntity stand) {
+        ServerLevel level = player.serverLevel();
+        if (!stand.isManuallyControlled()) {
+            level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                    HighwayStarAddon.TRACKING_VOICE.get(), SoundSource.VOICE, 1.0F, 1.0F);
+            return;
+        }
+        var at = player.position();
+        var event = EventHooks.onPlaySoundAtPosition(level, at.x, at.y, at.z,
+                HighwayStarAddon.TRACKING_VOICE, SoundSource.VOICE, 1.0F, 1.0F);
+        if (event.isCanceled() || event.getSound() == null) {
+            return;
+        }
+        long seed = level.getRandom().nextLong();
+        float volume = event.getNewVolume();
+        level.getServer().getPlayerList().broadcast(player, at.x, at.y, at.z, event.getSound().value().getRange(volume),
+                level.dimension(), new ClientboundSoundPacket(event.getSound(), event.getSource(), at.x, at.y, at.z,
+                        volume, event.getNewPitch(), seed));
+        // Only the controller gets the entity packet. The camera returns from the Stand during this line.
+        player.connection.send(new ClientboundSoundEntityPacket(event.getSound(), event.getSource(), player,
+                volume, event.getNewPitch(), seed));
     }
 
     public record SmellStatePayload(boolean enabled, UUID caster, float radius) implements CustomPacketPayload {

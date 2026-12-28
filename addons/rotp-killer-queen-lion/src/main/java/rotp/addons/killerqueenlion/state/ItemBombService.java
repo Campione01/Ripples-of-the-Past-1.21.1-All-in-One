@@ -17,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
+import rotp.core.api.stand.StandUserSize;
 
 public final class ItemBombService {
     private static final TagKey<Item> STAND_PROOF =
@@ -29,6 +30,10 @@ public final class ItemBombService {
     public static final float EXPLOSION_RADIUS = 2.0F;
 
     private ItemBombService() {}
+
+    public static double range(Player owner) {
+        return LEGACY_RANGE * StandUserSize.stand(owner).rangeScale();
+    }
 
     public static boolean canMark(Player owner) {
         return owner != null
@@ -105,6 +110,7 @@ public final class ItemBombService {
         }
         UUID ownerUuid = owner.getUUID();
         AABB search = owner.getBoundingBox().inflate(range);
+        float radius = EXPLOSION_RADIUS * StandUserSize.stand(owner).moveSizeScale();
         int detonated = 0;
 
         for (ItemEntity item
@@ -118,7 +124,7 @@ public final class ItemBombService {
                     item.getX(),
                     item.getY(),
                     item.getZ(),
-                    EXPLOSION_RADIUS,
+                    radius,
                     Level.ExplosionInteraction.NONE);
             item.discard();
             detonated++;
@@ -140,7 +146,7 @@ public final class ItemBombService {
                         carrier.getX(),
                         carrier.getY(),
                         carrier.getZ(),
-                        EXPLOSION_RADIUS,
+                        radius,
                         Level.ExplosionInteraction.NONE);
             }
             detonated += removed;

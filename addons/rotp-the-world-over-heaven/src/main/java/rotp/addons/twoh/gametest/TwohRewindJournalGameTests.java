@@ -6,7 +6,6 @@ import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.level.Level;
@@ -24,13 +23,11 @@ import rotp.core.api.time.TimeImmunities;
 @PrefixGameTestTemplate(false)
 public final class TwohRewindJournalGameTests {
     private static final int LIMIT = TwohRewindJournal.DEFAULT_MAX_ENTRIES;
-    private static boolean registered;
 
     private TwohRewindJournalGameTests() {}
 
     @GameTest(template = "empty", batch = "twoh_rewind_journal_blocks", timeoutTicks = 40)
     public static void rewindJournalLeavesOnlyLaterBlocksAlone(GameTestHelper test) {
-        registerTestRules();
         ServerLevel level = test.getLevel();
         BlockPos early = new BlockPos(1, 1, 1);
         BlockPos late = new BlockPos(2, 1, 1);
@@ -64,7 +61,6 @@ public final class TwohRewindJournalGameTests {
 
     @GameTest(template = "empty", batch = "twoh_rewind_journal_entities", timeoutTicks = 40)
     public static void rewindJournalLeavesOnlyLaterEntitiesAlone(GameTestHelper test) {
-        registerTestRules();
         ServerLevel level = test.getLevel();
         FakePlayer early = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "JournalEarly"));
         FakePlayer late = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "JournalLate"));
@@ -103,7 +99,6 @@ public final class TwohRewindJournalGameTests {
 
     @GameTest(template = "empty", batch = "twoh_rewind_journal_capacity", timeoutTicks = 40)
     public static void rewindJournalEvictsOnlyTheOldestTargets(GameTestHelper test) {
-        registerTestRules();
         ServerLevel level = test.getLevel();
         ServerLevel other = otherDimension(test);
         BlockPos oldest = test.absolutePos(new BlockPos(1, 1, 1));
@@ -143,7 +138,6 @@ public final class TwohRewindJournalGameTests {
 
     @GameTest(template = "empty", batch = "twoh_rewind_journal_persistence", timeoutTicks = 40)
     public static void rewindJournalReloadsFromTheSavedDataFile(GameTestHelper test) {
-        registerTestRules();
         ServerLevel level = test.getLevel();
         ServerLevel other = otherDimension(test);
         BlockPos block = test.absolutePos(new BlockPos(1, 1, 1));
@@ -174,15 +168,5 @@ public final class TwohRewindJournalGameTests {
         ServerLevel other = level.getServer().getLevel(level.dimension() == Level.NETHER ? Level.OVERWORLD : Level.NETHER);
         test.assertTrue(other != null && other != level, "A48 fixture requires a second dimension");
         return other;
-    }
-
-    private static synchronized void registerTestRules() {
-        if (registered) {
-            return;
-        }
-        var owner = ResourceLocation.fromNamespaceAndPath("rotp_twoh", "gametest_rewind_journal");
-        TimeImmunities.registerRewindEntities(owner, TwohRewindJournal::exemptsEntity);
-        TimeImmunities.registerRewindBlocks(owner, TwohRewindJournal::exemptsBlock);
-        registered = true;
     }
 }

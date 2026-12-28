@@ -30,6 +30,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 
 @GameTestHolder("rotp_twoh")
@@ -44,6 +45,7 @@ public final class MorphFrogGameTests {
     public static void frogTongueKillsMorphWithoutRemovingPlayer(GameTestHelper helper) {
         var level = helper.getLevel();
         var frog = Objects.requireNonNull(EntityType.FROG.create(level));
+        TwohTestIsolation.of(helper).allow(frog);
         buildHuntLane(helper);
         var scene = new Scene(helper, frog);
         var frogPos = helper.absoluteVec(FROG_POS);
@@ -126,6 +128,7 @@ public final class MorphFrogGameTests {
             helper.testInfo.addListener(this);
             NetworkRegistry.configureMockConnection(connection);
             players.placeNewPlayer(connection, player, new CommonListenerCookie(profile, 0, info, false, ConnectionType.NEOFORGE));
+            TwohTestIsolation.of(helper).guard(player);
             player.setGameMode(GameType.SURVIVAL);
             player.setNoGravity(true);
             player.setPos(helper.absoluteVec(Vec3.atBottomCenterOf(PREY_POS)));

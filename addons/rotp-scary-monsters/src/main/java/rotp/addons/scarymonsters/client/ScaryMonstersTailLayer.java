@@ -1,5 +1,6 @@
 package rotp.addons.scarymonsters.client;
 
+import rotp.core.api.client.render.BodyJoints;
 import rotp.core.client.ClientGlobals;
 import rotp.core.powersystem.standpower.StandPower;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -52,7 +53,9 @@ public final class ScaryMonstersTailLayer
         }
         tailModel.setupAnim(ageInTicks);
         poseStack.pushPose();
+        BodyJoints.toChest(getParentModel(), poseStack);
         getParentModel().body.translateAndRotate(poseStack);
+        BodyJoints.belowWaist(getParentModel(), poseStack);
         tailModel.renderToBuffer(
                 poseStack,
                 buffer.getBuffer(RenderType.entityTranslucent(TAIL)),

@@ -1,0 +1,22 @@
+{
+  "rotp_zhp.ability.hp_vine_attack": "Атака лозой",
+  "rotp_zhp.ability.hp_vine_shift": "Связывающая атака лозой",
+  "rotp_zhp.ability.hp_grab": "Захватить цель",
+  "rotp_zhp.ability.hp_grab_od": "Овердрайв по цели",
+  "rotp_zhp.ability.hp_grab_sc": "Алый Овердрайв по цели",
+  "rotp_zhp.ability.hp_grab_heal": "Целительная лоза",
+  "rotp_zhp.ability.hp_block": "Шипы Отшельника",
+  "rotp_zhp.ability.hp_vine": "Лоза",
+  "rotp_zhp.ability.hp_vine_entity": "Захват лозой",
+  "rotp_zhp.ability.hp_barrier": "Нить Hermit Purple (%s/%s)",
+  "rotp_zhp.ability.hp_unbarrier": "Отозвать барьеры",
+  "rotp_zhp.ability.hp_breath": "Дыхание Хамона",
+  "rotp_zhp.ability.hp_doxx": "Предсказание места",
+  "rotp_zhp.ability.hp_camera": "Фотопредсказание",
+  "rotp_zhp.ability.hp_target": "Выбор цели",
+  "rotp_zhp.ability.hp_beat": "Удар Хамона",
+  "rotp_zhp.ability.hp_doxx.s": "Предсказание места: %s",
+  "rotp_zhp.ability.hp_doxx.stand": "Предсказание места владельца %s",
+  "rotp_zhp.ability.hp_camera.s": "Фотопредсказание: %s",
+  "rotp_zhp.ability.hp_camera.stand": "Фотопредсказание владельца %s"
+}

@@ -13,18 +13,30 @@ import com.google.gson.JsonParser;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandArrowPoolOverrides;
+import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
+import rotp.core.api.stand.StandVirusMobGiverContext;
+import rotp.core.config.editor.CommonConfigEditor;
+import rotp.core.config.editor.ConfigChoices;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStands;
+import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
 import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
+import rotp.addons.stand_bearing_creatures.mechanics.virus.GenericMobStandGiver;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.addons.stand_bearing_creatures.util.MobStandTiers;
 import rotp.addons.stand_bearing_creatures.util.MobStandTiers.Entry;
@@ -43,9 +55,23 @@ public final class MobStandPoolGameTests {
 
     private MobStandPoolGameTests() {}
 
+    /** Combat fixtures need their specific Stand even when its box starts unticked. */
+    public static boolean grantForTest(Mob mob, StandType stand) {
+        var allowed = MobPowerConfig.ALLOWED_STANDS_FOR_MOBS;
+        var before = allowed.get();
+        try {
+            allowed.set(List.of(stand.getId().toString()));
+            return MobPowerUtil.grantStand(mob, stand, true);
+        }
+        finally {
+            allowed.set(before);
+        }
+    }
+
     /** Saves the pool's config values, sets the defaults this test reads against, and puts them back. */
     static final class PoolConfig implements AutoCloseable {
         private final boolean useAddons = MobPowerConfig.USE_ADDON_STANDS.get();
+        private final List<? extends String> allowed = MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.get();
         private final List<? extends String> blocked = MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.get();
         private final List<? extends String> overrides = MobPowerConfig.STAND_TIER_OVERRIDES.get();
         private final String defaultTier = MobPowerConfig.DEFAULT_STAND_TIER.get();
@@ -57,6 +83,7 @@ public final class MobStandPoolGameTests {
 
         PoolConfig() {
             MobPowerConfig.USE_ADDON_STANDS.set(true);
+            MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.getDefault());
             MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.set(List.of());
             MobPowerConfig.STAND_TIER_OVERRIDES.set(List.of());
             MobPowerConfig.DEFAULT_STAND_TIER.set("uncommon");
@@ -70,6 +97,7 @@ public final class MobStandPoolGameTests {
         @Override
         public void close() {
             MobPowerConfig.USE_ADDON_STANDS.set(useAddons);
+            MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(allowed);
             MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.set(blocked);
             MobPowerConfig.STAND_TIER_OVERRIDES.set(overrides);
             MobPowerConfig.DEFAULT_STAND_TIER.set(defaultTier);
@@ -119,7 +147,7 @@ public final class MobStandPoolGameTests {
     @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_stand_roll")
     public static void defaultRestrictionsMatchTheMobPool(GameTestHelper helper) {
         List<? extends String> blocked = MobPowerConfig.BLOCKED_STANDS_FOR_MOBS.getDefault();
-        helper.assertTrue(blocked.containsAll(List.of("rotp_ctr:catch_the_rainbow", "rotp_wr:weather_report",
+        helper.assertTrue(!blocked.contains("rotp_ctr:catch_the_rainbow") && blocked.containsAll(List.of("rotp_wr:weather_report",
                         "rotp_lovers:lovers"))
                         && !blocked.contains("rotp_harvest:harvest_stand") && !blocked.contains("rotp_zbc:bad_company")
                         && !blocked.contains("rotp_metallica:metallica") && !blocked.contains("rotp_zwa:white_album")
@@ -203,7 +231,7 @@ public final class MobStandPoolGameTests {
     public static void theShippedTableTiersEveryKnownStand(GameTestHelper helper) {
         Map<ResourceLocation, Entry> table = MobStandTiers.table();
         Map<String, Tier> expected = new LinkedHashMap<>();
-        expected.put("jojo_ripples:star_platinum", Tier.OUT);
+        expected.put("jojo_ripples:star_platinum", Tier.VERY_RARE);
         expected.put("jojo_ripples:crazy_diamond", Tier.RARE);
         expected.put("jojo_ripples:hierophant_green", Tier.RARE);
         expected.put("jojo_ripples:magicians_red", Tier.RARE);
@@ -278,6 +306,19 @@ public final class MobStandPoolGameTests {
         helper.succeed();
     }
 
+    // R775: a file that cannot be read leaves the earlier ones, and a bad entry only itself
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_stand_roll")
+    public static void aMalformedPoolFileOrEntryLosesNothingElse(GameTestHelper helper) {
+        Map<ResourceLocation, JsonElement> files = new LinkedHashMap<>();
+        files.put(ResourceLocation.parse("aa:early"), JsonParser.parseString(
+                "{\"stands\": {\"a:b\": {\"tier\": \"rare\", \"weight\": {}}, \"a:c\": \"rare\"}}"));
+        files.put(ResourceLocation.parse("zz:malformed_on_purpose"), JsonParser.parseString("{\"replace\": true, \"stands\": []}"));
+        Map<ResourceLocation, Entry> merged = MobStandTiers.merge(files);
+        helper.assertTrue(merged.equals(Map.of(ResourceLocation.parse("a:c"), Entry.of(Tier.RARE))),
+                "a malformed replacing file emptied the pool, or a malformed entry took the rest of its file: " + merged);
+        helper.succeed();
+    }
+
     /**
      * The Arrow's exclusions keep a Stand out of a creature's pool. The test's own exclusions are taken back without
      * touching anyone else's: the core itself excludes The World (owner jojo_ripples:core_arrow_pool), and a reset
@@ -313,6 +354,93 @@ public final class MobStandPoolGameTests {
                 "Taking back the test's Arrow exclusion took others' too: before " + withOther + ", after " + afterRelease);
         helper.assertTrue(arrowExclusions().equals(initial),
                 "The Arrow's exclusions are not what they were before the test: " + initial + " / " + arrowExclusions());
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_stand_roll")
+    public static void mobChecklistOffersEveryStandWithTheOriginalTenUnticked(GameTestHelper helper) {
+        var row = CommonConfigEditor.entries().stream()
+                .filter(entry -> entry.key().equals("rotp_mwp/Settings.allowedStandsForMobs"))
+                .findFirst().orElseThrow();
+        Set<String> registered = new TreeSet<>();
+        JojoRegistries.DEFAULT_STANDS_REG.keySet().forEach(id -> registered.add(id.toString()));
+        DataDrivenStandsLoader.serverDatapackStandIds().forEach(id -> registered.add(id.toString()));
+        helper.assertTrue(row.listChoices() != null && row.listChoices().size() == registered.size()
+                        && registered.equals(new TreeSet<>(row.listChoices().stream().map(ConfigChoices.Choice::id).toList())),
+                "The editor must offer one checkbox per registered Stand");
+        registered.removeAll(List.of("jojo_ripples:star_platinum", "jojo_ripples:the_world", "rotp_theworld:the_world",
+                "rotp_ova_addon:the_world_ova", "rotp_shadowtheworld:shadowtheworld", "rotp_mandom:mandom",
+                "rotp_twoh:the_world_over_heaven", "rotp_mih:made_in_heaven", "geraddon:ger_stand",
+                "rotp_ctr:catch_the_rainbow"));
+        Set<String> checked = new TreeSet<>();
+        row.defaultValue().getAsJsonArray().forEach(id -> checked.add(id.getAsString()));
+        helper.assertTrue(checked.equals(registered), "Wrong default ticks: " + checked + " expected " + registered);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_stand_roll")
+    public static void mobChecklistControlsSpawnAndArrowAwakening(GameTestHelper helper) {
+        Mob mob = EntityType.ZOMBIE.create(helper.getLevel());
+        StandType star = ModStands.STAR_PLATINUM.get();
+        var giver = new GenericMobStandGiver();
+        var arrow = new StandVirusMobGiverContext(MobsWithPowersAddon.id("generic_mobs"), mob,
+                ItemStack.EMPTY, null, 0, 0.0F);
+        try (PoolConfig config = new PoolConfig()) {
+            MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(List.of());
+            helper.assertTrue(MobPowerUtil.randomStandPool(mob, MobStandSource.SPAWN).isEmpty()
+                            && MobPowerUtil.randomStand(mob, MobStandSource.SPAWN) == null,
+                    "An empty checklist still allows a spawn roll");
+            helper.assertTrue(!giver.giveStand(arrow) && !MobPowerUtil.hasStand(mob),
+                    "The Arrow gave an unchecked Stand");
+            helper.assertFalse(MobPowerUtil.grantStand(mob, ModStands.BOY_II_MAN.get(), true),
+                    "A fixed grant bypassed the empty checklist");
+            MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(List.of(star.getId().toString()));
+            // Even a one-Stand roll visits the pool, total and draw. Those passes share one read of the setting.
+            List<String> lines = List.of(star.getId() + "=7.5");
+            int[] reads = {0};
+            MobPowerConfig.STAND_TIER_OVERRIDES.set(new java.util.AbstractList<String>() {
+                @Override public int size() { return lines.size(); }
+                @Override public String get(int index) {
+                    reads[0]++;
+                    return lines.get(index);
+                }
+            });
+            reads[0] = 0;
+            helper.assertTrue(MobPowerUtil.randomStand(mob, MobStandSource.SPAWN) == star,
+                    "Ticking only Star Platinum must let the mob roll it");
+            helper.assertTrue(reads[0] == 1, "One spawn roll read its single override " + reads[0] + " times");
+            MobPowerConfig.STAND_TIER_OVERRIDES.set(List.of(star.getId() + "=0"));
+            helper.assertTrue(MobPowerUtil.randomStand(mob, MobStandSource.SPAWN) == null,
+                    "The next roll kept the previous override");
+            MobPowerConfig.STAND_TIER_OVERRIDES.set(List.of());
+            helper.assertTrue(giver.giveStand(arrow) && StandPower.get(mob).getPowerType() == star,
+                    "The Arrow did not give the only checked Stand");
+        }
+        finally {
+            mob.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "mwp_stand_roll")
+    public static void mobChecklistGuardsDiscInsertionAndReplacement(GameTestHelper helper) {
+        Mob mob = EntityType.ZOMBIE.create(helper.getLevel());
+        MobPowerUtil.attachPowers(mob);
+        StandType diamond = ModStands.CRAZY_DIAMOND.get();
+        ItemStack disc = StandDiscItem.withStand(new StandInstance(diamond));
+        try (PoolConfig config = new PoolConfig()) {
+            MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(List.of());
+            helper.assertFalse(StandDiscItem.giveStandFromDisc(mob, disc), "A dispenser inserted an unchecked Stand");
+            helper.assertFalse(MobPowerUtil.grantStand(mob, diamond, false), "A Debug disc gave an unchecked Stand");
+            MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(List.of(diamond.getId().toString()));
+            helper.assertTrue(StandDiscItem.giveStandFromDisc(mob, disc), "The checked disc was refused");
+            helper.assertTrue(!MobPowerUtil.grantStand(mob, ModStands.GOLD_EXPERIENCE.get(), true)
+                            && StandPower.get(mob).getPowerType() == diamond,
+                    "An unchecked replacement displaced the mob's Stand");
+        }
+        finally {
+            mob.discard();
+        }
         helper.succeed();
     }
 

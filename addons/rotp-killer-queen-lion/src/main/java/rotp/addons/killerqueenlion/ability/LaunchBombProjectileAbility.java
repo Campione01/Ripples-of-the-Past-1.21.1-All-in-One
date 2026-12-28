@@ -120,7 +120,7 @@ public final class LaunchBombProjectileAbility
         return !user.level().getEntitiesOfClass(
                 bombType,
                 user.getBoundingBox().inflate(
-                        DetonateBombProjectilesAbility.LEGACY_RANGE),
+                        DetonateBombProjectilesAbility.range(user)),
                 bomb -> bomb.isOwnedBy(user.getUUID())).isEmpty();
     }
 

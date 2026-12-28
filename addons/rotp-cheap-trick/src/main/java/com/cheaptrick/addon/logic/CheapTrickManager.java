@@ -9,11 +9,14 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
+import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
-import rotp.core.powersystem.standpower.type.StandType;
 
 public final class CheapTrickManager {
     private CheapTrickManager() {}
@@ -23,19 +26,36 @@ public final class CheapTrickManager {
     }
 
     public static boolean isCarrier(LivingEntity entity) {
-        return entity instanceof ServerPlayer player
-                && CheapTrickData.get(player.server).isCarrier(player.getUUID());
+        return entity != null && entity.hasData(CheapTrickAddon.RIDER);
     }
 
     @Nullable
-    static ServerPlayer getOnlineCarrier(MinecraftServer server) {
+    static LivingEntity getOnlineCarrier(MinecraftServer server) {
         UUID id = CheapTrickData.get(server).getCarrier();
-        ServerPlayer carrier = id == null ? null : server.getPlayerList().getPlayer(id);
-        return carrier != null && isOnline(carrier) ? carrier : null;
+        if (id != null) {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (level.getEntity(id) instanceof LivingEntity host && isCarrier(host)
+                        && (!(host instanceof ServerPlayer player) || isOnline(player))) {
+                    return host;
+                }
+            }
+        }
+        return null;
     }
 
-    public static void setGrace(MinecraftServer server, UUID player, long until) {
-        CheapTrickData.get(server).setGrace(player, until, now(server));
+    static void restoreHost(MinecraftServer server, LivingEntity host) {
+        CheapTrickData data = CheapTrickData.get(server);
+        if (data.isCarrier(host.getUUID())) {
+            PowerClass.STAND.attachPower(host);
+            if (!isCarrier(host)) {
+                host.setData(CheapTrickAddon.RIDER, data.getGraceUntil());
+            }
+        }
+    }
+
+    static void protect(MinecraftServer server, LivingEntity host, long until) {
+        CheapTrickData.get(server).setGraceUntil(until);
+        host.setData(CheapTrickAddon.RIDER, until);
     }
 
     static long now(MinecraftServer server) {
@@ -43,139 +63,100 @@ public final class CheapTrickManager {
     }
 
     static boolean canReceive(ServerPlayer observer) {
-        if (!observer.isAlive() || observer.isSpectator() || !isOnline(observer)
-                || observer.isCreative() && CheapTrickConfig.ignoreCreativeObservers()) {
-            return false;
-        }
-        StandPower power = StandPower.get(observer);
-        return CheapTrickConfig.coexist() || power == null || !power.hasPower() || hasMirror(power);
+        return observer.isAlive() && !observer.isSpectator() && isOnline(observer)
+                && !(observer.isCreative() && CheapTrickConfig.ignoreCreativeObservers());
     }
 
-    static boolean transferByPlayerGaze(MinecraftServer server, ServerPlayer carrier, ServerPlayer observer) {
+    static void transfer(MinecraftServer server, LivingEntity carrier, LivingEntity observer) {
         CheapTrickData data = CheapTrickData.get(server);
-        if (!data.isCarrier(carrier.getUUID()) || carrier.getUUID().equals(observer.getUUID())
-                || carrier.level() != observer.level() || !canReceive(observer)
-                || !data.beginResolution(now(server))) {
-            return false;
+        if (!data.beginResolution(now(server))) {
+            return;
         }
         try {
             setCarrier(server, observer, true);
-            setGrace(server, carrier.getUUID(), now(server) + CheapTrickConfig.transferGraceTicks());
             CheapTrickDamage.kill(carrier);
-            CheapTrickChat.tell(observer, Component.translatable("cheaptrickaddon.chat.transfer"));
-            CheapTrickAddon.debug("Cheap Trick transfer: {} -> {}", carrier.getGameProfile().getName(),
-                    observer.getGameProfile().getName());
-            return true;
+            if (observer instanceof ServerPlayer player) {
+                CheapTrickChat.tell(player, Component.translatable("cheaptrickaddon.chat.transfer"));
+            }
         } finally {
             data.finishResolution();
         }
     }
 
-    static boolean killByMobGaze(MinecraftServer server, ServerPlayer carrier) {
-        CheapTrickData data = CheapTrickData.get(server);
-        long now = now(server);
-        if (!data.isCarrier(carrier.getUUID()) || !data.beginResolution(now)) {
-            return false;
-        }
-        try {
-            setGrace(server, carrier.getUUID(), now + Math.max(CheapTrickConfig.respawnGraceTicks(), 20));
-            CheapTrickDamage.kill(carrier);
-            CheapTrickAddon.debug("A mob saw the back of carrier {}: the carrier was killed, the Stand stays",
-                    carrier.getGameProfile().getName());
-            return true;
-        } finally {
-            data.finishResolution();
+    public static void discInserted(LivingEntity user, ItemStack stack) {
+        if (isCarrier(user)) {
+            var stand = StandDiscItem.getStandInstance(stack);
+            if (stand != null && stand.getStandType() != CheapTrickAddon.CHEAP_TRICK.get()) {
+                clear(user);
+            }
         }
     }
 
-    public static void assign(MinecraftServer server, @Nullable ServerPlayer carrier) {
+    public static void clear(LivingEntity host) {
+        if (isCarrier(host) && host.level() instanceof ServerLevel level
+                && CheapTrickData.get(level.getServer()).isCarrier(host.getUUID())) {
+            assign(level.getServer(), null);
+            host.removeData(CheapTrickAddon.RIDER);
+        }
+    }
+
+    public static void assign(MinecraftServer server, @Nullable LivingEntity carrier) {
         setCarrier(server, carrier, false);
     }
 
-    private static void setCarrier(MinecraftServer server, @Nullable ServerPlayer carrier, boolean transfer) {
+    private static void setCarrier(MinecraftServer server, @Nullable LivingEntity carrier, boolean transfer) {
         CheapTrickData data = CheapTrickData.get(server);
         UUID oldId = data.getCarrier();
         UUID newId = carrier == null ? null : carrier.getUUID();
-        data.setCarrier(newId, carrier == null ? "" : carrier.getGameProfile().getName(), transfer);
-
         if (oldId != null && !oldId.equals(newId)) {
             MobAggression.release(server, oldId);
-            ServerPlayer old = server.getPlayerList().getPlayer(oldId);
-            if (old == null || !isOnline(old)) {
+            LivingEntity old = getOnlineCarrier(server);
+            if (old != null) {
+                old.removeData(CheapTrickAddon.RIDER);
+            }
+            else {
+                // An offline player may still hold a Cheap Trick Stand saved by an earlier build.
                 data.revokeMirror(oldId);
-            } else {
-                removeMirror(StandPower.get(old));
             }
             CheapTrickChat.forgetPlayer(oldId);
         }
+        data.setCarrier(newId, carrier == null ? "" : carrier.getName().getString(), transfer);
         if (carrier != null) {
-            setGrace(server, newId, now(server) + CheapTrickConfig.transferGraceTicks());
-            giveMirror(StandPower.get(carrier));
+            PowerClass.STAND.attachPower(carrier);
+            protect(server, carrier, now(server) + CheapTrickConfig.transferGraceTicks());
         }
         CheapTrickNetwork.sendToAll(server, newId);
     }
 
     public static boolean vetoGrant(MutationQuery query) {
-        if (!CheapTrickAddon.CHEAP_TRICK.getId().equals(query.replacement().getStandId())) {
-            return false;
-        }
-        if (!(query.target() instanceof ServerPlayer player)) {
-            return true;
-        }
-        CheapTrickData data = CheapTrickData.get(player.server);
-        return !data.isCarrier(player.getUUID())
-                && (!CheapTrickConfig.enabled() || data.hasCarrier() || data.isMirrorRevoked(player.getUUID()));
+        return CheapTrickAddon.CHEAP_TRICK.getId().equals(query.replacement().getStandId())
+                && (!(query.target() instanceof ServerPlayer player) || !canAcquire(player));
     }
 
-    public static void onMirrorGranted(ServerPlayer player) {
-        CheapTrickData data = CheapTrickData.get(player.server);
-        if (CheapTrickConfig.enabled() && isOnline(player) && !data.hasCarrier()
-                && !data.isMirrorRevoked(player.getUUID())) {
+    private static boolean canAcquire(ServerPlayer player) {
+        return CheapTrickConfig.enabled() && !CheapTrickData.get(player.server).hasCarrier();
+    }
+
+    public static boolean acquire(LivingEntity host) {
+        if (host instanceof ServerPlayer player && canAcquire(player)) {
             assign(player.server, player);
             CheapTrickChat.tell(player, Component.translatable("cheaptrickaddon.chat.acquired"));
+            return true;
         }
+        return false;
     }
 
+    // Retire a mirror saved by earlier builds, including an offline revocation.
     public static void reconcilePlayer(MinecraftServer server, ServerPlayer player) {
         CheapTrickData data = CheapTrickData.get(server);
         StandPower power = StandPower.get(player);
-        if (power == null || data.isResolving()) {
-            return;
-        }
-        UUID id = player.getUUID();
-        if (data.isMirrorRevoked(id)) {
-            removeMirror(power);
-            data.acknowledgeRevocation(id);
-        } else if (CheapTrickConfig.enabled()) {
-            if (data.isCarrier(id)) {
-                giveMirror(power);
-            } else if (hasMirror(power)) {
-                if (data.hasCarrier()) {
-                    removeMirror(power);
-                    CheapTrickAddon.debug("Removed a surplus Cheap Trick from {}", player.getGameProfile().getName());
-                } else {
-                    onMirrorGranted(player);
-                }
-            }
-        }
-    }
-
-    private static boolean hasMirror(StandPower power) {
-        return power != null && power.getPowerType() == CheapTrickAddon.CHEAP_TRICK.get();
-    }
-
-    private static void giveMirror(StandPower power) {
-        if (power != null && !power.hasPower()) {
-            StandType stand = StandType.fromId(CheapTrickAddon.CHEAP_TRICK.getId());
-            if (stand != null) {
-                power.setStand(stand);
-            }
-        }
-    }
-
-    private static void removeMirror(StandPower power) {
-        if (hasMirror(power)) {
+        if (power != null && power.getPowerType() == CheapTrickAddon.CHEAP_TRICK.get()) {
             power.setStand(null);
+            if (!data.isMirrorRevoked(player.getUUID()) && !data.hasCarrier()) {
+                acquire(player);
+            }
         }
+        data.acknowledgeRevocation(player.getUUID());
+        restoreHost(server, player);
     }
 }

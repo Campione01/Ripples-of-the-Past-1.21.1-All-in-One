@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import javax.annotation.Nullable;
 import net.minecraft.resources.ResourceLocation;
@@ -14,6 +13,7 @@ import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.net.AttributeEditorPayloads.AttributeRow;
 import rotp.addons.twoh.net.AttributeEditorPayloads.Current;
 import rotp.addons.twoh.client.overwrite.AttrCatalogue.View;
+import rotp.addons.twoh.overwrite.slots.CuriosSlotOverwrites.SlotView;
 
 /**
  * The page's rules for the attribute editor (round 36 HANDOFF-CLIENT), without the game: which operations it serves,
@@ -22,10 +22,9 @@ import rotp.addons.twoh.client.overwrite.AttrCatalogue.View;
  */
 public final class AttrUi {
     public static final String SET = "attr_set", PERCENT = "attr_percent", TOGGLE = "attr_toggle",
-            SLOTS = "curios_slots", GROWTH = "growth";
+            SLOTS = "curios_slots", GROWTH = "growth", FLIGHT = "flight";
     private static final String OURS = "rotp_twoh";
-    public static final ResourceLocation DEFAULT_LIMIT = ResourceLocation.fromNamespaceAndPath(OURS,
-            "attribute_registry_default");
+
     /** The game's attribute categories, in the list's order; a category not named here follows them. */
     static final List<String> VANILLA = List.of("generic", "player", "zombie");
     /** The mods that follow the game's categories, in this order; every other mod after them by its name. */
@@ -39,11 +38,16 @@ public final class AttrUi {
 
     /** An operation that writes one registry attribute, chosen from its options. */
     public static boolean attribute(OpDef op) {
-        return ours(op, SET) || ours(op, PERCENT) || ours(op, TOGGLE);
+        return ours(op, SET) || ours(op, PERCENT) || toggle(op);
     }
 
     public static boolean toggle(OpDef op) {
-        return ours(op, TOGGLE);
+        return ours(op, TOGGLE) || fixed(op);
+    }
+
+    /** Flight: an on/off attribute with an operation of its own, which offers no other. */
+    public static boolean fixed(OpDef op) {
+        return ours(op, FLIGHT);
     }
 
     public static boolean percent(OpDef op) {
@@ -61,6 +65,32 @@ public final class AttrUi {
     /** The operations whose detail reads the target's catalogue. */
     public static boolean family(OpDef op) {
         return attribute(op) || slots(op) || growth(op);
+    }
+
+    /** Whether the page lists the operation: the on/off one only while it holds an attribute without its own. */
+    public static boolean listed(OpDef op, List<OpDef> ops) {
+        return !ours(op, TOGGLE) || opening(op, ops, null) >= 0;
+    }
+
+    /**
+     * The option an attribute operation opens with: the attribute chosen last, else its first; the on/off one passes
+     * over an attribute that has its own operation, and gives -1 when it holds no other.
+     */
+    public static int opening(OpDef op, List<OpDef> ops, @Nullable ResourceLocation chosen) {
+        int last = optionOf(op, chosen);
+        OpDef own = ours(op, TOGGLE) ? find(ops, FLIGHT) : null;
+        if (own == null) {
+            return Math.max(0, last);
+        }
+        if (last >= 0 && optionOf(own, chosen) < 0) {
+            return last;
+        }
+        for (int i = 0; i < op.options().size(); i++) {
+            if (optionOf(own, attributeAt(op, i)) < 0) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /** The place of an attribute among the operation's options, or -1. */
@@ -96,11 +126,15 @@ public final class AttrUi {
     }
 
     /**
-     * The operation that writes the attribute: the current one when it lists it, else the toggle for an on/off
-     * attribute, else the value way (the percent way when that is the current one and lists it).
+     * The operation that writes the attribute: its own when it has one, else the current one when it lists it, else the
+     * toggle for an on/off attribute, else the value way (the percent way when that is the current one and lists it).
      */
     @Nullable
     public static OpDef opFor(List<OpDef> ops, OpDef current, ResourceLocation attribute) {
+        OpDef own = find(ops, FLIGHT);
+        if (own != null && optionOf(own, attribute) >= 0) {
+            return own;
+        }
         if (optionOf(current, attribute) >= 0) {
             return current;
         }
@@ -122,7 +156,7 @@ public final class AttrUi {
     /** Every attribute the editor offers, once each, in the operations' order (value way, then on/off). */
     public static List<ResourceLocation> attributes(List<OpDef> ops) {
         Map<String, ResourceLocation> out = new LinkedHashMap<>();
-        for (String path : new String[] {SET, PERCENT, TOGGLE}) {
+        for (String path : new String[] {SET, PERCENT, TOGGLE, FLIGHT}) {
             OpDef op = find(ops, path);
             if (op == null) {
                 continue;
@@ -152,14 +186,20 @@ public final class AttrUi {
 
     /** The target's count of a Curios slot, or -1 when it has none of that kind. */
     public static int slotCount(@Nullable View catalogue, String slot) {
+        var row = slotRow(catalogue, slot);
+        return row == null ? -1 : row.count();
+    }
+
+    @Nullable
+    public static SlotView slotRow(@Nullable View catalogue, @Nullable String slot) {
         if (catalogue != null) {
             for (var s : catalogue.slots()) {
                 if (s.id().equals(slot)) {
-                    return s.count();
+                    return s;
                 }
             }
         }
-        return -1;
+        return null;
     }
 
     /** The slot a choice names: its place in the catalogue's list of every slot kind; null when there is none. */
@@ -217,8 +257,9 @@ public final class AttrUi {
             return new OwModel.Magnitude(0, 1, 1, start, "attribute");
         }
         if (percent(op)) {
-            double min = row.percent().min();
             double max = row.percent().max();
+            // the steps go on from here: from -96.15 none of them would be a whole number
+            double min = Math.min(max, Math.ceil(row.percent().min()));
             double start = Math.max(min, Math.min(max, op.magnitude() != null ? op.magnitude().initial() : 0));
             return new OwModel.Magnitude(min, max, 1, start, "percent");
         }
@@ -279,48 +320,5 @@ public final class AttrUi {
             out.add(new Section<>(g, List.copyOf(rows)));
         }
         return out;
-    }
-
-    // ---------------------------------------------------------------------------------------------- limits
-    /**
-     * Where the Saint's Corpse's limit for an attribute is filed: a game attribute under its own operation
-     * (rotp_twoh:attr/&lt;key&gt;, as the server's canonical keys), any other under attribute_id/&lt;ns&gt;/&lt;path&gt;
-     * or attribute_namespace/&lt;ns&gt; when the data has one, else the shared registry default.
-     */
-    public static ResourceLocation limitId(ResourceLocation attribute, Set<ResourceLocation> filed) {
-        String key = canonicalKey(attribute);
-        if (key != null) {
-            return ResourceLocation.fromNamespaceAndPath(OURS, "attr/" + key);
-        }
-        ResourceLocation exact = ResourceLocation.fromNamespaceAndPath(OURS,
-                "attribute_id/" + attribute.getNamespace() + "/" + attribute.getPath());
-        if (filed.contains(exact)) {
-            return exact;
-        }
-        ResourceLocation namespace = ResourceLocation.fromNamespaceAndPath(OURS,
-                "attribute_namespace/" + attribute.getNamespace());
-        return filed.contains(namespace) ? namespace : DEFAULT_LIMIT;
-    }
-
-    /** The server's canonical key of a game attribute (CorpseAttributeLimits.canonicalKey), or null. */
-    @Nullable
-    static String canonicalKey(ResourceLocation attribute) {
-        if (!"minecraft".equals(attribute.getNamespace())) {
-            return null;
-        }
-        String path = attribute.getPath();
-        return switch (path) {
-            case "generic.armor", "generic.armor_toughness" -> "armor";
-            case "player.block_interaction_range", "player.entity_interaction_range" -> "interaction_range";
-            case "generic.attack_damage", "generic.attack_knockback", "generic.attack_speed", "generic.burning_time",
-                    "generic.explosion_knockback_resistance", "generic.fall_damage_multiplier", "generic.flying_speed",
-                    "generic.follow_range", "generic.gravity", "generic.jump_strength", "generic.knockback_resistance",
-                    "generic.luck", "generic.max_absorption", "generic.max_health", "generic.movement_efficiency",
-                    "generic.movement_speed", "generic.oxygen_bonus", "generic.safe_fall_distance", "generic.scale",
-                    "generic.step_height", "generic.water_movement_efficiency", "player.block_break_speed",
-                    "player.mining_efficiency", "player.sneaking_speed", "player.submerged_mining_speed",
-                    "player.sweeping_damage_ratio", "zombie.spawn_reinforcements" -> path.substring(path.indexOf('.') + 1);
-            default -> null;
-        };
     }
 }

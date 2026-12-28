@@ -35,7 +35,9 @@ public final class DiverDownNullification {
     public static void onOthers(StandNullificationEvent.Others event) {
         ServerLevel level = event.getLevel();
         for (LivingEntity creature : level.getEntitiesOfClass(LivingEntity.class, event.getRegion())) {
-            retractStandsInside(event, level, creature);
+            if (!event.sparesHelp()) {
+                retractStandsInside(event, level, creature);
+            }
             endBound(event, creature, DiverDownAddon.BONE_SHARD_BOMB_EFFECT,
                     DiverDownAuthority.EffectKind.BONE_SHARD_BOMB);
             endBound(event, creature, DiverDownAddon.SPRING_LEGS_EFFECT,

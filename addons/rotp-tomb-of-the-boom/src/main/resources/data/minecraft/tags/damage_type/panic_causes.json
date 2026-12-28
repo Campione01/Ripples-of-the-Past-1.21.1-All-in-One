@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "rotp_tomboftheboom:absorb",
+    {
+      "id": "rotp_tomboftheboom:artery_extraction",
+      "required": false
+    }
+  ]
+}

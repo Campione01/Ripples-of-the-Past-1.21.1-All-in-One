@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "blessed=false": {
+      "model": "rotp_rokakaka:block/wall_eyes_burial_soil"
+    },
+    "blessed=true": {
+      "model": "rotp_rokakaka:block/wall_eyes_burial_soil"
+    }
+  }
+}

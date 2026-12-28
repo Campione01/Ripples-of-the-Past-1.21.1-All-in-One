@@ -21,7 +21,6 @@ import rotp.addons.twoh.client.canonfx.FxDraw;
  * eroder on this client it rises to the fallback and fades (1 - k): gone by the arrival, so it has none. Pure up to
  * {@link #drawClassic}.
  */
-@OnlyIn(Dist.CLIENT)
 public final class SoulStar {
     public static final double EASE = 2.2;
     public static final float FLASH = 2.0F;
@@ -215,20 +214,108 @@ public final class SoulStar {
         return out;
     }
 
-    /** AFTER_PARTICLES: the classic picture (texels added, vapour squares translucent). */
+    /**
+     * The parts of the square {@code draws.get(index)} that no later texel draw covers as seen from {@code eye}:
+     * rectangles {x0, y0, x1, y1} in blocks right and up of the square's centre, in its plane. The squares go to the
+     * translucent queue, which is composited after the added light whatever the order of the calls, so a square leaves
+     * out what the draws after it cover and the list's order still holds: the star stays over its vapour.
+     */
+    public static List<double[]> uncovered(List<Draw> draws, int index, Vec3 eye, Vector3f fwd, Vector3f right,
+                                           Vector3f up) {
+        Draw square = draws.get(index);
+        double h = square.half();
+        List<double[]> pieces = new ArrayList<>();
+        pieces.add(new double[] {-h, -h, h, h});
+        Vec3 c = square.at().subtract(eye);
+        double depth = dot(c, fwd);
+        if (depth <= 0.0) {
+            return pieces;
+        }
+        for (int n = index + 1; n < draws.size() && !pieces.isEmpty(); n++) {
+            Draw d = draws.get(n);
+            if (d.texels() == null) {
+                continue;
+            }
+            Vec3 o = d.at().subtract(eye);
+            double od = dot(o, fwd);
+            if (od <= 0.0) {
+                continue;
+            }
+            // both planes face the camera, so the eye maps the texel plane onto the square's by the ratio of depths
+            double s = depth / od;
+            double ox = dot(o, right) * s - dot(c, right);
+            double oy = dot(o, up) * s - dot(c, up);
+            double step = PX * s;
+            for (long key : d.texels().keySet()) {
+                int i = MarkCracks.unpackI(key);
+                int j = MarkCracks.unpackJ(key);
+                pieces = cut(pieces, ox + i * step, oy + j * step, ox + (i + 1) * step, oy + (j + 1) * step);
+            }
+        }
+        return pieces;
+    }
+
+    /** The rectangles less one hole: each one that meets it splits into at most four. */
+    static List<double[]> cut(List<double[]> pieces, double x0, double y0, double x1, double y1) {
+        List<double[]> out = new ArrayList<>(pieces.size() + 3);
+        for (double[] p : pieces) {
+            if (x0 >= p[2] || x1 <= p[0] || y0 >= p[3] || y1 <= p[1]) {
+                out.add(p);
+                continue;
+            }
+            double lo = Math.max(p[1], y0);
+            double hi = Math.min(p[3], y1);
+            if (p[1] < lo) out.add(new double[] {p[0], p[1], p[2], lo});
+            if (hi < p[3]) out.add(new double[] {p[0], hi, p[2], p[3]});
+            if (p[0] < x0) out.add(new double[] {p[0], lo, x0, hi});
+            if (x1 < p[2]) out.add(new double[] {x1, lo, p[2], hi});
+        }
+        return out;
+    }
+
+    private static double dot(Vec3 v, Vector3f a) {
+        return v.x * a.x() + v.y * a.y() + v.z * a.z();
+    }
+
+    /** AFTER_PARTICLES: the classic picture (texels added, vapour squares translucent and cut around later texels). */
+    @OnlyIn(Dist.CLIENT)
     public static void drawClassic(FxDraw.Ctx ctx, Vec3 from, Vec3 to, float t, float duration, boolean corpse,
                                    boolean eroder) {
         Vector3f right = TexelPlane.right(ctx);
         Vector3f up = new Vector3f(ctx.up());
         Vector3f fwd = new Vector3f(ctx.left()).cross(ctx.up()).normalize();
-        for (Draw d : draws(from, to, t, duration, corpse, eroder, fwd, right, up)) {
+        Vec3 eye = ctx.camera().add(new Vec3(FxDraw.eye(ctx.pose())));
+        List<Draw> draws = draws(from, to, t, duration, corpse, eroder, fwd, right, up);
+        for (int n = 0; n < draws.size(); n++) {
+            Draw d = draws.get(n);
             if (d.texels() != null) {
                 TexelPlane.draw(ctx.additive(), ctx, d.at(), d.texels());
             } else {
                 VertexConsumer out = ctx.translucent();
-                FxDraw.squareAt(out, ctx, d.at().x, d.at().y, d.at().z, d.half(), d.squareArgb());
+                for (double[] p : uncovered(draws, n, eye, fwd, right, up)) {
+                    rect(out, ctx, d.at(), right, up, p, d.squareArgb());
+                }
             }
         }
+    }
+
+    /** One rectangle of a square's plane, corners counter-clockwise as seen from the camera (as FxDraw.square). */
+    @OnlyIn(Dist.CLIENT)
+    private static void rect(VertexConsumer out, FxDraw.Ctx ctx, Vec3 at, Vector3f r, Vector3f u, double[] p, int argb) {
+        float x = ctx.rx(at.x);
+        float y = ctx.ry(at.y);
+        float z = ctx.rz(at.z);
+        corner(out, ctx, x, y, z, r, u, (float) p[0], (float) p[3], 0, 0, argb);
+        corner(out, ctx, x, y, z, r, u, (float) p[0], (float) p[1], 0, 1, argb);
+        corner(out, ctx, x, y, z, r, u, (float) p[2], (float) p[1], 1, 1, argb);
+        corner(out, ctx, x, y, z, r, u, (float) p[2], (float) p[3], 1, 0, argb);
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private static void corner(VertexConsumer out, FxDraw.Ctx ctx, float x, float y, float z, Vector3f r, Vector3f u,
+                               float a, float b, float tu, float tv, int argb) {
+        FxDraw.vertex(out, ctx.pose(), x + r.x() * a + u.x() * b, y + r.y() * a + u.y() * b, z + r.z() * a + u.z() * b,
+                tu, tv, argb, 0, 1, 0);
     }
 
     static Vec3 toward(Vec3 p, Vector3f fwd, double by) {

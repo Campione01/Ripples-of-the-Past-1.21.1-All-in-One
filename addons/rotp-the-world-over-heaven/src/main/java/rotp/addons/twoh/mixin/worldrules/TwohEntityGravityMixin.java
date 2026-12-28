@@ -25,20 +25,23 @@ public abstract class TwohEntityGravityMixin {
     private static final ResourceLocation TWOH_PREDICTED_GRAVITY =
             ResourceLocation.fromNamespaceAndPath("rotp_twoh", "world_rule_predicted_gravity");
 
+    @Unique
+    private boolean twoh$predictsGravity;
+
     @Inject(method = "getGravity", at = @At("RETURN"), cancellable = true)
     private void twoh$scaleGravity(CallbackInfoReturnable<Double> callback) {
         Entity entity = (Entity) (Object) this;
         double gravity = callback.getReturnValueD();
         if (gravity == 0.0 || !(entity.level() instanceof ServerLevel)) return;
+        double multiplier = WorldRuleEnvironment.gravityMultiplier(entity);
+        if (multiplier == 1.0) return;
         if (entity instanceof LivingEntity living) {
             var attribute = living.getAttribute(Attributes.GRAVITY);
             if (attribute != null && attribute.hasModifier(TWOH_PREDICTED_GRAVITY)) return;
         } else if (!(entity instanceof ItemEntity || entity instanceof Projectile || entity instanceof FallingBlockEntity)) {
             return;
         }
-
-        double multiplier = WorldRuleEnvironment.gravityMultiplier(entity);
-        if (multiplier != 1.0) callback.setReturnValue(gravity * multiplier);
+        callback.setReturnValue(gravity * multiplier);
     }
 
     @Inject(method = "baseTick", at = @At("HEAD"))
@@ -47,14 +50,16 @@ public abstract class TwohEntityGravityMixin {
         if (!(entity instanceof LivingEntity living) || !(entity.level() instanceof ServerLevel)) return;
 
         double multiplier = WorldRuleEnvironment.gravityMultiplier(entity);
+        if (multiplier == 1.0 && !twoh$predictsGravity) return;
         if (multiplier == 0.0) entity.resetFallDistance();
 
         // Player-controlled travel uses vanilla client prediction and a synchronized gravity attribute.
         var attribute = living.getAttribute(Attributes.GRAVITY);
         if (attribute == null) return;
         var previous = attribute.getModifier(TWOH_PREDICTED_GRAVITY);
-        boolean predicted = entity instanceof ServerPlayer || living.getControllingPassenger() instanceof ServerPlayer;
-        if (!predicted || multiplier == 1.0) {
+        twoh$predictsGravity = multiplier != 1.0
+                && (entity instanceof ServerPlayer || living.getControllingPassenger() instanceof ServerPlayer);
+        if (!twoh$predictsGravity) {
             if (previous != null) attribute.removeModifier(TWOH_PREDICTED_GRAVITY);
         } else if (previous == null || previous.amount() != multiplier - 1.0) {
             attribute.addOrUpdateTransientModifier(new AttributeModifier(

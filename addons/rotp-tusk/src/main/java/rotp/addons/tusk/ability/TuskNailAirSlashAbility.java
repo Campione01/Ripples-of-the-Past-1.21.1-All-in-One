@@ -120,7 +120,7 @@ public final class TuskNailAirSlashAbility extends EntityActionAbility {
                 blade.setPos(NailAirSlashMotion.muzzle(user));
                 blade.attachToHand();
                 Vec3 direction = NailAirSlashMotion.direction(user, user.getRandom().nextDouble(), user.getRandom().nextDouble());
-                blade.shoot(direction.x, direction.y, direction.z, 0.4F, 0);
+                blade.shoot(direction.x, direction.y, direction.z, 0.4F * blade.size(), 0);
                 user.level().addFreshEntity(blade);
             }
         }

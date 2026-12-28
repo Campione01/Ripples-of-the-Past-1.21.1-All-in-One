@@ -11,6 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import rotp.addons.bdth.data.GhostPocket;
 import rotp.addons.bdth.data.GhostUserData;
 import rotp.addons.bdth.entity.GhostObjectEntity;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -46,7 +47,7 @@ public final class ReleaseAbility extends GhostAbility {
         ItemStack stack = pocket.getItem(slot);
         Vec3 look = user.getLookAngle();
         Vec3 horizontal = new Vec3(look.x, 0.0, look.z).normalize();
-        Vec3 pos = user.position().add(horizontal.scale(PLACE_DISTANCE));
+        Vec3 pos = user.position().add(horizontal.scale(PLACE_DISTANCE * StandUserSize.stand(user).reachScale()));
         // the stack leaves the pocket only once its ghost really stands in the level
         if (GhostObjectEntity.spawn(level, stack, pos, user.getYRot() + 180.0F) != null) {
             pocket.removeItemNoUpdate(slot);

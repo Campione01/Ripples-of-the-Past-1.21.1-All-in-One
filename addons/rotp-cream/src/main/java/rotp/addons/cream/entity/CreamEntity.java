@@ -3,6 +3,7 @@ package rotp.addons.cream.entity;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -11,6 +12,10 @@ import javax.annotation.Nullable;
 
 import io.netty.buffer.ByteBuf;
 
+import rotp.core.api.stand.SaintCorpseHolders;
+import rotp.core.subsystems.history.image.StandProofHistory;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
@@ -19,6 +24,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 import rotp.core.util.functions.JojoModUtil;
@@ -29,7 +35,6 @@ import rotp.addons.cream.CreamSpec;
 import rotp.addons.cream.ability.CreamVoidAbility;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
@@ -39,7 +44,6 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -47,7 +51,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -56,8 +59,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class CreamEntity extends StandEntity {
-    private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
-            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     private static final EntityDataAccessor<Byte> VOID_MODE =
             SynchedEntityData.defineId(
                     CreamEntity.class, EntityDataSerializers.BYTE);
@@ -92,6 +93,9 @@ public final class CreamEntity extends StandEntity {
     }
 
     private final Set<UUID> erasedEntities = new HashSet<>();
+    // Stand users, not their Stands: a blow on either is one on them. The void that stays on them is still the blow
+    // that cost them a part of the Saint's Corpse (R775).
+    private final Set<UUID> savedByCorpse = new HashSet<>();
     private final Map<UUID, Integer> damageCooldowns =
             new HashMap<>();
 
@@ -172,6 +176,7 @@ public final class CreamEntity extends StandEntity {
         entryMode = recalled.entryMode;
         totalVoidTicks = recalled.totalVoidTicks;
         erasedEntities.addAll(recalled.erasedEntities);
+        savedByCorpse.addAll(recalled.savedByCorpse);
         damageCooldowns.putAll(recalled.damageCooldowns);
         flightLease.takeFrom(recalled.flightLease);
         recalled.entityData.set(VOID_MODE, VoidMode.NONE.id, true);
@@ -252,6 +257,7 @@ public final class CreamEntity extends StandEntity {
             entryMode = requested;
             totalVoidTicks = 0;
             erasedEntities.clear();
+            savedByCorpse.clear();
             damageCooldowns.clear();
         }
         entityData.set(VOID_MODE, requested.id, true);
@@ -281,6 +287,7 @@ public final class CreamEntity extends StandEntity {
         entryMode = VoidMode.NONE;
         totalVoidTicks = 0;
         erasedEntities.clear();
+        savedByCorpse.clear();
         damageCooldowns.clear();
         if (user != null
                 && user.hasData(CreamAddon.RECALLED_VOID)
@@ -576,10 +583,21 @@ public final class CreamEntity extends StandEntity {
     private void eraseNearby(
             LivingEntity user, VoidMode mode) {
         AABB area = user.getBoundingBox()
-                .inflate(CreamSpec.VOID_RADIUS);
+                .inflate(CreamSpec.VOID_RADIUS * StandUserSize.moveSizeScale(user));
         boolean erased = false;
-        for (Entity entity : level().getEntities(
-                user, area, candidate -> candidate != this)) {
+        List<Entity> reached = level().getEntities(
+                user, area, candidate -> candidate != this);
+        // Whoever the ball has let go of for a tick is struck anew.
+        if (mode != VoidMode.DASH && !savedByCorpse.isEmpty()) {
+            Set<UUID> stillReached = new HashSet<>();
+            for (Entity entity : reached) {
+                if (entity instanceof LivingEntity living) {
+                    stillReached.add(StandUtil.getStandUser(living).getUUID());
+                }
+            }
+            savedByCorpse.retainAll(stillReached);
+        }
+        for (Entity entity : reached) {
             if (entity == user
                     || entity.isPassengerOfSameVehicle(user)
                     || isEntityBlacklisted(entity)
@@ -601,15 +619,20 @@ public final class CreamEntity extends StandEntity {
             }
 
             if (entity instanceof LivingEntity living) {
+                LivingEntity struck = StandUtil.getStandUser(living);
                 if (!JojoModUtil.canHarm(user, living)
                         || erasedEntities.contains(
-                                living.getUUID())) {
+                                living.getUUID())
+                        || savedByCorpse.contains(struck.getUUID())) {
                     continue;
                 }
+                boolean hadTheCorpse =
+                        SaintCorpseHolders.isStandUserWithAll(struck);
                 boolean hit;
                 if (CreamConfig.VOID_INSTAKILLS.get()) {
                     hit = living.hurt(
-                            living.damageSources().genericKill(),
+                            SaintCorpseHolders.asAttack(
+                                    living.damageSources().genericKill()),
                             Float.MAX_VALUE);
                     if (hit) {
                         erasedEntities.add(living.getUUID());
@@ -618,7 +641,8 @@ public final class CreamEntity extends StandEntity {
                 else if (!damageCooldowns.containsKey(
                         living.getUUID())) {
                     hit = living.hurt(
-                            living.damageSources().fellOutOfWorld(),
+                            SaintCorpseHolders.asAttack(
+                                    living.damageSources().fellOutOfWorld()),
                             CreamConfig.VOID_DAMAGE.get()
                                     .floatValue());
                     damageCooldowns.put(
@@ -627,6 +651,11 @@ public final class CreamEntity extends StandEntity {
                 }
                 else {
                     hit = false;
+                }
+                if (hadTheCorpse && struck.isAlive()
+                        && !SaintCorpseHolders.isStandUserWithAll(struck)) {
+                    erasedEntities.remove(living.getUUID());
+                    savedByCorpse.add(struck.getUUID());
                 }
                 erased |= CreamConfig.VOID_INSTAKILLS.get()
                         ? hit
@@ -645,18 +674,20 @@ public final class CreamEntity extends StandEntity {
     }
 
     private void eraseBlocks(LivingEntity user) {
+        int radius = Math.max(1, Math.round(StandUserSize.moveSizeScale(user)));
         if (canBreakBlocks()) {
             BlockPos center = BlockPos.containing(
                     user.getX(),
                     user.getY() - 0.5D,
                     user.getZ());
             for (BlockPos pos : BlockPos.betweenClosed(
-                    center.offset(-1, -1, -1),
-                    center.offset(1, 1, 1))) {
+                    center.offset(-radius, -radius, -radius),
+                    center.offset(radius, radius, radius))) {
                 BlockState state = level().getBlockState(pos);
                 if (!state.isAir()
                         && state.getDestroySpeed(level(), pos) >= 0.0F
-                        && !isBlockBlacklisted(state)) {
+                        && !isBlockBlacklisted(state)
+                        && StandBlockBreaking.hit(level(), pos, user)) {
                     level().destroyBlock(pos, false, user);
                 }
             }
@@ -664,8 +695,8 @@ public final class CreamEntity extends StandEntity {
 
         if (CreamConfig.CONVERT_GRASS_TO_DIRT.get()) {
             BlockPos below = user.blockPosition().below();
-            for (int x = -1; x <= 1; x++) {
-                for (int z = -1; z <= 1; z++) {
+            for (int x = -radius; x <= radius; x++) {
+                for (int z = -radius; z <= radius; z++) {
                     BlockPos pos = below.offset(x, 0, z);
                     BlockState state = level().getBlockState(pos);
                     if (state.is(Blocks.GRASS_BLOCK)
@@ -700,7 +731,7 @@ public final class CreamEntity extends StandEntity {
     }
 
     public static boolean isStandProof(ItemStack stack) {
-        return stack.is(STAND_PROOF);
+        return StandProofHistory.keepsStack(stack);
     }
 
     private static boolean deleteItems(VoidMode mode) {

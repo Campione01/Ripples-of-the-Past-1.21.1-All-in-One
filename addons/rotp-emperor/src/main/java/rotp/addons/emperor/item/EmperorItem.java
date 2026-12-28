@@ -1,19 +1,26 @@
 package rotp.addons.emperor.item;
 
 import java.util.Comparator;
-import java.util.List;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.item.LivingHandUseBlockers;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.util.functions.JojoModUtil;
 
 import rotp.addons.emperor.EmperorAddon;
+import rotp.addons.emperor.action.EmperorShotAction;
+import rotp.addons.emperor.ability.EmperorGuideAbility;
 import rotp.addons.emperor.entity.EmperorBulletEntity;
 import rotp.addons.emperor.entity.EmperorStandEntity;
+import rotp.addons.emperor.stand.EmperorStandType;
 import rotp.addons.emperor.state.EmperorFireRules;
 import rotp.addons.emperor.state.EmperorMode;
+import rotp.addons.emperor.state.GuidedBulletEffect;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.Entity;
@@ -59,6 +66,19 @@ public final class EmperorItem extends Item {
                 || player.getCooldowns().isOnCooldown(this)) {
             return InteractionResultHolder.fail(stack);
         }
+        GuidedBulletEffect flight = EmperorAddon.modeState(player).flight();
+        // A guided sequence or a piloted shot in flight leaves the gun no other shot.
+        if (flight.busy()) {
+            return InteractionResultHolder.fail(stack);
+        }
+        if (flight.guided()) {
+            String name = StandManualInput.isShiftHeld(player)
+                    ? EmperorAddon.GUIDED_BURST_NAME : EmperorAddon.GUIDE_NAME;
+            if (StandPower.get(player).getAbility(name) instanceof EmperorGuideAbility guide && guide.start(player)) {
+                return InteractionResultHolder.consume(stack);
+            }
+            return InteractionResultHolder.fail(stack);
+        }
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(stack);
     }
@@ -71,7 +91,13 @@ public final class EmperorItem extends Item {
             int remainingTicks) {
         if (level.isClientSide()
                 || !(entity instanceof Player player)
-                || !isActiveOwnedGun(player, stack)) {
+                || !isActiveOwnedGun(player, stack)
+                || EmperorAddon.modeState(player).flight().busy()) {
+            return;
+        }
+        // Vanilla asks this only as the use begins.
+        if (!LivingHandUseBlockers.canUseHand(player, player.getUsedItemHand())) {
+            player.releaseUsingItem();
             return;
         }
 
@@ -81,6 +107,9 @@ public final class EmperorItem extends Item {
                 burst, remainingTicks);
 
         boolean fired = shotTick && fireServer(player, burst);
+        if (fired) {
+            EmperorShotAction.play(player, burst);
+        }
         if ((!burst && fired) || (burst && cadence == 1)) {
             player.releaseUsingItem();
         }
@@ -119,9 +148,10 @@ public final class EmperorItem extends Item {
             Entity entity,
             int itemSlot,
             boolean isSelected) {
+        // PlayerTickEvent.Post moves an unheld gun after a hotbar change.
         if (!level.isClientSide()
                 && entity instanceof Player player
-                && !isActiveOwnedGun(player, stack)) {
+                && EmperorAddon.controller(player) == null) {
             stack.setCount(0);
         }
     }
@@ -160,6 +190,12 @@ public final class EmperorItem extends Item {
                         ? player.getOffhandItem()
                         : ItemStack.EMPTY;
         if (keep.isEmpty()) {
+            InteractionHand hand = EmperorStandType.gunHand(player);
+            if (hand != null && hasUnheldGun(player)) {
+                player.setItemInHand(hand, new ItemStack(EmperorAddon.EMPEROR_ITEM.get()));
+                purgeExcept(player, player.getItemInHand(hand));
+                return;
+            }
             StandPower power = StandPower.get(player);
             if (power != null
                     && power.getPowerType()
@@ -172,6 +208,16 @@ public final class EmperorItem extends Item {
             return;
         }
         purgeExcept(player, keep);
+    }
+
+    private static boolean hasUnheldGun(Player player) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (player.getInventory().getItem(i).is(EmperorAddon.EMPEROR_ITEM.get())) {
+                return true;
+            }
+        }
+        return player.containerMenu != null
+                && player.containerMenu.getCarried().is(EmperorAddon.EMPEROR_ITEM.get());
     }
 
     public static void purgeAll(Player player) {
@@ -219,26 +265,24 @@ public final class EmperorItem extends Item {
         }
 
         boolean resolve = player.hasEffect(ModStatusEffects.RESOLVE);
-        float cost = EmperorFireRules.staminaCost(
-                burst, resolve);
-        if (!power.isStaminaInfinite()
-                && power.getStamina() < cost) {
-            return false;
-        }
-        if (!power.consumeStamina(cost)) {
+        if (!payForShot(player, power, burst)) {
             return false;
         }
 
+        StandStats stats = power.getPowerType().getStandStats();
+        float speed = EmperorFireRules.shotSpeed(stats.getBaseAttackSpeed());
         EmperorBulletEntity bullet =
                 new EmperorBulletEntity(player, player.level());
         bullet.setBaseDamage(EmperorFireRules.shotDamage(
-                burst, resolve));
-        LivingEntity target = controller.getTargetEntity();
+                burst, resolve, stats.getBasePower()));
+        // Gun temporarily bypasses a saved lock. None disables only automatic selection.
+        LivingEntity target = EmperorAddon.modeState(player).mode() == EmperorMode.GUN
+                ? null : controller.getTargetEntity();
         if (target == null) {
             target = autoTarget(player);
         }
         bullet.setTargetEntity(target);
-        bullet.shootFromRotation(player, BULLET_SPEED, 0.0F);
+        bullet.shootFromRotation(player, speed, 0.0F);
         player.level().addFreshEntity(bullet);
         player.level().playSound(
                 null,
@@ -250,31 +294,43 @@ public final class EmperorItem extends Item {
         return true;
     }
 
+    /** A shot's stamina, the same for an ordinary shot and a guided one. */
+    public static boolean payForShot(Player player, StandPower power, boolean burst) {
+        float cost = EmperorFireRules.staminaCost(burst, player.hasEffect(ModStatusEffects.RESOLVE));
+        if (!power.isStaminaInfinite() && power.getStamina() < cost) {
+            return false;
+        }
+        return power.consumeStamina(cost);
+    }
+
     private static LivingEntity autoTarget(Player player) {
         EmperorMode mode = EmperorAddon.modeState(player).mode();
-        if (mode == EmperorMode.NONE) {
+        if (mode == EmperorMode.NONE || mode == EmperorMode.GUN) {
             return null;
         }
-        List<LivingEntity> targets = player.level()
-                .getEntitiesOfClass(
-                        LivingEntity.class,
-                        player.getBoundingBox().inflate(
-                                AUTO_TARGET_HORIZONTAL,
-                                AUTO_TARGET_VERTICAL,
-                                AUTO_TARGET_HORIZONTAL),
-                        target -> canAutoTarget(
-                                player, target, mode));
+        // Keep 1.16's wider horizontal band alongside the taller 1.21.1 search.
+        double size = StandUserSize.stand(player).rangeScale();
+        var legacy = player.getBoundingBox().inflate(
+                AUTO_TARGET_HORIZONTAL * size, AUTO_TARGET_VERTICAL * size, AUTO_TARGET_HORIZONTAL * size);
+        var current = player.getBoundingBox().inflate(
+                EmperorAddon.MAX_RANGE * size, 3.0D * size, EmperorAddon.MAX_RANGE * size);
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getLookAngle();
-        return targets.stream()
-                .max(Comparator.comparingDouble(target -> {
-                    Vec3 direction = target.getBoundingBox()
+        return TargetContacts.partContacts(player.level(), legacy.minmax(current), eye,
+                        (contact, body) -> body instanceof LivingEntity target
+                                && (contact == body || contact.isPickable())
+                                && (legacy.intersects(contact.getBoundingBox()) || current.intersects(contact.getBoundingBox()))
+                                && canAutoTarget(player, target, mode))
+                .stream()
+                .max(Comparator.comparingDouble(hit -> {
+                    Vec3 direction = hit.contact().getBoundingBox()
                             .getCenter()
                             .subtract(eye);
                     return direction.lengthSqr() > 1.0E-7D
                             ? look.dot(direction.normalize())
                             : -1.0D;
                 }))
+                .map(hit -> (LivingEntity) hit.owner())
                 .orElse(null);
     }
 
@@ -286,12 +342,14 @@ public final class EmperorItem extends Item {
         if (!target.isAlive()
                 || target == player
                 || target.isSpectator()
+                || target.isAlliedTo(player)
+                || target instanceof StandEntity stand && stand.getUser() == player
                 || target instanceof EmperorStandEntity
                 || !JojoModUtil.canHarm(player, target)) {
             return false;
         }
         return switch (mode) {
-            case NONE -> false;
+            case NONE, GUN -> false;
             case HOSTILE -> target instanceof Monster;
             case PLAYERS_AND_STANDS ->
                 target instanceof Player

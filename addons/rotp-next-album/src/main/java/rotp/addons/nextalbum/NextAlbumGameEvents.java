@@ -119,6 +119,7 @@ public final class NextAlbumGameEvents {
 
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
+        CollapsePoseState.tickRelease(event.getEntity());
         if (event.getEntity() instanceof ServerPlayer player) {
             NecklaceBeamService.tick(player);
             CigaretteMouth.tick(player);

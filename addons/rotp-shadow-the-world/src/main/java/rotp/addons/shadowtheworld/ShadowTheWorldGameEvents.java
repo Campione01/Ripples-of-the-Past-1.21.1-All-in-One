@@ -182,7 +182,7 @@ public final class ShadowTheWorldGameEvents {
                 player.getZ(),
                 ShadowTheWorldAddon
                         .SHADOW_WORLD_TIME_STOP_BLINK.get(),
-                player.getSoundSource(),
+                SoundSource.AMBIENT,
                 1.0F,
                 0.7F);
         Vec3 look = attacker.getLookAngle().normalize();
@@ -336,7 +336,7 @@ public final class ShadowTheWorldGameEvents {
                 user.getY(),
                 user.getZ(),
                 SoundEvents.LIGHTNING_BOLT_THUNDER,
-                SoundSource.WEATHER,
+                user.getSoundSource(),
                 5.0F,
                 0.8F + level.getRandom().nextFloat() * 0.2F);
         level.playSound(
@@ -345,7 +345,7 @@ public final class ShadowTheWorldGameEvents {
                 user.getY(),
                 user.getZ(),
                 SoundEvents.LIGHTNING_BOLT_IMPACT,
-                SoundSource.WEATHER,
+                user.getSoundSource(),
                 3.0F,
                 0.6F + level.getRandom().nextFloat() * 0.2F);
     }

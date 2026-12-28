@@ -17,6 +17,7 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 
+import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.HeavenPlace;
 import rotp.addons.twoh.HeavenPlace.Missing;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
@@ -25,27 +26,39 @@ import rotp.addons.twoh.TwohAscensionRequirements;
 import rotp.addons.twoh.TwohAscensionRite;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohItems;
+import rotp.addons.twoh.TwohRealm;
+import rotp.addons.twoh.TwohRealmGameTests;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.item.DioDiaryItem;
 import rotp.addons.twoh.item.DioDiaryItem.DiaryOwner;
 import rotp.addons.twoh.item.DioDiaryItem.DiaryStar;
 import rotp.addons.twoh.net.AscensionFxPayload;
+import rotp.addons.twoh.net.MayAbsorbPayload;
+import rotp.addons.twoh.realm.RealmArrivalFixtures;
+import rotp.addons.twoh.realm.RealmService;
 import rotp.core.JojoModConfig;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.api.sinner.SinnerSoulLedger;
 import rotp.core.api.sinner.SinnerVessels;
 import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.Identity;
 import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
+import rotp.core.api.world.DimensionNames;
 import rotp.core.init.power.ModStands;
 import rotp.core.init.ModEntityTypes;
+import rotp.core.init.ModItems;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.s2c.PlayVoiceLinePacket;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -82,6 +95,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.TamableAnimal;
@@ -90,12 +104,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
@@ -305,10 +321,177 @@ public final class TwohDiaryGameTests {
                     "Ascension applied the wrong soul grant");
             helper.assertTrue(power.getCurTypeData().getAbilityLearningProgressPoints(TimeStopLearning.getDefaultLearningName(power))
                     == 25.5F, "The World training was lost at ascension");
-            helper.assertTrue(player.ascensionFx != null && player.ascensionFx.durationTicks() == 60
-                    && player.ascensionFx.standId() == power.getSummonedStandEntity().getId(), "Missing or wrong ascension FX");
+            var stand = power.getSummonedStandEntity();
+            helper.assertTrue(player.ascensionCount == 1 && !player.ascensionFx.rite() && player.ascensionFx.durationTicks() == 60
+                    && player.ascensionFx.standId() == stand.getId() && stand.getCurStandAction() == null,
+                    "The awakening must send its own effect once and leave the Stand free");
+            giveParts(player, 10);
+            countParts(player);
+            helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(player) && player.ascensionCount == 1
+                    && stand.getCurStandAction() == null, "The rite interrupted the awakening");
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohCorpseRite")
+    public static void theWholeCorpseIsAbsorbedOnlyOnTheOwnersPress(GameTestHelper helper) throws IOException {
+        var heaven = TwohRealmGameTests.heavenLevel(helper.getLevel());
+        try (var player = new TestPlayer(helper, "RiteHolder"); var host = new TestPlayer(helper, "RiteHost");
+                var logins = new AscensionUniquenessFixture(helper)) {
+            logins.login(player);
+            logins.login(host);
+            var type = TheWorldOverHeavenAddon.TWOH.get();
+            var power = player.grantStand(type);
+            giveParts(player, 10);
+            helper.assertTrue(type.summon(player, power), "Could not summon outside");
+            countParts(player);
+            refuseAbsorption(helper, player, 10, "outside");
+            helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(host, player), 45)
+                    && player.level() == heaven && TwohRealm.isInsideOwnRealm(host, player), "The holder did not enter as a guest");
+            try {
+                countParts(player);
+                helper.assertTrue(power.isSummoned(), "The guest lost the Stand");
+                refuseAbsorption(helper, player, 10, "guest");
+            } finally {
+                RealmService.back(host);
+            }
+            type.forceUnsummon(player, power);
+            enterOwnRealm(helper, player);
+            try {
+                countParts(player);
+                helper.assertFalse(power.isSummoned(), "Completing the corpse summoned the Stand");
+                refuseAbsorption(helper, player, 10, "Stand away");
+                helper.assertTrue(type.summon(player, power), "Could not summon in the holder's arena");
+                var tenth = player.getInventory().removeItemNoUpdate(18);
+                countParts(player);
+                helper.assertValueEqual(CorpsePower.partIds(player).size(), 9, "Nine published parts");
+                refuseAbsorption(helper, player, 9, "nine parts");
+                player.getInventory().setItem(18, tenth);
+                countParts(player);
+                helper.assertTrue(player.mayAbsorb && !host.mayAbsorb && player.ascensionCount == 0,
+                        "The last part must reveal the slot only to its holder and wait for the press");
+                assertRite(helper, player, power);
+                helper.assertFalse(player.mayAbsorb, "The used slot remained available");
+                refuseAbsorption(helper, player, 0, "already played");
+                helper.assertValueEqual(player.ascensionCount, 1, "A repeated press replayed the rite");
+                type.forceUnsummon(player, power);
+            } finally {
+                RealmService.back(player);
+            }
+
+            logins.logout(player);
+            try (var returned = new TestPlayer(helper, player.getGameProfile())) {
+                logins.login(returned);
+                var restored = StandPower.get(returned);
+                helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(returned) && SaintCorpseHolders.isStandUserWithAll(returned)
+                        && returned.ascensionCount == 0 && !restored.isSummoned(), "Logging in replayed or lost the whole corpse");
+                enterOwnRealm(helper, returned);
+                try {
+                    helper.assertTrue(type.summon(returned, restored), "The returning player could not summon");
+                    countParts(returned);
+                    refuseAbsorption(helper, returned, 0, "after login");
+                    restored.setStand(null);
+                    returned.grantStand(type);
+                    helper.assertTrue(type.summon(returned, restored), "The new Stand could not summon");
+                    countParts(returned);
+                    assertRite(helper, returned, restored);
+                    restored.setStand(null);
+                    returned.grantStand(type);
+                    helper.assertTrue(type.summon(returned, restored), "The third Stand could not summon");
+                    countParts(returned);
+                    helper.assertTrue(returned.mayAbsorb && RealmService.toggle(returned)
+                            && TwohRealm.isInsideOwnRealm(returned, returned), "The Dark Dimension did not begin to close");
+                    countParts(returned);
+                    refuseAbsorption(helper, returned, 0, "while the Dark Dimension closes");
+                    restored.setStand(null);
+                } finally {
+                    RealmService.back(returned);
+                }
+                logins.logout(returned);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohCorpseRite")
+    public static void wholeCorpseAtEvolutionPlaysOnlyTheAwakening(GameTestHelper helper) {
+        try (var player = new TestPlayer(helper, "RiteDiary"); var logins = new AscensionUniquenessFixture(helper);
+                var conditions = new AscensionConditions(helper.getLevel())) {
+            conditions.disablePlaceAndMoon();
+            logins.login(player);
+            var power = player.grantStand(ModStands.THE_WORLD.get());
+            var diary = prepareAscension(helper, player, power);
+            giveParts(player, 10);
+            finishAscensionHold(helper, player, diary);
+            var stand = power.getSummonedStandEntity();
+            helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(player) && SaintCorpseHolders.isStandUserWithAll(player)
+                    && stand != null && stand.getCurStandAction() == null && player.ascensionCount == 1
+                    && !player.ascensionFx.rite() && player.ascensionFx.standId() == stand.getId()
+                    && player.ascensionFx.durationTicks() == 60, "The whole corpse displaced the awakening");
+            refuseAbsorption(helper, player, 10, "evolution outside");
+        }
+        helper.succeed();
+    }
+
+    private static void enterOwnRealm(GameTestHelper helper, TestPlayer player) {
+        helper.assertTrue(RealmArrivalFixtures.sendPrepared(List.of(player), 45) && TwohRealm.isInsideOwnRealm(player, player),
+                "The player did not enter their own Dark Dimension");
+    }
+
+    private static boolean pressAbsorption(TestPlayer player) {
+        var ability = StandPower.get(player).getAbility("ascension");
+        var press = BufferingState.clickOnly();
+        AbilityInput.keyPress((short) 61, ability, player, null, InputMethod.CLICK, 0, press, ability.getAbilityId());
+        return press.isActionSuccess;
+    }
+
+    private static void refuseAbsorption(GameTestHelper helper, TestPlayer player, int carried, String reason) {
+        var power = StandPower.get(player);
+        int before = player.ascensionCount;
+        int absorbed = CorpsePower.absorbedParts(player);
+        var stand = power.getSummonedStandEntity();
+        var action = stand == null ? null : stand.getCurStandAction();
+        helper.assertTrue(power.recomputeAvailableMoves().getContextVariationContainer("ascension") == null
+                && !player.mayAbsorb && !pressAbsorption(player), "Absorption shown or accepted " + reason);
+        helper.assertTrue(player.ascensionCount == before && CorpsePower.absorbedParts(player) == absorbed
+                && power.getSummonedStandEntity() == stand && (stand == null || stand.getCurStandAction() == action),
+                "A refused press changed the body or the Stand " + reason);
+        for (int i = 0; i < carried; i++) {
+            helper.assertTrue(ItemStack.matches(player.getInventory().getItem(9 + i), part(i)),
+                    "A refused press took part " + i + " " + reason);
+        }
+    }
+
+    private static ItemStack part(int index) {
+        return new ItemStack(BuiltInRegistries.ITEM.getOptional(CorpsePower.PART_IDS.get(index)).orElseThrow());
+    }
+
+    private static void giveParts(TestPlayer player, int count) {
+        for (int i = 0; i < count; i++) {
+            player.getInventory().setItem(9 + i, part(i));
+        }
+    }
+
+    private static void countParts(TestPlayer player) {
+        player.tickCount = (player.tickCount / 20 + 1) * 20;
+        NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(player));
+    }
+
+    private static void assertRite(GameTestHelper helper, TestPlayer player, StandPower power) {
+        var stand = power.getSummonedStandEntity();
+        var slot = power.recomputeAvailableMoves().getContextVariationContainer("ascension");
+        helper.assertTrue(slot != null && slot.conditionCheck.isPositive() && player.mayAbsorb,
+                "The holder cannot select absorption");
+        helper.assertTrue(pressAbsorption(player), "The absorption press was refused");
+        helper.assertValueEqual(CorpsePower.absorbedParts(player), 10, "Absorbed parts");
+        for (int i = 0; i < 10; i++) {
+            helper.assertTrue(player.getInventory().getItem(9 + i).isEmpty(), "Part still carried after absorption " + i);
+        }
+        helper.assertTrue(stand != null && player.ascensionCount == 1 && player.ascensionFx.rite()
+                && player.ascensionFx.userId() == player.getId() && player.ascensionFx.standId() == stand.getId()
+                && player.ascensionFx.durationTicks() == 60 && player.ascensionFx.startGameTime() == player.level().getGameTime()
+                && stand.getCurStandAction() != null && "ascension".equals(stand.getCurStandAction().getEntityAnim().name()),
+                "The whole corpse must start exactly one rite and its Stand action together");
     }
 
     @GameTest(template = "empty")
@@ -377,7 +560,7 @@ public final class TwohDiaryGameTests {
                     "The configured coordinates must be inaccessible in another dimension");
             assertHoldRefused(helper, player, diary,
                     Component.translatable("message.rotp_twoh.ascension_needs_place.dimension", movedX, movedZ,
-                            Component.translatableWithFallback("dimension.minecraft.the_nether", "minecraft:the_nether")));
+                            DimensionNames.of(Level.NETHER.location())));
 
             level.setDayTime(6000L);
             level.getServer().getCommands().performPrefixedCommand(player.createCommandSourceStack().withPermission(2),
@@ -562,6 +745,8 @@ public final class TwohDiaryGameTests {
     @GameTest(template = "empty")
     public static void tamedMaidCanBeTheDiaryFriend(GameTestHelper helper) {
         if (!ModList.get().isLoaded("touhou_little_maid")) {
+            helper.assertFalse(Boolean.getBoolean("rotp.twoh.gametest.requireIntegrationHosts"),
+                    "The diary friend test needs Touhou Little Maid");
             helper.succeed();
             return;
         }
@@ -687,6 +872,35 @@ public final class TwohDiaryGameTests {
             helper.assertTrue(TheWorldOverHeavenAddon.isTwoh(player) && near.phrasePlays(sound, player) == 2
                             && near.phraseStops(sound) == 2,
                     "A56_PHRASES_FINISH: completing the rite did not stop its recitation");
+        }
+        helper.succeed();
+    }
+
+    /** A rewind gives a living man another body. The one that recited is gone, so nothing may keep his Stand from him. */
+    @GameTest(template = "empty")
+    public static void aRewindEndsTheRecitation(GameTestHelper helper) {
+        var sound = TheWorldOverHeavenAddon.id("twoh.voice.ascension_phrases");
+        try (var player = new TestPlayer(helper, "PhraseRewound"); var near = new TestPlayer(helper, "PhraseWitness");
+                var logins = new AscensionUniquenessFixture(helper); var conditions = new AscensionConditions(helper.getLevel())) {
+            conditions.disablePlaceAndMoon();
+            logins.login(player);
+            logins.login(near);
+            var world = ModStands.THE_WORLD.get();
+            startAscensionHold(helper, player, prepareAscension(helper, player, player.grantStand(world)));
+            var online = player.server.getPlayerList();
+            var rewound = online.respawn(player, true, Entity.RemovalReason.CHANGED_DIMENSION);
+            player.connection.player = rewound;
+            var power = StandPower.get(rewound);
+            try {
+                helper.assertFalse(TwohAscensionRite.isReciting(rewound), "In his new body he still counts as reciting");
+                world.onUserSummonCommand(rewound, power);
+                helper.assertTrue(power.isSummoned(), "The rite of his old body kept his Stand from him");
+                helper.assertTrue(player.phraseStops(sound) == 1 && near.phraseStops(sound) == 1,
+                        "The voice of his old body went on");
+            } finally {
+                power.setStand(null);
+                online.remove(rewound);
+            }
         }
         helper.succeed();
     }
@@ -985,6 +1199,22 @@ public final class TwohDiaryGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty")
+    public static void theDiaryLiesBehindItsPagesInTheCreativeTab(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var tab = ModItems.MAIN_TAB.get();
+        tab.buildContents(new CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), true, level.registryAccess()));
+        for (var entries : List.of(tab.getDisplayItems(), tab.getSearchTabDisplayItems())) {
+            var shown = List.copyOf(entries);
+            var diaries = shown.stream().filter(stack -> stack.is(TwohItems.DIO_DIARY.get())).toList();
+            helper.assertValueEqual(diaries.size(), 1, "Diaries in the creative tab or its search");
+            int at = shown.indexOf(diaries.getFirst());
+            helper.assertTrue(at > 0 && shown.get(at - 1).is(DIARY_PAGES),
+                    "The diary does not follow its pages but " + (at > 0 ? shown.get(at - 1) : "nothing"));
+        }
+        helper.succeed();
+    }
+
     private static void assertContents(GameTestHelper helper, ItemStack diary, DiaryOwner owner, ItemStack stars) {
         helper.assertTrue(DioDiaryItem.owner(diary).orElseThrow().equals(owner)
                 && ItemStack.isSameItemSameComponents(DioDiaryItem.star(diary), stars)
@@ -1186,6 +1416,7 @@ public final class TwohDiaryGameTests {
                     false, ConnectionType.NEOFORGE);
             NetworkRegistry.configureMockConnection(player.transport);
             player.getServer().getPlayerList().placeNewPlayer(player.transport, player, cookie);
+            TwohTestIsolation.of(helper).guard(player);
             // Native GameTest logins inherit Creative. Exercise the Survival diary cost.
             player.setGameMode(GameType.SURVIVAL);
             player.setPos(helper.absoluteVec(new Vec3(0.5, 1.0, 0.5)));
@@ -1224,6 +1455,8 @@ public final class TwohDiaryGameTests {
 
     private static final class TestPlayer extends ServerPlayer implements AutoCloseable {
         private AscensionFxPayload ascensionFx;
+        private int ascensionCount;
+        private boolean mayAbsorb;
         private final List<DisplayedMessage> messages = new ArrayList<>();
         private final List<PlayVoiceLinePacket> voices = new ArrayList<>();
         private final List<ClientboundStopSoundPacket> stopped = new ArrayList<>();
@@ -1260,9 +1493,12 @@ public final class TwohDiaryGameTests {
         }
 
         private void recordAscensionFx(Object packet) {
-            if (packet instanceof ClientboundCustomPayloadPacket message
+            if (packet instanceof ClientboundCustomPayloadPacket message && message.payload() instanceof MayAbsorbPayload slot) {
+                mayAbsorb = slot.available();
+            } else if (packet instanceof ClientboundCustomPayloadPacket message
                     && message.payload() instanceof AscensionFxPayload fx) {
                 ascensionFx = fx;
+                ascensionCount++;
             } else if (packet instanceof ClientboundCustomPayloadPacket message
                     && message.payload() instanceof PlayVoiceLinePacket voice) {
                 voices.add(voice);

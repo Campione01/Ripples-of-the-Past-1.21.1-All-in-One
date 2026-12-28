@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.wired.mixin",
+  "plugin": "rotp.addons.wired.WiredMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["WiredGoldenThrowMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

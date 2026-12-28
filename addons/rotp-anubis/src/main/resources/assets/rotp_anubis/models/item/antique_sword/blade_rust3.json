@@ -1,0 +1,306 @@
+{
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/blade_rust3"},
+  "children": {
+    "angle_0": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": -0.006}, "origin": [0.464062, 0.138563, 0.5]},
+      "elements": [
+        {"from": [7.425, 2.213, 7.83], "to": [7.925, 3.903, 8.17], "faces": {"north": {"uv": [7, 10.25, 8, 11], "texture": "#t"}, "south": {"uv": [7, 10.25, 8, 11], "texture": "#t"}, "east": {"uv": [5, 10.25, 6, 11], "texture": "#t"}, "west": {"uv": [6, 10.25, 7, 11], "texture": "#t"}, "up": {"uv": [7, 10.25, 8, 10.5], "texture": "#t"}, "down": {"uv": [7, 10.75, 8, 11], "texture": "#t"}}}
+      ]
+    },
+    "angle_1": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 0.903}, "origin": [0.535937, 0.138563, 0.5]},
+      "elements": [
+        {"from": [7.855, 2.217, 7.931], "to": [8.575, 3.917, 8.069], "faces": {"north": {"uv": [8, 10.25, 9, 11], "texture": "#t"}, "south": {"uv": [8, 10.25, 9, 11], "texture": "#t"}, "east": {"uv": [9, 10.25, 10, 11], "texture": "#t"}, "up": {"uv": [8, 10.25, 9, 10.5], "texture": "#t"}, "down": {"uv": [8, 10.75, 9, 11], "texture": "#t"}}}
+      ]
+    },
+    "angle_2": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 0.896}, "origin": [0.464062, 0.243688, 0.5]},
+      "elements": [
+        {"from": [7.425, 3.895, 7.834], "to": [7.913, 5.585, 8.166], "faces": {"north": {"uv": [7, 9.5, 8, 10.25], "texture": "#t"}, "south": {"uv": [7, 9.5, 8, 10.25], "texture": "#t"}, "east": {"uv": [5, 9.5, 6, 10.25], "texture": "#t"}, "west": {"uv": [6, 9.5, 7, 10.25], "texture": "#t"}, "up": {"uv": [7, 9.5, 8, 9.75], "texture": "#t"}, "down": {"uv": [7, 10, 8, 10.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_3": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 1.806}, "origin": [0.53425, 0.244812, 0.5]},
+      "elements": [
+        {"from": [7.843, 3.917, 7.932], "to": [8.548, 5.616, 8.068], "faces": {"north": {"uv": [8, 9.5, 9, 10.25], "texture": "#t"}, "south": {"uv": [8, 9.5, 9, 10.25], "texture": "#t"}, "east": {"uv": [9, 9.5, 10, 10.25], "texture": "#t"}, "up": {"uv": [8, 9.5, 9, 9.75], "texture": "#t"}, "down": {"uv": [8, 10, 9, 10.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_4": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 1.799}, "origin": [0.462438, 0.348813, 0.5]},
+      "elements": [
+        {"from": [7.399, 5.577, 7.839], "to": [7.875, 7.266, 8.161], "faces": {"north": {"uv": [7, 8.75, 8, 9.5], "texture": "#t"}, "south": {"uv": [7, 8.75, 8, 9.5], "texture": "#t"}, "east": {"uv": [5, 8.75, 6, 9.5], "texture": "#t"}, "west": {"uv": [6, 8.75, 7, 9.5], "texture": "#t"}, "up": {"uv": [7, 8.75, 8, 9], "texture": "#t"}, "down": {"uv": [7, 9.25, 8, 9.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_5": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 2.708}, "origin": [0.530937, 0.350938, 0.5]},
+      "elements": [
+        {"from": [7.805, 5.615, 7.933], "to": [8.495, 7.314, 8.067], "faces": {"north": {"uv": [8, 8.75, 9, 9.5], "texture": "#t"}, "south": {"uv": [8, 8.75, 9, 9.5], "texture": "#t"}, "east": {"uv": [9, 8.75, 10, 9.5], "texture": "#t"}, "up": {"uv": [8, 8.75, 9, 9], "texture": "#t"}, "down": {"uv": [8, 9.25, 9, 9.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_6": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 2.701}, "origin": [0.459125, 0.453875, 0.5]},
+      "elements": [
+        {"from": [7.346, 7.258, 7.844], "to": [7.811, 8.948, 8.156], "faces": {"north": {"uv": [7, 8, 8, 8.75], "texture": "#t"}, "south": {"uv": [7, 8, 8, 8.75], "texture": "#t"}, "east": {"uv": [5, 8, 6, 8.75], "texture": "#t"}, "west": {"uv": [6, 8, 7, 8.75], "texture": "#t"}, "up": {"uv": [7, 8, 8, 8.25], "texture": "#t"}, "down": {"uv": [7, 8.5, 8, 8.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_7": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 3.61}, "origin": [0.525875, 0.457, 0.5]},
+      "elements": [
+        {"from": [7.74, 7.312, 7.934], "to": [8.414, 9.011, 8.066], "faces": {"north": {"uv": [8, 8, 9, 8.75], "texture": "#t"}, "south": {"uv": [8, 8, 9, 8.75], "texture": "#t"}, "east": {"uv": [9, 8, 10, 8.75], "texture": "#t"}, "up": {"uv": [8, 8, 9, 8.25], "texture": "#t"}, "down": {"uv": [8, 8.5, 9, 8.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_8": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 3.603}, "origin": [0.454188, 0.558875, 0.5]},
+      "elements": [
+        {"from": [7.267, 8.938, 7.848], "to": [7.72, 10.628, 8.152], "faces": {"north": {"uv": [7, 7.25, 8, 8], "texture": "#t"}, "south": {"uv": [7, 7.25, 8, 8], "texture": "#t"}, "east": {"uv": [5, 7.25, 6, 8], "texture": "#t"}, "west": {"uv": [6, 7.25, 7, 8], "texture": "#t"}, "up": {"uv": [7, 7.25, 8, 7.5], "texture": "#t"}, "down": {"uv": [7, 7.75, 8, 8], "texture": "#t"}}}
+      ]
+    },
+    "angle_9": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 4.512}, "origin": [0.519188, 0.563, 0.5]},
+      "elements": [
+        {"from": [7.648, 9.008, 7.935], "to": [8.307, 10.706, 8.065], "faces": {"north": {"uv": [8, 7.25, 9, 8], "texture": "#t"}, "south": {"uv": [8, 7.25, 9, 8], "texture": "#t"}, "east": {"uv": [9, 7.25, 10, 8], "texture": "#t"}, "up": {"uv": [8, 7.25, 9, 7.5], "texture": "#t"}, "down": {"uv": [8, 7.75, 9, 8], "texture": "#t"}}}
+      ]
+    },
+    "angle_10": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 4.505}, "origin": [0.447562, 0.663813, 0.5]},
+      "elements": [
+        {"from": [7.161, 10.618, 7.853], "to": [7.602, 12.307, 8.147], "faces": {"north": {"uv": [7, 6.5, 8, 7.25], "texture": "#t"}, "south": {"uv": [7, 6.5, 8, 7.25], "texture": "#t"}, "east": {"uv": [5, 6.5, 6, 7.25], "texture": "#t"}, "west": {"uv": [6, 6.5, 7, 7.25], "texture": "#t"}, "up": {"uv": [7, 6.5, 8, 6.75], "texture": "#t"}, "down": {"uv": [7, 7, 8, 7.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_11": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 5.415}, "origin": [0.510875, 0.668813, 0.5]},
+      "elements": [
+        {"from": [7.529, 10.701, 7.936], "to": [8.174, 12.399, 8.064], "faces": {"north": {"uv": [8, 6.5, 9, 7.25], "texture": "#t"}, "south": {"uv": [8, 6.5, 9, 7.25], "texture": "#t"}, "east": {"uv": [9, 6.5, 10, 7.25], "texture": "#t"}, "up": {"uv": [8, 6.5, 9, 6.75], "texture": "#t"}, "down": {"uv": [8, 7, 9, 7.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_12": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 5.408}, "origin": [0.439312, 0.768687, 0.5]},
+      "elements": [
+        {"from": [7.029, 12.295, 7.857], "to": [7.458, 13.985, 8.143], "faces": {"north": {"uv": [7, 5.75, 8, 6.5], "texture": "#t"}, "south": {"uv": [7, 5.75, 8, 6.5], "texture": "#t"}, "east": {"uv": [5, 5.75, 6, 6.5], "texture": "#t"}, "west": {"uv": [6, 5.75, 7, 6.5], "texture": "#t"}, "up": {"uv": [7, 5.75, 8, 6], "texture": "#t"}, "down": {"uv": [7, 6.25, 8, 6.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_13": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 6.317}, "origin": [0.500812, 0.7745, 0.5]},
+      "elements": [
+        {"from": [7.384, 12.392, 7.936], "to": [8.013, 14.09, 8.064], "faces": {"north": {"uv": [8, 5.75, 9, 6.5], "texture": "#t"}, "south": {"uv": [8, 5.75, 9, 6.5], "texture": "#t"}, "east": {"uv": [9, 5.75, 10, 6.5], "texture": "#t"}, "up": {"uv": [8, 5.75, 9, 6], "texture": "#t"}, "down": {"uv": [8, 6.25, 9, 6.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_14": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 6.31}, "origin": [0.429375, 0.873375, 0.5]},
+      "elements": [
+        {"from": [6.87, 13.971, 7.862], "to": [7.288, 15.66, 8.138], "faces": {"north": {"uv": [7, 5, 8, 5.75], "texture": "#t"}, "south": {"uv": [7, 5, 8, 5.75], "texture": "#t"}, "east": {"uv": [5, 5, 6, 5.75], "texture": "#t"}, "west": {"uv": [6, 5, 7, 5.75], "texture": "#t"}, "up": {"uv": [7, 5, 8, 5.25], "texture": "#t"}, "down": {"uv": [7, 5.5, 8, 5.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_15": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 7.219}, "origin": [0.489187, 0.88, 0.5]},
+      "elements": [
+        {"from": [7.212, 14.08, 7.937], "to": [7.827, 15.778, 8.063], "faces": {"north": {"uv": [8, 5, 9, 5.75], "texture": "#t"}, "south": {"uv": [8, 5, 9, 5.75], "texture": "#t"}, "east": {"uv": [9, 5, 10, 5.75], "texture": "#t"}, "up": {"uv": [8, 5, 9, 5.25], "texture": "#t"}, "down": {"uv": [8, 5.5, 9, 5.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_16": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 7.212}, "origin": [0.417813, 0.977938, 0.5]},
+      "elements": [
+        {"from": [6.685, 15.644, 7.867], "to": [7.091, 17.333, 8.133], "faces": {"north": {"uv": [7, 4.25, 8, 5], "texture": "#t"}, "south": {"uv": [7, 4.25, 8, 5], "texture": "#t"}, "east": {"uv": [5, 4.25, 6, 5], "texture": "#t"}, "west": {"uv": [6, 4.25, 7, 5], "texture": "#t"}, "up": {"uv": [7, 4.25, 8, 4.5], "texture": "#t"}, "down": {"uv": [7, 4.75, 8, 5], "texture": "#t"}}}
+      ]
+    },
+    "angle_17": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 8.122}, "origin": [0.475812, 0.98525, 0.5]},
+      "elements": [
+        {"from": [7.014, 15.764, 7.938], "to": [7.613, 17.462, 8.062], "faces": {"north": {"uv": [8, 4.25, 9, 5], "texture": "#t"}, "south": {"uv": [8, 4.25, 9, 5], "texture": "#t"}, "east": {"uv": [9, 4.25, 10, 5], "texture": "#t"}, "up": {"uv": [8, 4.25, 9, 4.5], "texture": "#t"}, "down": {"uv": [8, 4.75, 9, 5], "texture": "#t"}}}
+      ]
+    },
+    "angle_18": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 8.114}, "origin": [0.404625, 1.082313, 0.5]},
+      "elements": [
+        {"from": [6.474, 17.314, 7.871], "to": [6.868, 19.003, 8.129], "faces": {"north": {"uv": [7, 3.5, 8, 4.25], "texture": "#t"}, "south": {"uv": [7, 3.5, 8, 4.25], "texture": "#t"}, "east": {"uv": [5, 3.5, 6, 4.25], "texture": "#t"}, "west": {"uv": [6, 3.5, 7, 4.25], "texture": "#t"}, "up": {"uv": [7, 3.5, 8, 3.75], "texture": "#t"}, "down": {"uv": [7, 4, 8, 4.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_19": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 9.024}, "origin": [0.460813, 1.090313, 0.5]},
+      "elements": [
+        {"from": [6.789, 17.445, 7.939], "to": [7.373, 19.143, 8.061], "faces": {"north": {"uv": [8, 3.5, 9, 4.25], "texture": "#t"}, "south": {"uv": [8, 3.5, 9, 4.25], "texture": "#t"}, "east": {"uv": [9, 3.5, 10, 4.25], "texture": "#t"}, "up": {"uv": [8, 3.5, 9, 3.75], "texture": "#t"}, "down": {"uv": [8, 4, 9, 4.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_20": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 9.017}, "origin": [0.38975, 1.186438, 0.5]},
+      "elements": [
+        {"from": [6.236, 18.98, 7.876], "to": [6.618, 20.67, 8.124], "faces": {"north": {"uv": [7, 2.75, 8, 3.5], "texture": "#t"}, "south": {"uv": [7, 2.75, 8, 3.5], "texture": "#t"}, "east": {"uv": [5, 2.75, 6, 3.5], "texture": "#t"}, "west": {"uv": [6, 2.75, 7, 3.5], "texture": "#t"}, "up": {"uv": [7, 2.75, 8, 3], "texture": "#t"}, "down": {"uv": [7, 3.25, 8, 3.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_21": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 9.926}, "origin": [0.444188, 1.195125, 0.5]},
+      "elements": [
+        {"from": [6.538, 19.122, 7.94], "to": [7.107, 20.819, 8.06], "faces": {"north": {"uv": [8, 2.75, 9, 3.5], "texture": "#t"}, "south": {"uv": [8, 2.75, 9, 3.5], "texture": "#t"}, "east": {"uv": [9, 2.75, 10, 3.5], "texture": "#t"}, "up": {"uv": [8, 2.75, 9, 3], "texture": "#t"}, "down": {"uv": [8, 3.25, 9, 3.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_22": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 9.919}, "origin": [0.373312, 1.290375, 0.5]},
+      "elements": [
+        {"from": [5.973, 20.643, 7.881], "to": [6.343, 22.333, 8.119], "faces": {"north": {"uv": [7, 2, 8, 2.75], "texture": "#t"}, "south": {"uv": [7, 2, 8, 2.75], "texture": "#t"}, "east": {"uv": [5, 2, 6, 2.75], "texture": "#t"}, "west": {"uv": [6, 2, 7, 2.75], "texture": "#t"}, "up": {"uv": [7, 2, 8, 2.25], "texture": "#t"}, "down": {"uv": [7, 2.5, 8, 2.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_23": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 10.828}, "origin": [0.425937, 1.299625, 0.5]},
+      "elements": [
+        {"from": [6.26, 20.794, 7.941], "to": [6.815, 22.491, 8.059], "faces": {"north": {"uv": [8, 2, 9, 2.75], "texture": "#t"}, "south": {"uv": [8, 2, 9, 2.75], "texture": "#t"}, "east": {"uv": [9, 2, 10, 2.75], "texture": "#t"}, "up": {"uv": [8, 2, 9, 2.25], "texture": "#t"}, "down": {"uv": [8, 2.5, 9, 2.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_24": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 10.973}, "origin": [0.355125, 1.394062, 0.5]},
+      "elements": [
+        {"from": [5.682, 22.305, 7.947], "to": [6.047, 22.853, 8.053], "faces": {"north": {"uv": [7, 1.75, 8, 2], "texture": "#t"}, "south": {"uv": [7, 1.75, 8, 2], "texture": "#t"}, "east": {"uv": [5, 1.75, 6, 2], "texture": "#t"}, "west": {"uv": [6, 1.75, 7, 2], "texture": "#t"}, "up": {"uv": [7, 1.75, 8, 2], "texture": "#t"}, "down": {"uv": [7, 1.75, 8, 2], "texture": "#t"}}}
+      ]
+    },
+    "angle_25": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 10.947}, "origin": [0.3845, 1.399687, 0.5]},
+      "elements": [
+        {"from": [5.988, 22.295, 7.959], "to": [6.152, 22.845, 8.041], "faces": {"north": {"uv": [8, 1.75, 9, 2], "texture": "#t"}, "south": {"uv": [8, 1.75, 9, 2], "texture": "#t"}, "east": {"uv": [9, 1.75, 10, 2], "texture": "#t"}, "up": {"uv": [8, 1.75, 9, 2], "texture": "#t"}, "down": {"uv": [8, 1.75, 9, 2], "texture": "#t"}}}
+      ]
+    },
+    "angle_26": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 11.152}, "origin": [0.348625, 1.427687, 0.5]},
+      "elements": [
+        {"from": [5.578, 22.843, 7.947], "to": [5.76, 22.964, 8.053], "faces": {"north": {"uv": [7, 1.5, 8, 1.75], "texture": "#t"}, "south": {"uv": [7, 1.5, 8, 1.75], "texture": "#t"}, "east": {"uv": [5, 1.5, 6, 1.75], "texture": "#t"}, "west": {"uv": [6, 1.5, 7, 1.75], "texture": "#t"}, "up": {"uv": [7, 1.5, 8, 1.75], "texture": "#t"}, "down": {"uv": [7, 1.5, 8, 1.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_27": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 48.803}, "origin": [0.406, 1.403812, 0.5]},
+      "elements": [
+        {"from": [6.208, 22.461, 7.953], "to": [6.496, 23.095, 8.047], "faces": {"north": {"uv": [8, 1.5, 9, 1.75], "texture": "#t"}, "south": {"uv": [8, 1.5, 9, 1.75], "texture": "#t"}, "east": {"uv": [9, 1.5, 10, 1.75], "texture": "#t"}, "up": {"uv": [8, 1.5, 9, 1.75], "texture": "#t"}, "down": {"uv": [8, 1.5, 9, 1.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_28": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 11.201}, "origin": [0.347187, 1.435125, 0.5]},
+      "elements": [
+        {"from": [5.555, 22.962, 7.947], "to": [5.646, 23.023, 8.053], "faces": {"north": {"uv": [7, 1.25, 8, 1.5], "texture": "#t"}, "south": {"uv": [7, 1.25, 8, 1.5], "texture": "#t"}, "east": {"uv": [5, 1.25, 6, 1.5], "texture": "#t"}, "west": {"uv": [6, 1.25, 7, 1.5], "texture": "#t"}, "up": {"uv": [7, 1.25, 8, 1.5], "texture": "#t"}, "down": {"uv": [7, 1.25, 8, 1.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_29": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/blade_rust3",
+        "particle": "rotp_anubis:item/antique_sword/blade_rust3"
+      },
+      "transform": {"rotation": {"z": 67.436}, "origin": [0.376125, 1.429875, 0.5]},
+      "elements": [
+        {"from": [5.887, 22.878, 7.941], "to": [6.018, 23.318, 8.059], "faces": {"north": {"uv": [8, 1.25, 9, 1.5], "texture": "#t"}, "south": {"uv": [8, 1.25, 9, 1.5], "texture": "#t"}, "east": {"uv": [9, 1.25, 10, 1.5], "texture": "#t"}, "up": {"uv": [8, 1.25, 9, 1.5], "texture": "#t"}, "down": {"uv": [8, 1.25, 9, 1.5], "texture": "#t"}}}
+      ]
+    }
+  }
+}

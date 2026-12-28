@@ -36,6 +36,7 @@ import rotp.core.api.creature.OrderContext;
 import rotp.core.api.creature.OrderEndReason;
 import rotp.core.api.creature.OrderParam;
 import rotp.core.api.creature.Relation;
+import rotp.core.api.history.AreaHistory;
 
 public final class SourcePose implements OrderBehaviour {
     public static final String ON_USE = "on_use";
@@ -102,16 +103,14 @@ public final class SourcePose implements OrderBehaviour {
             CreatureDisguise.hold(dinosaur, pos);
             dinosaur.setObjectSource(ObjectSources.BLOCK, new CompoundTag());
         } else if (ObjectSources.ENTITY.equals(source.getString("Kind"))) {
-            Entity entity = EntityType.loadEntityRecursive(dinosaur.getSourceEntityNbt(), level, original -> {
-                original.moveTo(dinosaur.getX(), dinosaur.getY(), dinosaur.getZ(), original.getYRot(), original.getXRot());
-                return original;
-            });
-            if (entity == null || !CreatureDisguise.canHideIn(entity) || !level.tryAddFreshEntityWithPassengers(entity)
-                    || level.getEntity(entity.getUUID()) != entity) return;
+            Entity entity = ObjectSources.returnEntity(level, dinosaur.getSourceEntityNbt(), dinosaur.position(),
+                    CreatureDisguise::canHideIn);
+            if (entity == null) return;
             pose.putUUID(ENTITY, entity.getUUID());
             entity.getPersistentData().putUUID(HOLDER, dinosaur.getUUID());
             CreatureDisguise.hold(dinosaur, entity);
             dinosaur.setSourceEntityNbt(null);
+            AreaHistory.turnedInto(dinosaur, entity);
         } else {
             return;
         }
@@ -267,31 +266,37 @@ public final class SourcePose implements OrderBehaviour {
             captureBlock(level, dinosaur, pose, look);
         } else {
             Entity entity = entitySource(level, pose);
-            if (entity != null) {
-                entity.getPersistentData().remove(HOLDER);
-                entity.ejectPassengers();
-                entity.stopRiding();
-                CompoundTag snapshot = new CompoundTag();
-                if (entity.save(snapshot)) dinosaur.setSourceEntityNbt(snapshot);
-                look.putString("EntityType", EntityType.getKey(entity.getType()).toString());
-                CompoundTag rendered = new CompoundTag();
-                // a hanging entity's own block and facing: from its centre alone an even-sized painting lands a block off
-                for (String key : java.util.List.of("Pos", "Rotation", "Type", "variant", "Variant", "Facing", "Item",
-                        "ItemRotation", "Invisible", "Small", "ShowArms", "NoBasePlate", "Pose", "ArmorItems",
-                        "HandItems", "DisplayState", "DisplayOffset", "CustomDisplayTile", "CustomName", "facing",
-                        "TileX", "TileY", "TileZ")) {
-                    Tag entry = snapshot.get(key);
-                    if (entry != null) rendered.put(key, entry.copy());
-                }
-                look.put("Entity", rendered);
-                entity.getPersistentData().putBoolean(TAKEN, true);
-                ObjectSources.removeEntity(entity);
-            }
+            if (entity != null) captureEntity(level, dinosaur, entity, look);
         }
+        // it is gone, or it could not be kept again and stays in the world
         if (look.isEmpty()) dinosaur.getPersistentData().putBoolean(LOST, true);
         CreatureDisguise.release(dinosaur);
         dinosaur.markEmerged(look);
         return true;
+    }
+
+    private static void captureEntity(ServerLevel level, ScaryDinosaurEntity dinosaur, Entity entity,
+            CompoundTag look) {
+        entity.getPersistentData().remove(HOLDER);
+        entity.ejectPassengers();
+        entity.stopRiding();
+        CompoundTag snapshot = ObjectSources.captureEntity(level, entity);
+        if (snapshot == null) return;
+        dinosaur.setSourceEntityNbt(snapshot);
+        look.putString("EntityType", EntityType.getKey(entity.getType()).toString());
+        CompoundTag rendered = new CompoundTag();
+        // a hanging entity's own block and facing: from its centre alone an even-sized painting lands a block off
+        for (String key : java.util.List.of("Pos", "Rotation", "Type", "variant", "Variant", "Facing", "Item",
+                "ItemRotation", "Invisible", "Small", "ShowArms", "NoBasePlate", "Pose", "ArmorItems",
+                "HandItems", "DisplayState", "DisplayOffset", "CustomDisplayTile", "CustomName", "facing",
+                "TileX", "TileY", "TileZ")) {
+            Tag entry = snapshot.get(key);
+            if (entry != null) rendered.put(key, entry.copy());
+        }
+        look.put("Entity", rendered);
+        entity.getPersistentData().putBoolean(TAKEN, true);
+        AreaHistory.turnedInto(entity, dinosaur);
+        ObjectSources.removeEntity(entity);
     }
 
     private static void captureBlock(ServerLevel level, ScaryDinosaurEntity dinosaur, CompoundTag pose, CompoundTag look) {
@@ -306,6 +311,7 @@ public final class SourcePose implements OrderBehaviour {
             if (!BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString().equals(pose.getString("BlockId"))) return;
         }
         var snapshot = ObjectSources.captureBlock(level, pos, state);
+        if (snapshot == null) return;
         dinosaur.setObjectSource(ObjectSources.BLOCK, snapshot);
         look.putInt("BlockState", Block.getId(state));
         look.putLong("BlockPos", pos.asLong());

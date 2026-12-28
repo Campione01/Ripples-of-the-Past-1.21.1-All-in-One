@@ -11,6 +11,8 @@ import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandSlots;
+import rotp.addons.maidinheaven.ops.MihMilestones;
 import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -41,6 +43,7 @@ public final class MihAwakening {
 
     /** Resolve before impact damage or virus application. The Arrow user need not own the maid. */
     public static boolean tryArrow(Entity shooter, Entity target) {
+        if (MihConstitution.restab(target)) return true;
         if (!(shooter instanceof ServerPlayer player) || !(target instanceof LivingEntity maid)
                 || !TlmHooks.isMaid(maid) || !MaidInHeavenAddon.isActive()
                 || !maid.isAlive() || StandUtil.isEntityStandUser(maid)
@@ -56,18 +59,34 @@ public final class MihAwakening {
             return false;
         }
         StandArrowItem.triggerArrowHitCriteria(java.util.Optional.of(player), maid, true);
+        MihMilestones.award(player, "egg");
+        MihConstitution.awakened(maid, player.getUUID());
         return true;
     }
 
     private static boolean held(MinecraftServer server) {
-        var players = server.getPlayerList();
-        if (players.getPlayers().stream().anyMatch(player -> WHITESNAKE.equals(MihMaids.standIdOf(player)))) {
+        if (PlayerStandRegistry.get(server).snapshot().holdings().values().stream()
+                .anyMatch(holding -> holding.heldIds(true).anyMatch(WHITESNAKE::equals))) {
             return true;
         }
-        // Read exact ids, not the whole evolution family. Live equipment supersedes its saved copy.
-        return PlayerStandRegistry.get(server).snapshot().holdings().entrySet().stream()
-                .anyMatch(entry -> players.getPlayer(entry.getKey()) == null
-                        && WHITESNAKE.equals(entry.getValue().equipped()));
+        if (rotp.core.subsystems.ServerDuplicateCounter.StandHolders.get(server).heldStands().containsValue(WHITESNAKE)
+                || server.getPlayerList().getPlayers().stream().anyMatch(MihAwakening::carriesSnake)) {
+            return true;
+        }
+        for (var level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (entity instanceof net.minecraft.world.entity.Mob mob && mob.isAlive() && carriesSnake(mob)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean carriesSnake(LivingEntity entity) {
+        return StandSlots.powers(entity).stream().anyMatch(power ->
+                power.getStandInstance().map(s -> WHITESNAKE.equals(s.getStandId())).orElse(false)
+                        || WHITESNAKE.equals(power.reservedStandDuringLoan()));
     }
 
     /** The Stand she gets: Whitesnake when the rule holds, else {@code rolled}. */

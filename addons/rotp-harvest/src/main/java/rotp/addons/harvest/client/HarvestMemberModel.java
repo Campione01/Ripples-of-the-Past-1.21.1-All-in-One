@@ -15,6 +15,7 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 
@@ -23,7 +24,9 @@ public final class HarvestMemberModel
         implements ArmedModel {
     public static final ModelLayerLocation LAYER_LOCATION =
             new ModelLayerLocation(
-                    HarvestAddon.id("harvest_member"), "main");
+                    ResourceLocation.fromNamespaceAndPath(
+                            HarvestAddon.MOD_ID, "harvest_member"),
+                    "main");
 
     private final ModelPart defaultBody;
     private final ModelPart rabbit;
@@ -83,72 +86,66 @@ public final class HarvestMemberModel
         addDefaultBody(root);
         addRabbit(root);
         addSukunaBody(root);
-        return LayerDefinition.create(mesh, 256, 256);
+        // Donor cubes keep their 1.16 UVs in 128x128 texel units: the 256x256
+        // atlases double every donor island, so the normalised UVs land on
+        // the doubled islands.
+        return LayerDefinition.create(mesh, 128, 128);
     }
 
     private static void addDefaultBody(PartDefinition root) {
         CubeListBuilder torso = CubeListBuilder.create()
-                .texOffs(uv(0), uv(0))
+                .texOffs(0, 0)
                 .addBox(-9.0F, -1.0F, -6.0F, 18, 11, 12)
-                .texOffs(uv(0), uv(44))
+                .texOffs(0, 44)
                 .addBox(-7.0F, 10.0F, -5.0F, 14, 6, 10)
-                .texOffs(uv(50), uv(38))
+                .texOffs(50, 38)
                 .addBox(-9.0F, -3.0F, -6.0F, 8, 2, 1)
-                .texOffs(uv(68), uv(38))
+                .texOffs(68, 38)
                 .addBox(3.0F, -5.0F, -6.0F, 6, 2, 1)
-                .texOffs(uv(74), uv(18))
+                .texOffs(74, 18)
                 .addBox(5.0F, -7.0F, -6.0F, 4, 2, 1)
-                .texOffs(uv(68), uv(41))
+                .texOffs(68, 41)
                 .addBox(-9.0F, -7.0F, -6.0F, 4, 2, 1)
-                .texOffs(uv(60), uv(18))
+                .texOffs(60, 18)
                 .addBox(-9.0F, -5.0F, -6.0F, 6, 2, 1)
-                .texOffs(uv(50), uv(41))
+                .texOffs(50, 41)
                 .addBox(1.0F, -3.0F, -6.0F, 8, 2, 1)
-                .texOffs(uv(60), uv(0))
+                .texOffs(60, 0)
                 .addBox(-9.0F, -8.0F, -5.0F, 1, 7, 11)
-                .texOffs(uv(0), uv(70))
+                .texOffs(0, 70)
                 .addBox(8.0F, -8.0F, -5.0F, 1, 7, 11)
-                .texOffs(uv(47), uv(43))
+                .texOffs(47, 43)
                 .addBox(-8.0F, -3.0F, -4.0F, 16, 2, 10)
-                .texOffs(uv(67), uv(110))
+                .texOffs(67, 110)
                 .addBox(-7.0F, -6.0F, -4.0F, 14, 3, 10)
-                .texOffs(uv(77), uv(86))
+                .texOffs(77, 86)
                 .addBox(-5.0F, -8.0F, -4.0F, 10, 2, 10)
-                .texOffs(uv(37), uv(28))
-                .addBox(-1.0F, 1.5F, -11.0F, 2, 2, 5)
-                .texOffs(184, 38)
-                .addBox(
-                        -3.0F,
-                        -0.5F,
-                        -6.35F,
-                        6,
-                        3,
-                        1,
-                        new CubeDeformation(0.05F));
+                .texOffs(37, 28)
+                .addBox(-1.0F, 1.5F, -11.0F, 2, 2, 5);
         PartDefinition body = root.addOrReplaceChild(
                 "default_body", torso, PartPose.ZERO);
         body.addOrReplaceChild(
                 "right_arm",
-                limb(24, 77, -3.0F, true),
+                limb(24, 77, 19, 116, -3.0F),
                 PartPose.offset(-10.0F, 9.0F, 0.0F));
         body.addOrReplaceChild(
                 "right_arm_upper",
-                limb(40, 86, -3.0F, true),
+                limb(40, 86, 19, 102, -3.0F),
                 PartPose.offset(-10.0F, -1.0F, 0.0F));
         body.addOrReplaceChild(
                 "left_arm",
-                limb(84, 0, -1.0F, false),
+                limb(84, 0, 38, 102, -1.0F),
                 PartPose.offset(10.0F, 9.0F, 0.0F));
         body.addOrReplaceChild(
                 "left_arm_upper",
-                limb(56, 86, -1.0F, false),
+                limb(56, 86, 38, 116, -1.0F),
                 PartPose.offset(10.0F, -1.0F, 0.0F));
         body.addOrReplaceChild(
                 "right_leg",
                 CubeListBuilder.create()
-                        .texOffs(uv(54), uv(70))
+                        .texOffs(54, 70)
                         .addBox(-2.0F, 0.0F, -2.0F, 4, 12, 4)
-                        .texOffs(uv(0), uv(112))
+                        .texOffs(0, 112)
                         .addBox(
                                 -2.05F,
                                 0.0F,
@@ -161,9 +158,9 @@ public final class HarvestMemberModel
         body.addOrReplaceChild(
                 "left_leg",
                 CubeListBuilder.create()
-                        .texOffs(uv(70), uv(70))
+                        .texOffs(70, 70)
                         .addBox(-2.0F, 0.0F, -2.0F, 4, 12, 4)
-                        .texOffs(uv(0), uv(92))
+                        .texOffs(0, 92)
                         .addBox(
                                 -2.0F,
                                 0.0F,
@@ -176,23 +173,23 @@ public final class HarvestMemberModel
         body.addOrReplaceChild(
                 "tail",
                 CubeListBuilder.create()
-                        .texOffs(uv(84), uv(12))
+                        .texOffs(84, 12)
                         .addBox(-3.0F, -2.0F, 14.0F, 6, 4, 3)
-                        .texOffs(uv(48), uv(55))
+                        .texOffs(48, 55)
                         .addBox(-4.0F, 2.0F, -1.0F, 8, 2, 13)
-                        .texOffs(uv(0), uv(23))
+                        .texOffs(0, 23)
                         .addBox(-5.0F, -4.0F, -1.0F, 10, 6, 15)
-                        .texOffs(uv(50), uv(23))
+                        .texOffs(50, 23)
                         .addBox(-4.0F, -6.0F, -1.0F, 8, 2, 13),
                 PartPose.offset(0.0F, 14.0F, 6.0F));
     }
 
     private static CubeListBuilder limb(
-            int u, int v, float x, boolean right) {
+            int u, int v, int outerU, int outerV, float x) {
         return CubeListBuilder.create()
-                .texOffs(uv(u), uv(v))
+                .texOffs(u, v)
                 .addBox(x, -2.0F, -2.0F, 4, 8, 4)
-                .texOffs(uv(right ? 19 : 38), uv(right ? 116 : 102))
+                .texOffs(outerU, outerV)
                 .addBox(
                         x,
                         -2.0F,
@@ -211,45 +208,36 @@ public final class HarvestMemberModel
         PartDefinition head = rabbit.addOrReplaceChild(
                 "head",
                 CubeListBuilder.create()
-                        .texOffs(uv(48), uv(34))
+                        .texOffs(48, 34)
                         .addBox(-4.0F, 5.0F, -4.0F, 8, 2, 8)
-                        .texOffs(uv(46), uv(47))
+                        .texOffs(46, 47)
                         .addBox(-4.5F, -3.0F, -4.5F, 9, 8, 9)
-                        .texOffs(uv(46), uv(47))
+                        .texOffs(46, 47)
                         .addBox(-5.0F, 0.0F, -6.0F, 2, 2, 2)
-                        .texOffs(uv(74), uv(47))
+                        .texOffs(74, 47)
                         .mirror()
-                        .addBox(3.0F, 0.0F, -6.0F, 2, 2, 2)
-                        .texOffs(202, 38)
-                        .addBox(
-                                -2.0F,
-                                -1.0F,
-                                -4.65F,
-                                4,
-                                3,
-                                1,
-                                new CubeDeformation(0.03F)),
+                        .addBox(3.0F, 0.0F, -6.0F, 2, 2, 2),
                 PartPose.offset(0.0F, -21.0F, 0.0F));
         head.addOrReplaceChild(
                 "left_ear",
                 CubeListBuilder.create()
-                        .texOffs(uv(73), uv(27))
+                        .texOffs(73, 27)
                         .addBox(-2.75F, -8.75F, -0.5F, 4, 7, 1)
-                        .texOffs(uv(74), uv(24))
+                        .texOffs(74, 24)
                         .addBox(-2.25F, -9.75F, -0.5F, 3, 1, 1)
-                        .texOffs(uv(46), uv(37))
+                        .texOffs(46, 37)
                         .addBox(-2.25F, -1.75F, -0.5F, 3, 2, 1),
                 PartPose.offsetAndRotation(
                         -3.0F, -3.25F, 0.0F, 0.0F, 0.0F, -0.2182F));
         head.addOrReplaceChild(
                 "right_ear",
                 CubeListBuilder.create()
-                        .texOffs(uv(74), uv(37))
+                        .texOffs(74, 37)
                         .mirror()
                         .addBox(-0.75F, -1.75F, -0.5F, 3, 2, 1)
-                        .texOffs(uv(45), uv(27))
+                        .texOffs(45, 27)
                         .addBox(-1.25F, -8.75F, -0.5F, 4, 7, 1)
-                        .texOffs(uv(46), uv(24))
+                        .texOffs(46, 24)
                         .addBox(-0.75F, -9.75F, -0.5F, 3, 1, 1),
                 PartPose.offsetAndRotation(
                         3.0F, -3.25F, 0.0F, 0.0F, 0.0F, 0.2182F));
@@ -260,33 +248,33 @@ public final class HarvestMemberModel
         PartDefinition upper = rabbit.addOrReplaceChild(
                 "upper",
                 CubeListBuilder.create()
-                        .texOffs(uv(52), uv(68))
+                        .texOffs(52, 68)
                         .addBox(-4.0F, -11.0F, -2.0F, 8, 2, 4)
-                        .texOffs(uv(50), uv(77))
+                        .texOffs(50, 77)
                         .addBox(-4.5F, -9.0F, -3.0F, 9, 7, 5),
                 PartPose.offset(0.0F, -3.0F, 0.0F));
         upper.addOrReplaceChild(
                 "left_arm",
                 CubeListBuilder.create()
-                        .texOffs(uv(78), uv(68))
+                        .texOffs(78, 68)
                         .addBox(-2.0F, -0.5F, -1.0F, 3, 8, 3),
                 PartPose.offset(6.0F, -10.0F, 0.0F));
         upper.addOrReplaceChild(
                 "right_arm",
                 CubeListBuilder.create()
-                        .texOffs(uv(38), uv(68))
+                        .texOffs(38, 68)
                         .addBox(-1.0F, -0.5F, -1.0F, 3, 8, 3),
                 PartPose.offset(-6.0F, -10.0F, 0.0F));
         rabbit.addOrReplaceChild(
                 "left_leg",
                 CubeListBuilder.create()
-                        .texOffs(uv(65), uv(91))
+                        .texOffs(65, 91)
                         .addBox(-1.65F, -2.0F, -2.0F, 4, 5, 4),
                 PartPose.offset(1.9F, -3.0F, 0.0F));
         rabbit.addOrReplaceChild(
                 "right_leg",
                 CubeListBuilder.create()
-                        .texOffs(uv(47), uv(91))
+                        .texOffs(47, 91)
                         .addBox(-2.35F, -2.0F, -2.0F, 4, 5, 4),
                 PartPose.offset(-1.9F, -3.0F, 0.0F));
     }
@@ -295,9 +283,9 @@ public final class HarvestMemberModel
         PartDefinition body = root.addOrReplaceChild(
                 "sukuna_body",
                 CubeListBuilder.create()
-                        .texOffs(uv(0), uv(0))
+                        .texOffs(0, 0)
                         .addBox(-9.0F, -8.0F, -6.0F, 18, 18, 12)
-                        .texOffs(uv(0), uv(30))
+                        .texOffs(0, 30)
                         .addBox(
                                 -9.0F,
                                 -8.0F,
@@ -306,17 +294,8 @@ public final class HarvestMemberModel
                                 18,
                                 12,
                                 new CubeDeformation(0.25F))
-                        .texOffs(uv(0), uv(60))
-                        .addBox(-8.0F, 10.0F, -5.0F, 16, 6, 10)
-                        .texOffs(216, 38)
-                        .addBox(
-                                -3.0F,
-                                -0.5F,
-                                -6.35F,
-                                6,
-                                3,
-                                1,
-                                new CubeDeformation(0.05F)),
+                        .texOffs(0, 60)
+                        .addBox(-8.0F, 10.0F, -5.0F, 16, 6, 10),
                 PartPose.ZERO);
         body.addOrReplaceChild(
                 "right_arm",
@@ -347,9 +326,9 @@ public final class HarvestMemberModel
     private static CubeListBuilder skinLimb(
             int u, int v, float x, int outerU, int outerV) {
         return CubeListBuilder.create()
-                .texOffs(uv(u), uv(v))
+                .texOffs(u, v)
                 .addBox(x, -2.0F, -2.0F, 4, 8, 4)
-                .texOffs(uv(outerU), uv(outerV))
+                .texOffs(outerU, outerV)
                 .addBox(
                         x,
                         -2.0F,
@@ -363,9 +342,9 @@ public final class HarvestMemberModel
     private static CubeListBuilder skinLeg(
             int u, int v, int outerU, int outerV, float outerX) {
         return CubeListBuilder.create()
-                .texOffs(uv(u), uv(v))
+                .texOffs(u, v)
                 .addBox(-2.0F, 0.0F, -2.0F, 4, 12, 4)
-                .texOffs(uv(outerU), uv(outerV))
+                .texOffs(outerU, outerV)
                 .addBox(
                         outerX,
                         0.0F,
@@ -475,9 +454,5 @@ public final class HarvestMemberModel
                 packedLight,
                 packedOverlay,
                 color);
-    }
-
-    private static int uv(int coordinate) {
-        return coordinate * 2;
     }
 }

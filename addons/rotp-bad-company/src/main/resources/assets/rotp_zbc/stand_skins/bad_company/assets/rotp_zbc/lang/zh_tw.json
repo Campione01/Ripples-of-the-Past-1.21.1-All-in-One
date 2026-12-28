@@ -1,4 +1,18 @@
 {
   "stand.rotp_zbc.bad_company": "『極惡中隊』",
+  "rotp_zbc.ability.units": "選擇兵種",
+  "rotp_zbc.ability.shoot": "命令%s放棄目標",
+  "rotp_zbc.ability.to_me": "射擊他們",
+  "rotp_zbc.ability.random": "選擇召喚陣型",
+  "rotp_zbc.ability.order_wait": "命令%s待命並射擊",
+  "rotp_zbc.ability.order_no_wait": "解除%s待命",
+  "rotp_zbc.ability.put_mines": "佈置地雷",
+  "rotp_zbc.ability.explode_mines": "引爆地雷",
+  "rotp_zbc.ability.target": "命令%s攻擊此目標",
+  "rotp_zbc.ability.missile": "%s飛彈方塊破壞",
+  "rotp_zbc.ability.go_block": "命令%s前往指定位置",
+  "rotp_zbc.ability.close": "命令%s單位跟隨",
+  "rotp_zbc.ability.closent": "解除%s單位的跟隨命令",
+  "rotp_zbc.ability.summon": "%s%s",
   "entity.rotp_zbc.bad_company": "極惡中隊"
 }

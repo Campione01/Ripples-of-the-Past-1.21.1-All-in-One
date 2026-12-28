@@ -76,7 +76,7 @@ public final class EchoesAct0MobTactic implements MobStandTactic {
 
     private boolean hatch(Mob mob, StandPower power) {
         StandType next = MobPowerUtil.findStand(hatched.toString());
-        if (next == null || !(mob.level() instanceof ServerLevel level)
+        if (next == null || !MobPowerUtil.allowsStand(mob, hatched) || !(mob.level() instanceof ServerLevel level)
                 || !StandPowerTransitions.replace(power, egg, new StandInstance(next)).applied()) {
             return false;
         }

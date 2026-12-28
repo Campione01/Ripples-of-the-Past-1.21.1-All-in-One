@@ -1,0 +1,219 @@
+{
+  "render_type": "minecraft:cutout",
+  "texture_size": [
+    32,
+    32
+  ],
+  "textures": {
+    "all": "rotp_rokakaka:block/rokakaka_sapling",
+    "particle": "rotp_rokakaka:block/rokakaka_sapling"
+  },
+  "elements": [
+    {
+      "name": "stalk",
+      "from": [
+        7,
+        0,
+        7
+      ],
+      "to": [
+        9,
+        9,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            3.0,
+            0.0,
+            4.0,
+            4.5
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            3.0,
+            0.0,
+            4.0,
+            4.5
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            3.0,
+            0.0,
+            4.0,
+            4.5
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            3.0,
+            0.0,
+            4.0,
+            4.5
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            4.0,
+            0.0,
+            5.0,
+            1.0
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "bud",
+      "from": [
+        7,
+        9,
+        7
+      ],
+      "to": [
+        9,
+        11,
+        9
+      ],
+      "faces": {
+        "north": {
+          "uv": [
+            5.0,
+            0.0,
+            6.0,
+            1.0
+          ],
+          "texture": "#all"
+        },
+        "south": {
+          "uv": [
+            5.0,
+            0.0,
+            6.0,
+            1.0
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            5.0,
+            0.0,
+            6.0,
+            1.0
+          ],
+          "texture": "#all"
+        },
+        "west": {
+          "uv": [
+            5.0,
+            0.0,
+            6.0,
+            1.0
+          ],
+          "texture": "#all"
+        },
+        "up": {
+          "uv": [
+            6.0,
+            0.0,
+            7.0,
+            1.0
+          ],
+          "texture": "#all"
+        }
+      }
+    },
+    {
+      "name": "twigs_a",
+      "from": [
+        0.8,
+        0,
+        8
+      ],
+      "to": [
+        15.2,
+        16,
+        8
+      ],
+      "faces": {
+        "south": {
+          "uv": [
+            0.0,
+            8.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#all"
+        },
+        "north": {
+          "uv": [
+            8.0,
+            8.0,
+            0.0,
+            16.0
+          ],
+          "texture": "#all"
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ],
+        "rescale": true
+      }
+    },
+    {
+      "name": "twigs_b",
+      "from": [
+        8,
+        0,
+        0.8
+      ],
+      "to": [
+        8,
+        16,
+        15.2
+      ],
+      "faces": {
+        "west": {
+          "uv": [
+            8.0,
+            8.0,
+            16.0,
+            16.0
+          ],
+          "texture": "#all"
+        },
+        "east": {
+          "uv": [
+            16.0,
+            8.0,
+            8.0,
+            16.0
+          ],
+          "texture": "#all"
+        }
+      },
+      "rotation": {
+        "angle": 45,
+        "axis": "y",
+        "origin": [
+          8,
+          8,
+          8
+        ],
+        "rescale": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause": "Pause Nail Pull",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause.short": "Pause Pull",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal": "Seal Tunneling Barrage",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal.short": "Seal Nail",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery": "Interrupt Tunneling Barrage",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery.short": "Interrupt"
+}

@@ -124,6 +124,7 @@ public final class TwohDiaryProgressGameTests {
             TwohConfig.DIARY_PROGRESS_VOICE.set(true);
             var level = helper.getLevel();
             level.addNewPlayer(holder);
+            TwohTestIsolation.of(helper).guard(holder, tracker);
             var tracked = level.getChunkSource().chunkMap.entityMap.get(holder.getId());
             helper.assertTrue(tracked != null, "Fixture must have a real tracking entry for the holder");
             tracked.seenBy.add(tracker.connection);

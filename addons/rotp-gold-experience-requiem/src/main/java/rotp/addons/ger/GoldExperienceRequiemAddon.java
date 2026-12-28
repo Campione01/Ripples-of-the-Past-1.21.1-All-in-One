@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.leap.LeapAccessPolicies;
 import rotp.core.api.leap.LeapSource;
 import rotp.core.api.soul.SoulResolveDecision;
@@ -34,10 +35,10 @@ import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.sound.OstSoundList;
 import rotp.addons.ger.ability.GerActionAnimations;
 import rotp.addons.ger.ability.GerDisablerAbility;
+import rotp.addons.ger.ability.GerEjectArrowAbility;
 import rotp.addons.ger.ability.GerEvolutionAbility;
 import rotp.addons.ger.ability.GerLifeShotAbility;
 import rotp.addons.ger.ability.GerReturnToZeroAbility;
-import rotp.addons.ger.ability.GerReturnToZeroMarkAbility;
 import rotp.addons.ger.ability.GerStandBarrageAbility;
 import rotp.addons.ger.ability.GerStandHeavyPunchAbility;
 import rotp.addons.ger.ability.GerStandPunchAbility;
@@ -91,14 +92,13 @@ public final class GoldExperienceRequiemAddon {
             GerActionAnimations.HEAVY_ABILITY;
     public static final String GER_RETURN_TO_ZERO_NAME =
             "ger_return_to_zero";
-    public static final String GER_RETURN_TO_ZERO_MARK_NAME =
-            "ger_return_to_zero_mark";
     public static final String GER_LIFE_SHOT_NAME =
             GerActionAnimations.LIFE_SHOT_ABILITY;
     public static final String GER_LIFE_SHOT_MULTI_NAME =
             GerActionAnimations.LIFE_SHOT_MULTI_ABILITY;
     public static final String GER_DISABLER_NAME =
             GerActionAnimations.DISABLER_ABILITY;
+    public static final String GER_EJECT_ARROW_NAME = "ger_eject_arrow";
     public static final String GER_EVOLUTION_NAME =
             "ger_evolution";
 
@@ -148,12 +148,6 @@ public final class GoldExperienceRequiemAddon {
                     key -> new AbilityType<>(
                             key, GerReturnToZeroAbility::new));
     public static final DeferredHolder<
-            AbilityType<?>, AbilityType<GerReturnToZeroMarkAbility>>
-            GER_RETURN_TO_ZERO_MARK = ABILITY_TYPES.register(
-                    GER_RETURN_TO_ZERO_MARK_NAME,
-                    key -> new AbilityType<>(
-                            key, GerReturnToZeroMarkAbility::new));
-    public static final DeferredHolder<
             AbilityType<?>, AbilityType<GerLifeShotAbility>>
             GER_LIFE_SHOT = ABILITY_TYPES.register(
                     GER_LIFE_SHOT_NAME,
@@ -181,6 +175,11 @@ public final class GoldExperienceRequiemAddon {
                     GER_EVOLUTION_NAME,
                     key -> new AbilityType<>(
                             key, GerEvolutionAbility::new));
+
+    public static final DeferredHolder<AbilityType<?>, AbilityType<GerEjectArrowAbility>>
+            GER_EJECT_ARROW = ABILITY_TYPES.register(
+                    GER_EJECT_ARROW_NAME,
+                    key -> new AbilityType<>(key, GerEjectArrowAbility::new));
 
     public static final Supplier<AttachmentType<GerPlayerState>>
             PLAYER_STATE = ATTACHMENT_TYPES.register(
@@ -317,7 +316,8 @@ public final class GoldExperienceRequiemAddon {
                         RotpAddonApi
                                 .FEATURE_ENTITY_ACTION_HOOKS_V1)
                 || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_HELD_ITEM_LOCKS_V1)
-                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SUMMON_COMMAND_BLOCKERS_V1)) {
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_SUMMON_COMMAND_BLOCKERS_V1)
+                || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1)) {
             throw new IllegalStateException(
                     "Gold Experience Requiem requires RotP addon "
                             + "ABI 1 with namespaced abilities, Stand "
@@ -325,8 +325,9 @@ public final class GoldExperienceRequiemAddon {
                             + "transitions plus soul Resolve "
                             + "eligibility providers, the Stand-power "
                             + "action slot, ability condition refusals "
-                            + "and entity action hooks, Stand held item locks "
-                            + "and Stand summon command blockers.");
+                            + "and entity action hooks, Stand held item locks, "
+                            + "Stand summon command blockers and Saint's "
+                            + "Corpse holders.");
         }
         // Its lifeforms on the core's creature layer: orders, panel, tier, reflection (GerCreatures).
         if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_CREATURE_ORDERS_V1)
@@ -378,6 +379,8 @@ public final class GoldExperienceRequiemAddon {
         modEventBus.addListener(GerUndiePayloads::register);
         modEventBus.addListener(GerDisablerPayloads::register);
         modEventBus.addListener(GerAnswerPayloads::register);
+        LivingHandUseBlockers.registerItemUse(id("loop_death"),
+                (entity, hand) -> GoldExperienceRequiemGameEvents.inUndieDeath(entity));
     }
 
     public static ResourceLocation id(String path) {
@@ -596,10 +599,8 @@ public final class GoldExperienceRequiemAddon {
                         GER_RETURN_TO_ZERO_NAME,
                         GER_RETURN_TO_ZERO)
                 .addAbility(
-                        GER_RETURN_TO_ZERO_MARK_NAME,
-                        GER_RETURN_TO_ZERO_MARK)
-                .addAbility(
                         GER_DISABLER_NAME, GER_DISABLER)
+                .addAbility(GER_EJECT_ARROW_NAME, GER_EJECT_ARROW)
                 .makeControlScheme("hotbar")
                     .bind(
                             GER_STAND_PUNCH_NAME,
@@ -689,11 +690,6 @@ public final class GoldExperienceRequiemAddon {
                             GER_RETURN_TO_ZERO_NAME,
                             0,
                             InputMethod.CLICK)
-                    .addHotbarSlotVariation(
-                            GER_RETURN_TO_ZERO_MARK_NAME,
-                            GER_RETURN_TO_ZERO_NAME,
-                            InputKey.Modifier.SHIFT,
-                            InputMethod.CLICK)
                     .addToHotbar(
                             GER_DISABLER_NAME,
                             0,
@@ -701,6 +697,10 @@ public final class GoldExperienceRequiemAddon {
                     // the eleventh slot, which only the selection wheel reaches: the least used (G2-D1)
                     .addToHotbar(
                             "bone_meal",
+                            0,
+                            InputMethod.CLICK)
+                    .addToHotbar(
+                            GER_EJECT_ARROW_NAME,
                             0,
                             InputMethod.CLICK)
                 .finalizeControlScheme()
@@ -787,11 +787,11 @@ public final class GoldExperienceRequiemAddon {
                                 GER_LIFE_SHOT_NAME)
                         .withAbility(GER_LIFE_SHOT_MULTI_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
-                                GER_RETURN_TO_ZERO_NAME)
-                        .withAbility(
-                                GER_RETURN_TO_ZERO_MARK_NAME))
+                        GER_RETURN_TO_ZERO_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
                         GER_DISABLER_NAME))
+                .addSkill(StandUnlockableSkill.startingAbility(
+                        GER_EJECT_ARROW_NAME))
                 .addHumanoidStandSkills();
 
         return new EntityStandType(

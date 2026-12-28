@@ -2,8 +2,8 @@ package rotp.addons.thehand.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandSkillWalls;
-import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -76,13 +76,12 @@ public final class TheHandErasureBarrageAbility
                 / maximum;
     }
 
-    // The pull runs while the variation key is held; the name says which
-    // key that is, as it is bound now.
+    // The pull runs while the variation key is held.
     @Override
     public Component getName(Power<?> context) {
         if (context instanceof StandPower standPower
                 && showsPull(standPower)) {
-            return abilityName(context, ".pull", VariationKeyName.get());
+            return abilityName(context, ".pull");
         }
         return super.getName(context);
     }
@@ -223,7 +222,7 @@ public final class TheHandErasureBarrageAbility
             float damage = TheHandCombat.barrageDamage(
                     entity, stand, hitsThisTick);
             impactSoundDue = TheHandCombat.attack(
-                            stand, entity, damage, 1.0F, true)
+                            stand, target.getEntity(), damage, 1.0F, true)
                     || !(entity instanceof LivingEntity);
         }
 
@@ -240,7 +239,9 @@ public final class TheHandErasureBarrageAbility
             float hardness = stand.getBlockHardnessForStandBreak(
                     level.getBlockState(pos), level, pos);
             if (hardness >= 0.0F
-                    && hardness <= BLOCK_STRENGTH_THRESHOLD) {
+                    && hardness <= BLOCK_STRENGTH_THRESHOLD
+                    && StandBlockBreaking.handsMayBreak(stand, pos)
+                    && StandBlockBreaking.hit(level, pos, stand)) {
                 level.removeBlock(pos, false);
             }
         }

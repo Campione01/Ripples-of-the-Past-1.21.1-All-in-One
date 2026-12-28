@@ -2,6 +2,7 @@ package rotp.addons.khnum;
 
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import rotp.addons.khnum.disguise.DisguiseMode;
 import rotp.addons.khnum.disguise.DisguiseRetaliationService;
 import rotp.addons.khnum.disguise.DisguiseScaleService;
 import rotp.addons.khnum.disguise.KhnumDisguiseState;
@@ -41,8 +42,7 @@ public final class KhnumGameEvents {
         }
         LivingEntity attacker = resolveLiving(
                 event.getSource().getEntity());
-        if (attacker instanceof Player player
-                && KhnumDisguiseState.of(player).isDisguised()) {
+        if (attacker instanceof Player player && wearsEntityDisguise(player)) {
             DisguiseRetaliationService.mark(
                     mob,
                     player,
@@ -73,13 +73,17 @@ public final class KhnumGameEvents {
                         instanceof Player player)) {
             return;
         }
-        if (KhnumDisguiseState.of(player).isDisguised()
+        if (wearsEntityDisguise(player)
                 && !DisguiseRetaliationService.canRetaliate(
                         mob,
                         player,
                         mob.level().getGameTime())) {
             event.setCanceled(true);
         }
+    }
+
+    private static boolean wearsEntityDisguise(Player player) {
+        return KhnumDisguiseState.of(player).mode() == DisguiseMode.ENTITY;
     }
 
     // A recall took the Stand's own tick away: losing the Stand is seen from the user's.

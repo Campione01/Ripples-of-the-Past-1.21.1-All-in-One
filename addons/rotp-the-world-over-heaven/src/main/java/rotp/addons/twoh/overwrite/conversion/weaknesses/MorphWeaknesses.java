@@ -4,12 +4,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.WeakHashMap;
+import java.util.function.BooleanSupplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BiomeTags;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -24,6 +26,7 @@ import net.neoforged.neoforge.event.entity.EntityStruckByLightningEvent;
 import net.neoforged.neoforge.event.entity.living.LivingBreatheEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.addons.twoh.overwrite.conversion.species.MorphSpecies;
 import rotp.addons.twoh.overwrite.conversion.species.SpeciesEntry;
 import rotp.core.api.entity.EntityWeaknesses;
@@ -36,6 +39,8 @@ public final class MorphWeaknesses {
     private static final List<String> NEW_WEAKNESSES = List.of("water_damage", "dries_out", "needs_air", "land_slow",
             "heat_damage", "freeze_extra", "cold_slow", "lightning_lethal", "fears_cats", "fears_wolves");
     private static final Map<ServerPlayer, Integer> DRY_TICKS = new WeakHashMap<>();
+    /** How long whoever has caught fire from the sun, and from nothing else since, will go on burning. */
+    private static final Map<ServerPlayer, Integer> SUN_FIRE_TICKS = new WeakHashMap<>();
 
     private MorphWeaknesses() {}
 
@@ -77,6 +82,7 @@ public final class MorphWeaknesses {
 
     public static void onFormChanged(ServerPlayer player) {
         DRY_TICKS.remove(player);
+        SUN_FIRE_TICKS.remove(player);
     }
 
     @SubscribeEvent
@@ -88,22 +94,25 @@ public final class MorphWeaknesses {
         }
         if (player.isInWaterRainOrBubble()) {
             active(player, "water_damage").ifPresent(value ->
-                    player.hurt(player.damageSources().drown(), (float) value.number("amount", 1)));
+                    suffer(player, player.damageSources().drown(), (float) value.number("amount", 1)));
         }
         var dry = active(player, "dries_out");
         if (dry.isPresent() && !player.isInWaterRainOrBubble()) {
             int limit = dry.get().integer("ticks", 300);
             int count = DRY_TICKS.compute(player, (ignored, before) -> Math.min(limit + 20, before == null ? 1 : before + 1));
             if (count >= limit && player.tickCount % 20 == 0) {
-                player.hurt(player.damageSources().dryOut(), 1);
+                suffer(player, player.damageSources().dryOut(), 1);
             }
         } else {
             DRY_TICKS.remove(player);
         }
         if (active(player, "heat_damage").isPresent() && player.serverLevel().getBiome(player.blockPosition())
                 .is(BiomeTags.SNOW_GOLEM_MELTS)) {
-            player.hurt(player.damageSources().onFire(), 1);
+            suffer(player, player.damageSources().onFire(), 1);
         }
+        // Any other fire that adds to that of the sun makes it longer than it can be.
+        SUN_FIRE_TICKS.computeIfPresent(player, (ignored, before) ->
+                before > 1 && player.getRemainingFireTicks() == before - 1 ? before - 1 : null);
         active(player, "sun_burn").ifPresent(weakness -> tickSun(player, weakness));
         if (player.tickCount % 10 == 0 && (nearCats(player) || nearWolves(player))) {
             if (!player.hasEffect(MobEffects.MOVEMENT_SLOWDOWN)) {
@@ -141,7 +150,19 @@ public final class MorphWeaknesses {
             if (helmet.isDamageableItem()) helmet.hurtAndBreak(player.getRandom().nextInt(2), player, EquipmentSlot.HEAD);
             return;
         }
+        boolean onlySun = player.getRemainingFireTicks() <= 0 || SUN_FIRE_TICKS.containsKey(player);
         player.igniteForSeconds(weakness.integer("seconds", 8));
+        if (onlySun) SUN_FIRE_TICKS.put(player, player.getRemainingFireTicks());
+    }
+
+    private static void suffer(ServerPlayer player, DamageSource source, float amount) {
+        ConversionService.harmedByForm(player, () -> player.hurt(source, amount));
+    }
+
+    /** The game lets a player suffer from the fire on him. Only when the sun alone has lit it does that come from his form. */
+    public static boolean whileBurning(ServerPlayer player, BooleanSupplier hurt) {
+        Integer sun = SUN_FIRE_TICKS.get(player);
+        return sun != null && sun == player.getRemainingFireTicks() ? ConversionService.harmedByForm(player, hurt) : hurt.getAsBoolean();
     }
 
     @SubscribeEvent

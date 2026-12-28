@@ -1,6 +1,9 @@
 package rotp.addons.darkbluemoon;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import javax.annotation.Nullable;
 
@@ -46,11 +49,11 @@ public final class DarkBlueMoonNullification {
         List<Holder<MobEffect>> boosts = List.of(DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_USER,
                 DarkBlueMoonAddon.DARK_BLUE_MOON_WATER_STAND, DarkBlueMoonAddon.DARK_BLUE_MOON_RAIN_USER);
         // the traps end first, or the level tick binds a creature again within ticks of its release
-        AABB ownTrap = trapArea(DarkBlueMoonEntity.current(event.getCaster()));
+        List<AABB> keptTraps = keptTraps(event, level);
         endAnotherUsersTraps(event, level);
         for (LivingEntity creature : level.getEntitiesOfClass(LivingEntity.class, event.getRegion())) {
-            // a creature the caster's own trap holds keeps no bind record of its own and is not let go
-            if (ownTrap == null || !ownTrap.intersects(creature.getBoundingBox()) || BarnacleBinds.userOf(creature) != null) {
+            // a creature that a trap which stays holds keeps no bind record of its own and is not let go
+            if (keptTraps.stream().noneMatch(creature.getBoundingBox()::intersects) || BarnacleBinds.userOf(creature) != null) {
                 releaseBind(event, level, creature);
             }
             creature.removeEffect(DarkBlueMoonAddon.VULNERABILITY);
@@ -91,6 +94,25 @@ public final class DarkBlueMoonNullification {
                 releaseBind(event, level, held);
             }
         }
+    }
+
+    // The caster may be a creature; the other users whose traps end or stay are players.
+    private static List<AABB> keptTraps(StandNullificationEvent event, ServerLevel level) {
+        Set<LivingEntity> spared = new LinkedHashSet<>();
+        spared.add(event.getCaster());
+        for (Player user : level.players()) {
+            if (event.isCastersOwn(user)) {
+                spared.add(user);
+            }
+        }
+        List<AABB> areas = new ArrayList<>();
+        for (LivingEntity user : spared) {
+            AABB area = trapArea(DarkBlueMoonEntity.current(user));
+            if (area != null) {
+                areas.add(area);
+            }
+        }
+        return areas;
     }
 
     @Nullable

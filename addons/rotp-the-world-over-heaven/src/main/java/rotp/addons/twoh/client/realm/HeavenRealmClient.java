@@ -33,6 +33,7 @@ import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.canonfx.FxDraw;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.api.client.render.WorldRenderBuffers;
 import rotp.core.api.client.render.ClientSkyRenderers;
 import rotp.core.client.cosmos.CosmosCompositeHooks;
 import rotp.core.client.cosmos.CosmosPackRoute;
@@ -154,7 +155,7 @@ public final class HeavenRealmClient {
                                 + "pack; no shell drawn");
                     }
                 }
-            } else if (stage == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+            } else if (WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
                 Vec3 camera = event.getCamera().getPosition();
                 PoseStack.Pose pose = event.getPoseStack() == null ? new PoseStack().last() : event.getPoseStack().last();
                 MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();

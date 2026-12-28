@@ -1,0 +1,43 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.sbrextras.mixin",
+  "plugin": "rotp.addons.sbrextras.ExtrasMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "camp.CampPlacementMixin",
+    "guns.EnchantmentMenuMixin",
+    "explosives.CrafterBlockMixin",
+    "cigarettes.BnrwkSmokeMixin",
+    "cigarettes.CrafterCacheAccess",
+    "cigarettes.RecipeCacheAccess",
+    "bear.ServerPlayerMixin",
+    "mount.HorseWardrobeMixin",
+    "plate.PlateAnvilMixin",
+    "plate.PlateCrafterMixin",
+    "wardrobe.SewingOutputsMixin",
+    "wardrobe.HumanSlotsMixin",
+    "wardrobe.SewingWearSlotMixin",
+    "wardrobe.ClothingUseMixin",
+    "wardrobe.MannequinClothingMixin",
+    "wardrobe.MountNameMixin"
+  ],
+  "client": [
+    "guns.GunArmPoseMixin",
+    "explosives.ScaryBeltLayerMixin",
+    "explosives.BeltItemRendererMixin",
+    "cigarettes.CigaretteArmMixin",
+    "cigarettes.CigaretteHandMixin",
+    "cigarettes.NextAlbumMouthMixin",
+    "plate.PlateBodyAccessor",
+    "client.wardrobe.SewingCatalogMixin",
+    "client.wardrobe.SewingTackShowcaseMixin",
+    "client.wardrobe.HolsterClothesLayerMixin",
+    "client.wardrobe.AppearanceLayerMixin",
+    "client.wardrobe.HorseRendererMixin",
+    "client.wardrobe.CamelRendererMixin",
+    "client.wardrobe.HorseMarkingLayerMixin",
+    "client.wardrobe.MountModelRootMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

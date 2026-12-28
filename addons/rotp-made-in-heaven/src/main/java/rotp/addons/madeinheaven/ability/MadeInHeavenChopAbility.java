@@ -1,5 +1,6 @@
 package rotp.addons.madeinheaven.ability;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.AbilityId;
@@ -184,6 +185,7 @@ public final class MadeInHeavenChopAbility
                 DamageSource damageSource,
                 float damage,
                 float explosionRadius) {
+            Entity contact = target.getEntity();
             Entity targetEntity = target.getMainEntity();
             if (targetEntity instanceof LivingEntity living) {
                 ImpactSoundAttempt soundAttempt = impactSoundAttempt;
@@ -199,7 +201,7 @@ public final class MadeInHeavenChopAbility
                                 ModStatusEffects.BLEEDING);
                 // Owner T2: past the base reach the bleeding falls with the
                 // damage, its time and its one stack alike.
-                float reach = StandMeleeReach.strikeFactor(stand, living);
+                float reach = StandMeleeReach.strikeFactor(stand, contact);
                 int duration = Math.max(1, Math.round(BLEEDING_TICKS * reach));
                 int stack = Math.round(reach);
                 int amplifier = stack;
@@ -230,9 +232,9 @@ public final class MadeInHeavenChopAbility
                 }
                 float healthBeforeHit = living.getHealth();
                 boolean hurt = usesDetachedPunchKnockback()
-                        ? attemptHeavyPunch(stand, living, targetEntity,
+                        ? attemptHeavyPunch(stand, contact, contact,
                                 damageSource, damage, true)
-                        : standEntityAttack(stand, living,
+                        : standEntityAttack(stand, contact,
                                 damageSource, damage);
                 if (capturePrimary) {
                     soundAttempt.hurt = hurt;
@@ -246,11 +248,11 @@ public final class MadeInHeavenChopAbility
             }
             else if (targetEntity != null) {
                 if (usesDetachedPunchKnockback()) {
-                    attemptHeavyPunch(stand, targetEntity, targetEntity,
+                    attemptHeavyPunch(stand, contact, contact,
                             damageSource, damage, true);
                 }
                 else {
-                    standEntityAttack(stand, targetEntity,
+                    standEntityAttack(stand, contact,
                             damageSource, damage);
                 }
             }
@@ -276,7 +278,7 @@ public final class MadeInHeavenChopAbility
         @Override
         protected boolean attemptHeavyPunch(
                 StandEntity stand,
-                Entity target,
+                Entity contact,
                 Entity primaryTarget,
                 DamageSource damageSource,
                 float rawDamage,
@@ -284,9 +286,10 @@ public final class MadeInHeavenChopAbility
             float previousChance = shieldDisableChance;
             // Owner T2: a guard break past the base reach is as much less
             // likely as the strike is weaker.
-            float reach = StandMeleeReach.strikeFactor(stand, target);
-            shieldDisableChance = target instanceof Player player
-                    ? guardBreakChance(stand, player) * reach : 0.0F;
+            float reach = StandMeleeReach.strikeFactor(stand, contact);
+            Entity target = TargetContacts.owner(contact);
+            shieldDisableChance = target instanceof Player
+                    ? guardBreakChance(stand, contact) * reach : 0.0F;
             try {
                 // Read admission here; only the shared hurt helper updates RAW history.
                 if (target instanceof StandEntity targetStand
@@ -294,7 +297,7 @@ public final class MadeInHeavenChopAbility
                         && stand.canAttackEntity(targetStand)
                         && !StandEntity.isStandAttackInvulnerable(
                                 targetStand)) {
-                    float chance = guardBreakChance(stand, targetStand)
+                    float chance = guardBreakChance(stand, contact)
                             * reach;
                     if (chance > 0.0F
                             && stand.getRandom().nextFloat() < chance) {
@@ -303,7 +306,7 @@ public final class MadeInHeavenChopAbility
                     }
                 }
                 return super.attemptHeavyPunch(
-                        stand, target, primaryTarget, damageSource,
+                        stand, contact, primaryTarget, damageSource,
                         rawDamage, mainTarget);
             }
             finally {
@@ -326,7 +329,7 @@ public final class MadeInHeavenChopAbility
         }
 
         private static float guardBreakChance(
-                StandEntity stand, LivingEntity target) {
+                StandEntity stand, Entity target) {
             double attackRange = stand.getAttributeValue(
                     Attributes.ENTITY_INTERACTION_RANGE);
             double proximity = 0.0D;

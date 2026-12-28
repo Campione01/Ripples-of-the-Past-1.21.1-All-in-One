@@ -2,9 +2,17 @@ package rotp.addons.twoh.client.blackhole;
 
 import static org.lwjgl.opengl.GL33C.*;
 
+import java.util.stream.Stream;
+
+import javax.annotation.Nullable;
+
 import org.lwjgl.system.MemoryStack;
 
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
@@ -36,6 +44,39 @@ public final class BlackHoleDepthCopy {
 
     /** Copies {@code depthTexture} into the R32F colour target of {@code fbo} ({@code width} x {@code height}). */
     public static void copy(int depthTexture, int fbo, int width, int height) {
+        copy(new int[] {depthTexture}, fbo, width, height);
+    }
+
+    /**
+     * The same for a frame that is finished but for the hand, no shader pack in it: the depth of everything it shows, into a
+     * target of the main one's size. With "Fabulous!" graphics the main target no longer has it: the game has put its layers
+     * together by a picture over the whole screen, whose own depth lies there now, before everything. The layers still have
+     * theirs, the translucent one on top of the opaque scene's; the nearest of them is what the main target holds with
+     * "Fancy" graphics, where the weather leaves no depth either.
+     */
+    public static void copyFinished(RenderTarget main, int fbo) {
+        copy(finished(main), fbo, main.width, main.height);
+    }
+
+    private static int[] finished(RenderTarget main) {
+        Minecraft mc = Minecraft.getInstance();
+        LevelRenderer level = mc.levelRenderer;
+        RenderTarget translucent = level.getTranslucentTarget();
+        if (!Minecraft.useShaderTransparency() || !fits(translucent, main)) {
+            return new int[] {main.getDepthTextureId()};
+        }
+        // without clouds the game leaves an old picture of them in their layer
+        RenderTarget clouds = mc.options.getCloudsType() == CloudStatus.OFF ? null : level.getCloudsTarget();
+        return Stream.of(translucent, level.getItemEntityTarget(), level.getParticlesTarget(), clouds)
+                .filter(layer -> fits(layer, main)).mapToInt(RenderTarget::getDepthTextureId).toArray();
+    }
+
+    private static boolean fits(@Nullable RenderTarget layer, RenderTarget main) {
+        return layer != null && layer.width == main.width && layer.height == main.height && layer.getDepthTextureId() > 0;
+    }
+
+    /** The nearest of these depths. */
+    private static void copy(int[] depthTextures, int fbo, int width, int height) {
         RenderSystem.assertOnRenderThread();
         if (program == 0) {
             build();
@@ -59,6 +100,8 @@ public final class BlackHoleDepthCopy {
             boolean scissor = glIsEnabled(GL_SCISSOR_TEST);
             boolean stencil = glIsEnabled(GL_STENCIL_TEST);
             boolean depthMask = glGetBoolean(GL_DEPTH_WRITEMASK);
+            int equationRgb = glGetInteger(GL_BLEND_EQUATION_RGB);
+            int equationAlpha = glGetInteger(GL_BLEND_EQUATION_ALPHA);
             try {
                 glBindFramebuffer(GL_FRAMEBUFFER, fbo);
                 glViewport(0, 0, width, height);
@@ -72,9 +115,16 @@ public final class BlackHoleDepthCopy {
                 glUseProgram(program);
                 glBindVertexArray(vao);
                 glBindSampler(0, 0);
-                glBindTexture(GL_TEXTURE_2D, depthTexture);
-                glDrawArrays(GL_TRIANGLES, 0, 3);
+                for (int i = 0; i < depthTextures.length; i++) {
+                    if (i == 1) {
+                        glEnable(GL_BLEND);
+                        glBlendEquation(GL_MIN);
+                    }
+                    glBindTexture(GL_TEXTURE_2D, depthTextures[i]);
+                    glDrawArrays(GL_TRIANGLES, 0, 3);
+                }
             } finally {
+                glBlendEquationSeparate(equationRgb, equationAlpha);
                 glBindTexture(GL_TEXTURE_2D, oldTexture);
                 glBindSampler(0, oldSampler);
                 glActiveTexture(oldActive);

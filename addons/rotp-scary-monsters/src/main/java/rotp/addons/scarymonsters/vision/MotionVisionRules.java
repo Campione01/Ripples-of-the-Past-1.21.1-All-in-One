@@ -26,10 +26,6 @@ public final class MotionVisionRules {
     public static final int MAX_OUTLINED = 32;
     /** The theme's cyan-blue (the Dragon Form vignette is #00AFAF), bright enough to read on any ground. */
     public static final int OUTLINE_RGB = 0x22D3EE;
-    /** The outline's width in pixels on a 1080-line framebuffer; it scales with the framebuffer, in whole pixels. */
-    public static final int OUTLINE_PIXELS_AT_1080 = 3;
-    public static final int MIN_OUTLINE_PIXELS = 2;
-    public static final int MAX_OUTLINE_PIXELS = 8;
 
     private MotionVisionRules() {}
 
@@ -67,11 +63,5 @@ public final class MotionVisionRules {
     /** Whether a seen creature at that squared distance from the eyes, with a clear sight line or not, is outlined. */
     public static boolean outlined(boolean seen, double distanceSqr, boolean sightLineClear) {
         return seen && sightLineClear && distanceSqr <= OUTLINE_RANGE * OUTLINE_RANGE;
-    }
-
-    /** The outline's width for a framebuffer of that height. */
-    public static int outlinePixels(int framebufferHeight) {
-        int pixels = Math.round(OUTLINE_PIXELS_AT_1080 * Math.max(framebufferHeight, 1) / 1080.0F);
-        return Math.max(MIN_OUTLINE_PIXELS, Math.min(MAX_OUTLINE_PIXELS, pixels));
     }
 }

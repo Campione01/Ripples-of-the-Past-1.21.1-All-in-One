@@ -2,15 +2,14 @@ package rotp.addons.twoh.overwrite.race;
 
 import java.util.List;
 
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
-import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.entity.monster.Phantom;
 import net.minecraft.world.entity.monster.Zombie;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.overwrite.race.mixin.ZombieSunInvoker;
 import rotp.core.api.entity.EntityWeaknesses;
 
 public final class RaceVanillaWeaknesses {
@@ -25,9 +24,9 @@ public final class RaceVanillaWeaknesses {
                 List.of(new EntityWeaknesses.Grade(FULL, Component.translatable("weakness.rotp_twoh.grade.full")))));
     }
 
-    private static boolean burnsInDaylight(LivingEntity entity) {
-        return BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getNamespace().equals("minecraft")
-                && !entity.fireImmune() && (entity instanceof AbstractSkeleton || entity instanceof Phantom
-                        || entity instanceof Zombie && !(entity instanceof Husk));
+    /** By what the game itself lets burn, and every mod's creature made of one of these. */
+    public static boolean burnsInDaylight(LivingEntity entity) {
+        return !entity.fireImmune() && (entity instanceof AbstractSkeleton || entity instanceof Phantom
+                || entity instanceof Zombie && ((ZombieSunInvoker) entity).rotpTwoh$isSunSensitive());
     }
 }

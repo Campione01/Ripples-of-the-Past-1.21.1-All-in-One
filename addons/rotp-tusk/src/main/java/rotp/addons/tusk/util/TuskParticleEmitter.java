@@ -7,30 +7,31 @@ import net.minecraft.world.entity.Entity;
 
 /**
  * Who made a Tusk particle, so that in another Stand's stopped time exactly the particles of a Tusk thing that may move
- * there keep moving (CavalryParticlesMixin). A particle the client makes is named by the scope it is made in (client
- * thread only); an impact the server sends names its Stand in its y and z speeds, which the impact does not use: the
- * packet carries them as floats, so the id goes in two 16-bit halves, each exact.
+ * there keep moving (CavalryParticlesMixin). A particle the client makes is named by the scope it is made in; the
+ * scope is its thread's own, so a particle that AsyncParticles' workers make meanwhile is not that emitter's. An impact
+ * the server sends names its Stand in its y and z speeds, which the impact does not use: the packet carries them as
+ * floats, so the id goes in two 16-bit halves, each exact.
  */
 public final class TuskParticleEmitter {
-    @Nullable private static Entity current;
+    private static final ThreadLocal<Entity> CURRENT = new ThreadLocal<>();
 
     private TuskParticleEmitter() {}
 
     @Nullable
     public static Entity current() {
-        return current;
+        return CURRENT.get();
     }
 
     /** Returns the previous emitter, to hand back to {@link #end} in a finally block. */
     @Nullable
     public static Entity begin(Entity emitter) {
-        Entity previous = current;
-        current = emitter;
+        Entity previous = CURRENT.get();
+        CURRENT.set(emitter);
         return previous;
     }
 
     public static void end(@Nullable Entity previous) {
-        current = previous;
+        CURRENT.set(previous);
     }
 
     public static double idHigh(int id) {

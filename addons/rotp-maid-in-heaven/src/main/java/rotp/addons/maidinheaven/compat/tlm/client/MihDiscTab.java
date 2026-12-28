@@ -27,11 +27,7 @@ public final class MihDiscTab extends Button {
                 DEFAULT_NARRATION);
         this.raised = raised;
         this.active = !raised;
-        setTooltip(Tooltip.create(tooltip()));
-    }
-
-    static Component tooltip() {
-        return Component.translatable(KEY).append("\n").append(Component.translatable(KEY + ".tooltip"));
+        setTooltip(Tooltip.create(Component.translatable(KEY)));
     }
 
     @Override

@@ -68,7 +68,7 @@ public final class TwohOverwriteRewindGameTests {
             var row = new TargetRef(TargetKind.MARK, page.marks().getFirst().row());
             var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("heal"), TargetMode.CROSSHAIR,
                     HEALED_HEALTH - MARK_HEALTH, "", "normal", false, null);
-            TwohOverwriteRuntime.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), row, order.wire(-1), -1));
+            TwohOverwriteWrites.arm(player, new OverwriteClientPayloads.Arm(page.nonce(), row, order.wire(-1), -1));
             helper.assertTrue(scene.overwritten.getHealth() == HEALED_HEALTH && TwohSoulEnergy.get(player) < 100,
                     "A48 fixture did not complete an immediate paid overwrite");
             scene.control.setHealth(HEALED_HEALTH);

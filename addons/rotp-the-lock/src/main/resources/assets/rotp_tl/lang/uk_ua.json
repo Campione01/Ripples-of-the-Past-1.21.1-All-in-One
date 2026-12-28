@@ -1,0 +1,20 @@
+{
+  "entity.rotp_tl.the_lock": "The Lock",
+  "stand.rotp_tl.the_lock": "The Lock",
+  "item.rotp_tl.the_lock": "The Lock",
+  "effect.rotp_tl.lock_effect": "The Lock",
+  "action.rotp_tl.the_lock_set_lock": "Повісити замок",
+  "action.rotp_tl.the_lock_remove_lock": "Зняти замок",
+  "action.rotp_tl.the_lock_check_target": "Перевірити ціль",
+  "rotp_tl.ability.the_lock_set_lock": "Повісити замок",
+  "rotp_tl.ability.the_lock_remove_lock": "Зняти замок",
+  "rotp_tl.ability.the_lock_check_target": "Перевірити ціль",
+  "rotp_tl.message.no_target": "У зоні досяжності немає цілі",
+  "rotp_tl.message.target_locked": "На цілі вже є замок",
+  "rotp_tl.message.no_locked_target": "Поруч ні на кому немає замка",
+  "rotp_tl.message.player_target_required": "Перевіряти можна лише гравців",
+  "rotp_tl.message.valuable_slots": "%1$s несе %2$s стосів цінностей",
+  "jojo.message.action_condition.the_lock_not_summoned": "Спочатку викличте The Lock",
+  "death.attack.self.harm.lock": "%1$s був вбитий гравцем %1$s",
+  "death.attack.self.harm.lock.item": "%1$s був вбитий гравцем %1$s за допомогою %3$s"
+}

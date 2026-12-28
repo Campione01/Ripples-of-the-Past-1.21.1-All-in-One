@@ -1,0 +1,15 @@
+{
+  "type": "neoforge:add_table",
+  "conditions": [
+    {
+      "condition": "neoforge:loot_table_id",
+      "loot_table_id": "minecraft:chests/desert_pyramid"
+    },
+    {
+      "condition": "jojo_ripples:configured_chance",
+      "setting": "rotp_d4c:desert_pyramid_palm_map",
+      "chance": 0.04
+    }
+  ],
+  "table": "rotp_d4c:chests/desert_pyramid_palm_map"
+}

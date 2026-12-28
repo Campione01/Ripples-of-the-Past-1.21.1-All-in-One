@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-grateful-dead`, mod id `rotp_grateful_dead`, version `0.1.13-port.17`.
+- Module: `rotp-grateful-dead`, mod id `rotp_grateful_dead`, version `0.1.13-port.18`.
 - Original 1.16.5 add-on: `RotP-Next-Album-0.1.11.jar` (RotP:NextAlbum, mod id `rotp_nextalbum`), by Babelmoth; declared license: GNU GPL v3.0; SHA-256 `749AF3B9F710490534BDA502BCE4A2A734921FF2A1C84CB1007EF892EF2FB19D`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -51,22 +51,23 @@ infinite damage into Minecraft's damage pipeline.
 
 The default Stand atlas is `RotP-Next-Album-0.1.13.jar`'s own, every pixel a 2x2
 block on a 256x256 sheet, so the Stand looks as it did in 1.16.5. The aging overlay
-is a 256x256 derivative: an image edit supplied material and
-color reference, after which a deterministic local post-process preserved the
-canonical alpha and UV silhouette and rebuilt material regions. The migrated model
+is typed pixel by pixel on the outline of the default atlas: one dry tone, a few
+wrinkles and four cracks. The purple skin is Babelmoth's default atlas with each
+colour replaced by one other colour. The migrated model
 takes 0.1.13's 34 cubes and doubled donor UVs while using current core bone names;
 the head and body remain independent at their donor action pivots. The 32x32 ability icons are
 Babelmoth's own `textures/action` icons from `RotP-Next-Album-0.1.13.jar`
 (SHA-256 `C5F70C6852D7C2D5781CF13756F0EE857AF3A41405E61F7AF6F02AB6DDC45175`), enlarged
 2x nearest-neighbour; its put-down icon serves the core grab release. Only `heavy_charged`
-and `manual_control`, which 0.1.13 does not have, stay module-local pixel-art derivatives
-using that same palette. The Stand's summon and unsummon sounds and Prosciutto's shouts are
+and `manual_control`, which 0.1.13 does not have, were typed pixel by pixel for this port:
+the Stand's arm and face in the colours of its body texture, the charged burst and Steve
+as in RotP's icons. The Stand's summon and unsummon sounds and Prosciutto's shouts are
 that jar's exact files. Geometry and
 animation JSON were structurally converted to the current Stand skin skeleton
 and current action animation names. Its jab, strong punch, finisher, summon, grab,
 aging and the wider barrage sweep come from `RotP-Next-Album-0.1.13.jar` through
-`migration/tools/grateful_dead_0113_clips.py`; `aging` is carried for the donor's aging
-ability and nothing plays it yet.
+`migration/tools/grateful_dead_0113_clips.py`; `aging` plays while Aging Touch or Aging Aura
+acts through the summoned Stand.
 
 The three canonical aging-blur post chains are retained byte-for-byte under
 the inert owner `legacy_archive`. Their active owner-namespace copies replace

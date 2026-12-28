@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import rotp.addons.nutkingcall.NutKingCallAddon;
 import rotp.addons.nutkingcall.NutKingCallService;
+import rotp.core.api.stand.StandBlockBreaking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -167,7 +168,8 @@ public final class NutKingCallNailBlock extends Block implements EntityBlock {
         }
         ItemStack blockItem = new ItemStack(supportState.getBlock().asItem());
         if (NutKingCallService.isStandProof(blockItem)
-                || !NutKingCallService.canBreakBlock(level, supportPos, breaker)) {
+                || !NutKingCallService.canBreakBlock(level, supportPos, breaker)
+                || !StandBlockBreaking.hit(level, supportPos, breaker)) {
             return;
         }
         dropMaterials(level, blockItem, supportPos);

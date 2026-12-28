@@ -1,0 +1,16 @@
+{
+  "batch": false,
+  "enabled": true,
+  "group": "item",
+  "handler": "cell_put",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["cell"],
+  "beneficial": false,
+  "base_cost": 1,
+  "options": [],
+  "shapes": [],
+  "params": {"being_base_cost": 15},
+  "realm_price": "bound",
+  "category": "item"
+}

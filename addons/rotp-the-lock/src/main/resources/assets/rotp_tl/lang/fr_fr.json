@@ -1,0 +1,20 @@
+{
+  "entity.rotp_tl.the_lock": "The Lock",
+  "stand.rotp_tl.the_lock": "The Lock",
+  "item.rotp_tl.the_lock": "The Lock",
+  "effect.rotp_tl.lock_effect": "The Lock",
+  "action.rotp_tl.the_lock_set_lock": "Poser un cadenas",
+  "action.rotp_tl.the_lock_remove_lock": "Retirer le cadenas",
+  "action.rotp_tl.the_lock_check_target": "Vérifier la cible",
+  "rotp_tl.ability.the_lock_set_lock": "Poser un cadenas",
+  "rotp_tl.ability.the_lock_remove_lock": "Retirer le cadenas",
+  "rotp_tl.ability.the_lock_check_target": "Vérifier la cible",
+  "rotp_tl.message.no_target": "Aucune cible à portée",
+  "rotp_tl.message.target_locked": "Un cadenas lui est déjà posé",
+  "rotp_tl.message.no_locked_target": "Personne aux alentours ne porte de cadenas",
+  "rotp_tl.message.player_target_required": "Seuls les joueurs peuvent être vérifiés",
+  "rotp_tl.message.valuable_slots": "%1$s porte %2$s piles d'objets précieux",
+  "jojo.message.action_condition.the_lock_not_summoned": "Invoquez d'abord The Lock",
+  "death.attack.self.harm.lock": "%1$s a été tué(e) par %1$s",
+  "death.attack.self.harm.lock.item": "%1$s a été tué(e) par %1$s avec %3$s"
+}

@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -24,16 +25,17 @@ import rotp.addons.purplehaze.effect.PurpleHazeVirusEffect;
 import rotp.addons.purplehaze.effect.PurpleHazeVirusField;
 import rotp.addons.purplehaze.particle.PurpleHazeVirusParticleOptions;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 public final class PurpleHazeEntity extends StandEntity {
@@ -145,37 +147,32 @@ public final class PurpleHazeEntity extends StandEntity {
             ServerLevel level, LivingEntity user) {
         spreadVirus(
                 level,
-                getBoundingBox(),
+                this,
                 user.getUUID(),
                 auraField,
                 target -> target != this
                         && (target != user || !isUnsummoning()));
 
-        PurpleHazeVirusParticleOptions particles =
-                new PurpleHazeVirusParticleOptions(
-                        getId(), user.getUUID());
-        level.sendParticles(
-                particles,
-                getRandomX(1.0D),
-                getRandomY(),
-                getRandomZ(1.0D),
-                1,
-                0.02D,
-                0.02D,
-                0.02D,
-                0.0D);
+        emitAuraParticles(level, this, getId(), user.getUUID());
+    }
+
+    private static void emitAuraParticles(
+            ServerLevel level, LivingEntity source, int controllerId, UUID owner) {
+        new PurpleHazeVirusParticleOptions(controllerId, owner).sendPair(
+                level, source.getRandomX(1.0D), source.getRandomY(), source.getRandomZ(1.0D));
     }
 
     private static void spreadVirus(
             ServerLevel level,
-            AABB source,
+            LivingEntity source,
             UUID owner,
             PurpleHazeVirusField field,
             Predicate<LivingEntity> canCatchIt) {
         for (LivingEntity target :
                 level.getEntitiesOfClass(
                         LivingEntity.class,
-                        source.inflate(AURA_RADIUS),
+                        source.getBoundingBox().inflate(
+                                AURA_RADIUS * StandUserSize.stand(source).moveSizeScale()),
                         target -> canCatchIt.test(target)
                                 && target.isAlive()
                                 && field.canInfect(target)
@@ -217,20 +214,11 @@ public final class PurpleHazeEntity extends StandEntity {
         }
         spreadVirus(
                 level,
-                user.getBoundingBox(),
+                user,
                 user.getUUID(),
                 field,
                 target -> target != user && target != stand);
-        level.sendParticles(
-                new PurpleHazeVirusParticleOptions(-1, user.getUUID()),
-                user.getRandomX(1.0D),
-                user.getRandomY(),
-                user.getRandomZ(1.0D),
-                1,
-                0.02D,
-                0.02D,
-                0.02D,
-                0.0D);
+        emitAuraParticles(level, user, -1, user.getUUID());
     }
 
     public static void endRecalledAura(LivingEntity user) {
@@ -264,7 +252,6 @@ public final class PurpleHazeEntity extends StandEntity {
 
         if (target == null) {
             stopAutonomousAction();
-            retractUnlessUnsummoning();
             return;
         }
 
@@ -488,6 +475,7 @@ public final class PurpleHazeEntity extends StandEntity {
     @Override
     public void setManuallyControlled(boolean value) {
         if (value && isMad()) {
+            notifyCantControl();
             return;
         }
         super.setManuallyControlled(value);
@@ -507,11 +495,20 @@ public final class PurpleHazeEntity extends StandEntity {
         if (!isMad()) {
             super.onUnsummonUserInput();
         }
+        else {
+            notifyCantControl();
+        }
+    }
+
+    private void notifyCantControl() {
+        if (!level().isClientSide() && getUser() instanceof ServerPlayer player) {
+            player.displayClientMessage(Component.translatable("jojo.message.action_condition.cant_control_stand"), true);
+        }
     }
 
     @Override
     public boolean isFollowingUser() {
-        return !isMad() && super.isFollowingUser();
+        return !(isMad() && getMadTargetUuid() != null) && super.isFollowingUser();
     }
 
     // 1.16 060 PurpleHazeEntity.aimWithThisOrUser: a mad Purple Haze aims

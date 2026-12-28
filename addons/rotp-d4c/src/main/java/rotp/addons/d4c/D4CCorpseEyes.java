@@ -24,7 +24,9 @@ public final class D4CCorpseEyes {
     @SubscribeEvent
     public static void onStandEffectResistance(StandEffectResistanceEvent event) {
         LivingEntity target = event.target();
-        if (D4CSaintCorpse.hasPart(target, D4CAddon.SAINT_CORPSE_LEFT_EYE.getId())) {
+        if (target instanceof net.minecraft.world.entity.player.Player
+                ? D4CSaintCorpse.hasPart(target, D4CAddon.SAINT_CORPSE_LEFT_EYE.getId())
+                : D4CNpcCustody.hasPassive(target, D4CAddon.SAINT_CORPSE_LEFT_EYE.get())) {
             event.multiply(0.5D);
         }
     }
@@ -33,14 +35,14 @@ public final class D4CCorpseEyes {
         return !usesSpin(player) && D4CSaintCorpse.hasPart(player, D4CAddon.SAINT_CORPSE_RIGHT_EYE.getId());
     }
 
-    static void onAbsorbed(ServerPlayer player, List<Item> parts) {
+    static void onAbsorbed(LivingEntity player, List<Item> parts) {
         if (parts.contains(D4CAddon.SAINT_CORPSE_RIGHT_EYE.get()) && !usesSpin(player)
                 && ModList.get().isLoaded("scary_monsters")) {
             ScaryInfectionAccess.cure(player);
         }
     }
 
-    private static boolean usesSpin(ServerPlayer player) {
+    private static boolean usesSpin(LivingEntity player) {
         PlayerPower power = PlayerPower.get(player);
         return power != null && power.getDataForPowerType(SPIN) != null;
     }
@@ -57,7 +59,7 @@ public final class D4CCorpseEyes {
             }
         }
 
-        private static void cure(ServerPlayer player) {
+        private static void cure(LivingEntity player) {
             if (CANCEL == null) return;
             try {
                 CANCEL.invoke(null, player);

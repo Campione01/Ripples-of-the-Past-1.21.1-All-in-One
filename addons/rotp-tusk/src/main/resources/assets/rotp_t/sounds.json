@@ -164,6 +164,12 @@
     ],
     "subtitle": "rotp_t.act1_charge"
   },
+  "nail_return": {
+    "sounds": [
+      "rotp_t:reference/tusk_1_charge"
+    ],
+    "subtitle": "rotp_t.nail_return"
+  },
   "act1_shoot": {
     "sounds": [
       "rotp_t:reference/tusk_1_shoot"

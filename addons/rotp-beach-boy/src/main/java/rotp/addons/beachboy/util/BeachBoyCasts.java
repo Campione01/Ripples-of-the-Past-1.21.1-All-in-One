@@ -2,11 +2,13 @@ package rotp.addons.beachboy.util;
 
 import javax.annotation.Nullable;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.addons.beachboy.entity.BeachBoyHookEntity;
 
@@ -18,9 +20,10 @@ public final class BeachBoyCasts {
 
     @Nullable
     public static BeachBoyHookEntity cast(LivingEntity owner, LivingEntity target) {
+        double range = RANGE * StandUserSize.stand(owner).rangeScale();
         if (!(owner instanceof Mob) || !(owner.level() instanceof ServerLevel level)
                 || target == owner || !owner.isAlive() || !target.isAlive() || target.level() != level
-                || owner.distanceToSqr(target) > RANGE * RANGE || owner.isAlliedTo(target)
+                || owner.distanceToSqr(target) > Mth.square(range) || owner.isAlliedTo(target)
                 || !BeachBoyStandUtil.isBeachBoyUser(owner) || active(owner) != null) {
             return null;
         }
@@ -28,7 +31,7 @@ public final class BeachBoyCasts {
         hook.setCreatureLine(true);
         hook.setLineBlockCollision(false);
         hook.setLineThornsEnabled(false);
-        hook.setMaxLineLength((float) RANGE);
+        hook.setMaxLineLength((float) range);
         hook.embedIn(target, false);
         if (!level.addFreshEntity(hook)) {
             return null;

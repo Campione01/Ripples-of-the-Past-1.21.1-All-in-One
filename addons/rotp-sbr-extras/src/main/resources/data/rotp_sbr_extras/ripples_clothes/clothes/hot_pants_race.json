@@ -1,0 +1,39 @@
+{
+  "character": "jojo_ripples:hot_pants",
+  "story_part": "jojo_ripples:p7",
+  "authors": "sbraddon team (original designs)",
+  "pieces": {
+    "head": {
+      "asset_id": "rotp_sbr_extras:hot_pants",
+      "item_model": "rotp_sbr_extras:hot_pants_head",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.hot_pants_head"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    },
+    "chest": {
+      "asset_id": "rotp_sbr_extras:hot_pants",
+      "item_model": "rotp_sbr_extras:hot_pants_chest",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.hot_pants_chest"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    },
+    "legs": {
+      "asset_id": "rotp_sbr_extras:hot_pants",
+      "item_model": "rotp_sbr_extras:hot_pants_legs",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.hot_pants_legs"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    },
+    "feet": {
+      "asset_id": "rotp_sbr_extras:hot_pants",
+      "item_model": "rotp_sbr_extras:hot_pants_feet",
+      "item_name": {
+        "translate": "item.rotp_sbr_extras.hot_pants_feet"
+      },
+      "equip_sound": "minecraft:item.armor.equip_generic"
+    }
+  }
+}

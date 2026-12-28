@@ -1,6 +1,7 @@
 {
   "jumping_jack_flash_summon_shout": {
     "category": "player",
+    "subtitle": "jumping_jack_flash.subtitle.summon_shout",
     "sounds": [
       {
         "name": "jumping_jack_flash:jumping_jack_flash_summon_shout",

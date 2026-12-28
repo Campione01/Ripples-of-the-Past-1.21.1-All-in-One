@@ -26,23 +26,9 @@ public final class GerRtzVfxSettings {
     private static final String TIME_ERASE_KEY = "timeErase";
     private static final String LEGACY_FILE = "geraddon-rtz-vfx.properties";
 
-    public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.EnumValue<Mode> NORMAL_LOOK;
-    public static final ModConfigSpec.EnumValue<Mode> TIME_ERASE_LOOK;
-
-    static {
-        ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
-        builder.comment("How Return to Zero looks on this client.")
-                .push("returnToZeroLook");
-        NORMAL_LOOK = builder
-                .comment("An ordinary Return to Zero: NORMAL, TIME_ERASE or OFF.")
-                .defineEnum("normalLook", Mode.NORMAL);
-        TIME_ERASE_LOOK = builder
-                .comment("Return to Zero against a time erase: NORMAL, TIME_ERASE or OFF.")
-                .defineEnum("timeEraseLook", Mode.TIME_ERASE);
-        builder.pop();
-        SPEC = builder.build();
-    }
+    public static final ModConfigSpec SPEC = GerClientConfig.SPEC;
+    public static final ModConfigSpec.EnumValue<Mode> NORMAL_LOOK = GerClientConfig.NORMAL_LOOK;
+    public static final ModConfigSpec.EnumValue<Mode> TIME_ERASE_LOOK = GerClientConfig.TIME_ERASE_LOOK;
 
     private static boolean migrated;
 

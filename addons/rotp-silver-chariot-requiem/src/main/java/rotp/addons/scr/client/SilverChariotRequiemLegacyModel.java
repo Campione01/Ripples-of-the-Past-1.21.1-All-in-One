@@ -29,10 +29,7 @@ public final class SilverChariotRequiemLegacyModel {
         PartDefinition torsoBend = empty(
                 torso, "torso_bend", PartPose.ZERO);
 
-        PartDefinition head = empty(
-                torsoBend,
-                "head",
-                PartPose.offset(0.0F, -12.0F, 0.0F));
+        PartDefinition head = empty(root, "head", PartPose.ZERO);
         PartDefinition headRot = head.addOrReplaceChild(
                 "head_rot",
                 box(22, 42).addBox(

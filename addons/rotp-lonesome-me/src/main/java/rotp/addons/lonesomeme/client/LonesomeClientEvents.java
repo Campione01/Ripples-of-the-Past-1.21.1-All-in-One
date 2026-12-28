@@ -8,11 +8,13 @@ import javax.annotation.Nullable;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityAttachment;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
@@ -41,10 +43,10 @@ public final class LonesomeClientEvents {
 
     private LonesomeClientEvents() {}
 
-    private record HiddenArm(PlayerModel<AbstractClientPlayer> model, boolean arm, boolean sleeve) {
+    private record HiddenArm(ModelPart arm, ModelPart sleeve, boolean armVisible, boolean sleeveVisible) {
         void restore() {
-            model.rightArm.visible = arm;
-            model.rightSleeve.visible = sleeve;
+            arm.visible = armVisible;
+            sleeve.visible = sleeveVisible;
         }
     }
 
@@ -72,9 +74,12 @@ public final class LonesomeClientEvents {
         }
         else if (RopeArmEntity.getArmOf(player) != null) {
             PlayerModel<AbstractClientPlayer> model = event.getRenderer().getModel();
-            hidden = new HiddenArm(model, model.rightArm.visible, model.rightSleeve.visible);
-            model.rightArm.visible = false;
-            model.rightSleeve.visible = false;
+            boolean left = player.getMainArm() == HumanoidArm.LEFT;
+            ModelPart arm = left ? model.leftArm : model.rightArm;
+            ModelPart sleeve = left ? model.leftSleeve : model.rightSleeve;
+            hidden = new HiddenArm(arm, sleeve, arm.visible, sleeve.visible);
+            arm.visible = false;
+            sleeve.visible = false;
         }
     }
 
@@ -177,6 +182,5 @@ public final class LonesomeClientEvents {
                 PacketDistributor.sendToServer(new ArmInputPayload(armId, attack, use));
             }
         }
-        ArmViewHint.tick();
     }
 }

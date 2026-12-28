@@ -1,0 +1,8 @@
+{
+  "scary_monsters:sbr/morph_part": {
+    "base": {"duration_ticks": 2400, "max_targets": 1}
+  },
+  "scary_monsters:sbr/ground_part": {
+    "base": {"duration_ticks": 300, "max_targets": 1}
+  }
+}

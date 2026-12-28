@@ -1,0 +1,13 @@
+{
+  "entity.rotp_wou.car_projectile": "Coche",
+  "rotp_wou.ability.punch": "Puñetazo",
+  "rotp_wou.ability.heavy_punch": "Golpe fuerte",
+  "rotp_wou.ability.heavy_charged": "Golpe fuerte cargado",
+  "rotp_wou.ability.finisher_punch": "Remate",
+  "rotp_wou.ability.guard": "Guardia",
+  "rotp_wou.ability.calamity_passive": "Calamidad: Pasiva",
+  "rotp_wou.ability.calamity_active": "Calamidad: Activa",
+  "rotp_wou.ability.calamity_car_attack": "¿¡Ataque de coche!?",
+  "rotp_wou.ability.lightning_strike": "Impacto de rayo",
+  "rotp_wou.ability.explosion": "Explotar"
+}

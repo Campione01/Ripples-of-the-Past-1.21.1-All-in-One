@@ -54,7 +54,6 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
-import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -243,7 +242,7 @@ public final class TwohCombat {
                 .add(stand.getLookAngle().scale(FIST_FORWARD * scale));
     }
 
-    private static void emitWind(ServerLevel level, StandEntity stand, @Nullable LivingEntity contact, float damage) {
+    static void emitWind(ServerLevel level, StandEntity stand, @Nullable LivingEntity contact, float damage) {
         var type = level.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolder(WIND_PRESSURE);
         if (type.isEmpty()) {
             return;
@@ -269,7 +268,7 @@ public final class TwohCombat {
                 .stream().sorted(Comparator.comparingDouble((LivingEntity target) -> target.getBoundingBox().distanceToSqr(fist))
                         .thenComparingInt(LivingEntity::getId))
                 .limit(WIND_TARGET_LIMIT).forEach(target -> {
-                    if (target.hurt(source, damage * WIND_DAMAGE_FRACTION)) {
+                    if (TwohTrueDamage.skillHit(target, source, damage * WIND_DAMAGE_FRACTION)) {
                         DamageUtil.knockback3d(target, WIND_KNOCKBACK, stand.getXRot(), stand.getYRot());
                     }
                 });
@@ -386,11 +385,8 @@ public final class TwohCombat {
         }
     }
 
-    @SubscribeEvent
-    public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            USERS.remove(player);
-        }
+    public static void forget(ServerPlayer player) {
+        USERS.remove(player);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

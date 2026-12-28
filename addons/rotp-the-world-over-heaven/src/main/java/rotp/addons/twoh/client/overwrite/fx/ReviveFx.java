@@ -7,6 +7,8 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.twoh.client.canonfx.refvideo.RefAura;
+import rotp.core.api.soul.SoulDescent;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import net.minecraft.client.Minecraft;
@@ -16,31 +18,40 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * The revive (frontend brief 8, gate sheet 04), 24 ticks beside the caster: a gold ring at the feet and a gold shaft
- * at once; from tick 3 to 12 the body builds from the feet up under a rising line of gold-white squares; at tick 12 it
- * flashes white and a ring runs out to 3 blocks, strong enough to read as a return from death; from tick 14 the drops
- * that still lie where it died fly back to it along arcs, when the payload names them.
+ * The revive's own part beside core's soul descent (owner, 2026-12-17): the body's soul comes down onto it
+ * (SoulDescent, begun by ReviveService; its look by ReviveDescentStyle), and once the body has landed it has the flare of
+ * every write ({@link OwFx#flare}; until then nobody sees it), and the drops that still lay where it died fly back to its
+ * chest along arcs, as glowing squares, when the payload names them; until then each waits as a glint where it lay.
  * The payload names the dead record, not the new body: the body is the living entity that joins the level within
- * 8 blocks of the caster in the second after the release.
+ * 8 blocks of the caster in the second after the release, or the player who is coming down there.
  */
 final class ReviveFx {
     private static final int MATCH_TICKS = 20;
     private static final double MATCH_RANGE = 8.0;
+    /** The drops fly back over these ticks. */
+    static final int DROP_TICKS = 8;
+    /** A body this client found but has not seen coming down by this tick of the revive is not coming down. */
+    static final int DESCENT_GRACE = 5;
+    /** A waiting drop's glint, of a flying one's head. */
+    static final float WAITING = 0.6F;
 
     private static final class Revive {
         final int casterId;
         final long start;
         final List<Vec3> drops;
-        final int seed;
         @Nullable LivingEntity body;
         Vec3 at;
+        boolean sawDescent;
+        long dropsFrom = -1;
+        /** A player who comes back joins no level anew: they are known by coming down, and only the flare asks for them. */
+        @Nullable Player player;
+        boolean flared;
 
         Revive(int casterId, long start, List<Vec3> drops, Vec3 at) {
             this.casterId = casterId;
             this.start = start;
             this.drops = drops;
             this.at = at;
-            this.seed = casterId * 17 + (int) start;
         }
     }
 
@@ -55,7 +66,7 @@ final class ReviveFx {
         if (caster == null) {
             return;
         }
-        // until the body joins, the light stands in front of the caster
+        // until the body joins, the drops fly to a point in front of the caster
         Vec3 look = caster.getLookAngle();
         Vec3 flat = new Vec3(look.x, 0, look.z);
         Vec3 at = caster.position().add(flat.lengthSqr() > 1e-6 ? flat.normalize().scale(1.5) : new Vec3(1.5, 0, 0));
@@ -107,13 +118,69 @@ final class ReviveFx {
         }
         r.body = e;
         r.at = e.position();
-        BodyPass.build(e.getId(), r.start, e.getY(), e.getBbHeight());
         return true;
     }
 
     void tick(long now) {
-        active.removeIf(r -> now - r.start > FxMath.REVIVE_TICKS + 2 || now < r.start - 40);
+        for (Revive r : active) {
+            flareOnLanding(r);
+            if (r.dropsFrom >= 0) {
+                continue;
+            }
+            LivingEntity body = r.body != null && !r.body.isRemoved() ? r.body : null;
+            boolean descending = body != null && SoulDescent.isDescending(body);
+            r.sawDescent |= descending;
+            if (dropsSetOut(now - r.start, body != null, r.sawDescent, descending)) {
+                r.dropsFrom = now;
+                if (body != null) {
+                    OwFx.flare(body);
+                }
+            }
+        }
+        active.removeIf(r -> r.dropsFrom >= 0 && now - r.dropsFrom > DROP_TICKS + 2 || now < r.start - 40
+                || now - r.start > SoulDescent.MAX_TICKS + DESCENT_GRACE + DROP_TICKS + 2);
         recent.removeIf(j -> now - j.at() > 10);
+    }
+
+    /** For a player who comes back; a body that has joined the level has its flare as its drops set out. */
+    private static void flareOnLanding(Revive r) {
+        Minecraft mc = Minecraft.getInstance();
+        if (r.body != null || r.flared || mc.level == null) {
+            return;
+        }
+        if (r.player == null) {
+            Entity caster = mc.level.getEntity(r.casterId);
+            for (Player player : mc.level.players()) {
+                if (caster != null && player != caster && player.distanceTo(caster) <= MATCH_RANGE && SoulDescent.isDescending(player)) {
+                    r.player = player;
+                    return;
+                }
+            }
+        }
+        else if (!SoulDescent.isDescending(r.player)) {
+            r.flared = true;
+            if (!r.player.isRemoved()) {
+                OwFx.flare(r.player);
+            }
+        }
+    }
+
+    /**
+     * Whether a revive's drops set out at tick {@code age} of the revive: once its body has landed (seen coming down,
+     * no longer), at once for a found body that is not coming down, and when a descent of the default length would land
+     * for a body this client never found (players are not matched); never later than the longest descent.
+     */
+    static boolean dropsSetOut(long age, boolean found, boolean sawDescent, boolean descending) {
+        if (age >= SoulDescent.MAX_TICKS + DESCENT_GRACE) {
+            return true;
+        }
+        if (descending) {
+            return false;
+        }
+        if (found) {
+            return sawDescent || age >= DESCENT_GRACE;
+        }
+        return age >= SoulDescent.DEFAULT_TICKS;
     }
 
     void clear() {
@@ -122,56 +189,35 @@ final class ReviveFx {
     }
 
     void render(FxBatch b, long now, float partialTick) {
+        int colour = RefAura.LITE;
+        int halo = RefAura.MID;
         for (Revive r : active) {
-            float age = now - r.start + partialTick;
-            if (age < 0) {
+            if (r.dropsFrom < 0) {
+                // the drop left the ground with the revive: until the body lands it waits there as a glint
+                for (Vec3 start : r.drops) {
+                    b.glowSquare(start.x, start.y, start.z, FxMath.PX * 2, colour, halo, WAITING);
+                }
                 continue;
             }
             LivingEntity body = r.body != null && !r.body.isRemoved() ? r.body : null;
             Vec3 feet = body != null ? FxShapes.feet(body, partialTick) : r.at;
-            float height = body != null ? body.getBbHeight() : 1.8F;
-            float width = body != null ? body.getBbWidth() : 0.6F;
-            float fade = age < 14 ? 1F : FxMath.clamp01(1 - (age - 14) / 10F);
-            boolean inside = body != null && FxShapes.viewerInside(body);
-            if (!inside) {
-                FxShapes.goldColumn(b, feet, 0.7F, Math.max(3.2F, height * 1.7F), 0.8F * fade,
-                        body != null && age > FxMath.REVIVE_FLASH_AT ? width * 0.5F + 0.06F : 0F);
-            }
-            for (int i = 0; i < 24 && b.room(); i++) {
-                float ph = (float) ((age / 14.0 + FxMath.hash(r.seed, i, 50)) % 1.0);
-                double a = FxMath.hash(r.seed, i, 51) * Math.PI * 2;
-                double rad = 0.3 + 0.5 * FxMath.hash(r.seed, i, 52);
-                b.square(feet.x + Math.cos(a) * rad, feet.y + 0.1 + ph * 2.8, feet.z + Math.sin(a) * rad,
-                        1.5F * FxMath.PX, i % 3 == 0 ? FxShapes.GOLD : FxShapes.WARM, fade * (1 - ph * 0.5F));
-            }
-            Vec3 ground = feet.add(0, 0.02, 0);
-            FxShapes.ring(b, ground, 0.75F, 1.5F * FxMath.PX, FxShapes.GOLD, FxMath.clamp01(age / 3F) * fade, null,
-                    FxShapes.WHITE, 3);
-            if (body != null && age >= FxMath.REVIVE_BUILD_FROM && age < FxMath.REVIVE_FLASH_AT) {
-                double top = FxMath.reviveBuildTop(age, feet.y, height);
-                float radius = Math.max(0.35F, width * 0.75F);
-                FxShapes.ring(b, new Vec3(feet.x, top, feet.z), radius, 1.5F * FxMath.PX,
-                        FxBatch.mix(FxShapes.GOLD, FxShapes.WHITE, 0.5F), 1F, null, FxShapes.WHITE, 2);
-            }
-            if (age >= FxMath.REVIVE_FLASH_AT) {
-                float since = age - FxMath.REVIVE_FLASH_AT;
-                FxShapes.ring(b, ground, 0.8F + 2.2F * FxMath.easeOut(since / 8F), 2 * FxMath.PX, FxShapes.GOLD,
-                        FxMath.clamp01(1 - since / 10F), null, FxShapes.WHITE, 2);
-            }
-            if (age >= FxMath.REVIVE_DROPS_FROM && !r.drops.isEmpty()) {
-                Vec3 end = feet.add(0, height * 0.55, 0);
-                float k = FxMath.clamp01((age - FxMath.REVIVE_DROPS_FROM) / 8F);
-                for (Vec3 start : r.drops) {
-                    for (int tail = 0; tail < 5; tail++) {
-                        float kk = Math.max(0, k - tail * 0.04F);
-                        if (kk >= 1) {
-                            continue;
-                        }
-                        Vec3 p = start.lerp(end, kk).add(0, 1.6 * Math.sin(Math.PI * kk), 0);
-                        b.square(p.x, p.y, p.z, FxMath.PX * (2 - tail * 0.3F), FxShapes.GOLD, 0.8F - tail * 0.15F);
+            Vec3 end = feet.add(0, (body != null ? body.getBbHeight() : 1.8F) * 0.55, 0);
+            float k = FxMath.clamp01((now - r.dropsFrom + partialTick) / DROP_TICKS);
+            for (Vec3 start : r.drops) {
+                for (int tail = 0; tail < 5; tail++) {
+                    float kk = Math.max(0, k - tail * 0.04F);
+                    if (kk >= 1) {
+                        continue;
                     }
+                    Vec3 p = arc(start, end, kk);
+                    b.glowSquare(p.x, p.y, p.z, FxMath.PX * (2 - tail * 0.3F), colour, halo, 0.8F - tail * 0.15F);
                 }
             }
         }
+    }
+
+    /** A drop's way back to the body: from where it lay to the chest along an arc 1.6 blocks high. */
+    static Vec3 arc(Vec3 start, Vec3 end, float k) {
+        return start.lerp(end, k).add(0, 1.6 * Math.sin(Math.PI * k), 0);
     }
 }

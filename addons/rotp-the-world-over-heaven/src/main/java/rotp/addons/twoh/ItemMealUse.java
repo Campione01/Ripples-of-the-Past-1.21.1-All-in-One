@@ -39,7 +39,7 @@ public final class ItemMealUse {
         return meal != null && meal.originalPotion().isEmpty();
     }
 
-    /** Supplies legacy drink effects for the finish hook and the protected drink's cooldown. */
+    /** Supplies the effects stored outside native potion contents in legacy drink grants. */
     public static List<MobEffectInstance> drinkGrantEffects(ItemStack original) {
         if (!hasDrinkableMeal(original)) {
             return List.of();

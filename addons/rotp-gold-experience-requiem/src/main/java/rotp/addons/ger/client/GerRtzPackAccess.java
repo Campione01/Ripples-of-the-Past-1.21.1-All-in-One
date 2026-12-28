@@ -19,7 +19,7 @@ import rotp.core.client.cosmos.CosmosRenderExtent;
  * in its id map and never from its name, the entity id its shell carries, and the extent an upscaler fills.
  */
 @OnlyIn(Dist.CLIENT)
-final class GerRtzPackAccess {
+public final class GerRtzPackAccess {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final CosmosPackRouter ROUTER = new CosmosPackRouter(
             "Return to Zero could not read the shader pack's id map; drawing the cosmos itself.",
@@ -34,7 +34,7 @@ final class GerRtzPackAccess {
         return GerRtzPackRoute.of(ROUTER.route());
     }
 
-    static boolean inShadowPass() {
+    public static boolean inShadowPass() {
         return ClientRenderCompatibility.isIrisShadowPass();
     }
 

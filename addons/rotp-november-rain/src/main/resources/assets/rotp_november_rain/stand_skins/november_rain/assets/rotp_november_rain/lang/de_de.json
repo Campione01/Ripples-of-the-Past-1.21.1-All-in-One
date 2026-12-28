@@ -1,0 +1,15 @@
+{
+  "rotp_november_rain.ability.light_rain": "Leichter Regen",
+  "rotp_november_rain.ability.rain_thread": "Regenfaden",
+  "rotp_november_rain.ability.heavy_rain": "Starkregen",
+  "rotp_november_rain.ability.rain_shield": "Regenschild",
+  "rotp_november_rain.ability.rain_barrier": "Großer Regenschild",
+  "rotp_november_rain.ability.destroy_item": "Item zerstören",
+  "rotp_november_rain.ability.barrage_rain": "Salvenregen",
+  "rotp_november_rain.ability.rain_at_spot": "Regen am Punkt",
+  "rotp_november_rain.ability.follow_rain": "Folgen & Schützen",
+  "rotp_november_rain.ability.follow_rain.crush": "Folgen & Zerquetschen",
+  "rotp_november_rain.message.follow_out_of_range": "%s ist außer Reichweite",
+  "rotp_november_rain.ability.precision_drop": "Präzisionstropfen",
+  "rotp_november_rain.ability.manual_control": "Manuelle Steuerung"
+}

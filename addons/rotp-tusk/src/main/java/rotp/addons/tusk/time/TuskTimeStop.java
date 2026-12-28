@@ -12,6 +12,7 @@ import rotp.addons.tusk.entity.NailEntity;
 import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.state.TuskState;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.entityattachment.TickingEntityData;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.standpower.StandPower;
@@ -28,10 +29,15 @@ public final class TuskTimeStop {
     }
 
     public static boolean powered(LivingEntity user) {
-        return powered(user, false);
+        return goldenSight(user) && !TimeStopRestrictions.isHeldByAbsoluteStop(user);
     }
 
-    private static boolean powered(LivingEntity user, boolean committedGolden) {
+    // Golden Spin still grants sight when an absolute stop takes away skills and turning.
+    public static boolean goldenSight(LivingEntity user) {
+        return hasGoldenSpin(user, false);
+    }
+
+    private static boolean hasGoldenSpin(LivingEntity user, boolean committedGolden) {
         if (user == null || !user.isAlive() || user.isRemoved() || !TuskConfig.timeStopResistanceEnabled()
                 || !TuskAddon.isAct4User(user) || !StandPower.get(user).isSummoned()) {
             return false;
@@ -68,8 +74,33 @@ public final class TuskTimeStop {
                 instance.isActive() && instance.userId() != user.getId() && instance.covers(chunk));
     }
 
+    // The lock belongs to the outgoing attack. It never fills the rider's gauge.
+    private static boolean execution(Entity entity) {
+        return switch (entity) {
+            case TuskEntity stand -> stand.getAct() == TuskAddon.ACT_4 && stand.executionLocked();
+            case NailEntity nail -> nail.isExecutionNail() && nail.getHomingTargetId() >= 0;
+            case NailHoleEntity hole -> hole.executionLocked();
+            default -> false;
+        };
+    }
+
+    public static boolean moves(Entity entity) {
+        // The client particle engine calls this directly, outside the core's entity tick gate.
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(entity)) {
+            return false;
+        }
+        return execution(entity) ? !entity.isRemoved() && TuskConfig.timeStopResistanceEnabled() : slow(entity);
+    }
+
+    public static boolean watchingExecution(LivingEntity user) {
+        StandPower power = StandPower.get(user);
+        return power != null && power.getSummonedStandEntity() instanceof TuskEntity stand
+                && TuskConfig.timeStopResistanceEnabled() && stand.executionLocked() && frozen(user);
+    }
+
     public static boolean slow(Entity entity) {
-        if (entity == null || entity.isRemoved()) {
+        if (entity == null || entity.isRemoved() || execution(entity)
+                || entity instanceof TuskEntity tusk && tusk.isExecutionCharging()) {
             return false;
         }
         if (entity.level().isClientSide()) {
@@ -80,6 +111,7 @@ public final class TuskTimeStop {
                 default -> false;
             };
             return trackedSlow && TuskConfig.timeStopResistanceEnabled()
+                    && !TimeStopRestrictions.isHeldByAbsoluteStop(entity)
                     && TimeStopState.getClientDisplayInstance(new ChunkPos(entity.blockPosition())).isPresent();
         }
         LivingEntity user = switch (entity) {
@@ -97,12 +129,13 @@ public final class TuskTimeStop {
         }
         TimeStopState timeStop = level.getData(attachment);
         // Spending the gauge preserves the attack's movement, never the user's sight or inputs.
-        return timeStop.isTimeStopped(entity) && foreignStop(user, timeStop) && powered(user, switch (entity) {
-            case TuskEntity stand -> stand.hasGoldenAssault();
-            case NailEntity nail -> nail.carrierGolden();
-            case NailHoleEntity hole -> hole.carrierGolden();
-            default -> false;
-        });
+        return timeStop.isTimeStopped(entity) && !TimeStopRestrictions.isHeldByAbsoluteStop(entity)
+                && foreignStop(user, timeStop) && hasGoldenSpin(user, switch (entity) {
+                    case TuskEntity stand -> stand.hasGoldenAssault();
+                    case NailEntity nail -> nail.carrierGolden();
+                    case NailHoleEntity hole -> hole.carrierGolden();
+                    default -> false;
+                });
     }
 
     public static void trackSlowFlag(Entity entity, Consumer<Boolean> setSlow) {

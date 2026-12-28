@@ -40,34 +40,30 @@ public record DiscPayload(
         if (!isStillHeldBy(user)) {
             return false;
         }
-        if (type == Type.MEMORY_DISC
-                || isAuthoritativeStandDisc()
-                || !(user instanceof Player player)
-                || !player.getAbilities().instabuild) {
+        if (isUsedUpBy(user)) {
             user.getItemInHand(hand).shrink(1);
         }
         return true;
     }
 
-    public boolean isAuthoritativeStandDisc() {
-        return type == Type.STAND_DISC
-                && StandDiscAuthorityData.get(carrier).isPresent();
+    /** Whether {@link #consumeFrom} takes the disc out of the hand: Creative keeps some. */
+    public boolean isUsedUpBy(LivingEntity user) {
+        return type == Type.MEMORY_DISC
+                || !(user instanceof Player player)
+                || !player.getAbilities().instabuild;
     }
 
     public boolean requiresReturnOnFailure() {
-        return type == Type.MEMORY_DISC
-                || isAuthoritativeStandDisc();
+        return type == Type.MEMORY_DISC;
     }
 
     public static Optional<DiscPayload> capture(LivingEntity user) {
         Optional<DiscPayload> main = capture(
                 InteractionHand.MAIN_HAND,
                 user.getItemInHand(InteractionHand.MAIN_HAND));
-        return main.isPresent()
-                ? main
-                : capture(
-                        InteractionHand.OFF_HAND,
-                        user.getItemInHand(InteractionHand.OFF_HAND));
+        if (main.isPresent() && main.get().type == Type.STAND_DISC) return main;
+        Optional<DiscPayload> off = capture(InteractionHand.OFF_HAND, user.getOffhandItem());
+        return off.isPresent() && off.get().type == Type.STAND_DISC ? off : main.or(() -> off);
     }
 
     public static Optional<DiscPayload> captureStandDisc(LivingEntity user) {

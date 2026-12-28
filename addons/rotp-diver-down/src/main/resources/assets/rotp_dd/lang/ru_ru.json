@@ -44,5 +44,16 @@
     "rotp_dd.ability.spring_legs":  "Ноги-пружины",
     "rotp_dd.ability.bone_shard_bomb":  "Костяная мина",
     "rotp_dd.ability.steal_item":  "Украсть предмет",
-    "jojo.message.action_condition.diver_down_wall":  "Diver Down must be close to a wall to glide."
+    "jojo.message.action_condition.diver_down_wall":  "Нужна стена",
+  "jojo.message.action_condition.diver_down_disassemble_target": "Прицельтесь в существо, которое можно разобрать",
+  "jojo.message.action_condition.diver_down_not_embedded": "Diver Down ни во что не внедрён",
+  "jojo.message.action_condition.diver_down_not_summoned": "Сначала призовите Diver Down",
+  "jojo.message.action_condition.diver_down_trap_limit": "Установлено слишком много кинетических ловушек",
+  "rotp_dd.ability.manual_control": "Ручное управление",
+  "death.attack.rotp_dd.disassemble": "%1$s был разобран",
+  "death.attack.rotp_dd.disassemble.player": "%1$s был разобран игроком %2$s",
+  "death.attack.rotp_dd.kinetic_trap": "%1$s задет кинетической ловушкой",
+  "death.attack.rotp_dd.kinetic_trap.player": "%1$s задет кинетической ловушкой игрока %2$s",
+  "death.attack.rotp_dd.protection_feedback": "%1$s был поражён отдачей Защиты моба",
+  "death.attack.rotp_dd.protection_feedback.player": "%1$s был поражён отдачей Защиты моба игрока %2$s"
 }

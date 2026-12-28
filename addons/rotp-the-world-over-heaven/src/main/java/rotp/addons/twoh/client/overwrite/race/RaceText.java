@@ -8,6 +8,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.twoh.client.overwrite.OwText;
 import rotp.addons.twoh.client.overwrite.race.RaceModel.Code;
 import rotp.addons.twoh.client.overwrite.race.RaceModel.Field;
 
@@ -38,7 +39,8 @@ public final class RaceText {
             return Component.translatable(key);
         }
         String fallback = "gui.rotp_twoh.race.fallback." + id.getNamespace() + "." + id.getPath();
-        return has.test(fallback) ? Component.translatable(fallback) : Component.literal(id.toString());
+        return has.test(fallback) ? Component.translatable(fallback)
+                : Component.literal(OwText.words(id.toString()));
     }
 
     /** A training value as the page shows it. */

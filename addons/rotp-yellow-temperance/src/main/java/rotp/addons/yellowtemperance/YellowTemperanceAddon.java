@@ -35,7 +35,9 @@ import rotp.addons.yellowtemperance.entity.YellowTemperanceControllerEntity;
 import rotp.addons.yellowtemperance.network.YellowTemperancePayloads;
 import rotp.addons.yellowtemperance.stand.YellowTemperanceStandType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -47,6 +49,10 @@ import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.fml.loading.FMLPaths;
+import com.mojang.serialization.Codec;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -56,6 +62,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 public final class YellowTemperanceAddon {
     public static final String MOD_ID = "rotp_yellowtemperance";
     private static final int REQUIRED_CORE_ABI = 1;
+    public static final ResourceKey<DamageType> YT_ABSORPTION =
+            ResourceKey.create(Registries.DAMAGE_TYPE, id("yellow_temperance_absorption"));
 
     public static final String PUNCH_NAME =
             "yellow_temperance_punch";
@@ -194,6 +202,13 @@ public final class YellowTemperanceAddon {
                             .sync(YellowTemperanceDisguiseState.SYNC)
                             .build());
 
+    public static final Supplier<AttachmentType<Boolean>> SEARCH_HELPER =
+            ATTACHMENT_TYPES.register("search_helper", () -> AttachmentType.builder(() -> true)
+                    .serialize(Codec.BOOL)
+                    .copyOnDeath()
+                    .sync((holder, viewer) -> holder == viewer, ByteBufCodecs.BOOL)
+                    .build());
+
     public static final DeferredHolder<MobEffect, MobEffect>
             PROTECTION = MOB_EFFECTS.register(
                     "yellow_temperance_protection",
@@ -209,8 +224,6 @@ public final class YellowTemperanceAddon {
 
     public static final DeferredHolder<SoundEvent, SoundEvent>
             YT_SUMMON = sound("yt_summon");
-    public static final DeferredHolder<SoundEvent, SoundEvent>
-            YT_PUNCH = sound("yt_punch");
     public static final OstSoundList YT_OST =
             new OstSoundList(id("example_stand_ost"), SOUND_EVENTS);
 
@@ -275,9 +288,15 @@ public final class YellowTemperanceAddon {
                 YellowTemperanceGameEvents::registerAttributes);
         modEventBus.addListener(YellowTemperancePayloads::register);
         modEventBus.addListener(YellowTemperanceAddon::commonSetup);
+        if (FMLEnvironment.dist.isClient()) {
+            YellowTemperanceClientPreferences.migrate(FMLPaths.CONFIGDIR.get());
+        }
         modContainer.registerConfig(
                 ModConfig.Type.COMMON,
                 YellowTemperanceConfig.SPEC);
+        modContainer.registerConfig(
+                ModConfig.Type.CLIENT,
+                YellowTemperanceConfig.CLIENT_SPEC);
     }
 
     // 1.16 InitStatusEffect: clients see the erosion on every entity, which its layer draws.
@@ -371,10 +390,7 @@ public final class YellowTemperanceAddon {
     private static YellowTemperanceStandType createStand(
             ResourceLocation id) {
         MovesetBuilder moveset = new MovesetBuilder()
-                .addAbility(
-                        PUNCH_NAME,
-                        PUNCH,
-                        punch -> punch.punchImpactSound(YT_PUNCH))
+                .addAbility(PUNCH_NAME, PUNCH)
                 .addAbility(BLOCK_NAME, BLOCK)
                 .addAbility(ABSORPTION_NAME, ABSORPTION)
                 .addAbility(CLEAR_NAME, CLEAR_DEBUFFS)

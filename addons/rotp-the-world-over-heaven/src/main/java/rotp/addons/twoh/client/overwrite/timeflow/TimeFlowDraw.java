@@ -7,12 +7,13 @@ import javax.annotation.Nullable;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 
+import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.Portraits;
 import rotp.addons.twoh.client.overwrite.page.FitAudit;
+import rotp.addons.twoh.client.overwrite.page.PageDraw;
 import rotp.addons.twoh.client.overwrite.page.PageText;
 import rotp.addons.twoh.client.overwrite.page.PaperScroll;
 import rotp.addons.twoh.client.overwrite.page.StandIcons;
-import rotp.core.client.ui.screen_jojomenu.PaperButton;
 import rotp.core.config.client.screen.PaperKit;
 import rotp.core.impl.stands.goldexperience.client.LifeformPortrait;
 
@@ -31,38 +32,39 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.SpawnEggItem;
 
 /**
- * The Truth Page's paper primitives for the time-flow tab, the same pixels as the page's own PageDraw (package-private
- * there, so mirrored here; keep the two in step): ink text without shadow, paper buttons, choices framed in ink with
- * their corners left out, dotted hover lines, tick boxes, folds, sliders, notes, the paper list bar and its shadows.
+ * The Truth Page's primitives for the time-flow tab, in the page's Over Heaven window (R775): the theme's colours
+ * taken from the page each frame ({@link #use}), text in them, and the page's own kit controls (vanilla buttons and
+ * tick boxes, gold-rimmed choices, folds, chosen rows, the kit's list bar) through {@link PageDraw}.
  */
 final class TimeFlowDraw {
-    static final int INK = PaperKit.INK;
-    static final int INK_SOFT = PaperKit.INK_SOFT;
-    static final int INK_FAINT = PaperKit.INK_FAINT;
-    static final int LINE = PaperKit.LINE;
-    static final int LINE_SOFT = PaperKit.LINE_SOFT;
-    static final int PANEL = PaperKit.PANEL;
-    static final int PAPER_LIGHT = PaperKit.PAPER_LIGHT;
-    static final int ERROR = PaperKit.ERROR;
-    static final int PENDING = PaperKit.PENDING;
+    static int INK = PaperKit.INK;
+    static int INK_SOFT = PaperKit.INK_SOFT;
+    static int INK_FAINT = PaperKit.INK_FAINT;
+    static int LINE_SOFT = PaperKit.LINE_SOFT;
+    static int ERROR = PaperKit.ERROR;
+    static int PENDING = PaperKit.PENDING;
+    private static boolean shadow;
     static final int BOX = 11;
     static final int POINTER_ROOM = 5;
 
-    static final ResourceLocation INSCRIBE = sprite("overwrite/action/inscribe");
     static final ResourceLocation OTHER = sprite("overwrite/dead/other");
-    private static final ResourceLocation CROSS = ResourceLocation.fromNamespaceAndPath("jojo_ripples", "widget/cross8");
-    private static final ResourceLocation CROSS_HOVER =
-            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "widget/cross8_highlighted");
-    private static final ResourceLocation SHADOW_TOP =
-            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "textures/gui/paper_style/empty_scroll1.png");
-    private static final ResourceLocation SHADOW_BOTTOM =
-            ResourceLocation.fromNamespaceAndPath("jojo_ripples", "textures/gui/paper_style/empty_scroll2.png");
 
     private TimeFlowDraw() {}
+
+    /** The page's colours for this frame, before anything of the tab is drawn. */
+    static void use() {
+        PageDraw.Look look = PageDraw.look();
+        INK = look.ink();
+        INK_SOFT = look.inkSoft();
+        INK_FAINT = look.inkFaint();
+        LINE_SOFT = look.lineSoft();
+        ERROR = look.error();
+        PENDING = look.pending();
+        shadow = look.shadow();
+    }
 
     static ResourceLocation sprite(String path) {
         return ResourceLocation.fromNamespaceAndPath("rotp_twoh", path);
@@ -74,19 +76,24 @@ final class TimeFlowDraw {
 
     // ---------------------------------------------------------------------------------------------- text
     static void text(GuiGraphics g, Component text, int x, int y, int colour) {
-        g.drawString(font(), text, x, y, colour, false);
+        g.drawString(font(), text, x, y, colour, shadow);
     }
 
     static void text(GuiGraphics g, String text, int x, int y, int colour) {
-        g.drawString(font(), text, x, y, colour, false);
+        g.drawString(font(), text, x, y, colour, shadow);
     }
 
     static void text(GuiGraphics g, FormattedCharSequence text, int x, int y, int colour) {
-        g.drawString(font(), text, x, y, colour, false);
+        g.drawString(font(), text, x, y, colour, shadow);
     }
 
     static int width(Component text) {
         return font().width(text);
+    }
+
+    /** The width of what {@link #bold} draws. */
+    static int boldWidth(Component text) {
+        return width(text.copy().withStyle(ChatFormatting.BOLD));
     }
 
     static FormattedCharSequence fit(Component text, int maxWidth) {
@@ -102,24 +109,15 @@ final class TimeFlowDraw {
     }
 
     static void fitText(GuiGraphics g, Component text, int x, int y, int maxWidth, int colour) {
-        g.drawString(font(), fit(text, maxWidth), x, y, colour, false);
+        g.drawString(font(), fit(text, maxWidth), x, y, colour, shadow);
     }
 
     static void bold(GuiGraphics g, Component text, int x, int y, int maxWidth, int colour) {
         fitText(g, text.copy().withStyle(ChatFormatting.BOLD), x, y, maxWidth, colour);
     }
 
-    static void name(GuiGraphics g, Component text, int x, int y, int maxWidth, boolean chosen, int colour) {
-        if (chosen) {
-            bold(g, text, x, y, maxWidth, INK);
-        }
-        else {
-            fitText(g, text, x, y, maxWidth, colour);
-        }
-    }
-
     static void textRight(GuiGraphics g, Component text, int right, int y, int colour) {
-        g.drawString(font(), text, right - font().width(text), y, colour, false);
+        g.drawString(font(), text, right - font().width(text), y, colour, shadow);
     }
 
     /** Wrapped text; lines past {@code bottom} are left out. Returns the height it took. */
@@ -130,14 +128,15 @@ final class TimeFlowDraw {
             if (y + drawn * 10 + 9 > bottom) {
                 break;
             }
-            g.drawString(font(), line, x, y + drawn * 10, colour, false);
+            g.drawString(font(), line, x, y + drawn * 10, colour, shadow);
             drawn++;
         }
         return drawn * 10;
     }
 
-    static int wrapHeight(Component text, int width) {
-        return PageText.split(text, width).size() * 10;
+    /** Whether {@link #twoLines} shows the whole text. */
+    static boolean fitsTwoLines(Component text, int width) {
+        return font().getSplitter().splitLines(text, width, Style.EMPTY).size() <= 2;
     }
 
     /**
@@ -149,9 +148,9 @@ final class TimeFlowDraw {
         if (lines.isEmpty()) {
             return;
         }
-        g.drawString(font(), Language.getInstance().getVisualOrder(lines.get(0)), x, y, colour, false);
+        g.drawString(font(), Language.getInstance().getVisualOrder(lines.get(0)), x, y, colour, shadow);
         if (lines.size() == 2) {
-            g.drawString(font(), Language.getInstance().getVisualOrder(lines.get(1)), x, y + 10, colour, false);
+            g.drawString(font(), Language.getInstance().getVisualOrder(lines.get(1)), x, y + 10, colour, shadow);
         }
         else if (lines.size() > 2) {
             String first = lines.get(0).getString();
@@ -164,115 +163,43 @@ final class TimeFlowDraw {
 
     // ---------------------------------------------------------------------------------------------- controls
     static void button(GuiGraphics g, Component label, int x, int y, int w, int h, boolean active, boolean hovered) {
-        RenderSystem.enableBlend();
-        if (active) {
-            g.blitSprite(PaperButton.ENABLED, x, y, w, h);
-            if (hovered) {
-                g.fill(x + 1, y + 1, x + w - 1, y + h - 1, PANEL);
-            }
-        }
-        else {
-            notch(g, x, y, w, h, LINE_SOFT);
-        }
-        int tw = width(label);
-        int left = x + 2;
-        int tx = Math.max(left, left + (w - 4 - tw) / 2);
-        fitText(g, label, tx, y + (h - 8) / 2, x + w - 2 - tx, active ? INK : INK_FAINT);
-        RenderSystem.disableBlend();
+        PageDraw.button(g, label, x, y, w, h, active, hovered, null);
     }
 
     static int buttonWidth(Component label) {
         return width(label) + 12;
     }
 
-    static void notch(GuiGraphics g, int x, int y, int w, int h, int colour) {
-        g.fill(x + 1, y, x + w - 1, y + 1, colour);
-        g.fill(x + 1, y + h - 1, x + w - 1, y + h, colour);
-        g.fill(x, y + 1, x + 1, y + h - 1, colour);
-        g.fill(x + w - 1, y + 1, x + w, y + h - 1, colour);
-    }
-
-    static void pointer(GuiGraphics g, int x, int y, int colour) {
-        for (int i = 0; i < 3; i++) {
-            g.fill(x + i, y + i, x + i + 1, y + 5 - i, colour);
-        }
-    }
-
-    static void dotted(GuiGraphics g, int x0, int x1, int y, int colour) {
-        for (int i = x0; i < x1; i += 2) {
-            g.fill(i, y, i + 1, y + 1, colour);
-        }
-    }
-
-    /** A choice: the paper button; while on, an ink frame and a line under its word. */
+    /** A choice: vanilla's button; while on, the theme's gold rim and a line under its word. */
     static void filter(GuiGraphics g, Component label, int x, int y, int w, int h, boolean on, boolean hovered) {
-        RenderSystem.enableBlend();
-        g.blitSprite(PaperButton.ENABLED, x, y, w, h);
-        if (hovered && !on) {
-            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, PANEL);
-        }
-        RenderSystem.disableBlend();
-        if (on) {
-            notch(g, x, y, w, h, INK);
-        }
-        int tw = width(label);
-        int tx = x + (w - tw) / 2;
-        int ty = y + (h - 8) / 2;
-        text(g, label, tx, ty, on ? INK : INK_SOFT);
-        if (on && tw > 0) {
-            g.fill(tx, ty + 9, tx + tw, ty + 10, INK);
-        }
+        PageDraw.filter(g, label, x, y, w, h, on, hovered, false);
     }
 
-    /** A choice that cannot be taken: its outline, the lock and the word in faint ink. */
+    /** A choice that cannot be taken: vanilla's greyed button, the lock and the word. */
     static void lockedChoice(GuiGraphics g, Component label, int x, int y, int w, int h) {
-        notch(g, x, y, w, h, LINE_SOFT);
-        PaperKit.glyph(g, PaperKit.Glyph.LOCK, x + 2, y + (h - 9) / 2, INK_FAINT);
-        text(g, label, x + 12, y + (h - 8) / 2, INK_FAINT);
+        PageDraw.lockedChoice(g, label, x, y, w, h);
     }
 
     static void tickBox(GuiGraphics g, int x, int y, boolean on, boolean hovered) {
-        notch(g, x, y, BOX, BOX, hovered ? INK : INK_SOFT);
-        if (on) {
-            PaperKit.glyph(g, PaperKit.Glyph.CHECK, x + 1, y + 1, INK);
-        }
+        PageDraw.tickBox(g, x, y, on, hovered);
     }
 
     static void cross(GuiGraphics g, int x, int y, boolean hovered) {
-        RenderSystem.enableBlend();
-        g.blitSprite(hovered ? CROSS_HOVER : CROSS, x, y, 8, 8);
-        RenderSystem.disableBlend();
+        PageDraw.cross(g, x, y, hovered);
     }
 
-    /** A fold: the chevron, the name in ink, the count after it in soft ink, a dotted rule to the end. */
+    /** A fold: the chevron, the name in the heading's gold, the count after it, a dotted rule to the end. */
     static void fold(GuiGraphics g, int x, int y, int w, Component label, int count) {
-        fold(g, x, y, w, label, count, true);
+        PageDraw.fold(g, x, y, w, label, count, true);
     }
 
     /** A section's head; a closed one shows the right chevron (the page's folded group). */
     static void fold(GuiGraphics g, int x, int y, int w, Component label, int count, boolean open) {
-        PaperKit.glyph(g, open ? PaperKit.Glyph.CHEVRON_DOWN : PaperKit.Glyph.CHEVRON_RIGHT, x, y, INK_SOFT);
-        int tx = x + 11;
-        text(g, label, tx, y + 1, INK);
-        int lx = tx + width(label) + 4;
-        if (count >= 0) {
-            String c = Integer.toString(count);
-            text(g, c, lx, y + 1, INK_SOFT);
-            lx += font().width(c) + 4;
-        }
-        if (lx < x + w) {
-            dotted(g, lx, x + w, y + 5, LINE_SOFT);
-        }
+        PageDraw.fold(g, x, y, w, label, count, open);
     }
 
     static void rowBack(GuiGraphics g, int x, int y, int w, int h, boolean chosen, boolean hovered) {
-        if (chosen) {
-            notch(g, x, y, w, h, INK_SOFT);
-            pointer(g, x - 3, y + h / 2 - 2, INK);
-        }
-        else if (hovered) {
-            dotted(g, x + 1, x + w - 1, y + h - 1, LINE);
-        }
+        PageDraw.rowBack(g, x, y, w, h, chosen, hovered);
     }
 
     /** A note: its glyph and its words beside, a line every 10, no panel. Returns its height. */
@@ -293,47 +220,16 @@ final class TimeFlowDraw {
     }
 
     static void slider(GuiGraphics g, int x, int y, int w, int h, double frac, String label, boolean hot) {
-        notch(g, x, y, w, h, hot ? INK_SOFT : LINE);
-        int handle = x + 1 + (int) (Math.max(0, Math.min(1, frac)) * (w - 4));
-        dotted(g, x + 2, handle, y + h - 3, LINE);
-        g.fill(handle, y + 1, handle + 2, y + h - 1, INK);
-        text(g, label, sliderLabelX(x, w, handle, font().width(label)), y + (h - 8) / 2, INK);
-    }
-
-    static int sliderLabelX(int x, int w, int handle, int labelW) {
-        int centred = x + (w - labelW) / 2;
-        if (handle + 2 + 1 < centred || handle - 1 > centred + labelW) {
-            return centred;
-        }
-        int left = handle - 3 - labelW;
-        int right = handle + 2 + 3;
-        boolean leftFits = left >= x + 2;
-        boolean rightFits = right + labelW <= x + w - 2;
-        if (leftFits && (!rightFits || handle - x > x + w - handle)) {
-            return left;
-        }
-        return rightFits ? right : centred;
+        PageDraw.slider(g, x, y, w, h, frac, label, hot);
     }
 
     // ---------------------------------------------------------------------------------------------- lists
     static void scrollbar(GuiGraphics g, PaperScroll s, int x, int top, int bottom, boolean hot) {
-        if (!s.scrolls()) {
-            return;
-        }
-        g.fill(x, top, x + PaperScroll.BAR_W, bottom, PANEL);
-        int ty = s.thumbTop();
-        g.fill(x, ty, x + PaperScroll.BAR_W, ty + s.thumbHeight(), hot || s.dragging() ? INK_SOFT : LINE);
+        PageDraw.scrollbar(g, s, x, top, bottom, hot);
     }
 
     static void shadows(GuiGraphics g, PaperScroll s, int x, int w, int top, int bottom) {
-        RenderSystem.enableBlend();
-        if (s.cutAbove()) {
-            g.blit(SHADOW_TOP, x, top, w, 9, 0F, 0F, 230, 9, 256, 256);
-        }
-        if (s.cutBelow()) {
-            g.blit(SHADOW_BOTTOM, x, bottom - 9, w, 9, 0F, 0F, 230, 9, 256, 256);
-        }
-        RenderSystem.disableBlend();
+        PageDraw.shadows(g, s, x, w, top, bottom);
     }
 
     // ---------------------------------------------------------------------------------------------- icons
@@ -345,7 +241,7 @@ final class TimeFlowDraw {
             return;
         }
         if (entityType != null && Portraits.drawn(false, SpawnEggItem.byId(entityType) != null,
-                entityType.getCategory() != MobCategory.MISC)) {
+                OwState.isCreature(entityType))) {
             LifeformPortrait.render(g, null, type, x, y, 16, false, 1.0F);
         }
         else {

@@ -266,10 +266,10 @@ final class MorphWorldAbilities {
 
         int count = spec.integer("line_count", 16);
         double range = FANG_SPACING * count;
-        LivingEntity target = context.target(range);
+        var target = context.attackTarget(range, false);
         double targetY = player.getY();
         if (target != null) {
-            targetY = target.getY();
+            targetY = target.contact().getY();
         } else {
             var hit = lookBlock(context, range);
             if (hit.getType() == HitResult.Type.BLOCK) {
@@ -280,7 +280,7 @@ final class MorphWorldAbilities {
         double maxY = Math.max(player.getY(), targetY) + 1.0;
         boolean spawned = false;
         for (int i = 0; i < count; i++) {
-            spawned |= fang(context, heading, FANG_SPACING * (i + 1), minY, maxY, warmup + i);
+            spawned |= fang(context, heading, FANG_SPACING * (i + 1), minY, maxY, warmup + i, true);
         }
         return spawned;
     }
@@ -290,13 +290,13 @@ final class MorphWorldAbilities {
         boolean spawned = false;
         for (int i = 0; i < count; i++) {
             float angle = heading + (float) (i * Math.PI * 2.0 / count);
-            spawned |= fang(context, angle, radius, y, y + 1.0, warmup);
+            spawned |= fang(context, angle, radius, y, y + 1.0, warmup, false);
         }
         return spawned;
     }
 
     private static boolean fang(MorphAbilityContext context, float angle, double distance,
-            double minY, double maxY, int warmup) {
+            double minY, double maxY, int warmup, boolean line) {
         ServerPlayer player = context.player();
         ServerLevel level = context.level();
         double x = player.getX() + Mth.cos(angle) * distance;
@@ -312,7 +312,9 @@ final class MorphWorldAbilities {
             if (blocks.getBlockState(below).isFaceSturdy(blocks, below, Direction.UP)) {
                 var shape = blocks.getBlockState(pos).getCollisionShape(blocks, pos);
                 double y = pos.getY() + (shape.isEmpty() ? 0.0 : shape.max(Direction.Axis.Y));
-                if (level.addFreshEntity(new EvokerFangs(level, x, y, z, angle, warmup, player))) {
+                var fangs = new EvokerFangs(level, x, y, z, angle, warmup, player);
+                if (line) MorphPartImpacts.mark(fangs);
+                if (level.addFreshEntity(fangs)) {
                     level.gameEvent(GameEvent.ENTITY_PLACE, new Vec3(x, y, z), GameEvent.Context.of(player));
                     return true;
                 }

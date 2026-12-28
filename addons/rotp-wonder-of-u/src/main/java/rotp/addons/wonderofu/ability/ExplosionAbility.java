@@ -1,5 +1,6 @@
 package rotp.addons.wonderofu.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.entityaction.ActionPhase;
@@ -186,7 +187,7 @@ public final class ExplosionAbility extends StandEntityAbility {
                     target.x,
                     target.y,
                     target.z,
-                    EXPLOSION_RADIUS,
+                    EXPLOSION_RADIUS * StandUserSize.of(stand).moveSizeScale(),
                     blockDamageAllowed
                             ? Level.ExplosionInteraction.MOB
                             : Level.ExplosionInteraction.NONE);

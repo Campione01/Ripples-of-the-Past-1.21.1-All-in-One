@@ -1,0 +1,9 @@
+{
+  "entity.bastet.bastet": "Bastet",
+  "stand.bastet.bastet": "Bastet",
+  "action.bastet.bastet_place_outlet": "Colocar enchufe",
+  "action.bastet.bastet_remove_outlet": "Quitar enchufe",
+  "block.bastet.bastet_outlet": "Enchufe de Bastet",
+  "bastet.ability.bastet_place_outlet": "Colocar enchufe",
+  "bastet.ability.bastet_remove_outlet": "Quitar enchufe"
+}

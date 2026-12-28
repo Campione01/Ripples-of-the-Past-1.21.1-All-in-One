@@ -1,6 +1,7 @@
 package rotp.addons.d4c;
 
 import rotp.addons.d4c.api.D4CLoveTrainVessel;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.MutationOperation;
 import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
@@ -13,7 +14,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 
 /**
- * Love Train protection for server-authoritative Stand ownership changes.
+ * Whose Stand nobody else takes or changes: Love Train's user, its vessel, and whoever has the whole corpse, whose own will
+ * is free.
  */
 public final class D4CStandTransitionVetoes {
     public static final ResourceLocation OWNER =
@@ -41,7 +43,7 @@ public final class D4CStandTransitionVetoes {
         boolean vesselRemoval = isVesselInitiated(query.target(), query.context())
                 && D4CLoveTrainManga.vesselStand().equals(query.current().getStandId());
         if (!isProtected(query.target()) && !vesselRemoval) {
-            return false;
+            return wouldTakeFromWholeCorpse(query.target(), query.context());
         }
         boolean vetoed = switch (query.operation()) {
             case CLEAR, EXTRACT, FULL_RESET -> true;
@@ -55,7 +57,8 @@ public final class D4CStandTransitionVetoes {
 
     static boolean vetoesMutation(MutationQuery query) {
         if (!isProtected(query.target()) && !vetoesVesselReplacement(query)) {
-            return false;
+            return query.operation() == MutationOperation.REPLACE
+                    && wouldTakeFromWholeCorpse(query.target(), query.context());
         }
         boolean vetoed = switch (query.operation()) {
             case INSERT, REPLACE -> true;
@@ -86,6 +89,11 @@ public final class D4CStandTransitionVetoes {
             return target instanceof OwnableEntity owned && actor.getUUID().equals(owned.getOwnerUUID());
         }
         return actor == target;
+    }
+
+    // Whitesnake names nobody as the one who takes a Stand; the ability that is running does.
+    private static boolean wouldTakeFromWholeCorpse(LivingEntity target, TransitionContext context) {
+        return SaintCorpseHolders.keepsStandFrom(target, StandPowerTransitions.takerOf(context));
     }
 
     private static boolean isProtected(LivingEntity target) {

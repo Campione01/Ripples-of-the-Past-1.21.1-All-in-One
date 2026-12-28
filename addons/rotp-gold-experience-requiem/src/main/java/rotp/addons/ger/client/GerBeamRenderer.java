@@ -79,7 +79,7 @@ public final class GerBeamRenderer
                         buffer,
                         visualContext.effectiveAlpha() * fade);
         VertexConsumer vertices = standBuffer.getBuffer(
-                ModRenderTypes.standTranslucent(TEXTURE));
+                ModRenderTypes.standEmissive(TEXTURE));
         quad(poseStack, vertices, delta, side);
         quad(poseStack, vertices, delta, up);
         super.render(

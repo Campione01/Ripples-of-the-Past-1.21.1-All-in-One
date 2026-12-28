@@ -2,6 +2,7 @@ package rotp.addons.twoh.overwrite.race;
 
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.jetbrains.annotations.Nullable;
@@ -10,7 +11,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.Npc;
@@ -19,7 +19,9 @@ import rotp.addons.twoh.RealityOverwriteEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.overwrite.HostileWrites;
 import rotp.addons.twoh.overwrite.IndividualTimeOverwrite;
+import rotp.addons.twoh.overwrite.OverwriteAvailability;
 import rotp.addons.twoh.overwrite.OverwriteCost;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteMarks;
@@ -48,7 +50,7 @@ public final class RaceOverwrites {
     public enum Code { OK, UNAVAILABLE, TARGET_LOST, NEEDS_MARK, OUT_OF_REACH, WRONG_POWER, CORPSE_LIMIT,
         PVP_OFF, IMMUNE, NO_CHANGE, OWNED_RECORD, PROTECTED, NOT_ENOUGH_SOULS, QUOTE_CHANGED }
 
-    public record Quote(Code code, long souls, int chargeTicks, boolean beneficial, Map<Field, Double> values) {}
+    public record Quote(Code code, long souls, boolean beneficial, Map<Field, Double> values) {}
 
     private record Prepared(Quote quote, @Nullable RaceNativeValues.Access access, @Nullable Query immunity,
             Optional<CompoundTag> record) {}
@@ -153,9 +155,12 @@ public final class RaceOverwrites {
         if (prepared.quote().code() != Code.OK) return prepared.quote().code();
         if (atArm != null && !prepared.quote().equals(atArm)) return Code.QUOTE_CHANGED;
         long quoted = prepared.quote().souls();
+        var read = reading(target, order);
         if (NeoForge.EVENT_BUS.post(new RealityOverwriteEvent.Pre(author, order.operation().id(), target, quoted)).isCanceled()) {
             return Code.PROTECTED;
         }
+        // read as it was at the confirmation, the gauge would hide what a listener has just done to it
+        if (!Objects.equals(read, reading(target, order))) return Code.QUOTE_CHANGED;
         prepared = prepare(author, target, order, gauge);
         if (prepared.quote().code() != Code.OK) return prepared.quote().code();
         if (prepared.quote().souls() != quoted || atArm != null && !prepared.quote().equals(atArm)) return Code.QUOTE_CHANGED;
@@ -167,20 +172,17 @@ public final class RaceOverwrites {
         CompoundTag practiceBefore = operation == Operation.SPIN ? access.spinPractice() : null;
         var pillarMode = access.body() instanceof PillarmanData pillar ? pillar.getMode() : null;
         try {
-            if (!operation.trait()) access.apply(values);
+            access.apply(values);
             if (!operation.stand()) {
                 var record = makeRecord(prepared, order, values, practiceBefore, pillarMode, quoted);
+                record.putLong("Created", author.server.overworld().getGameTime());
                 RaceRecords.put(target, operation, author.getUUID(), record);
-            }
-            if (operation == Operation.SUNLIGHT) {
-                target.removeEffect(rotp.core.init.ModStatusEffects.VAMPIRE_SUN_BURN);
-                RaceTraits.refreshSunlight(target);
             }
         } catch (RuntimeException failure) {
             TwohSoulEnergy.add(author, quoted);
             try {
                 if (operation == Operation.SPIN) access.restoreSpin(access.raw().get(Field.LESSON).intValue(), practiceBefore);
-                else if (!operation.trait()) access.apply(access.raw());
+                else access.apply(access.raw());
                 if (pillarMode != null) ((PillarmanData) access.body()).setMode(pillarMode, target);
                 if (!operation.stand()) {
                     if (prepared.record().isPresent()) RaceRecords.put(target, operation, author.getUUID(), prepared.record().get());
@@ -199,19 +201,15 @@ public final class RaceOverwrites {
         var operation = order.operation();
         Code targetRule = validateTarget(author, target, operation);
         if (targetRule != Code.OK) return reject(targetRule);
+        if (HostileWrites.hasWholeCorpse(author, target)) return reject(Code.PROTECTED);
         var opened = RaceNativeValues.open(target, order);
-        if (opened == null || operation.trait() && !RaceTraits.susceptible(target, operation)) return reject(Code.WRONG_POWER);
+        if (opened == null) return reject(Code.WRONG_POWER);
         var access = gauge != null && operation == Operation.STAND_RESOLVE
                 ? opened.withCurrent(Map.of(Field.RESOLVE, gauge)) : opened;
         var record = RaceRecords.find(target, operation);
-        if (operation.trait() && record.isPresent()) return reject(Code.NO_CHANGE);
 
         boolean selfOrFollower = target == author || owns(author, target);
         String branch = selfOrFollower ? "self_or_follower" : "marked_other";
-        if (operation.trait() && !TwohCorpseLimits.limitsFor(author, operation.id()).enabled("race_stage_one")) return reject(Code.UNAVAILABLE);
-        if (operation.trait() && TwohCorpseLimits.check(author, operation.id(), new Params(1, branch, 1)).status() == Status.DENY) {
-            return reject(Code.CORPSE_LIMIT);
-        }
         var bounded = new EnumMap<Field, Double>(Field.class);
         for (var entry : order.values().entrySet()) {
             Field field = entry.getKey();
@@ -237,11 +235,8 @@ public final class RaceOverwrites {
         if (base == 0) return reject(Code.NO_CHANGE);
         boolean beneficial = after.entrySet().stream().allMatch(entry -> entry.getValue() >= access.current().get(entry.getKey()));
         if (operation == Operation.PILLARMAN_MODE && access.current().get(Field.MODE) != 0) beneficial = false;
-        if (!beneficial && target instanceof ServerPlayer player && target != author
-                && (!TwohConfig.overwriteHostileOnPlayers() || !author.server.isPvpAllowed() || !author.canHarmPlayer(player))) {
-            return reject(Code.PVP_OFF);
-        }
-        var query = new Query(target, author, PowerClass.STAND, operation.id(), operation.trait() ? Kind.STATE : Kind.POWER,
+        if (!beneficial && !HostileWrites.allowed(author, target)) return reject(Code.PVP_OFF);
+        var query = new Query(target, author, PowerClass.STAND, operation.id(), Kind.POWER,
                 beneficial ? Intent.BENEFICIAL : Intent.HARMFUL, false, null);
         if (PowerEffectImmunity.test(query) != Verdict.PASS) return reject(Code.IMMUNE);
         var costs = new OverwriteCost(OverwriteDefinitions.current().tuning());
@@ -250,7 +245,7 @@ public final class RaceOverwrites {
                 target instanceof Enemy);
         double multiplier = TwohConfig.value(TwohConfig.SOUL_COST_MULTIPLIER) * TwohConfig.value(TwohConfig.COST_MULTIPLIER_LIVING);
         long cost = RacePricing.quote(costs, base, kind, target.getMaxHealth(), selfOrFollower || beneficial, multiplier);
-        return new Prepared(new Quote(Code.OK, cost, costs.requiredTicks(cost), beneficial, after), access, query, record);
+        return new Prepared(new Quote(Code.OK, cost, beneficial, after), access, query, record);
     }
 
     private static Code validateTarget(ServerPlayer author, LivingEntity target, Operation op) {
@@ -260,23 +255,23 @@ public final class RaceOverwrites {
     static Code validateTarget(ServerPlayer author, LivingEntity target, ResourceLocation operation, boolean stand) {
         if (!author.server.isSameThread() || !TwohConfig.enabled() || !TheWorldOverHeavenAddon.isTwoh(author)
                 || TwohConfig.value(TwohConfig.DISABLED_OPERATIONS).contains(operation.toString())
-                || TwohConfig.value(TwohConfig.OVERWRITE_BLOCKED_DIMENSIONS).contains(author.level().dimension().location().toString())) {
+                || TwohConfig.overwriteBlocked(author.level())) {
             return Code.UNAVAILABLE;
         }
         if (!author.isAlive() || !target.isAlive() || author.level() != target.level() || target instanceof StandEntity
-                || target.isSpectator() || BossLikeEntities.is(target)
-                || target instanceof ServerPlayer player && player != author
+                || target.isSpectator() || target instanceof ServerPlayer player && player != author
                         && author.server.getPlayerList().getPlayer(player.getUUID()) != player) return Code.TARGET_LOST;
+        if (BossLikeEntities.is(target)) return Code.IMMUNE;
         if (target instanceof ServerPlayer && TwohConfig.disabledOperationsOnPlayers().contains(operation.toString())) {
             return Code.UNAVAILABLE;
         }
-        if (target != author && !OverwriteMarks.hasMark(author, target)) return Code.NEEDS_MARK;
+        if (target != author) {
+            var near = OverwriteMarks.pageReach(author, target);
+            if (near == OverwriteAvailability.Code.OUT_OF_REACH) return Code.OUT_OF_REACH;
+            if (near != OverwriteAvailability.Code.OK) return Code.NEEDS_MARK;
+        }
         double maxDistance = TwohConfig.value(TwohConfig.MARK_OVERWRITE_MAX_DISTANCE);
         if (maxDistance > 0 && author.distanceToSqr(target) > maxDistance * maxDistance) return Code.OUT_OF_REACH;
-        if (!stand && target instanceof Mob) {
-            var owner = CreatureBonds.ownerOf(target);
-            if (owner != null && !owner.equals(author.getUUID())) return Code.TARGET_LOST;
-        }
         return Code.OK;
     }
 
@@ -286,7 +281,7 @@ public final class RaceOverwrites {
     }
 
     private static Prepared reject(Code code) {
-        return new Prepared(new Quote(code, 0, 0, false, Map.of()), null, null, Optional.empty());
+        return new Prepared(new Quote(code, 0, false, Map.of()), null, null, Optional.empty());
     }
 
     private static CompoundTag makeRecord(Prepared prepared, RaceOrder order, Map<Field, Double> rawAfter,

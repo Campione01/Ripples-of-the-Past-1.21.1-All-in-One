@@ -512,7 +512,7 @@
 					]
 				},
 				{
-					"name": "left_hand",
+					"name": "left_arm_bend",
 					"parent": "left_arm",
 					"pivot": [6, 18, 0],
 					"cubes": [
@@ -586,7 +586,7 @@
 					]
 				},
 				{
-					"name": "right_hand",
+					"name": "right_arm_bend",
 					"parent": "right_arm",
 					"pivot": [-6, 18, 0],
 					"cubes": [

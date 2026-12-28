@@ -7,6 +7,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
@@ -18,7 +19,10 @@ import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwModel.Result;
 import rotp.addons.twoh.net.OverwriteWire;
 import rotp.addons.twoh.net.OverwriteWire.ChargeSkip;
+import rotp.addons.twoh.overwrite.OverwriteAvailability;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
+import rotp.addons.twoh.overwrite.OverwriteDefinitions;
+import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Target;
 
 /**
  * US-D27 (R773f2: nine parts of the Saint's Corpse and an erase of another player; the server refused it, the client
@@ -28,7 +32,6 @@ import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class StartRefusalGameTests {
-    private static final String REFUSED = "overwrite.rotp_twoh.result.refused";
     private static final String NEEDS_ALL = "message.rotp_twoh.corpse.needs_all";
     private static final int NINE_PARTS = CorpsePart.ALL & ~CorpsePart.LEFT_EYE.bit();
     private static final int SPINE_ONLY = CorpsePart.SPINE.bit();
@@ -55,9 +58,36 @@ public final class StartRefusalGameTests {
         return line != null && line.getContents() instanceof TranslatableContents t ? t.getKey() : null;
     }
 
-    private static Component argument(Component line) {
-        return line != null && line.getContents() instanceof TranslatableContents t && t.getArgs().length > 0
-                && t.getArgs()[0] instanceof Component c ? c : null;
+    @GameTest(template = "empty", batch = "twoh_start_refusal")
+    public static void onlyLivingEraseShowsTheAscensionLockBeforeAQuote(GameTestHelper helper) {
+        var erase = OverwriteDefinitions.current().operation(TheWorldOverHeavenAddon.id("erase"));
+        var rules = OverwriteAvailability.Rules.DEFAULT;
+        var facts = new OverwriteWire.TargetFacts(new OverwriteAvailability.Facts(Target.SELF));
+        var snapshot = new OverwriteWire.LivingSnapshot(Component.literal("Writer"),
+                ResourceLocation.withDefaultNamespace("player"), 20, 20, 0, 0, 0, List.of(), null, null, List.of(), 0);
+        try {
+            OwRows.self(new OverwriteWire.SelfRow(facts, snapshot, null, false));
+            for (var type : List.of(Target.BLOCK, Target.ITEM_ENTITY, Target.PROJECTILE, Target.OBJECT)) {
+                OwRows.put(TargetKind.CROSSHAIR, -1, new OverwriteAvailability.Facts(type));
+                helper.assertValueEqual(OwRows.check(erase, rules, TargetKind.CROSSHAIR, -1, 0, 0), Code.OK,
+                        "Ascension blocked erasing " + type);
+            }
+            for (var type : List.of(Target.MOB, Target.PLAYER)) {
+                OwRows.put(TargetKind.MARK, 1, new OverwriteAvailability.Facts(type));
+                OwRows.self(new OverwriteWire.SelfRow(facts, snapshot, null, false));
+                helper.assertValueEqual(OwRows.check(erase, rules, TargetKind.MARK, 1, 0, 0), Code.ASCENSION_REQUIRED,
+                        "The page must show the lock before any quote arrives");
+                OwRows.self(new OverwriteWire.SelfRow(facts, snapshot, null, true));
+                helper.assertValueEqual(OwRows.check(erase, rules, TargetKind.MARK, 1, 0, 0), Code.OK,
+                        "The page kept the lock after Ascension");
+            }
+            var refused = result(Code.ASCENSION_REQUIRED, op("erase", CorpseCaps.Entry.NONE), 0);
+            helper.assertTrue(refused.reason() == StateCode.ASCENSION_REQUIRED && "overwrite.rotp_twoh.state.ascension_required"
+                    .equals(key(OwFeedback.line(List.of(refused)))), "The refusal lost the Ascension requirement");
+        } finally {
+            OwRows.clear();
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twoh_start_refusal")
@@ -68,8 +98,26 @@ public final class StartRefusalGameTests {
         helper.assertTrue(CorpseCaps.Need.ALL.equals(refused.need()), "US-D27: the refusal does not name all ten parts: "
                 + refused.need());
         Component line = OwFeedback.line(List.of(refused));
-        helper.assertTrue(REFUSED.equals(key(line)) && NEEDS_ALL.equals(key(argument(line))),
-                "US-D27: the action bar line is not 'refused: needs all ten parts': " + line);
+        helper.assertTrue(NEEDS_ALL.equals(key(line)), "US-D27: the action bar line is not 'needs all ten parts': " + line);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_start_refusal")
+    public static void reviveRefusalNamesTheMissingPart(GameTestHelper helper) {
+        var revive = op("revive", CorpseCaps.Entry.NONE);
+        var ordinary = result(Code.CORPSE_PART_REQUIRED, revive, 0);
+        var heart = Component.translatable("message.rotp_twoh.corpse.needs_parts",
+                Component.translatable("gui.rotp_twoh.corpse.part.heart"));
+        helper.assertTrue(ordinary.reason() != null && heart.equals(ordinary.reason().label())
+                        && heart.equals(OwFeedback.line(List.of(ordinary))),
+                "Revive must name the heart on both the fallen row and the action bar");
+        var boss = result(Code.CORPSE_ALL_NINE_REQUIRED, revive, NINE_PARTS);
+        helper.assertTrue(boss.reason() != null && NEEDS_ALL.equals(key(boss.reason().label()))
+                        && NEEDS_ALL.equals(key(OwFeedback.line(List.of(boss)))),
+                "A player or boss needs the full corpse, not just the heart");
+        var unrelated = result(Code.CORPSE_PART_REQUIRED, op("erase", CorpseCaps.Entry.NONE), 0);
+        helper.assertTrue(unrelated.reason() == StateCode.CORPSE_THRESHOLD && unrelated.need() == null,
+                "A missing part on another operation must not be guessed from Revive");
         helper.succeed();
     }
 
@@ -104,7 +152,7 @@ public final class StartRefusalGameTests {
         Result wrong = result(Code.WRONG_TARGET, erase, 0);
         Component wrongLine = OwFeedback.line(List.of(wrong));
         helper.assertTrue(wrong.code() == ResultCode.REFUSED && wrong.reason() == StateCode.WRONG_TARGET
-                        && "overwrite.rotp_twoh.state.wrong_target".equals(key(argument(wrongLine))),
+                        && "overwrite.rotp_twoh.state.wrong_target".equals(key(wrongLine)),
                 "US-D27: a wrong target did not say so: " + wrongLine);
         Result lost = result(Code.TARGET_LOST, erase, 0);
         helper.assertTrue(lost.code() == ResultCode.TARGET_LOST && "overwrite.rotp_twoh.result.target_lost".equals(

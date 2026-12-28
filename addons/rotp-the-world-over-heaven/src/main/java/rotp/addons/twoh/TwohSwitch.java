@@ -20,6 +20,8 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.slf4j.Logger;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
+import rotp.addons.twoh.overwrite.block.BlockLooks;
+import rotp.addons.twoh.overwrite.block.BlockOverwrites;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
@@ -58,11 +60,13 @@ public final class TwohSwitch {
         }
     }
 
-    static void refresh(MinecraftServer server) {
+    public static void refresh(MinecraftServer server) {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             apply(player);
         }
         LivingOverwriteHandlers.refreshEnforcement(server);
+        BlockOverwrites.refreshSeals(server);
+        BlockLooks.refresh(server);
         rotp.addons.twoh.worldrules.TwohWorldRules.resync(server);
     }
 

@@ -15,6 +15,8 @@ import java.util.WeakHashMap;
 import java.util.function.DoublePredicate;
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -39,8 +41,10 @@ import rotp.addons.spin.ability.SpinTechniques.BallTechnique;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entityglow.EntityGlowChannel;
+import rotp.core.util.mod.LogOnce;
 
 public final class SpinScan {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final String D4C_ID = "rotp_d4c";
     private static final ResourceLocation RIGHT_EYE = ResourceLocation.fromNamespaceAndPath(D4C_ID, "saint_corpse_right_eye");
     private static final int SCAN_RADIUS = 24;
@@ -68,6 +72,7 @@ public final class SpinScan {
         try {
             return Boolean.TRUE.equals(method.invoke(null, user, RIGHT_EYE));
         } catch (ReflectiveOperationException | LinkageError ex) {
+            LogOnce.warn(LOGGER, null, "D4C did not answer whether the right eye is worn; its scan bonus is off", ex);
             return false;
         }
     }
@@ -85,6 +90,7 @@ public final class SpinScan {
                 return Class.forName("rotp.addons.d4c.D4CSaintCorpse").getMethod("hasPart",
                         LivingEntity.class, ResourceLocation.class);
             } catch (ReflectiveOperationException | LinkageError ex) {
+                LOGGER.warn("D4C is loaded but D4CSaintCorpse.hasPart is missing; the right eye's scan bonus is off", ex);
                 return null;
             }
         }
@@ -129,6 +135,13 @@ public final class SpinScan {
             long bonus = scanned.add(id) ? weakUntil : previous == null ? 0 : previous.weakUntil;
             view.contacts.put(id, new Contact(outline, bonus));
         }
+    }
+
+    public static boolean isMarked(ServerPlayer viewer, LivingEntity target) {
+        ScanView view = VIEWS.get(viewer);
+        if (view == null || view.level != viewer.level() || view.level != target.level()) return false;
+        Contact contact = view.contacts.get(target.getUUID());
+        return contact != null && contact.visibleUntil > view.level.getGameTime() && BallTechnique.SCAN.isAvailable(viewer);
     }
 
     public static boolean hitWithWeakPoint(ServerPlayer user, LivingEntity target, float damage, DoublePredicate hit) {
@@ -214,7 +227,8 @@ public final class SpinScan {
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1").playToClient(HighlightPayload.TYPE, HighlightPayload.CODEC,
+        // 2: SpinData's private part, which travels in the core's power packet, is shorter
+        event.registrar("2").playToClient(HighlightPayload.TYPE, HighlightPayload.CODEC,
                 (payload, context) -> showClientHighlights(context.player().level(), payload));
     }
 

@@ -91,12 +91,23 @@ public final class EchoesOnomatopoeiaMarkBlockEntity extends BlockEntity {
 
     @Nullable
     public static UUID ownerAt(BlockGetter level, BlockPos pos) {
-        return level.getBlockEntity(pos) instanceof EchoesOnomatopoeiaMarkBlockEntity mark ? mark.owner : null;
+        EchoesOnomatopoeiaMarkBlockEntity mark = at(level, pos);
+        return mark != null ? mark.owner : null;
     }
 
     @Nullable
     public static EchoesOnomatopoeia wordAt(BlockGetter level, BlockPos pos) {
-        return level.getBlockEntity(pos) instanceof EchoesOnomatopoeiaMarkBlockEntity mark ? mark.word : null;
+        EchoesOnomatopoeiaMarkBlockEntity mark = at(level, pos);
+        return mark != null ? mark.word : null;
+    }
+
+    @Nullable
+    private static EchoesOnomatopoeiaMarkBlockEntity at(BlockGetter level, BlockPos pos) {
+        if (level instanceof ServerLevel server
+                && server.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) {
+            return null;
+        }
+        return level.getBlockEntity(pos) instanceof EchoesOnomatopoeiaMarkBlockEntity mark ? mark : null;
     }
 
     /** The mark comes off its block; the states it gave the ones inside end with it. */

@@ -192,8 +192,9 @@ public final class BallBreakerAddon {
         }
         StandPower power = PowerClass.STAND.attachGet(user);
         if (SpinData.of(user).map(data -> data.isSealed(user, SpinSkill.BALL_BREAKER)).orElse(false)) return false;
+        boolean gallopSuperSpin = hasFullGallop(user);
         if (!canManifest(SpinConfig.BALL_BREAKER_MANIFEST_ENABLED.get(), SpinData.effectiveLessonOf(user),
-                SpinConfig.BALL_BREAKER_MANIFEST_MIN_LESSON.get(), hasFullGallop(user), isIntactSteelBall(ball),
+                SpinConfig.BALL_BREAKER_MANIFEST_MIN_LESSON.get(), gallopSuperSpin, isIntactSteelBall(ball),
                 power.hasPower())) {
             return false;
         }
@@ -211,8 +212,11 @@ public final class BallBreakerAddon {
         if (SpinConfig.BALL_BREAKER_MANIFEST_SUMMON.get()) {
             breaker.summon(user, power);
         }
-        user.displayClientMessage(Component.translatable("rotp_spin.message.ball_breaker_manifested")
-                .withStyle(ChatFormatting.GOLD), true);
+        // the perfect steel ball alone brings no Super Spin; the original always asked for both
+        if (gallopSuperSpin) {
+            user.displayClientMessage(Component.translatable("rotp_spin.message.ball_breaker_manifested")
+                    .withStyle(ChatFormatting.GOLD), true);
+        }
         level.playSound(null, user.getX(), user.getY(), user.getZ(),
                 SoundEvents.BEACON_ACTIVATE, SoundSource.PLAYERS, 1, 1.4F);
         level.sendParticles(ParticleTypes.CRIT, user.getX(), user.getY(1), user.getZ(),

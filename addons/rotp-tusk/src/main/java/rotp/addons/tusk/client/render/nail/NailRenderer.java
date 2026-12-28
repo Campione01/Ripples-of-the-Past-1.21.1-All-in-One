@@ -18,6 +18,7 @@ import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.client.act1.Act1ProjectileModel;
 import rotp.addons.tusk.client.act1.NailColors;
 import rotp.addons.tusk.entity.NailEntity;
+import rotp.core.client.rendertype.ModRenderTypes;
 
 public class NailRenderer extends EntityRenderer<NailEntity> {
     private static final ResourceLocation ACT1 = TuskAddon.id("textures/reference/tusk_one.png");
@@ -68,7 +69,7 @@ public class NailRenderer extends EntityRenderer<NailEntity> {
             return;
         }
         Vec3 anchor = nail.getPosition(partial);
-        VertexConsumer consumer = buffers.getBuffer(RenderType.lightning());
+        VertexConsumer consumer = buffers.getBuffer(ModRenderTypes.standGlow());
         Matrix4f pose = stack.last().pose();
         Quaternionf camera = entityRenderDispatcher.cameraOrientation();
         Vector3f right = camera.transform(new Vector3f(1.0F, 0.0F, 0.0F));

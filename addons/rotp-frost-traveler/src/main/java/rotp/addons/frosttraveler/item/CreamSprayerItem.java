@@ -1,5 +1,9 @@
 package rotp.addons.frosttraveler.item;
 
+import java.util.List;
+
+import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
+
 import rotp.addons.frosttraveler.FrostTravelerAddon;
 import rotp.addons.frosttraveler.FrostTravelerTags;
 import rotp.addons.frosttraveler.entity.HealSprayEntity;
@@ -17,7 +21,11 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.Level;
 
 public final class CreamSprayerItem extends Item {
@@ -42,6 +50,19 @@ public final class CreamSprayerItem extends Item {
                         : "rotp_zcs.mode.attack");
         return Component.translatable(
                 "item.rotp_zcs.cream_starter", mode);
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
+        CreamStarterState.Infusion infusion = stack.get(FrostTravelerAddon.SPRAY_INFUSION);
+        if (infusion != null) {
+            PotionContents contents = infusion.potion();
+            String name = contents.potion().isEmpty() && contents.hasEffects()
+                    ? contents.customEffects().getFirst().getDescriptionId()
+                    : Potion.getName(contents.potion(), Items.POTION.getDescriptionId() + ".effect.");
+            tooltip.add(Component.translatableWithFallback("item.rotp_zcs.cream_starter.infused", "%s (%s/%s)",
+                    Component.translatable(name), infusion.shots(), CreamStarterState.MAX_INFUSED_SHOTS));
+        }
     }
 
     @Override
@@ -76,29 +97,20 @@ public final class CreamSprayerItem extends Item {
             return;
         }
         CreamStarterState state = CreamStarterService.state(player);
-        if (!state.consumeAmmo(1)) {
+        if (state.ammo() <= 0) {
             player.releaseUsingItem();
             return;
         }
-        CreamStarterService.syncStateToStack(player, stack);
-
-        if (state.mode() == CreamStarterState.SprayMode.HEAL) {
-            HealSprayEntity projectile =
-                    new HealSprayEntity(player, level);
-            projectile.shootFromRotation(
-                    player,
-                    PROJECTILE_SPEED,
-                    PROJECTILE_INACCURACY);
-            level.addFreshEntity(projectile);
-        } else {
-            SprayBulletEntity projectile =
-                    new SprayBulletEntity(player, level);
-            projectile.shootFromRotation(
-                    player,
-                    PROJECTILE_SPEED,
-                    PROJECTILE_INACCURACY);
-            level.addFreshEntity(projectile);
+        PotionContents dose = state.sprayDose();
+        ModdedProjectileEntity projectile = state.mode() == CreamStarterState.SprayMode.HEAL
+                ? new HealSprayEntity(player, level, dose)
+                : new SprayBulletEntity(player, level, dose);
+        projectile.shootFromRotation(player, PROJECTILE_SPEED, PROJECTILE_INACCURACY);
+        if (!level.addFreshEntity(projectile)) {
+            return;
         }
+        state.onSprayEmitted(dose, player.hasInfiniteMaterials());
+        CreamStarterService.syncStateToStack(player, stack);
         level.playSound(
                 null,
                 player.blockPosition(),
@@ -130,7 +142,8 @@ public final class CreamSprayerItem extends Item {
 
     @Override
     public UseAnim getUseAnimation(ItemStack stack) {
-        return UseAnim.BOW;
+        // Keep the vanilla one-handed item pose. The other hand may still be carrying a bottle.
+        return UseAnim.NONE;
     }
 
     @Override

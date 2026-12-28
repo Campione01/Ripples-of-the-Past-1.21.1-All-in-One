@@ -114,6 +114,11 @@ public final class WhiteAlbumControllerEntity extends StandEntity {
     }
 
     @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
+    @Override
     protected void defineSynchedData(
             SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);

@@ -8,6 +8,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.EntityWithStandSkin;
 import rotp.core.init.ModEntityDataSerializers;
 import rotp.core.init.ModStatusEffects;
@@ -563,23 +564,52 @@ public final class HarvestMemberEntity extends PathfinderMob
 
     private void engageTarget(
             LivingEntity owner, LivingEntity target) {
-        getLookControl().setLookAt(target, 30.0F, 30.0F);
-        double distance = distanceToSqr(target);
+        Entity contact = target.isMultipartEntity() ? nearestContact(target) : target;
+        if (contact == null) {
+            getNavigation().stop();
+            return;
+        }
+        getLookControl().setLookAt(contact, 30.0F, 30.0F);
+        double distance = target.isMultipartEntity()
+                ? contact.getBoundingBox().distanceToSqr(position()) : distanceToSqr(target);
         if (distance > ATTACK_REACH * ATTACK_REACH) {
-            replanToward(target.position(), 1.15D);
+            replanToward(contact.position(), 1.15D);
             return;
         }
         getNavigation().stop();
-        if (attackCooldown <= 0 && hasLineOfSight(target)) {
-            performCanonicalAttack(owner, target);
+        if (attackCooldown <= 0 && hasLineOfSight(contact)) {
+            performCanonicalAttack(owner, target, contact);
             attackCooldown = ATTACK_INTERVAL_TICKS;
         }
     }
 
+    // A command tracks the body by UUID. Each member chooses a fresh contact as the limbs move.
+    @Nullable
+    private Entity nearestContact(LivingEntity target) {
+        Entity nearest = target.isPickable() ? target : null;
+        double distance = nearest == null ? Double.POSITIVE_INFINITY
+                : nearest.getBoundingBox().distanceToSqr(position());
+        var parts = target.getParts();
+        if (parts != null) {
+            for (var part : parts) {
+                if (part == null || part.isRemoved() || !part.isPickable()
+                        || part.level() != level() || TargetContacts.owner(part) != target) {
+                    continue;
+                }
+                double candidate = part.getBoundingBox().distanceToSqr(position());
+                if (candidate < distance) {
+                    nearest = part;
+                    distance = candidate;
+                }
+            }
+        }
+        return nearest;
+    }
+
     private void performCanonicalAttack(
-            LivingEntity owner, LivingEntity target) {
+            LivingEntity owner, LivingEntity target, Entity contact) {
         if (biteCooldown <= 0) {
-            target.hurt(harvestDamage(owner, BITE_DAMAGE_TYPE), BITE_DAMAGE);
+            contact.hurt(harvestDamage(owner, BITE_DAMAGE_TYPE), BITE_DAMAGE);
             applyStackedStatus(owner, target, ModStatusEffects.BLEEDING, 60, 0, 3);
             biteCooldown = BITE_COOLDOWN_TICKS;
         }
@@ -590,11 +620,11 @@ public final class HarvestMemberEntity extends PathfinderMob
                 applyStackedStatus(owner, target, effect.getEffect(), effect.getDuration(), effect.getAmplifier(), 5);
             }
             clearPotionPayload();
-            target.hurt(harvestDamage(owner, STAB_DAMAGE_TYPE), STAB_DAMAGE);
+            contact.hurt(harvestDamage(owner, STAB_DAMAGE_TYPE), STAB_DAMAGE);
             stabCooldown = STAB_COOLDOWN_TICKS;
         }
         else if (punchCooldown <= 0) {
-            target.hurt(harvestDamage(owner, PUNCH_DAMAGE_TYPE), ATTACK_DAMAGE);
+            contact.hurt(harvestDamage(owner, PUNCH_DAMAGE_TYPE), ATTACK_DAMAGE);
             punchCooldown = PUNCH_COOLDOWN_TICKS;
         }
         else {

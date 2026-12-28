@@ -1,0 +1,13 @@
+{
+  "entity.rotp_justice.justice": "ジャスティス",
+  "stand.rotp_justice.justice": "ジャスティス",
+  "action.rotp_justice.fog": "霧",
+  "action.rotp_justice.puppet": "傀儡操作",
+  "action.rotp_justice.illusion": "幻覚",
+  "action.rotp_justice.disguise": "偽装",
+  "rotp_justice.ability.fog": "霧",
+  "rotp_justice.ability.puppet": "傀儡操作",
+  "rotp_justice.ability.illusion": "幻覚",
+  "rotp_justice.ability.disguise": "偽装",
+  "rotp_justice.ability.manual_control": "手動操作"
+}

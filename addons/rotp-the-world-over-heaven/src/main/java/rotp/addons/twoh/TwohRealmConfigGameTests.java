@@ -142,13 +142,13 @@ public final class TwohRealmConfigGameTests {
                 var operation = TheWorldOverHeavenAddon.id("effect_hostile");
                 var binding = new TwohOverwriteRuntime.Bound(TargetKind.CROSSHAIR, target.getUUID(), false);
                 var order = new TwohOverwriteOrder(operation, TargetMode.CROSSHAIR, 1, "", "minecraft:blindness", false, null);
-                var originalQuote = TwohOverwriteRuntime.check(caster, binding, order);
+                var originalQuote = TwohOverwriteChecks.check(caster, binding, order);
                 helper.assertValueEqual(originalQuote.code(), Code.OK, "C4_DEFAULT_OVERWRITE_QUOTE_AVAILABLE");
                 // blindness 20 (decision 2) x player 4 x realm 0.1
                 helper.assertValueEqual(originalQuote.cost(), 8L, "C4_DEFAULT_OVERWRITE_PRICE");
 
                 settings.set("realmSoulCostFactor", 0.5);
-                var updatedQuote = TwohOverwriteRuntime.check(caster, binding, order);
+                var updatedQuote = TwohOverwriteChecks.check(caster, binding, order);
                 helper.assertValueEqual(updatedQuote.code(), Code.OK, "C4_UPDATED_OVERWRITE_QUOTE_AVAILABLE");
                 helper.assertValueEqual(updatedQuote.cost(), 40L, "C4_UPDATED_OVERWRITE_PRICE");
                 assertTimeStopPayment(helper, caster, power);
@@ -239,8 +239,8 @@ public final class TwohRealmConfigGameTests {
     }
 
     private static long passiveInterval(ServerPlayer caster) {
-        long base = 20L * TwohConfig.value(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS);
-        return Math.max(base / 4, Math.round(TwohCorpsePower.of(caster).scaled(base, -160)));
+        return TwohCorpsePower.of(caster).passiveSoulIntervalTicks(
+                20L * TwohConfig.value(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS));
     }
 
     @SuppressWarnings("unchecked")

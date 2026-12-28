@@ -787,7 +787,7 @@ public final class ReworkedStandAbilities {
                 ActionTarget target, Level level, StandEntity stand) {
             super.hitEntity(target, level, stand);
             if (target.getMainEntity() instanceof LivingEntity living) {
-                stackSlowBurn(stand, living, 0, 1);
+                stackSlowBurn(stand, target.getEntity(), living, 0, 1);
             }
             StandPower power = StandPower.get(getPowerUser());
             if (target.getMainEntity() instanceof LivingEntity
@@ -895,7 +895,7 @@ public final class ReworkedStandAbilities {
                 reachDecided = true;
                 Entity entity = target != null
                         ? target.copy().resolveEntityId(stand.level())
-                                .getMainEntity()
+                                .getEntity()
                         : null;
                 fliesOut = entity != null
                         && StandMeleeReach.fliesOutTo(stand, entity, maxOffset);
@@ -921,7 +921,7 @@ public final class ReworkedStandAbilities {
             super.hitEntity(target, level, stand,
                     dmgSource, dmgAmount, explRadius);
             if (target.getMainEntity() instanceof LivingEntity living) {
-                detonateOrPrimeSlowBurn(stand, living);
+                detonateOrPrimeSlowBurn(stand, target.getEntity(), living);
             }
         }
     }
@@ -958,7 +958,7 @@ public final class ReworkedStandAbilities {
             super.hitEntity(target, level, stand,
                     dmgSource, dmgAmount, explRadius);
             if (target.getMainEntity() instanceof LivingEntity living) {
-                stackSlowBurn(stand, living, 4, 4);
+                stackSlowBurn(stand, target.getEntity(), living, 4, 4);
             }
         }
     }
@@ -971,9 +971,9 @@ public final class ReworkedStandAbilities {
     // (ReMagiciansRedHeavyPunch :51), not one less than the increment.
     // Owner T2: past the base reach the stacks a strike adds fall with its damage.
     private static void stackSlowBurn(
-            StandEntity stand, LivingEntity target,
+            StandEntity stand, Entity contact, LivingEntity target,
             int firstAmplifier, int increment) {
-        float reach = StandMeleeReach.strikeFactor(stand, target);
+        float reach = StandMeleeReach.strikeFactor(stand, contact);
         MobEffectInstance current =
                 target.getEffect(ReworkedAddon.SLOW_BURN);
         int amplifier = current == null
@@ -997,8 +997,8 @@ public final class ReworkedStandAbilities {
 
     // Owner T2: past the base reach the primed burn and the detonation fall with the kick's damage.
     private static void detonateOrPrimeSlowBurn(
-            StandEntity stand, LivingEntity target) {
-        float reach = StandMeleeReach.strikeFactor(stand, target);
+            StandEntity stand, Entity contact, LivingEntity target) {
+        float reach = StandMeleeReach.strikeFactor(stand, contact);
         MobEffectInstance current =
                 target.getEffect(ReworkedAddon.SLOW_BURN);
         if (current == null) {
@@ -1018,7 +1018,7 @@ public final class ReworkedStandAbilities {
                 : amplifier > 6
                         ? amplifier - 6
                         : 1.0F;
-        target.hurt(
+        contact.hurt(
                 target.damageSources().onFire(),
                 current.getDuration()
                         / 20.0F

@@ -18,7 +18,7 @@ import net.neoforged.neoforge.registries.DeferredRegister;
 public final class VampireClimbAddon {
     public static final String MOD_ID = "rotp_vamp_climb";
     private static final int REQUIRED_CORE_ABI = 1;
-    private static final String ABILITY_NAME =
+    public static final String ABILITY_NAME =
             "vampirism_wall_climb";
     private static final ResourceLocation VAMPIRISM_ID =
             ResourceLocation.fromNamespaceAndPath(

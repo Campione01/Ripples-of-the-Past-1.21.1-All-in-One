@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:nether_portal",
+    "minecraft:attached_melon_stem",
+    "minecraft:attached_pumpkin_stem",
+    "minecraft:pink_petals",
+    "minecraft:big_dripleaf",
+    "minecraft:big_dripleaf_stem",
+    "minecraft:tripwire_hook",
+    "minecraft:piston_head",
+    "minecraft:moving_piston"
+  ]
+}

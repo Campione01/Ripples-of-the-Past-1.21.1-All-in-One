@@ -191,7 +191,7 @@ public final class KissSpecialAbility extends StandEntityAbility {
         private static ActionTarget stickerTarget(LivingEntity user) {
             return HitResultUtil.clip(
                     user.getEyePosition(), user.getLookAngle(),
-                    KissService.DIRECT_STICKER_RANGE, KissService.DIRECT_STICKER_RANGE,
+                    KissService.directStickerRange(user), KissService.directStickerRange(user),
                     user.level(),
                     entity -> entity instanceof LivingEntity && entity.isAlive()
                             && entity.isPickable() && !(entity instanceof StandEntity),

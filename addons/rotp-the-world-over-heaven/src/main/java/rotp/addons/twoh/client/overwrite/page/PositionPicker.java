@@ -1,32 +1,24 @@
 package rotp.addons.twoh.client.overwrite.page;
 
-import static rotp.addons.twoh.client.overwrite.page.PageDraw.ERROR;
-import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_FAINT;
 import static rotp.addons.twoh.client.overwrite.page.PageDraw.INK_SOFT;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
-import rotp.addons.twoh.client.overwrite.CorpseLimitText;
-import rotp.addons.twoh.client.overwrite.DimensionNames;
 import rotp.addons.twoh.client.overwrite.OwCodes.TargetKind;
 import rotp.addons.twoh.client.overwrite.OwModel;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
-import rotp.addons.twoh.client.overwrite.OwState;
-import rotp.addons.twoh.client.overwrite.OwText;
 import rotp.addons.twoh.client.overwrite.PositionChoice;
 import rotp.addons.twoh.client.overwrite.PositionChoice.Saved;
 import rotp.addons.twoh.client.overwrite.PositionChoice.Way;
 import rotp.addons.twoh.overwrite.position.PositionInput;
-import rotp.core.config.client.screen.PaperKit;
+import rotp.core.api.world.DimensionNames;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -36,15 +28,13 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.Vec3;
 
 /**
  * The destination row of a position operation's detail (audit C9): the ways as chips (a way the Saint's Corpse does
  * not allow yet is drawn locked and says which part lifts it), then what the way needs: the dimension and X, Y, Z for
  * coordinates, the return slots with what each holds, the second marked target of a swap, or one line saying what
  * happens. A list that can be long (the dimensions of a large pack, the marks) has a search field and pages of two chip
- * rows. The chosen destination goes out in the quote and the inscription alike, so the price shown is the price of that
- * very destination.
+ * rows. What is chosen, and what holds it back, is {@link Places}.
  */
 public final class PositionPicker {
     /** What the page lends the picker for one frame. */
@@ -69,36 +59,34 @@ public final class PositionPicker {
     private static final int LIST_H = FIELD_H + ROW_GAP + CHIP_H;
     private static final int FIND_W = 64;
 
-    /** Kept while he stays in one world: typed coordinates and chosen ways outlive the page that set them. */
-    private static PositionChoice choice = new PositionChoice();
+    private final ClientPlaces places;
     @Nullable
-    private static Object choiceWorld;
+    private PageField fieldX;
     @Nullable
-    private PaperKit.Field fieldX;
+    private PageField fieldY;
     @Nullable
-    private PaperKit.Field fieldY;
+    private PageField fieldZ;
     @Nullable
-    private PaperKit.Field fieldZ;
-    @Nullable
-    private PaperKit.Field fieldFind;
+    private PageField fieldFind;
     private String find = "";
     /** Which list the search and the page offset belong to: a new list starts from its first page with no search. */
     private String listFor = "";
     private int offset;
     private boolean drawn;
 
-    PositionChoice choice() {
-        return choice;
+    PositionPicker(ClientPlaces places) {
+        this.places = places;
     }
 
     // ---------------------------------------------------------------------------------------------- fields
-    void initFields(Font font, Consumer<PaperKit.Field> adder) {
+    void initFields(Font font, Consumer<PageField> adder) {
+        PositionChoice choice = places.choice();
         fieldX = axis(font, "x", choice.x());
         fieldY = axis(font, "y", choice.y());
         fieldZ = axis(font, "z", choice.z());
-        fieldFind = new PaperKit.Field(font, Component.translatable("gui.rotp_twoh.position.find"));
+        fieldFind = PageField.search(font, Component.translatable("gui.rotp_twoh.position.find"));
         fieldFind.setMaxLength(40);
-        fieldFind.setHint(Component.translatable("gui.rotp_twoh.position.find").withColor(INK_FAINT & 0xFFFFFF));
+        fieldFind.setHint(Component.translatable("gui.rotp_twoh.position.find"));
         fieldFind.setValue(find);
         fieldFind.setResponder(value -> {
             if (!value.equals(find)) {
@@ -107,13 +95,13 @@ public final class PositionPicker {
             }
         });
         fieldFind.visible = false;
-        for (PaperKit.Field f : fields()) {
+        for (PageField f : fields()) {
             adder.accept(f);
         }
     }
 
-    private PaperKit.Field axis(Font font, String axis, String value) {
-        PaperKit.Field field = new PaperKit.Field(font, Component.translatable("gui.rotp_twoh.position.axis." + axis));
+    private PageField axis(Font font, String axis, String value) {
+        PageField field = PageField.value(font, Component.translatable("gui.rotp_twoh.position.axis." + axis));
         field.setMaxLength(12);
         field.setFilter(s -> s.chars().allMatch(c -> c == '~' || c == '-' || c == '.' || Character.isDigit(c)));
         field.setValue(value);
@@ -124,21 +112,21 @@ public final class PositionPicker {
 
     private void typed() {
         if (fieldX != null && fieldY != null && fieldZ != null) {
-            choice.coordinates(fieldX.getValue(), fieldY.getValue(), fieldZ.getValue());
+            places.choice().coordinates(fieldX.getValue(), fieldY.getValue(), fieldZ.getValue());
         }
     }
 
     /** Before the frame: nothing of the picker shows until the detail draws it. */
     void beginFrame() {
         drawn = false;
-        for (PaperKit.Field f : fields()) {
+        for (PageField f : fields()) {
             f.visible = false;
         }
     }
 
     /** After the frame: fields the detail did not draw let go of the keyboard. */
     void endFrame() {
-        for (PaperKit.Field f : fields()) {
+        for (PageField f : fields()) {
             if (!f.visible) {
                 f.setFocused(false);
             }
@@ -153,9 +141,9 @@ public final class PositionPicker {
         fields().forEach(f -> f.setFocused(false));
     }
 
-    private List<PaperKit.Field> fields() {
-        List<PaperKit.Field> out = new ArrayList<>(4);
-        for (PaperKit.Field f : new PaperKit.Field[] {fieldX, fieldY, fieldZ, fieldFind}) {
+    private List<PageField> fields() {
+        List<PageField> out = new ArrayList<>(4);
+        for (PageField f : new PageField[] {fieldX, fieldY, fieldZ, fieldFind}) {
             if (f != null) {
                 out.add(f);
             }
@@ -164,51 +152,16 @@ public final class PositionPicker {
     }
 
     void newPage() {
-        Object world = Minecraft.getInstance().level;
-        if (world != choiceWorld) {
-            choiceWorld = world;
-            choice = new PositionChoice();
-            if (fieldX != null && fieldY != null && fieldZ != null) {
-                fieldX.setValue("");
-                fieldY.setValue("");
-                fieldZ.setValue("");
-            }
+        if (places.newPage() && fieldX != null && fieldY != null && fieldZ != null) {
+            fieldX.setValue("");
+            fieldY.setValue("");
+            fieldZ.setValue("");
         }
-        choice.newPage();
         offset = 0;
     }
 
-    // ---------------------------------------------------------------------------------------------- the game's facts
-    private static Vec3 here() {
-        Minecraft mc = Minecraft.getInstance();
-        return mc.player != null ? mc.player.position() : Vec3.ZERO;
-    }
-
-    private static ResourceLocation hereDimension() {
-        Minecraft mc = Minecraft.getInstance();
-        return mc.level != null ? mc.level.dimension().location() : Level.OVERWORLD.location();
-    }
-
-    private static Vec3 look() {
-        Minecraft mc = Minecraft.getInstance();
-        return mc.player != null ? mc.player.getLookAngle() : new Vec3(0, 0, 1);
-    }
-
-    /** His return points as the server last sent them. */
-    static List<Saved> saved() {
-        var payload = OwState.corpseLimits();
-        if (payload == null) {
-            return List.of();
-        }
-        List<Saved> out = new ArrayList<>();
-        for (var point : payload.returnPoints()) {
-            out.add(new Saved(point.slot(), point.dimension(), point.position()));
-        }
-        return out;
-    }
-
     /** The dimensions this server named to the client, in the page's order. */
-    private static List<ResourceLocation> dimensions() {
+    private List<ResourceLocation> dimensions() {
         List<ResourceLocation> all = new ArrayList<>();
         ClientPacketListener connection = Minecraft.getInstance().getConnection();
         if (connection != null) {
@@ -216,83 +169,49 @@ public final class PositionPicker {
                 all.add(key.location());
             }
         }
-        return PositionChoice.orderDimensions(all, hereDimension());
+        return PositionChoice.orderDimensions(all, places.world());
     }
 
     static Component dimensionName(ResourceLocation id) {
         return DimensionNames.of(id);
     }
 
-    private boolean savedHere() {
-        Saved point = PositionChoice.saved(saved(), choice.slot());
-        return point != null && point.dimension().equals(hereDimension());
-    }
-
-    private static Map<String, Double> values(OpDef op) {
-        return CorpseLimitText.values(op.id());
-    }
-
-    // ---------------------------------------------------------------------------------------------- what goes out
-    @Nullable
-    Way way(OpDef op, TargetKind kind) {
-        return choice.way(op.id().getPath(), kind, savedHere());
-    }
-
-    /** The destination the quote and the inscription carry; null for the plain input and for none. */
-    @Nullable
-    PositionInput input(OpDef op, TargetKind kind) {
-        Way way = way(op, kind);
-        return way == null ? null : choice.input(way, here(), hereDimension(), look());
-    }
-
-    int secondRow(OpDef op, TargetKind kind) {
-        Way way = way(op, kind);
-        return way == null ? -1 : choice.secondRow(way);
-    }
-
-    /**
-     * Why the destination cannot be written yet: what it lacks (coordinates, a saved point, the second mark), else
-     * the part of the Saint's Corpse that would allow it; null when it can.
-     */
-    @Nullable
-    Component blocked(OpDef op, TargetKind kind, int row, @Nullable OwModel.Page page) {
-        Way way = way(op, kind);
-        if (way == null) {
-            return null;
-        }
-        String problem = choice.problem(way, kind, row, here(), hereDimension(), saved(), markRows(page));
-        if (problem != null) {
-            return Component.translatable("gui.rotp_twoh.position.problem." + problem);
-        }
-        return lock(op, choice.requirement(way, kind, hereDimension()));
-    }
-
-    @Nullable
-    private static Component lock(OpDef op, Predicate<Map<String, Double>> needs) {
-        if (needs.test(values(op))) {
-            return null;
-        }
-        return CorpseLimitText.unlock(op.id(), needs).reason();
-    }
-
-    private static Set<Integer> markRows(@Nullable OwModel.Page page) {
-        Set<Integer> rows = new HashSet<>();
-        if (page != null) {
-            for (OwModel.MarkRow m : page.marks()) {
-                rows.add(m.row());
-            }
-        }
-        return rows;
-    }
-
     // ---------------------------------------------------------------------------------------------- drawing
+    private static Component wayLabel(Way way) {
+        return Component.translatable("gui.rotp_twoh.position.way." + key(way));
+    }
+
+    private static Component slotLabel(int slot) {
+        return Component.translatable("gui.rotp_twoh.position.slot", slot + 1);
+    }
+
+    /** The most the chips can take: each with room for its lock, so that a lock that comes or goes moves nothing. */
+    private static int chipsHeight(Stream<Component> labels, int w) {
+        return ChipRows.height(ChipRows.place(labels.mapToInt(label -> PageDraw.chipWidth(label, true)).toArray(), 0, w, 0,
+                CHIP_H));
+    }
+
+    private static int waysHeight(OpDef op, TargetKind kind, int w) {
+        return chipsHeight(PositionChoice.ways(op.id().getPath(), kind).stream().map(PositionPicker::wayLabel), w);
+    }
+
+    private static int slotsHeight(int w) {
+        return chipsHeight(IntStream.range(0, PositionChoice.MAX_SLOTS).mapToObj(PositionPicker::slotLabel), w);
+    }
+
+    /** The marks a swap can take beside its target; an erased one has no body until Restore Truth brings it back. */
+    private static List<OwModel.MarkRow> others(@Nullable OwModel.Page page, TargetKind kind, int row) {
+        return page == null ? List.of() : page.marks().stream()
+                .filter(m -> !m.erased() && (kind != TargetKind.MARK || m.row() != row)).toList();
+    }
+
     /** The room the detail keeps for the row: the most its ways need, so switching ways does not move the buttons. */
-    static int height(OpDef op) {
+    static int height(OpDef op, TargetKind kind, int row, @Nullable OwModel.Page page, int w) {
         return switch (op.id().getPath()) {
-            case "pos_banish" -> CHIP_H + 3 + LIST_H + 3 + FIELD_H + 3;
-            case "pos_recall" -> CHIP_H + 3 + CHIP_H + 2 + LINE_H;
-            case "pos_swap" -> CHIP_H + 3 + LIST_H + 3;
-            case "pos_momentum" -> CHIP_H + 3 + LINE_H;
+            case "pos_banish" -> waysHeight(op, kind, w) + 3 + LIST_H + 3 + FIELD_H + 3;
+            case "pos_recall" -> waysHeight(op, kind, w) + 3 + slotsHeight(w) + 2 + LINE_H;
+            case "pos_swap" -> waysHeight(op, kind, w) + 3 + (others(page, kind, row).isEmpty() ? 0 : LIST_H + 3);
+            case "pos_momentum" -> waysHeight(op, kind, w) + 3 + LINE_H;
             default -> 0;
         };
     }
@@ -301,50 +220,44 @@ public final class PositionPicker {
             int w, int mouseX, int mouseY, float partialTick) {
         String path = op.id().getPath();
         List<Way> ways = PositionChoice.ways(path, kind);
-        Way way = way(op, kind);
+        Way way = places.way(op, kind);
         if (way == null) {
             return;
         }
         drawn = true;
-        int y = top;
-        int cx = x;
+        List<Component> locks = new ArrayList<>();
         for (Way each : ways) {
-            Component label = Component.translatable("gui.rotp_twoh.position.way." + key(each));
-            // a coordinates chip is never locked: only another dimension is, on its own chip
-            Component lock = each == Way.COORDINATES ? null : lock(op, choice.requirement(each, kind, hereDimension()));
-            int cw = PageDraw.chipWidth(label, lock != null);
-            if (cx + cw > x + w) {
-                break;
-            }
-            boolean over = ui.hover(cx, y, cw, CHIP_H);
-            PageDraw.filter(g, label, cx, y, cw, CHIP_H, each == way, over, lock != null);
-            ui.note(g, cx, y, cw, CHIP_H, Component.translatable("gui.rotp_twoh.position.way." + key(each) + ".desc"),
-                    lock);
-            ui.hit(cx, y, cw, CHIP_H, () -> {
-                choice.choose(path, each);
+            locks.add(places.wayLock(op, kind, each));
+        }
+        int[][] at = ChipRows.place(IntStream.range(0, ways.size()).map(i -> PageDraw.chipWidth(wayLabel(ways.get(i)),
+                locks.get(i) != null)).toArray(), x, w, 0, CHIP_H);
+        for (int i = 0; i < ways.size(); i++) {
+            Way each = ways.get(i);
+            Component lock = locks.get(i);
+            int cx = at[i][0];
+            int cy = top + at[i][1];
+            int cw = at[i][2];
+            PageDraw.filter(g, wayLabel(each), cx, cy, cw, CHIP_H, each == way, ui.hover(cx, cy, cw, CHIP_H),
+                    lock != null);
+            ui.note(g, cx, cy, cw, CHIP_H, lock);
+            ui.hit(cx, cy, cw, CHIP_H, () -> {
+                places.choice().choose(path, each);
                 ui.sound();
             });
-            cx += cw + 2;
         }
-        y += CHIP_H + 3;
+        int y = top + waysHeight(op, kind, w) + 3;
+        // the other ways need nothing under their chips: the chip says what happens
         switch (way) {
             case COORDINATES -> coordinates(g, ui, op, x, y, w, mouseX, mouseY, partialTick);
             case GO_BACK, SAVE_HERE -> slots(g, ui, op, kind, way, x, y, w);
             case WITH_MARK -> seconds(g, ui, kind, row, page, x, y, w, mouseX, mouseY, partialTick);
-            default -> PageDraw.fitText(g, line(op, way), x, y + 1, w, INK_SOFT);
+            default -> {
+            }
         }
     }
 
     private static String key(Way way) {
         return way.name().toLowerCase(Locale.ROOT);
-    }
-
-    private static Component line(OpDef op, Way way) {
-        if (way == Way.THROW) {
-            double speed = CorpseLimitText.values(op.id()).getOrDefault("throw_speed", 1.5);
-            return Component.translatable("gui.rotp_twoh.position.line.throw", OwText.oneDecimal(speed));
-        }
-        return Component.translatable("gui.rotp_twoh.position.line." + key(way));
     }
 
     /** One chip of a searchable list. */
@@ -369,9 +282,8 @@ public final class PositionPicker {
             fieldFind.place(x, y, Math.min(FIND_W, w / 3), FIELD_H);
             fieldFind.render(g, mouseX, mouseY, partialTick);
         }
+        // a search that finds nothing leaves the place blank
         if (chips.isEmpty()) {
-            PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.position.none_found"), x + Math.min(FIND_W, w / 3)
-                    + 4, y + 4, w - Math.min(FIND_W, w / 3) - 4, INK_FAINT);
             return;
         }
         if (offset >= chips.size()) {
@@ -384,12 +296,14 @@ public final class PositionPicker {
         int shown = 0;
         for (int i = offset; i < chips.size(); i++) {
             Chip chip = chips.get(i);
-            int cw = Math.min(w, PageDraw.chipWidth(chip.label(), chip.lock() != null));
             boolean last = line == 1;
             int remaining = chips.size() - i;
             Component more = Component.translatable("gui.rotp_twoh.position.more", remaining);
-            int moreW = PageDraw.chipWidth(more, false);
-            int room = x + w - cx - (last && remaining > 1 ? moreW + 2 : 0);
+            int moreW = remaining > 1 ? PageDraw.chipWidth(more, false) + 2 : 0;
+            int wanted = PageDraw.chipWidth(chip.label(), chip.lock() != null);
+            // the longest name still has its place in the last row, or its page would never show it
+            int cw = Math.min(w - moreW, wanted);
+            int room = x + w - cx - (last ? moreW : 0);
             if (cw > room) {
                 if (!last) {
                     line = 1;
@@ -401,7 +315,7 @@ public final class PositionPicker {
             }
             boolean over = ui.hover(cx, rowY[line], cw, CHIP_H);
             PageDraw.filter(g, chip.label(), cx, rowY[line], cw, CHIP_H, chip.chosen(), over, chip.lock() != null);
-            ui.note(g, cx, rowY[line], cw, CHIP_H, chip.lock());
+            ui.note(g, cx, rowY[line], cw, CHIP_H, cw < wanted ? chip.label() : null, chip.lock());
             ui.hit(cx, rowY[line], cw, CHIP_H, () -> {
                 chip.pick().run();
                 ui.sound();
@@ -431,8 +345,9 @@ public final class PositionPicker {
 
     private void coordinates(GuiGraphics g, Page ui, OpDef op, int x, int y, int w, int mouseX, int mouseY,
             float partialTick) {
-        ResourceLocation hereDim = hereDimension();
-        choice.fill(here(), hereDim);
+        PositionChoice choice = places.choice();
+        ResourceLocation hereDim = places.world();
+        choice.fill(places.here(), hereDim);
         if (fieldX != null && fieldY != null && fieldZ != null && fieldX.getValue().isEmpty()
                 && fieldY.getValue().isEmpty() && fieldZ.getValue().isEmpty()) {
             // each setValue answers through typed(), which reads all three fields: take the values first
@@ -443,7 +358,7 @@ public final class PositionPicker {
             fieldY.setValue(typedY);
             fieldZ.setValue(typedZ);
         }
-        Component crossLock = lock(op, values -> values.getOrDefault("cross_dimension", 0.0) != 0);
+        Component crossLock = places.worldLock(op);
         List<Chip> chips = new ArrayList<>();
         for (ResourceLocation d : dimensions()) {
             Component name = dimensionName(d);
@@ -456,13 +371,13 @@ public final class PositionPicker {
         }
         chipList(g, ui, "dimension", chips, x, y, w, mouseX, mouseY, partialTick);
         y += LIST_H + 3;
-        PaperKit.Field[] all = {fieldX, fieldY, fieldZ};
+        PageField[] all = {fieldX, fieldY, fieldZ};
         String[] axes = {"X", "Y", "Z"};
         int cell = (w - 6) / 3;
         for (int i = 0; i < 3; i++) {
             int fx = x + i * (cell + 3);
             PageDraw.text(g, axes[i], fx, y + 4, INK_SOFT);
-            PaperKit.Field f = all[i];
+            PageField f = all[i];
             if (f != null) {
                 f.visible = true;
                 f.place(fx + 8, y, cell - 8, FIELD_H);
@@ -472,42 +387,37 @@ public final class PositionPicker {
     }
 
     private void slots(GuiGraphics g, Page ui, OpDef op, TargetKind kind, Way way, int x, int y, int w) {
-        List<Saved> saved = saved();
-        int chosen = choice.slot();
-        int cx = x;
-        for (int s = 0; s < PositionChoice.MAX_SLOTS; s++) {
+        List<Saved> saved = places.saved();
+        int chosen = places.choice().slot();
+        List<Component> locks = places.slotLocks(op, kind, way);
+        int[][] at = ChipRows.place(IntStream.range(0, locks.size()).map(s -> PageDraw.chipWidth(slotLabel(s),
+                locks.get(s) != null)).toArray(), x, w, 0, CHIP_H);
+        for (int s = 0; s < locks.size(); s++) {
             Saved point = PositionChoice.saved(saved, s);
-            Component label = Component.translatable("gui.rotp_twoh.position.slot", s + 1);
+            Component lock = locks.get(s);
             int slot = s;
-            choice.slot(slot);
-            Component lock = lock(op, choice.requirement(way, kind, hereDimension()));
-            choice.slot(chosen);
-            int cw = PageDraw.chipWidth(label, lock != null);
-            if (cx + cw > x + w) {
-                break;
-            }
-            boolean over = ui.hover(cx, y, cw, CHIP_H);
-            PageDraw.filter(g, label, cx, y, cw, CHIP_H, slot == chosen, over, lock != null);
+            int cx = at[s][0];
+            int cy = y + at[s][1];
+            int cw = at[s][2];
+            PageDraw.filter(g, slotLabel(s), cx, cy, cw, CHIP_H, slot == chosen, ui.hover(cx, cy, cw, CHIP_H),
+                    lock != null);
             if (point != null) {
                 // a slot that holds a point is underlined
-                g.fill(cx + 3, y + CHIP_H - 2, cx + cw - 3, y + CHIP_H - 1, INK_SOFT);
+                g.fill(cx + 3, cy + CHIP_H - 2, cx + cw - 3, cy + CHIP_H - 1, INK_SOFT);
             }
-            ui.note(g, cx, y, cw, CHIP_H, point != null ? where(point)
-                    : Component.translatable("gui.rotp_twoh.position.slot.empty"), lock);
-            ui.hit(cx, y, cw, CHIP_H, () -> {
-                choice.slot(slot);
+            // an empty slot is the one without the underline
+            ui.note(g, cx, cy, cw, CHIP_H, point != null ? where(point) : null, lock);
+            ui.hit(cx, cy, cw, CHIP_H, () -> {
+                places.choice().slot(slot);
                 ui.sound();
             });
-            cx += cw + 2;
         }
-        y += CHIP_H + 2;
+        y += slotsHeight(w) + 2;
         Saved point = PositionChoice.saved(saved, chosen);
-        Component text = way == Way.SAVE_HERE
-                ? Component.translatable(point != null ? "gui.rotp_twoh.position.line.save_over"
-                        : "gui.rotp_twoh.position.line.save_here", chosen + 1)
-                : point != null ? Component.translatable("gui.rotp_twoh.position.line.go_back", where(point))
-                        : Component.translatable("gui.rotp_twoh.position.slot.empty");
-        PageDraw.fitText(g, text, x, y + 1, w, point == null && way == Way.GO_BACK ? ERROR : INK_SOFT);
+        if (way == Way.GO_BACK && point != null) {
+            PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.position.line.go_back", where(point)), x, y + 1, w,
+                    INK_SOFT);
+        }
     }
 
     /** A wheel slot's destination line (the Quick Write tab, the wheel), or null when the pin keeps the default. */
@@ -521,7 +431,7 @@ public final class PositionPicker {
         if (args.length > 0 && args[0] instanceof ResourceLocation dimension) {
             args[0] = dimensionName(dimension);
         }
-        return Component.translatable("gui.rotp_twoh.position.pinned." + p.key(), args);
+        return Component.translatable("gui.rotp_twoh.position." + p.key(), args);
     }
 
     static Component where(Saved point) {
@@ -532,25 +442,19 @@ public final class PositionPicker {
 
     private void seconds(GuiGraphics g, Page ui, TargetKind kind, int row, @Nullable OwModel.Page page, int x, int y,
             int w, int mouseX, int mouseY, float partialTick) {
-        List<Chip> chips = new ArrayList<>();
-        boolean any = false;
-        if (page != null) {
-            for (OwModel.MarkRow m : page.marks()) {
-                if (kind == TargetKind.MARK && m.row() == row) {
-                    continue;
-                }
-                any = true;
-                if (!PositionChoice.matches(find, m.name().getString(), m.type().toString())) {
-                    continue;
-                }
-                int target = m.row();
-                chips.add(new Chip(m.name(), m.row() == choice.second(), null, () -> choice.second(target)));
-            }
-        }
-        if (!any) {
-            PageDraw.fitText(g, Component.translatable("gui.rotp_twoh.position.line.no_second"), x, y + 1, w,
-                    INK_FAINT);
+        List<OwModel.MarkRow> others = others(page, kind, row);
+        // without one the refusal below the price says it
+        if (others.isEmpty()) {
             return;
+        }
+        List<Chip> chips = new ArrayList<>();
+        for (OwModel.MarkRow m : others) {
+            if (!PositionChoice.matches(find, m.name().getString(), m.type().toString())) {
+                continue;
+            }
+            int target = m.row();
+            chips.add(new Chip(m.name(), target == places.choice().second(), null,
+                    () -> places.choice().second(target)));
         }
         chipList(g, ui, "second", chips, x, y, w, mouseX, mouseY, partialTick);
     }

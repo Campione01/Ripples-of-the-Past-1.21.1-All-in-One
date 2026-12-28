@@ -8,6 +8,7 @@ import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.effect.MobEffect;
@@ -37,6 +38,7 @@ import rotp.addons.tusk.ability.TuskMountedAssaultAbility;
 import rotp.addons.tusk.ability.TuskAdvanceBarrageAbility;
 import rotp.addons.tusk.ability.TuskNailImpactAbility;
 import rotp.addons.tusk.ability.TuskNailModeAbility;
+import rotp.addons.tusk.ability.TuskBlockBarrageAbility;
 import rotp.addons.tusk.ability.TuskNailBarrageAbility;
 import rotp.addons.tusk.ability.TuskMountedBarrageAbility;
 import rotp.addons.tusk.ability.TuskMountedHeavyAbility;
@@ -47,6 +49,7 @@ import rotp.addons.tusk.ability.TuskHoleRecallAbility;
 import rotp.addons.tusk.ability.TuskNailAirSlashAbility;
 import rotp.addons.tusk.ability.TuskNailScratchAbility;
 import rotp.addons.tusk.ability.TuskNailShotAbility;
+import rotp.addons.tusk.ability.TuskOpenSpaceAbility;
 import rotp.addons.tusk.ability.TuskHeavyPunchAbility;
 import rotp.addons.tusk.ability.TuskPunchAbility;
 import rotp.addons.tusk.ability.TuskSelectActAbility;
@@ -75,7 +78,12 @@ import rotp.addons.tusk.network.TuskSpinVisualPayload;
 import rotp.addons.tusk.stand.TuskStandType;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.time.TuskTimeStop;
+import rotp.addons.tusk.overwrite.TuskOverwriteProvider;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.overwrite.OverwriteProviders;
+import rotp.core.api.power.AbilityRefusals;
+import rotp.core.api.stand.ManualControlBlocker;
+import rotp.core.api.stand.ManualControlBlockers;
 import rotp.core.api.timestop.TimeStopAwareness;
 import rotp.core.api.timestop.TimeStopAwarenessProviders;
 import rotp.core.api.timestop.TimeStopEntityMovementAuthorizers;
@@ -133,9 +141,11 @@ public final class TuskAddon {
     private static final String EXECUTION_ATTACK_NAME = "tusk_execution_attack";
     private static final String ADVANCE_BARRAGE_NAME = "tusk_advance_barrage";
     private static final String NAIL_IMPACT_NAME = "tusk_nail_impact";
+    private static final String BLOCK_BARRAGE_NAME = "tusk_block_barrage";
     private static final String NAIL_BARRAGE_NAME = "tusk_nail_barrage";
     private static final String MOUNTED_BARRAGE_NAME = "tusk_mounted_barrage";
     private static final String MOUNTED_HEAVY_NAME = "tusk_mounted_heavy";
+    public static final String OPEN_SPACE_NAME = "tusk_open_space";
 
     private static final DeferredRegister<AbilityType<?>> ABILITY_TYPES =
             DeferredRegister.create(JojoRegistries.ABILITY_TYPES_REG, MOD_ID);
@@ -267,12 +277,16 @@ public final class TuskAddon {
             ABILITY_TYPES.register(ADVANCE_BARRAGE_NAME, key -> new AbilityType<>(key, TuskAdvanceBarrageAbility::new));
     private static final DeferredHolder<AbilityType<?>, AbilityType<TuskNailImpactAbility>> NAIL_IMPACT =
             ABILITY_TYPES.register(NAIL_IMPACT_NAME, key -> new AbilityType<>(key, TuskNailImpactAbility::new));
+    private static final DeferredHolder<AbilityType<?>, AbilityType<TuskBlockBarrageAbility>> BLOCK_BARRAGE =
+            ABILITY_TYPES.register(BLOCK_BARRAGE_NAME, key -> new AbilityType<>(key, TuskBlockBarrageAbility::new));
     private static final DeferredHolder<AbilityType<?>, AbilityType<TuskNailBarrageAbility>> NAIL_BARRAGE =
             ABILITY_TYPES.register(NAIL_BARRAGE_NAME, key -> new AbilityType<>(key, TuskNailBarrageAbility::new));
     private static final DeferredHolder<AbilityType<?>, AbilityType<TuskMountedBarrageAbility>> MOUNTED_BARRAGE =
             ABILITY_TYPES.register(MOUNTED_BARRAGE_NAME, key -> new AbilityType<>(key, TuskMountedBarrageAbility::new));
     private static final DeferredHolder<AbilityType<?>, AbilityType<TuskMountedHeavyAbility>> MOUNTED_HEAVY =
             ABILITY_TYPES.register(MOUNTED_HEAVY_NAME, key -> new AbilityType<>(key, TuskMountedHeavyAbility::new));
+    private static final DeferredHolder<AbilityType<?>, AbilityType<TuskOpenSpaceAbility>> OPEN_SPACE =
+            ABILITY_TYPES.register(OPEN_SPACE_NAME, key -> new AbilityType<>(key, TuskOpenSpaceAbility::new));
 
     public static final DeferredHolder<MobEffect, InfiniteSpinEffect> INFINITE_SPIN =
             EFFECTS.register("infinite_spin", InfiniteSpinEffect::new);
@@ -296,6 +310,7 @@ public final class TuskAddon {
     public static final DeferredHolder<SoundEvent, SoundEvent> HOLE_MOVE = sound("hole_move");
     public static final DeferredHolder<SoundEvent, SoundEvent> HOLE_IMPACT = sound("hole_impact");
     public static final DeferredHolder<SoundEvent, SoundEvent> ACT1_CHARGE = sound("act1_charge");
+    public static final DeferredHolder<SoundEvent, SoundEvent> NAIL_RETURN = sound("nail_return");
     public static final DeferredHolder<SoundEvent, SoundEvent> ACT1_SHOOT = sound("act1_shoot");
     public static final DeferredHolder<SoundEvent, SoundEvent> TUSK_NAIL_LEAP = sound("tusk_nail_leap");
     public static final DeferredHolder<SoundEvent, SoundEvent> ACT1_SHOCKWAVE = sound("act1_shockwave");
@@ -346,11 +361,16 @@ public final class TuskAddon {
             throw new IllegalStateException("RotP Tusk requires the core's Stand nullification event (stand_nullification_v1).");
         }
 
-        TimeStopEntityMovementAuthorizers.register(id("act4_golden_spin"), TuskTimeStop::slow);
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_OVERWRITE_PROVIDERS_V1)) {
+            throw new IllegalStateException("RotP Tusk requires overwrite_providers_v1.");
+        }
+
+        TimeStopEntityMovementAuthorizers.register(id("act4_golden_spin"), TuskTimeStop::moves);
         TimeStopAwarenessProviders.register(id("act4_golden_spin"),
-                player -> TuskTimeStop.powered(player) ? TimeStopAwareness.SEE_ONLY : TimeStopAwareness.NONE);
+                player -> TuskTimeStop.goldenSight(player) ? TimeStopAwareness.SEE_ONLY : TimeStopAwareness.NONE);
         TimeStopViewProviders.register(TUSK.getId(), TuskAddon::isAct4User,
-                player -> TuskTimeStop.powered(player) && TuskTimeStop.frozen(player));
+                player -> TuskTimeStop.goldenSight(player) && TuskTimeStop.frozen(player)
+                        || TuskTimeStop.watchingExecution(player));
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         PARTICLE_TYPES.register(modEventBus);
@@ -367,8 +387,16 @@ public final class TuskAddon {
     }
 
     private static void setup(FMLCommonSetupEvent event) {
+        // A moving Stand normally accepts its frozen user's inputs. Execution advances on its own.
+        event.enqueueWork(() -> AbilityRefusals.register(id("execution_in_stopped_time"),
+                (ability, power, user) -> power instanceof StandPower && TuskTimeStop.watchingExecution(user)
+                        ? ConditionCheck.NEGATIVE : null, true));
+        event.enqueueWork(() -> ManualControlBlockers.register(id("act4_manual_control"), ManualControlBlocker.withMessage(
+                TuskEntity::blocksManualControl, Component.translatable("rotp_t.manual_control.act4_only"))));
         event.enqueueWork(TuskLoveTrain::initialize);
         event.enqueueWork(TuskHistoryParticipant::register);
+        event.enqueueWork(() -> OverwriteProviders.register(MOD_ID, TuskOverwriteProvider.HANDLER,
+                new TuskOverwriteProvider()));
     }
 
     public static ResourceLocation id(String path) {
@@ -473,10 +501,12 @@ public final class TuskAddon {
                 .addAbility(ADVANCE_BARRAGE_NAME, ADVANCE_BARRAGE)
                 .addAbility(NAIL_IMPACT_NAME, NAIL_IMPACT)
                 .addAbility(NAIL_BARRAGE_NAME, NAIL_BARRAGE)
+                .addAbility(BLOCK_BARRAGE_NAME, BLOCK_BARRAGE)
                 .addAbility(MOUNTED_BARRAGE_NAME, MOUNTED_BARRAGE)
                 .addAbility(MOUNTED_HEAVY_NAME, MOUNTED_HEAVY)
                 .addAbility(EXECUTION_NAME, EXECUTION)
-                .addAbility(EXECUTION_ATTACK_NAME, EXECUTION_ATTACK);
+                .addAbility(EXECUTION_ATTACK_NAME, EXECUTION_ATTACK)
+                .addAbility(OPEN_SPACE_NAME, OPEN_SPACE);
 
         moveset.makeControlScheme("hotbar")
                 .bind(TUSK_PUNCH_NAME, InputMethod.CLICK, InputKey.LMB)
@@ -494,6 +524,7 @@ public final class TuskAddon {
                 .addToHotbar(ADVANCE_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(MOUNTED_ASSAULT_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(EXECUTION_NAME, 0, InputMethod.CLICK)
+                .addToHotbar(OPEN_SPACE_NAME, 0, InputMethod.CLICK)
                 .addToHotbar(HOLE_CONTROL_NAME, 0, InputMethod.CLICK)
                 .addHotbarSlotVariation(HOLE_ENTER_NAME, HOLE_CONTROL_NAME, InputKey.Modifier.SHIFT, InputMethod.CLICK)
                 .addToHotbar(HOLE_RECALL_NAME, 0, InputMethod.CLICK)
@@ -532,6 +563,7 @@ public final class TuskAddon {
                 .addSkill(StandUnlockableSkill.startingAbility(ADVANCE_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(MOUNTED_ASSAULT_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(EXECUTION_NAME))
+                .addSkill(StandUnlockableSkill.startingAbility(OPEN_SPACE_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility("grab"))
                 .addSkill(StandUnlockableSkill.unlockableAbility("grab_throw", 100)
                         .withAbility("grab_punch", "grab_barrage", "grab_heavy_punch")

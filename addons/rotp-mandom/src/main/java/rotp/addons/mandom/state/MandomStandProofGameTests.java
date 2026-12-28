@@ -6,8 +6,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
+
+import javax.annotation.Nullable;
 
 import com.mojang.authlib.GameProfile;
+import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -17,18 +23,32 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Husk;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -41,6 +61,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.registries.RegisterEvent;
 import rotp.addons.mandom.MandomAddon;
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.PowerClass;
 
@@ -66,12 +87,7 @@ public final class MandomStandProofGameTests {
             batch = "mandom_stand_proof_pickup", timeoutTicks = 180)
     public static void standProofPickupStaysPresentWithoutRestoringItsOldDrop(GameTestHelper helper) {
         Scene scene = new Scene(helper);
-        FakePlayer player = new FakePlayer(scene.level, new GameProfile(UUID.randomUUID(), "MandomProof"));
-        player.setNoGravity(true);
-        player.setInvulnerable(true);
-        player.setPos(scene.at(1.5, 2, 3.5));
-        scene.level.addNewPlayer(player);
-        scene.entities.add(player.getUUID());
+        FakePlayer player = scene.player(scene.at(1.5, 2, 3.5));
 
         ItemStack pickedPart = part("picked up");
         ItemStack movedPart = part("inventory to Ender Chest");
@@ -168,6 +184,132 @@ public final class MandomStandProofGameTests {
         });
     }
 
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_stand_proof_hands", timeoutTicks = 180)
+    public static void aShieldThatChangedHandsWithAStandProofItemIsNotLost(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ItemStack shield = new ItemStack(Items.SHIELD);
+        ItemStack held = part("held");
+        FakePlayer player = scene.player(scene.at(1.5, 2, 3.5));
+        List<LivingEntity> holders = List.of(player, scene.spawn(EntityType.HUSK, scene.at(4.5, 2, 4.5)));
+        for (LivingEntity holder : holders) {
+            holder.setItemInHand(InteractionHand.MAIN_HAND, held.copy());
+            holder.setItemInHand(InteractionHand.OFF_HAND, shield.copy());
+        }
+
+        scene.rewindAfterSample(() -> {
+            for (LivingEntity holder : holders) {
+                ItemStack protectedStack = holder.getMainHandItem();
+                holder.setItemInHand(InteractionHand.MAIN_HAND, holder.getOffhandItem());
+                holder.setItemInHand(InteractionHand.OFF_HAND, protectedStack);
+            }
+        }, level -> {
+            for (LivingEntity holder : holders) {
+                helper.assertTrue(ItemStack.matches(holder.getMainHandItem(), shield)
+                                && ItemStack.matches(holder.getOffhandItem(), held),
+                        "Mandom left " + holder + " with " + holder.getMainHandItem() + " and " + holder.getOffhandItem());
+            }
+            helper.assertTrue(player.getInventory().countItem(Items.SHIELD) == 1
+                            && player.getInventory().countItem(held.getItem()) == 1,
+                    "Mandom copied a stack of the player's");
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_stand_proof_menu", timeoutTicks = 180)
+    public static void whatLayInTheGridOrOnTheCursorWhereAStandProofItemLiesNowIsNotLost(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ItemStack inGrid = part("grid");
+        ItemStack fromBag = part("bag to cursor");
+        ItemStack found = part("found since");
+        ItemStack shield = new ItemStack(Items.SHIELD);
+        ItemStack bread = new ItemStack(Items.BREAD, 3);
+        FakePlayer player = scene.player(scene.at(1.5, 2, 3.5));
+        player.inventoryMenu.getSlot(1).set(shield.copy());
+        player.inventoryMenu.getSlot(2).set(inGrid.copy());
+        player.getInventory().setItem(5, fromBag.copy());
+        player.containerMenu.setCarried(bread.copy());
+        FakePlayer laden = scene.player(scene.at(4.5, 2, 4.5));
+        for (int slot = 0; slot < laden.getInventory().items.size(); slot++) {
+            laden.getInventory().setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
+        }
+        laden.containerMenu.setCarried(bread.copy());
+
+        scene.rewindAfterSample(() -> {
+            player.inventoryMenu.getSlot(1).set(inGrid.copy());
+            player.inventoryMenu.getSlot(2).set(shield.copy());
+            player.getInventory().setItem(5, bread.copy());
+            player.containerMenu.setCarried(fromBag.copy());
+            laden.containerMenu.setCarried(found.copy());
+        }, level -> {
+            ItemStack first = player.inventoryMenu.getSlot(1).getItem();
+            ItemStack second = player.inventoryMenu.getSlot(2).getItem();
+            helper.assertTrue(ItemStack.matches(first, inGrid) && ItemStack.matches(second, shield),
+                    "Mandom left the grid with " + first + " and " + second);
+            helper.assertTrue(ItemStack.matches(player.containerMenu.getCarried(), fromBag)
+                            && player.getInventory().countItem(fromBag.getItem()) == 0
+                            && player.getInventory().countItem(Items.BREAD) == 3,
+                    "Mandom left " + player.containerMenu.getCarried() + " on the cursor and "
+                            + player.getInventory().countItem(Items.BREAD) + " bread in the bag");
+            List<ItemEntity> fallen = level.getEntitiesOfClass(ItemEntity.class, laden.getBoundingBox().inflate(1.0D));
+            helper.assertTrue(ItemStack.matches(laden.containerMenu.getCarried(), found)
+                            && laden.getInventory().countItem(Items.BREAD) == 0
+                            && fallen.size() == 1 && ItemStack.matches(fallen.getFirst().getItem(), bread),
+                    "Mandom left " + laden.containerMenu.getCarried() + " on the cursor of a full bag and " + fallen + " at its feet");
+        });
+    }
+
+    /** Out of a hand Anubis' sword is no item on the ground, but a thing of its own. */
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_stand_proof_sword", timeoutTicks = 180)
+    public static void aSwordThatIsNoItemOnTheGroundIsThereOnce(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        ServerPlayer owner = scene.connectedPlayer(scene.at(1.5, 2, 3.5));
+        ServerPlayer finder = scene.connectedPlayer(scene.at(6.5, 2, 3.5));
+        owner.setItemInHand(InteractionHand.MAIN_HAND, antiqueSword(scene.level, "thrown away", false));
+        Entity plain = scene.layDown(antiqueSword(scene.level, "taken up", false), scene.at(2.5, 2, 3.5));
+        Entity home = scene.layDown(antiqueSword(scene.level, "the spirit's", true), scene.at(5.5, 2, 3.5));
+
+        scene.rewindAfterSample(() -> {
+            owner.connection.handlePlayerAction(new ServerboundPlayerActionPacket(
+                    ServerboundPlayerActionPacket.Action.DROP_ITEM, BlockPos.ZERO, Direction.DOWN));
+            takeUp(owner, plain);
+            takeUp(finder, home);
+            scene.assertSwords("setup: the swords have not changed hands", owner, "taken up", finder, "the spirit's", "thrown away");
+        }, level -> scene.assertSwords("Mandom lost or doubled a sword, or left it where it was not then",
+                owner, "thrown away", finder, "the spirit's", "taken up"));
+    }
+
+    /** A sword of the Anubis add-on, as it is saved. Its spirit makes it proof against Stands, else it is a thing like any other. */
+    private static ItemStack antiqueSword(ServerLevel level, String name, boolean withSpirit) {
+        CompoundTag parts = new CompoundTag();
+        parts.putString("minecraft:custom_name", '"' + name + '"');
+        if (withSpirit) {
+            parts.put("rotp_anubis:dwelling", new CompoundTag());
+        }
+        CompoundTag saved = new CompoundTag();
+        saved.putString("id", "rotp_anubis:antique_sword");
+        saved.put("components", parts);
+        ItemStack sword = ItemStack.parseOptional(level.registryAccess(), saved);
+        if (sword.isEmpty() || StandProofItems.isProtected(sword) != withSpirit) {
+            throw new IllegalStateException("setup: Anubis is not in the test server, or its spirit alone does not make " + sword
+                    + " proof against Stands");
+        }
+        return sword;
+    }
+
+    /** By name. */
+    private static List<String> carried(ServerPlayer player) {
+        Inventory inventory = player.getInventory();
+        return IntStream.range(0, inventory.getContainerSize()).mapToObj(inventory::getItem).filter(stack -> !stack.isEmpty())
+                .map(stack -> stack.getHoverName().getString()).toList();
+    }
+
+    /** What the client of a player sends with the use button. */
+    private static void takeUp(ServerPlayer player, Entity lying) {
+        player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(lying, false, InteractionHand.MAIN_HAND));
+    }
+
     private static SimpleContainer backpack(Mob mob) {
         var backpack = mob.getData(ModDataAttachmentTypes.CREATURE_BACKPACK);
         backpack.resize(mob, 9);
@@ -233,6 +375,56 @@ public final class MandomStandProofGameTests {
             return entity;
         }
 
+        private FakePlayer player(Vec3 position) {
+            return enter(new FakePlayer(level, new GameProfile(UUID.randomUUID(), "MandomProof")), position);
+        }
+
+        /** Anubis' sword goes into no hand of a {@link FakePlayer}. */
+        private ServerPlayer connectedPlayer(Vec3 position) {
+            GameProfile profile = new GameProfile(UUID.randomUUID(), "MandomSword");
+            ServerPlayer player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault());
+            Connection connection = new Connection(PacketFlow.SERVERBOUND);
+            new EmbeddedChannel(connection);
+            new ServerGamePacketListenerImpl(level.getServer(), connection, player,
+                    CommonListenerCookie.createInitial(profile, false)) {
+                @Override
+                public void send(Packet<?> packet, @Nullable PacketSendListener listener) {}
+            };
+            return enter(player, position);
+        }
+
+        private <T extends ServerPlayer> T enter(T player, Vec3 position) {
+            player.setNoGravity(true);
+            player.setInvulnerable(true);
+            player.setPos(position);
+            level.addNewPlayer(player);
+            entities.add(player.getUUID());
+            return player;
+        }
+
+        private Entity layDown(ItemStack sword, Vec3 position) {
+            List<Entity> before = looseSwords();
+            level.addFreshEntity(new ItemEntity(level, position.x, position.y, position.z, sword, 0, 0, 0));
+            List<Entity> fallen = new ArrayList<>(looseSwords());
+            fallen.removeAll(before);
+            helper.assertTrue(fallen.size() == 1, "setup: the sword that fell does not lie there as a thing of its own");
+            fallen.getFirst().setNoGravity(true);
+            return fallen.getFirst();
+        }
+
+        private List<Entity> looseSwords() {
+            EntityType<?> loose = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse("rotp_anubis:loose_blade"));
+            return level.getEntities((Entity) null, area.inflate(16), entity -> entity.getType() == loose && entity.isAlive());
+        }
+
+        private void assertSwords(String otherwise, ServerPlayer first, String withFirst, ServerPlayer second, String withSecond,
+                String lying) {
+            List<String> loose = looseSwords().stream().map(sword -> sword.getName().getString()).toList();
+            helper.assertTrue(carried(first).equals(List.of(withFirst)) && carried(second).equals(List.of(withSecond))
+                            && loose.equals(List.of(lying)),
+                    otherwise + ": the owner has " + carried(first) + ", the finder " + carried(second) + ", and there lie " + loose);
+        }
+
         private ItemEntity drop(Vec3 position, ItemStack stack) {
             ItemEntity entity = new ItemEntity(level, position.x, position.y, position.z, stack, 0, 0, 0);
             entity.setNoGravity(true);
@@ -277,6 +469,7 @@ public final class MandomStandProofGameTests {
                     }
                 }
                 level.getEntitiesOfClass(ItemEntity.class, area).forEach(Entity::discard);
+                looseSwords().forEach(Entity::discard);
                 MandomRewindService.clear(level.getServer());
             }
             finally {

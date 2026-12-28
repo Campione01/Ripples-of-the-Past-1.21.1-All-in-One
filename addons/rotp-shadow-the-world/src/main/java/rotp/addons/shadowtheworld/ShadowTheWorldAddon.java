@@ -7,6 +7,7 @@ import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.timestop.TimeStopAudioContext;
 import rotp.core.api.timestop.TimeStopAudioDecision;
 import rotp.core.api.timestop.TimeStopBehaviorPolicies;
@@ -449,6 +450,8 @@ public final class ShadowTheWorldAddon {
                 ShadowTheWorldModEvents::buildCreativeTab);
         modEventBus.addListener(
                 ShadowTheWorldModEvents::commonSetup);
+        LivingHandUseBlockers.registerItemUse(id("night_ritual"),
+                (entity, hand) -> entity instanceof Player player && ShadowTheWorldGameEvents.isRitualLocked(player));
     }
 
     public static ResourceLocation id(String path) {

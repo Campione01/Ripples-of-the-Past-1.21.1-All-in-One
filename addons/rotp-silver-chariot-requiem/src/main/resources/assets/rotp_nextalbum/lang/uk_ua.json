@@ -1,0 +1,13 @@
+{
+  "stand.rotp_nextalbum.silver_chariot_requiem": "Silver Chariot Requiem",
+  "entity.rotp_nextalbum.silver_chariot_requiem": "Silver Chariot Requiem",
+  "rotp_nextalbum.ability.chariot_requiem_punch": "Удар",
+  "rotp_nextalbum.ability.chariot_requiem_barrage": "Серія Ударів",
+  "rotp_nextalbum.ability.chariot_requiem_heavy_punch": "Важкий Удар",
+  "rotp_nextalbum.ability.chariot_requiem_finisher_punch": "Фінальний удар",
+  "rotp_nextalbum.ability.chariot_requiem_block": "Блокувати",
+  "rotp_nextalbum.ability.chariot_requiem_aura": "Аура сну",
+  "rotp_nextalbum.ability.chariot_requiem_virus": "Запустити вірус",
+  "rotp_nextalbum.ability.chariot_requiem_stand_virus": "Запустити метеоритний вірус",
+  "rotp_nextalbum.ability.heavy_charged": "Заряджений сильний удар"
+}

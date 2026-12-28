@@ -13,7 +13,6 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
-import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.metallica.MetallicaAddon;
@@ -75,6 +74,20 @@ public class MetallicaKnifeThrowAbility
         }
 
         @Override
+        public void onSetPhase(ActionPhase newPhase) {
+            if (newPhase == ActionPhase.WINDUP && level() instanceof ServerLevel
+                    && ability instanceof MetallicaKnifeThrowAbility throwAbility) {
+                if (throwAbility.projectileCount == 1) {
+                    playStandSound(ModSoundEvents.KNIFE_THROW.get());
+                    playStandSound(MetallicaAddon.USER_KNIFE_THROW.get());
+                } else {
+                    playStandSound(ModSoundEvents.KNIVES_THROW.get());
+                    playStandSound(MetallicaAddon.USER_KNIVES_THROW.get());
+                }
+            }
+        }
+
+        @Override
         public void actionPerformStart() {
             if (!(level() instanceof ServerLevel level)
                     || !(ability
@@ -121,19 +134,6 @@ public class MetallicaKnifeThrowAbility
                     throwAbility.staminaCost,
                     false);
 
-            // 1.16 standSound(KNIFE_THROW / KNIVES_THROW): a stand sound the
-            // user hears too, which Player.playSound on the server leaves out.
-            if (throwAbility.projectileCount == 1) {
-                playStandSound(ModSoundEvents.KNIFE_THROW.get());
-                JojoModUtil.sayVoiceLine(
-                        user,
-                        MetallicaAddon.USER_KNIFE_THROW);
-            } else {
-                playStandSound(ModSoundEvents.KNIVES_THROW.get());
-                JojoModUtil.sayVoiceLine(
-                        user,
-                        MetallicaAddon.USER_KNIVES_THROW);
-            }
             throwAbility.setCooldownOnUse(power);
         }
 

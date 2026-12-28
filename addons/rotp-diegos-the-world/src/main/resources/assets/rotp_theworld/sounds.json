@@ -5,10 +5,6 @@
       "rotp_theworld:stand/the_world_summon_2"
     ]
   },
-  "the_world_muda": {
-    "subtitle": "jojo_ripples.subtitle.muda",
-    "sounds": []
-  },
   "the_world_muda_long": {
     "subtitle": "jojo_ripples.subtitle.muda",
     "sounds": [

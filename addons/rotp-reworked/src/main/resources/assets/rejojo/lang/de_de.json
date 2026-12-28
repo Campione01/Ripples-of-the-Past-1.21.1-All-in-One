@@ -1,0 +1,15 @@
+{
+  "action.rejojo.the_world_ts_blink_recovery": "Zeitbrecher-Rückkehr",
+  "action.rejojo.star_platinum_heavy_punch_ts": "Schnellschlag",
+  "action.rejojo.star_platinum_uppercut_ts": "Schnellaufwärtshaken",
+  "rejojo.ability.rejojo_the_world_ts_blink_recovery": "Zeitbrecher-Rückkehr",
+  "rejojo.ability.rejojo_star_platinum_heavy_punch_ts": "Schnellschlag",
+  "rejojo.ability.rejojo_star_platinum_uppercut_ts": "Schnellaufwärtshaken",
+  "effect.rejojo.slowburn": "Langsamer Brand",
+  "rejojo.config.enableNewTSIcons": "Stand-eigene Zeitstopp-Symbole",
+  "rejojo.config.enableTSResolve": "Zeitstopp-Entschlossenheitsbelohnungen",
+  "rejojo.configuration.title": "Ripples of the Past Reworked-Konfiguration",
+  "rejojo.configuration.Ripples of the Past Reworked": "Reworked",
+  "rejojo.config.enableTSResolve.tooltip": "Gewährt Entschlossenheit während und am Ende von The Worlds Zeitstopp.",
+  "rejojo.config.enableNewTSIcons.tooltip": "Nutzt eigene Zeitstopp-Symbole für Star Platinum und The World."
+}

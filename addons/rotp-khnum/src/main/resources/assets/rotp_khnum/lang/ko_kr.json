@@ -1,0 +1,21 @@
+{
+  "rotp_khnum.ability.khnum_disguise": "생물 변장",
+  "rotp_khnum.ability.khnum_disguise_disable": "생물 변장 해제",
+  "rotp_khnum.ability.khnum_disguise_player": "플레이어 변장",
+  "rotp_khnum.ability.khnum_disguise_player_disable": "플레이어 변장 해제",
+  "entity.rotp_khnum.khnum_controller": "크눔 신",
+  "stand.rotp_khnum.khnum": "크눔 신",
+  "rotp_khnum.disguise.search": "검색",
+  "rotp_khnum.configuration.title": "크눔 신",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml": "공통 설정",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml.title": "RotP 크눔 신 공통 설정",
+  "rotp_khnum.configuration.disguise": "변장",
+  "rotp_khnum.configuration.minimumEntityHeight": "변장 가능한 생물 최소 높이",
+  "rotp_khnum.configuration.maximumEntityHeight": "변장 가능한 생물 최대 높이",
+  "rotp_khnum.configuration.minimumEntityWidth": "변장 가능한 생물 최소 너비",
+  "rotp_khnum.configuration.maximumEntityWidth": "변장 가능한 생물 최대 너비",
+  "rotp_khnum.configuration.entityBlacklist": "생물 차단 목록",
+  "rotp_khnum.disguise.name": "플레이어 이름",
+  "rotp_khnum.disguise.name.invalid": "올바르지 않은 플레이어 이름",
+  "rotp_khnum.disguise.apply": "적용"
+}

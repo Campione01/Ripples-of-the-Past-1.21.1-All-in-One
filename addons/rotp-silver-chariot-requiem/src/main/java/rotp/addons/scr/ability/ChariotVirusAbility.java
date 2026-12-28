@@ -2,6 +2,7 @@ package rotp.addons.scr.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.AbilityId;
@@ -220,7 +221,7 @@ public final class ChariotVirusAbility
         Vec3 standPosition = stand.position();
         for (Entity entity : level.getEntities(
                 stand,
-                stand.getBoundingBox().inflate(RANGE),
+                stand.getBoundingBox().inflate(RANGE * StandUserSize.of(stand).moveSizeScale()),
                 entity -> {
                     Vec3 relative =
                             entity.position().subtract(standPosition);
@@ -284,7 +285,7 @@ public final class ChariotVirusAbility
                     (stand.getRandom().nextDouble() - 0.5D)
                             * (user.getBbWidth() + 1.0D));
             Vec3 particlePosition = userPosition.add(
-                    look.scale(2.0D)
+                    look.scale(2.0D * StandUserSize.of(stand).moveSizeScale())
                             .xRot((float) (
                                     (stand.getRandom().nextDouble()
                                             * 2.0D - 1.0D)

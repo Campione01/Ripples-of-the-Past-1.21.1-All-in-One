@@ -3,7 +3,7 @@
   "group": "physics",
   "handler": "tick_rate",
   "params": {},
-  "base_cost": 15,
+  "base_cost": 180,
   "scopes": ["dimension"],
   "forms": ["inscribed", "held"],
   "wave": 3

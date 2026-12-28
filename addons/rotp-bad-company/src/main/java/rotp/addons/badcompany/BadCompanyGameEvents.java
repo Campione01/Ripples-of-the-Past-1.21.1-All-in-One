@@ -4,17 +4,30 @@ import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.badcompany.entity.BadCompanyStandEntity;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameRules;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 @EventBusSubscriber(modid = BadCompanyAddon.MOD_ID)
 public final class BadCompanyGameEvents {
     private BadCompanyGameEvents() {}
+
+    @SubscribeEvent
+    public static void syncMissileRule(PlayerTickEvent.Post event) {
+        if (event.getEntity() instanceof ServerPlayer owner && hasBadCompany(owner)) {
+            boolean allowed = owner.level().getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING);
+            if (owner.getData(BadCompanyAddon.MISSILE_MODE_ALLOWED) != allowed) {
+                owner.setData(BadCompanyAddon.MISSILE_MODE_ALLOWED, allowed);
+            }
+        }
+    }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {

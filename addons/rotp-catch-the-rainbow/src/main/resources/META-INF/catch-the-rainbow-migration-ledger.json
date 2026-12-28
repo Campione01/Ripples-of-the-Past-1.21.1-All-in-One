@@ -124,7 +124,7 @@
       "legacy_source": "com/archlunatic/rotp_ctr/init/InitSounds.java",
       "status": "rebuilt",
       "current_owner": "CatchTheRainbowAddon.java",
-      "note": "Eleven base events and seven core OST suffix registrations."
+      "note": "Eleven base events. The unattached OST list is omitted."
     },
     {
       "legacy_source": "com/archlunatic/rotp_ctr/init/InitStands.java",
@@ -271,7 +271,7 @@
   "source_artifact_gaps": [
     {
       "surface": "catch_the_rainbow_ost audio",
-      "impact": "The legacy registration surface is preserved, but the source JAR contains no corresponding audio asset.",
+      "impact": "The donor installed an OST hook without audio. The port has no binding for the list.",
       "action": "Do not fabricate copyrighted or unauthoritative audio."
     },
     {

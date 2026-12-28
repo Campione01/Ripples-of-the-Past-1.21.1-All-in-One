@@ -1,0 +1,15 @@
+{
+  "action.rejojo.the_world_ts_blink_recovery": "Retour Briseur de temps",
+  "action.rejojo.star_platinum_heavy_punch_ts": "Coup rapide",
+  "action.rejojo.star_platinum_uppercut_ts": "Uppercut rapide",
+  "rejojo.ability.rejojo_the_world_ts_blink_recovery": "Retour Briseur de temps",
+  "rejojo.ability.rejojo_star_platinum_heavy_punch_ts": "Coup rapide",
+  "rejojo.ability.rejojo_star_platinum_uppercut_ts": "Uppercut rapide",
+  "effect.rejojo.slowburn": "Brûlure lente",
+  "rejojo.config.enableNewTSIcons": "Icônes d'Arrêt du temps par Stand",
+  "rejojo.config.enableTSResolve": "Récompenses de Détermination (Arrêt du temps)",
+  "rejojo.configuration.title": "Configuration Ripples of the Past Reworked",
+  "rejojo.configuration.Ripples of the Past Reworked": "Paramètres Reworked",
+  "rejojo.config.enableTSResolve.tooltip": "Octroie de la Détermination pendant et à la fin de l'Arrêt du temps de The World.",
+  "rejojo.config.enableNewTSIcons.tooltip": "Utilise des icônes d'Arrêt du temps distinctes pour Star Platinum et The World."
+}

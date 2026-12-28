@@ -125,7 +125,7 @@ public final class TuskMountedHeavyAbility extends StandEntityHeavyPunchAbility 
 
             // The core's Stand hit path bypasses the vanilla hurt cooldown.
             Vec3 soundPos = target.getBoundingBox().getCenter();
-            Entity hitEntity = TuskMultipartTargets.hitEntity(target);
+            Entity hitEntity = TuskMultipartTargets.dragonHeadOrFirstBodyPart(target);
             boolean hurt = standEntityAttack(stand, hitEntity, source,
                     StandStatFormulas.getHeavyAttackDamage(stand.getAttackDamage()));
             if (hurt) {

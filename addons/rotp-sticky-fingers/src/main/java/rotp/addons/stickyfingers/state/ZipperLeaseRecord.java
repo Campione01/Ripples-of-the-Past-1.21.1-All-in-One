@@ -4,6 +4,12 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import rotp.core.util.mod.LogOnce;
+import net.minecraft.ResourceLocationException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -21,6 +27,7 @@ public record ZipperLeaseRecord(
         @Nullable ZipperCloseReason closeReason,
         long closeRequestedAt,
         @Nullable BlockPos linkedPosition) {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final String LEASE_ID_TAG = "LeaseId";
     private static final String OWNER_ID_TAG = "OwnerId";
     private static final String DIMENSION_TAG = "Dimension";
@@ -117,6 +124,23 @@ public record ZipperLeaseRecord(
                 linkedPosition);
     }
 
+    /** For the list of closed leases: what was in the block is there again or lies there. */
+    ZipperLeaseRecord withoutContents() {
+        return new ZipperLeaseRecord(
+                leaseId,
+                ownerId,
+                dimension,
+                position,
+                createdAt,
+                expiresAt,
+                open,
+                originalState,
+                null,
+                closeReason,
+                closeRequestedAt,
+                linkedPosition);
+    }
+
     public CompoundTag toNbt() {
         CompoundTag tag = new CompoundTag();
         tag.putUUID(LEASE_ID_TAG, leaseId);
@@ -144,7 +168,7 @@ public record ZipperLeaseRecord(
         return tag;
     }
 
-    @Nullable
+    /** Throws an IllegalArgumentException for a record without its place, its owner or its block. */
     public static ZipperLeaseRecord fromNbt(CompoundTag tag) {
         if (!tag.hasUUID(LEASE_ID_TAG)
                 || !tag.hasUUID(OWNER_ID_TAG)
@@ -153,13 +177,11 @@ public record ZipperLeaseRecord(
                 || !tag.contains(CREATED_AT_TAG)
                 || !tag.contains(EXPIRES_AT_TAG)
                 || !tag.contains(ORIGINAL_STATE_TAG)) {
-            return null;
+            throw new IllegalArgumentException(
+                    "A saved zipper lease lacks a part of itself.");
         }
         try {
-            ZipperCloseReason reason = tag.contains(CLOSE_REASON_TAG)
-                    ? ZipperCloseReason.valueOf(
-                            tag.getString(CLOSE_REASON_TAG))
-                    : null;
+            ZipperCloseReason reason = readCloseReason(tag);
             return new ZipperLeaseRecord(
                     tag.getUUID(LEASE_ID_TAG),
                     tag.getUUID(OWNER_ID_TAG),
@@ -182,8 +204,24 @@ public record ZipperLeaseRecord(
                             ? BlockPos.of(
                                     tag.getLong(LINKED_POSITION_TAG))
                             : null);
-        } catch (IllegalArgumentException exception) {
+        } catch (ResourceLocationException exception) {
+            throw new IllegalArgumentException(exception);
+        }
+    }
+
+    @Nullable
+    private static ZipperCloseReason readCloseReason(CompoundTag tag) {
+        if (!tag.contains(CLOSE_REASON_TAG)) {
             return null;
+        }
+        String name = tag.getString(CLOSE_REASON_TAG);
+        try {
+            return ZipperCloseReason.valueOf(name);
+        } catch (IllegalArgumentException unknown) {
+            // Any reason closes it, and the block under it comes back.
+            LogOnce.warn(LOGGER, name,
+                    "Unknown reason {} for closing a saved zipper; it closes as after a restart", name);
+            return ZipperCloseReason.SERVER_RESTART;
         }
     }
 }

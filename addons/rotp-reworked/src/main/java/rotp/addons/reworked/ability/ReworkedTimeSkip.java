@@ -239,7 +239,7 @@ final class ReworkedTimeSkip {
         }
         ActionTarget target = blinkTarget.resolveEntityId(stand.level());
         if (target.getType() == ActionTarget.TargetType.ENTITY) {
-            Entity entity = target.getMainEntity();
+            Entity entity = target.getEntity();
             return entity != null
                             && StandEntityPunchAbility.canStandHit(
                                     stand, entity)

@@ -182,11 +182,9 @@ public final class D4CMisfortuneFriendGameTests {
             PlayerTeam team = team(level, user, mate);
             try {
                 registerBondProvider();
-                Husk own = mob(h, EntityType.HUSK, 2.0D);
-                own.getPersistentData().putUUID(BOND, user.getUUID());
+                Husk own = mob(h, EntityType.HUSK, 2.0D, user.getUUID());
                 // the core's relation alone spares it: a teammate's creature is neither the user's nor his ally
-                Husk matesCreature = mob(h, EntityType.HUSK, 3.0D);
-                matesCreature.getPersistentData().putUUID(BOND, mate.getUUID());
+                Husk matesCreature = mob(h, EntityType.HUSK, 3.0D, mate.getUUID());
                 Husk wild = mob(h, EntityType.HUSK, 4.0D);
                 List<LivingEntity> chosen = misfortunes(level, user, user, own, matesCreature, wild);
                 h.assertTrue(chosen.stream().allMatch(c -> c == wild), "The misfortune went to " + names(chosen, wild)
@@ -228,6 +226,10 @@ public final class D4CMisfortuneFriendGameTests {
     }
 
     private static <T extends Mob> T mob(GameTestHelper helper, EntityType<T> type, double x) {
+        return mob(helper, type, x, null);
+    }
+
+    private static <T extends Mob> T mob(GameTestHelper helper, EntityType<T> type, double x, UUID owner) {
         T mob = type.create(helper.getLevel());
         helper.assertTrue(mob != null, "fixture: no " + type);
         mob.setNoAi(true);
@@ -235,6 +237,8 @@ public final class D4CMisfortuneFriendGameTests {
         mob.setPersistenceRequired();
         Vec3 at = helper.absoluteVec(new Vec3(1.5D + x, 2.0D, 3.5D));
         mob.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        // Stand-Bearing Creatures reads and caches the bond during the join event.
+        if (owner != null) mob.getPersistentData().putUUID(BOND, owner);
         helper.assertTrue(helper.getLevel().addFreshEntity(mob), "fixture: the " + type + " could not join");
         SPAWNED.add(mob);
         return mob;

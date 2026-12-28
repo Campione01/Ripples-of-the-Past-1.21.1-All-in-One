@@ -1,0 +1,10 @@
+{
+  "tomb_of_the_boom_summon": {
+    "subtitle": "rotp_tomboftheboom.subtitle.summon",
+    "sounds": ["rotp_tomboftheboom:tomb_of_the_boom/summon"]
+  },
+  "tomb_of_the_boom_unsummon": {
+    "subtitle": "rotp_tomboftheboom.subtitle.unsummon",
+    "sounds": ["rotp_tomboftheboom:tomb_of_the_boom/unsummon"]
+  }
+}

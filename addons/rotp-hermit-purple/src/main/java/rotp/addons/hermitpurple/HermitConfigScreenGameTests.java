@@ -79,8 +79,8 @@ public final class HermitConfigScreenGameTests {
             collect(spec, spec.getValues(), spec.getSpec(),
                     List.of(), keys);
         }
-        helper.assertTrue(keys.size() == 14,
-                "the Hermit Purple config screen shows 14 named texts, found "
+        helper.assertTrue(keys.size() == 9,
+                "the Hermit Purple config screen shows 9 named texts, found "
                         + keys);
         return keys;
     }
@@ -103,9 +103,6 @@ public final class HermitConfigScreenGameTests {
                         ? value.getTranslationKey()
                         : NAMESPACE + ".configuration." + key;
                 keys.add(name);
-                if (value.getRange() != null || hasComment(value.getComment())) {
-                    keys.add(name + ".tooltip");
-                }
             }
             else if (raw instanceof UnmodifiableConfig section
                     && node instanceof UnmodifiableConfig sectionSpec) {
@@ -116,12 +113,6 @@ public final class HermitConfigScreenGameTests {
                 collect(spec, section, sectionSpec, at, keys);
             }
         }
-    }
-
-    // Without a .tooltip key the screen shows the comment as the tooltip, and
-    // the builder's own "Default:" / "Range:" lines are English in every locale.
-    private static boolean hasComment(String comment) {
-        return comment != null && !comment.isBlank();
     }
 
     private static JsonObject language(String language) {

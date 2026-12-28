@@ -4,6 +4,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 import rotp.core.api.fate.FateLedger;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.api.temporal.TemporalSuspensionInvalidationEvent;
 import rotp.core.api.time.event.TimeEraseStartEvent;
@@ -165,11 +166,15 @@ public final class KingCrimsonGameEvents {
     @SubscribeEvent
     public static void onThrownFireChargeDetonate(ExplosionEvent.Detonate event) {
         Entity fireball = event.getExplosion().getDirectSourceEntity();
-        if (KingCrimsonProjectileThrowAbility.isStandThrownFireCharge(fireball)
-                && !JojoModUtil.breakingBlocksEnabled(event.getLevel(),
-                        fireball instanceof Projectile thrown && thrown.getOwner() instanceof LivingEntity thrower
-                                ? thrower : null)) {
+        if (!KingCrimsonProjectileThrowAbility.isStandThrownFireCharge(fireball)) {
+            return;
+        }
+        LivingEntity owner = fireball instanceof Projectile thrown && thrown.getOwner() instanceof LivingEntity thrower
+                ? thrower : null;
+        if (!JojoModUtil.breakingBlocksEnabled(event.getLevel(), owner)) {
             event.getExplosion().clearToBlow();
+        } else if (owner != null && event.getLevel() instanceof ServerLevel) {
+            StandBlockBreaking.attribute(event.getExplosion(), owner);
         }
     }
 

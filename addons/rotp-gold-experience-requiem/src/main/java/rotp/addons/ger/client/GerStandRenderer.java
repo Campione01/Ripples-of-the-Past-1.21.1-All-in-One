@@ -9,12 +9,14 @@ import rotp.core.core.JojoMod;
 import rotp.core.util.objects_java.LazyNullable;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
+import rotp.addons.ger.client.evolution.EvolutionPicture;
 import rotp.addons.ger.entity.GerStandEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 
 public final class GerStandRenderer extends StandEntityRenderer<
         GerStandEntity,
@@ -58,6 +60,27 @@ public final class GerStandRenderer extends StandEntityRenderer<
         return texture(getStandSkin(entity));
     }
 
+    /** Coming out of an evolution she keeps the look its picture had until the server has put it on her. */
+    @Override
+    public StandSkin getStandSkin(GerStandEntity entity) {
+        StandSkin pictured = entity.getStandSkin().isEmpty() ? EvolutionPicture.lookOf(entity) : null;
+        return pictured != null ? pictured : super.getStandSkin(entity);
+    }
+
+    /** Nor does she flash white, as a Stand does that is summoned: she has been there. */
+    @Override
+    protected float getWhiteOverlayProgress(GerStandEntity entity, float partialTick) {
+        return EvolutionPicture.comesOutOfIt(entity) ? 0.0F : super.getWhiteOverlayProgress(entity, partialTick);
+    }
+
+    @Override
+    public Vec3 getRenderOffset(
+            GerStandEntity entity,
+            float partialTicks) {
+        return super.getRenderOffset(entity, partialTicks)
+                .add(EvolutionPicture.shiftOf(entity, partialTicks));
+    }
+
     @Override
     public void doRender(
             GerStandEntity entity,
@@ -94,7 +117,11 @@ public final class GerStandRenderer extends StandEntityRenderer<
         }
     }
 
-    private static ResourceLocation texture(StandSkin skin) {
+    /**
+     * Requiem's picture in this look: it does not lie where the core looks for a Stand's, so
+     * {@code skin.getStandTexture} does not find it. Render thread.
+     */
+    public static ResourceLocation texture(StandSkin skin) {
         return skin != null
                 ? skin.getTexture(DONOR_TEXTURE, DONOR_TEXTURE)
                 : DONOR_TEXTURE;

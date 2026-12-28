@@ -2,6 +2,7 @@ package rotp.addons.greenday.entity;
 
 import java.util.UUID;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
@@ -40,6 +41,11 @@ public final class GreenDayStandEntity extends StandEntity {
 
     @Override
     public double getMaxRange() {
+        return getUnscaledMaxRange() * StandUserSize.of(this).rangeScale();
+    }
+
+    @Override
+    public double getUnscaledMaxRange() {
         return 5.3D;
     }
 
@@ -63,7 +69,7 @@ public final class GreenDayStandEntity extends StandEntity {
                 level.getEntitiesOfClass(
                         LivingEntity.class,
                         owner.getBoundingBox().inflate(
-                                MOLD_FIELD_RANGE),
+                                MOLD_FIELD_RANGE * StandUserSize.stand(owner).rangeScale()),
                         target -> target != owner
                                 && target.isAlive()
                                 && !(target

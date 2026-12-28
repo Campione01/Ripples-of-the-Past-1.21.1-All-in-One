@@ -1,6 +1,9 @@
 package rotp.addons.stickyfingers.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_misc.VanillaHudSprites;
 import rotp.core.mixin.entity_like_player.puppetcontrol.client.GuiAccessor;
 import com.mojang.blaze3d.platform.Lighting;
@@ -22,9 +25,11 @@ import org.joml.Quaternionf;
  * The 1.16 {@code ClientEvents.renderCarriedBodyPartSlot}: while the player carries a detached body part
  * (it rides the player), an off-hand style slot frame is drawn at the off-hand position and the part is rendered
  * inside it (yaw -120, scale 12). 1.16 drew the frame before the hotbar at blit offset -90, so an item really held in
- * the off hand stays on top of it; the frame is therefore its own layer below the hotbar, the model one above it.
+ * the off hand stays on top of it; the frame is therefore its own layer below the hotbar, the model one above it. Both
+ * place the same element of the core's HUD layout with the same box, so they move together.
  */
 public final class StickyFingersCarriedPartHud implements LayeredDraw.Layer {
+    public static final String ID = "rotp_stfn:carried_part";
     private static final float ENTITY_SCALE = 12.0F;
     private static final float ENTITY_YAW = -120.0F;
 
@@ -63,17 +68,51 @@ public final class StickyFingersCarriedPartHud implements LayeredDraw.Layer {
         int screenHeight = graphics.guiHeight();
         int halfWidth = graphics.guiWidth() / 2;
         int frameY = screenHeight - 23;
-        if (!frame) {
-            int slotX = offHand == HumanoidArm.LEFT ? halfWidth - 91 - 14 : halfWidth + 91 + 15;
-            int slotY = screenHeight - 9;
-            // 1.16 drew the slot's model at partial tick 1.0
-            renderEntity(graphics, slotX - 3, slotY - 1, carried, 1.0F);
-            return;
+        try (Placement p = HudLayout.place(graphics, ID, slot(halfWidth, frameY, offHand == HumanoidArm.LEFT))) {
+            if (!p.shown()) {
+                return;
+            }
+            if (!frame) {
+                int slotX = offHand == HumanoidArm.LEFT ? halfWidth - 91 - 14 : halfWidth + 91 + 15;
+                int slotY = screenHeight - 9;
+                // 1.16 drew the slot's model at partial tick 1.0
+                renderEntity(graphics, slotX - 3, slotY - 1, carried, 1.0F);
+                return;
+            }
+            drawFrame(graphics, halfWidth, frameY, offHand == HumanoidArm.LEFT);
         }
+    }
+
+    /** The off-hand slot's frame, on the off hand's side of the hotbar. */
+    public static HudBox slot(int halfWidth, int frameY, boolean leftSide) {
+        return leftSide ? new HudBox(halfWidth - 91 - 29, frameY, 29, 24) : new HudBox(halfWidth + 91, frameY, 29, 24);
+    }
+
+    public static boolean shown() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options.hideGui || mc.player == null || mc.player.isSpectator()) {
+            return false;
+        }
+        for (Entity passenger : mc.player.getPassengers()) {
+            if (passenger instanceof DetachedBodyPartEntity part && part.isCarried()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The empty frame, where the editor shows the slot. */
+    public static void preview(GuiGraphics graphics, HudBox box) {
+        Minecraft mc = Minecraft.getInstance();
+        VanillaHudSprites.cacheSpritePaths((GuiAccessor) mc.gui);
+        drawFrame(graphics, graphics.guiWidth() / 2, box.y(), box.x() < graphics.guiWidth() / 2);
+    }
+
+    private static void drawFrame(GuiGraphics graphics, int halfWidth, int frameY, boolean leftSide) {
         // the vanilla slot frame is semi-transparent inside; the vanilla hotbar draws it with blending on
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        if (offHand == HumanoidArm.LEFT) {
+        if (leftSide) {
             graphics.blitSprite(
                     VanillaHudSprites.HOTBAR_OFFHAND_LEFT_SPRITE, halfWidth - 91 - 29, frameY, 29, 24);
         }

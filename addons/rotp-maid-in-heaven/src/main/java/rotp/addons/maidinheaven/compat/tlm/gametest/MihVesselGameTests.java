@@ -15,6 +15,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -26,6 +27,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CConfig;
@@ -35,6 +37,7 @@ import rotp.addons.d4c.D4CSaintCorpse;
 import rotp.addons.d4c.ability.D4CPhase2BAbility.Mode;
 import rotp.addons.d4c.api.D4CLoveTrainVessel;
 import rotp.addons.d4c.api.D4CLoveTrainVessel.Reason;
+import rotp.addons.d4c.network.AllowCompanionVesselPayload;
 import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.compat.tlm.MihBackpackMenu;
@@ -181,10 +184,10 @@ public final class MihVesselGameTests {
             helper.assertTrue(D4CLoveTrainVessel.canServe(scene.maid, scene.owner).reason() == Reason.NOT_ALLOWED
                     && !scene.execute(Mode.LOVE_TRAIN), "D4C accepted a maid who had not been allowed");
             MihPanelMenu panel = new MihPanelMenu(22, scene.owner.getInventory(), scene.maid.getId());
-            scene.owner.actionBar.clear();
             helper.assertTrue(panel.clickMenuButton(scene.owner, VESSEL_BUTTON) && D4CLoveTrainVessel.isAllowed(scene.maid),
                     "The owner's panel did not allow vessel duty");
-            scene.assertReason(Reason.OK);
+            Reason reason = D4CLoveTrainVessel.canServe(scene.maid, scene.owner).reason();
+            helper.assertTrue(reason == Reason.OK, "The allowed maid cannot serve: " + reason);
             helper.assertFalse(D4CLoveTrainVessel.isCarrying(scene.maid), "The allow command started Love Train");
             helper.assertTrue(scene.execute(Mode.LOVE_TRAIN) && D4CLoveTrainVessel.isCarrying(scene.maid),
                     "D4C could not start after the maid was allowed");
@@ -193,6 +196,60 @@ public final class MihVesselGameTests {
             scene.end();
             helper.assertFalse(scene.execute(Mode.LOVE_TRAIN), "D4C bound the maid again after she was disallowed");
         });
+    }
+
+    // Ticket to Ride is her own Stand, so she has neither the job nor its panel: her corpse figure is where she is allowed
+    @GameTest(template = "empty", templateNamespace = MOD, batch = BATCH)
+    public static void aMaidWithoutTheJobIsAllowedOnHerCorpseFigure(GameTestHelper helper) {
+        if (!loveTrainInstalled()) {
+            vesselStaysOff(helper);
+            return;
+        }
+        boolean previous = D4CConfig.LOVE_TRAIN_MANGA_MODE.get();
+        D4CConfig.LOVE_TRAIN_MANGA_MODE.set(true);
+        Recorder owner = recorder(helper, "figure-owner", OWNER_AT);
+        Recorder other = recorder(helper, "figure-guest", OWNER_AT);
+        EntityMaid maid = maid(helper, owner, MAID_AT, true);
+        try {
+            give(owner, D4CAddon.D4C.getId());
+            give(maid, TICKET);
+            owner.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+            helper.assertTrue(maid.getTask() != MihTask.INSTANCE && D4CLoveTrainVessel.openCorpsePanel(owner, maid),
+                    "Her owner cannot open the figure of a maid without the job");
+            allow(other, maid, true);
+            helper.assertTrue(D4CLoveTrainVessel.canServe(maid, owner).reason() == Reason.NOT_ALLOWED
+                    && !loveTrain(helper, owner), "She serves although her owner never allowed it");
+            allow(owner, maid, true);
+            helper.assertTrue(loveTrain(helper, owner) && D4CLoveTrainVessel.isCarrying(maid),
+                    "Love Train did not start on the maid her owner allowed: "
+                            + D4CLoveTrainVessel.canServe(maid, owner).reason());
+            helper.assertTrue(D4CPhase2BService.execute(Mode.LOVE_TRAIN_DEACTIVATE, helper.getLevel(), owner),
+                    "D4C did not release the maid");
+            allow(owner, maid, false);
+            helper.assertTrue(D4CLoveTrainVessel.canServe(maid, owner).reason() == Reason.NOT_ALLOWED
+                    && !loveTrain(helper, owner), "She still serves after her owner withdrew the permission");
+        }
+        finally {
+            if (owner.hasEffect(D4CAddon.LOVE_TRAIN)) {
+                D4CPhase2BService.execute(Mode.LOVE_TRAIN_DEACTIVATE, helper.getLevel(), owner);
+            }
+            maid.discard();
+            owner.getInventory().clearContent();
+            clearStand(owner);
+            disconnect(owner);
+            disconnect(other);
+            D4CConfig.LOVE_TRAIN_MANGA_MODE.set(previous);
+        }
+        helper.succeed();
+    }
+
+    private static void allow(Recorder from, EntityMaid maid, boolean allowed) {
+        NetworkRegistry.handleModdedPayload(from.connection,
+                new ServerboundCustomPayloadPacket(new AllowCompanionVesselPayload(maid.getUUID(), allowed)));
+    }
+
+    private static boolean loveTrain(GameTestHelper helper, Recorder user) {
+        return D4CPhase2BService.execute(Mode.LOVE_TRAIN, helper.getLevel(), user);
     }
 
     @GameTest(template = "empty", templateNamespace = MOD, batch = BATCH)
@@ -559,10 +616,6 @@ public final class MihVesselGameTests {
         void end() {
             helper.assertTrue(execute(Mode.LOVE_TRAIN_DEACTIVATE) && !D4CLoveTrainVessel.isCarrying(maid),
                     "D4C did not release the maid");
-        }
-
-        void assertReason(Reason reason) {
-            helper.assertTrue(owner.actionBar.contains(reason.langKey()), "The owner did not receive the D4C reason " + reason);
         }
 
         void assertLockedDisc() {

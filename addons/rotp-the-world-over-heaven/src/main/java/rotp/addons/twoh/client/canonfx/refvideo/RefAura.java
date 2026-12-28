@@ -110,6 +110,15 @@ public final class RefAura {
         return (int) Math.rint(TONGUES * Math.min(1.4, Math.max(0.8, h / 1.8)));
     }
 
+    private static double tonguePhase(int k) {
+        return ((k * GOLDEN + 0.13) % 1.0) * TONGUE_PERIOD;
+    }
+
+    /** The how manieth tongue a slot has at t: each has numbers of its own. */
+    public static long tongueCount(int k, double t) {
+        return (long) Math.floor((t + tonguePhase(k)) / TONGUE_PERIOD);
+    }
+
     /** The live tongues of one body at t (ticks with the partial tick), oldest first. */
     public static List<Tongue> tongues(long seed, double t, double h, double w, boolean armament) {
         int slots = tongueSlots(h);
@@ -118,8 +127,8 @@ public final class RefAura {
         double ry = 0.42 * h + (armament ? ARMAMENT_OUT : 0.0);
         List<Tongue> out = new ArrayList<>(slots);
         for (int k = 0; k < slots; k++) {
-            double ph = ((k * GOLDEN + 0.13) % 1.0) * TONGUE_PERIOD;
-            long c = (long) Math.floor((t + ph) / TONGUE_PERIOD);
+            double ph = tonguePhase(k);
+            long c = tongueCount(k, t);
             double a = t + ph - c * TONGUE_PERIOD;
             CanonRandom r = RefSeeds.random(seed, 11, k, c);
             double[] u = new double[6];
@@ -254,9 +263,10 @@ public final class RefAura {
         return out;
     }
 
-    public static Long2IntLinkedOpenHashMap shardTexels(Shard sh, double density) {
-        Long2IntLinkedOpenHashMap out = new Long2IntLinkedOpenHashMap();
+    /** A shard's cells (right, up) from its place, turned as it is; the first is the one that may be lighter. */
+    public static int[][] shardCells(Shard sh) {
         int[][] shape = SHARD_SHAPES[sh.shape()];
+        int[][] out = new int[shape.length][];
         for (int idx = 0; idx < shape.length; idx++) {
             int a = shape[idx][0];
             int b = shape[idx][1];
@@ -265,10 +275,20 @@ public final class RefAura {
                 b = a;
                 a = na;
             }
-            if (!RefSeeds.kept(a, b, density * sh.fade())) {
-                continue;
+            out[idx] = new int[] {a, b};
+        }
+        return out;
+    }
+
+    public static Long2IntLinkedOpenHashMap shardTexels(Shard sh, double density) {
+        Long2IntLinkedOpenHashMap out = new Long2IntLinkedOpenHashMap();
+        int[][] cells = shardCells(sh);
+        for (int idx = 0; idx < cells.length; idx++) {
+            int a = cells[idx][0];
+            int b = cells[idx][1];
+            if (RefSeeds.kept(a, b, density * sh.fade())) {
+                out.put(MarkCracks.pack(a, b), idx == 0 && sh.hi() ? LITE : INK);
             }
-            out.put(MarkCracks.pack(a, b), idx == 0 && sh.hi() ? LITE : INK);
         }
         return out;
     }

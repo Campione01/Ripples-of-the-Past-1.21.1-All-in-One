@@ -1,0 +1,34 @@
+{
+  "enabled": true,
+  "handler": "external",
+  "wave": 2,
+  "kind": "event",
+  "group": "item",
+  "category": "item",
+  "targets": [
+    "item_entity",
+    "mob"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 3,
+  "options": [
+    "appearance",
+    "restore"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_sbr_extras:equipment_snapshot",
+    "version": 1,
+    "option_costs": {
+      "appearance": 3,
+      "restore": 4
+    },
+    "option_intents": {
+      "appearance": "neutral",
+      "restore": "beneficial"
+    }
+  },
+  "voice": "release",
+  "realm_price": "none"
+}

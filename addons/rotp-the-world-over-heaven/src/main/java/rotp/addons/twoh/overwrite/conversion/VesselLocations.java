@@ -1,10 +1,12 @@
 package rotp.addons.twoh.overwrite.conversion;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
+import java.util.WeakHashMap;
 import java.util.function.Predicate;
 
 import net.minecraft.core.BlockPos;
@@ -22,9 +24,15 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.CompoundContainer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.npc.InventoryCarrier;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.PlayerEnderChestContainer;
+import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.BundleContents;
@@ -34,9 +42,11 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.capabilities.Capabilities;
 import net.neoforged.neoforge.items.IItemHandler;
@@ -46,6 +56,7 @@ import net.neoforged.neoforge.items.wrapper.InvWrapper;
 import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.StandProof;
 import rotp.addons.twoh.TwohRealm;
+import rotp.addons.twoh.overwrite.block.BlockOverwrites;
 import rotp.addons.twoh.realm.mixin.RealmEntitySectionsMixin;
 import net.minecraft.world.level.entity.EntitySection;
 
@@ -53,8 +64,18 @@ import net.minecraft.world.level.entity.EntitySection;
 public final class VesselLocations {
     private static final String VESSEL = "rotp_twoh:vessel";
     private static final String ORIGINAL_MAX_SIZE = "original_max_size";
+    private static final int SEARCH_RANGE = 16;
+    /** The close event still finds the menu on its player, though it no longer holds anything for him. */
+    private static final Set<AbstractContainerMenu> CLOSED = Collections.newSetFromMap(new WeakHashMap<>());
 
-    public enum Kind { ENTITY, BLOCK, INVENTORY, CONTAINER, UNTRACKED }
+    /** A carrier is an entity with the thing on it: a chest on wheels or on a mount, a frame, a mob's bag, an enderman's hands. */
+    public enum Kind {
+        ENTITY, BLOCK, INVENTORY, CONTAINER, ENDER_CHEST, CARRIER, UNTRACKED;
+
+        private boolean needsEntity() {
+            return this == ENTITY || this == INVENTORY || this == ENDER_CHEST || this == CARRIER;
+        }
+    }
 
     public enum Presence { PRESENT, ABSENT, UNAVAILABLE }
 
@@ -64,7 +85,7 @@ public final class VesselLocations {
 
     public record Observation(Presence presence, Site site) {}
 
-    private record SlotMatch(ItemStack stack, @Nullable Consumer<ItemStack> replace) {}
+    private record SlotMatch(ItemStack stack, Predicate<ItemStack> replace) {}
 
     private VesselLocations() {}
 
@@ -73,15 +94,24 @@ public final class VesselLocations {
     }
 
     public static Site block(ServerLevel level, BlockPos pos) {
-        return new Site(Kind.BLOCK, level.dimension(), Vec3.atLowerCornerOf(pos), null);
+        return new Site(Kind.BLOCK, level.dimension(), Vec3.atBottomCenterOf(pos), null);
     }
 
     public static Site inventory(ServerPlayer holder) {
         return new Site(Kind.INVENTORY, holder.level().dimension(), holder.position(), holder.getUUID());
     }
 
+    static Site carrier(Entity carrier) {
+        return new Site(Kind.CARRIER, carrier.level().dimension(), carrier.position(), carrier.getUUID());
+    }
+
     public static Site container(ServerLevel level, BlockPos pos) {
-        return new Site(Kind.CONTAINER, level.dimension(), Vec3.atLowerCornerOf(pos), null);
+        return new Site(Kind.CONTAINER, level.dimension(), Vec3.atBottomCenterOf(pos), null);
+    }
+
+    /** On its way to somewhere else, or gone from here without a trace. */
+    static Site untracked(Level level, Vec3 last) {
+        return new Site(Kind.UNTRACKED, level.dimension(), last, null);
     }
 
     public static CompoundTag save(Site site) {
@@ -116,7 +146,7 @@ public final class VesselLocations {
         double z = tag.getDouble("z");
         UUID entity = tag.hasUUID("entity") ? tag.getUUID("entity") : null;
         if (dimension == null || !Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
-                || ((kind == Kind.ENTITY || kind == Kind.INVENTORY) && entity == null)) {
+                || kind.needsEntity() && entity == null) {
             return null;
         }
         return new Site(kind, ResourceKey.create(Registries.DIMENSION, dimension), new Vec3(x, y, z), entity);
@@ -229,18 +259,31 @@ public final class VesselLocations {
         return result;
     }
 
+    /** @param expectedBlock what the thing is while it is a block, standing, falling or carried; null for all others */
     public static Observation observe(MinecraftServer server, Site site, Token token,
                                       @Nullable ResourceLocation expectedBlock) {
         ServerLevel level = server.getLevel(site.dimension());
-        if (site.kind() == Kind.ENTITY) {
-            return observeEntity(server, level, site, token);
+        if (site.kind() == Kind.UNTRACKED) {
+            return new Observation(Presence.ABSENT, site);
         }
-        if (site.kind() == Kind.INVENTORY) {
+        if (site.kind() == Kind.ENTITY) {
+            return observeEntity(server, level, site, entity -> matches(entity, token));
+        }
+        if (site.kind() == Kind.CARRIER) {
+            return observeEntity(server, level, site, entity -> expectedBlock == null ? carried(entity, token) != null
+                    : entity instanceof EnderMan enderman && is(enderman.getCarriedBlock(), expectedBlock));
+        }
+        if (site.kind() == Kind.INVENTORY || site.kind() == Kind.ENDER_CHEST) {
             ServerPlayer holder = server.getPlayerList().getPlayer(site.entity());
             if (holder == null) {
                 return new Observation(Presence.UNAVAILABLE, site);
             }
-            if (find(holder.getInventory(), token) != null) {
+            if (site.kind() == Kind.ENDER_CHEST) {
+                // It has no place of its own: the last one is where the thing was put in.
+                return new Observation(find(holder.getEnderChestInventory(), token) != null
+                        ? Presence.PRESENT : Presence.ABSENT, site);
+            }
+            if (held(holder, token) != null) {
                 return new Observation(Presence.PRESENT, inventory(holder));
             }
             return new Observation(loadedChunk(holder.serverLevel(), holder.blockPosition()) == null
@@ -253,23 +296,82 @@ public final class VesselLocations {
             return new Observation(Presence.UNAVAILABLE, site);
         }
         if (site.kind() == Kind.BLOCK) {
-            ResourceLocation found = BuiltInRegistries.BLOCK.getKey(chunk.getBlockState(pos).getBlock());
-            return new Observation(found.equals(expectedBlock) ? Presence.PRESENT : Presence.ABSENT, site);
+            boolean there = is(chunk.getBlockState(pos), expectedBlock)
+                    || chunk.getBlockEntity(pos) instanceof PistonMovingBlockEntity moving && is(moving.getMovedState(), expectedBlock);
+            return new Observation(there ? Presence.PRESENT : Presence.ABSENT, site);
         }
-        if (site.kind() == Kind.CONTAINER) {
-            boolean complete = connectedChestLoaded(level, pos, chunk.getBlockState(pos));
-            if (findContainerItem(level, chunk, pos, token, complete, false) != null) {
-                return new Observation(Presence.PRESENT, site);
-            }
-            return new Observation(complete ? Presence.ABSENT : Presence.UNAVAILABLE, site);
+        boolean complete = connectedChestLoaded(level, pos, chunk.getBlockState(pos));
+        if (findContainerItem(level, chunk, pos, token, complete, false) != null) {
+            return new Observation(Presence.PRESENT, site);
         }
-        return new Observation(Presence.ABSENT, site);
+        return new Observation(complete ? Presence.ABSENT : Presence.UNAVAILABLE, site);
     }
 
-    private static Observation observeEntity(MinecraftServer server, @Nullable ServerLevel level, Site site, Token token) {
-        Entity found = findEntity(server, level, site, entity -> matches(entity, token));
+    private static boolean is(@Nullable BlockState state, @Nullable ResourceLocation block) {
+        return state != null && BuiltInRegistries.BLOCK.getKey(state.getBlock()).equals(block);
+    }
+
+    /**
+     * Looks for a stack that moved on without a word: what lies or drives around its last place, the storages beside it,
+     * then the players. A hopper, a mob or a menu of another mod takes things this way.
+     */
+    @Nullable
+    static Site search(MinecraftServer server, Site last, Token token) {
+        ServerLevel level = server.getLevel(last.dimension());
+        Vec3 from = last.position();
+        Entity mover = last.kind() == Kind.INVENTORY ? server.getPlayerList().getPlayer(last.entity())
+                : last.kind() == Kind.CARRIER ? findEntity(server, level, last, entity -> true) : null;
+        if (mover != null) {
+            level = (ServerLevel) mover.level();
+            from = mover.position();
+        }
+        if (level != null) {
+            for (Entity entity : level.getEntities((Entity) null, AABB.ofSize(from, 2 * SEARCH_RANGE, 2 * SEARCH_RANGE, 2 * SEARCH_RANGE),
+                    entity -> entity.isAlive() && !(entity instanceof Player))) {
+                if (entity instanceof ItemEntity item ? contains(item.getItem(), token) : carried(entity, token) != null) {
+                    return entity instanceof ItemEntity ? entity(entity) : carrier(entity);
+                }
+            }
+            ChunkPos middle = new ChunkPos(BlockPos.containing(from));
+            for (int x = middle.x - 1; x <= middle.x + 1; x++) {
+                for (int z = middle.z - 1; z <= middle.z + 1; z++) {
+                    LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
+                    if (chunk == null) continue;
+                    for (BlockPos pos : List.copyOf(chunk.getBlockEntities().keySet())) {
+                        if (findContainerItem(level, chunk, pos, token,
+                                connectedChestLoaded(level, pos, chunk.getBlockState(pos)), false) != null) {
+                            return container(level, pos);
+                        }
+                    }
+                }
+            }
+        }
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (held(player, token) != null) return inventory(player);
+            if (find(player.getEnderChestInventory(), token) != null) {
+                return new Site(Kind.ENDER_CHEST, level == null ? last.dimension() : level.dimension(), from, player.getUUID());
+            }
+        }
+        return null;
+    }
+
+    /** Where a menu that names no block keeps this stack, or a place nobody can read. */
+    static Site storageOf(ServerPlayer viewer, Token token) {
+        Site here = inventory(viewer);
+        Site found = search(viewer.server, here, token);
+        return found != null && !(found.kind() == Kind.INVENTORY && viewer.getUUID().equals(found.entity())) ? found
+                : untracked(viewer.level(), here.position());
+    }
+
+    static void closed(AbstractContainerMenu menu) {
+        CLOSED.add(menu);
+    }
+
+    private static Observation observeEntity(MinecraftServer server, @Nullable ServerLevel level, Site site,
+                                             Predicate<Entity> matches) {
+        Entity found = findEntity(server, level, site, matches);
         if (found != null) {
-            return new Observation(Presence.PRESENT, entity(found));
+            return new Observation(Presence.PRESENT, site.kind() == Kind.CARRIER ? carrier(found) : entity(found));
         }
         BlockPos pos = BlockPos.containing(site.position());
         boolean loaded = level != null && loadedChunk(level, pos) != null
@@ -327,53 +429,111 @@ public final class VesselLocations {
     }
 
     static boolean protectedVessel(MinecraftServer server, Site site, Token token) {
-        SlotMatch match = findWritableItem(server, site, token);
+        SlotMatch match = stackAt(server, site, token, false);
         return match != null && StandProof.protects(matchingStack(match.stack(), token));
     }
 
-    public static boolean canRemoveItem(MinecraftServer server, Site site, Token token) {
-        SlotMatch match = findWritableItem(server, site, token);
-        return match != null && match.replace() != null
-                && !StandProof.protects(matchingStack(match.stack(), token));
+    /** A copy of the thing alone, without its stamp and without what others put into it. Empty when it is not there. */
+    static ItemStack stack(MinecraftServer server, Site site, Token token) {
+        SlotMatch match = stackAt(server, site, token, false);
+        ItemStack thing = match == null ? ItemStack.EMPTY : matchingStack(match.stack(), token).copy();
+        strip(thing);
+        VesselContents.empty(thing);
+        return thing;
     }
 
-    public static boolean removeItem(MinecraftServer server, Site site, Token token) {
-        SlotMatch match = findWritableItem(server, site, token);
-        if (match == null || match.replace() == null
-                || StandProof.protects(matchingStack(match.stack(), token))) {
-            return false;
-        }
-        match.replace().accept(withoutVessel(match.stack(), token));
-        return true;
+    /**
+     * @param left what stays in its place
+     * @return the stack taken out; empty when it is protected or its storage does not give it out
+     */
+    static ItemStack removeItem(MinecraftServer server, Site site, Token token, ItemStack left) {
+        SlotMatch match = stackAt(server, site, token, true);
+        if (match == null) match = stackAt(server, site, token, false);
+        if (match == null) return ItemStack.EMPTY;
+        ItemStack thing = matchingStack(match.stack(), token).copy();
+        return !StandProof.protects(thing) && match.replace().test(replaced(match.stack(), token, left)) ? thing : ItemStack.EMPTY;
     }
 
     @Nullable
-    private static SlotMatch findWritableItem(MinecraftServer server, Site site, Token token) {
-        if (site.kind() == Kind.ENTITY) {
-            Entity found = findEntity(server, server.getLevel(site.dimension()), site,
-                    entity -> entity instanceof ItemEntity item && contains(item.getItem(), token));
-            if (found instanceof ItemEntity item) {
-                return new SlotMatch(item.getItem(), replacement -> {
-                    item.setItem(replacement);
-                    if (replacement.isEmpty()) {
-                        item.discard();
-                    }
+    private static SlotMatch stackAt(MinecraftServer server, Site site, Token token, boolean writable) {
+        ServerLevel level = server.getLevel(site.dimension());
+        return switch (site.kind()) {
+            case ENTITY -> findEntity(server, level, site, entity -> entity instanceof ItemEntity && matches(entity, token))
+                    instanceof ItemEntity item ? new SlotMatch(item.getItem(), replacement -> {
+                        item.setItem(replacement);
+                        if (replacement.isEmpty()) {
+                            item.discard();
+                        }
+                        return true;
+                    }) : null;
+            case CARRIER -> {
+                Entity carrier = findEntity(server, level, site, entity -> carried(entity, token) != null);
+                yield carrier == null ? null : carried(carrier, token);
+            }
+            case INVENTORY, ENDER_CHEST -> {
+                ServerPlayer holder = server.getPlayerList().getPlayer(site.entity());
+                yield holder == null ? null : site.kind() == Kind.INVENTORY ? held(holder, token)
+                        : find(holder.getEnderChestInventory(), token);
+            }
+            case CONTAINER -> {
+                BlockPos pos = BlockPos.containing(site.position());
+                LevelChunk chunk = level == null ? null : loadedChunk(level, pos);
+                yield chunk == null ? null : findContainerItem(level, chunk, pos, token,
+                        connectedChestLoaded(level, pos, chunk.getBlockState(pos)), writable);
+            }
+            case BLOCK, UNTRACKED -> null;
+        };
+    }
+
+    /** What a player has about him: his inventory, the cursor, the crafting grid and what lies loose in an open menu. */
+    @Nullable
+    private static SlotMatch held(ServerPlayer holder, Token token) {
+        SlotMatch match = find(holder.getInventory(), token);
+        if (match == null) match = find(holder.inventoryMenu.getCraftSlots(), token);
+        if (match == null) match = onCursor(holder.inventoryMenu, token);
+        AbstractContainerMenu menu = holder.containerMenu;
+        if (match != null || menu == holder.inventoryMenu || CLOSED.contains(menu)) return match;
+        match = onCursor(menu, token);
+        if (match != null) return match;
+        for (Slot slot : menu.slots) {
+            if (loose(slot) && contains(slot.getItem(), token)) {
+                return new SlotMatch(slot.getItem(), replacement -> {
+                    slot.set(replacement);
+                    return true;
                 });
             }
-            return null;
-        }
-        if (site.kind() == Kind.INVENTORY) {
-            ServerPlayer holder = server.getPlayerList().getPlayer(site.entity());
-            return holder == null ? null : find(holder.getInventory(), token);
-        }
-        if (site.kind() == Kind.CONTAINER) {
-            ServerLevel level = server.getLevel(site.dimension());
-            BlockPos pos = BlockPos.containing(site.position());
-            LevelChunk chunk = level == null ? null : loadedChunk(level, pos);
-            return chunk == null ? null : findContainerItem(level, chunk, pos, token,
-                    connectedChestLoaded(level, pos, chunk.getBlockState(pos)), true);
         }
         return null;
+    }
+
+    @Nullable
+    private static SlotMatch onCursor(AbstractContainerMenu menu, Token token) {
+        return contains(menu.getCarried(), token) ? new SlotMatch(menu.getCarried(), replacement -> {
+            menu.setCarried(replacement);
+            return true;
+        }) : null;
+    }
+
+    /** Goes back to the player when the menu closes, unlike what a block, an entity or another storage keeps. */
+    private static boolean loose(Slot slot) {
+        Container container = slot.container;
+        return !(slot instanceof SlotItemHandler || container instanceof Inventory || container instanceof BlockEntity
+                || container instanceof CompoundContainer || container instanceof Entity
+                || container instanceof PlayerEnderChestContainer || container instanceof ResultContainer);
+    }
+
+    @Nullable
+    private static SlotMatch carried(Entity entity, Token token) {
+        if (entity instanceof Player || entity instanceof ItemEntity) return null;
+        if (entity instanceof ItemFrame frame) {
+            return contains(frame.getItem(), token) ? new SlotMatch(frame.getItem(), replacement -> {
+                frame.setItem(replacement);
+                return true;
+            }) : null;
+        }
+        SlotMatch match = entity instanceof InventoryCarrier bag ? find(bag.getInventory(), token)
+                : entity instanceof Container container ? find(container, token) : null;
+        return match != null ? match : find(entity.getCapability(Capabilities.ItemHandler.ENTITY), token, false);
     }
 
     @Nullable
@@ -382,13 +542,13 @@ public final class VesselLocations {
         BlockEntity blockEntity = chunk.getBlockEntity(pos);
         if (complete) {
             BlockState state = chunk.getBlockState(pos);
-            IItemHandler unsided = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, state, blockEntity, null);
+            IItemHandler unsided = BlockOverwrites.itemHandler(level, pos, state, blockEntity, null);
             SlotMatch match = find(unsided, token, writable);
             if (match != null) {
                 return match;
             }
             for (Direction side : Direction.values()) {
-                IItemHandler handler = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, state, blockEntity, side);
+                IItemHandler handler = BlockOverwrites.itemHandler(level, pos, state, blockEntity, side);
                 if (handler != unsided) {
                     match = find(handler, token, writable);
                     if (match != null) {
@@ -410,7 +570,14 @@ public final class VesselLocations {
             ItemStack item = handler.getStackInSlot(index);
             if (contains(item, token)) {
                 int slot = index;
-                return new SlotMatch(item, modifiable == null ? null : replacement -> modifiable.setStackInSlot(slot, replacement));
+                return new SlotMatch(item, replacement -> {
+                    if (modifiable == null) {
+                        return replacement.isEmpty() && contains(handler.extractItem(slot, 1, true), token)
+                                && !handler.extractItem(slot, 1, false).isEmpty();
+                    }
+                    modifiable.setStackInSlot(slot, replacement);
+                    return true;
+                });
             }
         }
         return null;
@@ -425,6 +592,7 @@ public final class VesselLocations {
                 return new SlotMatch(item, replacement -> {
                     container.setItem(slot, replacement);
                     container.setChanged();
+                    return true;
                 });
             }
         }
@@ -452,9 +620,9 @@ public final class VesselLocations {
         return ItemStack.EMPTY;
     }
 
-    private static ItemStack withoutVessel(ItemStack stack, Token token) {
+    private static ItemStack replaced(ItemStack stack, Token token, ItemStack left) {
         if (token.equals(token(stack).orElse(null))) {
-            return ItemStack.EMPTY;
+            return left;
         }
         ItemStack replacement = stack.copy();
         ItemContainerContents container = stack.get(DataComponents.CONTAINER);
@@ -462,7 +630,7 @@ public final class VesselLocations {
             List<ItemStack> contents = new ArrayList<>(container.stream().toList());
             for (int index = 0; index < contents.size(); index++) {
                 if (token.equals(token(contents.get(index)).orElse(null))) {
-                    contents.set(index, ItemStack.EMPTY);
+                    contents.set(index, left);
                     replacement.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(contents));
                     return replacement;
                 }
@@ -473,7 +641,8 @@ public final class VesselLocations {
             List<ItemStack> contents = new ArrayList<>(bundle.itemCopyStream().toList());
             for (int index = 0; index < contents.size(); index++) {
                 if (token.equals(token(contents.get(index)).orElse(null))) {
-                    contents.remove(index);
+                    if (left.isEmpty()) contents.remove(index);
+                    else contents.set(index, left);
                     replacement.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(contents));
                     return replacement;
                 }

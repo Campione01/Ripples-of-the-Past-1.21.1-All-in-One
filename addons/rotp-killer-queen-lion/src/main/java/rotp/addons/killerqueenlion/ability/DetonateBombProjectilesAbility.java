@@ -2,6 +2,7 @@ package rotp.addons.killerqueenlion.ability;
 
 import net.minecraft.world.level.Level;
 import net.minecraft.world.entity.LivingEntity;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -64,11 +65,15 @@ public final class DetonateBombProjectilesAbility
         return ConditionCheck.POSITIVE;
     }
 
+    static double range(LivingEntity owner) {
+        return LEGACY_RANGE * StandUserSize.stand(owner).rangeScale();
+    }
+
     private static boolean hasProjectile(Player owner) {
         return !owner.level().getEntitiesOfClass(
                         KillerQueenBombProjectile.class,
                         owner.getBoundingBox().inflate(
-                                LEGACY_RANGE),
+                                range(owner)),
                         projectile -> projectile.isOwnedBy(
                                 owner.getUUID()))
                 .isEmpty();
@@ -170,7 +175,7 @@ public final class DetonateBombProjectilesAbility
             }
             var projectiles = level().getEntitiesOfClass(
                     KillerQueenBombProjectile.class,
-                    user.getBoundingBox().inflate(LEGACY_RANGE),
+                    user.getBoundingBox().inflate(range(user)),
                     projectile -> projectile.isOwnedBy(
                             user.getUUID()));
             for (KillerQueenBombProjectile projectile : projectiles) {

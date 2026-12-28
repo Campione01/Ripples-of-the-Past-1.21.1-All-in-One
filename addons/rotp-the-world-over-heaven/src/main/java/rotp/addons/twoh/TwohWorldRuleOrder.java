@@ -2,6 +2,7 @@ package rotp.addons.twoh;
 
 import java.util.List;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -18,9 +19,32 @@ import rotp.addons.twoh.worldrules.WorldRuleDefinition.Form;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
 import rotp.addons.twoh.worldrules.WorldRuleViews;
 
-/** Keeps stable IDs and input values after resolving indices on the server's catalogue. */
+/**
+ * Keeps stable IDs and input values after resolving indices on the server's catalogue.
+ *
+ * @param permanent see {@link TwohWorldRules.Request}
+ */
 record TwohWorldRuleOrder(ResourceLocation id, String option, RuleScope scope, RuleForm form, int radius,
-        InputKind inputKind) {
+        InputKind inputKind, int holdSeconds, boolean permanent) {
+    TwohWorldRuleOrder(ResourceLocation id, String option, RuleScope scope, RuleForm form, int radius,
+            InputKind inputKind) {
+        this(id, option, scope, form, radius, inputKind, 0, false);
+    }
+
+    TwohWorldRuleOrder {
+        if (holdSeconds < 0 || holdSeconds != 0 && form != RuleForm.MAINTAINED) {
+            throw new IllegalArgumentException("Invalid world rule duration");
+        }
+    }
+
+    TwohWorldRuleOrder withHoldSeconds(int seconds) {
+        return new TwohWorldRuleOrder(id, option, scope, form, radius, inputKind, seconds, permanent);
+    }
+
+    TwohWorldRuleOrder withPermanent(boolean whole) {
+        return new TwohWorldRuleOrder(id, option, scope, form, radius, inputKind, holdSeconds, whole);
+    }
+
     static @Nullable TwohWorldRuleOrder fromWire(List<WorldRuleDefinition> definitions, WorldOrder wire) {
         if (wire.ruleIndex() >= definitions.size()) {
             return null;
@@ -103,6 +127,8 @@ record TwohWorldRuleOrder(ResourceLocation id, String option, RuleScope scope, R
         tag.putString("scope", scope.name());
         tag.putString("form", form.name());
         tag.putInt("radius", radius);
+        if (holdSeconds != 0) tag.putInt("hold_seconds", holdSeconds);
+        if (permanent) tag.putBoolean("permanent", true);
         if (inputKind == InputKind.BOOLEAN || inputKind == InputKind.INTEGER) {
             tag.putString("inputKind", inputKind.name());
         }
@@ -126,24 +152,37 @@ record TwohWorldRuleOrder(ResourceLocation id, String option, RuleScope scope, R
                     || kind == InputKind.BOOLEAN && booleanIndex(option) < 0) {
                 return null;
             }
-            return new TwohWorldRuleOrder(id, option, scope, form, radius, kind);
-        } catch (IllegalArgumentException badEnum) {
+            return new TwohWorldRuleOrder(id, option, scope, form, radius, kind, tag.getInt("hold_seconds"),
+                    tag.getBoolean("permanent"));
+        } catch (IllegalArgumentException invalid) {
             return null;
         }
     }
 
     TwohWorldRules.Quote preview(ServerPlayer player) {
-        return matchesDefinition() ? TwohWorldRules.preview(player, request())
-                : new TwohWorldRules.Quote(Code.WRONG_TARGET, 0, 0, 0);
+        return preview(player, player.blockPosition());
+    }
+
+    TwohWorldRules.Quote preview(ServerPlayer player, BlockPos center) {
+        return matchesDefinition() ? TwohWorldRules.preview(player, request(), center)
+                : new TwohWorldRules.Quote(Code.WRONG_TARGET, 0, 0);
     }
 
     TwohWorldRules.Quote quote(ServerPlayer player) {
-        return matchesDefinition() ? TwohWorldRules.quote(player, request())
-                : new TwohWorldRules.Quote(Code.WRONG_TARGET, 0, 0, 0);
+        return quote(player, player.blockPosition());
+    }
+
+    TwohWorldRules.Quote quote(ServerPlayer player, BlockPos center) {
+        return matchesDefinition() ? TwohWorldRules.quote(player, request(), center)
+                : new TwohWorldRules.Quote(Code.WRONG_TARGET, 0, 0);
     }
 
     TwohWorldRules.CastResult cast(ServerPlayer player) {
-        return matchesDefinition() ? TwohWorldRules.cast(player, request())
+        return cast(player, player.blockPosition());
+    }
+
+    TwohWorldRules.CastResult cast(ServerPlayer player, BlockPos center) {
+        return matchesDefinition() ? TwohWorldRules.cast(player, request(), center)
                 : new TwohWorldRules.CastResult(Code.WRONG_TARGET, TwohWorldRules.Failure.REFUSED, null);
     }
 
@@ -159,6 +198,6 @@ record TwohWorldRuleOrder(ResourceLocation id, String option, RuleScope scope, R
             case UNIVERSE -> Scope.UNIVERSE;
         };
         Form writing = form == RuleForm.MAINTAINED ? Form.HELD : Form.INSCRIBED;
-        return new TwohWorldRules.Request(id, option, area, writing, radius);
+        return new TwohWorldRules.Request(id, option, area, writing, radius, holdSeconds, permanent);
     }
 }

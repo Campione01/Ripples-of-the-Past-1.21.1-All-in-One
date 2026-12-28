@@ -62,13 +62,17 @@ public final class GerRtzGoldenFog {
         }
         float elapsed =
                 GerRtzClientState.elapsedTicks() + partialTick;
-        float remaining =
-                GerRtzClientState.presentationTotalTicks(active)
-                        - elapsed;
         float fadeIn = Mth.clamp(
                 elapsed * FADE_IN_SPEED, 0.0F, 1.0F);
-        float fadeOut = Mth.clamp(
+        return Math.min(fadeIn, left(active, partialTick));
+    }
+
+    /** The share its end has left of the golden sky, 1 until it fades: whatever stands with the sky goes by it. */
+    static float left(StartPayload active, float partialTick) {
+        float remaining =
+                GerRtzClientState.presentationTotalTicks(active)
+                        - (GerRtzClientState.elapsedTicks() + partialTick);
+        return Mth.clamp(
                 remaining * FADE_OUT_SPEED, 0.0F, 1.0F);
-        return Math.min(fadeIn, fadeOut);
     }
 }

@@ -7,6 +7,7 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import rotp.addons.darkbluemoon.DarkBlueMoonAddon;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
@@ -17,6 +18,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -125,7 +127,7 @@ public class BarnaclePullEntity extends OwnerBoundProjectileEntity {
             discard();
             return;
         }
-        if (!bound.isAlive() || owner.distanceToSqr(bound) > 100.0) {
+        if (!bound.isAlive() || owner.distanceToSqr(bound) > 100.0 * Mth.square(StandUserSize.stand(owner).rangeScale())) {
             discard();
             return;
         }

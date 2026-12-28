@@ -3,11 +3,13 @@ package rotp.addons.stonefree;
 import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
+import java.util.Collections;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
@@ -39,6 +41,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -420,6 +423,10 @@ public final class StoneFreeAddon {
         ATTACHMENT_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         MOB_EFFECTS.register(modEventBus);
+        modEventBus.addListener(FMLCommonSetupEvent.class, event ->
+                event.enqueueWork(() -> Collections.addAll(
+                        ModStatusEffects.TRACKED_EFFECTS,
+                        STRING_DECOMPOSITION, MOBIUS_STRIP)));
         SOUND_EVENTS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
     }

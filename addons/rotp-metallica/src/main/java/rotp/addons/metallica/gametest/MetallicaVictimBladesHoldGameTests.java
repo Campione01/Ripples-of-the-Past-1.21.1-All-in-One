@@ -12,6 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Zombie;
@@ -60,6 +61,25 @@ public final class MetallicaVictimBladesHoldGameTests {
     private static final int COOLDOWN = MetallicaPhase1Spec.VICTIM_BLADES_COOLDOWN_TICKS;
 
     private MetallicaVictimBladesHoldGameTests() {}
+
+    @GameTest(template = "empty", batch = BATCH, timeoutTicks = 40)
+    public static void healGivesHiddenRegenerationAsIn116(GameTestHelper helper) {
+        Scene scene = Scene.player(helper, "metallica-heal");
+        try {
+            scene.power.getCurTypeData()._lockedAbilities.remove(MetallicaAddon.HEAL_NAME);
+            helper.assertTrue(scene.press(MetallicaAddon.HEAL_NAME, InputMethod.CLICK, OTHER_KEY).isActionSuccess,
+                    "Fixture: Heal did not start");
+            scene.tick(2);
+            MobEffectInstance effect = scene.user.getEffect(MobEffects.REGENERATION);
+            helper.assertTrue(effect != null && effect.getDuration() == 100 && effect.getAmplifier() == 1
+                            && !effect.isAmbient() && !effect.isVisible() && !effect.showIcon(),
+                    "Heal must grant five seconds of Regeneration II without particles or a HUD icon");
+        }
+        finally {
+            scene.close();
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 40)
     public static void victimBladesTakeTheirCooldownAsTheHoldEndsAsIn116(GameTestHelper helper) {

@@ -1,0 +1,28 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "rotp_sbr_extras:item/explosive_bunch"
+  },
+  "display": {
+    "firstperson_righthand": {
+      "rotation": [0, -61, 20],
+      "translation": [-0.35, 4.25, -1.9],
+      "scale": [0.46, 0.46, 0.46]
+    },
+    "firstperson_lefthand": {
+      "rotation": [0, -61, -25],
+      "translation": [-0.35, 4.25, -2.9],
+      "scale": [0.46, 0.46, 0.46]
+    },
+    "thirdperson_righthand": {
+      "rotation": [64, -14, -16],
+      "translation": [0.1, 2.2, 1.2],
+      "scale": [0.52, 0.52, 0.52]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [64, -14, -16],
+      "translation": [0.1, 2.2, 1.2],
+      "scale": [0.52, 0.52, 0.52]
+    }
+  }
+}

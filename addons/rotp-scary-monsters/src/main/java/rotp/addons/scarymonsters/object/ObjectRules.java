@@ -47,6 +47,7 @@ import rotp.addons.scarymonsters.tool.DinosaurTools;
 import rotp.addons.scarymonsters.ScaryMonstersConfig;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurEntity;
 import rotp.addons.scarymonsters.kind.DinosaurKinds;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
@@ -119,6 +120,7 @@ public final class ObjectRules {
     }
 
     public static Refusal entity(Entity entity) {
+        if (TargetContacts.owner(entity) != entity) return Refusal.TECHNICAL;
         if (entity instanceof LivingEntity && !(entity instanceof ArmorStand)) return Refusal.NOT_AN_OBJECT;
         if (entity instanceof ScaryDinosaurEntity) return Refusal.NOT_AN_OBJECT;
         if (entity instanceof Player || entity instanceof StandEntity || entity instanceof Marker

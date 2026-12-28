@@ -18,19 +18,23 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.client.TwohStands;
 import rotp.addons.twoh.client.canonfx.FxDraw;
+import rotp.addons.twoh.client.canonfx.StoppedTime;
+import rotp.addons.twoh.client.fx.AscensionFx;
+import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
 import rotp.addons.twoh.client.realm.HeavenRealm;
 import rotp.addons.twoh.client.realm.HeavenRealmState;
+import rotp.core.api.entity.PlayerVessels;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
  * Who carries the reference-video aura this frame and its classic picture (ADDENDUM-55 section 1): every user of The
- * World Over Heaven whose Stand is out and seen by this client (not this player himself in first person), and, during
- * realm_cast, the caster's Stand (in over 3 ticks, full to the pull, the realm's cancel fade). Only with the core's Stand
- * aura on; its opacity setting scales the aura (1 at the default 0.9). Within 48 blocks. The classic picture: the
- * tongues as texels on a plane turned to the camera BEHIND blocks behind the body's centre, the shards, the glints
- * (added light), and at the arms' opening the purple bolts.
+ * World Over Heaven whose Stand is out and seen by this client, but not this player in first person, nor whoever is seen
+ * as a block or another thing, nor who ascends, until the burst; and, during realm_cast, the caster's Stand (in over 3
+ * ticks, full to the pull, the realm's cancel fade). Only with the core's Stand aura on; its opacity setting scales the aura (1 at the default 0.9). Within 48
+ * blocks. The classic picture: the tongues as texels on a plane turned to the camera BEHIND blocks behind the body's
+ * centre, the shards, the glints (added light), and at the arms' opening the purple bolts.
  */
 @OnlyIn(Dist.CLIENT)
 public final class RefAuraFx {
@@ -49,9 +53,22 @@ public final class RefAuraFx {
         }
     }
 
+    /** The Stands of the client's level in the order they came in, so that no frame walks through all its entities. */
+    private static final List<StandEntity> STANDS = new ArrayList<>();
     private static IntPredicate armed = id -> false;
 
     private RefAuraFx() {}
+
+    /** A Stand comes into the client's level; whatever had its id goes, as it does there. Client thread. */
+    public static void joined(StandEntity stand) {
+        STANDS.removeIf(other -> other.isRemoved() || other.getId() == stand.getId());
+        STANDS.add(stand);
+    }
+
+    /** This level is gone, and its Stands with it. Client thread. */
+    public static void left(ClientLevel level) {
+        STANDS.removeIf(stand -> stand.level() == level);
+    }
 
     /** Heaven's armament on an entity (the electric lane's ArmamentFx.armed): its roots then move out 0.2 block. */
     public static void armedBy(IntPredicate armedById) {
@@ -77,19 +94,25 @@ public final class RefAuraFx {
         double castTick = cast == null ? -1.0 : HeavenRealmState.castTicks(level, partial);
         double env = cast == null ? 0.0
                 : RefAura.castEnvelope(castTick, cast.leadInTicks()) * HeavenRealmState.castFade(level, partial);
-        for (Entity e : level.entitiesForRendering()) {
-            if (!(e instanceof StandEntity stand) || !(stand.getUser() instanceof LivingEntity user)
+        for (StandEntity stand : STANDS) {
+            if (level.getEntity(stand.getId()) != stand || !(stand.getUser() instanceof LivingEntity user)
                     || !TwohStands.isTwoh(user) || !seen(stand)) {
                 continue;
             }
-            if (!(firstPerson && user == self) && near(user, camera, partial)) {
-                out.add(body(user, partial, k, armed.test(user.getId()), -1.0));
+            double ascending = AscensionFx.aura(user.getId(), partial);
+            if (ascending > 0.0 && !(firstPerson && user == self) && hasBody(user) && near(user, camera, partial)) {
+                out.add(body(user, partial, k * ascending, armed.test(user.getId()), -1.0));
             }
             if (env > 0.0 && user.getId() == cast.casterId() && near(stand, camera, partial)) {
                 out.add(body(stand, partial, k * env, false, castTick));
             }
         }
         return out;
+    }
+
+    /** Not while a block or another thing is seen in his place, nor while he lies in one: what is left of him beside it is no body. */
+    private static boolean hasBody(LivingEntity user) {
+        return !LookRenderer.isSeenAsThing(user) && !PlayerVessels.isBound(user);
     }
 
     static boolean seen(Entity stand) {
@@ -121,19 +144,22 @@ public final class RefAuraFx {
 
     /**
      * The classic picture of one body at {@code now} for a camera with these right, up and forward axes, in the mock's
-     * order (refvideo_mock.classic_aura, then burst_classic on a Stand in realm_cast).
+     * order (refvideo_mock.classic_aura, then burst_classic on a Stand in realm_cast); the burst alone where
+     * {@code aura} is false.
      */
-    public static List<Draw> draws(Body b, double now, Vector3f r, Vector3f u, Vector3f f) {
+    private static List<Draw> draws(Body b, double now, Vector3f r, Vector3f u, Vector3f f, boolean aura) {
         List<Draw> out = new ArrayList<>();
         Vec3 c = b.centre();
         double density = b.strength();
-        out.add(new Draw(at(c, r, u, f, 0, 0, RefAura.BEHIND),
-                RefAura.classicGrid(b.seed(), now, b.h(), b.w(), density, b.armament()), false));
-        for (RefAura.Shard sh : RefAura.shards(b.seed(), now, b.h(), b.w(), b.armament())) {
-            out.add(new Draw(at(c, r, u, f, sh.x(), sh.y(), sh.depth()), RefAura.shardTexels(sh, density), false));
-        }
-        for (RefAura.Glint g : RefAura.glints(b.seed(), now, b.h(), b.w())) {
-            out.add(new Draw(at(c, r, u, f, g.x(), g.y(), RefAura.GLINT_DEPTH), RefAura.glintTexels(g), true));
+        if (aura) {
+            out.add(new Draw(at(c, r, u, f, 0, 0, RefAura.BEHIND),
+                    RefAura.classicGrid(b.seed(), now, b.h(), b.w(), density, b.armament()), false));
+            for (RefAura.Shard sh : RefAura.shards(b.seed(), now, b.h(), b.w(), b.armament())) {
+                out.add(new Draw(at(c, r, u, f, sh.x(), sh.y(), sh.depth()), RefAura.shardTexels(sh, density), false));
+            }
+            for (RefAura.Glint g : RefAura.glints(b.seed(), now, b.h(), b.w())) {
+                out.add(new Draw(at(c, r, u, f, g.x(), g.y(), RefAura.GLINT_DEPTH), RefAura.glintTexels(g), true));
+            }
         }
         if (b.casting()) {
             List<Vec3> origins = castOrigins(b);
@@ -149,8 +175,11 @@ public final class RefAuraFx {
         return out;
     }
 
-    /** AFTER_PARTICLES, the classic picture of every body: {@code now} the canon FX clock with the partial tick. */
-    public static void render(FxDraw.Ctx ctx, List<Body> bodies, float now) {
+    /**
+     * AFTER_PARTICLES, the classic picture of every body: {@code now} the canon FX clock with the partial tick. Without
+     * {@code aura} the bolts of a cast alone, for bodies whose aura is drawn otherwise.
+     */
+    public static void render(FxDraw.Ctx ctx, List<Body> bodies, float now, boolean aura) {
         if (bodies.isEmpty()) {
             return;
         }
@@ -158,7 +187,7 @@ public final class RefAuraFx {
         Vector3f u = new Vector3f(ctx.up());
         Vector3f f = new Vector3f(ctx.left()).cross(ctx.up()).normalize();
         for (Body b : bodies) {
-            for (Draw d : draws(b, now, r, u, f)) {
+            for (Draw d : draws(b, StoppedTime.now(b.entity(), now), r, u, f, aura)) {
                 VertexConsumer out = d.additive() ? ctx.additive() : ctx.opaque();
                 TexelPlane.draw(out, ctx, d.at(), d.texels());
             }

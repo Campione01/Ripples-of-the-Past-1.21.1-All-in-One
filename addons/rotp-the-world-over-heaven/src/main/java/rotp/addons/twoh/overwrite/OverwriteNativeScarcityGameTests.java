@@ -106,12 +106,12 @@ public final class OverwriteNativeScarcityGameTests {
     public static void o21NativeScarcityReportsUnavailableRegistryInputs(GameTestHelper helper) {
         var skipped = new ArrayList<String>();
         var entities = OverwriteNativeScarcity.entityValues(RegistryAccess.EMPTY, OverwriteCost.DEFAULT,
-                Map.of(id(EntityType.ZOMBIE), 9.0), skipped::add);
+                Map.of(id(EntityType.ZOMBIE), 9.0), reason -> skipped.add(reason.get()));
         assertValue(helper, entities, id(EntityType.ZOMBIE), 9, Layer.OVERRIDE);
         assertValue(helper, entities, id(EntityType.COW), 4 * Math.sqrt(1.5), Layer.INTRINSIC);
         assertValue(helper, entities, id(EntityType.ARROW), 5, Layer.INTRINSIC);
         var enchantments = OverwriteNativeScarcity.enchantmentValues(RegistryAccess.EMPTY,
-                OverwriteCost.DEFAULT, Map.of(), skipped::add);
+                OverwriteCost.DEFAULT, Map.of(), reason -> skipped.add(reason.get()));
         helper.assertTrue(enchantments.isEmpty() && skipped.stream().anyMatch(line ->
                         line.contains("minecraft:biome registry unavailable"))
                         && skipped.stream().anyMatch(line ->

@@ -23,7 +23,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 import rotp.addons.lonesomeme.arm.ArmInputPayload;
@@ -47,6 +49,8 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
@@ -68,6 +72,7 @@ import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
 import rotp.addons.kingcrimson.epitaph.record.ActorKey;
 import rotp.addons.kingcrimson.epitaph.record.RecordedOp;
 import rotp.addons.kingcrimson.epitaph.sandbox.PhantomFactory;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -134,6 +139,29 @@ public final class LonesomeMeGameTests {
         });
     }
 
+    // The rope is 100 blocks long for a body of size 1; the user's body size scales it.
+    @GameTest(template = "empty", templateNamespace = LonesomeMeAddon.MOD_ID, timeoutTicks = 20)
+    public static void theRopeIsAsLongAsTheUsersBodySize(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 26, false);
+        for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+            scene.user.getAttribute(Attributes.SCALE).setBaseValue(size);
+            boolean near = stillFlies(scene, 85);
+            boolean far = stillFlies(scene, 120);
+            scene.check(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                    + " the rope still flew 85 blocks out: " + near + ", 120 blocks out: " + far);
+        }
+        helper.succeed();
+    }
+
+    private static boolean stillFlies(Scene scene, double out) {
+        scene.check(LonesomeRopeEntity.throwRope(scene.user, false), "The rope was not thrown");
+        var rope = LonesomeRopeEntity.getRopeOf(scene.user);
+        rope.setDeltaMovement(Vec3.ZERO);
+        rope.setPos(scene.origin.add(0, out, 0));
+        rope.tick();
+        return rope.getRopeState() == LonesomeRopeEntity.State.FLYING;
+    }
+
     @GameTest(template = "empty", templateNamespace = LonesomeMeAddon.MOD_ID, timeoutTicks = 55)
     public static void bindingHitDoesNotHurtAndReelClearsRestriction(GameTestHelper helper) {
         Scene scene = new Scene(helper, 39, false);
@@ -146,10 +174,14 @@ public final class LonesomeMeGameTests {
                     "Real binding projectile did not capture the living anchor");
             scene.check(RopeBindEffect.isBound(target) && target.getHealth() == health,
                     "Binding failed to restrict the exact target or unexpectedly damaged it");
+            scene.check(!LivingHandUseBlockers.canUseHand(target, InteractionHand.MAIN_HAND)
+                            && LivingHandUseBlockers.canUseHand(scene.user, InteractionHand.MAIN_HAND),
+                    "A gun must not fire from a bound hand, and only from a free one");
             Vec3 before = target.getDeltaMovement();
             scene.press("reel_in", true);
             scene.check(!RopeBindEffect.isBound(target) && target.getDeltaMovement().equals(before),
                     "Reel still restricts or yanks its former target");
+            scene.check(LivingHandUseBlockers.canUseHand(target, InteractionHand.MAIN_HAND), "The hand let go fires no gun");
             helper.succeed();
         });
     }
@@ -245,6 +277,9 @@ public final class LonesomeMeGameTests {
                     "Rope Arm did not send one outbound arm along the attached rope");
             scene.check(!RopeArmEntity.acceptInput(owner, UUID.randomUUID(), true, false),
                     "A stale arm token was accepted");
+            scene.check(!LivingHandUseBlockers.canUseHand(owner, InteractionHand.MAIN_HAND)
+                            && !LivingHandUseBlockers.canUseHand(owner, InteractionHand.OFF_HAND),
+                    "A gun can be fired from the body while its arm is out on the rope");
             helper.runAfterDelay(11, () -> {
                 scene.check(arm.isActive() && scene.stonesLeft() == scene.stones.size(),
                         "The arm acted without input for its own token");
@@ -289,13 +324,22 @@ public final class LonesomeMeGameTests {
             RopeArmEntity arm = RopeArmEntity.getArmOf(owner);
             scene.check(arm != null, "Rope Arm did not detach the arm");
             helper.runAfterDelay(11, () -> {
-                scene.sendArmInput(owner, new ArmInputPayload(arm.getUUID(), true, false));
-                helper.runAfterDelay(3, () -> {
-                    scene.check(scene.stonesLeft() == scene.stones.size() - 1,
-                            "The attack packet did not mine at the rope end");
-                    scene.check(rope.isAlive() && LonesomeRopeEntity.getRopeOf(owner) == rope,
-                            "The attack click replaced the rope");
-                    helper.succeed();
+                owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.SHIELD));
+                scene.sendArmInput(owner, new ArmInputPayload(arm.getUUID(), false, true));
+                helper.runAfterDelay(2, () -> {
+                    scene.check(owner.isUsingItem() && LivingHandUseBlockers.canUseHand(owner, InteractionHand.MAIN_HAND)
+                                    && !LivingHandUseBlockers.canUseHand(owner, InteractionHand.OFF_HAND),
+                            "Only the use the arm has begun at the rope end may go on; using=" + owner.isUsingItem());
+                    owner.stopUsingItem();
+                    owner.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    scene.sendArmInput(owner, new ArmInputPayload(arm.getUUID(), true, false));
+                    helper.runAfterDelay(3, () -> {
+                        scene.check(scene.stonesLeft() == scene.stones.size() - 1,
+                                "The attack packet did not mine at the rope end");
+                        scene.check(rope.isAlive() && LonesomeRopeEntity.getRopeOf(owner) == rope,
+                                "The attack click replaced the rope");
+                        helper.succeed();
+                    });
                 });
             });
         });

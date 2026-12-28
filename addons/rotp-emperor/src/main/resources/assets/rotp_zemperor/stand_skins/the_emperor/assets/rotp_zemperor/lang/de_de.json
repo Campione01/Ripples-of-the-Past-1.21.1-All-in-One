@@ -1,0 +1,15 @@
+{
+  "rotp_zemperor.ability.target.gun": "Nur eine Waffe, hoffentlich bist du zufrieden",
+  "rotp_zemperor.ability.emp_d_target": "Vorheriges (%s)",
+  "rotp_zemperor.ability.guide_emp": "Lenkschuss",
+  "rotp_zemperor.ability.guide_barrage_emp": "Gelenktes Schnellfeuer",
+  "rotp_zemperor.ability.emp_mode": "Zu Lenkschuss wechseln",
+  "rotp_zemperor.ability.emp_mode.normal": "Zu Normalschuss wechseln",
+  "rotp_zemperor.ability.target.none": "Ziel: Keine",
+  "rotp_zemperor.ability.target.hostile": "Ziel: Feindliche Mobs",
+  "rotp_zemperor.ability.target.players_and_stands": "Ziel: Spieler und Stands",
+  "rotp_zemperor.ability.target.any_living": "Ziel: Zufällig",
+  "rotp_zemperor.ability.stand_target": "Ziel setzen",
+  "rotp_zemperor.ability.no_stand_target": "Spezifisches Ziel löschen",
+  "rotp_zemperor.ability.give_emp": "Emperor rufen"
+}

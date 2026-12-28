@@ -28,7 +28,7 @@ final class WorldRuleGamerules {
     static final String DATA_NAME = "rotp_twoh_gamerule_journal";
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    private static final SavedData.Factory<Journal> FACTORY = new SavedData.Factory<>(Journal::new, Journal::load);
+    static final SavedData.Factory<Journal> FACTORY = new SavedData.Factory<>(Journal::new, Journal::load);
 
     private WorldRuleGamerules() {}
 
@@ -82,16 +82,24 @@ final class WorldRuleGamerules {
         }
     }
 
-    static void ensure(MinecraftServer server, long zoneId, String key, String value) {
-        Journal journal = existingJournal(server);
-        Entry entry = journal == null ? null : journal.entries.get(key);
-        if ((entry == null || entry.retired()) && canApply(server, key, value)) {
+    /** Takes a missing lease; {@code again} also sets the value of a lease the zone already holds. */
+    static boolean ensure(MinecraftServer server, long zoneId, String key, String value, boolean again) {
+        boolean missing = canApply(server, key, value);
+        if (missing || again && holds(server, zoneId)) {
             try {
                 apply(server, zoneId, key, value);
+                return missing;
             } catch (RuntimeException failure) {
                 LOGGER.error("Could not resume gamerule {} for zone {}", key, zoneId, failure);
             }
         }
+        return false;
+    }
+
+    static boolean holds(MinecraftServer server, long zoneId) {
+        Journal journal = existingJournal(server);
+        return journal != null && journal.entries.values().stream()
+                .anyMatch(entry -> !entry.retired() && entry.zoneId() == zoneId);
     }
 
     static boolean leaseMatches(MinecraftServer server, long zoneId, String key, String value) {
@@ -112,28 +120,32 @@ final class WorldRuleGamerules {
         }
     }
 
-    static void recover(MinecraftServer server, LongPredicate hasZone) {
-        restoreInactive(server, hasZone, true);
+    /** Settles the leases that ended after level.dat was last saved. */
+    static void recover(MinecraftServer server) {
+        restoreInactive(server, id -> true, true);
     }
 
-    static void reconcile(MinecraftServer server, LongPredicate activeZone) {
-        restoreInactive(server, activeZone, false);
+    static boolean reconcile(MinecraftServer server, LongPredicate activeZone) {
+        return restoreInactive(server, activeZone, false);
     }
 
-    private static void restoreInactive(MinecraftServer server, LongPredicate activeZone, boolean recovering) {
+    private static boolean restoreInactive(MinecraftServer server, LongPredicate activeZone, boolean recovering) {
         Journal journal = existingJournal(server);
         if (journal == null) {
-            return;
+            return false;
         }
+        boolean restored = false;
         for (Entry entry : journal.entries.values()) {
             if (entry.retired() ? recovering : !activeZone.test(entry.zoneId())) {
                 try {
                     restore(server, journal, entry);
+                    restored = true;
                 } catch (RuntimeException failure) {
                     LOGGER.error("Could not restore gamerule {} for zone {}", entry.key(), entry.zoneId(), failure);
                 }
             }
         }
+        return restored;
     }
 
     private static void restore(MinecraftServer server, Journal journal, Entry entry) {
@@ -232,7 +244,7 @@ final class WorldRuleGamerules {
 
     private record Entry(long zoneId, String key, String previous, String replacement, boolean retired) {}
 
-    private static final class Journal extends SavedData {
+    static final class Journal extends SavedData {
         private final Map<String, Entry> entries = new LinkedHashMap<>();
 
         private void retire(Entry entry) {

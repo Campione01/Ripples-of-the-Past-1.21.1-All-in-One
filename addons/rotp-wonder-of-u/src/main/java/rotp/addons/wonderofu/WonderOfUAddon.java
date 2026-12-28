@@ -4,6 +4,8 @@ import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.interplay.InterplayRule;
+import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
@@ -42,6 +44,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @Mod(WonderOfUAddon.MOD_ID)
 public final class WonderOfUAddon {
     public static final String MOD_ID = "rotp_wou";
+    static final ResourceLocation BEYOND_CALAMITY = id("beyond_calamity");
     private static final int REQUIRED_CORE_ABI = 1;
 
     public static final DeferredRegister<AbilityType<?>> ABILITY_TYPES =
@@ -116,8 +119,6 @@ public final class WonderOfUAddon {
                             .build(key.toString()));
 
     public static final DeferredHolder<SoundEvent, SoundEvent>
-            SUMMON_VOICELINE = registerSound("summon_voiceline");
-    public static final DeferredHolder<SoundEvent, SoundEvent>
             CALAMITY1 = registerSound("calamity1");
     public static final DeferredHolder<SoundEvent, SoundEvent>
             CALAMITY2 = registerSound("calamity2");
@@ -156,6 +157,8 @@ public final class WonderOfUAddon {
                     "RotP Wonder of U requires the core's Stand nullification event (stand_nullification_v1).");
         }
 
+        InterplayRules.register(BEYOND_CALAMITY,
+                InterplayRule.of(null, "calamity", WONDER_OF_YOU.getId()));
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);

@@ -109,6 +109,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
+import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
@@ -137,6 +138,8 @@ import rotp.addons.tickettoride.state.TearsHazardService;
 import rotp.addons.tickettoride.state.TearsWoundService;
 import rotp.addons.tickettoride.state.TraceEnchantService;
 import rotp.addons.tickettoride.state.TicketToRideBehaviorService;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
@@ -1538,12 +1541,13 @@ public final class TicketToRideExplodGameTests {
     // the worlds it opens. Unloading the nether drops its window and leaves the overworld's alone.
     @GameTest(template = "empty", batch = "ttr_level_unload", timeoutTicks = 100)
     public static void markWindowsLetALevelGoWhenItUnloads(GameTestHelper helper) {
-        try (Fixture f = new Fixture(helper, "TtrLevelUnload", false)) {
+        try (Fixture f = new Fixture(helper, "TtrLevelUnload", true)) {
             ServerLevel nether = f.level.getServer().getLevel(Level.NETHER);
             helper.assertTrue(nether != null && nether != f.level, "Setup: the test server has no nether level");
             Mob away = EntityType.COW.create(nether);
             helper.assertTrue(away != null, "Setup: could not create a cow in the nether");
             f.mark(away);
+            StandPower marker = TearsHazardService.markersStand(away);
             f.target(f.ahead());
             boolean subscribed;
             try {
@@ -1562,6 +1566,7 @@ public final class TicketToRideExplodGameTests {
             helper.assertTrue(subscribed && before.equals("nether=true overworld=true")
                             && after.equals("nether=false overworld=true"),
                     "An unloading level must leave the mark windows at once, and only that level: " + state);
+            helper.assertTrue(marker == f.power, "The Nether hazard lost its online Overworld marker");
             LOGGER.info("R764_TTR_EXPLOD_PASS level_unload {}", state);
         }
         helper.succeed();
@@ -2484,6 +2489,39 @@ public final class TicketToRideExplodGameTests {
         helper.succeed();
     }
 
+    // The Love Train and the reach of its gift follow the user's body size: 8 blocks to the target at size 1.
+    @GameTest(template = "empty", batch = "ttr_body_size", timeoutTicks = 100)
+    public static void loveTrainAndItsGiftFollowTheUsersBodySize(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper, "TtrBodySize", false)) {
+            f.use(TicketToRideAddon.LOVE_TRAIN_NAME, 50, true);
+            float whole = LoveTrainService.radius(f.user);
+            helper.assertTrue(whole > 0.0F, "Setup: the Love Train has no radius");
+            // the 0 x 0 Stand's eyes are at its feet; on the floor's top face the sight line may graze the floor
+            f.stand.setPos(f.stand.getX(), f.stand.getY() + 1.0D, f.stand.getZ());
+            Vec3 eyes = f.stand.getEyePosition();
+            Zombie near = f.target(eyes.add(6.5D, 0.0D, 0.0D));
+            Zombie far = f.target(eyes.add(10.5D, 0.0D, 2.0D));
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                f.user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                double radius = LoveTrainService.radius(f.user);
+                double expected = whole * Math.pow(size, 0.75D);
+                helper.assertTrue(Math.abs(radius - expected) < 1.0E-3D,
+                        "At size " + size + " the Love Train is " + radius + " wide instead of " + expected);
+                boolean gives = canShareAt(f, near);
+                boolean givesFar = canShareAt(f, far);
+                helper.assertTrue(gives == size >= 1.0D && givesFar == size > 1.0D, "At size " + size
+                        + " the gift reached 6.5 blocks: " + gives + ", 10.5 blocks: " + givesFar);
+            }
+            LOGGER.info("R764_TTR_EXPLOD_PASS body_size radius={}", whole);
+        }
+        helper.succeed();
+    }
+
+    private static boolean canShareAt(Fixture f, Entity target) {
+        LivingComponentAction.getComponent(f.user).entityAim.setTarget(new ActionTarget(target));
+        return TicketToRideAbilityService.canUse(Mode.SHARE_LOVE_TRAIN, f.user).isPositive();
+    }
+
     // 1.16 GiveLFAction / RemoveLFAction were plain StandActions (InitStands :69-70) that performed on the target their
     // press was checked with (Action.perform(world, user, power, target)), from the user while no Stand was out
     // (StandAction.getPerformer :190-193). The port's press summons the Stand (D-rotp-ticket-to-ride-04), which takes
@@ -2874,6 +2912,109 @@ public final class TicketToRideExplodGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "ttr_spare_shared_love_train", timeoutTicks = 100)
+    public static void removingHarmKeepsSharedLoveTrainButEndsTears(GameTestHelper helper) {
+        try (Fixture f = new Fixture(helper, "TtrSpareTrain", false)) {
+            Cow caster = f.join(f.created(EntityType.COW, f.ahead(), false));
+            Cow passenger = f.join(f.created(EntityType.COW, f.user.position(), false));
+            f.mark(passenger);
+            helper.assertTrue(LoveTrainService.activate(f.user) && LoveTrainService.share(f.user, passenger)
+                            && LoveTrainService.protector(passenger) == f.user,
+                    "The passenger did not receive Love Train protection");
+            StandNullificationEvent.postStandHarm(caster, passenger, DISABLER);
+            helper.assertTrue(LoveTrainService.protector(passenger) == f.user,
+                    "The passenger must keep the shared Love Train");
+            helper.assertTrue(!TearsWoundService.isMarked(passenger), "The passenger's Tears must end");
+            LOGGER.info("R764_TTR_EXPLOD_PASS spare_love_train passenger=train kept, tears ended");
+        }
+        helper.succeed();
+    }
+
+    // R775: a being that no power of fate may touch and whose hits no answer may meet (the core's two registries; The
+    // World Over Heaven registers itself there). Each step has an ordinary cow beside it, for which nothing changes.
+    @GameTest(template = "empty", batch = "ttr_untouchable", timeoutTicks = 100)
+    public static void loveTrainAndTearsLeaveTheUntouchableAlone(GameTestHelper helper) {
+        ResourceLocation rule = TicketToRideAddon.id("untouchable_gametest");
+        try (Fixture f = new Fixture(helper, "TtrUntouchable", false)) {
+            Vec3 centre = f.user.position().add(8.0D, 1.0D, 0.0D);
+            Cow train = f.join(f.created(EntityType.COW, centre, false));
+            Cow free = f.join(f.created(EntityType.COW, centre.add(1.0D, 0.0D, 0.0D), false));
+            Cow ordinary = f.join(f.created(EntityType.COW, centre.add(-1.0D, 0.0D, 0.0D), false));
+            var shield = new PowerEffectImmunity.Provider() {
+                @Override
+                public PowerEffectImmunity.Mode mode() {
+                    return PowerEffectImmunity.Mode.VOID;
+                }
+
+                @Override
+                public boolean protects(Entity entity) {
+                    return entity == free;
+                }
+
+                @Override
+                public PowerEffectImmunity.Verdict test(PowerEffectImmunity.Query query) {
+                    return PowerEffectImmunity.Verdict.VOID;
+                }
+
+                @Override
+                public PowerEffectImmunity.Verdict commit(PowerEffectImmunity.Query query) {
+                    return PowerEffectImmunity.Verdict.VOID;
+                }
+            };
+            try (var hits = HitAnswerExemptions.register(rule, (victim, source) -> source.getEntity() == free);
+                    var body = PowerEffectImmunity.register(rule, 100, shield)) {
+                PowerEffectImmunity.protect(rule, free);
+                helper.assertTrue(LoveTrainService.activate(train), "Setup: the Love Train did not start");
+
+                // enough hits for the random bystander to be everybody near at least once
+                for (int hit = 0; hit < 40; hit++) {
+                    for (LivingEntity near : List.of(f.user, ordinary)) {
+                        near.setHealth(near.getMaxHealth());
+                        near.invulnerableTime = 0;
+                    }
+                    helper.assertTrue(!train.hurt(f.level.damageSources().mobAttack(ordinary), 2.0F)
+                                    && train.getHealth() == train.getMaxHealth(),
+                            "An ordinary hit went through Love Train");
+                    helper.assertTrue(free.getHealth() == free.getMaxHealth(), "The passed-on hit reached the untouchable");
+                }
+                helper.assertTrue(train.hurt(f.level.damageSources().mobAttack(free), 2.0F)
+                                && train.getHealth() == train.getMaxHealth() - 2.0F,
+                        "Love Train turned away a hit that no answer may meet");
+
+                train.addEffect(new MobEffectInstance(MobEffects.POISON, 200), free);
+                train.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 200), ordinary);
+                train.tickCount = 5;
+                LoveTrainService.tick(train);
+                helper.assertTrue(train.hasEffect(MobEffects.POISON) && !train.hasEffect(MobEffects.WEAKNESS),
+                        "Of two harmful effects Love Train must keep the untouchable's and clear the other: "
+                                + train.getActiveEffects());
+                helper.assertTrue(free.position().equals(centre.add(1.0D, 0.0D, 0.0D))
+                                && !ordinary.position().equals(centre.add(-1.0D, 0.0D, 0.0D)),
+                        "The wall must move the ordinary cow alone: " + free.position() + ", " + ordinary.position());
+
+                for (Cow shooter : List.of(free, ordinary)) {
+                    Arrow arrow = EntityType.ARROW.create(f.level);
+                    arrow.setOwner(shooter);
+                    arrow.setPos(centre);
+                    helper.assertTrue(f.level.addFreshEntity(arrow), "Setup: could not add an arrow");
+                    f.spawned.add(arrow);
+                    boolean stopped = EventHooks.onProjectileImpact(arrow, new EntityHitResult(train));
+                    helper.assertTrue(stopped == (shooter == ordinary) && arrow.isRemoved() == stopped,
+                            "Love Train must take the ordinary arrow alone");
+                }
+
+                helper.assertTrue(!TearsWoundService.mark(free, f.user, 6000) && !TearsWoundService.isMarked(free)
+                                && TearsWoundService.mark(ordinary, f.user, 6000),
+                        "The Tears must take on the ordinary cow alone");
+            }
+            finally {
+                PowerEffectImmunity.unprotect(rule, free);
+            }
+            LOGGER.info("R764_TTR_EXPLOD_PASS untouchable hits, effects, arrows, wall, tears");
+        }
+        helper.succeed();
+    }
+
     // R773 TR3: another user's Dead Photo Mementos, unlucky horses and misfortune mobs in the box are discarded; the
     // same outside the box, the caster's own and ordinary creatures stay.
     @GameTest(template = "empty", batch = "ttr_nullify_summons", timeoutTicks = 100)
@@ -3172,7 +3313,7 @@ public final class TicketToRideExplodGameTests {
             float pitch = 0.8F + draws.nextFloat() * 0.4F;
             if (t < summons.size()) {
                 PlayedSound sound = summons.get(t);
-                ok &= sound.pos().equals(target.position()) && sound.source() == SoundSource.HOSTILE
+                ok &= sound.pos().equals(target.position()) && sound.source() == SoundSource.PLAYERS
                         && sound.volume() == 1.0F && sound.pitch() == pitch;
                 seen.add(String.format(Locale.ROOT, "%d:summon/%s/%.1f/%.4f", t, sound.source(), sound.volume(),
                         sound.pitch()));

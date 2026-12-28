@@ -19,7 +19,9 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
 import net.neoforged.fml.loading.FMLEnvironment;
+import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.world.BiomeModifier;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -41,13 +43,15 @@ import rotp.addons.spin.ability.SpinScan;
 import rotp.addons.spin.ability.SpinTechniques;
 import rotp.addons.spin.ability.SpinTechniques.BallTechnique;
 import rotp.addons.spin.breaker.BallBreakerAddon;
+import rotp.addons.spin.cholla.ChollaContent;
 import rotp.addons.spin.client.SpinClient;
 import rotp.addons.spin.compat.tusk.SpinTuskCompat;
 import rotp.addons.spin.config.SpinConfig;
+import rotp.addons.spin.config.SpinMasterOldSettings;
 import rotp.addons.spin.effect.DesiccationEffect;
 import rotp.addons.spin.effect.HemispatialNeglectEffect;
 import rotp.addons.spin.effect.SenescenceEffect;
-import rotp.addons.spin.entity.GyroTeacherEntity;
+import rotp.addons.spin.entity.SpinMasterEntity;
 import rotp.addons.spin.entity.SpinIllusionEntity;
 import rotp.addons.spin.entity.SpunBlockEntity;
 import rotp.addons.spin.entity.SpunItemEntity;
@@ -61,7 +65,7 @@ import rotp.addons.spin.item.StoneSphereItem;
 import rotp.addons.spin.item.WreckingBallItem;
 import rotp.addons.spin.power.SpinEnergy;
 import rotp.addons.spin.power.SpinPowerType;
-import rotp.addons.spin.world.GyroSpawns;
+import rotp.addons.spin.world.SpinMasterSpawns;
 import rotp.core.api.RotpAddonApi;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.MovesetBuilder;
@@ -114,8 +118,8 @@ public final class SpinAddon {
             DeferredRegister.create(Registries.RECIPE_SERIALIZER, MOD_ID);
     public static final DeferredRegister<MapCodec<? extends BiomeModifier>> BIOME_MODIFIERS =
             DeferredRegister.create(NeoForgeRegistries.Keys.BIOME_MODIFIER_SERIALIZERS, MOD_ID);
-    public static final DeferredHolder<MapCodec<? extends BiomeModifier>, MapCodec<GyroSpawns.Natural>> GYRO_SPAWNS =
-            BIOME_MODIFIERS.register("gyro_spawns", () -> GyroSpawns.Natural.CODEC);
+    public static final DeferredHolder<MapCodec<? extends BiomeModifier>, MapCodec<SpinMasterSpawns.Natural>> SPIN_MASTER_SPAWNS =
+            BIOME_MODIFIERS.register("spin_master_spawns", () -> SpinMasterSpawns.Natural.CODEC);
 
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<SpinEnergy>> ENERGY =
             ATTACHMENTS.register("spin_power", () -> AttachmentType.serializable(SpinEnergy::new).copyOnDeath().build());
@@ -182,8 +186,8 @@ public final class SpinAddon {
     public static final DeferredHolder<EntityType<?>, EntityType<SteelBallEntity>> STEEL_BALL_ENTITY =
             ENTITIES.register("steel_ball", key -> EntityType.Builder.<SteelBallEntity>of(SteelBallEntity::new, MobCategory.MISC)
                     .sized(0.25F, 0.25F).clientTrackingRange(4).updateInterval(20).build(key.toString()));
-    public static final DeferredHolder<EntityType<?>, EntityType<GyroTeacherEntity>> GYRO_TEACHER =
-            ENTITIES.register("gyro_teacher", key -> EntityType.Builder.<GyroTeacherEntity>of(GyroTeacherEntity::new, MobCategory.CREATURE)
+    public static final DeferredHolder<EntityType<?>, EntityType<SpinMasterEntity>> SPIN_MASTER =
+            ENTITIES.register("spin_master", key -> EntityType.Builder.<SpinMasterEntity>of(SpinMasterEntity::new, MobCategory.CREATURE)
                     .sized(0.6F, 1.95F).clientTrackingRange(8).updateInterval(3).build(key.toString()));
     public static final DeferredHolder<EntityType<?>, EntityType<SpunItemEntity>> SPUN_ITEM =
             ENTITIES.register("spun_item", key -> EntityType.Builder.<SpunItemEntity>of(SpunItemEntity::new, MobCategory.MISC)
@@ -208,8 +212,8 @@ public final class SpinAddon {
             ITEMS.register("gyros_holster", () -> new GyrosHolsterItem(new Item.Properties().stacksTo(1)));
     public static final DeferredHolder<Item, GyrosCloakItem> GYROS_CLOAK =
             ITEMS.register("gyros_cloak", () -> new GyrosCloakItem(new Item.Properties().stacksTo(1)));
-    public static final DeferredHolder<Item, SpawnEggItem> GYRO_TEACHER_EGG =
-            ITEMS.register("gyro_teacher_egg", () -> new SpawnEggItem(GYRO_TEACHER.get(), 4863526, 14205562, new Item.Properties()));
+    public static final DeferredHolder<Item, SpawnEggItem> SPIN_MASTER_EGG =
+            ITEMS.register("spin_master_egg", () -> new SpawnEggItem(SPIN_MASTER.get(), 0x20585B, 0xEAB455, new Item.Properties()));
 
     public SpinAddon(IEventBus bus, ModContainer container) {
         if (!RotpAddonApi.supportsAbi(1)
@@ -219,22 +223,29 @@ public final class SpinAddon {
         if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
             throw new IllegalStateException("RotP Spin requires the core's Stand nullification event (stand_nullification_v1).");
         }
+        ChollaContent.register(bus);
         ABILITIES.register(bus);
         POWERS.register(bus);
         ATTACHMENTS.register(bus);
         ENTITIES.register(bus);
         ITEMS.register(bus);
+        // Worlds from before the Spin Master rename hold Gyro teachers and their eggs.
+        ENTITIES.addAlias(id("gyro_teacher"), id("spin_master"));
+        ITEMS.addAlias(id("gyro_teacher_egg"), id("spin_master_egg"));
         EFFECTS.register(bus);
         RECIPES.register(bus);
         BIOME_MODIFIERS.register(bus);
         BallBreakerAddon.register(bus);
         SpinEquipment.register(bus);
         SpinScan.register(bus);
+        rotp.addons.spin.cholla.ChollaHarvestRules.register(bus);
         SpinTuskCompat.register(bus);
-        SteelBallEntity.setImpactHooks(BallBreakerAddon.impactHooks());
+        bus.addListener((FMLConstructModEvent event) ->
+                event.enqueueWork(() -> SteelBallEntity.setImpactHooks(BallBreakerAddon.impactHooks())));
         bus.addListener(SpinModEvents::registerAttributes);
         bus.addListener(SpinModEvents::creativeTab);
         bus.addListener(SpinModEvents::spawnPlacement);
+        SpinMasterOldSettings.migrate(FMLPaths.CONFIGDIR.get());
         container.registerConfig(ModConfig.Type.COMMON, SpinConfig.SPEC);
         if (FMLEnvironment.dist.isClient()) SpinClient.register(bus, container);
     }

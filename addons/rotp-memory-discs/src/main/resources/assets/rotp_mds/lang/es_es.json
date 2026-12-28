@@ -1,0 +1,19 @@
+{
+  "item.rotp_mds.memory_disc": "Disco de memoria: %1$s",
+  "item.rotp_mds.memory_remover": "Quitar memoria",
+  "item.rotp_mds.memory_remover_one_time": "Quitar memoria (una vez)",
+  "item.rotp_mds.memory_eject": "Expulsar memoria",
+  "item.rotp_mds.memory_eject_one_time": "Expulsar memoria (una vez)",
+  "item.rotp_mds.empty_memory_disc": "Disco de memoria vacío",
+  "item.rotp_mds.empty_memory_disc.tooltip": "Vacío",
+  "item.rotp_mds.invalid_memory_disc": "Disco de memoria no válido",
+  "item.rotp_mds.invalid_memory_disc.tooltip": "El poder de este disco ya no existe",
+  "item.rotp_mds.transition.not_server": "No se pueden cambiar los poderes ahora",
+  "item.rotp_mds.transition.invalid_target": "No hay nadie sobre quien usarlo",
+  "item.rotp_mds.transition.power_unavailable": "Esta criatura no puede albergar ese poder",
+  "item.rotp_mds.transition.invalid_disc": "Este no es un disco de memoria válido",
+  "item.rotp_mds.transition.invalid_power_id": "El poder de este disco ya no existe",
+  "item.rotp_mds.transition.no_active_power": "No hay ningún poder que quitar",
+  "item.rotp_mds.transition.rejected": "No se pudo cambiar el poder",
+  "item.jojo.creative_only_tooltip": "Solo modo Creativo"
+}

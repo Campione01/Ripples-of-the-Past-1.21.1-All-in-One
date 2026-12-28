@@ -15,6 +15,5 @@
   "tournament.configuration.section.tournament.common.toml.title": "Tournament Common Configuration",
   "tournament.configuration.Tournament compatibility": "Tournament Compatibility",
   "tournament.configuration.enableCorrectedRecordPlayerList": "Corrected Record List",
-  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Fix the legacy music disc drop list.",
-  "tournament.configuration.enableCorrectedRecordPlayerList.hover": "Off: the original single-entry list stays as it was."
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Fix the legacy music disc drop list."
 }

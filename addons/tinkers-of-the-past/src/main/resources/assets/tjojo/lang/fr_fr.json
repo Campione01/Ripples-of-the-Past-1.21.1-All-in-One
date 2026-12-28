@@ -1,0 +1,23 @@
+{
+  "block.tjojo.stand_arrow_alloy_block": "Bloc d'alliage de Flèche de Stand",
+  "block.tjojo.stand_arrow_alloy_block.tooltip": "Peut servir de base de balise",
+  "item.tjojo.stand_arrow_alloy_nugget": "Pépite d'alliage de Flèche de Stand",
+  "block.tjojo.meteor_block": "Bloc de météore",
+  "block.tjojo.meteor_block.tooltip": "Peut servir de base de balise",
+  "item.tjojo.meteor_ingot": "Lingot de météore",
+  "item.tjojo.meteor_nugget": "Pépite de météore",
+  "block.tjojo.molten_stand_arrow_alloy": "Alliage de Flèche de Stand en fusion",
+  "fluid_type.tjojo.molten_stand_arrow_alloy": "Alliage de Flèche de Stand en fusion",
+  "item.tjojo.molten_stand_arrow_alloy_bucket": "Seau d'alliage de Flèche de Stand en fusion",
+  "block.tjojo.molten_meteor": "Météore en fusion",
+  "fluid_type.tjojo.molten_meteor": "Météore en fusion",
+  "item.tjojo.molten_meteor_bucket": "Seau de météore en fusion",
+  "material.tjojo.stand_arrow_alloy": "Alliage de Flèche de Stand",
+  "material.tjojo.meteor": "Météore",
+  "modifier.tjojo.stando_arrow": "Flèche de Stand",
+  "modifier.tjojo.stando_arrow.flavor": "Croyez-vous en la gravité ?",
+  "modifier.tjojo.stando_arrow.description": "Entailler avec l'outil peut conférer un Stand à la cible.",
+  "modifier.tjojo.meteor_virus": "Virus météoritique",
+  "modifier.tjojo.meteor_virus.flavor": "Du Groenland",
+  "modifier.tjojo.meteor_virus.description": "Non raffiné, il transmet le virus à la victime"
+}

@@ -17,6 +17,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
+import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -27,21 +28,27 @@ import rotp.addons.spin.entity.SteelBallEntity;
 import rotp.addons.spin.item.SteelBallItem;
 import rotp.addons.spin.power.SpinData;
 import rotp.addons.spin.power.SpinSail;
+import rotp.core.api.timestop.TimeStopRestrictions;
 
 public final class SpinEquipment {
     private static final TagKey<Item> SAILS = TagKey.create(Registries.ITEM, SpinAddon.id("spin_sails"));
     private static final String SAILING = "rotp_spin_sailing";
+
+    private static final Predicate<ItemStack> LOADED_HOLSTER = stack ->
+            stack.getItem() instanceof GyrosHolsterItem && GyrosHolsterItem.getBallCount(stack) > 0;
 
     private SpinEquipment() {}
 
     public static void register(IEventBus modBus) {
         modBus.addListener(SpinEquipment::registerPayloads);
         NeoForge.EVENT_BUS.addListener(SpinEquipment::tickServerSail);
-        SteelBallEntity.setReturnStorage(SpinEquipment::storeReturningBall);
+        modBus.addListener((FMLConstructModEvent event) ->
+                event.enqueueWork(() -> SteelBallEntity.setReturnStorage(SpinEquipment::storeReturningBall)));
         SpinBallThrowAbility.setHolsterThrow(new SpinBallThrowAbility.HolsterThrow() {
             @Override
-            public boolean hasBall(Player player) {
-                return !findHolster(player, stack -> GyrosHolsterItem.getBallCount(stack) > 0).isEmpty();
+            public ItemStack nextBall(Player player) {
+                ItemStack holster = findHolster(player, LOADED_HOLSTER);
+                return holster.isEmpty() ? ItemStack.EMPTY : GyrosHolsterItem.contents(holster).getLast();
             }
 
             @Override
@@ -69,16 +76,27 @@ public final class SpinEquipment {
     }
 
     public static boolean throwFromHolster(ServerPlayer player) {
-        if (!player.isAlive() || player.isSpectator() || player.getCooldowns().isOnCooldown(SpinAddon.STEEL_BALL.get())) {
-            return false;
+        if (!player.isAlive() || player.isSpectator() || TimeStopRestrictions.isHeldByAbsoluteStop(player)) return false;
+        ItemStack holster = findCurio(player, LOADED_HOLSTER);
+        if (holster.isEmpty()) {
+            ItemStack worn = findCurio(player, GyrosHolsterItem::hasSpace);
+            if (!worn.isEmpty() && GyrosHolsterItem.load(player, worn)) {
+                GyrosHolsterItem.showContents(player, worn, true);
+                return true;
+            }
+            holster = findCarriedHolster(player, LOADED_HOLSTER);
         }
-        ItemStack holster = findHolster(player, stack -> GyrosHolsterItem.getBallCount(stack) > 0);
         if (holster.isEmpty()) {
             player.displayClientMessage(Component.translatable("rotp_spin.message.holster_empty").withStyle(ChatFormatting.RED), true);
             return false;
         }
         List<ItemStack> balls = GyrosHolsterItem.contents(holster);
         ItemStack ball = balls.getLast();
+        if (player.getCooldowns().isOnCooldown(ball.getItem())) {
+            player.displayClientMessage(Component.translatable("rotp_spin.message.holster_cooldown", ball.getHoverName())
+                    .withStyle(ChatFormatting.RED), true);
+            return false;
+        }
         if (!SteelBallItem.throwBall(player.serverLevel(), player, ball, true, 0.0)) return false;
         if (!player.hasInfiniteMaterials()) {
             balls.removeLast();
@@ -96,9 +114,11 @@ public final class SpinEquipment {
     }
 
     static ItemStack findHolster(Player player, Predicate<ItemStack> filter) {
-        Predicate<ItemStack> accepts = stack -> stack.getItem() instanceof GyrosHolsterItem && filter.test(stack);
-        ItemStack worn = findCurio(player, accepts);
-        if (!worn.isEmpty()) return worn;
+        ItemStack worn = findCurio(player, filter);
+        return worn.isEmpty() ? findCarriedHolster(player, filter) : worn;
+    }
+
+    private static ItemStack findCarriedHolster(Player player, Predicate<ItemStack> accepts) {
         Inventory inventory = player.getInventory();
         for (int i = 0; i < inventory.getContainerSize(); i++) {
             ItemStack stack = inventory.getItem(i);
@@ -108,7 +128,7 @@ public final class SpinEquipment {
     }
 
     private static ItemStack findCurio(Player player, Predicate<ItemStack> filter) {
-        return ModList.get().isLoaded("curios") && SpinConfig.COMPAT_CURIOS_ENABLED.get()
+        return ModList.get().isLoaded("curios")
                 ? SpinCurios.find(player, filter) : ItemStack.EMPTY;
     }
 
@@ -118,7 +138,7 @@ public final class SpinEquipment {
                 && !player.isPassenger() && !player.isSpectator() && SteelBallItem.handWithBall(player, false) != null
                 && SpinData.of(player).isPresent()
                 && (player.getItemBySlot(EquipmentSlot.CHEST).is(SAILS)
-                        || !findCurio(player, stack -> stack.is(SAILS)).isEmpty());
+                        || SpinConfig.COMPAT_CURIOS_ENABLED.get() && !findCurio(player, stack -> stack.is(SAILS)).isEmpty());
     }
 
     static boolean shouldSail(Player player, boolean sailing) {

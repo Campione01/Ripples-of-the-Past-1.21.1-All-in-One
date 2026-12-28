@@ -2,6 +2,7 @@ package rotp.addons.tusk.gametest;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -76,7 +77,7 @@ public final class TuskExecutionVoiceGameTests {
 
     private static boolean follows(TuskExecutionVoicePayload voice, LivingEntity entity) {
         return voice != null && voice.entityId() == entity.getId() && voice.speaker().equals(entity.getUUID())
-                && voice.source() == entity.getSoundSource() && voice.position().distanceTo(entity.position()) < 0.5
+                && voice.source() == SoundSource.VOICE && voice.position().distanceTo(entity.position()) < 0.5
                 && voice.volume() > 0.0F && voice.pitch() > 0.0F;
     }
 }

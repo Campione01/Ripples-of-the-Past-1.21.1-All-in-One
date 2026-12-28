@@ -2,6 +2,11 @@ package rotp.addons.thesun.entity;
 
 import java.util.Optional;
 
+import javax.annotation.Nullable;
+
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
+import rotp.core.api.interplay.InterplayConfig;
 import rotp.core.init.ModEntityDataSerializers;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -11,6 +16,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -28,6 +34,8 @@ public final class TheSunEntity extends StandEntity {
     public static final double EFFECT_RADIUS_SQR =
             EFFECT_RADIUS * EFFECT_RADIUS;
     public static final int CLIENT_STABLE_FALLBACK_TICKS = 140;
+
+    private long nextLightRefresh;
 
     private static final String NBT_TARGET_X = "TheSunFixedTargetX";
     private static final String NBT_TARGET_Y = "TheSunFixedTargetY";
@@ -54,6 +62,11 @@ public final class TheSunEntity extends StandEntity {
         noPhysics = true;
         setNoGravity(true);
         setDeltaMovement(Vec3.ZERO);
+    }
+
+    @Override
+    public boolean canHoldItems() {
+        return false;
     }
 
     @Override
@@ -106,10 +119,54 @@ public final class TheSunEntity extends StandEntity {
     }
 
     @Override
+    public boolean bringAlongIfLeftBehind(@Nullable LivingEntity user) {
+        return false; // As in 1.16, keep the sky anchor even when its chunk stops ticking.
+    }
+
+    @Override
+    public void tickStand(LivingEntity user, StandPower userStand) {
+        super.tickStand(user, userStand);
+        // The chunk can stop ticking partway through an otherwise normal fade.
+        if (userStand.getSummonedStandEntity() == this) {
+            finishRecallIfFrozen();
+        }
+        if (level().isClientSide()) {
+            return;
+        }
+        if (!isAlive() || !hasFixedTarget() || !user.isAlive() || user.level() != level()
+                || userStand.getSummonedStandEntity() != this || getCurStandAction() instanceof StandUnsummonInstance
+                || !InterplayConfig.enabled("sun_light")) {
+            clearSunlight();
+            return;
+        }
+        long now = level().getGameTime();
+        if (now >= nextLightRefresh) {
+            // The photosphere rises 100 blocks. Its radius measures the footprint on the ground.
+            Vec3 base = new Vec3(getX(), level().getMinBuildHeight(), getZ());
+            Interplay.field(this, base, InterplayConfig.sunRadius(), Element.LIGHT, 22, level().getHeight());
+            nextLightRefresh = now + 20;
+        }
+    }
+
+    private void clearSunlight() {
+        Interplay.clearField(this, Element.LIGHT);
+        nextLightRefresh = 0;
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (!level().isClientSide()) {
+            clearSunlight();
+        }
+        super.remove(reason);
+    }
+
+    @Override
     public void onUnsummonUserInput() {
         if (level().isClientSide() || getUser() == null) {
             return;
         }
+        clearSunlight();
         // A fixed sky manifestation cannot complete movement-based retraction.
         if (isBeingRetracted()) {
             stopRetraction();
@@ -117,6 +174,15 @@ public final class TheSunEntity extends StandEntity {
         setCanFollowUser(true);
         if (!(getCurStandAction() instanceof StandUnsummonInstance)) {
             startStandUnsummon();
+        }
+        finishRecallIfFrozen();
+    }
+
+    private void finishRecallIfFrozen() {
+        if (level() instanceof ServerLevel serverLevel
+                && getCurStandAction() instanceof StandUnsummonInstance fade
+                && !serverLevel.isPositionEntityTicking(blockPosition())) {
+            fade.actionPerformEnd();
         }
     }
 

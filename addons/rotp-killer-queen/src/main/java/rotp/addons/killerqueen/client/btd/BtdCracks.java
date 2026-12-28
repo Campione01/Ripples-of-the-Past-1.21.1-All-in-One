@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import rotp.core.api.client.render.EntityPostRenderContext;
 import rotp.core.api.client.render.LivingEntityRenderLayerContext;
+import rotp.core.api.client.render.SkinOverlays;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -89,7 +90,7 @@ public final class BtdCracks {
         if (progress < 0.0F) {
             return;
         }
-        context.renderModel(context.getBuffer(RenderType.eyes(texture(progress))), LightTexture.FULL_BRIGHT,
+        context.renderModel(context.getBuffer(SkinOverlays.glow(texture(progress))), LightTexture.FULL_BRIGHT,
                 OverlayTexture.NO_OVERLAY, 0xFFFFFFFF);
     }
 

@@ -17,36 +17,35 @@ import com.mojang.logging.LogUtils;
 
 import org.slf4j.Logger;
 
+import rotp.addons.twoh.net.OverwriteWire.HoldKey;
+
 /**
- * His own choices for overtime and Heaven (audit C8; design 1105, 1146, 1210): time stop runs on into overtime by
- * itself, Heaven runs on into overtime by itself, and the quick wheel and Over Heaven write Heaven's laws as permanent.
- * The server keeps them (TwohOvertimePreferences, defaults on, on, off), takes all three in one overwrite_prefs and
- * says what it keeps in overwrite_prefs_state (at login, on respawn and after each change). Until that arrives this
- * client shows what it last sent for the same world and player (a toggle must never put back the others' defaults over
- * what he chose before).
+ * His own choices for overtime (audit C8; design 1105, 1146, 1210): time stop runs on into overtime by itself, and
+ * Heaven runs on into overtime by itself. The server keeps them (TwohOvertimePreferences, both on by default), takes
+ * both in one overwrite_prefs and says what it keeps in overwrite_prefs_state (at login, on respawn and after each
+ * change). Until that arrives this client shows what it last sent for the same world and player (a toggle must never
+ * put back the other's default over what he chose before).
  */
 public final class OwPrefs {
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    public enum Pref { AUTO_OVERTIME, AUTO_REALM_OVERTIME, REALM_PERMANENT }
+    public enum Pref { AUTO_OVERTIME, AUTO_REALM_OVERTIME }
 
-    /** The three values as the server keeps them. */
-    public record Values(boolean autoOvertime, boolean autoRealmOvertime, boolean realmPermanent) {
-        public static final Values DEFAULT = new Values(true, true, false);
+    /** The values as the server keeps them. */
+    public record Values(boolean autoOvertime, boolean autoRealmOvertime) {
+        public static final Values DEFAULT = new Values(true, true);
 
         public boolean get(Pref pref) {
             return switch (pref) {
                 case AUTO_OVERTIME -> autoOvertime;
                 case AUTO_REALM_OVERTIME -> autoRealmOvertime;
-                case REALM_PERMANENT -> realmPermanent;
             };
         }
 
         public Values with(Pref pref, boolean value) {
             return switch (pref) {
-                case AUTO_OVERTIME -> new Values(value, autoRealmOvertime, realmPermanent);
-                case AUTO_REALM_OVERTIME -> new Values(autoOvertime, value, realmPermanent);
-                case REALM_PERMANENT -> new Values(autoOvertime, autoRealmOvertime, value);
+                case AUTO_OVERTIME -> new Values(value, autoRealmOvertime);
+                case AUTO_REALM_OVERTIME -> new Values(autoOvertime, value);
             };
         }
     }
@@ -64,6 +63,7 @@ public final class OwPrefs {
     private static Map<String, Values> all;
     private static String owner = "";
     private static boolean confirmed;
+    private static Map<HoldKey, Integer> holds = Map.of();
 
     private OwPrefs() {}
 
@@ -84,7 +84,19 @@ public final class OwPrefs {
         if (!key.equals(owner)) {
             owner = key;
             confirmed = false;
+            holds = Map.of();
         }
+    }
+
+    /** The server sends the whole table. Only the toggles belong in the local file. */
+    public static void acceptHolds(Map<HoldKey, Integer> server) {
+        // How long a state lasts is part of its price.
+        if (!holds.equals(server)) OwQuotes.invalidate();
+        holds = Map.copyOf(server);
+    }
+
+    public static int holdSeconds(HoldKey key) {
+        return holds.getOrDefault(key, 0);
     }
 
     public static Values values() {
@@ -111,11 +123,11 @@ public final class OwPrefs {
         return confirmed;
     }
 
-    /** He toggled one: all three go to the server as they now are, and are kept for this world and player. */
+    /** He toggled one: all go to the server as they now are, and are kept for this world and player. */
     public static void set(Pref pref, boolean value) {
         Values next = values().with(pref, value);
         keep(next);
-        OwRequests.prefs(next.autoOvertime(), next.autoRealmOvertime(), next.realmPermanent());
+        OwRequests.prefs(next.autoOvertime(), next.autoRealmOvertime());
     }
 
     private static void keep(Values values) {
@@ -129,7 +141,7 @@ public final class OwPrefs {
     }
 
     // ---------------------------------------------------------------------------------------------- the file
-    /** A JSON file of owner key to [autoOvertime, autoRealmOvertime, realmPermanent]; a bad file reads as empty. */
+    /** A JSON file of owner key to [autoOvertime, autoRealmOvertime]; older files have a third value. A bad file reads as empty. */
     public static Store file(Path path) {
         return new Store() {
             @Override
@@ -145,9 +157,8 @@ public final class OwPrefs {
                         return out;
                     }
                     for (Map.Entry<String, JsonElement> e : json.entrySet()) {
-                        if (e.getValue() instanceof JsonArray a && a.size() == 3) {
-                            out.put(e.getKey(), new Values(a.get(0).getAsBoolean(), a.get(1).getAsBoolean(),
-                                    a.get(2).getAsBoolean()));
+                        if (e.getValue() instanceof JsonArray a && a.size() >= 2) {
+                            out.put(e.getKey(), new Values(a.get(0).getAsBoolean(), a.get(1).getAsBoolean()));
                         }
                     }
                 } catch (IOException | RuntimeException e) {
@@ -163,7 +174,6 @@ public final class OwPrefs {
                     JsonArray a = new JsonArray();
                     a.add(v.autoOvertime());
                     a.add(v.autoRealmOvertime());
-                    a.add(v.realmPermanent());
                     json.add(key, a);
                 });
                 try {

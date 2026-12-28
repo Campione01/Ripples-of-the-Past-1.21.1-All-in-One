@@ -1,0 +1,23 @@
+{
+  "block.tjojo.stand_arrow_alloy_block": "Блок сплава Стрелы Стенда",
+  "block.tjojo.stand_arrow_alloy_block.tooltip": "Можно использовать как основу маяка",
+  "item.tjojo.stand_arrow_alloy_nugget": "Самородок сплава Стрелы Стенда",
+  "block.tjojo.meteor_block": "Метеоритный блок",
+  "block.tjojo.meteor_block.tooltip": "Можно использовать как основу маяка",
+  "item.tjojo.meteor_ingot": "Метеоритный слиток",
+  "item.tjojo.meteor_nugget": "Метеоритный самородок",
+  "block.tjojo.molten_stand_arrow_alloy": "Расплавленный сплав Стрелы Стенда",
+  "fluid_type.tjojo.molten_stand_arrow_alloy": "Расплавленный сплав Стрелы Стенда",
+  "item.tjojo.molten_stand_arrow_alloy_bucket": "Ведро расплавленного сплава Стрелы Стенда",
+  "block.tjojo.molten_meteor": "Расплавленный метеорит",
+  "fluid_type.tjojo.molten_meteor": "Расплавленный метеорит",
+  "item.tjojo.molten_meteor_bucket": "Ведро расплавленного метеорита",
+  "material.tjojo.stand_arrow_alloy": "Сплав Стрелы Стенда",
+  "material.tjojo.meteor": "Метеорит",
+  "modifier.tjojo.stando_arrow": "Стрела Стенда",
+  "modifier.tjojo.stando_arrow.flavor": "Ты веришь в гравитацию?",
+  "modifier.tjojo.stando_arrow.description": "Удар этим инструментом может даровать цели Стенд.",
+  "modifier.tjojo.meteor_virus": "Метеоритный вирус",
+  "modifier.tjojo.meteor_virus.flavor": "Из Гренландии",
+  "modifier.tjojo.meteor_virus.description": "Неочищенный, передаёт вирус жертве"
+}

@@ -82,7 +82,7 @@ public final class ExecutionVoiceTimeline {
         }
 
         PlayLevelSoundEvent.AtEntity event = EventHooks.onPlaySoundAtEntity(
-                speaker, Holder.direct(sound), speaker.getSoundSource(), 1.0F, 1.0F);
+                speaker, Holder.direct(sound), SoundSource.VOICE, 1.0F, 1.0F);
         Holder<SoundEvent> actualSound = event.getSound();
         float pitch = event.getNewPitch();
         if (event.isCanceled() || actualSound == null || !Float.isFinite(pitch) || pitch <= 0.0F) {
@@ -224,9 +224,8 @@ public final class ExecutionVoiceTimeline {
             boolean inRange = controller == null ? distanceSquared <= DELIVERY_RANGE * DELIVERY_RANGE
                     : distanceSquared < AUDIBLE_RANGE * AUDIBLE_RANGE;
             if (inRange && sent.putIfAbsent(player.getUUID(), player) == null) {
-                SoundSource channel = source == speaker.getSoundSource() ? origin.getSoundSource() : source;
                 PacketDistributor.sendToPlayer(player, new TuskExecutionVoicePayload(
-                        playback, origin.getId(), origin.getUUID(), sound, channel, origin.position(),
+                        playback, origin.getId(), origin.getUUID(), sound, source, origin.position(),
                         Math.max(0, age()), duration, volume, pitch));
             }
         }

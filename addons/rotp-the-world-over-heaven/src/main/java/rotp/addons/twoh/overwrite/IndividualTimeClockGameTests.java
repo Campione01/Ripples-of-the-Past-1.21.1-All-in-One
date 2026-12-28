@@ -19,6 +19,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohMaterialAreaRuntimeGameTests;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.core.api.time.TimeFlowFields;
 import rotp.core.powersystem.PowerClass;
@@ -34,6 +35,7 @@ public final class IndividualTimeClockGameTests {
         if (!usesCoreClock(helper)) return;
         var author = author(helper);
         var villager = helper.spawn(EntityType.VILLAGER, new BlockPos(2, 2, 1));
+        TwohTestIsolation.of(helper).guard(villager);
         villager.setVillagerData(villager.getVillagerData().setProfession(VillagerProfession.FARMER));
         villager.getOffers();
         author.setPos(villager.position().add(-1, 0, 0));

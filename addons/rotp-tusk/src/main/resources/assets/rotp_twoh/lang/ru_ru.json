@@ -1,0 +1,8 @@
+{
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause": "Пауза тяги ногтя",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause.short": "Пауза тяги",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal": "Запечатать пробивающий шквал",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal.short": "Блок ногтя",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery": "Прервать пробивающий шквал",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery.short": "Прервать"
+}

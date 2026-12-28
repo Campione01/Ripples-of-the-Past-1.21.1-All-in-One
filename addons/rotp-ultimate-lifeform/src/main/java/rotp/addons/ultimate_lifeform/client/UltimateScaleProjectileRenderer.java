@@ -63,7 +63,8 @@ public final class UltimateScaleProjectileRenderer
         VertexConsumer vertices = buffer.getBuffer(RenderType.entityCutout(TEXTURE));
         poseStack.pushPose();
         try {
-            poseStack.scale(1.0F, -1.0F, -1.0F);
+            float size = entity.getSizeScale();
+            poseStack.scale(size, -size, -size);
             poseStack.translate(0.0D, -3.0D / 16.0D, 0.0D);
             poseStack.mulPose(Axis.YP.rotationDegrees(yRotation));
             float pitch = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());

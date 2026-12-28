@@ -11,7 +11,7 @@
     "object"
   ],
   "beneficial": false,
-  "base_cost": 7,
+  "base_cost": 20,
   "options": [
     "banish"
   ],

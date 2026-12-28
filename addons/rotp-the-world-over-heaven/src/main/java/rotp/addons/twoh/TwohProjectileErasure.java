@@ -20,6 +20,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
+import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility.StandEntityBarrage;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
@@ -29,8 +30,6 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.HitResultUtil;
 
 final class TwohProjectileErasure {
-    static final TagKey<EntityType<?>> ERASABLE = TagKey.create(Registries.ENTITY_TYPE,
-            TheWorldOverHeavenAddon.id("erasable_projectiles"));
     static final TagKey<EntityType<?>> IMMUNE = TagKey.create(Registries.ENTITY_TYPE,
             TheWorldOverHeavenAddon.id("overwrite/immune"));
 
@@ -119,9 +118,9 @@ final class TwohProjectileErasure {
 
     private static boolean erasable(Entity entity, StandEntity stand, ServerPlayer holder) {
         // The pinned core's DamagingEntity extends Projectile.
-        return entity.isAlive() && (entity instanceof Projectile || entity.getType().is(ERASABLE))
+        return entity.isAlive() && entity instanceof Projectile
                 && !entity.getType().is(IMMUNE) && !ownedByHolder(entity, stand, holder)
-                && !StandProof.carriesProtected(entity);
+                && !StandProof.carriesProtected(entity) && !ConversionService.holds((ServerLevel) entity.level(), entity);
     }
 
     private static boolean ownedByHolder(Entity entity, StandEntity stand, ServerPlayer holder) {

@@ -9,11 +9,19 @@ import java.util.Locale;
 import java.util.Set;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+
+import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.echoes.init.EchoesAttachments;
+import rotp.addons.echoes.state.EchoesAct0Awakening;
 import rotp.addons.echoes.state.EchoesChatService;
+import rotp.addons.echoes.state.EchoesForms;
 import rotp.addons.echoes.state.EchoesGravityService;
+import rotp.addons.echoes.state.EchoesSoundService;
+import rotp.addons.echoes.state.EchoesUserState;
 import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,12 +36,17 @@ public final class EchoesCommands {
             Set.of(CLEAR_FREEZE, "clear_freeze", "\u6e05\u9664\u51cd\u7d50");
     // 092 cleared every freeze for anyone; clearing others' needs op 2
     public static final int CLEAR_ALL_PERMISSION = 2;
+    private static final int DEV_PERMISSION = 2;
+    // the author's own sentence, which he has in no language file
+    private static final String PLAYER_ONLY_LITERAL = "This command can only be run by a player";
 
     private EchoesCommands() {}
 
     public static void register(RegisterCommandsEvent event) {
         event.getDispatcher().register(
                 literal("echo")
+                        // the author's ChatCommand.toggleEvolve
+                        .then(literal("evolve").executes(EchoesCommands::toggleEvolve))
                         .then(argument(
                                 "message",
                                 StringArgumentType.greedyString())
@@ -84,6 +97,65 @@ public final class EchoesCommands {
                                             player, message);
                                     return 1;
                                 })));
+        event.getDispatcher().register(literal("echoprobability").executes(EchoesCommands::showProbability));
+        event.getDispatcher().register(literal("echosoundclear").executes(EchoesCommands::clearSounds));
+        event.getDispatcher().register(literal("echodev")
+                .requires(source -> source.hasPermission(DEV_PERMISSION))
+                .then(literal("infinite_marks").executes(EchoesCommands::toggleInfiniteMarks)));
+    }
+
+    private static int toggleEvolve(CommandContext<CommandSourceStack> context) {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) {
+            context.getSource().sendFailure(Component.translatable("rotp_echoes.command.player_only"));
+            return 0;
+        }
+        EchoesUserState state = RotpEchoes.userState(player);
+        state.setAct0AwakeningDisabled(!state.act0AwakeningDisabled());
+        player.displayClientMessage(Component.translatable(state.act0AwakeningDisabled()
+                ? "rotp_echoes.message.echo0_evolve_off"
+                : "rotp_echoes.message.echo0_evolve_on"), true);
+        return 1;
+    }
+
+    // the author's EchoProbabilityCommand
+    private static int showProbability(CommandContext<CommandSourceStack> context) {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) {
+            context.getSource().sendFailure(Component.translatable("rotp_echoes.message.echo_prob_player_only"));
+            return 0;
+        }
+        StandPower power = StandPower.get(player);
+        if (power == null || EchoesForms.actOf(power.getPowerType()) != 0) {
+            player.displayClientMessage(Component.translatable("rotp_echoes.message.echo_prob_no_stand"), false);
+            return 0;
+        }
+        EchoesAct0Awakening.sendProbabilityInfo(player);
+        return 1;
+    }
+
+    // the author's SoundClearCommand; his emptied two lists nothing ever filled, this does what his sentence says
+    private static int clearSounds(CommandContext<CommandSourceStack> context) {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) {
+            context.getSource().sendFailure(Component.literal(PLAYER_ONLY_LITERAL));
+            return 0;
+        }
+        EchoesSoundService.clearMarks(player);
+        EchoesSoundService.cancelAllGives(player);
+        player.displayClientMessage(Component.literal("Cleared your sound marks and attachments"), true);
+        return 1;
+    }
+
+    // the author's EchoDevCommand
+    private static int toggleInfiniteMarks(CommandContext<CommandSourceStack> context) {
+        if (!(context.getSource().getEntity() instanceof ServerPlayer player)) {
+            context.getSource().sendFailure(Component.literal(PLAYER_ONLY_LITERAL));
+            return 0;
+        }
+        EchoesUserState state = RotpEchoes.userState(player);
+        state.setInfiniteSoundMarks(!state.infiniteSoundMarks());
+        player.displayClientMessage(Component.translatable(state.infiniteSoundMarks()
+                ? "rotp_echoes.message.echodev_infinite_marks_on"
+                : "rotp_echoes.message.echodev_infinite_marks_off"), false);
+        return 1;
     }
 
     // caller's own hand and target freezes; every one with op level 2

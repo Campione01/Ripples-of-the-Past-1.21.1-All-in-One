@@ -24,7 +24,7 @@ public final class AngerHelper {
     }
 
     public static void resetAnger(LivingEntity entity) {
-        entity.getPersistentData().putInt(ANGER, 0);
+        entity.getPersistentData().remove(ANGER);
         entity.getPersistentData().remove(ANGER_TIMER);
         entity.getPersistentData().remove(WARMUP_TIMER);
     }

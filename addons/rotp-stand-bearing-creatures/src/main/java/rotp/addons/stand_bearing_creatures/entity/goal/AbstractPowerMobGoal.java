@@ -7,7 +7,10 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.powers.hamon.abilities.HamonSendoOverdriveAbility;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -25,6 +28,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.HitResultUtil;
+import rotp.core.util.mod.LogOnce;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
@@ -34,12 +38,14 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.ComboStep;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.PowerComboData;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 
 abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
+    private static final Logger LOGGER = LogUtils.getLogger();
     // Safety bound on one held key; the longest add-on charges (80-100
     // ticks) fire inside it.
     static final int MAX_HELD_TICKS = 120;
@@ -85,6 +91,8 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
     protected abstract int resolveLevel(P power);
 
     protected abstract double maximumTargetRange(P power);
+
+    protected abstract double comboScale(P power);
 
     protected abstract double resourceAmount(P power);
 
@@ -215,7 +223,7 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
         }
 
         LivingEntity target = fightTarget();
-        double maxRange = maximumTargetRange(power);
+        double maxRange = target != null ? maximumTargetRange(power) : 0.0D;
         // R773 STANDPOOL, MobStandTactics: out of combat a Stand with a registered tactic still thinks (the goal runs
         // every tick while the mob has its power, so no tick handler or scan is added). P3 may move or gate this block.
         if (target == null
@@ -377,9 +385,7 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
                             < step.requiredStamina()) {
                 return false;
             }
-            if (!matchesDistance(
-                    step.distance(),
-                    mob.distanceTo(target))) {
+            if (!matchesDistance(power, step.distance(), target)) {
                 return false;
             }
         }
@@ -620,9 +626,17 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
      * Stand, so both take it. 050 never turned the Stand; StandEntityMixin's
      * defaultRotation did, in the Stand's tick (MobStandRotation).
      */
-    static ActionTarget lookTarget(LivingEntity user) {
+    static ActionTarget lookTarget(LivingEntity user, @Nullable Power<?> power) {
+        StandUserSize.Snapshot size;
+        if (power instanceof StandPower standPower) {
+            StandEntity stand = standPower.getSummonedStandEntity();
+            size = stand != null ? StandUserSize.of(stand) : StandUserSize.stand(user);
+        }
+        else {
+            size = StandUserSize.power(user);
+        }
         List<ActionTarget> met = HitResultUtil.clipMultipleTargets(
-                user, LOOK_TARGET_REACH, entity -> entity != user,
+                user, LOOK_TARGET_REACH * size.reachScale(), entity -> entity != user,
                 0.0D, 0.0D);
         return met.isEmpty() ? ActionTarget.EMPTY : met.get(0);
     }
@@ -633,7 +647,7 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
 
     private ActionTarget lookTarget(@Nullable P power, @Nullable Ability ability) {
         if (!(power instanceof StandPower standPower)) {
-            return lookTarget(mob);
+            return lookTarget(mob, power);
         }
         double range = maximumTargetRange(power);
         StandEntity stand = standPower.getSummonedStandEntity();
@@ -849,33 +863,46 @@ abstract class AbstractPowerMobGoal<P extends Power<P>> extends Goal {
         return 12;
     }
 
-    private static boolean matchesDistance(
+    private boolean matchesDistance(
+            P power,
             @Nullable String condition,
-            double distance) {
+            LivingEntity target) {
         if (condition == null || condition.isBlank()) {
             return true;
         }
+        double scale = comboScale(power);
+        // At normal reach preserve the exact 1.16 thresholds, including strict comparisons.
+        double distance = scale == 1.0D ? mob.distanceTo(target)
+                : edgeDistance(mob.getBoundingBox(), target.getBoundingBox());
         try {
             if (condition.startsWith(">=")) {
                 return distance >= Double.parseDouble(
-                        condition.substring(2));
+                        condition.substring(2)) * scale;
             }
             if (condition.startsWith("<=")) {
                 return distance <= Double.parseDouble(
-                        condition.substring(2));
+                        condition.substring(2)) * scale;
             }
             if (condition.startsWith(">")) {
                 return distance > Double.parseDouble(
-                        condition.substring(1));
+                        condition.substring(1)) * scale;
             }
             if (condition.startsWith("<")) {
                 return distance < Double.parseDouble(
-                        condition.substring(1));
+                        condition.substring(1)) * scale;
             }
         }
-        catch (NumberFormatException ignored) {
+        catch (NumberFormatException notNumber) {
+            LogOnce.warn(LOGGER, condition, "Distance condition \"{}\" cannot be read; its step is never used", condition);
             return false;
         }
         return true;
+    }
+
+    private static double edgeDistance(AABB a, AABB b) {
+        double x = Math.max(0.0D, Math.max(a.minX - b.maxX, b.minX - a.maxX));
+        double y = Math.max(0.0D, Math.max(a.minY - b.maxY, b.minY - a.maxY));
+        double z = Math.max(0.0D, Math.max(a.minZ - b.maxZ, b.minZ - a.maxZ));
+        return Math.sqrt(x * x + y * y + z * z);
     }
 }

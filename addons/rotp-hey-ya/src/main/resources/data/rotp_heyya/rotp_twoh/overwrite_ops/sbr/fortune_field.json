@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "batch": false,
+  "targets": ["area"],
+  "beneficial": true,
+  "base_cost": 35,
+  "options": ["bounty", "neutralize"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_heyya:fortune_field"
+  },
+  "voice": "release",
+  "category": "world",
+  "realm_price": "none"
+}

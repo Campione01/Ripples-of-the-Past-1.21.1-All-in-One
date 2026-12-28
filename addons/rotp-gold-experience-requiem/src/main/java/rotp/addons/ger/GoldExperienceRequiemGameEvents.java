@@ -4,6 +4,8 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.time.event.BitesTheDustDetonateEvent;
 import rotp.core.api.time.event.RewindAppliedEvent;
@@ -43,9 +45,11 @@ import rotp.addons.ger.state.GerLivingState;
 import rotp.addons.ger.state.GerPlayerState;
 import rotp.addons.ger.state.GerRtzRewindService;
 import rotp.addons.ger.state.GerStandProof;
+import rotp.addons.ger.state.GerZeroingRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -77,10 +81,6 @@ import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.level.ExplosionEvent;
-import net.neoforged.neoforge.event.level.PistonEvent;
-import net.neoforged.neoforge.event.level.block.CropGrowEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
@@ -90,8 +90,6 @@ import net.neoforged.neoforge.event.tick.ServerTickEvent;
 @EventBusSubscriber(modid = GoldExperienceRequiemAddon.MOD_ID)
 public final class GoldExperienceRequiemGameEvents {
     public static final int EVOLUTION_TICKS = GerEvolutionTimeline.TOTAL;
-    public static final int EVOLUTION_VFX_DELAY_TICKS = GerEvolutionTimeline.EFFECTS;
-    public static final int EVOLUTION_VFX_DURATION_TICKS = EVOLUTION_TICKS - EVOLUTION_VFX_DELAY_TICKS;
     public static final int EVOLUTION_RESOLVE_TICKS = 2900;
     public static final int MAX_UNDIE_LOOPS = 10;
     public static final int REKILL_DELAY_TICKS = 24;
@@ -100,6 +98,8 @@ public final class GoldExperienceRequiemGameEvents {
     public static final int UNDIE_PULL_DEATH_TIME = 15;
     /** 1.16 DisablerMixin's message; neither the donor nor the 1.16 core translated it. */
     public static final String ON_DISABLE_MESSAGE = "on_disable";
+    private static final ResourceLocation R774_MANGA_SKIN = GoldExperienceRequiemAddon.id("ger_manga");
+    private static final ResourceLocation MANGA_SKIN = GoldExperienceRequiemAddon.id("ger_manga_previous");
 
     private GoldExperienceRequiemGameEvents() {}
 
@@ -121,14 +121,23 @@ public final class GoldExperienceRequiemGameEvents {
 
         GerPlayerState state =
                 GoldExperienceRequiemAddon.playerState(player);
-        boolean ready = power.getResolveLevel()
-                        >= power.getMaxResolveLevel()
+        boolean ready = (state.hasEvolved() || power.getResolveLevel() >= power.getMaxResolveLevel())
                 && !state.isEvolving();
         event.setCanceled(true);
-        event.setCancellationResult(
-                ready ? InteractionResult.SUCCESS
-                        : InteractionResult.FAIL);
+        // The client sees no loan and no other holder of Requiem: it swings only when the server's answer comes.
+        event.setCancellationResult(!ready ? InteractionResult.FAIL
+                : player.level().isClientSide() ? InteractionResult.CONSUME : InteractionResult.SUCCESS);
         if (player.level().isClientSide()) {
+            return;
+        }
+        if (GerEvolutionService.onLoan(power)) {
+            event.setCancellationResult(InteractionResult.FAIL);
+            player.displayClientMessage(Component.translatable("geraddon.evolution.loan"), true);
+            return;
+        }
+        // Undie's own refusal listens below this one; the loop would end the evolution on its first tick
+        if (GoldExperienceRequiemAddon.livingState(player).undieActive()) {
+            event.setCancellationResult(InteractionResult.FAIL);
             return;
         }
         if (!ready || !(player instanceof ServerPlayer serverPlayer)) {
@@ -219,6 +228,9 @@ public final class GoldExperienceRequiemGameEvents {
 
     private static void tickLockdowns(
             LivingEntity living, GerLivingState state) {
+        if (state.returnToZeroDisabled() && GerZeroingRules.blocked(living.level())) {
+            state.clearReturnToZeroDisablesExcept(owner -> false);
+        }
         if (state.returnToZeroDisabled()) {
             state.enforceReturnToZeroDisable(living);
             interruptAction(living);
@@ -230,6 +242,9 @@ public final class GoldExperienceRequiemGameEvents {
             }
             state.tickReturnToZeroDisable();
             return;
+        }
+        if (state.disablerActive() && SaintCorpseHolders.isStandUserWithAll(living)) {
+            state.clearDisabler();
         }
         if (state.disablerActive()) {
             // The lockdown's own effects are no hit another Requiem answers.
@@ -283,7 +298,7 @@ public final class GoldExperienceRequiemGameEvents {
         DamageSource source = deathLoopSource(living, state);
         living.invulnerableTime = 0;
         // What kills as true damage and no more: whatever turns a hit back or passes it on gets no hit without end.
-        living.hurt(source, Math.max(
+        LimitBreakingHits.hurt(living, source, Math.max(
                 living.getHealth() + living.getAbsorptionAmount(), 1.0F));
         if (!living.isAlive()
                 || state.inUndieDeath()
@@ -319,11 +334,13 @@ public final class GoldExperienceRequiemGameEvents {
 
     /**
      * Creative and spectator players stay out, and a Requiem holder, with his
-     * Stand out or not, is never put in the loop (owner: "死亡循環對黃鎮持有者不生效").
+     * Stand out or not, is never put in the loop. Nor is a Stand user with the
+     * whole Saint's Corpse (the owner, R775), whom a death costs a part of it.
      */
     public static boolean canEnterUndieLoop(LivingEntity victim) {
         return !GerUnavoidableDamage.staysOut(victim)
-                && !GoldExperienceRequiemAddon.isGerUser(victim);
+                && !GoldExperienceRequiemAddon.isGerUser(victim)
+                && !SaintCorpseHolders.isStandUserWithAll(victim);
     }
 
     /** The Finisher Punch that is about to kill starts the loop with its own hit. */
@@ -579,7 +596,7 @@ public final class GoldExperienceRequiemGameEvents {
         }
     }
 
-    private static boolean inUndieDeath(Entity entity) {
+    static boolean inUndieDeath(Entity entity) {
         return entity instanceof LivingEntity living
                 && !living.level().isClientSide()
                 && GoldExperienceRequiemAddon.livingState(living)
@@ -815,13 +832,6 @@ public final class GoldExperienceRequiemGameEvents {
         }
     }
 
-    // A real death only: a loop death is cancelled before it gets here.
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onLivingDeathInMarkedArea(
-            LivingDeathEvent event) {
-        GerRtzRewindService.recordDeath(event.getEntity());
-    }
-
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerClone(PlayerEvent.Clone event) {
         GoldExperienceRequiemAddon
@@ -903,7 +913,17 @@ public final class GoldExperienceRequiemGameEvents {
                 reviveFromUndieDeath(player, state);
             }
             GerEvolutionService.settleLogin(player);
+            keepMangaSkinOfR774(player);
             GerRtzRewindService.syncPlayer(player);
+        }
+    }
+
+    /** The look chosen in R774 has another id now, and an id without a skin shows the default one. */
+    private static void keepMangaSkinOfR774(ServerPlayer player) {
+        StandPower power = StandPower.get(player);
+        if (power != null && power.getPowerType() == GoldExperienceRequiemAddon.GER_STAND.get()
+                && power.getSelectedSkin().filter(R774_MANGA_SKIN::equals).isPresent()) {
+            power.setSelectedSkin(Optional.of(MANGA_SKIN));
         }
     }
 
@@ -955,128 +975,4 @@ public final class GoldExperienceRequiemGameEvents {
                             state.disablerActive()));
         }
     }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onBreakBlock(
-            BlockEvent.BreakEvent event) {
-        if (event.getLevel() instanceof ServerLevel level) {
-            GerRtzRewindService.recordBlockInteraction(
-                    level, event.getPos());
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onPlaceBlock(
-            BlockEvent.EntityPlaceEvent event) {
-        if (event instanceof BlockEvent.EntityMultiPlaceEvent multi) {
-            for (var snapshot :
-                    multi.getReplacedBlockSnapshots()) {
-                GerRtzRewindService.recordBlockSnapshot(snapshot);
-            }
-        }
-        else {
-            GerRtzRewindService.recordBlockSnapshot(
-                    event.getBlockSnapshot());
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onFluidPlaceBlock(
-            BlockEvent.FluidPlaceBlockEvent event) {
-        if (event.getLevel() instanceof ServerLevel level) {
-            GerRtzRewindService.recordBlockInteraction(
-                    level, event.getPos());
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onToolModifyBlock(
-            BlockEvent.BlockToolModificationEvent event) {
-        if (!event.isSimulated()
-                && event.getLevel()
-                        instanceof ServerLevel level) {
-            GerRtzRewindService.recordBlockInteraction(
-                    level, event.getPos());
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onFarmlandTrample(
-            BlockEvent.FarmlandTrampleEvent event) {
-        if (event.getLevel() instanceof ServerLevel level) {
-            GerRtzRewindService.recordBlockInteraction(
-                    level, event.getPos());
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onExplosionDetonate(
-            ExplosionEvent.Detonate event) {
-        if (!(event.getLevel()
-                instanceof ServerLevel level)) {
-            return;
-        }
-        for (BlockPos position :
-                event.getAffectedBlocks()) {
-            GerRtzRewindService.recordBlockInteraction(
-                    level, position);
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onPistonPre(
-            PistonEvent.Pre event) {
-        if (!(event.getLevel()
-                instanceof ServerLevel level)) {
-            return;
-        }
-        GerRtzRewindService.recordBlockInteraction(
-                level, event.getPos());
-        GerRtzRewindService.recordBlockInteraction(
-                level, event.getFaceOffsetPos());
-        var resolver = event.getStructureHelper();
-        if (resolver != null && resolver.resolve()) {
-            for (BlockPos position : resolver.getToPush()) {
-                GerRtzRewindService.recordBlockInteraction(
-                        level, position);
-            }
-            for (BlockPos position : resolver.getToDestroy()) {
-                GerRtzRewindService.recordBlockInteraction(
-                        level, position);
-            }
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onCropGrow(
-            CropGrowEvent.Pre event) {
-        if (event.getLevel() instanceof ServerLevel level) {
-            GerRtzRewindService.recordBlockInteraction(
-                    level, event.getPos());
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onNeighborNotify(
-            BlockEvent.NeighborNotifyEvent event) {
-        if (!(event.getLevel()
-                instanceof ServerLevel level)) {
-            return;
-        }
-        for (var direction : event.getNotifiedSides()) {
-            GerRtzRewindService.recordBlockInteraction(
-                    level,
-                    event.getPos().relative(direction));
-        }
-    }
-
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onRightClickBlockForRtz(
-            PlayerInteractEvent.RightClickBlock event) {
-        if (event.getLevel() instanceof ServerLevel level) {
-            GerRtzRewindService.recordBlockInteraction(
-                    level, event.getPos());
-        }
-    }
-
 }

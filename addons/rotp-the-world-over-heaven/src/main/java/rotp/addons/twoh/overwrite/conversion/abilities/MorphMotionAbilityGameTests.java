@@ -1,16 +1,22 @@
 package rotp.addons.twoh.overwrite.conversion.abilities;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.addons.twoh.TwohTestIsolation;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.subsystems.target.ActionTarget;
 
 @GameTestHolder("rotp_twoh")
 @PrefixGameTestTemplate(false)
@@ -19,6 +25,31 @@ public final class MorphMotionAbilityGameTests {
     private static final Vec3 TARGET = new Vec3(3.5, 4, 1.5);
 
     private MorphMotionAbilityGameTests() {}
+
+    @GameTest(template = "empty", batch = "morphDragonContact")
+    public static void morphRamHitsOnlyTheExposedDragonHead(GameTestHelper helper) {
+        var caster = MorphAbilityFixtures.morph(helper, EntityType.HOGLIN, START.above(8));
+        var level = helper.getLevel();
+        var dragon = EntityType.ENDER_DRAGON.create(level);
+        dragon.setPos(caster.position().add(0, 8, 0));
+        var wire = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            helper.assertTrue(level.addFreshEntity(dragon), "Could not add the dragon");
+            for (var part : dragon.getSubEntities()) part.setPos(dragon.position());
+            dragon.head.setPos(caster.getEyePosition().add(2, -0.5, 0));
+            MorphAbilityFixtures.aim(caster, dragon.head.getBoundingBox().getCenter());
+            var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
+            codec.encode(wire, new ActionTarget(dragon.head));
+            LivingComponentAction.getComponent(caster).entityAim.setTargetFromClient(codec.decode(wire), level);
+            float before = dragon.getHealth();
+            helper.assertTrue(MorphAbilityService.cast(caster, 0), "Ram ignored the exposed head");
+            helper.assertTrue(before - dragon.getHealth() == 6, "Ram did not land once at full head damage");
+        } finally {
+            wire.release();
+            dragon.discard();
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", batch = "morphMotionGoatRam")
     public static void goatRamRequiresTwentyTicksAndLandsOwnedHit(GameTestHelper helper) {
@@ -32,6 +63,46 @@ public final class MorphMotionAbilityGameTests {
             assertAttack(helper, target, goat, 28, "Goat ram did not deal its 2 points of player-owned damage");
             helper.assertTrue(target.getDeltaMovement().x > 1,
                     "Goat ram did not add its strong outward knockback");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "morphGoatChangingPart")
+    public static void goatRamStrikesTheCurrentPartOfTheSameDragon(GameTestHelper helper) {
+        var caster = MorphAbilityFixtures.morph(helper, EntityType.GOAT, START.above(8));
+        caster.setNoGravity(true);
+        var level = helper.getLevel();
+        var dragon = new EnderDragon(EntityType.ENDER_DRAGON, level) {
+            @Override public void aiStep() {} // The test moves the two parts at a known tick.
+        };
+        dragon.setPos(caster.position().add(0, 9, 0));
+        helper.assertTrue(level.addFreshEntity(dragon), "Could not spawn the dragon");
+        MorphAbilityGameTests.cleanup(helper, dragon::discard);
+        var isolation = TwohTestIsolation.of(helper).allow(dragon);
+        for (var part : dragon.getSubEntities()) {
+            isolation.allow(part);
+            part.setPos(dragon.position());
+        }
+        var tail = dragon.getSubEntities()[3];
+        Vec3 point = caster.getEyePosition().add(2, 0, 0);
+        tail.setPos(point.add(0, -0.5, 0));
+        MorphAbilityFixtures.aim(caster, point);
+        var wire = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
+            codec.encode(wire, new ActionTarget(tail));
+            LivingComponentAction.getComponent(caster).entityAim.setTargetFromClient(codec.decode(wire), level);
+        } finally {
+            wire.release();
+        }
+        float before = dragon.getHealth();
+        helper.assertTrue(MorphAbilityService.cast(caster, 0), "Goat did not start the run-up on the tail");
+        helper.runAfterDelay(10, () -> {
+            tail.setPos(dragon.position());
+            dragon.head.setPos(point.add(0, -0.5, 0));
+        });
+        helper.runAfterDelay(21, () -> {
+            helper.assertTrue(before - dragon.getHealth() == 2, "Goat did not strike the head now in its path");
             helper.succeed();
         });
     }

@@ -453,9 +453,22 @@ public final class WeatherReportAimedStrikeGameTests {
             lowCampfire = areaCentre.offset(1, -2, 0);
             put(topCampfire, lit);
             put(lowCampfire, lit);
+            BlockPos fire = areaCentre.west();
+            put(fire.below(), Blocks.SOUL_SOIL.defaultBlockState());
+            put(fire, Blocks.SOUL_FIRE.defaultBlockState());
+            put(fire.north(), Blocks.FIRE.defaultBlockState());
+            put(fire.south(), rotp.core.init.ModBlocks.MAGICIANS_RED_FIRE.get().defaultBlockState());
+            helper.assertTrue(level.getBlockState(fire).is(Blocks.SOUL_FIRE)
+                            && level.getBlockState(fire.north()).is(Blocks.FIRE)
+                            && level.getBlockState(fire.south()).is(rotp.core.init.ModBlocks.MAGICIANS_RED_FIRE.get()),
+                    "All three flames must be standing before the wind blows");
         }
 
         private void judgeColdWind() {
+            BlockPos fire = areaCentre.west();
+            helper.assertTrue(level.isEmptyBlock(fire) && level.isEmptyBlock(fire.north())
+                            && level.isEmptyBlock(fire.south()),
+                    "Cold wind must put out soul fire, ordinary fire and Magician's Red fire");
             boolean topLit = level.getBlockState(topCampfire).getValue(CampfireBlock.LIT);
             boolean lowLit = level.getBlockState(lowCampfire).getValue(CampfireBlock.LIT);
             EntityActionInstance action = stand.getCurStandAction();

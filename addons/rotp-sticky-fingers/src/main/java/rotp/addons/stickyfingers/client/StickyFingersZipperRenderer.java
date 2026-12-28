@@ -10,6 +10,7 @@ import rotp.addons.stickyfingers.blockentity.StickyFingersZipperBlockEntity;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -18,6 +19,8 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.neoforged.neoforge.client.model.data.ModelData;
 
 public final class StickyFingersZipperRenderer
         implements BlockEntityRenderer<
@@ -30,8 +33,11 @@ public final class StickyFingersZipperRenderer
     private static final float VOID_OFFSET = 0.002F;
     private static final float ZIPPER_OFFSET = 0.004F;
 
+    private final BlockRenderDispatcher blocks;
+
     public StickyFingersZipperRenderer(
             BlockEntityRendererProvider.Context context) {
+        blocks = context.getBlockRenderDispatcher();
     }
 
     @Override
@@ -43,7 +49,20 @@ public final class StickyFingersZipperRenderer
             int packedLight,
             int packedOverlay) {
         Level level = zipper.getLevel();
-        if (level == null || !ClientGlobals.canSeeStands) {
+        if (level == null) {
+            return;
+        }
+        // 1.16 left the block standing, for everyone to see.
+        BlockState single = zipper.getShownSingleBlock();
+        if (single != null) {
+            poseStack.pushPose();
+            turnUprightBox(single, poseStack);
+            blocks.renderSingleBlock(
+                    single, poseStack, buffer,
+                    packedLight, packedOverlay, ModelData.EMPTY, null);
+            poseStack.popPose();
+        }
+        if (!ClientGlobals.canSeeStands) {
             return;
         }
         BlockState state = zipper.getBlockState();
@@ -55,6 +74,22 @@ public final class StickyFingersZipperRenderer
         if (state.getValue(StickyFingersZipperBlock.THROUGH)) {
             renderSide(zipper, level, state, facing.getOpposite(),
                     poseStack, buffer, packedLight);
+        }
+    }
+
+    // A single block is drawn as its item, and a shulker box's item stands
+    // upright: turned as ShulkerBoxRenderer turns the box in the world. A
+    // block whose own upright side is another one is left as it is drawn.
+    private static void turnUprightBox(
+            BlockState box, PoseStack poseStack) {
+        if (box.hasProperty(BlockStateProperties.FACING)
+                && box.getBlock().defaultBlockState()
+                        .getValue(BlockStateProperties.FACING)
+                        == Direction.UP) {
+            poseStack.rotateAround(
+                    box.getValue(BlockStateProperties.FACING)
+                            .getRotation(),
+                    0.5F, 0.5F, 0.5F);
         }
     }
 

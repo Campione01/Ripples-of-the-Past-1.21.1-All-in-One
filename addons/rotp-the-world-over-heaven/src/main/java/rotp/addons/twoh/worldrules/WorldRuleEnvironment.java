@@ -17,8 +17,11 @@ import rotp.core.api.stand.WorldStateExemptions;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class WorldRuleEnvironment {
-    // The scope enum lists the environment scopes from most to least specific.
-    private static final Comparator<WorldRuleZone> PRIORITY = Comparator.comparing(WorldRuleZone::scope)
+    /**
+     * Of two rules that contradict each other the first one here holds: the one with the narrower scope (the scope enum
+     * lists them from most to least specific), then the one written later.
+     */
+    static final Comparator<WorldRuleZone> PRIORITY = Comparator.comparing(WorldRuleZone::scope)
             .thenComparing(Comparator.comparingLong(WorldRuleZone::id).reversed());
 
     public enum Weather {
@@ -165,7 +168,6 @@ public final class WorldRuleEnvironment {
         if (!TwohWorldRules.enforcing(level)) return null;
         var local = WorldRuleSavedData.local(level).entries();
         var global = WorldRuleSavedData.global(level.getServer().overworld()).entries();
-        if (local.isEmpty() && global.isEmpty()) return null;
         Entity owner = subject instanceof StandEntity stand && stand.getUser() != null ? stand.getUser() : subject;
         if (subject != null && WorldStateExemptions.isExempt(subject)
                 || owner != null && owner != subject && WorldStateExemptions.isExempt(owner)) return null;

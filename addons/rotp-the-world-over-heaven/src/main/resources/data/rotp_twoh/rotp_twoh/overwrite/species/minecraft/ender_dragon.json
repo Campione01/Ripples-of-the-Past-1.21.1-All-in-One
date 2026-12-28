@@ -1,0 +1,38 @@
+{
+    "entities":  [
+                     "minecraft:ender_dragon"
+                 ],
+    "traits":  [
+                   {
+                       "type":  "flight"
+                   },
+                   {
+                       "type":  "attack",
+                       "damage":  10
+                   },
+                   {
+                       "type":  "fire_immunity"
+                   },
+                   {
+                       "type":  "fall_immunity"
+                   }
+               ],
+    "weaknesses":  [
+
+                   ],
+    "relations":  {
+                      "allies":  [
+
+                                 ],
+                      "hostile_to_him":  [
+                                             "minecraft:iron_golem",
+                                             "minecraft:snow_golem"
+                                         ],
+                      "flee_from_him":  [
+
+                                        ]
+                  },
+    "abilities":  [
+
+                  ]
+}

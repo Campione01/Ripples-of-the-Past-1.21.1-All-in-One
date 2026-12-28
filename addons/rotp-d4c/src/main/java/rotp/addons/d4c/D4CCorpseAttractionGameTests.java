@@ -12,6 +12,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
@@ -19,9 +20,10 @@ import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import top.theillusivec4.curios.api.CuriosApi;
+import rotp.core.config.editor.AddonConfigCatalog;
 
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -47,9 +49,11 @@ public final class D4CCorpseAttractionGameTests {
 
             opener.getInventory().setItem(1, new ItemStack(D4CAddon.SAINT_CORPSE_SPINE.get()));
             opener.getInventory().setItem(2, new ItemStack(heart));
-            CuriosApi.getCuriosInventory(opener).orElseThrow().setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT,
-                    0, new ItemStack(D4CAddon.SAINT_CORPSE_EARS.get()));
-            D4CSaintCorpse.setAbsorbed(opener, Set.of(D4CSaintCorpse.id(D4CAddon.SAINT_CORPSE_THORAX.get())));
+            opener.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(D4CAddon.SAINT_CORPSE_EARS.get()));
+            opener.getInventory().setItem(3, new ItemStack(D4CAddon.SAINT_CORPSE_THORAX.get()));
+            helper.assertTrue(D4CCorpseEvents.absorb(opener, opener.getInventory().getItem(3)).isEmpty()
+                            && D4CSaintCorpse.hasAbsorbed(opener, D4CAddon.SAINT_CORPSE_THORAX.get()),
+                    "ATTRACTION_ABSORBED_THORAX_CONTROL");
             assertChance(helper, opener, BASE_CHANCE * 3.0D, "ATTRACTION_FORMULA_4");
         });
         helper.succeed();
@@ -133,6 +137,47 @@ public final class D4CCorpseAttractionGameTests {
                     "ATTRACTION_PALM_SOURCE: the guaranteed natural Palm roll changed");
         });
         helper.succeed();
+    }
+
+    // the owner: how often something is found can be set
+    @GameTest(template = "empty", batch = BATCH)
+    public static void theChestPartChanceIsASetting(GameTestHelper helper) {
+        withDefaults(() -> {
+            var setting = chanceSetting(helper, "saintCorpse.chestPartChance", BASE_CHANCE);
+            ServerPlayer holder = completeHolder(helper, "AttractSetting");
+            try {
+                for (double chance : new double[] {0.02D, 0.15D}) {
+                    setting.set(chance);
+                    assertChance(helper, null, chance, "CHEST_CHANCE_SETTING");
+                    assertChance(helper, holder, chance * 5.0D, "CHEST_CHANCE_SETTING_ATTRACTION");
+                    for (String path : List.of("chests/simple_dungeon", "chests/village/village_weaponsmith")) {
+                        var id = ResourceLocation.withDefaultNamespace(path);
+                        helper.assertTrue(roll(helper, id, null, Math.nextDown(chance)).size() == 1
+                                && roll(helper, id, null, chance).isEmpty(), "CHEST_CHANCE_SETTING_SOURCE: " + id);
+                    }
+                }
+                setting.set(0.0D);
+                helper.assertTrue(roll(helper, PARTS, holder, 0.0D).isEmpty(), "CHEST_CHANCE_NEVER");
+                helper.assertTrue(roll(helper, PALM, null, 0.999D).size() == 1, "CHEST_CHANCE_LEAVES_THE_PALM");
+                setting.set(1.0D);
+                helper.assertTrue(roll(helper, PARTS, null, Math.nextDown(1.0D)).size() == 1, "CHEST_CHANCE_ALWAYS");
+            }
+            finally {
+                setting.set(BASE_CHANCE);
+            }
+        });
+        helper.succeed();
+    }
+
+    /** A chance the player finds on the settings screen and that counts at once. */
+    @SuppressWarnings("unchecked")
+    static ModConfigSpec.ConfigValue<Double> chanceSetting(GameTestHelper helper, String key, double today) {
+        var row = AddonConfigCatalog.server().get(D4CAddon.MOD_ID + "/" + key);
+        helper.assertTrue(row != null, "the settings screen has no row " + key);
+        var setting = (ModConfigSpec.ConfigValue<Double>) row.value();
+        helper.assertTrue(setting.getDefault() == today && setting.get() == today, key + " is not today's " + today);
+        helper.assertTrue(setting.getSpec().restartType() == ModConfigSpec.RestartType.NONE, key + " waits for a restart");
+        return setting;
     }
 
     private static void withDefaults(Runnable test) {

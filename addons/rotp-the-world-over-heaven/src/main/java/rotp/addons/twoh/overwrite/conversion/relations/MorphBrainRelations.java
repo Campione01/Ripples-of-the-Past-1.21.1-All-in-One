@@ -118,6 +118,9 @@ public final class MorphBrainRelations {
             Mob mob = (Mob) entity;
             boolean scan = scanDue(mob, time);
             clearInvalidAttack(mob);
+            if (!MorphRelations.anyoneTransformed() && !responding()) {
+                return true;
+            }
             if (mob instanceof Piglin piglin) {
                 danger.offer(mob, Relation.FLEE, PIGLIN_FLEE_RANGE, scan, canPiglinRetreat(piglin));
                 hostility.offer(mob, Relation.HOSTILE, PIGLIN_ATTACK_RANGE, scan, piglin.isAdult());
@@ -127,6 +130,11 @@ public final class MorphBrainRelations {
                 retreat(pathfinder, scan);
             }
             return true;
+        }
+
+        /** A response to a form that has just ended still has to be taken out of the brain. */
+        private boolean responding() {
+            return retreatFrom != null || danger != null && danger.observed != null || hostility != null && hostility.observed != null;
         }
 
         private void retreat(PathfinderMob mob, boolean scan) {
@@ -222,6 +230,9 @@ public final class MorphBrainRelations {
     private static final class AttackVisibleMorph extends OneShot<LivingEntity> {
         @Override
         public boolean trigger(ServerLevel level, LivingEntity entity, long time) {
+            if (!MorphRelations.anyoneTransformed()) {
+                return false;
+            }
             Mob mob = (Mob) entity;
             var brain = mob.getBrain();
             boolean huntingActivity = brain.isActive(Activity.IDLE)

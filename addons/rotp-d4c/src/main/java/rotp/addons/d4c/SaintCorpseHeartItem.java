@@ -19,7 +19,6 @@ public final class SaintCorpseHeartItem extends SaintCorpseItem {
         return true;
     }
 
-    // R773 absorption, as the other parts
     @Override
     public net.minecraft.world.InteractionResultHolder<ItemStack> use(
             net.minecraft.world.level.Level level,
@@ -52,8 +51,6 @@ public final class SaintCorpseHeartItem extends SaintCorpseItem {
             Item.TooltipContext context,
             List<Component> tooltip,
             TooltipFlag flag) {
-        // same layout as the other parts (1.16 shared one item class)
-        SaintCorpsePartItem.appendCorpseTooltip(
-                getDescriptionId(), tooltip);
+        SaintCorpsePartItem.appendCorpseTooltip(getDescriptionId(), tooltip);
     }
 }

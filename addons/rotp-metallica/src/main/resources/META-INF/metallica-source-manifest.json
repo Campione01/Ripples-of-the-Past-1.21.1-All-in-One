@@ -7,94 +7,128 @@
                        "bytes":  482336,
                        "sha256":  "D58ACFA05CDB0B068331641A39EB6F22BBECB8CEEFE2E4909F071965B789BC17"
                    },
-    "imported_binary_count":  47,
-    "png_count":  30,
+    "imported_binary_count":  46,
+    "png_count":  29,
     "ogg_count":  17,
     "imported_binaries":  [
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand/heal.ogg",
-                                  "bytes":  37478,
-                                  "sha256":  "0C0D78B31E71489FC2CEB297F2071FF125A000F068648AFF4D64439CAE1AC6E8"
+                                  "bytes":  22993,
+                                  "sha256":  "48006C3B0D32432971DA84F786E4234A72E5C4CC02833D324D1566B8113489A5",
+                                  "source_bytes":  37478,
+                                  "source_sha256":  "0C0D78B31E71489FC2CEB297F2071FF125A000F068648AFF4D64439CAE1AC6E8"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand/metallica_invisibility_off.ogg",
-                                  "bytes":  34759,
-                                  "sha256":  "B6BF9D9B657EB1AD30E3022B6B37EA58CC9655EF31D235C35A6AC86A634B1D4A"
+                                  "bytes":  20334,
+                                  "sha256":  "ADA918EDC73287C484AF140BCEB21613AA05856B4EE3F359ECF9E8EB42023085",
+                                  "source_bytes":  34759,
+                                  "source_sha256":  "B6BF9D9B657EB1AD30E3022B6B37EA58CC9655EF31D235C35A6AC86A634B1D4A"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand/metallica_invisibility_on.ogg",
-                                  "bytes":  41649,
-                                  "sha256":  "7DECE863AF5027EB817118BCA0E66F3A10135EEDB0EF4F2DEE9A65F6193C583D"
+                                  "bytes":  24823,
+                                  "sha256":  "3609E7FAF9A35F53752300DCC855241ED8DAD9242BFEF847D828E4295EBC5AB8",
+                                  "source_bytes":  41649,
+                                  "source_sha256":  "7DECE863AF5027EB817118BCA0E66F3A10135EEDB0EF4F2DEE9A65F6193C583D"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand/metallica_summon_stand.ogg",
-                                  "bytes":  38343,
-                                  "sha256":  "4DF40D36D88D3FC6BC1BFC1C428FAC99DFBC2ED8A3A1B74D6C5CB4783E134BC1"
+                                  "bytes":  23413,
+                                  "sha256":  "6949DCA9B86B40849EFF70F8249D1E038F3F6A7764CF1BDF529780B5BF489645",
+                                  "source_bytes":  38343,
+                                  "source_sha256":  "4DF40D36D88D3FC6BC1BFC1C428FAC99DFBC2ED8A3A1B74D6C5CB4783E134BC1"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand/metallica_unsummon_stand.ogg",
-                                  "bytes":  42541,
-                                  "sha256":  "E0DD9FA63C36021EEAA5D64A66D5D87153C4CC4A8271A7614FA16F507B5AB28C"
+                                  "bytes":  25082,
+                                  "sha256":  "12AC7C80853C3365176608666A5633C12432F2045F74BE60679135D408BF6771",
+                                  "source_bytes":  42541,
+                                  "source_sha256":  "E0DD9FA63C36021EEAA5D64A66D5D87153C4CC4A8271A7614FA16F507B5AB28C"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/create_blades_in_victim.ogg",
-                                  "bytes":  30661,
-                                  "sha256":  "6A86021B9EA460D16A7398405F37FE9E3467DAAC335BE84A4F6600A56A1ECF05"
+                                  "bytes":  24651,
+                                  "sha256":  "A40187BF680253E3E852D5C9342480451A8D754D26E77EDC6A20B5245B1A2C32",
+                                  "source_bytes":  30661,
+                                  "source_sha256":  "6A86021B9EA460D16A7398405F37FE9E3467DAAC335BE84A4F6600A56A1ECF05"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_invisibility.ogg",
-                                  "bytes":  24088,
-                                  "sha256":  "A09A5DD09CD3FE0DE73347E4252C112644E61ABC021C677025ADD53CAE45DC22"
+                                  "bytes":  18240,
+                                  "sha256":  "86804320CC9233BB4345FB5091D3D5EAB47796C93059DF688F575A0E7F9686F8",
+                                  "source_bytes":  24088,
+                                  "source_sha256":  "A09A5DD09CD3FE0DE73347E4252C112644E61ABC021C677025ADD53CAE45DC22"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knife_throw.ogg",
-                                  "bytes":  12250,
-                                  "sha256":  "FF422A378EC949E6AE4915C2AD2437416C297152073777ADE9F4581BF26B0EB3"
+                                  "bytes":  9959,
+                                  "sha256":  "CE497301B05CCCEF891F8BDF476320DC3DAC5F4FAD94343B3D12426C1F573F15",
+                                  "source_bytes":  12250,
+                                  "source_sha256":  "FF422A378EC949E6AE4915C2AD2437416C297152073777ADE9F4581BF26B0EB3"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knife_throw_2.ogg",
-                                  "bytes":  7951,
-                                  "sha256":  "C1CBEA503F23C05EE4E49906AACDB001B95D8D58B0137E5EB08C0696726B4D3B"
+                                  "bytes":  6512,
+                                  "sha256":  "0D50DD63C95548DC9D337A7712969196B2B0F69116D6729DCABDC2FC5E90009E",
+                                  "source_bytes":  7951,
+                                  "source_sha256":  "C1CBEA503F23C05EE4E49906AACDB001B95D8D58B0137E5EB08C0696726B4D3B"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knife_throw_3.ogg",
-                                  "bytes":  10099,
-                                  "sha256":  "F84C14E605D3C3673DABDC4FCA0018E02AEE70B036291A22F19C48409604BD74"
+                                  "bytes":  8728,
+                                  "sha256":  "B62A0D7FFE7D9BCE41E48C39C34E9750D24141DE79E436162B8AA96AF8DD9D6C",
+                                  "source_bytes":  10099,
+                                  "source_sha256":  "F84C14E605D3C3673DABDC4FCA0018E02AEE70B036291A22F19C48409604BD74"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knives_throw.ogg",
-                                  "bytes":  13091,
-                                  "sha256":  "5D87F58177CBBE756C89AEE97AF021ED34AF59AF1026881381469410476002D2"
+                                  "bytes":  10490,
+                                  "sha256":  "8819396780C50A4E3B4CDB695B7F8D1C6DC8668AEB1C8E0FF7556906D88BAB26",
+                                  "source_bytes":  13091,
+                                  "source_sha256":  "5D87F58177CBBE756C89AEE97AF021ED34AF59AF1026881381469410476002D2"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knives_throw_2.ogg",
-                                  "bytes":  16482,
-                                  "sha256":  "480C3DADE82EE469F715018AD21E246CEEDFD95967626AF3CCCDAC15C27E95C0"
+                                  "bytes":  12682,
+                                  "sha256":  "7FDDF31B4B6195F1F049405C336D31E8F5EFC98ACDF21F184C0484D67A65070C",
+                                  "source_bytes":  16482,
+                                  "source_sha256":  "480C3DADE82EE469F715018AD21E246CEEDFD95967626AF3CCCDAC15C27E95C0"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knives_throw_3.ogg",
-                                  "bytes":  15711,
-                                  "sha256":  "A2368C0280C97B5841916C502C24CB4EA3118CA41D02FEBA1C7D020F2CF817EF"
+                                  "bytes":  13062,
+                                  "sha256":  "C1873B2A9CDEEBE0F22725700E0CF11ABBE3B74257BB3B13979CB9B077F2F022",
+                                  "source_bytes":  15711,
+                                  "source_sha256":  "A2368C0280C97B5841916C502C24CB4EA3118CA41D02FEBA1C7D020F2CF817EF"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_metallica.ogg",
-                                  "bytes":  19063,
-                                  "sha256":  "2FE4870D3FB57BADC4C64DFEA8B944F9CC640A6E5578A4F97BFCC9550BBD8DB8"
+                                  "bytes":  16198,
+                                  "sha256":  "6AD2A0B36731828C2DA831B86709035D4E0FD466CA37086FEB583F8E1531C747",
+                                  "source_bytes":  19063,
+                                  "source_sha256":  "2FE4870D3FB57BADC4C64DFEA8B944F9CC640A6E5578A4F97BFCC9550BBD8DB8"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_metallica_2.ogg",
-                                  "bytes":  19199,
-                                  "sha256":  "111B003F43D931FA0904A80991BAB5AD407F4BB9F62F45C0DB893834B31230E4"
+                                  "bytes":  16301,
+                                  "sha256":  "E82803C5BDD38278FD3556D2008152CEDD101EF1B3CC6649892024847738EF60",
+                                  "source_bytes":  19199,
+                                  "source_sha256":  "111B003F43D931FA0904A80991BAB5AD407F4BB9F62F45C0DB893834B31230E4"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_metallica_3.ogg",
-                                  "bytes":  19574,
-                                  "sha256":  "E1849A126B39022FED72248C48596241F14908501B0D4B94503792E044768CB3"
+                                  "bytes":  15216,
+                                  "sha256":  "7403848262067EA00CFA643955AE25A9EE26CAC80F514E23C3222FB8D3D793D0",
+                                  "source_bytes":  19574,
+                                  "source_sha256":  "E1849A126B39022FED72248C48596241F14908501B0D4B94503792E044768CB3"
                               },
                               {
                                   "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_metallica_4.ogg",
-                                  "bytes":  19670,
-                                  "sha256":  "D31E24826945019A912A6DE84D8762828C60C70B567EF9D025ABE52ABEB25A61"
+                                  "bytes":  15148,
+                                  "sha256":  "B74D876DF2CFF92EAF15F70973122449E1880F387E2EAF05073E9BB6288026CC",
+                                  "source_bytes":  19670,
+                                  "source_sha256":  "D31E24826945019A912A6DE84D8762828C60C70B567EF9D025ABE52ABEB25A61"
                               },
                               {
                                   "path":  "assets/rotp_metallica/textures/action/create_blades_in_victim.png",
@@ -185,11 +219,6 @@
                                   "path":  "assets/rotp_metallica/textures/entity/biped/layer/lack_of_iron/t64x64/2.png",
                                   "bytes":  380,
                                   "sha256":  "70576D6ADB36F0E13B86E266062AB9327E0AB8134237AF47EC4C28A5996689B1"
-                              },
-                              {
-                                  "path":  "assets/rotp_metallica/textures/entity/stand/glow/metallica.png",
-                                  "bytes":  12144,
-                                  "sha256":  "07A524C150E5209F3E08398F97369F9C9D0DDAA704C851A8C62725F90AC1AB94"
                               },
                               {
                                   "path":  "assets/rotp_metallica/textures/entity/stand/metallica.png",
@@ -506,71 +535,71 @@
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand/heal.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand/metallica_invisibility_off.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand/metallica_invisibility_on.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand/metallica_summon_stand.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand/metallica_unsummon_stand.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/create_blades_in_victim.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_invisibility.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knife_throw.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knife_throw_2.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knife_throw_3.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knives_throw.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knives_throw_2.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_knives_throw_3.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_metallica.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_metallica_2.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_metallica_3.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/sounds/stand_user/risotto_nero_metallica_4.ogg",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "positional_mono"
                           },
                           {
                               "path":  "assets/rotp_metallica/textures/action/create_blades_in_victim.png",
@@ -646,7 +675,7 @@
                           },
                           {
                               "path":  "assets/rotp_metallica/textures/entity/stand/glow/metallica.png",
-                              "disposition":  "copied_byte_exact"
+                              "disposition":  "omitted_fully_transparent_glow"
                           },
                           {
                               "path":  "assets/rotp_metallica/textures/entity/stand/metallica.png",

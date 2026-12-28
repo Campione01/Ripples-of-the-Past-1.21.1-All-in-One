@@ -189,6 +189,39 @@ public final class TuskTimeStopGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "tusk_absolute_golden", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void absoluteStopKeepsGoldenSightWithoutLookOrSkills(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = TuskAct4NailGameTests.act4(helper, "TuskAbsGolden");
+            var user = fixture.owner;
+            var power = fixture.power();
+            power.setResolveLevel(power.getMaxResolveLevel() - 1);
+            var shot = power.getAbility(TuskAct4NailGameTests.NAIL_SHOT);
+            var punch = power.getAbility("tusk_punch");
+            TuskSpinApi.reportGoldenSpin(user, true, 1.0F);
+            helper.assertTrue(shot.canBeUsedInStoppedTime(power) && punch.canBeUsedInStoppedTime(power),
+                    "Setup: Golden Spin must grant both ordinary stopped-time actions");
+
+            var stop = beginForeignStop(helper, fixture, true).state();
+            var awareness = stop.canPlayerSeeAndMove(user);
+            helper.assertTrue(awareness.canSee() && !awareness.canMove() && !stop.shouldFreezePlayerView(user)
+                            && shot.canUserSeeInStoppedTime(user, power) && stop.shouldFreeze(fixture.stand()),
+                    "Golden Spin must retain sight below maximum Resolve with both bodies frozen");
+            float yaw = user.getYRot();
+            float head = user.getYHeadRot();
+            float pitch = user.getXRot();
+            TuskFrozenLookPayload.handle(new TuskFrozenLookPayload(yaw + 35, pitch + 20), payloadContext(user));
+            helper.assertTrue(user.getYRot() == yaw && user.getYHeadRot() == head && user.getXRot() == pitch,
+                    "The frozen look packet turned the rider during an absolute stop");
+            TuskAddon.state(user).beginCharge();
+            helper.assertTrue(!shot.canBeUsedInStoppedTime(power) && !punch.canBeUsedInStoppedTime(power)
+                            && !canHoldNailShot(fixture) && !TuskAddon.state(user).isCharging()
+                            && !TuskTimeStop.moves(fixture.stand()),
+                    "Golden Spin admitted a skill, charge or particle movement during an absolute stop");
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "empty", batch = "tusk_d04_view", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
     public static void act4ViewFollowsResolveAndGoldenSpinInOneForeignStop(GameTestHelper helper) {
         TuskFixture.whenTicking(helper, () -> {
@@ -313,9 +346,13 @@ public final class TuskTimeStopGameTests {
         return checked != null && AbilityInput.withConditionCheck(checked, fixture.owner, InputMethod.HOLD);
     }
 
-    private static ForeignStop beginForeignStop(GameTestHelper helper, TuskFixture fixture) {
+    static ForeignStop beginForeignStop(GameTestHelper helper, TuskFixture fixture) {
+        return beginForeignStop(helper, fixture, false);
+    }
+
+    static ForeignStop beginForeignStop(GameTestHelper helper, TuskFixture fixture, boolean absolute) {
         var caster = new TuskFixture(helper, "TuskTimeCaster");
-        caster.owner.setPos(caster.feet.add(0, 0, -4));
+        caster.owner.setPos(caster.feet.add(absolute ? 6 : 0, 0, -4));
         var power = caster.power();
         var theWorld = ModStands.THE_WORLD.get();
         helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(theWorld)).status()
@@ -326,14 +363,18 @@ public final class TuskTimeStopGameTests {
         helper.assertTrue(power.getAbility("time_stop").isAbilityUnlocked(power),
                 "Setup: the caster could not retain the test time stop");
         var state = fixture.level.getData(ModDataAttachmentTypes.TIME_STOP.get());
-        int stopId = nextStopId--;
+        int stopId = absolute ? caster.owner.getId() : nextStopId--;
         var center = new ChunkPos(fixture.owner.blockPosition());
-        TuskAct4NailGameTests.onFinish(helper, () -> state.removeInstance(stopId));
+        if (absolute) {
+            TuskAct4NailGameTests.onFinish(helper, () -> state.endAbsoluteStopForDepartingOwner(caster.owner));
+        } else {
+            TuskAct4NailGameTests.onFinish(helper, () -> state.removeInstance(stopId));
+        }
         helper.assertTrue(state.tryPutInstance(new TimeStopState.Instance(
-                        stopId, 200, 200, center, 2, caster.owner.getId(), "tusk_test")),
+                        stopId, 200, 200, center, 2, caster.owner.getId(), "tusk_test").withAbsolute(absolute)),
                 "Setup: could not start the other player's time stop");
         helper.assertTrue(state.shouldFreeze(fixture.owner), "Setup: the other player's time stop did not freeze ACT4's user");
-        return new ForeignStop(state, stopId);
+        return new ForeignStop(state, stopId, caster.owner);
     }
 
     private static IPayloadContext payloadContext(ServerPlayer user) {
@@ -346,7 +387,7 @@ public final class TuskTimeStopGameTests {
                 });
     }
 
-    private record ForeignStop(TimeStopState state, int id) {}
+    record ForeignStop(TimeStopState state, int id, ServerPlayer caster) {}
 
     private record Motion(long tick, Vec3 powered, Vec3 ordinary) {}
 }

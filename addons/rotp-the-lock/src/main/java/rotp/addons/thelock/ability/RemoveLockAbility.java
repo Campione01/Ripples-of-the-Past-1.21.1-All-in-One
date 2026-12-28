@@ -49,8 +49,12 @@ public final class RemoveLockAbility extends Ability {
         if (!TheLockAddon.isTheLockUser(user)) {
             return;
         }
-        LivingEntity target =
-                TheLockTargeting.raytraceStateTarget(user);
+        LivingEntity rawTarget =
+                TheLockTargeting.raytraceRawTarget(user);
+        if (TheLockTargeting.rejectDistantTarget(user, rawTarget)) {
+            return;
+        }
+        LivingEntity target = TheLockTargeting.stateTarget(rawTarget);
         if (target == null
                 || (!TheLockAddon.lockState(target).active()
                         && !target.hasEffect(

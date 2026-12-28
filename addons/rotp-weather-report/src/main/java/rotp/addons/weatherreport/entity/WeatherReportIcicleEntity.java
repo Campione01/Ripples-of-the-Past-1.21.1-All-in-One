@@ -2,6 +2,7 @@ package rotp.addons.weatherreport.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.JojoDefinitions;
@@ -201,7 +202,7 @@ public final class WeatherReportIcicleEntity
                 WeatherReportAddon.WEATHER_REPORT_FINISHER_SOUND.get(),
                 1.0F,
                 1.0F);
-        if (target instanceof LivingEntity living
+        if (TargetContacts.owner(target) instanceof LivingEntity living
                 && JojoDefinitions.canBleed(living)) {
             MobEffectInstance current =
                     living.getEffect(ModStatusEffects.BLEEDING);

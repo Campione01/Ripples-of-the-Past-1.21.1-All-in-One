@@ -22,15 +22,20 @@ import rotp.addons.d4c.api.D4CLoveTrainVessel.Reason;
 import rotp.addons.d4c.client.D4CMummificationClient;
 import rotp.addons.d4c.network.D4CPayloads;
 import rotp.addons.d4c.network.MummificationStagePayload;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 
 import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -39,6 +44,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -61,8 +67,8 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.neoforge.items.ItemHandlerHelper;
 import net.neoforged.neoforge.network.PacketDistributor;
-import top.theillusivec4.curios.api.CuriosApi;
 
 /**
  * D4C's Love Train in manga mode (R773, owner 2026-11-25; Steel Ball Run 74-90): the rules behind
@@ -91,11 +97,10 @@ public final class D4CLoveTrainManga {
             "message.rotp_d4c.love_train_manga.vessel_already_serving";
     public static final String MSG_VESSEL_TOO_FAR = "message.rotp_d4c.love_train_manga.vessel_too_far";
     public static final String MSG_VESSEL_NO_CORPSE = "message.rotp_d4c.love_train_manga.vessel_no_corpse";
-    public static final String MSG_VESSEL_BOUND = "message.rotp_d4c.love_train_manga.vessel_bound";
     public static final String MSG_BECAME_VESSEL = "message.rotp_d4c.love_train_manga.became_vessel";
-    public static final String MSG_RELEASED = "message.rotp_d4c.love_train_manga.released";
-    public static final String MSG_PULLED = "message.rotp_d4c.love_train_manga.pulled";
     public static final String MSG_END_VESSEL_LOST = "message.rotp_d4c.love_train_manga.ended_vessel_lost";
+    public static final String MSG_END_VESSEL_CORPSE_LOST =
+            "message.rotp_d4c.love_train_manga.ended_vessel_corpse_lost";
     public static final String MSG_END_TOO_FAR = "message.rotp_d4c.love_train_manga.ended_too_far";
     public static final String MSG_END_OTHER_DIMENSION = "message.rotp_d4c.love_train_manga.ended_other_dimension";
     public static final String MSG_END_NO_TICKET_TO_RIDE =
@@ -108,6 +113,7 @@ public final class D4CLoveTrainManga {
     static final String CORPSE_FROM_SLOT = "rotp_d4c.love_train.corpse_from_slot";
     // on the vessel
     static final String SERVING = "rotp_d4c.love_train.serving";
+    private static final String LINK_GENERATION = "rotp_d4c.love_train.link_generation";
     static final String ALLOWED = "rotp_d4c.love_train.vessel_allowed";
     static final String EXPOSURE = "rotp_d4c.mummification";
     private static final String SENT_STAGE = "rotp_d4c.mummification_stage_sent";
@@ -118,7 +124,9 @@ public final class D4CLoveTrainManga {
     static final int EFFECT_TICKS = 40;
     private static final int DARKNESS_RECOVERY_TICKS = 15 * 20;
     private static final String SLOT_PLAYER = "player";
-    private static final String SLOT_CURIO = "curio:";
+    private static final String SLOT_COMPANION_BODY = "companion_body";
+    private static final String BORROWED_COMPONENTS = "rotp_d4c.love_train.borrowed_components";
+    private static final String LEGACY_MAID_LOAN = "rotp_d4c.love_train.maid_bauble";
     private static final String SLOT_SOURCE = "source:";
     private static final DustParticleOptions DUST = new DustParticleOptions(new Vector3f(0.71F, 0.6F, 0.42F), 1.0F);
 
@@ -231,12 +239,13 @@ public final class D4CLoveTrainManga {
         if (!hasTicketToRide(vessel)) {
             return Check.of(Reason.NO_TICKET_TO_RIDE);
         }
-        if (requiresAllow(vessel) && !isAllowed(vessel)) {
-            return Check.of(Reason.NOT_ALLOWED);
-        }
+        // before the permission: even with it an owned one serves nobody but its owner
         if (user != null && vessel instanceof OwnableEntity owned && owned.getOwnerUUID() != null
                 && !owned.getOwnerUUID().equals(user.getUUID())) {
             return Check.of(Reason.OWNED_BY_ANOTHER);
+        }
+        if (requiresAllow(vessel) && !isAllowed(vessel)) {
+            return Check.of(Reason.NOT_ALLOWED);
         }
         Optional<UUID> serving = servingUser(vessel);
         if (serving.isPresent() && (user == null || !serving.get().equals(user.getUUID()))) {
@@ -251,13 +260,17 @@ public final class D4CLoveTrainManga {
         if (user.level() != vessel.level()) {
             return Check.of(Reason.OTHER_DIMENSION);
         }
-        if (user.distanceTo(vessel) > D4CConfig.loveTrainVesselRadius()) {
+        if (user.distanceTo(vessel) > vesselRadius(user)) {
             return Check.of(Reason.OUT_OF_RANGE);
         }
         if (!D4CPhase2BService.hasCorpseItem(user, D4CAddon.COMPLETE_SAINT_CORPSE.get()) && !holdsCorpse(vessel)) {
             return Check.of(Reason.NO_COMPLETE_CORPSE);
         }
         return Check.of(Reason.OK);
+    }
+
+    private static double vesselRadius(LivingEntity user) {
+        return D4CConfig.loveTrainVesselRadius() * StandUserSize.stand(user).rangeScale();
     }
 
     /** The nearest entity that can be this user's vessel now, or null. */
@@ -292,7 +305,7 @@ public final class D4CLoveTrainManga {
 
     // the living entities the vessel search looks at, nearest first
     private static Stream<LivingEntity> searched(ServerPlayer user) {
-        double radius = D4CConfig.loveTrainVesselRadius();
+        double radius = vesselRadius(user);
         return user.level().getEntitiesOfClass(LivingEntity.class, user.getBoundingBox().inflate(radius),
                         entity -> entity != user && entity.isAlive()).stream()
                 .sorted(Comparator.comparingDouble(entity -> entity.distanceToSqr(user)));
@@ -300,26 +313,33 @@ public final class D4CLoveTrainManga {
 
     // ------------------------------------------------------------------ the corpse
 
-    /** The complete corpse carried, worn or absorbed (players), or in a mob's equipment, Curios or an add-on source. */
+    /** Loose carried parts never substitute for an intact wrapper or a completely absorbed body. */
     static boolean holdsCorpse(LivingEntity holder) {
         Item complete = D4CAddon.COMPLETE_SAINT_CORPSE.get();
         if (holder instanceof Player) {
             return D4CPhase2BService.hasCorpseItem(holder, complete);
         }
-        for (EquipmentSlot slot : EquipmentSlot.values()) {
-            if (holder.getItemBySlot(slot).is(complete)) {
-                return true;
-            }
-        }
-        if (CuriosApi.getCuriosInventory(holder).flatMap(handler -> handler.findFirstCurio(complete)).isPresent()) {
-            return true;
-        }
+        if (hasNpcBody(holder) || D4CNpcCustody.hasCarriedItem(holder, complete)) return true;
         for (CorpseSource source : SOURCES) {
             if (source.stacks(holder).anyMatch(stack -> stack.is(complete))) {
                 return true;
             }
         }
         return false;
+    }
+
+    // All ten originals stay in the vessel. A recalled part may already be gone from the registry while
+    // the attachment still lists it, so check both when starting Love Train and on each tether check.
+    private static boolean hasNpcBody(LivingEntity vessel) {
+        if (vessel instanceof Player || !D4CSaintCorpse.absorbedAll(vessel)) return false;
+        if (!(vessel.level() instanceof ServerLevel level) || !D4CCorpseRegistry.enforced(level.getServer())) return true;
+        var registry = D4CCorpseRegistry.get(level.getServer());
+        for (Item part : D4CSaintCorpse.parts()) {
+            var entry = registry.body(part, vessel.getUUID());
+            if (entry == null || entry.state() != D4CCorpseRegistry.State.ABSORBED
+                    || entry.holderKind() != D4CCorpseRegistry.HolderKind.NPC || entry.pendingConfirmation()) return false;
+        }
+        return true;
     }
 
     /**
@@ -331,7 +351,7 @@ public final class D4CLoveTrainManga {
         if (holdsCorpse(vessel)) {
             String slot = vessel instanceof ServerPlayer player
                     ? D4CPhase2BService.takeCorpseFrom(player, user) ? SLOT_PLAYER : null
-                    : takeFromMob(vessel);
+                    : takeFromMob(vessel, data);
             if (slot != null) {
                 data.putUUID(CORPSE_FROM, vessel.getUUID());
                 data.putString(CORPSE_FROM_SLOT, slot);
@@ -342,25 +362,14 @@ public final class D4CLoveTrainManga {
     }
 
     @Nullable
-    private static String takeFromMob(LivingEntity vessel) {
+    private static String takeFromMob(LivingEntity vessel, CompoundTag data) {
+        if (hasNpcBody(vessel)) return SLOT_COMPANION_BODY;
         Item complete = D4CAddon.COMPLETE_SAINT_CORPSE.get();
-        for (EquipmentSlot equipment : EquipmentSlot.values()) {
-            ItemStack stack = vessel.getItemBySlot(equipment);
-            if (stack.is(complete) && takeMobCorpse(vessel, stack)) {
-                vessel.setItemSlot(equipment, ItemStack.EMPTY);
-                return equipment.getName();
-            }
-        }
-        String slot = CuriosApi.getCuriosInventory(vessel).flatMap(handler -> handler.findFirstCurio(complete)
-                .filter(result -> takeMobCorpse(vessel, result.stack())).map(result -> {
-                    handler.setEquippedCurio(result.slotContext().identifier(), result.slotContext().index(),
-                            ItemStack.EMPTY);
-                    return SLOT_CURIO + result.slotContext().identifier() + ":" + result.slotContext().index();
-                })).orElse(null);
+        String slot = D4CNpcCustody.takeForLoveTrain(vessel, stack -> takeMobCorpse(vessel, stack, data));
         if (slot != null) return slot;
         for (int index = 0; index < SOURCES.size(); index++) {
             var found = SOURCES.get(index).stacks(vessel).filter(stack -> stack.is(complete)).findFirst();
-            if (found.isPresent() && takeMobCorpse(vessel, found.get())) {
+            if (found.isPresent() && takeMobCorpse(vessel, found.get(), data)) {
                 found.get().shrink(1);
                 return SLOT_SOURCE + index;
             }
@@ -368,20 +377,43 @@ public final class D4CLoveTrainManga {
         return null;
     }
 
-    private static boolean takeMobCorpse(LivingEntity vessel, ItemStack stack) {
-        if (!D4CCorpseRegistry.enforced(vessel.getServer())) return true;
-        var level = (ServerLevel) vessel.level();
-        var registry = D4CCorpseRegistry.get(level.getServer());
-        return registry.sight(stack, D4CCorpseRegistry.HolderKind.NONE, vessel.getUUID(), level,
-                vessel.blockPosition()) != D4CCorpseRegistry.Verdict.REPLICA
-                && registry.loveTrainConsumedElsewhere(level, vessel.blockPosition(), stack, vessel.getUUID());
+    private static boolean takeMobCorpse(LivingEntity vessel, ItemStack stack, CompoundTag data) {
+        boolean enforced = D4CCorpseRegistry.enforced(vessel.getServer());
+        // Under enforcement the registry stamps the original UUID and a fresh revision on release.
+        var components = enforced ? D4CNpcCustody.bodyComponents(vessel, stack)
+                : DataComponentPatch.CODEC.encodeStart(vessel.registryAccess().createSerializationContext(NbtOps.INSTANCE),
+                        stack.getComponentsPatch()).result().orElse(null);
+        if (components == null) return false;
+        if (enforced) {
+            var level = (ServerLevel) vessel.level();
+            var registry = D4CCorpseRegistry.get(level.getServer());
+            if (registry.sight(stack, D4CCorpseRegistry.HolderKind.NONE, vessel.getUUID(), level,
+                    vessel.blockPosition()) == D4CCorpseRegistry.Verdict.REPLICA
+                    || !registry.loveTrainConsumedElsewhere(level, vessel.blockPosition(), stack, vessel.getUUID())) return false;
+        }
+        data.put(BORROWED_COMPONENTS, components);
+        return true;
+    }
+
+    /** Whose Love Train runs with the corpse of this body, their own or as its vessel; null for none. */
+    @Nullable
+    static ServerPlayer runsWithCorpseOf(LivingEntity body) {
+        if (body instanceof ServerPlayer player && D4CPhase2BService.ownsLoveTrainCorpse(player)
+                && !player.getPersistentData().hasUUID(CORPSE_FROM)) {
+            return player;
+        }
+        ServerPlayer user = runningUser(body);
+        return user != null && user.getPersistentData().hasUUID(CORPSE_FROM)
+                && body.getUUID().equals(user.getPersistentData().getUUID(CORPSE_FROM)) ? user : null;
     }
 
     /**
      * Love Train is over: the corpse goes back to the vessel it was taken from (its body or the slot it was in; a dead
-     * mob drops it). False when it came from the user, or the vessel cannot be found, so the user gets it back.
+     * mob drops it). Only a borrowed item can fall back to the user if the vessel cannot be found.
+     *
+     * @param vesselIsKept the vessel is out of health and will not die: it gets its corpse back as a living one does
      */
-    static boolean returnToVessel(ServerPlayer user, boolean absorbedForm) {
+    static boolean returnToVessel(ServerPlayer user, boolean absorbedForm, boolean vesselIsKept) {
         CompoundTag data = user.getPersistentData();
         if (!data.hasUUID(CORPSE_FROM)) {
             return false;
@@ -390,41 +422,60 @@ public final class D4CLoveTrainManga {
         String slot = data.getString(CORPSE_FROM_SLOT);
         data.remove(CORPSE_FROM);
         data.remove(CORPSE_FROM_SLOT);
+        // Nothing was removed from this body. Its own death or spring recall settles each part exactly once.
+        if (SLOT_COMPANION_BODY.equals(slot)) return true;
         Entity found = findEntity(user.server, from);
         if (found instanceof ServerPlayer player && !player.isRemoved()) {
             D4CPhase2BService.giveBack(player, absorbedForm);
             return true;
         }
-        if (!(found instanceof LivingEntity mob) || found.isRemoved()) {
+        if (SLOT_PLAYER.equals(slot)) {
             D4CPhase2BService.giveBack(user, absorbedForm, from);
             return true;
         }
         ItemStack corpse = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        if (D4CCorpseRegistry.enforced(user.server)) {
-            if (!D4CCorpseRegistry.get(user.server).loveTrainReturnedElsewhere((ServerLevel) mob.level(),
-                    mob.blockPosition(), corpse, mob.getUUID())) return true;
+        var components = data.contains(LEGACY_MAID_LOAN) ? data.getCompound(LEGACY_MAID_LOAN).get("components")
+                : data.get(BORROWED_COMPONENTS);
+        data.remove(LEGACY_MAID_LOAN);
+        data.remove(BORROWED_COMPONENTS);
+        if (components != null) {
+            DataComponentPatch.CODEC.parse(user.registryAccess().createSerializationContext(NbtOps.INSTANCE), components)
+                    .result().ifPresent(corpse::applyComponents);
         }
-        ItemStack left = mob.isAlive() ? putBack(mob, slot, corpse) : corpse;
-        if (!left.isEmpty()) {
-            mob.spawnAtLocation(left);
+        if (!(found instanceof LivingEntity mob) || mob.isRemoved()) {
+            D4CPhase2BService.giveBack(user, from, corpse);
+            return true;
+        }
+        if (mob.isDeadOrDying() && !vesselIsKept) {
+            ServerPlayer recipient = D4CCompanions.deathRecipient(mob, null);
+            if (recipient != null) {
+                D4CPhase2BService.giveBack(recipient, from, corpse);
+                return true;
+            }
+        }
+        var level = (ServerLevel) mob.level();
+        var registry = D4CCorpseRegistry.get(user.server);
+        boolean enforced = D4CCorpseRegistry.enforced(user.server);
+        if (enforced && !registry.loveTrainReturnedElsewhere(level, mob.blockPosition(), corpse, from)) return true;
+        ItemStack left = mob.isAlive() || vesselIsKept ? putBack(mob, slot, corpse) : corpse;
+        if (left.isEmpty()) {
+            if (D4CMaidBaubles.isMaid(mob)) D4CCompanions.scan(mob);
+            return true;
+        }
+        if ((mob.isAlive() || vesselIsKept) && registry.returnInParts(mob, left)) return true;
+        var entry = enforced ? registry.instance(left.getItem(), left.get(D4CSaintCorpse.TOKEN.get())) : null;
+        if (!registry.dropOriginal(level, mob.position(), left.copy(), entry) && registry.mayUseStack(user, left)) {
+            D4CCorpseEvents.keepUntilInventorySpace(user, left);
         }
         return true;
     }
 
     private static ItemStack putBack(LivingEntity mob, String slot, ItemStack corpse) {
-        if (slot.startsWith(SLOT_CURIO)) {
-            String[] parts = slot.substring(SLOT_CURIO.length()).split(":");
-            boolean placed = parts.length == 2 && CuriosApi.getCuriosInventory(mob).map(handler -> {
-                int index = Integer.parseInt(parts[1]);
-                return handler.getStacksHandler(parts[0]).map(stacks -> {
-                    if (index >= stacks.getSlots() || !stacks.getStacks().getStackInSlot(index).isEmpty()) {
-                        return false;
-                    }
-                    handler.setEquippedCurio(parts[0], index, corpse);
-                    return true;
-                }).orElse(false);
-            }).orElse(false);
-            return placed ? ItemStack.EMPTY : corpse;
+        if ("maid_bauble".equals(slot) && D4CMaidBaubles.isMaid(mob)) {
+            return ItemHandlerHelper.insertItem(D4CMaidBaubles.storage(mob).getFirst(), corpse, false);
+        }
+        if (slot.startsWith("storage/") || slot.startsWith("pack/")) {
+            return D4CNpcCustody.returnToPack(mob, slot, corpse) ? ItemStack.EMPTY : corpse;
         }
         if (slot.startsWith(SLOT_SOURCE)) {
             int index = Integer.parseInt(slot.substring(SLOT_SOURCE.length()));
@@ -459,12 +510,74 @@ public final class D4CLoveTrainManga {
 
     // ------------------------------------------------------------------ binding
 
+    private static final List<String> LOAN_KEYS = List.of(D4CPhase2BService.LOVE_TRAIN_CORPSE,
+            D4CPhase2BService.LOVE_TRAIN_ABSORBED_FORM, VESSEL, OUTSIDE, CORPSE_FROM, CORPSE_FROM_SLOT,
+            BORROWED_COMPONENTS, LEGACY_MAID_LOAN, SERVING, LINK_GENERATION);
+    private static final String PERSISTENT = "NeoForgeData";
+    private static final String EFFECTS = "active_effects";
+
+    /** The loan and the link to its source stay with the originals when history merges the two inventories. */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public static void keepLoan(CompoundTag back, CompoundTag now) {
+        if (!back.contains(PERSISTENT) && !now.contains(PERSISTENT)) return;
+        var old = back.getCompound(PERSISTENT);
+        var current = now.getCompound(PERSISTENT);
+        if (old.contains(D4CPhase2BService.LOVE_TRAIN_CORPSE) || current.contains(D4CPhase2BService.LOVE_TRAIN_CORPSE)) {
+            var effects = back.getList(EFFECTS, Tag.TAG_COMPOUND);
+            effects.removeIf(D4CLoveTrainManga::trainEffect);
+            for (Tag effect : now.getList(EFFECTS, Tag.TAG_COMPOUND)) {
+                if (trainEffect(effect)) effects.add(effect.copy());
+            }
+            if (effects.isEmpty()) back.remove(EFFECTS);
+            else back.put(EFFECTS, effects);
+        }
+        for (String key : LOAN_KEYS) {
+            if (current.contains(key)) old.put(key, current.get(key).copy());
+            else old.remove(key);
+        }
+        if (!old.isEmpty()) back.put(PERSISTENT, old);
+    }
+
+    private static boolean trainEffect(Tag tag) {
+        String id = ((CompoundTag) tag).getString("id");
+        return D4CAddon.LOVE_TRAIN.getId().toString().equals(id) || D4CAddon.LUCKY_GODDESS.getId().toString().equals(id)
+                || D4CAddon.LOVE_TRAIN_LIGHT_WALL.getId().toString().equals(id);
+    }
+
+    /** Mandom restores effects separately. The manifestation has the effect but no loan data of its own. */
+    @org.jetbrains.annotations.ApiStatus.Internal
+    public static CompoundTag effectsWithLoan(LivingEntity living, CompoundTag sample) {
+        boolean running = living.hasEffect(D4CAddon.LOVE_TRAIN);
+        if (!running && sample.getList(EFFECTS, Tag.TAG_COMPOUND).stream().noneMatch(D4CLoveTrainManga::trainEffect)) {
+            return sample;
+        }
+        var back = sample.copy();
+        ListTag effects = back.getList(EFFECTS, Tag.TAG_COMPOUND);
+        effects.removeIf(tag -> {
+            if (trainEffect(tag)) return true;
+            // Restoring a sampled effect has no attacker to take it through Love Train.
+            var effect = MobEffectInstance.load((CompoundTag) tag);
+            return effect != null && D4CRuntimeRules.blockLoveTrainEffect(running,
+                    effect.getEffect().value().getCategory() == MobEffectCategory.HARMFUL);
+        });
+        for (var effect : living.getActiveEffects()) {
+            if (effect.is(D4CAddon.LOVE_TRAIN) || effect.is(D4CAddon.LUCKY_GODDESS)
+                    || effect.is(D4CAddon.LOVE_TRAIN_LIGHT_WALL)) effects.add(effect.save());
+        }
+        if (effects.isEmpty()) back.remove(EFFECTS);
+        else back.put(EFFECTS, effects);
+        return back;
+    }
+
     static void bind(ServerPlayer user, LivingEntity vessel) {
         user.getPersistentData().putUUID(VESSEL, vessel.getUUID());
         user.getPersistentData().remove(OUTSIDE);
         vessel.getPersistentData().putUUID(SERVING, user.getUUID());
+        // A new activation on the same vessel with the same user is still a different link.
+        if (!(vessel instanceof Player)) {
+            vessel.getPersistentData().putLong(LINK_GENERATION, linkGeneration(vessel) + 1);
+        }
         track(vessel);
-        user.displayClientMessage(Component.translatable(MSG_VESSEL_BOUND, vessel.getDisplayName()), false);
         if (vessel instanceof ServerPlayer player) {
             player.displayClientMessage(Component.translatable(MSG_BECAME_VESSEL, user.getDisplayName()), false);
         }
@@ -482,9 +595,6 @@ public final class D4CLoveTrainManga {
         Entity found = findEntity(user.server, id);
         if (found instanceof LivingEntity vessel && user.getUUID().equals(servedBy(vessel))) {
             vessel.getPersistentData().remove(SERVING);
-            if (vessel instanceof ServerPlayer player && player != user) {
-                player.displayClientMessage(Component.translatable(MSG_RELEASED), true);
-            }
         }
     }
 
@@ -503,8 +613,12 @@ public final class D4CLoveTrainManga {
         return runningUser(vessel) != null;
     }
 
+    static long linkGeneration(LivingEntity vessel) {
+        return vessel.getPersistentData().getLong(LINK_GENERATION);
+    }
+
     @Nullable
-    private static ServerPlayer runningUser(LivingEntity vessel) {
+    static ServerPlayer runningUser(LivingEntity vessel) {
         UUID id = servedBy(vessel);
         MinecraftServer server = vessel.getServer();
         if (id == null || server == null) {
@@ -541,13 +655,17 @@ public final class D4CLoveTrainManga {
         else if (!hasTicketToRide(vessel)) {
             end = MSG_END_NO_TICKET_TO_RIDE;
         }
+        else if (SLOT_COMPANION_BODY.equals(user.getPersistentData().getString(CORPSE_FROM_SLOT))
+                && !hasNpcBody(vessel)) {
+            end = MSG_END_VESSEL_CORPSE_LOST;
+        }
         else {
             double distance = user.distanceTo(vessel);
             CompoundTag data = user.getPersistentData();
-            if (distance > D4CConfig.loveTrainTetherBreakRadius()) {
+            if (distance > D4CConfig.loveTrainTetherBreakRadius() * StandUserSize.stand(user).rangeScale()) {
                 end = MSG_END_TOO_FAR;
             }
-            else if (distance > D4CConfig.loveTrainVesselRadius()) {
+            else if (distance > vesselRadius(user)) {
                 int outside = data.getInt(OUTSIDE) + USER_CHECK_TICKS;
                 data.putInt(OUTSIDE, outside);
                 if (outside >= D4CConfig.loveTrainTetherGraceTicks()) {
@@ -577,7 +695,6 @@ public final class D4CLoveTrainManga {
             user.setDeltaMovement(step.x, user.getDeltaMovement().y, step.z);
             user.hurtMarked = true;
         }
-        user.displayClientMessage(Component.translatable(MSG_PULLED), true);
     }
 
     // a thin line of D4C's gold light from the vessel to its user, so the link can be seen

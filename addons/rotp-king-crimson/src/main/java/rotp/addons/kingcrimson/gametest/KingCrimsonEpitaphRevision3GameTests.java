@@ -1246,7 +1246,7 @@ public final class KingCrimsonEpitaphRevision3GameTests {
 
     record Shot(EpitaphRecord record, IntFunction<Entity> bodies, Skeleton skeleton) {}
 
-    // ---- the review of revision 3 (epitaph revision 3 review)
+    // ---- the review of revision 3 (R773 review evidence, Epitaph revision 3)
 
     // EP3-06: an attack is its root's by UUID: a shot already flying when its shooter is gone is still his.
     @GameTest(template = "empty", timeoutTicks = 40, batch = "kc_ep3r_owner_gone")
@@ -1507,7 +1507,7 @@ public final class KingCrimsonEpitaphRevision3GameTests {
         var first = room.phantoms();
         helper.assertTrue(first == room.phantoms(), "Asked twice with nothing changed: the same list");
         var copy = EntityType.ZOMBIE.create(scene.level);
-        room.addRoot(copy, ActorKey.NONE, java.util.Map.of());
+        room.addRoot(copy, ActorKey.NONE, null);
         var after = room.phantoms();
         helper.assertTrue(after != first && after.contains(copy) && !first.contains(copy), "A phantom come: the list is made again");
         scene.finish("The room's live phantoms are made once per change");

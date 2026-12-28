@@ -87,6 +87,11 @@ public final class HermitPurpleStandEntity extends StandEntity {
     }
 
     @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
+    @Override
     public void setUserAndPower(LivingEntity user, StandPower power) {
         super.setUserAndPower(user, power);
         if (user == null || !(level() instanceof ServerLevel serverLevel)) {

@@ -1,10 +1,14 @@
 package rotp.addons.echoes.state;
 
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
@@ -27,6 +31,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -41,13 +46,11 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 
 public final class EchoesGravityService {
@@ -116,6 +119,10 @@ public final class EchoesGravityService {
         return aimedFreezeTarget(user) != null;
     }
 
+    private static double freezeReach(LivingEntity user) {
+        return TARGET_FREEZE_RANGE * StandUserSize.stand(user).reachScale();
+    }
+
     @Nullable
     private static LivingEntity aimedFreezeTarget(LivingEntity user) {
         StandPower power = StandPower.get(user);
@@ -123,8 +130,8 @@ public final class EchoesGravityService {
         ActionTarget aimed = HitResultUtil.clip(
                 user.getEyePosition(),
                 user.getLookAngle(),
-                TARGET_FREEZE_RANGE,
-                TARGET_FREEZE_RANGE,
+                freezeReach(user),
+                freezeReach(user),
                 user.level(),
                 entity -> entity.isAlive()
                         && !entity.isSpectator()
@@ -186,12 +193,24 @@ public final class EchoesGravityService {
         }
     }
 
-    // master GravityInfuseCancelAction: the infused item in the main hand, else the off hand, loses its gravity
+    // master GravityInfuseCancelAction: the item in the main hand, else the off hand, that he infused himself loses its
+    // gravity; another's keeps it
     private static void cancelHeldInfusion(ServerPlayer player) {
-        ItemStack held = isInfused(player.getMainHandItem())
-                ? player.getMainHandItem()
-                : player.getOffhandItem();
-        clearInfusion(held);
+        clearInfusion(ownInfusedItem(player));
+    }
+
+    public static boolean holdsOwnInfusedItem(Player player) {
+        return !ownInfusedItem(player).isEmpty();
+    }
+
+    private static ItemStack ownInfusedItem(Player player) {
+        for (ItemStack held : new ItemStack[] {player.getMainHandItem(), player.getOffhandItem()}) {
+            GravityInfusion infusion = held.get(EchoesDataComponents.GRAVITY_INFUSION);
+            if (infusion != null && player.getUUID().equals(infusion.owner())) {
+                return held;
+            }
+        }
+        return ItemStack.EMPTY;
     }
 
     public static boolean holdsInfusedItem(Player player) {
@@ -347,11 +366,12 @@ public final class EchoesGravityService {
 
     // 092 GravityFieldHandler: living entities near a carrier are pinned
     private static void pinNearbyEntities(ServerPlayer player) {
+        float size = StandUserSize.moveSizeScale(player);
         for (LivingEntity entity : player.level().getEntitiesOfClass(
                 LivingEntity.class,
-                player.getBoundingBox().inflate(EchoesGravityField.FIELD_RANGE),
+                player.getBoundingBox().inflate(EchoesGravityField.FIELD_RANGE * size),
                 other -> other != player && other.isAlive())) {
-            if (!EchoesGravityField.inField(entity.distanceTo(player))
+            if (!EchoesGravityField.inField(entity.distanceTo(player) / size)
                     || isFreezeDisabled(entity)) {
                 continue;
             }
@@ -376,29 +396,45 @@ public final class EchoesGravityService {
     // rule and his toggle) presses here.
     private static void pressNearbyFrozen(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
-        if (!EchoesGravityField.pressureTick(level.getGameTime())
-                || level.getEntitiesOfClass(
-                        Player.class,
-                        player.getBoundingBox().inflate(
-                                EchoesGravityField.PRESSURE_RANGE),
-                        other -> other != player && other.isAlive()
-                                && hasEchoesStand(other)
-                                && JojoModUtil.breakingBlocksEnabled(level, other)).isEmpty()) {
+        if (!EchoesGravityField.pressureTick(level.getGameTime())) {
             return;
         }
+        float size = StandUserSize.moveSizeScale(player);
+        var pressers = level.getEntitiesOfClass(
+                Player.class,
+                player.getBoundingBox().inflate(
+                        EchoesGravityField.PRESSURE_RANGE * size),
+                other -> other != player && other.isAlive()
+                        && hasEchoesStand(other)
+                        && JojoModUtil.breakingBlocksEnabled(level, other));
+        if (pressers.isEmpty()) {
+            return;
+        }
+        var pressed = new HashSet<BlockPos>();
         for (LivingEntity entity : level.getEntitiesOfClass(
                 LivingEntity.class,
                 player.getBoundingBox().inflate(
-                        EchoesGravityField.PRESSURE_RANGE),
+                        EchoesGravityField.PRESSURE_RANGE * size),
                 other -> other != player && other.isAlive()
                         && isFreezeDisabled(other))) {
-            if (!EchoesGravityField.inPressure(entity.distanceTo(player))) {
+            if (!EchoesGravityField.inPressure(entity.distanceTo(player) / size)) {
                 continue;
             }
             BlockPos below = entity.blockPosition().below();
-            BlockState state = level.getBlockState(below);
-            if (EchoesGravityField.pressureBreaks(
-                    state.isAir(), state.is(Blocks.BEDROCK))) {
+            var chunk = level.getChunkSource().getChunkNow(below.getX() >> 4, below.getZ() >> 4);
+            if (chunk == null) {
+                continue;
+            }
+            BlockState state = chunk.getBlockState(below);
+            if (!EchoesGravityField.pressureBreaks(state.isAir(), state.is(Blocks.BEDROCK))
+                    || !pressed.add(below)) {
+                continue;
+            }
+            // The freezer takes precedence, but any eligible nearby Echoes user can exert pressure.
+            UUID freezer = RotpEchoes.freezeState(entity).owner();
+            Player presser = pressers.stream().filter(other -> other.getUUID().equals(freezer))
+                    .findFirst().orElse(pressers.getFirst());
+            if (StandBlockBreaking.hit(level, below, presser)) {
                 level.destroyBlock(below, true);
             }
         }
@@ -431,7 +467,7 @@ public final class EchoesGravityService {
         spawnInfusedItemParticles(level, item, infusion.thrown());
         if (infusion.thrown()) {
             tickThrownItem(level, item, stack, infusion, owner);
-        } else if (owner == null || owner.distanceTo(item) > GRAVITY_ITEM_RANGE) {
+        } else if (owner == null || owner.distanceTo(item) > itemReach(owner)) {
             clearInfusion(stack);
             return;
         }
@@ -451,23 +487,24 @@ public final class EchoesGravityService {
             @Nullable Player owner) {
         Vec3 from = new Vec3(item.xo, item.yo, item.zo);
         Vec3 to = item.position();
-        EntityHitResult hit = ProjectileUtil.getEntityHitResult(level, item, from, to,
-                new AABB(from, to).inflate(1.0D),
-                entity -> entity instanceof LivingEntity
+        var hit = TargetContacts.projectileRay(level, item, from, to,
+                new AABB(from, to).inflate(1.0D), 0.3F,
+                (contact, entity) -> entity instanceof LivingEntity
                         && entity.isAlive()
                         && !entity.isSpectator()
                         && entity != owner
-                        && !(entity instanceof StandEntity stand && stand.getUser() == owner));
-        if (hit != null && hit.getEntity() instanceof LivingEntity target) {
+                        && !(entity instanceof StandEntity stand && stand.getUser() == owner)).orElse(null);
+        if (hit != null && hit.owner() instanceof LivingEntity target) {
             try (var running = StandDamageContext.enter(RotpEchoes.isEchoesUser(owner) ? StandPower.get(owner) : null)) {
-                target.hurt(level.damageSources().thrown(item, owner), PROJECTILE_DAMAGE);
+                hit.contact().hurt(level.damageSources().thrown(item, owner), PROJECTILE_DAMAGE);
             }
             target.setDeltaMovement(target.getDeltaMovement().add(to.subtract(from).normalize().scale(0.5D)));
             level.sendParticles(ParticleTypes.CRIT, item.getX(), item.getY() + 0.2D, item.getZ(),
                     12, 0.3D, 0.3D, 0.3D, 0.1D);
             item.setDeltaMovement(Vec3.ZERO);
             item.hurtMarked = true;
-        } else if (owner != null && owner.distanceTo(item) <= PROJECTILE_RANGE
+        } else if (owner != null
+                && owner.distanceTo(item) <= PROJECTILE_RANGE * StandUserSize.stand(owner).rangeScale()
                 && !item.onGround() && !item.horizontalCollision && !item.verticalCollision) {
             return;
         }
@@ -865,13 +902,18 @@ public final class EchoesGravityService {
         return !off.isEmpty() && !isInfused(off) ? off : ItemStack.EMPTY;
     }
 
+    private static double itemReach(Player player) {
+        return GRAVITY_ITEM_RANGE * StandUserSize.stand(player).reachScale();
+    }
+
     @Nullable
     private static BlockPos aimedBlockToMark(Player player) {
+        double range = INFUSE_BLOCK_RANGE * StandUserSize.stand(player).reachScale();
         ActionTarget aimed = HitResultUtil.clip(
                 player.getEyePosition(),
                 player.getLookAngle(),
-                INFUSE_BLOCK_RANGE,
-                INFUSE_BLOCK_RANGE,
+                range,
+                range,
                 player.level(),
                 entity -> false,
                 player,
@@ -893,7 +935,7 @@ public final class EchoesGravityService {
         return player.level()
                 .getEntitiesOfClass(
                         ItemEntity.class,
-                        player.getBoundingBox().inflate(GRAVITY_ITEM_RANGE),
+                        player.getBoundingBox().inflate(itemReach(player)),
                         item -> item.isAlive() && !item.getItem().isEmpty() && !isInfused(item.getItem()))
                 .stream()
                 .min(Comparator.comparingDouble(
@@ -953,7 +995,7 @@ public final class EchoesGravityService {
         clearInfusedInventory(player);
         for (ItemEntity item : player.level().getEntitiesOfClass(
                 ItemEntity.class,
-                player.getBoundingBox().inflate(GRAVITY_ITEM_RANGE),
+                player.getBoundingBox().inflate(itemReach(player)),
                 item -> isInfused(item.getItem()))) {
             GravityInfusion infusion = item.getItem().get(EchoesDataComponents.GRAVITY_INFUSION);
             if (infusion != null && infusion.owner().equals(player.getUUID())) {
@@ -967,7 +1009,7 @@ public final class EchoesGravityService {
         if (targetState.active()) {
             releaseFrozenTarget(target);
         }
-        int amplifier = distanceAmplifier(player.distanceTo(target));
+        int amplifier = distanceAmplifier(player.distanceTo(target) / StandUserSize.stand(player).reachScale());
         targetState.activate(
                 target,
                 player.getUUID(),
@@ -1043,7 +1085,7 @@ public final class EchoesGravityService {
     // and the author would let go at once of a target picked at the edge of the range.
     private static boolean inFreezeReach(LivingEntity user, LivingEntity target) {
         return target.getBoundingBox().distanceToSqr(user.getEyePosition())
-                <= TARGET_FREEZE_RANGE * TARGET_FREEZE_RANGE;
+                <= Mth.square(freezeReach(user));
     }
 
     @Nullable

@@ -2,8 +2,10 @@ package rotp.addons.twoh.overwrite.conversion.relations;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
@@ -39,6 +41,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.core.api.entity.EntityWeaknesses;
 import rotp.core.impl.powers.vampirism.VampirismUtil;
@@ -153,6 +156,50 @@ public final class MorphRelationGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "twohMorphNobody", timeoutTicks = 260)
+    public static void nobodyIsLookedAtUntilSomebodyTransforms(GameTestHelper helper) {
+        var scene = new Scene(helper);
+        scene.floor();
+        var creeper = scene.mob(EntityType.CREEPER, 5, 3);
+        for (Mob mob : List.of(creeper, scene.mob(EntityType.SPIDER, 5, 5), scene.mob(EntityType.PHANTOM, 4, 5))) {
+            // Their own hunt for players would end the scene before the form is taken.
+            mob.targetSelector.removeAllGoals(goal -> goal.getClass().getEnclosingClass() != MorphRelationGoals.class);
+        }
+        scene.brainMobInFixtureChunk(EntityType.VILLAGER, 5, 5);
+        scene.brainMobInFixtureChunk(EntityType.FROG, 4, 4);
+        // Longer than the interval of every goal and every brain scan.
+        helper.startSequence().thenExecuteAfter(2, scene.player.looks::clear).thenExecuteAfter(40, () -> {
+            helper.assertTrue(scene.player.looks.isEmpty(),
+                    "While nobody was transformed the creatures looked at the player: " + scene.player.looks);
+            scene.form(EntityType.CAT);
+        }).thenWaitUntil(() -> helper.assertTrue(avoids(creeper), "The creeper that was there first did not flee from the cat form"))
+                .thenExecute(() -> ConversionMorphs.clear(scene.player))
+                .thenExecuteAfter(5, () -> {
+                    helper.assertTrue(!avoids(creeper), "The creeper went on fleeing from the player's own form");
+                    scene.player.looks.clear();
+                }).thenExecuteAfter(40, () -> helper.assertTrue(scene.player.looks.isEmpty(),
+                        "After the form ended the creatures looked at the player: " + scene.player.looks)).thenSucceed();
+    }
+
+    @GameTest(template = "empty", batch = "twohMorphEnds", timeoutTicks = 160)
+    public static void aVillagerCalmsDownAtOnceWhenTheLastFormEnds(GameTestHelper helper) {
+        var scene = new Scene(helper);
+        scene.floor();
+        var brain = scene.brainMobInFixtureChunk(EntityType.VILLAGER, 5, 3).getBrain();
+        scene.form(EntityType.ZOMBIE);
+        helper.startSequence().thenWaitUntil(() -> helper.assertTrue(
+                brain.isMemoryValue(MemoryModuleType.NEAREST_HOSTILE, scene.player), "The zombie form did not alarm the villager"))
+                .thenExecute(() -> ConversionMorphs.clear(scene.player))
+                .thenExecuteAfter(5, () -> helper.assertFalse(
+                        brain.isMemoryValue(MemoryModuleType.NEAREST_HOSTILE, scene.player),
+                        "The villager still fears the player's own form")).thenSucceed();
+    }
+
+    private static boolean avoids(Mob mob) {
+        return mob.goalSelector.getAvailableGoals().stream().filter(WrappedGoal::isRunning)
+                .anyMatch(wrapped -> wrapped.getGoal().getClass().getEnclosingClass() == MorphRelationGoals.class);
+    }
+
     @GameTest(template = "empty", batch = BATCH)
     public static void zombieDisguiseAndMorphUseTheSameAllyDecision(GameTestHelper helper) {
         var scene = new Scene(helper);
@@ -205,7 +252,7 @@ public final class MorphRelationGameTests {
         private final ServerLevel level;
         private final List<Mob> mobs = new ArrayList<>();
         private final EmbeddedChannel channel;
-        private final ServerPlayer player;
+        private final WatchedPlayer player;
 
         Scene(GameTestHelper helper) {
             this.helper = helper;
@@ -213,12 +260,13 @@ public final class MorphRelationGameTests {
             var identity = UUID.randomUUID();
             var info = ClientInformation.createDefault();
             var profile = new GameProfile(identity, "morph" + identity.toString().substring(0, 8));
-            player = new ServerPlayer(level.getServer(), level, profile, info);
+            player = new WatchedPlayer(level, profile, info);
             var transport = new Connection(PacketFlow.SERVERBOUND);
             channel = new EmbeddedChannel(transport);
             NetworkRegistry.configureMockConnection(transport);
             level.getServer().getPlayerList().placeNewPlayer(transport, player,
                     new CommonListenerCookie(profile, 0, info, false, ConnectionType.NEOFORGE));
+            TwohTestIsolation.of(helper).guard(player);
             helper.testInfo.addListener(this);
             player.setGameMode(GameType.SURVIVAL);
             player.setNoGravity(true);
@@ -254,6 +302,7 @@ public final class MorphRelationGameTests {
             mob.setNoGravity(false);
             mobs.add(mob);
             helper.assertTrue(level.addFreshEntity(mob), "Could not add the native AI fixture");
+            TwohTestIsolation.of(helper).allow(mob);
             return mob;
         }
 
@@ -275,6 +324,25 @@ public final class MorphRelationGameTests {
         @Override public void testPassed(GameTestInfo test, GameTestRunner runner) { close(); }
         @Override public void testFailed(GameTestInfo test, GameTestRunner runner) { close(); }
         @Override public void testAddedForRerun(GameTestInfo test, GameTestInfo rerun, GameTestRunner runner) {}
+    }
+
+    /** Counts how often the goals and brain behaviours of this package consider the player. */
+    private static final class WatchedPlayer extends ServerPlayer {
+        private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+        private final Map<String, Integer> looks = new TreeMap<>();
+
+        private WatchedPlayer(ServerLevel level, GameProfile profile, ClientInformation information) {
+            super(level.getServer(), level, profile, information);
+        }
+
+        @Override
+        public boolean isCreative() {
+            Class<?> caller = WALKER.getCallerClass();
+            if (caller.getPackage() == MorphRelations.class.getPackage()) {
+                looks.merge(caller.getSimpleName(), 1, Integer::sum);
+            }
+            return super.isCreative();
+        }
     }
 }
 

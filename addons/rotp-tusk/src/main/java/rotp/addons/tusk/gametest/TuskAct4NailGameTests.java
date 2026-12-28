@@ -184,7 +184,7 @@ public final class TuskAct4NailGameTests {
         fire(helper, fixture, ticks, golden ? 1.0F : 0.0F, afterRelease);
     }
 
-    private static void fire(GameTestHelper helper, TuskFixture fixture, int ticks, float gauge,
+    static void fire(GameTestHelper helper, TuskFixture fixture, int ticks, float gauge,
                              Consumer<NailEntity> afterRelease) {
         TuskSpinApi.reportGoldenSpin(fixture.owner, gauge == 1.0F, gauge);
         var checked = TuskNailGameTests.resolved(fixture, NAIL_SHOT);

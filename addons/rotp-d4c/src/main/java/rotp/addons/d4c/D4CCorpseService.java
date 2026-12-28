@@ -1,12 +1,27 @@
 package rotp.addons.d4c;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+import static rotp.core.api.entity.LivingRevivalKind.LETHAL_DAMAGE_RESCUE;
+
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import com.google.common.collect.MapMaker;
+
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.entity.LivingRevivalBlockers;
+import rotp.core.api.power.PowerEffectImmunity;
+import rotp.core.api.power.PowerEffectImmunity.Kind;
+import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.StandStaminaModifiers;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -36,6 +51,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 
 public final class D4CCorpseService {
     private static final String SPINE_READY_AT =
@@ -45,19 +61,15 @@ public final class D4CCorpseService {
     private static final String PART_EFFECTS =
             "rotp_d4c.corpse_part_effects";
 
+    // By identity: an equal effect from somebody else is still purged.
+    private static final Set<MobEffectInstance> CROSSED_EFFECTS =
+            Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
+
     private D4CCorpseService() {}
 
     public static void tickPlayer(ServerPlayer player) {
-        boolean complete = has(
-                player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        if (complete || has(player, D4CAddon.SAINT_CORPSE_HEART.get())) {
-            refresh(player, MobEffects.REGENERATION, 2);
-            player.removeEffect(MobEffects.POISON);
-            player.removeEffect(MobEffects.WITHER);
-        }
-        if (complete || has(player, D4CAddon.SAINT_CORPSE_RIGHT_ARM.get())) {
-            refresh(player, MobEffects.DAMAGE_BOOST, 1);
-        }
+        boolean complete = has(player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        tickPartEffects(player, item -> complete || has(player, item));
         // 1.16 af.ab: Love Train grants Night Vision too; the owned-corpse
         // check keeps it through the expiry tick until the corpse returns
         boolean loveTrainSight = player.hasEffect(D4CAddon.LOVE_TRAIN)
@@ -66,23 +78,6 @@ public final class D4CCorpseService {
             refreshNightVision(player);
         } else {
             clearNightVision(player);
-        }
-        if (complete || has(player, D4CAddon.SAINT_CORPSE_EARS.get())) {
-            // 1.16 ao: Water Breathing + Dolphin's Grace
-            refresh(player, MobEffects.WATER_BREATHING, 0);
-            refresh(player, MobEffects.DOLPHINS_GRACE, 0);
-        }
-        if (complete || has(player, D4CAddon.SAINT_CORPSE_LEGS.get())) {
-            refresh(player, MobEffects.MOVEMENT_SPEED, 1);
-            refresh(player, MobEffects.JUMP, 1);
-        }
-        if (complete || has(player, D4CAddon.SAINT_CORPSE_THORAX.get())) {
-            refresh(player, MobEffects.DAMAGE_RESISTANCE, 1);
-        }
-        if (complete || has(player, D4CAddon.SAINT_CORPSE_HEAD.get())) {
-            refresh(player, MobEffects.SATURATION, 0);
-            refresh(player, MobEffects.DIG_SPEED, 1);
-            refresh(player, MobEffects.FIRE_RESISTANCE, 0);
         }
 
         if (player.hasEffect(D4CAddon.LOVE_TRAIN)) {
@@ -98,8 +93,62 @@ public final class D4CCorpseService {
             D4CPhase2BService.notify(player,
                     D4CPhase2BService.MSG_LOVE_TRAIN_EXPIRE_RETURN_CORPSE);
         }
-        releaseUnheld(player);
+        releaseUnheld(player, false);
         markCorpse(player);
+    }
+
+    static void tickCompanion(LivingEntity companion) {
+        // One custody lookup covers the carried and absorbed parts, including wrapped parts.
+        refreshCompanion(companion, D4CNpcCustody.passiveParts(companion), true);
+    }
+
+    static void refreshCompanion(LivingEntity companion, Set<Item> parts) {
+        // During a reversible commit refresh only the modifiers. The ordinary tick owns irreversible cures.
+        refreshCompanion(companion, parts, false);
+    }
+
+    private static void refreshCompanion(LivingEntity companion, Set<Item> parts, boolean cleanse) {
+        if (!parts.isEmpty()) {
+            tickPartEffects(companion, parts::contains, cleanse);
+        }
+        // Suppression or removal may happen in the same tick as the last refresh.
+        releaseUnheld(companion, parts.isEmpty());
+    }
+
+    private static void tickPartEffects(LivingEntity holder, Predicate<Item> holds) {
+        tickPartEffects(holder, holds, true);
+    }
+
+    private static void tickPartEffects(LivingEntity holder, Predicate<Item> holds, boolean cleanse) {
+        if (holds.test(D4CAddon.SAINT_CORPSE_HEART.get())) {
+            refresh(holder, MobEffects.REGENERATION, 2);
+            if (cleanse) {
+                holder.removeEffect(MobEffects.POISON);
+                holder.removeEffect(MobEffects.WITHER);
+            }
+        }
+        if (holds.test(D4CAddon.SAINT_CORPSE_RIGHT_ARM.get())) {
+            refresh(holder, MobEffects.DAMAGE_BOOST, 1);
+        }
+        if (holds.test(D4CAddon.SAINT_CORPSE_EARS.get())) {
+            // 1.16 ao: Water Breathing + Dolphin's Grace
+            refresh(holder, MobEffects.WATER_BREATHING, 0);
+            refresh(holder, MobEffects.DOLPHINS_GRACE, 0);
+        }
+        if (holds.test(D4CAddon.SAINT_CORPSE_LEGS.get())) {
+            refresh(holder, MobEffects.MOVEMENT_SPEED, 1);
+            refresh(holder, MobEffects.JUMP, 1);
+        }
+        if (holds.test(D4CAddon.SAINT_CORPSE_THORAX.get())) {
+            refresh(holder, MobEffects.DAMAGE_RESISTANCE, 1);
+        }
+        if (holds.test(D4CAddon.SAINT_CORPSE_HEAD.get())) {
+            if (holder instanceof Player) {
+                refresh(holder, MobEffects.SATURATION, 0);
+            }
+            refresh(holder, MobEffects.DIG_SPEED, 1);
+            refresh(holder, MobEffects.FIRE_RESISTANCE, 0);
+        }
     }
 
     private static void tickLoveTrain(ServerPlayer player) {
@@ -107,7 +156,8 @@ public final class D4CCorpseService {
                 new ArrayList<>(player.getActiveEffects());
         for (MobEffectInstance effect : effects) {
             if (effect.getEffect().value().getCategory()
-                    == MobEffectCategory.HARMFUL) {
+                    == MobEffectCategory.HARMFUL
+                    && !CROSSED_EFFECTS.contains(effect)) {
                 player.removeEffect(effect.getEffect());
             }
         }
@@ -162,18 +212,20 @@ public final class D4CCorpseService {
         forceEntitiesOffLightWall(level, player);
     }
 
+    /** How far the wall runs before and behind its user, in blocks. */
+    public static int lightWallRange(Player user) {
+        return Math.round(D4CPhase2BSpec.LIGHT_WALL_RANGE * StandUserSize.stand(user).rangeScale());
+    }
+
     private static void interceptLightWallProjectiles(
             ServerLevel level,
             ServerPlayer player) {
         Vec3 axis = lightWallAxis(player);
-        double negativeX = player.getX()
-                - axis.x * D4CPhase2BSpec.LIGHT_WALL_RANGE;
-        double negativeZ = player.getZ()
-                - axis.z * D4CPhase2BSpec.LIGHT_WALL_RANGE;
-        double positiveX = player.getX()
-                + axis.x * D4CPhase2BSpec.LIGHT_WALL_RANGE;
-        double positiveZ = player.getZ()
-                + axis.z * D4CPhase2BSpec.LIGHT_WALL_RANGE;
+        int range = lightWallRange(player);
+        double negativeX = player.getX() - axis.x * range;
+        double negativeZ = player.getZ() - axis.z * range;
+        double positiveX = player.getX() + axis.x * range;
+        double positiveZ = player.getZ() + axis.z * range;
         AABB searchBounds = new AABB(
                 Math.min(negativeX, positiveX) - 2.0D,
                 player.getY()
@@ -197,7 +249,8 @@ public final class D4CCorpseService {
                             player.getUUID())) {
                 continue;
             }
-            if (!touchesLightWall(player, axis, projectile)) {
+            if (!touchesLightWall(player, axis, projectile)
+                    || crossesLoveTrain(player, projectile)) {
                 continue;
             }
             projectile.discard();
@@ -223,9 +276,8 @@ public final class D4CCorpseService {
                                         .LIGHT_WALL_PROJECTILE_MAX_Y_OFFSET) {
             return false;
         }
-        for (int distance = -D4CPhase2BSpec.LIGHT_WALL_RANGE;
-                distance <= D4CPhase2BSpec.LIGHT_WALL_RANGE;
-                distance++) {
+        int range = lightWallRange(player);
+        for (int distance = -range; distance <= range; distance++) {
             if (distance == 0) {
                 continue;
             }
@@ -242,35 +294,21 @@ public final class D4CCorpseService {
     private static void punishLightWallInterception(
             ServerLevel level,
             ServerPlayer player) {
-        AABB punishmentBounds = new AABB(
-                player.getX()
-                        - D4CPhase2BSpec
-                                .LIGHT_WALL_PUNISH_HORIZONTAL_RANGE,
-                player.getY()
-                        - D4CPhase2BSpec
-                                .LIGHT_WALL_PUNISH_VERTICAL_RANGE,
-                player.getZ()
-                        - D4CPhase2BSpec
-                                .LIGHT_WALL_PUNISH_HORIZONTAL_RANGE,
-                player.getX()
-                        + D4CPhase2BSpec
-                                .LIGHT_WALL_PUNISH_HORIZONTAL_RANGE,
-                player.getY()
-                        + D4CPhase2BSpec
-                                .LIGHT_WALL_PUNISH_VERTICAL_RANGE,
-                player.getZ()
-                        + D4CPhase2BSpec
-                                .LIGHT_WALL_PUNISH_HORIZONTAL_RANGE);
+        float size = StandUserSize.moveSizeScale(player);
+        double horizontal = D4CPhase2BSpec.LIGHT_WALL_PUNISH_HORIZONTAL_RANGE * size;
+        double vertical = D4CPhase2BSpec.LIGHT_WALL_PUNISH_VERTICAL_RANGE * size;
+        AABB punishmentBounds = new AABB(player.position(), player.position())
+                .inflate(horizontal, vertical, horizontal);
         for (LivingEntity living : level.getEntitiesOfClass(
                 LivingEntity.class,
                 punishmentBounds,
                 candidate -> candidate != player
-                        && !(candidate instanceof Player))) {
+                        && !(candidate instanceof Player)
+                        && !isUntouchable(candidate, player, Kind.VITALS))) {
             // dealt from the user's tick, outside the Stand's code: the user's Stand's damage share applies
             try (var running = StandDamageContext.enter(d4cStand(player))) {
-                living.hurt(
-                        level.damageSources().magic(),
-                        D4CPhase2BSpec.LIGHT_WALL_PUNISH_DAMAGE);
+                Elements.hurtAs(living, DamageTypes.MAGIC,
+                        D4CPhase2BSpec.LIGHT_WALL_PUNISH_DAMAGE, player, player);
             }
             Vec3 direction = living.position()
                     .subtract(player.position())
@@ -285,9 +323,8 @@ public final class D4CCorpseService {
             ServerLevel level,
             ServerPlayer player) {
         Vec3 axis = lightWallAxis(player);
-        for (int distance = -D4CPhase2BSpec.LIGHT_WALL_RANGE;
-                distance <= D4CPhase2BSpec.LIGHT_WALL_RANGE;
-                distance++) {
+        int range = lightWallRange(player);
+        for (int distance = -range; distance <= range; distance++) {
             if (distance == 0) {
                 continue;
             }
@@ -326,9 +363,8 @@ public final class D4CCorpseService {
             ServerLevel level,
             ServerPlayer player) {
         Vec3 axis = lightWallAxis(player);
-        for (int distance = -D4CPhase2BSpec.LIGHT_WALL_RANGE;
-                distance <= D4CPhase2BSpec.LIGHT_WALL_RANGE;
-                distance++) {
+        int range = lightWallRange(player);
+        for (int distance = -range; distance <= range; distance++) {
             if (distance == 0) {
                 continue;
             }
@@ -381,7 +417,33 @@ public final class D4CCorpseService {
         return candidate == player
                 || candidate.getType() == D4CAddon.D4C_ENTITY.get()
                 || candidate instanceof AbstractHorse
-                || candidate instanceof D4CMinionEntity;
+                || candidate instanceof D4CMinionEntity
+                || isUntouchable(candidate, player, Kind.DISPLACEMENT);
+    }
+
+    /** Whom neither the light nor the misfortune may touch. Only asks: the light meets the same being every tick. */
+    private static boolean isUntouchable(LivingEntity being, @Nullable LivingEntity user, Kind kind) {
+        return PowerEffectImmunity.test(new PowerEffectImmunity.Query(being, user, PowerClass.STAND,
+                D4CAddon.id("love_train"), kind, PowerEffectImmunity.Intent.HARMFUL, false, null))
+                != PowerEffectImmunity.Verdict.PASS;
+    }
+
+    /** Whether what this source does to a Love Train user reaches him instead of becoming somebody else's misfortune. */
+    static boolean crossesLoveTrain(LivingEntity user, @Nullable Entity source) {
+        Entity owner = source instanceof Projectile projectile ? projectile.getOwner() : source;
+        return source != null && HitAnswerExemptions.isExempt(
+                user, owner instanceof LivingEntity living ? living : null, source);
+    }
+
+    /** A harmful effect that crossed runs its full time: the purge leaves it. */
+    static void keepCrossedEffect(MobEffectEvent.Added event) {
+        if (event.getEntity().hasEffect(D4CAddon.LOVE_TRAIN)
+                && event.getEffectInstance().getEffect().value().getCategory() == MobEffectCategory.HARMFUL
+                && crossesLoveTrain(event.getEntity(), event.getEffectSource())) {
+            // An effect that is on already takes the new one in and stays the active instance.
+            CROSSED_EFFECTS.add(event.getOldEffectInstance() != null
+                    ? event.getOldEffectInstance() : event.getEffectInstance());
+        }
     }
 
     private static Vec3 lightWallAxis(ServerPlayer player) {
@@ -398,8 +460,10 @@ public final class D4CCorpseService {
             LivingEntity owner,
             double repelRadius) {
         boolean intercepted = false;
+        float size = StandUserSize.moveSizeScale(owner);
+        repelRadius *= size;
         AABB projectileBounds =
-                protectedEntity.getBoundingBox().inflate(3.0D);
+                protectedEntity.getBoundingBox().inflate(3.0D * size);
         for (Projectile projectile : level.getEntitiesOfClass(
                 Projectile.class, projectileBounds)) {
             if (projectile.isRemoved()) {
@@ -413,6 +477,9 @@ public final class D4CCorpseService {
                                             protectedEntity.getUUID()),
                                     projectileOwner.getUUID().equals(
                                             owner.getUUID()))) {
+                continue;
+            }
+            if (crossesLoveTrain(protectedEntity, projectile)) {
                 continue;
             }
             projectile.discard();
@@ -431,7 +498,8 @@ public final class D4CCorpseService {
                         && candidate != protectedEntity
                         && candidate != owner
                         && !(candidate instanceof AbstractHorse)
-                        && !(candidate instanceof StandEntity))) {
+                        && !(candidate instanceof StandEntity)
+                        && !isUntouchable(candidate, owner, Kind.DISPLACEMENT))) {
             double x = living.getX() - protectedEntity.getX();
             double z = living.getZ() - protectedEntity.getZ();
             double horizontalDistance = Math.sqrt(x * x + z * z);
@@ -455,14 +523,13 @@ public final class D4CCorpseService {
         }
     }
 
-    private static void clearLightWallFluids(ServerPlayer player) {
+    static void clearLightWallFluids(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         double radians = Math.toRadians(player.getYRot());
         double axisX = -Math.sin(radians);
         double axisZ = Math.cos(radians);
-        for (int distance = -D4CPhase2BSpec.LIGHT_WALL_RANGE;
-                distance <= D4CPhase2BSpec.LIGHT_WALL_RANGE;
-                distance++) {
+        int range = lightWallRange(player);
+        for (int distance = -range; distance <= range; distance++) {
             if (distance == 0) {
                 continue;
             }
@@ -481,9 +548,15 @@ public final class D4CCorpseService {
                         || fluid == Fluids.FLOWING_WATER
                         || fluid == Fluids.LAVA
                         || fluid == Fluids.FLOWING_LAVA) {
+                    var state = level.getBlockState(position);
+                    var waterlogged = net.minecraft.world.level.block.state.properties
+                            .BlockStateProperties.WATERLOGGED;
+                    // A waterlogged block (a chest, a slab) only loses its water, never itself.
                     level.setBlockAndUpdate(
                             position,
-                            Blocks.AIR.defaultBlockState());
+                            state.hasProperty(waterlogged)
+                                    ? state.setValue(waterlogged, false)
+                                    : Blocks.AIR.defaultBlockState());
                 }
             }
         }
@@ -513,6 +586,9 @@ public final class D4CCorpseService {
         }
 
         if (target.hasEffect(D4CAddon.LOVE_TRAIN)) {
+            if (HitAnswerExemptions.isExempt(target, event.getSource())) {
+                return;
+            }
             event.setCanceled(true);
             if (attacker != null
                     && !event.getSource().is(
@@ -521,13 +597,21 @@ public final class D4CCorpseService {
             }
             return;
         }
+    }
 
-        if (target instanceof ServerPlayer player
-                && event.getAmount() >= target.getHealth()
-                && canSpineRescue(player)) {
-            rescueWithSpine(player);
-            event.setAmount(0.0F);
-            return;
+    // The spine answers only the health damage left after armour, Resistance and absorption, so a hit those make
+    // survivable never spends its cooldown.
+    public static void rescueLethalDamage(
+            net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Pre event) {
+        LivingEntity target = event.getEntity();
+        if (target.level() instanceof ServerLevel level
+                && event.getNewDamage() > 0.0F
+                && event.getNewDamage() >= target.getHealth()
+                && (target instanceof ServerPlayer || D4CCompanions.isCompanion(target))
+                && !LivingRevivalBlockers.isBlocked(target, LETHAL_DAMAGE_RESCUE)
+                && canSpineRescue(target)) {
+            rescueWithSpine(level, target);
+            event.setNewDamage(0.0F);
         }
     }
 
@@ -547,22 +631,22 @@ public final class D4CCorpseService {
         LivingEntity friendOf = D4CMisfortuneFilter.userOf(user);
         List<LivingEntity> candidates = level.getEntitiesOfClass(
                 LivingEntity.class,
-                target.getBoundingBox().inflate(20.0D),
+                target.getBoundingBox().inflate(20.0D * StandUserSize.stand(user).rangeScale()),
                 living -> living.isAlive()
                         && living != target
                         && !(living instanceof AbstractHorse)
                         && !(living instanceof StandEntity)
                         && !living.hasEffect(D4CAddon.LOVE_TRAIN)
-                        && !D4CMisfortuneFilter.spares(friendOf, living));
+                        && !D4CMisfortuneFilter.spares(friendOf, living)
+                        && !isUntouchable(living, friendOf, Kind.VITALS));
         if (candidates.isEmpty()) {
             return null;
         }
         LivingEntity redirected = candidates.get(
                 target.getRandom().nextInt(candidates.size()));
         try (var running = StandDamageContext.enter(d4cStand(user))) {
-            redirected.hurt(
-                    redirected.damageSources().magic(),
-                    redirected.getMaxHealth() * 0.2F);
+            Elements.hurtAs(redirected, DamageTypes.MAGIC,
+                    redirected.getMaxHealth() * 0.2F, friendOf, user);
         }
         return redirected;
     }
@@ -582,7 +666,7 @@ public final class D4CCorpseService {
         if (entity == null) {
             return 1.0F;
         }
-        if (has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+        if (entity instanceof Player && has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
             return 4.0F;
         }
         return 1.0F + componentCount(entity) * 0.3F;
@@ -593,13 +677,13 @@ public final class D4CCorpseService {
         if (entity == null) {
             return 1.0F;
         }
-        if (has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+        if (entity instanceof Player && has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
             return 2.5F;
         }
         return 1.0F + componentCount(entity) * 0.15F;
     }
 
-    // 1.16 StandPowerMixin / StaminaRegenMixin: any player Stand user
+    // Apply the 1.16 factors to the Stand user, including companions with a Stand of their own.
     static void registerStaminaModifiers() {
         if (!RotpAddonApi.supportsFeature(
                 RotpAddonApi.FEATURE_STAND_STAMINA_MODIFIERS_V1)) {
@@ -607,17 +691,17 @@ public final class D4CCorpseService {
         }
         StandStaminaModifiers.registerMaxStamina(
                 D4CAddon.id("saint_corpse_stamina"),
-                power -> power.getUser() instanceof Player player
-                        ? staminaCapacityMultiplier(player)
-                        : 1.0F);
+                power -> staminaCapacityMultiplier(power.getUser()));
         StandStaminaModifiers.registerTickGain(
                 D4CAddon.id("saint_corpse_stamina"),
-                power -> power.getUser() instanceof Player player
-                        ? staminaRegenerationMultiplier(player)
-                        : 1.0F);
+                power -> staminaRegenerationMultiplier(power.getUser()));
     }
 
     private static int componentCount(LivingEntity entity) {
+        if (!(entity instanceof Player)) {
+            // A complete NPC-held corpse already expands to all ten parts in this single lookup.
+            return D4CNpcCustody.passiveParts(entity).size();
+        }
         int count = 0;
         for (Item item : D4CSaintCorpse.parts()) {
             if (D4CSaintCorpse.hasPart(entity, D4CSaintCorpse.id(item))) {
@@ -627,42 +711,40 @@ public final class D4CCorpseService {
         return count;
     }
 
-    private static boolean canSpineRescue(ServerPlayer player) {
-        if (!has(player, D4CAddon.SAINT_CORPSE_SPINE.get())
-                && !has(
-                        player,
-                        D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
+    private static boolean canSpineRescue(LivingEntity holder) {
+        if (!has(holder, D4CAddon.SAINT_CORPSE_SPINE.get())
+                && !has(holder, D4CAddon.COMPLETE_SAINT_CORPSE.get())) {
             return false;
         }
-        return player.level().getGameTime()
-                >= player.getPersistentData().getLong(SPINE_READY_AT);
+        return holder.level().getGameTime()
+                >= holder.getPersistentData().getLong(SPINE_READY_AT);
     }
 
-    private static void rescueWithSpine(ServerPlayer player) {
-        player.getPersistentData().putLong(
+    private static void rescueWithSpine(ServerLevel level, LivingEntity holder) {
+        holder.getPersistentData().putLong(
                 SPINE_READY_AT,
-                player.level().getGameTime()
+                level.getGameTime()
                         + D4CPhase2BSpec.SPINE_COOLDOWN_TICKS);
         // One by one from a copy: a listener of an effect's removal may change the others (King Crimson's erase ends so),
         // which removeAllEffects' own iterator does not survive.
-        for (MobEffectInstance effect : List.copyOf(player.getActiveEffects())) {
-            player.removeEffect(effect.getEffect());
+        for (MobEffectInstance effect : List.copyOf(holder.getActiveEffects())) {
+            holder.removeEffect(effect.getEffect());
         }
-        player.setHealth(1.0F);
-        player.addEffect(new MobEffectInstance(
+        holder.setHealth(1.0F);
+        holder.addEffect(new MobEffectInstance(
                 MobEffects.REGENERATION, 900, 1));
-        player.addEffect(new MobEffectInstance(
+        holder.addEffect(new MobEffectInstance(
                 MobEffects.ABSORPTION, 100, 1));
-        player.addEffect(new MobEffectInstance(
+        holder.addEffect(new MobEffectInstance(
                 MobEffects.FIRE_RESISTANCE, 800, 0));
         // 1.16 ao: pickup sound at pitch 0.5 plus 30 totem particles
-        player.level().playSound(null,
-                player.getX(), player.getY(), player.getZ(),
-                SoundEvents.ITEM_PICKUP, player.getSoundSource(),
+        level.playSound(null,
+                holder.getX(), holder.getY(), holder.getZ(),
+                SoundEvents.ITEM_PICKUP, holder.getSoundSource(),
                 1.0F, 0.5F);
-        player.serverLevel().sendParticles(
+        level.sendParticles(
                 ParticleTypes.TOTEM_OF_UNDYING,
-                player.getX(), player.getY() + 1.0D, player.getZ(),
+                holder.getX(), holder.getY() + 1.0D, holder.getZ(),
                 30, 0.5D, 0.5D, 0.5D, 0.1D);
     }
 
@@ -709,7 +791,7 @@ public final class D4CCorpseService {
     // per tick and kept Regeneration's 12-tick heal from ever landing. An equal or stronger instance is left alone; a
     // weaker one waits underneath ours as vanilla's hidden effect. Ours has no HUD icon: the corpse shows one of its own
     // (markCorpse), and its tooltip in the inventory names these.
-    private static void refresh(
+    static void refresh(
             LivingEntity entity,
             net.minecraft.core.Holder<
                     net.minecraft.world.effect.MobEffect> effect,
@@ -739,16 +821,16 @@ public final class D4CCorpseService {
     }
 
     // Each effect a part held that no part held this tick: only our own instance goes, and what waited under it returns.
-    private static void releaseUnheld(ServerPlayer player) {
-        CompoundTag data = player.getPersistentData();
+    static void releaseUnheld(LivingEntity holder, boolean releaseAll) {
+        CompoundTag data = holder.getPersistentData();
         if (!data.contains(PART_EFFECTS)) {
             return;
         }
         CompoundTag held = data.getCompound(PART_EFFECTS);
-        long now = player.level().getGameTime();
+        long now = holder.level().getGameTime();
         for (String key : List.copyOf(held.getAllKeys())) {
             CompoundTag entry = held.getCompound(key);
-            if (entry.getLong("HeldAt") == now) {
+            if (!releaseAll && entry.getLong("HeldAt") == now) {
                 continue;
             }
             held.remove(key);
@@ -757,18 +839,19 @@ public final class D4CCorpseService {
             if (effect.isEmpty()) {
                 continue;
             }
-            MobEffectInstance current = player.getEffect(effect.get());
+            MobEffectInstance current = holder.getEffect(effect.get());
+            // A beacon's effect is ambient too, but it shows its icon; only the part's own hidden instance goes.
             if (current == null
-                    || !current.isAmbient()
+                    || !partEffect(current)
                     || current.isInfiniteDuration()
                     || current.getAmplifier() != entry.getInt("Amplifier")
                     || current.getDuration() > D4CPhase2BSpec.PART_EFFECT_TICKS) {
                 continue;
             }
             MobEffectInstance waiting = current.hiddenEffect;
-            player.removeEffect(effect.get());
+            holder.removeEffect(effect.get());
             if (waiting != null && waiting.getDuration() > 0) {
-                player.addEffect(new MobEffectInstance(
+                holder.addEffect(new MobEffectInstance(
                         waiting.getEffect(), waiting.getDuration(), waiting.getAmplifier(), waiting.isAmbient(),
                         waiting.isVisible(), waiting.showIcon(), waiting.hiddenEffect));
             }
@@ -795,13 +878,14 @@ public final class D4CCorpseService {
         if (held) {
             if (mark == null || (!mark.isInfiniteDuration()
                     && mark.getDuration() <= D4CPhase2BSpec.PART_EFFECT_REFRESH_BELOW_TICKS)) {
-                player.addEffect(new MobEffectInstance(
+                // By its namespace the core would take this sign for a foreign Stand's power and refuse it on the immune.
+                PowerEffectImmunity.runAfterPass(player, Kind.STATE, () -> player.addEffect(new MobEffectInstance(
                         D4CAddon.SAINTS_CORPSE,
                         D4CPhase2BSpec.PART_EFFECT_TICKS,
                         0,
                         true,
                         false,
-                        true));
+                        true)));
             }
         }
         else if (mark != null) {
@@ -815,6 +899,7 @@ public final class D4CCorpseService {
     }
 
     private static boolean has(LivingEntity entity, Item item) {
+        if (!(entity instanceof Player)) return D4CNpcCustody.hasPassive(entity, item);
         return D4CPhase2BService.hasCorpseItem(entity, item);
     }
 

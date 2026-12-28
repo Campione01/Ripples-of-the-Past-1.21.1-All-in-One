@@ -1,5 +1,6 @@
 package rotp.addons.twoh.overwrite.race;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import net.minecraft.gametest.framework.GameTest;
@@ -130,6 +131,33 @@ public final class RaceArchiveGameTests {
         helper.assertTrue(reload.view(holder).archived().get(HAMON).data().getInt("progress") == 40
                         && reload.planSystemRestore(holder, VAMPIRE).isEmpty(),
                 "A57_ARCHIVE_NBT: a malformed original was mistaken for an empty human slot or erased the dormant row");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty")
+    public static void whatEndsWithAnArenaIsSavedWithWhatLastsUnderIt(GameTestHelper helper) {
+        var registries = helper.getLevel().registryAccess();
+        UUID holder = UUID.randomUUID();
+        UUID writer = UUID.randomUUID();
+        UUID arena = UUID.randomUUID();
+        var archive = new RaceArchives();
+        change(helper, archive, holder, writer, Slot.empty(), VAMPIRE);
+        var lasting = archive.view(holder).rewrite();
+        var change = archive.planChange(holder, writer, VAMPIRE, PILLAR).orElseThrow();
+        helper.assertTrue(archive.commitChange(change, slot(VAMPIRE, 8), 20, Optional.empty(), 40, Optional.of(arena)),
+                "Could not record the change that ends with the arena");
+        var loaded = RaceArchives.load(archive.save(new CompoundTag(), registries), registries);
+        helper.assertValueEqual(loaded.view(holder), archive.view(holder), "The races after loading");
+        var truth = loaded.planSystemRestore(holder, PILLAR).orElseThrow();
+        helper.assertTrue(loaded.arena(holder).equals(Optional.of(arena)) && loaded.commitRestore(truth, slot(PILLAR, 1))
+                && loaded.view(holder).rewrite().equals(lasting), "Under it is left " + loaded.view(holder).rewrite());
+
+        var writes = new WeaknessWrites();
+        var half = new WeaknessWrites.Row(UUID.randomUUID(), writer, null, RaceWeaknesses.HALF, 5, 40, Optional.empty());
+        writes.put(holder, RaceWeaknesses.HAMON, new WeaknessWrites.Row(UUID.randomUUID(), writer, RaceWeaknesses.HALF, RaceWeaknesses.FULL, 3, 60,
+                Optional.of(new ArenaBound<>(arena, Optional.of(half)))));
+        helper.assertValueEqual(WeaknessWrites.load(writes.save(new CompoundTag(), registries), registries).forTarget(holder),
+                writes.forTarget(holder), "The weaknesses after loading");
         helper.succeed();
     }
 

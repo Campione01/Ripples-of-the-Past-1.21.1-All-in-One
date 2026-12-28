@@ -1,0 +1,18 @@
+{
+  "entity.rotp_lovers.lovers": "Lovers",
+  "stand.rotp_lovers.lovers": "Lovers",
+  "rotp_lovers.ability.into_entity": "Entrer dans l'entité",
+  "rotp_lovers.ability.retract": "Retirer de l'entité",
+  "rotp_lovers.message.target_occupied": "Lovers est déjà dans cette cible",
+  "rotp_lovers.message.invalid_target": "Lovers ne peut pas entrer dans cette cible",
+  "rotp_lovers.message.no_link": "Lovers n'est lié à personne",
+  "rotp_lovers.config.multiple_damage": "Multiplicateur de dégâts",
+  "rotp_lovers.subtitle.void": "Lovers se manifeste",
+  "death.attack.rotp_lovers.lovers_feedback": "%1$s a été submergé(e) par Lovers",
+  "death.attack.rotp_lovers.lovers_feedback.player": "%1$s a été submergé(e) par le Lovers de %2$s",
+  "rotp_lovers.configuration.title": "Configuration RotP - Lovers",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml": "Paramètres communs",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "Configuration commune de Lovers",
+  "rotp_lovers.configuration.Lovers Settings": "Paramètres de Lovers",
+  "rotp_lovers.config.multiple_damage.tooltip": "Multiplicateur des dégâts transférés à la créature hébergeant Lovers."
+}

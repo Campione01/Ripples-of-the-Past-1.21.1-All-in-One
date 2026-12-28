@@ -2,14 +2,20 @@ package rotp.addons.whitealbum;
 
 import java.util.Set;
 
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementBlocks;
+import rotp.core.api.interplay.InterplayConfig;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.subsystems.target.LiquidOnlyClipContext;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.AbstractCandleBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
@@ -17,12 +23,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.EventHooks;
 
 public final class WhiteAlbumIce {
-    private static final BlockState FROSTED_ICE =
-            Blocks.FROSTED_ICE.defaultBlockState();
     // Donor WhiteAlbumEntity.setIceLayer (059 l.143-150) placed the layer
     // only into Material.AIR or Material.REPLACEABLE_PLANT. 1.21 has no
     // materials, and its replaceable flag also covers water, lava, fire,
@@ -43,22 +48,44 @@ public final class WhiteAlbumIce {
 
     private WhiteAlbumIce() {}
 
+    // A chill pulse reaches flames only. Water still needs the held move or Frost Walker.
+    static void douseNearby(LivingEntity user) {
+        Level level = user.level();
+        if (level.isClientSide() || !InterplayConfig.enabled("cold_douse")) return;
+        double reach = WhiteAlbumSpec.AURA_EFFECT_RADIUS * StandUserSize.moveSizeScale(user);
+        int radius = Mth.ceil(reach);
+        BlockPos center = user.blockPosition();
+        Vec3 origin = user.position();
+        for (BlockPos pos : BlockPos.betweenClosed(
+                center.offset(-radius, -radius, -radius), center.offset(radius, radius, radius))) {
+            if (!pos.closerToCenterThan(origin, reach)
+                    || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) continue;
+            BlockState state = level.getBlockState(pos);
+            if (state.is(BlockTags.FIRE) || state.is(BlockTags.CAMPFIRES)
+                    || state.getBlock() instanceof AbstractCandleBlock) {
+                ElementBlocks.apply(level, pos, Element.COLD, user, 0);
+            }
+        }
+    }
+
     public static void freezeHeldWater(
             LivingEntity user,
             Level level) {
         if (level.isClientSide()) {
             return;
         }
+        float size = StandUserSize.moveSizeScale(user);
         if (user.onGround()) {
             BlockPos center = user.blockPosition();
-            int radius = WhiteAlbumSpec.FREEZE_WATER_RADIUS;
+            double reach = WhiteAlbumSpec.FREEZE_WATER_RADIUS * size;
+            int radius = Mth.ceil(reach);
             BlockPos.MutableBlockPos above =
                     new BlockPos.MutableBlockPos();
             for (BlockPos pos : BlockPos.betweenClosed(
                     center.offset(-radius, -1, -radius),
                     center.offset(radius, -1, radius))) {
                 if (!pos.closerToCenterThan(
-                        user.position(), radius)) {
+                        user.position(), reach)) {
                     continue;
                 }
                 above.set(pos.getX(), pos.getY() + 1, pos.getZ());
@@ -75,7 +102,7 @@ public final class WhiteAlbumIce {
                         eye.add(look),
                         eye.add(look.scale(
                                 WhiteAlbumSpec
-                                        .FREEZE_WATER_RAY_RANGE)),
+                                        .FREEZE_WATER_RAY_RANGE * size)),
                         ClipContext.Fluid.SOURCE_ONLY,
                         user));
         if (result.getType() == HitResult.Type.BLOCK) {
@@ -92,7 +119,8 @@ public final class WhiteAlbumIce {
         if (level.isClientSide()) {
             return;
         }
-        int radius = WhiteAlbumSpec.FREEZE_FLOOR_RADIUS;
+        double reach = WhiteAlbumSpec.FREEZE_FLOOR_RADIUS * StandUserSize.moveSizeScale(user);
+        int radius = Mth.ceil(reach);
         BlockPos center = user.blockPosition();
         BlockPos.MutableBlockPos above =
                 new BlockPos.MutableBlockPos();
@@ -100,7 +128,7 @@ public final class WhiteAlbumIce {
                 center.offset(-radius, -1, -radius),
                 center.offset(radius, -1, radius))) {
             above.set(pos.getX(), pos.getY() + 1, pos.getZ());
-            if (pos.closerToCenterThan(user.position(), radius)
+            if (pos.closerToCenterThan(user.position(), reach)
                     && level.getBlockState(above).isAir()) {
                 freezeWater(level, pos, user);
             }
@@ -114,12 +142,13 @@ public final class WhiteAlbumIce {
         if (level.isClientSide()) {
             return;
         }
-        int radius = WhiteAlbumSpec.UNFREEZE_RADIUS;
+        double reach = WhiteAlbumSpec.UNFREEZE_RADIUS * StandUserSize.moveSizeScale(user);
+        int radius = Mth.ceil(reach);
         BlockPos center = user.blockPosition();
         for (BlockPos pos : BlockPos.betweenClosed(
                 center.offset(-radius, -radius, -radius),
                 center.offset(radius, radius, radius))) {
-            if (pos.closerToCenterThan(user.position(), radius)
+            if (pos.closerToCenterThan(user.position(), reach)
                     && level.getBlockState(pos.above()).isAir()
                     && level.getBlockState(pos)
                             .is(Blocks.FROSTED_ICE)) {
@@ -142,26 +171,8 @@ public final class WhiteAlbumIce {
         BlockState state = level.getBlockState(pos);
         boolean sourceWater = state.is(Blocks.WATER)
                 && state.getValue(LiquidBlock.LEVEL) == 0;
-        if (sourceWater
-                && FROSTED_ICE.canSurvive(level, pos)
-                && level.noCollision(
-                        FROSTED_ICE
-                                .getCollisionShape(level, pos)
-                                .bounds()
-                                .move(pos))
-                && !EventHooks.onBlockPlace(
-                        user,
-                        BlockSnapshot.create(
-                                level.dimension(), level, pos),
-                        Direction.UP)) {
-            level.setBlockAndUpdate(pos, FROSTED_ICE);
-            level.scheduleTick(
-                    pos,
-                    Blocks.FROSTED_ICE,
-                    Mth.nextInt(
-                            user.getRandom(),
-                            WhiteAlbumSpec.ICE_MELT_MIN_TICKS,
-                            WhiteAlbumSpec.ICE_MELT_MAX_TICKS));
+        if (sourceWater) {
+            ElementBlocks.apply(level, pos, Element.COLD, user, 0);
         }
     }
 
@@ -182,10 +193,7 @@ public final class WhiteAlbumIce {
                 && !below.is(WhiteAlbumTags.ICE_SPEED)
                 && below.isCollisionShapeFullBlock(level, belowPos)
                 && layer.canSurvive(level, pos)
-                && level.noCollision(
-                        layer.getCollisionShape(level, pos)
-                                .bounds()
-                                .move(pos))
+                && level.isUnobstructed(layer, pos, CollisionContext.empty())
                 && !EventHooks.onBlockPlace(
                         user,
                         BlockSnapshot.create(

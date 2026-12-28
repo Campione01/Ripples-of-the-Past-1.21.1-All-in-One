@@ -44,6 +44,8 @@ import rotp.addons.madeinheaven.network.CriticalPointPayload;
 import rotp.addons.madeinheaven.network.TimeAccelerationStatePayload;
 import rotp.addons.madeinheaven.network.UniverseStatePayload;
 import rotp.addons.madeinheaven.state.AccelerationHistory;
+import rotp.addons.madeinheaven.state.ItemAging;
+import rotp.addons.madeinheaven.state.ResetVariants;
 import rotp.addons.madeinheaven.state.TimeAccelerationRates;
 import rotp.addons.madeinheaven.state.MadeInHeavenWorldEffects;
 import rotp.addons.madeinheaven.state.TimeAccelerationState;
@@ -213,8 +215,6 @@ public final class MadeInHeavenAddon {
     public static final DeferredHolder<SoundEvent, SoundEvent>
             MIH_SUMMON = sound("mih_summon");
     public static final DeferredHolder<SoundEvent, SoundEvent>
-            MIH_UNSUMMON = sound("mih_unsummon");
-    public static final DeferredHolder<SoundEvent, SoundEvent>
             MIH_BARRAGE = sound("mih_barrage");
     public static final DeferredHolder<SoundEvent, SoundEvent>
             MIH_CHOP = sound("mih_chop");
@@ -272,6 +272,8 @@ public final class MadeInHeavenAddon {
         LivingSwingDurationModifiers.register(
                 id("time_lag"),
                 TimeLagService::swingDuration);
+        modEventBus.addListener(ItemAging::register);
+        modEventBus.addListener(ResetVariants::register);
         TimeAccelerationRates.register();
         MadeInHeavenWorldEffects.register();
         AccelerationHistory.register();
@@ -316,8 +318,8 @@ public final class MadeInHeavenAddon {
 
     private static void registerPayloads(
             RegisterPayloadHandlersEvent event) {
-        // Version 6 adds the merged climb snapshot and the critical crossing payload.
-        event.registrar("6")
+        // Version 7 appends the authoritative day ticks per server tick.
+        event.registrar("7")
                 .playToClient(
                         TimeAccelerationStatePayload.TYPE,
                         TimeAccelerationStatePayload.STREAM_CODEC,
@@ -330,7 +332,7 @@ public final class MadeInHeavenAddon {
                         CriticalPointPayload.TYPE,
                         CriticalPointPayload.STREAM_CODEC,
                         CriticalPointPayload::handle);
-        FlightChunkSkipPayloads.register(event.registrar("6"));
+        FlightChunkSkipPayloads.register(event.registrar("7"));
     }
 
     private static DeferredHolder<SoundEvent, SoundEvent> sound(
@@ -617,7 +619,6 @@ public final class MadeInHeavenAddon {
                 .standDimensions(STAND_WIDTH, STAND_HEIGHT)
                 .summonShout(() -> MIH_SUMMON_USER)
                 .summonSound(() -> MIH_SUMMON)
-                .unsummonSound(() -> MIH_UNSUMMON)
                 .ost(() -> MIH_OST);
     }
 }

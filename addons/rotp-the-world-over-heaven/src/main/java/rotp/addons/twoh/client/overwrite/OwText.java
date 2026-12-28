@@ -5,12 +5,13 @@ import java.util.Map;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
+import rotp.core.api.world.DimensionNames;
 
 import net.minecraft.resources.ResourceLocation;
 
 /**
  * Numbers and small decisions the overwrite screens and HUD share, kept free of rendering so they can be checked on
- * their own: soul counts, how long ago, the overtime countdown, the quick wheel's sectors, the book's pixel scale.
+ * their own: soul counts, how long ago, the places round a wheel, the book's pixel scale.
  */
 public final class OwText {
     private OwText() {}
@@ -42,9 +43,14 @@ public final class OwText {
             Map.entry("seal_all", "seal_all"), Map.entry("time_flow", "time_flow"),
             // the attribute editor (round 36)
             Map.entry("attr_percent", "attr_percent"), Map.entry("attr_toggle", "attr_toggle"),
-            Map.entry("curios_slots", "curios_slots"), Map.entry("growth", "growth"),
+            Map.entry("flight", "attr_toggle"), Map.entry("curios_slots", "curios_slots"),
+            Map.entry("growth", "growth"),
             // the individual time speed (round 38)
             Map.entry("individual_time", "individual_time"),
+            Map.entry("past", "past"), Map.entry("past_life", "past"),
+            // the place around him
+            Map.entry("area_rewind", "area_rewind"), Map.entry("area_note", "area_note"),
+            Map.entry("area_return", "area_return"),
             // the Saint's Corpse's writes
             Map.entry("corpse_erosion_handover", "corpse_erosion_handover"),
             Map.entry("corpse_force_unslot", "corpse_force_unslot"),
@@ -67,6 +73,13 @@ public final class OwText {
         return opIcon(op);
     }
 
+    // ---------------------------------------------------------------------------------------------- names
+    /** What no language names, in words and never as its id: "some_mod:generic.wing_span" reads "Wing Span". */
+    public static String words(String id) {
+        String[] parts = id.split("[:/.]+");
+        return parts.length == 0 ? id : DimensionNames.words(parts[parts.length - 1]);
+    }
+
     // ---------------------------------------------------------------------------------------------- numbers
     /** Souls in full to nine digits (brief 14); beyond, in billions with two decimals. */
     public static String souls(long value) {
@@ -86,17 +99,9 @@ public final class OwText {
         return ((a ^ r) & (b ^ r)) < 0 ? Long.MAX_VALUE : r;
     }
 
-    /** One decimal, as the page shows distances and charge seconds. */
+    /** One decimal, as the page shows distances. */
     public static String oneDecimal(double value) {
         return String.format(Locale.ROOT, "%.1f", value);
-    }
-
-    /** The charge the server asks for a cost, used only until the shared cost class tells the client (design 7.3). */
-    public static int fallbackChargeTicks(long cost) {
-        if (cost < 0) {
-            return -1;
-        }
-        return (int) Math.max(20, Math.min(160, Math.round(20 + 3 * Math.sqrt(cost))));
     }
 
     // ---------------------------------------------------------------------------------------------- time
@@ -120,48 +125,7 @@ public final class OwText {
         return secondsAgoThen + Math.max(0, now - receivedAt) / 20;
     }
 
-    // ---------------------------------------------------------------------------------------------- overtime
-    /**
-     * The doubling countdown: one segment per second of the period, lit for each second still to go, so the row empties
-     * toward the doubling. A flat rate (period 0) has none.
-     */
-    public static int segmentsLit(int secondsToDoubling, int period) {
-        if (period <= 0) {
-            return 0;
-        }
-        return Math.max(0, Math.min(period, secondsToDoubling));
-    }
-
-    /** From the soul payload's countdown in ticks: the seconds still to go, rounded up. */
-    public static int secondsFromTicks(int ticks) {
-        return ticks < 0 ? -1 : (ticks + 19) / 20;
-    }
-
-    /** The last second before a doubling blinks, two hard steps a second. */
-    public static boolean blinkOff(int secondsToDoubling, long gameTime) {
-        return secondsToDoubling == 1 && gameTime / 5 % 2 == 1;
-    }
-
     // ---------------------------------------------------------------------------------------------- the wheel
-    /**
-     * The quick wheel's sector under a point, as the core's selection wheel counts them: from the top, counter-clockwise,
-     * {@code n} equal sectors; -1 inside the hub or outside the rim.
-     */
-    public static int wheelSector(double dx, double dy, double hub, double rim, int n) {
-        double r = Math.sqrt(dx * dx + dy * dy);
-        if (n <= 0 || r < hub || r > rim) {
-            return -1;
-        }
-        double angle = Math.atan2(dx, -dy);
-        angle = 2 * Math.PI - angle;
-        angle %= 2 * Math.PI;
-        if (angle < 0) {
-            angle += 2 * Math.PI;
-        }
-        int sector = (int) Math.floor(n * angle / (2 * Math.PI));
-        return Math.min(n - 1, Math.max(0, sector));
-    }
-
     /** The centre of sector {@code i}, as {x, y} offsets from the wheel's centre (core AbilitySelectionWheel). */
     public static double[] wheelSectorCentre(int i, int n, double distance) {
         double angle = 2 * Math.PI - (i + 0.5) * 2 * Math.PI / n;

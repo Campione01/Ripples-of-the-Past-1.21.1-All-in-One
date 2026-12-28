@@ -3,7 +3,6 @@ package rotp.addons.madeinheaven.client.cinematic;
 import rotp.core.client.cosmos.CosmosGuiFallback;
 
 import rotp.addons.madeinheaven.MadeInHeavenAddon;
-import rotp.addons.madeinheaven.client.sky.ClimbRing;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
@@ -23,7 +22,7 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.event.entity.living.LivingBreatheEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDrownEvent;
 
-/** The critical crossing's and the climb ring's client events. */
+/** The critical crossing's client events. */
 public final class CriticalPointEvents {
     private CriticalPointEvents() {}
 
@@ -53,7 +52,6 @@ public final class CriticalPointEvents {
         @SubscribeEvent
         public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
             CriticalPointClient.onLogout();
-            ClimbRing.release();
         }
 
         // No outline of a block that is not drawn.
@@ -96,7 +94,6 @@ public final class CriticalPointEvents {
         public static void registerShaders(RegisterShadersEvent event) {
             CriticalCosmosSky.onRegisterShaders(event);
             CriticalPointOverlay.onRegisterShaders(event);
-            ClimbRing.onRegisterShaders(event);
         }
 
         // Over the world, the hand and the vignette; under the HUD, so the air stays readable in the white.

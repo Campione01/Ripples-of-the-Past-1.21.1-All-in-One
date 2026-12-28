@@ -8,9 +8,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 /**
- * The black hole's action-bar lines for its caster (design 9A.5, server brief 12.10). Refusals cost nothing and say
- * why; DISABLED and DIMENSION_BLOCKED come as the core's action conditions instead, and ALREADY_OPEN says nothing
- * (that press ends the hole). Only one TWOH user exists, so every hole is his.
+ * Why a press opened no black hole, on the action bar of its caster (design 9A.5, server brief 12.10). DISABLED and
+ * DIMENSION_BLOCKED come as the core's action conditions instead, and ALREADY_OPEN says nothing (that press ends the
+ * hole). Where the hole opens and that it ends with his souls he sees himself. Only one TWOH user exists, so every hole
+ * is his.
  */
 public final class BlackHoleText {
     private BlackHoleText() {}
@@ -25,16 +26,6 @@ public final class BlackHoleText {
             case "DISABLED", "DIMENSION_BLOCKED", "ALREADY_OPEN" -> null;
             default -> Component.translatable("message.rotp_twoh.black_hole.refused");
         });
-    }
-
-    /** OPEN with {@code clamped}: the aim was beyond the range, so the hole formed at its farthest point. */
-    public static void clamped() {
-        show(Component.translatable("message.rotp_twoh.black_hole.clamped"));
-    }
-
-    /** END FIZZLE coded UNPAID: the next second could not be paid. Every other dissipation is silent. */
-    public static void fizzled() {
-        show(Component.translatable("message.rotp_twoh.black_hole.fizzle"));
     }
 
     private static void show(@Nullable Component line) {

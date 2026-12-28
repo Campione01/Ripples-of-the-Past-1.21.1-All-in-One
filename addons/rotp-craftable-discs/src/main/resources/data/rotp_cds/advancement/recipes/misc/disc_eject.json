@@ -1,0 +1,42 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "blank": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": "jojo_ripples:stand_disc",
+            "predicates": {
+              "rotp_cds:blank_stand_disc": {}
+            }
+          }
+        ]
+      }
+    },
+    "remover": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "jojo_ripples:stand_remover_one_time",
+              "jojo_ripples:stand_remover"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "blank",
+      "remover"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "rotp_cds:disc_eject"
+    ]
+  }
+}

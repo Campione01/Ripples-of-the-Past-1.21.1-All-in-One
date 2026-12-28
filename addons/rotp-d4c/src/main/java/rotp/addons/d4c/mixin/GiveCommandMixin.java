@@ -35,12 +35,6 @@ public abstract class GiveCommandMixin {
             return;
         }
 
-        if (D4CSaintCorpse.isEyeBundle(input.getItem())) {
-            source.sendFailure(Component.translatable("d4c.saint_corpse.issue.give_bundle"));
-            callback.setReturnValue(0);
-            return;
-        }
-
         ItemStack template = input.createItemStack(1, false);
         long limit = (long) template.getMaxStackSize() * GiveCommand.MAX_ALLOWED_ITEMSTACKS;
         if (count > limit) {

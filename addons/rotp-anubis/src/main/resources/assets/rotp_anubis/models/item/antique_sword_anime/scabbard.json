@@ -1,0 +1,309 @@
+{
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword_anime/scabbard"},
+  "children": {
+    "angle_0": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 0.262}, "origin": [0.454062, 0.1625, 0.5]},
+      "elements": [
+        {"from": [7.265, 2.593, 7.649], "to": [8.257, 4.219, 8.351], "faces": {"north": {"uv": [2.5, 8.5, 1.5, 9.25], "texture": "#t"}, "south": {"uv": [1.5, 8.5, 2.5, 9.25], "texture": "#t"}, "east": {"uv": [2.5, 8.5, 3, 9.25], "texture": "#t"}, "west": {"uv": [1, 8.5, 1.5, 9.25], "texture": "#t"}, "up": {"uv": [1.5, 8.5, 2.5, 8.75], "texture": "#t"}, "down": {"uv": [1.5, 9, 2.5, 9.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_1": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 1.028}, "origin": [0.545875, 0.162875, 0.5]},
+      "elements": [
+        {"from": [8.207, 2.606, 7.755], "to": [8.734, 4.239, 8.245], "faces": {"north": {"uv": [3, 8.5, 3.5, 9.25], "texture": "#t"}, "south": {"uv": [3, 8.5, 3.5, 9.25], "texture": "#t"}, "east": {"uv": [3.5, 8.5, 4, 9.25], "texture": "#t"}, "up": {"uv": [3, 8.5, 3.5, 8.75], "texture": "#t"}, "down": {"uv": [3, 9, 3.5, 9.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_2": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 1.009}, "origin": [0.453562, 0.26325, 0.5]},
+      "elements": [
+        {"from": [7.257, 4.204, 7.657], "to": [8.232, 5.831, 8.343], "faces": {"north": {"uv": [2.5, 7.75, 1.5, 8.5], "texture": "#t"}, "south": {"uv": [1.5, 7.75, 2.5, 8.5], "texture": "#t"}, "east": {"uv": [2.5, 7.75, 3, 8.5], "texture": "#t"}, "west": {"uv": [1, 7.75, 1.5, 8.5], "texture": "#t"}, "up": {"uv": [1.5, 7.75, 2.5, 8], "texture": "#t"}, "down": {"uv": [1.5, 8.25, 2.5, 8.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_3": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 2.012}, "origin": [0.544, 0.264937, 0.5]},
+      "elements": [
+        {"from": [8.186, 4.239, 7.76], "to": [8.704, 5.872, 8.24], "faces": {"north": {"uv": [3, 7.75, 3.5, 8.5], "texture": "#t"}, "south": {"uv": [3, 7.75, 3.5, 8.5], "texture": "#t"}, "east": {"uv": [3.5, 7.75, 4, 8.5], "texture": "#t"}, "up": {"uv": [3, 7.75, 3.5, 8], "texture": "#t"}, "down": {"uv": [3, 8.25, 3.5, 8.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_4": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 1.8}, "origin": [0.451813, 0.363938, 0.5]},
+      "elements": [
+        {"from": [7.229, 5.816, 7.665], "to": [8.183, 7.442, 8.335], "faces": {"north": {"uv": [2.5, 7, 1.5, 7.75], "texture": "#t"}, "south": {"uv": [1.5, 7, 2.5, 7.75], "texture": "#t"}, "east": {"uv": [2.5, 7, 3, 7.75], "texture": "#t"}, "west": {"uv": [1, 7, 1.5, 7.75], "texture": "#t"}, "up": {"uv": [1.5, 7, 2.5, 7.25], "texture": "#t"}, "down": {"uv": [1.5, 7.5, 2.5, 7.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_5": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 2.951}, "origin": [0.540438, 0.366938, 0.5]},
+      "elements": [
+        {"from": [8.138, 5.871, 7.766], "to": [8.647, 7.504, 8.234], "faces": {"north": {"uv": [3, 7, 3.5, 7.75], "texture": "#t"}, "south": {"uv": [3, 7, 3.5, 7.75], "texture": "#t"}, "east": {"uv": [3.5, 7, 4, 7.75], "texture": "#t"}, "up": {"uv": [3, 7, 3.5, 7.25], "texture": "#t"}, "down": {"uv": [3, 7.5, 3.5, 7.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_6": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 2.609}, "origin": [0.448625, 0.464625, 0.5]},
+      "elements": [
+        {"from": [7.178, 7.427, 7.673], "to": [8.109, 9.053, 8.327], "faces": {"north": {"uv": [2.5, 6.25, 1.5, 7], "texture": "#t"}, "south": {"uv": [1.5, 6.25, 2.5, 7], "texture": "#t"}, "east": {"uv": [2.5, 6.25, 3, 7], "texture": "#t"}, "west": {"uv": [1, 6.25, 1.5, 7], "texture": "#t"}, "up": {"uv": [1.5, 6.25, 2.5, 6.5], "texture": "#t"}, "down": {"uv": [1.5, 6.75, 2.5, 7], "texture": "#t"}}}
+      ]
+    },
+    "angle_7": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 3.873}, "origin": [0.535188, 0.468875, 0.5]},
+      "elements": [
+        {"from": [8.065, 7.502, 7.771], "to": [8.563, 9.135, 8.229], "faces": {"north": {"uv": [3, 6.25, 3.5, 7], "texture": "#t"}, "south": {"uv": [3, 6.25, 3.5, 7], "texture": "#t"}, "east": {"uv": [3.5, 6.25, 4, 7], "texture": "#t"}, "up": {"uv": [3, 6.25, 3.5, 6.5], "texture": "#t"}, "down": {"uv": [3, 6.75, 3.5, 7], "texture": "#t"}}}
+      ]
+    },
+    "angle_8": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 3.428}, "origin": [0.444063, 0.565312, 0.5]},
+      "elements": [
+        {"from": [7.105, 9.038, 7.681], "to": [8.01, 10.664, 8.319], "faces": {"north": {"uv": [2.5, 5.5, 1.5, 6.25], "texture": "#t"}, "south": {"uv": [1.5, 5.5, 2.5, 6.25], "texture": "#t"}, "east": {"uv": [2.5, 5.5, 3, 6.25], "texture": "#t"}, "west": {"uv": [1, 5.5, 1.5, 6.25], "texture": "#t"}, "up": {"uv": [1.5, 5.5, 2.5, 5.75], "texture": "#t"}, "down": {"uv": [1.5, 6, 2.5, 6.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_9": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 4.786}, "origin": [0.528312, 0.570688, 0.5]},
+      "elements": [
+        {"from": [7.967, 9.131, 7.777], "to": [8.453, 10.764, 8.223], "faces": {"north": {"uv": [3, 5.5, 3.5, 6.25], "texture": "#t"}, "south": {"uv": [3, 5.5, 3.5, 6.25], "texture": "#t"}, "east": {"uv": [3.5, 5.5, 4, 6.25], "texture": "#t"}, "up": {"uv": [3, 5.5, 3.5, 5.75], "texture": "#t"}, "down": {"uv": [3, 6, 3.5, 6.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_10": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 4.254}, "origin": [0.438063, 0.665875, 0.5]},
+      "elements": [
+        {"from": [7.009, 10.648, 7.689], "to": [7.887, 12.274, 8.311], "faces": {"north": {"uv": [2.5, 4.75, 1.5, 5.5], "texture": "#t"}, "south": {"uv": [1.5, 4.75, 2.5, 5.5], "texture": "#t"}, "east": {"uv": [2.5, 4.75, 3, 5.5], "texture": "#t"}, "west": {"uv": [1, 4.75, 1.5, 5.5], "texture": "#t"}, "up": {"uv": [1.5, 4.75, 2.5, 5], "texture": "#t"}, "down": {"uv": [1.5, 5.25, 2.5, 5.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_11": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 5.692}, "origin": [0.51975, 0.672375, 0.5]},
+      "elements": [
+        {"from": [7.843, 10.758, 7.782], "to": [8.316, 12.391, 8.218], "faces": {"north": {"uv": [3, 4.75, 3.5, 5.5], "texture": "#t"}, "south": {"uv": [3, 4.75, 3.5, 5.5], "texture": "#t"}, "east": {"uv": [3.5, 4.75, 4, 5.5], "texture": "#t"}, "up": {"uv": [3, 4.75, 3.5, 5], "texture": "#t"}, "down": {"uv": [3, 5.25, 3.5, 5.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_12": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 5.084}, "origin": [0.430563, 0.766437, 0.5]},
+      "elements": [
+        {"from": [6.889, 12.256, 7.697], "to": [7.739, 13.882, 8.303], "faces": {"north": {"uv": [2.5, 4, 1.5, 4.75], "texture": "#t"}, "south": {"uv": [1.5, 4, 2.5, 4.75], "texture": "#t"}, "east": {"uv": [2.5, 4, 3, 4.75], "texture": "#t"}, "west": {"uv": [1, 4, 1.5, 4.75], "texture": "#t"}, "up": {"uv": [1.5, 4, 2.5, 4.25], "texture": "#t"}, "down": {"uv": [1.5, 4.5, 2.5, 4.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_13": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 6.593}, "origin": [0.509687, 0.773937, 0.5]},
+      "elements": [
+        {"from": [7.695, 12.383, 7.788], "to": [8.155, 14.015, 8.212], "faces": {"north": {"uv": [3, 4, 3.5, 4.75], "texture": "#t"}, "south": {"uv": [3, 4, 3.5, 4.75], "texture": "#t"}, "east": {"uv": [3.5, 4, 4, 4.75], "texture": "#t"}, "up": {"uv": [3, 4, 3.5, 4.25], "texture": "#t"}, "down": {"uv": [3, 4.5, 3.5, 4.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_14": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 5.918}, "origin": [0.421625, 0.866812, 0.5]},
+      "elements": [
+        {"from": [6.746, 13.863, 7.704], "to": [7.566, 15.489, 8.296], "faces": {"north": {"uv": [2.5, 3.25, 1.5, 4], "texture": "#t"}, "south": {"uv": [1.5, 3.25, 2.5, 4], "texture": "#t"}, "east": {"uv": [2.5, 3.25, 3, 4], "texture": "#t"}, "west": {"uv": [1, 3.25, 1.5, 4], "texture": "#t"}, "up": {"uv": [1.5, 3.25, 2.5, 3.5], "texture": "#t"}, "down": {"uv": [1.5, 3.75, 2.5, 4], "texture": "#t"}}}
+      ]
+    },
+    "angle_15": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 7.491}, "origin": [0.497937, 0.87525, 0.5]},
+      "elements": [
+        {"from": [7.521, 14.004, 7.793], "to": [7.967, 15.635, 8.207], "faces": {"north": {"uv": [3, 3.25, 3.5, 4], "texture": "#t"}, "south": {"uv": [3, 3.25, 3.5, 4], "texture": "#t"}, "east": {"uv": [3.5, 3.25, 4, 4], "texture": "#t"}, "up": {"uv": [3, 3.25, 3.5, 3.5], "texture": "#t"}, "down": {"uv": [3, 3.75, 3.5, 4], "texture": "#t"}}}
+      ]
+    },
+    "angle_16": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 6.755}, "origin": [0.41125, 0.967125, 0.5]},
+      "elements": [
+        {"from": [6.58, 15.468, 7.712], "to": [7.369, 17.094, 8.288], "faces": {"north": {"uv": [2.5, 2.5, 1.5, 3.25], "texture": "#t"}, "south": {"uv": [1.5, 2.5, 2.5, 3.25], "texture": "#t"}, "east": {"uv": [2.5, 2.5, 3, 3.25], "texture": "#t"}, "west": {"uv": [1, 2.5, 1.5, 3.25], "texture": "#t"}, "up": {"uv": [1.5, 2.5, 2.5, 2.75], "texture": "#t"}, "down": {"uv": [1.5, 3, 2.5, 3.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_17": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 8.386}, "origin": [0.484625, 0.976375, 0.5]},
+      "elements": [
+        {"from": [7.323, 15.622, 7.799], "to": [7.754, 17.253, 8.201], "faces": {"north": {"uv": [3, 2.5, 3.5, 3.25], "texture": "#t"}, "south": {"uv": [3, 2.5, 3.5, 3.25], "texture": "#t"}, "east": {"uv": [3.5, 2.5, 4, 3.25], "texture": "#t"}, "up": {"uv": [3, 2.5, 3.5, 2.75], "texture": "#t"}, "down": {"uv": [3, 3, 3.5, 3.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_18": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 7.594}, "origin": [0.399375, 1.067313, 0.5]},
+      "elements": [
+        {"from": [6.39, 17.071, 7.72], "to": [7.147, 18.697, 8.28], "faces": {"north": {"uv": [2.5, 1.75, 1.5, 2.5], "texture": "#t"}, "south": {"uv": [1.5, 1.75, 2.5, 2.5], "texture": "#t"}, "east": {"uv": [2.5, 1.75, 3, 2.5], "texture": "#t"}, "west": {"uv": [1, 1.75, 1.5, 2.5], "texture": "#t"}, "up": {"uv": [1.5, 1.75, 2.5, 2], "texture": "#t"}, "down": {"uv": [1.5, 2.25, 2.5, 2.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_19": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 9.279}, "origin": [0.469813, 1.077187, 0.5]},
+      "elements": [
+        {"from": [7.1, 17.235, 7.804], "to": [7.517, 18.866, 8.196], "faces": {"north": {"uv": [3, 1.75, 3.5, 2.5], "texture": "#t"}, "south": {"uv": [3, 1.75, 3.5, 2.5], "texture": "#t"}, "east": {"uv": [3.5, 1.75, 4, 2.5], "texture": "#t"}, "up": {"uv": [3, 1.75, 3.5, 2], "texture": "#t"}, "down": {"uv": [3, 2.25, 3.5, 2.5], "texture": "#t"}}}
+      ]
+    },
+    "angle_20": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 8.435}, "origin": [0.386, 1.167312, 0.5]},
+      "elements": [
+        {"from": [6.176, 18.672, 7.728], "to": [6.901, 20.297, 8.272], "faces": {"north": {"uv": [2.5, 1, 1.5, 1.75], "texture": "#t"}, "south": {"uv": [1.5, 1, 2.5, 1.75], "texture": "#t"}, "east": {"uv": [2.5, 1, 3, 1.75], "texture": "#t"}, "west": {"uv": [1, 1, 1.5, 1.75], "texture": "#t"}, "up": {"uv": [1.5, 1, 2.5, 1.25], "texture": "#t"}, "down": {"uv": [1.5, 1.5, 2.5, 1.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_21": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 10.17}, "origin": [0.453375, 1.177812, 0.5]},
+      "elements": [
+        {"from": [6.853, 18.845, 7.81], "to": [7.254, 20.476, 8.19], "faces": {"north": {"uv": [3, 1, 3.5, 1.75], "texture": "#t"}, "south": {"uv": [3, 1, 3.5, 1.75], "texture": "#t"}, "east": {"uv": [3.5, 1, 4, 1.75], "texture": "#t"}, "up": {"uv": [3, 1, 3.5, 1.25], "texture": "#t"}, "down": {"uv": [3, 1.5, 3.5, 1.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_22": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 9.278}, "origin": [0.37125, 1.267125, 0.5]},
+      "elements": [
+        {"from": [5.94, 20.269, 7.736], "to": [6.63, 21.894, 8.264], "faces": {"north": {"uv": [2.5, 0.25, 1.5, 1], "texture": "#t"}, "south": {"uv": [1.5, 0.25, 2.5, 1], "texture": "#t"}, "east": {"uv": [2.5, 0.25, 3, 1], "texture": "#t"}, "west": {"uv": [1, 0.25, 1.5, 1], "texture": "#t"}, "up": {"uv": [1.5, 0.25, 2.5, 0.5], "texture": "#t"}, "down": {"uv": [1.5, 0.75, 2.5, 1], "texture": "#t"}}}
+      ]
+    },
+    "angle_23": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 11.059}, "origin": [0.435375, 1.278125, 0.5]},
+      "elements": [
+        {"from": [6.581, 20.45, 7.815], "to": [6.966, 22.081, 8.185], "faces": {"north": {"uv": [3, 0.25, 3.5, 1], "texture": "#t"}, "south": {"uv": [3, 0.25, 3.5, 1], "texture": "#t"}, "east": {"uv": [3.5, 0.25, 4, 1], "texture": "#t"}, "up": {"uv": [3, 0.25, 3.5, 0.5], "texture": "#t"}, "down": {"uv": [3, 0.75, 3.5, 1], "texture": "#t"}}}
+      ]
+    },
+    "angle_24": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "elements": [
+        {"from": [7.149, 2.344, 7.54], "to": [8.851, 3.484, 8.46], "faces": {"north": {"uv": [6.5, 0.25, 5, 0.75], "texture": "#t"}, "south": {"uv": [5, 0.25, 6.5, 0.75], "texture": "#t"}, "east": {"uv": [7, 0.25, 8, 0.75], "texture": "#t"}, "west": {"uv": [8.5, 0.25, 9.5, 0.75], "texture": "#t"}, "up": {"uv": [10, 0.25, 11.5, 0.75], "texture": "#t"}, "down": {"uv": [5, 5, 7.5, 5.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_25": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 1.903}, "origin": [0.496312, 0.360312, 0.5]},
+      "elements": [
+        {"from": [7.162, 5.535, 7.592], "to": [8.72, 5.995, 8.408], "faces": {"north": {"uv": [15.5, 0.25, 14, 0.5], "texture": "#t"}, "south": {"uv": [14, 0.25, 15.5, 0.5], "texture": "#t"}, "east": {"uv": [5, 1, 6, 1.25], "texture": "#t"}, "west": {"uv": [6.5, 1, 7.5, 1.25], "texture": "#t"}, "up": {"uv": [8, 1, 9.5, 1.5], "texture": "#t"}, "down": {"uv": [10, 1, 11.5, 1.5], "texture": "#t"}}},
+        {"from": [6.564, 5.581, 7.862], "to": [7.208, 5.857, 8.138], "faces": {"north": {"uv": [12, 1, 12.5, 1.25], "texture": "#t"}, "south": {"uv": [12, 1, 12.5, 1.25], "texture": "#t"}, "east": {"uv": [13, 1, 13.5, 1.25], "texture": "#t"}, "west": {"uv": [14, 1, 14.5, 1.25], "texture": "#t"}, "up": {"uv": [15, 1, 15.5, 1.25], "texture": "#t"}, "down": {"uv": [5, 1.75, 5.5, 2], "texture": "#t"}}},
+        {"from": [6.357, 4.845, 7.862], "to": [6.633, 5.65, 8.138], "faces": {"north": {"uv": [6, 1.75, 6.5, 2.25], "texture": "#t"}, "south": {"uv": [6, 1.75, 6.5, 2.25], "texture": "#t"}, "east": {"uv": [7, 1.75, 7.5, 2.25], "texture": "#t"}, "west": {"uv": [8, 1.75, 8.5, 2.25], "texture": "#t"}, "up": {"uv": [9, 1.75, 9.5, 2], "texture": "#t"}, "down": {"uv": [10, 1.75, 10.5, 2], "texture": "#t"}}},
+        {"from": [7.001, 4.845, 7.862], "to": [7.277, 5.65, 8.138], "faces": {"north": {"uv": [11, 1.75, 11.5, 2.25], "texture": "#t"}, "south": {"uv": [11, 1.75, 11.5, 2.25], "texture": "#t"}, "east": {"uv": [12, 1.75, 12.5, 2.25], "texture": "#t"}, "west": {"uv": [13, 1.75, 13.5, 2.25], "texture": "#t"}, "up": {"uv": [14, 1.75, 14.5, 2], "texture": "#t"}, "down": {"uv": [15, 1.75, 15.5, 2], "texture": "#t"}}},
+        {"from": [6.564, 4.638, 7.862], "to": [7.07, 4.914, 8.138], "faces": {"north": {"uv": [5, 2.5, 5.5, 2.75], "texture": "#t"}, "south": {"uv": [5, 2.5, 5.5, 2.75], "texture": "#t"}, "east": {"uv": [6, 2.5, 6.5, 2.75], "texture": "#t"}, "west": {"uv": [7, 2.5, 7.5, 2.75], "texture": "#t"}, "up": {"uv": [8, 2.5, 8.5, 2.75], "texture": "#t"}, "down": {"uv": [9, 2.5, 9.5, 2.75], "texture": "#t"}}}
+      ]
+    },
+    "angle_26": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 10.669}, "origin": [0.384, 1.379687, 0.5]},
+      "elements": [
+        {"from": [5.561, 21.914, 7.652], "to": [6.727, 22.236, 8.348], "faces": {"north": {"uv": [11, 2.5, 10, 2.75], "texture": "#t"}, "south": {"uv": [10, 2.5, 11, 2.75], "texture": "#t"}, "east": {"uv": [11.5, 2.5, 12, 2.75], "texture": "#t"}, "west": {"uv": [12.5, 2.5, 13, 2.75], "texture": "#t"}, "up": {"uv": [13.5, 2.5, 14.5, 2.75], "texture": "#t"}, "down": {"uv": [5, 3, 6, 3.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_27": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 10.086}, "origin": [0.350313, 1.371875, 0.5]},
+      "elements": [
+        {"from": [5.605, 21.95, 7.682], "to": [6.203, 23.365, 8.318], "faces": {"north": {"uv": [6.5, 3, 7, 3.75], "texture": "#t"}, "south": {"uv": [6.5, 3, 7, 3.75], "texture": "#t"}, "east": {"uv": [7.5, 3, 8, 3.75], "texture": "#t"}, "west": {"uv": [8.5, 3, 9, 3.75], "texture": "#t"}, "up": {"uv": [9.5, 3, 10, 3.25], "texture": "#t"}, "down": {"uv": [10.5, 3, 11, 3.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_28": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 12.091}, "origin": [0.41825, 1.384688, 0.5]},
+      "elements": [
+        {"from": [6.163, 22.155, 7.751], "to": [6.692, 23.328, 8.249], "faces": {"north": {"uv": [11.5, 3, 12, 3.5], "texture": "#t"}, "south": {"uv": [11.5, 3, 12, 3.5], "texture": "#t"}, "east": {"uv": [12.5, 3, 13, 3.5], "texture": "#t"}, "west": {"uv": [13.5, 3, 14, 3.5], "texture": "#t"}, "up": {"uv": [14.5, 3, 15, 3.25], "texture": "#t"}, "down": {"uv": [5, 4, 5.5, 4.25], "texture": "#t"}}}
+      ]
+    },
+    "angle_29": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword_anime/scabbard",
+        "particle": "rotp_anubis:item/antique_sword_anime/scabbard"
+      },
+      "transform": {"rotation": {"z": 15.896}, "origin": [0.394813, 1.452813, 0.5]},
+      "elements": [
+        {"from": [5.88, 23.245, 7.751], "to": [6.317, 23.529, 8.249], "faces": {"north": {"uv": [6, 4, 6.5, 4.25], "texture": "#t"}, "south": {"uv": [6, 4, 6.5, 4.25], "texture": "#t"}, "east": {"uv": [7, 4, 7.5, 4.25], "texture": "#t"}, "west": {"uv": [8, 4, 8.5, 4.25], "texture": "#t"}, "up": {"uv": [9, 4, 9.5, 4.25], "texture": "#t"}, "down": {"uv": [10, 4, 10.5, 4.25], "texture": "#t"}}}
+      ]
+    }
+  }
+}

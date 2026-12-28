@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " F ",
+    "FMF",
+    " F "
+  ],
+  "key": {
+    "F": { "item": "rotp_rokakaka:rokakaka_fruit" },
+    "M": { "item": "minecraft:moss_block" }
+  },
+  "result": {
+    "id": "rotp_rokakaka:rokakaka_pit",
+    "count": 1
+  }
+}

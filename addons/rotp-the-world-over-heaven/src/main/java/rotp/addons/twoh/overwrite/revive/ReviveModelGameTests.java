@@ -79,8 +79,8 @@ public final class ReviveModelGameTests {
                     && !scrubbed.contains("minecraft:diamond") && scrubbed.contains("ordinaryData"),
                     "A snapshot retained equipment, clothes, or a persistent-data stack");
             zombie.setHealth(14);
-            helper.assertTrue(mob.health() == 20 && !mob.canRefreshAt(mob.gameTime() + 19)
-                    && mob.canRefreshAt(mob.gameTime() + 20), "Snapshot health or contact window changed");
+            helper.assertTrue(mob.health() == 20, "The snapshot followed later health changes");
+            LOGGER.info("TWOH registered zombie snapshot body: {} uncompressed NBT bytes", ReviveSnapshot.encodedBytes(mob.tag()));
             helper.assertTrue(ReviveSnapshot.capture(author, zombie, RULES, 1) == null,
                     "A snapshot over the size limit was accepted");
 
@@ -131,12 +131,11 @@ public final class ReviveModelGameTests {
         var records = new ReviveRecords();
         records.remember(owner, own, LIMITS);
         records.remember(other, general, LIMITS);
-        records.clearGeneral(owner);
-        ReviveRecords afterLiveReload = reload(records, level);
-        helper.assertTrue(afterLiveReload.live(owner, wolf.getUUID()) != null
-                && afterLiveReload.live(other, wolf.getUUID()) == null, "Live category persistence was wrong");
-        afterLiveReload.clearGeneral(owner);
-        helper.assertTrue(afterLiveReload.hasSnapshots(wolf.getUUID()), "Mark cleanup removed a follower snapshot");
+        records = reload(records, level);
+        helper.assertTrue(records.liveFor(owner).size() == 1 && records.liveFor(other).size() == 1
+                        && records.live(owner, wolf.getUUID()).category() == ReviveRecords.Category.FOLLOWER
+                        && records.live(other, wolf.getUUID()).category() == ReviveRecords.Category.GENERAL,
+                "A live registration lost its ownership category or crossed authors on reload");
 
         wolf.setHealth(0);
         List<ReviveRecords.DeadRecord> created =
@@ -183,8 +182,12 @@ public final class ReviveModelGameTests {
         helper.assertTrue(records.deadFor(author).size() == 32 && records.findDead(author, oldestDead) == null,
                 "The GENERAL dead cap did not evict the oldest row");
 
-        for (var category : List.of(ReviveRecords.Category.FOLLOWER, ReviveRecords.Category.PLAYER)) {
-            int cap = category == ReviveRecords.Category.FOLLOWER ? 16 : 8;
+        for (var category : ReviveRecords.Category.values()) {
+            int cap = switch (category) {
+                case GENERAL -> LIMITS.maxEntityMarks();
+                case FOLLOWER -> LIMITS.maxFollowerSnapshots();
+                case PLAYER -> LIMITS.maxPlayerSnapshots();
+            };
             UUID first = UUID.randomUUID();
             records.remember(author, capacityFixture(first, category), LIMITS);
             for (int i = 0; i < cap; i++) {
@@ -210,6 +213,13 @@ public final class ReviveModelGameTests {
         }
         helper.assertTrue(mixed.deadFor(author).isEmpty() && !mixed.hasDeadForIdentity(wolf.getUUID()),
                 "A dead follower did not count toward the shared capacity");
+        var disabled = new ReviveRecords.Limits(32, 0, 0, 0);
+        for (var category : ReviveRecords.Category.values()) {
+            UUID identity = UUID.randomUUID();
+            helper.assertTrue(!mixed.remember(author, capacityFixture(identity, category), disabled)
+                            && !mixed.hasSnapshots(identity),
+                    "A disabled death bucket accepted a registration for " + category);
+        }
         wolf.discard();
         zombie.discard();
         helper.succeed();
@@ -253,15 +263,16 @@ public final class ReviveModelGameTests {
             player.setUUID(players.getFirst());
             expectedDeaths.add(records.recordDeath(wolf, new CompoundTag(), limits).getFirst().id());
             expectedDeaths.add(records.recordDeath(player, level, new CompoundTag(), limits, true).getFirst().id());
-            UUID ephemeral = UUID.randomUUID();
-            records.remember(author, capacityFixture(ephemeral, ReviveRecords.Category.GENERAL), limits);
+            UUID general = UUID.randomUUID();
+            records.remember(author, capacityFixture(general, ReviveRecords.Category.GENERAL), limits);
 
             var loaded = reloadCompressed(records, level);
             var actualDeaths = loaded.deadFor(author).stream().map(ReviveRecords.DeadRecord::id).toList();
             helper.assertValueEqual(actualDeaths, expectedDeaths.reversed(), "Disk reload changed dead rows or recency");
             helper.assertTrue(loaded.death(oldest.deathId()).drops().equals(List.of(drop))
-                            && loaded.live(author, ephemeral) == null && records.live(author, ephemeral) != null,
-                    "Disk reload changed death drop references or persisted a general live snapshot");
+                            && loaded.liveFor(author).size() == 639 && loaded.liveFor(author).getFirst().identity().equals(general)
+                            && loaded.live(author, general).equals(records.live(author, general)),
+                    "Disk reload changed death drops, live registrations or their recency");
             helper.assertTrue(followers.subList(1, followers.size()).stream().allMatch(identity -> {
                 var snapshot = loaded.live(author, identity);
                 return snapshot != null && snapshot.category() == ReviveRecords.Category.FOLLOWER;
@@ -269,7 +280,7 @@ public final class ReviveModelGameTests {
                 var snapshot = loaded.live(author, identity);
                 return snapshot != null && snapshot.category() == ReviveRecords.Category.PLAYER;
             }), "Disk reload lost a follower or player snapshot after passing the old 256-row caps");
-            helper.assertTrue(loaded.forget(oldest.id()) && !loaded.hasDeadForIdentity(oldest.identity())
+            helper.assertTrue(loaded.forgetDead(oldest.id()) && !loaded.hasDeadForIdentity(oldest.identity())
                             && loaded.death(oldest.deathId()) == null && loaded.deadFor(author).size() == 501,
                     "Forgetting the first death left a stale identity or death index on reload");
         } finally {
@@ -300,34 +311,61 @@ public final class ReviveModelGameTests {
         List<ReviveSnapshot> probes = List.of(
                 capacityFixture(UUID.randomUUID(), ReviveRecords.Category.FOLLOWER),
                 capacityFixture(UUID.randomUUID(), ReviveRecords.Category.PLAYER));
-        long smallCpu = Long.MAX_VALUE;
-        long largeCpu = Long.MAX_VALUE;
-        long smallWall = Long.MAX_VALUE;
-        long largeWall = Long.MAX_VALUE;
-        for (int sample = 0; sample < 6; sample++) {
-            long start = System.nanoTime();
-            long nextSmall = updateCpu(cpu, small, author, probes, limits);
-            long nextSmallWall = System.nanoTime() - start;
-            start = System.nanoTime();
-            long nextLarge = updateCpu(cpu, large, author, probes, limits);
-            long nextLargeWall = System.nanoTime() - start;
-            if (sample > 0) {
-                smallCpu = Math.min(smallCpu, nextSmall);
-                largeCpu = Math.min(largeCpu, nextLarge);
-                smallWall = Math.min(smallWall, nextSmallWall);
-                largeWall = Math.min(largeWall, nextLargeWall);
-            }
+        for (int pass = 0; pass < 16; pass++) {
+            updatePass(small, author, probes, limits);
+            updatePass(large, author, probes, limits);
         }
-        LOGGER.info("TWOH-LISTS revive index 4096 insert/remove pairs, 32 rows wall={} ns CPU={} ns, 4096 rows wall={} ns CPU={} ns",
-                smallWall, smallCpu, largeWall, largeCpu);
-        helper.assertTrue(largeCpu < smallCpu * 8 + 5_000_000,
-                "Revive insert/remove cost grew with the stored row count: " + smallCpu + " ns to " + largeCpu + " ns");
+        // The thread CPU clock moves in steps (15.625 ms on Windows), longer than one pass over either store, so a
+        // single pass reads 0 or a whole step. Each average spans enough passes that one step of error per window
+        // costs at most 5% (250 us) of the 5 ms allowance: a third on the large pass, two thirds on eight small ones.
+        long step = cpuClockStep(cpu);
+        int smallPasses = passesFor(8 * step, 166_666);
+        int largePasses = passesFor(step, 83_333);
+        long[] smallCost = averagePass(cpu, small, author, probes, limits, smallPasses);
+        long[] largeCost = averagePass(cpu, large, author, probes, limits, largePasses);
+        LOGGER.info("TWOH-LISTS revive index 4096 insert/remove pairs per pass, CPU clock step {} ns, 32 rows {} passes "
+                        + "wall={} ns CPU={} ns, 4096 rows {} passes wall={} ns CPU={} ns",
+                step, smallPasses, smallCost[0], smallCost[1], largePasses, largeCost[0], largeCost[1]);
+        helper.assertTrue(largeCost[1] < smallCost[1] * 8 + 5_000_000,
+                "Revive insert/remove cost grew with the stored row count: " + smallCost[1] + " ns to "
+                        + largeCost[1] + " ns per pass");
         helper.succeed();
     }
 
-    private static long updateCpu(ThreadMXBean cpu, ReviveRecords records, UUID author,
-            List<ReviveSnapshot> probes, ReviveRecords.Limits limits) {
+    // Passes over which a window error of `error` ns averages down to at most `share` ns per pass.
+    private static int passesFor(long error, long share) {
+        return (int) Math.max(32, (error + share - 1) / share);
+    }
+
+    // The smallest change of the thread CPU clock: a scheduler tick on Windows, far finer elsewhere.
+    private static long cpuClockStep(ThreadMXBean cpu) {
+        long step = Long.MAX_VALUE;
+        long last = cpu.getCurrentThreadCpuTime();
+        long deadline = System.nanoTime() + 250_000_000L;
+        for (int seen = 0; seen < 3 && System.nanoTime() < deadline; ) {
+            long now = cpu.getCurrentThreadCpuTime();
+            if (now != last) {
+                step = Math.min(step, now - last);
+                last = now;
+                seen++;
+            }
+        }
+        return step == Long.MAX_VALUE ? 15_625_000L : step;
+    }
+
+    private static long[] averagePass(ThreadMXBean cpu, ReviveRecords records, UUID author,
+            List<ReviveSnapshot> probes, ReviveRecords.Limits limits, int passes) {
+        long wall = System.nanoTime();
         long start = cpu.getCurrentThreadCpuTime();
+        for (int pass = 0; pass < passes; pass++) {
+            updatePass(records, author, probes, limits);
+        }
+        long used = cpu.getCurrentThreadCpuTime() - start;
+        return new long[] {(System.nanoTime() - wall) / passes, used / passes};
+    }
+
+    private static void updatePass(ReviveRecords records, UUID author, List<ReviveSnapshot> probes,
+            ReviveRecords.Limits limits) {
         for (int i = 0; i < 2_048; i++) {
             for (var probe : probes) {
                 if (!records.remember(author, probe, limits)) {
@@ -336,7 +374,6 @@ public final class ReviveModelGameTests {
                 records.forgetLiveSnapshot(author, probe.identity());
             }
         }
-        return cpu.getCurrentThreadCpuTime() - start;
     }
 
     private static List<UUID> seedLive(ReviveRecords records, UUID author, ReviveRecords.Category category,
@@ -359,7 +396,7 @@ public final class ReviveModelGameTests {
         storage.set(ReviveRecords.DATA_NAME, records);
         storage.save();
         IOUtilities.waitUntilIOWorkerComplete();
-        LOGGER.info("Large revive SavedData: 502 deaths, 638 live follower/player snapshots, {} compressed bytes",
+        LOGGER.info("Large revive SavedData: 502 deaths, 639 live registrations, {} compressed bytes",
                 Files.size(file));
         var freshStorage = new DimensionDataStorage(directory.toFile(), DataFixers.getDataFixer(), registries);
         return Objects.requireNonNull(freshStorage.get(ReviveRecords.FACTORY, ReviveRecords.DATA_NAME));

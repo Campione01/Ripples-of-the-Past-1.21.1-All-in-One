@@ -26,6 +26,7 @@ import rotp.addons.littlefeet.ability.LittleFeetInstantSelfScaleAbility;
 import rotp.addons.littlefeet.ability.LittleFeetShrinkSlashAbility;
 import rotp.addons.littlefeet.ability.LittleFeetSlowSelfScaleAbility;
 import rotp.addons.littlefeet.entity.LittleFeetEntity;
+import rotp.addons.littlefeet.scale.LittleFeetScaleContributor;
 import rotp.addons.littlefeet.scale.LittleFeetScaleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -231,6 +232,7 @@ public final class LittleFeetAddon {
         }
 
         LittleFeetScaleTypes.initialize();
+        LittleFeetScaleContributor.register(modEventBus);
         ABILITY_TYPES.register(modEventBus);
         ENTITY_TYPES.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);

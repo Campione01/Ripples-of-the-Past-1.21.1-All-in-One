@@ -26,7 +26,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
@@ -145,12 +144,6 @@ public final class DevolutionAbility extends NoPoseStandEntityAbility {
                 NeoStandGameEvents.scheduleResummon(player);
             }
             emitTransition(serverLevel, player);
-            player.displayClientMessage(
-                    Component.translatable(
-                            "action.neojojostand"
-                                    + ".the_world_devolution"
-                                    + ".success"),
-                    true);
             // 1.16 StandEntityTask: the cost is paid after the swap; a short
             // bar just drops to 0.
             StandAbilityStamina.consume(
@@ -221,14 +214,14 @@ public final class DevolutionAbility extends NoPoseStandEntityAbility {
                     null,
                     player.blockPosition(),
                     SoundEvents.LIGHTNING_BOLT_THUNDER,
-                    SoundSource.WEATHER,
+                    player.getSoundSource(),
                     3.0F,
                     0.6F + random.nextFloat() * 0.2F);
             level.playSound(
                     null,
                     player.blockPosition(),
                     SoundEvents.LIGHTNING_BOLT_IMPACT,
-                    SoundSource.WEATHER,
+                    player.getSoundSource(),
                     2.0F,
                     0.4F + random.nextFloat() * 0.2F);
         }

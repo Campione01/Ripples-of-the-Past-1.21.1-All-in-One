@@ -6,9 +6,11 @@ import java.util.List;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
@@ -45,9 +47,8 @@ public final class KingCrimsonPassiveEraseSoundGameTests {
             if (heard != 1) {
                 broken.add("the user of a reflex erase heard the future skip sound " + heard + " times at its start, not once");
             }
-            if (heard(user, userFrom, KingCrimsonAddon.TIME_ERASE_START.get()) != 1) {
-                broken.add("the start sound of an erase did not play once beside it");
-            }
+            checkStart(user, userFrom, user, 1, broken);
+            checkStart(witness, witnessFrom, user, 0, broken);
             int around = heard(witness, witnessFrom, KingCrimsonAddon.EPITAPH_TIMESKIP.get());
             if (around != 0) {
                 broken.add("a player 3 blocks from a reflex erase heard its future skip sound " + around + " times");
@@ -80,6 +81,7 @@ public final class KingCrimsonPassiveEraseSoundGameTests {
             helper.assertTrue(KingCrimsonEraseFixture.erasing(user) && state.eraseKind() == EraseKind.ACTIVE,
                     "Setup: the key began no erase of its own: kind " + state.eraseKind());
             int heard = heard(user, keyFrom[0], KingCrimsonAddon.EPITAPH_TIMESKIP.get());
+            checkStart(user, keyFrom[0], user, 1, broken);
             if (heard != 0) {
                 broken.add("the erase of the key played the sound of the passive " + heard + " times");
             }
@@ -93,6 +95,23 @@ public final class KingCrimsonPassiveEraseSoundGameTests {
     private static boolean hit(ServerPlayer player, float amount) {
         player.invulnerableTime = 0;
         return player.hurt(player.damageSources().cactus(), amount);
+    }
+
+    private static void checkStart(ServerPlayer listener, int index, ServerPlayer user, int expected, List<String> broken) {
+        int count = 0;
+        for (Packet<?> packet : KingCrimsonEraseFixture.listener(listener).sentSince(index)) {
+            if (packet instanceof ClientboundSoundEntityPacket sound
+                    && sound.getSound().value() == KingCrimsonAddon.TIME_ERASE_START.get()) {
+                count++;
+                if (sound.getId() != user.getId() || sound.getSource() != SoundSource.PLAYERS
+                        || sound.getVolume() != 1.0F || sound.getPitch() != 1.0F) {
+                    broken.add("erase start changed speaker, channel, volume or pitch");
+                }
+            }
+        }
+        if (count != expected || heard(listener, index, KingCrimsonAddon.TIME_ERASE_START.get()) != 0) {
+            broken.add("expected " + expected + " private erase starts and no fixed copy, got " + count + " bound starts");
+        }
     }
 
     private static int heard(ServerPlayer player, int index, SoundEvent event) {

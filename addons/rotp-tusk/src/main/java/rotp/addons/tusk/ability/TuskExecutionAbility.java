@@ -41,12 +41,9 @@ public final class TuskExecutionAbility extends EntityActionAbility {
     @Override
     public ConditionCheck checkConditions(Power<?> power) {
         ConditionCheck result = super.checkConditions(power);
-        if (result != ConditionCheck.NEGATIVE) {
-            return result;
-        }
-        return getHeldCooldownSets(power) >= 0
-                ? ConditionCheck.createNegative(Component.translatable("rotp_t.execution.cooldown"))
-                : ConditionCheck.createNegative(Component.translatable("rotp_t.execution.action_blocked"));
+        // the core refuses without a word: a cooling skill shows it on its icon, the other reasons show nowhere
+        return result == ConditionCheck.NEGATIVE && getHeldCooldownSets(power) < 0
+                ? ConditionCheck.createNegative(Component.translatable("rotp_t.execution.action_blocked")) : result;
     }
 
     @Override

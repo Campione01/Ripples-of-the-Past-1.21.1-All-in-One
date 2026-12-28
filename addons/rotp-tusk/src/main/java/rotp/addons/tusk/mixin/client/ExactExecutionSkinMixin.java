@@ -8,6 +8,8 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,7 +21,8 @@ import rotp.addons.tusk.client.execution.ExactExecutionSkin;
  * 0.8.0 ExactExecutionSkinMixin: a scene context around each living entity render, its body drawn limb by limb. The
  * render runs in one pose scope closed in a finally, back to the depth it entered at (LivingRenderTransforms). The
  * body draw is only armed here and done by the model itself (ExactExecutionBodyMixin), so whatever order the mods'
- * wrappers of this call run in, the exact limbs are drawn inside all of them.
+ * wrappers of this call run in, the exact limbs are drawn inside all of them. Every layer after it is drawn in the
+ * scene's pose, which the model gives back before the next one, also when a layer throws.
  */
 @Mixin(LivingEntityRenderer.class)
 public abstract class ExactExecutionSkinMixin {
@@ -62,6 +65,25 @@ public abstract class ExactExecutionSkinMixin {
             original.call(model, pose, out, light, overlay, color);
         } finally {
             ExactExecutionSkin.disarm();
+        }
+    }
+
+    @WrapOperation(method = RENDER, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/renderer/entity/layers/RenderLayer;render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/entity/Entity;FFFFFF)V"))
+    private void rotp_t$sceneLayer(RenderLayer<?, ?> layer, PoseStack pose, MultiBufferSource buffers, int light,
+            Entity entity, float limbSwing, float limbSwingAmount, float partial, float age, float headYaw,
+            float headPitch, Operation<Void> original) {
+        int depth = pose.poseStack.size();
+        if (!ExactExecutionSkin.enterLayer(((LivingEntityRenderer<?, ?>) (Object) this).getModel(), layer, pose)) {
+            original.call(layer, pose, buffers, light, entity, limbSwing, limbSwingAmount, partial, age, headYaw,
+                    headPitch);
+            return;
+        }
+        try {
+            original.call(layer, pose, buffers, light, entity, limbSwing, limbSwingAmount, partial, age, headYaw,
+                    headPitch);
+        } finally {
+            ExactExecutionSkin.leaveLayer(pose, depth);
         }
     }
 }

@@ -4,6 +4,7 @@ import java.io.Reader;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
 
@@ -11,6 +12,7 @@ import rotp.addons.echoes.RotpEchoes;
 import rotp.addons.echoes.entity.EchoesTailNeedleEntity;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.logging.LogUtils;
 import com.mojang.math.Axis;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -27,6 +29,7 @@ import net.minecraft.util.Mth;
  * pointed along its flight.
  */
 public final class EchoesTailNeedleRenderer extends EntityRenderer<EchoesTailNeedleEntity> {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final ResourceLocation MODEL = RotpEchoes.id("geo/act2_tail.geo.json");
     private static final ResourceLocation TEXTURE = RotpEchoes.id("textures/entity/act2_tail.png");
     @Nullable private final ModelPart model;
@@ -40,6 +43,7 @@ public final class EchoesTailNeedleRenderer extends EntityRenderer<EchoesTailNee
                 baked = ParseModEntityModel.parse(JsonParser.parseReader(reader), ModelFormat.GECKO).bakeRoot();
             }
             catch (Exception e) {
+                LOGGER.warn("Model {} cannot be read; the needle is not drawn", MODEL, e);
                 baked = null;
             }
         }

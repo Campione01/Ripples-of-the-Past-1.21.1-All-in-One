@@ -10,6 +10,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import rotp.addons.twoh.DiaryPaths;
 import rotp.addons.twoh.HeavenPlace;
 import rotp.addons.twoh.HeavenPlace.Missing;
+import rotp.addons.twoh.OptionalText;
 import rotp.addons.twoh.TwohAscension;
 import rotp.addons.twoh.TwohAscensionRequirements;
 import rotp.addons.twoh.TwohAscensionRite;
@@ -18,6 +19,7 @@ import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.net.TwohClientHooks;
 import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.api.sinner.SinnerSoulLedger;
+import rotp.core.api.world.DimensionNames;
 
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.UUIDUtil;
@@ -169,10 +171,8 @@ public final class DioDiaryItem extends Item {
     private static Component placeMessage(Player player) {
         double distance = HeavenPlace.distance(player);
         if (!Double.isFinite(distance)) {
-            var id = HeavenPlace.dimension().location();
-            var name = Component.translatableWithFallback(id.toLanguageKey("dimension"), id.toString());
             return Component.translatable("message.rotp_twoh.ascension_needs_place.dimension",
-                    HeavenPlace.x(), HeavenPlace.z(), name);
+                    HeavenPlace.x(), HeavenPlace.z(), DimensionNames.of(HeavenPlace.dimension().location()));
         }
         int remaining = (int) Math.ceil(distance - HeavenPlace.radius());
         return Component.translatable("message.rotp_twoh.ascension_needs_place",
@@ -268,13 +268,15 @@ public final class DioDiaryItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack diary, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-        tooltip.add(Component.translatable("tooltip.rotp_twoh.dio_diary.souls",
+        OptionalText.add(tooltip, Component.translatable("tooltip.rotp_twoh.dio_diary.souls",
                 SinnerSoulLedger.effective(diary), SinnerQuotas.current().total()).withStyle(ChatFormatting.GRAY));
-        ownerName(diary).ifPresent(name ->
-                tooltip.add(Component.translatable("tooltip.rotp_twoh.dio_diary.owner", name).withStyle(ChatFormatting.GRAY)));
-        tooltip.add(Component.translatable(hasStar(diary) ? "tooltip.rotp_twoh.dio_diary.star"
+        ownerName(diary).ifPresent(name -> OptionalText.add(tooltip,
+                Component.translatable("tooltip.rotp_twoh.dio_diary.owner", name).withStyle(ChatFormatting.GRAY)));
+        OptionalText.add(tooltip, Component.translatable(hasStar(diary) ? "tooltip.rotp_twoh.dio_diary.star"
                 : "tooltip.rotp_twoh.dio_diary.no_star").withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable(SinnerSoulLedger.isComplete(diary) ? "tooltip.rotp_twoh.dio_diary.complete"
-                : "tooltip.rotp_twoh.dio_diary.use").withStyle(ChatFormatting.GRAY));
+        if (SinnerSoulLedger.isComplete(diary)) {
+            OptionalText.add(tooltip,
+                    Component.translatable("tooltip.rotp_twoh.dio_diary.complete").withStyle(ChatFormatting.GRAY));
+        }
     }
 }

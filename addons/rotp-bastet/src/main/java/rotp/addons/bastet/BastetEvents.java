@@ -1,12 +1,17 @@
 package rotp.addons.bastet;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.UUID;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import rotp.addons.bastet.block.BastetOutletBlock;
+import rotp.addons.bastet.block.BastetOutletBlockEntity;
 import rotp.addons.bastet.magnet.MagnetForceHandler;
 import rotp.addons.bastet.magnet.MagnetizedData;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -21,9 +26,12 @@ import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
@@ -45,6 +53,20 @@ public final class BastetEvents {
 
     private BastetEvents() {}
 
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        MagnetizedData.clearAll();
+        MagnetForceHandler.clearCaches();
+    }
+
+    @SubscribeEvent
+    public static void onEntityLeave(EntityLeaveLevelEvent event) {
+        if (!event.getLevel().isClientSide() && event.getEntity() instanceof LivingEntity living
+                && living.getRemovalReason() != null && living.getRemovalReason().shouldDestroy()) {
+            MagnetizedData.clearMagnetization(living);
+        }
+    }
+
     // 1.16 LivingUpdateEvent, which ran before the entity's own tick
     @SubscribeEvent
     public static void onEntityTick(EntityTickEvent.Pre event) {
@@ -64,28 +86,58 @@ public final class BastetEvents {
         AABB area = entity.getBoundingBox().inflate(OUTLET_TRIGGER_RADIUS);
         BlockPos min = BlockPos.containing(area.minX, area.minY, area.minZ);
         BlockPos max = BlockPos.containing(area.maxX, area.maxY, area.maxZ);
-        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
-            if (!(level.getBlockState(pos).getBlock() instanceof BastetOutletBlock)) {
-                continue;
-            }
-            if (level instanceof ServerLevel world) {
-                UUID owner = BastetOutletBlock.getOwner(level, pos);
-                if (owner != null && world.getEntity(owner) instanceof Mob) {
-                    MagnetizedData.rememberCreatureOutlet(entity, owner);
+        int bottom = Math.max(level.getMinSection(), min.getY() >> 4);
+        int top = Math.min(level.getMaxSection() - 1, max.getY() >> 4);
+        Long2ObjectOpenHashMap<LevelChunk> candidates = null;
+        for (int x = min.getX() >> 4; x <= max.getX() >> 4; x++) {
+            for (int z = min.getZ() >> 4; z <= max.getZ() >> 4; z++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
+                if (chunk == null) continue;
+                for (int y = bottom; y <= top; y++) {
+                    var section = chunk.getSection(level.getSectionIndexFromSectionY(y));
+                    if (section.maybeHas(state -> state.getBlock() instanceof BastetOutletBlock)) {
+                        if (candidates == null) candidates = new Long2ObjectOpenHashMap<>(2);
+                        candidates.put(SectionPos.asLong(x, y, z), chunk);
+                    }
                 }
+            }
+        }
+        if (candidates == null) return;
+
+        // Keep the original order even where several sections meet.
+        boolean first = true;
+        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
+            LevelChunk chunk = candidates.get(SectionPos.asLong(pos));
+            if (chunk == null || !(chunk.getBlockState(pos).getBlock() instanceof BastetOutletBlock)) {
+                continue;
             }
             CompoundTag nbt = entity.getPersistentData();
             String key = OUTLET_HURT_PREFIX + pos.getX() + "_" + pos.getY() + "_" + pos.getZ();
-            if (!nbt.getBoolean(key)) {
+            boolean fresh = !nbt.getBoolean(key);
+            // an outlet that hurt it before does not hide another one in reach that has not
+            if (!first && !fresh) {
+                continue;
+            }
+            first = false;
+            UUID owner = chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.IMMEDIATE)
+                    instanceof BastetOutletBlockEntity outlet ? outlet.getOwnerUUID() : null;
+            Entity placer = owner != null && level instanceof ServerLevel world ? world.getEntity(owner) : null;
+            if (placer instanceof Mob) {
+                MagnetizedData.rememberCreatureOutlet(entity, owner);
+            }
+            if (fresh) {
                 try (var running = StandDamageContext.enter(MagnetizedData.bastetPowerNear(entity))) {
-                    entity.hurt(entity.damageSources().magic(), OUTLET_DAMAGE);
+                    LivingEntity user = placer instanceof LivingEntity living && living != entity ? living : null;
+                    Elements.hurtAs(entity, DamageTypes.MAGIC, OUTLET_DAMAGE, user, user);
                 }
                 nbt.putBoolean(key, true);
             }
             if (!MagnetizedData.isMagnetized(entity)) {
-                MagnetizedData.magnetize(entity);
+                MagnetizedData.magnetize(entity, owner);
             }
-            return;
+            if (fresh) {
+                return;
+            }
         }
     }
 

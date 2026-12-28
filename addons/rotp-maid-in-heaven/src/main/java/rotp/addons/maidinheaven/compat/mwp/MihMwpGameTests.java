@@ -9,6 +9,7 @@ import static rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.clearSta
 import static rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.disconnect;
 import static rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.give;
 import static rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.maid;
+import static rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.maidType;
 import static rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.recorder;
 import static rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.stand;
 
@@ -19,11 +20,13 @@ import java.util.UUID;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 
 import rotp.addons.maidinheaven.MaidInHeavenAddon;
+import rotp.addons.maidinheaven.compat.tlm.MihTask;
 import rotp.addons.maidinheaven.compat.tlm.gametest.MihGameTests.Recorder;
 import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.addons.stand_bearing_creatures.api.MobStandRollAdjusters;
 import rotp.addons.stand_bearing_creatures.api.MobStandRollQuery;
+import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.mechanics.virus.GenericMobStandGiver;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -109,6 +112,35 @@ public final class MihMwpGameTests {
             MihConfig.THE_WORLD_STANDS.set(standsBefore);
             spawned.forEach(Entity::discard);
             disconnect(owner);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = BATCH, timeoutTicks = 40)
+    public static void anOwnerlessMaidAwakensEvenWithEveryMobStandUnticked(GameTestHelper helper) {
+        List<? extends String> allowedBefore = MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.get();
+        EntityMaid maid = helper.spawn(maidType(), MAID_AT);
+        Wolf wolf = helper.spawn(EntityType.WOLF, new Vec3(2.5D, 2.0D, 0.5D));
+        try {
+            clearStand(maid);
+            helper.assertTrue(maid.getOwnerUUID() == null && !MihTask.isMihJob(maid),
+                    "Fixture: the maid must have neither an owner nor the Maid in Heaven job");
+            MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(List.of());
+            helper.assertTrue(MobPowerUtil.randomStandPool(wolf, MobStandSource.ARROW).isEmpty(),
+                    "A wolf could still roll a Stand with every mob Stand unticked");
+            List<StandType> pool = MobPowerUtil.randomStandPool(maid, MobStandSource.ARROW);
+            helper.assertTrue(!pool.isEmpty(), "Unticking every mob Stand emptied the maid's Arrow pool");
+            maid.getRandom().setSeed(12L);
+            boolean given = new GenericMobStandGiver().giveStand(new StandVirusMobGiverContext(
+                    MaidInHeavenAddon.id("test_arrow"), maid, ItemStack.EMPTY, null, 0, 0.0F));
+            ResourceLocation actual = MihMaids.standIdOf(maid);
+            helper.assertTrue(given && pool.stream().anyMatch(stand -> stand.getId().equals(actual)),
+                    "With every mob Stand unticked the Arrow gave the ownerless maid " + actual);
+            helper.succeed();
+        }
+        finally {
+            MobPowerConfig.ALLOWED_STANDS_FOR_MOBS.set(allowedBefore);
+            wolf.discard();
+            maid.discard();
         }
     }
 

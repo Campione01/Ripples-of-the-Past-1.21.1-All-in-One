@@ -1,0 +1,16 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold_point",
+  "loader": "neoforge:separate_transforms",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/blade"},
+  "base": {
+    "parent": "rotp_anubis:item/antique_sword/hold_point",
+    "loader": "neoforge:composite",
+    "textures": {"particle": "rotp_anubis:item/antique_sword/blade"},
+    "children": {"point": {"parent": "rotp_anubis:item/antique_sword/point"}}
+  },
+  "perspectives": {
+    "ground": {"parent": "rotp_anubis:item/antique_sword/point_lit"},
+    "gui": {"parent": "rotp_anubis:item/antique_sword/point_lit"},
+    "fixed": {"parent": "rotp_anubis:item/antique_sword/point_lit"}
+  }
+}

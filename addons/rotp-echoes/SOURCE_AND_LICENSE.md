@@ -2,10 +2,10 @@
 
 ## Public release
 
-- Module: `rotp-echoes`, mod id `rotp_echoes`, version `1.0.0-act1-3-port.20`.
+- Module: `rotp-echoes`, mod id `rotp_echoes`, version `1.0.0-act1-3-port.21`.
 - Original 1.16.5 add-on: `RotP-EchoesACT1-3Addon-1.0.jar` (Rotp-Echoes, mod id `myrotpaddon`), by Grasshopper,Day_GeE; declared license: GNU GPL v3.0; SHA-256 `C746A7304AF1515F2BD3DC3FFBBFEC6AC73D7EADEE64408EC29F255DBC1D170F`.
 - Original 1.16.5 add-on: `RotP-EchoesAddon-5.0.jar` (Rotp-Echoes, mod id `myrotpaddon`), by 蚂蚱; declared license: GNU GPL v3.0; SHA-256 `5C8FB69533BE218859FBF0A30E7D642D0C13D4E45DD60475E946D94F0C267B40`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -143,3 +143,19 @@ ships; under the owner's identity rule Echoes ACT0 to ACT3 are one Stand, so a s
 and not a parallel Stand; and the two jars share the mod ID `myrotpaddon`, so they cannot be loaded together as they
 are. The ACT3 gravity and freeze code in this module has since followed the author's own 1.21.1 project (see above),
 which supersedes what the 5.0 jar carries. The decision stands: keep one Echoes line, from the ported donor.
+
+### The Echoes disc icon (R775)
+
+The single Echoes disc shows the EchoesTeam's own Echoes icon, the tab icon of
+`RipplesofthePast-EchoesACT-1.21.1-1.0.0.jar` (the mask, the arrow, the beetle
+and the four ACTs), where a disc shows its Stand's icon. Its model and texture
+are copied byte for byte by `migration/author-1211-tab-icon/install_tab_icon.py`;
+`client/EchoesDiscIcon` draws it through the client hook
+`mixin/StandDiscRendererMixin`.
+
+### The icons of the word effects (R775)
+
+The author's build has no icons for the eleven effects of ACT2's words. Those in
+`textures/mob_effect` were drawn for this port, after the drawn sounds of the manga
+and in the colours of the words; no pixel is copied. `sound_haunt.png` is the
+author's.

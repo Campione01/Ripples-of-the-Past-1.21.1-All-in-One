@@ -2,8 +2,10 @@ package rotp.addons.bdth.ability;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -58,7 +60,8 @@ abstract class GhostAbility extends Ability {
         if (target.getType() != ActionTarget.TargetType.ENTITY || target.getEntity() == null) {
             return ConditionCheck.NEGATIVE;
         }
-        if (ActionTargetRange.isEntityTargetOutOfRange(user, target, ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+        if (ActionTargetRange.isEntityTargetOutOfRange(user, target,
+                ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         return ConditionCheck.POSITIVE;
@@ -69,7 +72,8 @@ abstract class GhostAbility extends Ability {
         if (target.getType() != ActionTarget.TargetType.BLOCK || target.getFace() == null) {
             return ConditionCheck.NEGATIVE;
         }
-        if (!ActionTargetRange.isBlockWithinRange(user, user.level(), target.getBlockPos(), ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ)) {
+        if (!ActionTargetRange.isBlockWithinRange(user, user.level(), target.getBlockPos(),
+                ActionTargetRange.DEFAULT_BLOCK_RANGE_SQ * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return ConditionCheck.createNegative("target_too_far");
         }
         return ConditionCheck.POSITIVE;

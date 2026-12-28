@@ -5,6 +5,7 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.client.ClientProxy;
 import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.entityaction.HeldInput;
@@ -171,7 +172,8 @@ public final class BubbleBombEntity
         if (!(state.getExplosionResistance(level, pos, blast) <= KillerQueenConfig.bubblePathMaxBlastResistance())
                 || !JojoModUtil.canEntityDestroy(level, pos, state, owner)
                 || NeoForge.EVENT_BUS.post(new BlockEvent.BreakEvent(level, pos, state, owner)).isCanceled()
-                || level.getBlockState(pos) != state) {
+                || level.getBlockState(pos) != state
+                || !StandBlockBreaking.hit(level, pos, owner)) {
             return false;
         }
         // Run the block's explosion loot and removal, without detonating or damaging entities.

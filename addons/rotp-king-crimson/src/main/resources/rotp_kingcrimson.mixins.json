@@ -4,7 +4,7 @@
   "package": "rotp.addons.kingcrimson.mixin",
   "plugin": "rotp.addons.kingcrimson.compat.render.KingCrimsonRenderMixinPlugin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["LivingLastHurtAccessor", "TimeEraseAttackPhaseMixin", "TimeEraseStandPickMixin", "TimeEraseReachEntityMixin",
+  "mixins": ["TimeEraseAttackPhaseMixin", "TimeEraseStandPickMixin", "TimeEraseReachEntityMixin",
     "TimeEraseReachLivingMixin", "TimeEraseReachPlayerMixin", "TimeEraseShiftLerpMixin",
     "TimeEraseVanillaPickMixin", "TimeEraseStandAimMixin", "TimeEraseProjectileReachMixin", "TimeEraseStandStrikeMixin",
     "epitaph.AdvancementBarrierMixin", "epitaph.AttachmentBarrierMixin", "epitaph.BlockCapabilityBarrierMixin", "epitaph.ChunkCacheBarrierMixin",
@@ -22,10 +22,10 @@
     "epitaph.CooldownInstanceAccessor", "epitaph.ItemCooldownsAccessor", "epitaph.WindowAdvancementMixin", "epitaph.WrappedGoalAccessor",
     "epitaph.WindowArrowMixin",
     "epitaph.WindowEntityMixin", "epitaph.WindowHopperMixin", "epitaph.WindowItemMixin", "epitaph.WindowLevelMixin",
-    "epitaph.WindowPacketMixin", "epitaph.WindowPayloadMixin", "epitaph.WindowPlayerTickMixin", "epitaph.WindowSavedDataMixin",
-    "epitaph.WindowServerLevelMixin", "epitaph.WindowStatsMixin"],
-  "client": ["TimeEraseOutsideParticleMixin", "TimeEraseEndHintMixin", "epitaph.ClientLevelPhantomMixin",
+    "epitaph.WindowMobMixin", "epitaph.WindowPacketMixin", "epitaph.WindowPayloadMixin", "epitaph.WindowPlayerTickMixin",
+    "epitaph.WindowSavedDataMixin", "epitaph.WindowServerLevelMixin", "epitaph.WindowStatsMixin"],
+  "client": ["TimeEraseIrisCompositeMixin", "TimeEraseOutsideParticleMixin", "TimeEraseEndHintMixin", "epitaph.ClientLevelPhantomMixin",
     "epitaph.ParticleEnginePhantomMixin", "epitaph.ParticleMotionAccessor", "epitaph.SoundManagerPhantomMixin",
-    "epitaph.LevelRendererPhantomMixin", "epitaph.GuiOverlayAccessor"],
+    "epitaph.LevelRendererPhantomMixin"],
   "injectors": {"defaultRequire": 1}
 }

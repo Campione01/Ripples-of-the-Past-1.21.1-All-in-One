@@ -20,12 +20,12 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class TwohOverwriteInputGameTests {
     private static final Set<String> OVERWRITE_ABILITIES = Set.of(
-            "overwrite_touch", "reality_overwrite", "overwrite_page", "overwrite_quick");
+            "overwrite_touch", "overwrite_page", "overwrite_quick");
 
     private TwohOverwriteInputGameTests() {}
 
     @GameTest(template = "empty", batch = "twohOverwriteInputs")
-    public static void o50OverwriteUsesTouchHoldBookAndWheelOnOneSlot(GameTestHelper helper) {
+    public static void o50OverwriteUsesTouchBookAndWheelOnOneSlot(GameTestHelper helper) {
         var stand = TheWorldOverHeavenAddon.TWOH.get();
         var schemes = stand.getDefaultMoveset().controlSchemes;
         helper.assertTrue(schemes.keySet().equals(Set.of("hotbar", "keybinds")),
@@ -50,8 +50,8 @@ public final class TwohOverwriteInputGameTests {
 
             var slot = slots.getFirst();
             helper.assertTrue(slot.size() == 2, name + " must have exactly two overwrite modifier states");
-            helper.assertTrue(Map.of(InputMethod.CLICK, "overwrite_touch", InputMethod.HOLD, "reality_overwrite")
-                    .equals(slot.get(null)), name + " must tap to touch and hold to cast a world write (decision 10)");
+            helper.assertTrue(Map.of(InputMethod.CLICK, "overwrite_touch").equals(slot.get(null)),
+                    name + " must tap to write, world writes included, and leave holding free: " + slot.get(null));
             helper.assertTrue(Map.of(InputMethod.CLICK, "overwrite_page", InputMethod.HOLD, "overwrite_quick")
                     .equals(slot.get(InputKey.Modifier.SHIFT)), name + " Variation click and hold did not match");
         });
@@ -65,9 +65,6 @@ public final class TwohOverwriteInputGameTests {
         helper.assertTrue(moveset.getAbility("overwrite_touch") instanceof StandEntityAbility touch
                 && !touch.isHoldAction() && touch.getCooldownTechnical(null) == 0,
                 "Touch must be a click with no overwrite cooldown");
-        helper.assertTrue(moveset.getAbility("reality_overwrite") instanceof StandEntityAbility hold
-                && hold.isHoldAction() && !hold.shouldSetCooldownOnKeyPress(InputMethod.HOLD),
-                "The world write must be held till release and leave its cooldown to the result");
         helper.assertTrue(moveset.getAbility("over_heaven") instanceof StandEntityAbility overHeaven && overHeaven.isHoldAction(),
                 "Over Heaven must keep its held action");
         var skills = stand.getUnlockableSkills();
@@ -79,7 +76,12 @@ public final class TwohOverwriteInputGameTests {
                 "The missing combat abilities must have reachable skill cards: " + skills.keySet());
         var slots = merged.groups.values().stream().flatMap(group -> group.hotbars.stream())
                 .flatMap(hotbar -> hotbar.slots.stream()).toList();
-        helper.assertValueEqual(slots.size(), 10, "The marks preference has no skill-bar slot");
+        helper.assertValueEqual(slots.size(), 11, "The marks preference has no slot beside the ten ordinary slots and absorption");
+        helper.assertTrue(slots.getLast().size() == 1 && Map.of(InputMethod.CLICK, "ascension").equals(slots.getLast().get(null))
+                        && !moveset.getAbility("ascension").addToControlSchemeEditing()
+                        && !skills.containsKey("ascension") && skills.values().stream()
+                                .noneMatch(skill -> skill.unlocksAbilities.contains("ascension")),
+                "Absorption must be the last click, with no skill card or marks preference slot");
         var armament = slots.stream().filter(slot -> Map.of(InputMethod.CLICK, "heaven_peerless").equals(slot.get(null)))
                 .findFirst().orElse(null);
         helper.assertTrue(armament != null, "Heaven's Armament must keep its own skill-bar slot");

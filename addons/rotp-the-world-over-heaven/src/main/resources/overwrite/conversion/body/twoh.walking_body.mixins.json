@@ -1,0 +1,24 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.conversion.body.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "FireInvoker",
+    "FlowingFluidInvoker",
+    "FluidInteractionsAccessor",
+    "SettledHoldMixin",
+    "SettledPathMixin",
+    "SettledSightMixin",
+    "WalkedLevelMixin",
+    "WalkingBodyBlowMixin",
+    "WalkingBodyEntityMixin",
+    "WalkingBodyIdleMixin",
+    "WalkingBodyLivingMixin",
+    "WalkingBodyPlayerPacketsMixin",
+    "WalkingBodyServerPlayerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -50,6 +50,7 @@ import rotp.addons.softandwet.SoftAndWetAddon;
 import rotp.addons.softandwet.SoftAndWetConfig;
 import rotp.addons.softandwet.SoftAndWetTargets;
 import rotp.addons.softandwet.SoftAndWetTargets.Kind;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoMod;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -289,9 +290,10 @@ public final class PlunderContents {
         if (owner == null) {
             return;
         }
-        AABB splash = new AABB(position, position).inflate(PLUNDER_LIQUID_SPLASH_RADIUS);
+        double radius = PLUNDER_LIQUID_SPLASH_RADIUS * StandUserSize.stand(owner).moveSizeScale();
+        AABB splash = new AABB(position, position).inflate(radius);
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, splash,
-                target -> target.distanceToSqr(position) <= PLUNDER_LIQUID_SPLASH_RADIUS * PLUNDER_LIQUID_SPLASH_RADIUS
+                target -> target.distanceToSqr(position) <= radius * radius
                         && SoftAndWetTargets.mayAffect(owner, target, Kind.MOISTURE))) {
             if (liquid == Liquid.LAVA) {
                 target.igniteForTicks(PLUNDER_LAVA_FIRE_TICKS);
@@ -348,7 +350,7 @@ public final class PlunderContents {
         }
         AreaEffectCloud cloud = new AreaEffectCloud(level, position.x, position.y, position.z);
         cloud.setOwner(owner);
-        cloud.setRadius(PLUNDER_GAS_CLOUD_RADIUS);
+        cloud.setRadius(PLUNDER_GAS_CLOUD_RADIUS * StandUserSize.stand(owner).moveSizeScale());
         cloud.setWaitTime(0);
         cloud.setDuration(PLUNDER_GAS_CLOUD_TICKS);
         cloud.setPotionContents(new PotionContents(Optional.empty(), Optional.empty(), List.copyOf(effects)));

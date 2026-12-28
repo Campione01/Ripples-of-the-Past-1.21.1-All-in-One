@@ -11,10 +11,13 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import rotp.addons.twoh.overwrite.TwohScaleContributor;
+import rotp.addons.twoh.overwrite.rewind.OverwriteRewind;
 import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.addons.twoh.overwrite.conversion.abilities.MorphAbilityService;
 import rotp.core.api.history.HistoryPreservation;
 import rotp.core.api.stand.StandOxygenTanks;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
@@ -46,6 +49,8 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLConstructModEvent;
 import net.neoforged.neoforge.event.AddPackFindersEvent;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -89,29 +94,38 @@ public final class TheWorldOverHeavenAddon {
             } else if (ModItems.MAIN_TAB.getKey().equals(event.getTabKey())) {
                 event.accept(TwohItems.DIARY_PAGE);
             }
+            if (ModItems.MAIN_TAB.getKey().equals(event.getTabKey())) TwohItems.showDiary(event);
         });
         TwohOwnedItems.register(modBus);
         rotp.addons.twoh.overwrite.NeverConsumed.register(modBus);
         rotp.addons.twoh.overwrite.ItemGrantComponents.register(modBus);
+        rotp.addons.twoh.overwrite.undo.TimedItems.register(modBus, net.neoforged.neoforge.common.NeoForge.EVENT_BUS,
+                ArenaItems::endOutside);
         ItemGrantService.registerDefinitions(modBus);
         TwohSoulEnergy.register(modBus);
         CorpsePower.register(modBus);
         rotp.addons.twoh.overwrite.conversion.weaknesses.MorphWeaknesses.register();
-        rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.register();
+        modBus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent event) ->
+                event.enqueueWork(() -> rotp.addons.twoh.overwrite.ExternalLedger.install(TwohPayloads::syncOverwrites)));
         rotp.addons.twoh.overwrite.race.RacePhaseTwoEvents.register();
-        rotp.addons.twoh.overwrite.PositionHistory.configureMarkLookup(
-                rotp.addons.twoh.overwrite.OverwriteMarks::hasPositionHistoryMark);
+        rotp.addons.twoh.overwrite.PositionHistory.configureMarkLookup(TwohOverwriteSession::keepsPositions);
         rotp.addons.twoh.overwrite.block.BlockOverwrites.register();
+        rotp.addons.twoh.overwrite.area.AreaOverwrites.register(modBus, TwohOverwriteView::rules,
+                TwohOverwriteSession::acceptQuestion);
         TwohProjectileOverwrites.register(modBus);
         TwohErosion.register(modBus);
         TwohErosion.configure(TwohConfig::erosionSettings);
         TwohVoice.register(modBus);
-        BlackHoleEntity.register(modBus);
+        TwohExecutionVoice.register(modBus);
+        // Both classes define synced data IDs. Run after parallel construction, before the first registry event.
+        modBus.addListener((FMLConstructModEvent event) -> event.enqueueWork(() -> {
+            BlackHoleEntity.register(modBus);
+            TwohLightningBolt.register(modBus);
+        }));
         BlackHoleAbility.register(modBus);
         BlackHoleRuntime.register();
         TwohRealm.register(modBus);
         TwohWorldRuleConnections.installRealm();
-        TwohLightningBolt.register(modBus);
         TwohAttacks.register(modBus);
         TwohArmament.configure(TwohConfig::armamentSettings);
         TwohArmament.registerPermanentWhile(TwohRealm::isInOwnRealm);
@@ -129,14 +143,15 @@ public final class TheWorldOverHeavenAddon {
         rotp.addons.twoh.worldrules.TwohWorldRules.configureSync(player -> {
             if (player.connection != null && player.connection.getConnection().isConnected()
                     && player.connection.hasChannel(rotp.addons.twoh.net.WorldZonesPayload.TYPE)) {
-                TwohPayloads.send(player, rotp.addons.twoh.worldrules.WorldRuleViews.payload(player.serverLevel()));
+                TwohPayloads.send(player, rotp.addons.twoh.worldrules.WorldRuleViews.payload(player));
             }
             if (player.connection != null && player.connection.getConnection().isConnected()
                     && player.connection.hasChannel(rotp.addons.twoh.worldrules.WorldRuleEnvironmentPayload.TYPE)) {
                 TwohPayloads.send(player, rotp.addons.twoh.worldrules.WorldRuleEnvironment.payload(player));
             }
-        });
+        }, TwohOverwriteSession::syncOpenPage);
         TwohAscension.register();
+        TwohSoulPlunder.register();
         TwohAscensionRite.installPresentation(new TwohAscensionRite.Presentation() {
             @Override
             public void diaryStatus(net.minecraft.server.level.ServerPlayer player, net.minecraft.world.InteractionHand hand,
@@ -151,15 +166,17 @@ public final class TheWorldOverHeavenAddon {
         rotp.addons.twoh.overwrite.revive.ReviveService.registerAttachment(modBus);
         rotp.addons.twoh.overwrite.revive.ReviveService.register();
         rotp.addons.twoh.overwrite.OverwriteStates.registerAttachments(modBus);
+        modBus.addListener((FMLCommonSetupEvent event) ->
+                event.enqueueWork(() -> StandUserSize.registerContributor(new TwohScaleContributor())));
         rotp.addons.twoh.overwrite.OverwriteMarks.registerAttachment(modBus);
         var gameBus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
         ItemAuraEquipment.register(gameBus, () -> TwohConfig.enabled() || TwohConfig.disabledKeepsEnforcing(),
                 () -> TwohConfig.value(TwohConfig.ITEM_AURA_MAX_ACTIVE));
-        NeverConsumedUse.register(gameBus, () -> TwohConfig.value(TwohConfig.NEVER_CONSUMED_INSTANT_COOLDOWN_SECONDS));
+        NeverConsumedUse.register(gameBus);
         rotp.addons.twoh.overwrite.LivingOverwriteHandlers.register(gameBus);
         rotp.addons.twoh.overwrite.stand.StandOverwriteMarks.registerEvents(gameBus);
         rotp.addons.twoh.overwrite.stand.StandOverwrites.registerEvents(gameBus);
-        rotp.addons.twoh.realm.RealmOverwriteLifecycle.install();
+        rotp.addons.twoh.realm.RealmOverwriteLifecycle.install(new ArenaItems());
         TwohInviolability.setRealmFactor(rotp.addons.twoh.realm.RealmPricing::processFactor);
         TwohProjectileOverwrites.setRealmPricing((player, target, mode, permanent) -> {
             var quote = rotp.addons.twoh.realm.RealmPricing.quote(player, target, mode, permanent);
@@ -173,17 +190,23 @@ public final class TheWorldOverHeavenAddon {
                 event -> event.addListener(new rotp.addons.twoh.overwrite.OverwriteDefinitions.Loader()));
         gameBus.addListener(TwohPayloads::syncDefinitions);
         TwohOverwriteRuntime.register();
-        rotp.addons.twoh.overwrite.stand.StandOverwriteMarks.configure(TwohConfig::allowStandOverwrite, TwohOverwriteRuntime::syncStandRows);
-        rotp.addons.twoh.overwrite.stand.StandOverwrites.configure(TwohConfig::allowStandOverwrite, TwohOverwriteRuntime::syncStandRows);
+        rotp.addons.twoh.overwrite.stand.StandOverwriteMarks.configure(TwohConfig::allowStandOverwrite, TwohOverwriteSession::syncOpenPage);
+        rotp.addons.twoh.overwrite.stand.StandOverwrites.configure(TwohConfig::allowStandOverwrite, TwohOverwriteSession::syncOpenPage);
         rotp.addons.twoh.overwrite.worldeffects.WorldEffectOverwrites.configure(TwohConfig::allowWorldEffectOverwrite);
         ResourceLocation journalOwner = id("overwrite_journal");
-        TimeImmunities.registerRewindEntities(journalOwner, TwohRewindJournal::exemptsEntity);
-        TimeImmunities.registerRewindBlocks(journalOwner, TwohRewindJournal::exemptsBlock);
-        HistoryPreservation.keepWorldData(TwohRewindJournal.DATA_NAME);
+        TimeImmunities.registerRewindEntities(journalOwner, OverwriteRewind::holdsEntity);
+        TimeImmunities.registerRewindBlocks(journalOwner, OverwriteRewind::holdsBlock);
+        ResourceLocation beingsOwner = id("overwritten_beings");
+        TimeImmunities.registerRewindEntities(beingsOwner, OverwriteRewind::leavesEntity);
+        TimeImmunities.registerRewindBlocks(beingsOwner, OverwriteRewind::leavesBlock);
+        HistoryPreservation.keepWorldData(TwohRewindJournal.DATA_NAME, NotedUndos.DATA_NAME, "rotp_twoh_corpse_counts", "rotp_twoh_time_flow");
         HistoryPreservation.keepWorldData(rotp.addons.twoh.realm.RealmRecovery.DATA_NAME,
                 rotp.addons.twoh.worldrules.TwohWorldRules.LOCAL_DATA_NAME,
                 rotp.addons.twoh.worldrules.TwohWorldRules.UNIVERSE_DATA_NAME, "rotp_twoh_gamerule_journal");
-        HistoryPreservation.keepPlayerAttachments(id("realm_return").toString());
+        HistoryPreservation.keepWorldData(rotp.addons.twoh.overwrite.undo.WriteLog.FILES + "*");
+        rotp.addons.twoh.overwrite.OverwriteMarks.registerForHistory();
+        TwohCreatedCreatures.registerForHistory();
+        rotp.addons.twoh.overwrite.worldeffects.HealingHarm.register();
         TwohAuraArmor.register();
         TwohSwitch.register(modBus);
     }
@@ -268,7 +291,6 @@ public final class TheWorldOverHeavenAddon {
                         .addAbility("heaven_peerless", TwohArmament.PEERLESS)
                         .addAbility("whirlwind", TwohAttacks.WHIRLWIND)
                         .addAbility("overwrite_touch", TwohOverwriteInputs.TOUCH)
-                        .addAbility("reality_overwrite", TwohOverwriteInputs.CHARGE)
                         .addAbility("overwrite_page", TwohOverwriteInputs.PAGE)
                         .addAbility("overwrite_quick", TwohOverwriteInputs.QUICK)
                         .addAbility("over_heaven", TwohOverwriteInputs.ULTIMATE)
@@ -298,12 +320,12 @@ public final class TheWorldOverHeavenAddon {
                         .addToHotbar("heaven_peerless", 0, InputMethod.CLICK)
                         .addHotbarSlotVariation("black_hole", "heaven_peerless", VARIATION, InputMethod.HOLD)
                         .addToHotbar("overwrite_touch", 0, InputMethod.CLICK)
-                        .addHotbarSlotVariation("reality_overwrite", "overwrite_touch", null, InputMethod.HOLD)
                         .addHotbarSlotVariation("overwrite_page", "overwrite_touch", VARIATION, InputMethod.CLICK)
                         .addHotbarSlotVariation("overwrite_quick", "overwrite_touch", VARIATION, InputMethod.HOLD)
                         .addToHotbar("over_heaven", 0, InputMethod.HOLD)
                         .addToHotbar(TwohRealm.ABILITY_NAME, 0, InputMethod.CLICK)
                         .addHotbarSlotVariation(TwohRealm.COPY_ABILITY_NAME, TwohRealm.ABILITY_NAME, VARIATION, InputMethod.CLICK)
+                        .addToHotbar("ascension", 0, InputMethod.CLICK)
                         .finalizeControlScheme()
 
                         .makeControlScheme("keybinds")
@@ -334,8 +356,8 @@ public final class TheWorldOverHeavenAddon {
                         .addSkill(StandUnlockableSkill.startingAbility("lightning_strike"))
                         .addSkill(StandUnlockableSkill.startingAbility("heaven_peerless"))
                         .addSkill(StandUnlockableSkill.startingAbility("whirlwind"))
-                        .addSkill(StandUnlockableSkill.startingAbility("reality_overwrite")
-                                .withAbility("overwrite_touch", "overwrite_page", "overwrite_quick"))
+                        .addSkill(new StandUnlockableSkill("reality_overwrite")
+                                .withAbility("overwrite_touch", "overwrite_page", "overwrite_quick").setIsStartingSkill())
                         .addSkill(StandUnlockableSkill.startingAbility("over_heaven"))
                         .addSkill(StandUnlockableSkill.startingAbility(TwohRealm.ABILITY_NAME))
                         .addSkill(StandUnlockableSkill.startingAbility(TwohRealm.COPY_ABILITY_NAME))

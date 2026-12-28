@@ -212,8 +212,8 @@ public final class TwohRealmEvolutionGameTests {
     }
 
     private static long passiveInterval(ServerPlayer caster) {
-        long base = 20L * TwohConfig.value(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS);
-        return Math.max(base / 4, Math.round(TwohCorpsePower.of(caster).scaled(base, -160)));
+        return TwohCorpsePower.of(caster).passiveSoulIntervalTicks(
+                20L * TwohConfig.value(TwohConfig.SOUL_PASSIVE_INTERVAL_SECONDS));
     }
 
     private static ResourceLocation d4cId(String path) {

@@ -57,7 +57,7 @@ final class TimeFlowSavedData extends SavedData {
                 var selection = new Selection(spec, ResourceKey.create(Registries.DIMENSION, dimension),
                         new ChunkPos(row.getInt("X"), row.getInt("Z")), null);
                 UUID id = row.getUUID("Id");
-                data.rows.putIfAbsent(id, new Applied(id, row.getUUID("Caster"), selection));
+                data.rows.putIfAbsent(id, new Applied(id, row.getUUID("Caster"), selection, row.getLong("Created")));
             } catch (IllegalArgumentException malformed) {
                 // Save entries are independent. Preserve valid edits when one row is malformed.
             }
@@ -113,6 +113,7 @@ final class TimeFlowSavedData extends SavedData {
             row.putInt("Radius", spec.radiusChunks());
             row.putFloat("Multiplier", spec.multiplier());
             row.putString("Thought", spec.thought().name());
+            row.putLong("Created", applied.createdGameTime());
             var entities = new ListTag();
             spec.entities().forEach((entity, affect) -> {
                 var choice = new CompoundTag();

@@ -1,0 +1,16 @@
+{
+  "type": "rotp_sbr_extras:camp",
+  "biomes": "#rotp_sbr_extras:has_structure/camp",
+  "step": "surface_structures",
+  "spawn_overrides": {},
+  "terrain_adaptation": "beard_thin",
+  "start_pool": "rotp_sbr_extras:camp/abandoned_villager_camp",
+  "radius": 8,
+  "max_height_difference": 3,
+  "snow_element": {
+    "element_type": "minecraft:single_pool_element",
+    "location": "rotp_sbr_extras:camp/abandoned_villager_camp",
+    "processors": "rotp_sbr_extras:camp/snow_edge",
+    "projection": "rigid"
+  }
+}

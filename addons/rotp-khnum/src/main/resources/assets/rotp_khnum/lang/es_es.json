@@ -1,0 +1,21 @@
+{
+  "rotp_khnum.ability.khnum_disguise": "Disfraz de criatura",
+  "rotp_khnum.ability.khnum_disguise_disable": "Quitar disfraz de criatura",
+  "rotp_khnum.ability.khnum_disguise_player": "Disfraz de jugador",
+  "rotp_khnum.ability.khnum_disguise_player_disable": "Quitar disfraz de jugador",
+  "entity.rotp_khnum.khnum_controller": "Khnum",
+  "stand.rotp_khnum.khnum": "Khnum",
+  "rotp_khnum.disguise.search": "Buscar",
+  "rotp_khnum.configuration.title": "Khnum",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml": "Ajustes comunes",
+  "rotp_khnum.configuration.section.rotp.khnum.common.toml.title": "Configuración común de RotP Khnum",
+  "rotp_khnum.configuration.disguise": "Ocultar",
+  "rotp_khnum.configuration.minimumEntityHeight": "Altura mínima de criatura",
+  "rotp_khnum.configuration.maximumEntityHeight": "Altura máxima de criatura",
+  "rotp_khnum.configuration.minimumEntityWidth": "Anchura mínima de criatura",
+  "rotp_khnum.configuration.maximumEntityWidth": "Anchura máxima de criatura",
+  "rotp_khnum.configuration.entityBlacklist": "Lista negra de criaturas",
+  "rotp_khnum.disguise.name": "Nombre del jugador",
+  "rotp_khnum.disguise.name.invalid": "Nombre de jugador no válido",
+  "rotp_khnum.disguise.apply": "Aplicar"
+}

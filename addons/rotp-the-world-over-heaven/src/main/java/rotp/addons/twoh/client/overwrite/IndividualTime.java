@@ -18,8 +18,8 @@ import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Tier;
 /**
  * The individual time speed on the Truth Page (round 38, limits\individual-time\HANDOFF-CLIENT.md): the rate a target
  * may get by whom it is (he himself, another player, anything else) and the parts he holds, the slider on the rate's
- * logarithm with x1 in its middle and the time-flow page's steps, "still" (x0) as a choice of its own that he himself
- * never gets, and the window's lines: the limit now and what each step of the Saint's Corpse ahead allows. Pure.
+ * logarithm with x1 in its middle and the time-flow page's steps, and "still" (x0) as a choice of its own that he himself
+ * never gets. Pure.
  */
 public final class IndividualTime {
     // not TheWorldOverHeavenAddon.id: its class registers content, which the page's checks cannot load
@@ -147,59 +147,13 @@ public final class IndividualTime {
         return Component.translatable("gui.rotp_twoh.individual_time.state", name, rate(rate));
     }
 
-    // ---------------------------------------------------------------------------------------------- the window
-    /** "×1/2–2": the rates from the slowest to the fastest. */
-    public static Component rates(Range r) {
-        return Component.translatable("gui.rotp_twoh.individual_time.range", bare(r.min()), bare(r.max()));
-    }
-
-    private static String bare(double v) {
-        return TimeFlowText.rate((float) v).substring(1);
-    }
-
-    /**
-     * The rates and how long they last for one target in a line ("×1/2–2, 60 s, stop 60 s"); against {@code prev}
-     * (the step before) only what changes. Stop is named only where it is offered.
-     */
-    public static Component phrase(Range r, Who who, @Nullable Range prev) {
-        List<Component> parts = new ArrayList<>();
-        if (prev == null || prev.min() != r.min() || prev.max() != r.max()) {
-            parts.add(rates(r));
-        }
-        if (prev == null || prev.seconds() != r.seconds()) {
-            parts.add(r.seconds() < 0 ? Component.translatable("gui.rotp_twoh.individual_time.until_restored")
-                    : Component.translatable("gui.rotp_twoh.individual_time.lasts", r.seconds()));
-        }
-        if (who != Who.SELF && r.freeze() && (prev == null || prev.freezeSeconds() != r.freezeSeconds())) {
-            parts.add(Component.translatable("gui.rotp_twoh.individual_time.freeze_lasts", r.freezeSeconds()));
-        }
-        return join(parts);
-    }
-
-    private static Component join(List<Component> parts) {
-        Component out = parts.isEmpty() ? Component.empty() : parts.get(0);
-        for (int i = 1; i < parts.size(); i++) {
-            out = Component.translatable("gui.rotp_twoh.cap.and", out, parts.get(i));
-        }
-        return out;
-    }
-
-    /** The line under the slider: what this target may get now, and that it cannot be stopped when it cannot. */
-    public static Component allowed(Range r, Who who) {
-        Component what = phrase(r, who, null);
-        if (who != Who.SELF && !r.freeze()) {
-            what = Component.translatable("gui.rotp_twoh.cap.and", what, Component.translatable(
-                    "gui.rotp_twoh.individual_time.no_freeze"));
-        }
-        return Component.translatable("gui.rotp_twoh.individual_time.allowed", what);
-    }
-
+    // ---------------------------------------------------------------------------------------------- what it still takes
     /** One step of the Saint's Corpse: what it takes and the values it sets. */
     public record Rung(Need need, Map<String, Double> values) {}
 
     /**
-     * The server's limits as the window reads them: the values now, each part's own step (on top of now alone), and
-     * the tiers and all ten in order (each on top of the ones before).
+     * The server's limits step by step: the values now, each part's own step (on top of now alone), and the tiers and all
+     * ten in order (each on top of the ones before).
      */
     public record Ladder(Map<String, Double> now, List<Rung> parts, List<Rung> rungs) {}
 
@@ -222,27 +176,6 @@ public final class IndividualTime {
             rungs.add(new Rung(Need.ALL, limits.peak()));
         }
         return new Ladder(limits.values(), parts, rungs);
-    }
-
-    /**
-     * The window's lines for one target: the limit now, then each step of the Saint's Corpse he lacks that changes it
-     * ("3 parts: ×1/4–4, 120 s"), only what it changes; himself never gets "stop". Without the server's limits, that
-     * they have not come.
-     */
-    public static List<Component> window(@Nullable Ladder ladder, Who who, int mask) {
-        List<Component> out = new ArrayList<>();
-        Range now = ladder != null ? range(ladder.now(), who) : null;
-        if (now == null) {
-            out.add(Component.translatable("gui.rotp_twoh.individual_time.waiting"));
-            return out;
-        }
-        out.add(Component.translatable("gui.rotp_twoh.cap.limit", phrase(now, who, null)));
-        Range prev = now;
-        for (Step s : steps(ladder, who, mask)) {
-            out.add(Component.translatable("gui.rotp_twoh.cap.raise", s.need().who(), phrase(s.range(), who, prev)));
-            prev = s.range();
-        }
-        return out;
     }
 
     /** A step ahead: what it takes and what it allows. */
@@ -271,6 +204,13 @@ public final class IndividualTime {
             }
         }
         return out;
+    }
+
+    /** What it still takes to still this target; null when no part of the Saint's Corpse he lacks does. */
+    @Nullable
+    public static Need stillNeeds(@Nullable Ladder ladder, Who who, int mask) {
+        return ladder == null ? null : steps(ladder, who, mask).stream().filter(step -> step.range().freeze())
+                .map(Step::need).findFirst().orElse(null);
     }
 
     private static Map<String, Double> over(Map<String, Double> now, Map<String, Double> step) {

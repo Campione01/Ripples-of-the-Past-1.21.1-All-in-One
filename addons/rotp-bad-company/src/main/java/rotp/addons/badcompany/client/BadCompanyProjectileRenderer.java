@@ -6,7 +6,6 @@ import rotp.core.client.rendertype.AlphaMultiBufferSource;
 import rotp.core.client.rendertype.ModRenderTypes;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 
 import rotp.addons.badcompany.entity.BadCompanyOwnedEntity;
 import net.minecraft.client.model.EntityModel;
@@ -47,16 +46,9 @@ abstract class BadCompanyProjectileRenderer<
             return;
         }
         poseStack.pushPose();
-        poseStack.mulPose(Axis.YP.rotationDegrees(
-                Mth.lerp(
-                        partialTick,
-                        entity.yRotO,
-                        entity.getYRot()) - 90.0F));
-        poseStack.mulPose(Axis.ZP.rotationDegrees(
-                Mth.lerp(
-                        partialTick,
-                        entity.xRotO,
-                        entity.getXRot())));
+        transformModel(poseStack,
+                Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot()),
+                Mth.lerp(partialTick, entity.xRotO, entity.getXRot()));
         model.setupAnim(
                 entity,
                 0.0F,
@@ -69,8 +61,9 @@ abstract class BadCompanyProjectileRenderer<
                         buffer,
                         visualContext.effectiveAlpha());
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucentCull(
-                        getTextureLocation(entity)));
+                ModRenderTypes.asStandCrowd(
+                        ModRenderTypes.standTranslucentCull(
+                                getTextureLocation(entity))));
         model.renderToBuffer(
                 poseStack,
                 vertices,
@@ -86,6 +79,8 @@ abstract class BadCompanyProjectileRenderer<
                 alphaBuffer,
                 packedLight);
     }
+
+    protected abstract void transformModel(PoseStack poseStack, float yaw, float pitch);
 
     @Override
     public boolean shouldRender(

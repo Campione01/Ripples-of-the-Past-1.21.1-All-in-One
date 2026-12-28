@@ -51,8 +51,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * The donor's Corpse Finder ("Guardian Spirit", {@code com.mrlang.rotp_d4c.al.ab} + {@code al.ae}). 1.16 reached it
- * through a private Ctrl+R key binding; the port reaches it through the {@code corpse_finder} wheel ability
- * ({@link rotp.addons.d4c.ability.D4CCorpseFinderAbility}).
+ * through a private Ctrl+R binding. The same key now starts unbound and remains independent of the player's Stand.
  *
  * <p>A player holding at least one Saint Corpse part is pointed at a desert location 5000-25000 blocks away for
  * the next part they neither hold nor have already obtained through the finder. Within 200 blocks of that
@@ -144,7 +143,7 @@ public final class D4CCorpseFinderService {
         }
         boolean allObtained = true;
         for (Item item : parts()) {
-            if (!hasObtainedThroughFinder(player, item)) {
+            if (!D4CCorpseRegistry.springOnly(item) && !hasObtainedThroughFinder(player, item)) {
                 allObtained = false;
                 break;
             }
@@ -166,7 +165,7 @@ public final class D4CCorpseFinderService {
         }
         Item currentTarget = currentTarget(player);
         if (currentTarget != null) {
-            if (has(player, currentTarget)) {
+            if (D4CCorpseRegistry.springOnly(currentTarget) || has(player, currentTarget)) {
                 clearTarget(player);
             }
             else if (targetStillHolds(player, currentTarget)) {
@@ -225,7 +224,7 @@ public final class D4CCorpseFinderService {
         D4CCorpseRegistry registry = enforced ? D4CCorpseRegistry.get(player.server) : null;
         List<Item> free = enforced ? registry.discoverable(player.serverLevel()) : List.of();
         for (Item item : parts()) {
-            if (!has(player, item)
+            if (!D4CCorpseRegistry.springOnly(item) && !has(player, item)
                     && !hasObtainedThroughFinder(player, item)
                     && (!enforced || free.contains(item) || registry.reservedFor(player, item))) {
                 return item;
@@ -380,7 +379,7 @@ public final class D4CCorpseFinderService {
                 "direction.rotp_d4c." + horizontalDirection(dx, dz)));
     }
 
-    static String horizontalDirection(double dx, double dz) {
+    public static String horizontalDirection(double dx, double dz) {
         double degrees = Math.atan2(dz, dx) * 180.0D / Math.PI;
         if (degrees < 0.0D) {
             degrees += 360.0D;
@@ -478,7 +477,7 @@ public final class D4CCorpseFinderService {
         }
         String partKey = finder.getString(CURRENT_TARGET);
         Item part = partFromNameKey(partKey);
-        if (part == null) {
+        if (part == null || D4CCorpseRegistry.springOnly(part)) {
             clearTarget(player);
             return;
         }

@@ -3,6 +3,7 @@ package rotp.addons.twoh;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -35,6 +36,68 @@ import rotp.core.util.functions.DamageUtil;
 @PrefixGameTestTemplate(false)
 public final class TwohTrueDamageGameTests {
     private TwohTrueDamageGameTests() {}
+
+    @GameTest(template = "empty", batch = "twohArmamentDragon")
+    public static void armedStandKeepsDragonContact(GameTestHelper helper) {
+        var owner = TwohArmamentGameTests.owner(helper);
+        var power = StandPower.get(owner);
+        var dragon = TwohArmamentGameTests.target(helper, EntityType.ENDER_DRAGON, owner.position().add(0, 6, 0));
+        var witness = new SourceWitness(dragon);
+        NeoForge.EVENT_BUS.register(witness);
+        try {
+            helper.assertTrue(TwohArmament.activate(owner) && TheWorldOverHeavenAddon.TWOH.get().summon(owner, power),
+                    "Could not summon armed TWOH");
+            var stand = power.getSummonedStandEntity();
+            var attack = new DamageSource(DamageUtil.type(helper.getLevel(), ModDamageTypes.STAND_ATTACK), stand);
+            if (attack instanceof DamageSourceModified modified) {
+                modified.jojo_ripples$setBarrageHitsCount(3);
+            }
+            float before = dragon.getHealth();
+            stand.hurtWithStandAttack(dragon.head, attack, 12);
+            float headLoss = before - dragon.getHealth();
+            helper.assertTrue(headLoss > 0 && witness.last != null && witness.last.is(TwohArmament.HEAVEN_TRUE)
+                            && witness.last.is(DamageTypeTags.ALWAYS_HURTS_ENDER_DRAGONS)
+                            && witness.last.getDirectEntity() == stand && witness.last.getEntity() == stand
+                            && witness.last instanceof DamageSourceModified modified
+                            && modified.jojo_ripples$barrageHitsCount() == 3,
+                    "Armed Stand lost its dragon hit or barrage attribution, head loss " + headLoss);
+            before = dragon.getHealth();
+            stand.hurtWithStandAttack(dragon.getSubEntities()[3], attack, 12);
+            float tailLoss = before - dragon.getHealth();
+            helper.assertValueEqual(tailLoss, headLoss, "Armament must restore a dragon tail hit to full damage");
+            dragon.setInvulnerable(true);
+            helper.assertTrue(TwohTrueDamage.forDirectAttack(dragon.head, attack) == null,
+                    "A dragon part bypassed its parent's protection");
+        } finally {
+            NeoForge.EVENT_BUS.unregister(witness);
+            dragon.discard();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohArmamentDragon")
+    public static void armedExecutionDoesNotRetryDragonBody(GameTestHelper helper) {
+        var owner = TwohArmamentGameTests.owner(helper);
+        var dragon = TwohArmamentGameTests.target(helper, EntityType.ENDER_DRAGON, owner.position().add(0, 6, 0));
+        boolean bosses = TwohConfig.EXECUTE_BOSSES.get();
+        try {
+            TwohConfig.EXECUTE_BOSSES.set(true);
+            dragon.setHealth(1);
+            helper.assertTrue(TwohArmament.activate(owner), "Could not activate Armament");
+            var attempts = new java.util.ArrayList<Entity>();
+            boolean landed = TwohTrueDamage.directHit(dragon.head, owner.damageSources().playerAttack(owner), 12, args -> {
+                helper.assertTrue(((DamageSource) args[1]).is(TwohExecution.DAMAGE), "Expected execution");
+                attempts.add((Entity) args[0]);
+                return false;
+            });
+            helper.assertTrue(!landed && attempts.size() == 1 && attempts.getFirst() == dragon.head,
+                    "A rejected execution must stop at the original contact: " + attempts);
+        } finally {
+            TwohConfig.EXECUTE_BOSSES.set(bosses);
+            dragon.discard();
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", batch = "twohArmament")
     public static void a50TrueDamageCancelsDefencesBeforeAbsorption(GameTestHelper helper) {

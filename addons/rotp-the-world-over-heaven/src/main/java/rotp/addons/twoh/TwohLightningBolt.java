@@ -18,6 +18,7 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import rotp.addons.twoh.fx.TwohBoltColour;
+import rotp.core.api.damage.LimitBreakingHits;
 
 public final class TwohLightningBolt extends LightningBolt implements TwohBoltColour {
     private static final EntityDataAccessor<Boolean> RED =
@@ -169,11 +170,11 @@ public final class TwohLightningBolt extends LightningBolt implements TwohBoltCo
 
     // Post damage precedes any native totem rescue or other recovery inside hurt().
     boolean hurtAndCheckDamage(LivingEntity target, DamageSource source, float amount) {
-        pendingDamage = source;
-        pendingTarget = target;
+        pendingDamage = TwohTrueDamage.forSkillHit(target, source);
+        pendingTarget = TwohTrueDamage.skillTarget(target, pendingDamage);
         damageLanded = false;
         try {
-            target.hurt(source, amount);
+            LimitBreakingHits.hurt(pendingTarget, pendingDamage, amount);
             return damageLanded;
         } finally {
             pendingDamage = null;

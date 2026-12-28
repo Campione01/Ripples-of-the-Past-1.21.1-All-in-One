@@ -1,0 +1,37 @@
+{
+  "rotp_sbr_extras:sbr/camp_home": {
+    "base": {
+      "max_targets": 1
+    }
+  },
+  "rotp_sbr_extras:sbr/equipment_adjust": {
+    "base": {
+      "max_targets": 1
+    }
+  },
+  "rotp_sbr_extras:sbr/equipment_snapshot": {
+    "base": {
+      "max_targets": 2
+    }
+  },
+  "rotp_sbr_extras:sbr/pack_count": {
+    "base": {
+      "max_targets": 1
+    }
+  },
+  "rotp_sbr_extras:sbr/rest_stat": {
+    "base": {
+      "max_targets": 1
+    }
+  },
+  "rotp_sbr_extras:sbr/plate_detail": {
+    "base": {
+      "max_targets": 1
+    }
+  },
+  "rotp_sbr_extras:sbr/appearance_slot": {
+    "base": {
+      "max_targets": 1
+    }
+  }
+}

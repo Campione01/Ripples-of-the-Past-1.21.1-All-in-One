@@ -18,6 +18,7 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
+import rotp.core.subsystems.target.ActionTarget;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -64,7 +65,9 @@ public final class MorphStandGameTests {
         helper.assertTrue(user.getBbWidth() == 4.0F && user.getBbHeight() == 4.0F,
                 "The ghast did not have its 4 by 4 collision box");
         stand.updatePosition(user);
-        Vec3 ghastIdle = scaled(normal, user.getBbWidth() / defaultWidth, user.getBbHeight() / defaultHeight);
+        double edge = (user.getBbWidth() - defaultWidth) / 2;
+        Vec3 ghastIdle = new Vec3(normal.x + Math.copySign(edge, normal.x), normal.y * user.getBbHeight() / defaultHeight,
+                normal.z + Math.copySign(edge, normal.z));
         close(helper, ghastIdle, stand.position().subtract(user.position()), "Ghast idle position");
         helper.assertTrue(!stand.getBoundingBox().intersects(user.getBoundingBox()),
                 "The following Stand was inside the ghast's collision box");
@@ -88,14 +91,52 @@ public final class MorphStandGameTests {
         stand.updatePosition(user);
         close(helper, ghastIdle, stand.position().subtract(user.position()), "Ghast idle position after manual return");
 
-        helper.assertTrue(ConversionMorphs.clear(user), "Could not clear the ghast form");
+        var cow = helper.spawn(EntityType.COW, 0, 0, 0);
+        cow.setNoGravity(true);
+        for (var large : new EntityType<?>[] {EntityType.GHAST, EntityType.ENDER_DRAGON}) {
+            helper.assertTrue(ConversionMorphs.apply(user, large, false), "Could not apply the form of " + large);
+            for (float yaw : new float[] {0, 30, 45}) {
+                user.setYRot(yaw);
+                stand.updatePosition(user);
+                Vec3 beside = stand.position().subtract(user.position());
+                helper.assertTrue(Math.max(Math.abs(beside.x), Math.abs(beside.z)) < user.getBbWidth() / 2 + 1.1
+                        && !stand.getBoundingBox().intersects(user.getBoundingBox()),
+                        "Beside " + large + " turned by " + yaw + " the Stand stood at " + beside);
+                // two blocks clear of the edge, before him
+                double way = user.getBbWidth() / 2 * Math.sqrt(2) + 2;
+                cow.setPos(user.position().add(Vec3.directionFromRotation(0, yaw).scale(way)));
+                var strike = punch.initActionOnAbilityUse(helper.getLevel(), user, stand, null);
+                stand.getStandActionComponent().setAction(strike, user, SyncType.NO_SYNC);
+                strike.setStandFrontOffsetFromTarget(stand, new ActionTarget(cow), 0, 20);
+                double stood = stand.offsetFromUser.getPosition(user).subtract(user.position()).horizontalDistance();
+                user.setXRot(60);
+                double turnedDown = stand.offsetFromUser.getAbsoluteOffset(user, false).y;
+                user.setOnGround(true);
+                double fromGround = stand.offsetFromUser.getPosition(user).y - user.getY();
+                user.setOnGround(false);
+                double inFlight = stand.offsetFromUser.getPosition(user).y - user.getY();
+                user.setXRot(0);
+                helper.assertTrue(turnedDown < 0 && Math.abs(fromGround) < EPSILON
+                        && Math.abs(inFlight - turnedDown * user.getBbHeight() / defaultHeight) < EPSILON,
+                        "As " + large + " looking down it struck from " + fromGround + " above his feet on the ground and "
+                                + inFlight + " in flight, its offset turned to " + turnedDown);
+                stand.getStandActionComponent().setAction(null, user, SyncType.NO_SYNC);
+                stand.stopRetraction();
+                helper.assertTrue(Math.abs(stood - (way - 1 - cow.getBbWidth() / 2)) < 0.01,
+                        "As " + large + " turned by " + yaw + " it struck from " + stood + " at what is " + way + " away");
+            }
+        }
+        cow.discard();
+        user.setYRot(0);
+
+        helper.assertTrue(ConversionMorphs.clear(user), "Could not clear the form");
         stand.updatePosition(user);
         close(helper, normal, stand.position().subtract(user.position()), "Restored idle position");
         helper.succeed();
     }
 
     @GameTest(template = "empty", batch = "twohMorphStand")
-    public static void morphShortRangeStandReturnsFromGhastMovementLimit(GameTestHelper helper) {
+    public static void morphShortRangeStandReturnsFromDragonMovementLimit(GameTestHelper helper) {
         var user = ownerInOpenSpace(helper);
         user.getData(ModDataAttachmentTypes.PLAYER_BROADCASTED_SETTINGS.get()).standMovesBeyondEffectiveRange = false;
         var power = PowerClass.STAND.attachGet(user);
@@ -105,7 +146,7 @@ public final class MorphStandGameTests {
         var stand = power.getSummonedStandEntity();
         helper.assertTrue(stand != null, "The short-range Stand was missing");
         double range = stand.getMaxRangeForMovement(user);
-        helper.assertTrue(ConversionMorphs.apply(user, EntityType.GHAST, false), "Could not apply the ghast form");
+        helper.assertTrue(ConversionMorphs.apply(user, EntityType.ENDER_DRAGON, false), "Could not apply the dragon form");
         Vec3 idlePosition = stand.offsetFromUser.getPosition(user);
         helper.assertTrue(idlePosition.distanceTo(user.position()) > range + 2.0D,
                 "The native movement limit did not keep this Stand outside the enlarged arrival radius");

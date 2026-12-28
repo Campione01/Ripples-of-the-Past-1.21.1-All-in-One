@@ -8,6 +8,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
@@ -19,9 +20,10 @@ import rotp.addons.spin.ability.SpinLessonAbilities;
 import rotp.addons.spin.ability.SpinOpticalIllusion;
 import rotp.addons.spin.config.SpinConfig;
 import rotp.addons.spin.effect.HemispatialNeglectEffect;
+import rotp.addons.spin.entity.SpinMasterEntity;
 import rotp.addons.spin.power.SpinData;
 import rotp.addons.spin.power.SpinFall;
-import rotp.addons.spin.world.GyroSpawns;
+import rotp.addons.spin.world.SpinMasterSpawns;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -36,9 +38,15 @@ public final class SpinGameEvents {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void admitMaster(EntityJoinLevelEvent event) {
+        if (event.getEntity() instanceof SpinMasterEntity master && event.getLevel() instanceof ServerLevel level
+                && !master.admitSpawn(level)) event.setCanceled(true);
+    }
+
     @SubscribeEvent
     public static void tickVillages(LevelTickEvent.Post event) {
-        if (event.getLevel() instanceof ServerLevel level) GyroSpawns.tickVillages(level);
+        if (event.getLevel() instanceof ServerLevel level) SpinMasterSpawns.tickVillages(level);
     }
 
     @SubscribeEvent

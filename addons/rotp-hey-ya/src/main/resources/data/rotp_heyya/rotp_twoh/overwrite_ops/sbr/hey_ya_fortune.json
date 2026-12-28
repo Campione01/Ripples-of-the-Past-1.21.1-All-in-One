@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "batch": false,
+  "targets": ["self", "player"],
+  "beneficial": true,
+  "base_cost": 20,
+  "options": ["boost", "halve", "reset"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_heyya:hey_ya_fortune"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

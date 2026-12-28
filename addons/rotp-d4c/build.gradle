@@ -11,7 +11,17 @@ ext.gameTestStructures = [
 
 apply from: rootProject.file('gradle/addon-module.gradle')
 
+// Compile-only stand-ins for classes of an optional mod; they never go into the jar.
+sourceSets {
+    stubs {
+        compileClasspath += configurations.compileClasspath
+    }
+}
+sourceSets.main.compileClasspath += sourceSets.stubs.output
+
 dependencies {
+    compileOnly project(':rotp-gold-experience-requiem')
+    compileOnly project(':rotp-mandom')
     compileOnly project(':rotp-scary-monsters')
     compileOnly('top.theillusivec4.curios:curios-neoforge:9.5.1+1.21.1:api') {
         transitive = false

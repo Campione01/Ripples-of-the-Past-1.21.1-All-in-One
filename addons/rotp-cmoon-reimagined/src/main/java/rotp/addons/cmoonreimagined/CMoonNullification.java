@@ -27,7 +27,7 @@ public final class CMoonNullification {
                     && CMoonStandEntity.endGravityOf(entity)) {
                 event.protectLanding(entity);
             }
-            if (!event.isCaster(entity)) {
+            if (entity == event.getTarget() || !event.isCaster(entity)) {
                 entity.removeEffect(CMoonAddon.ARMS_INVERSION);
             }
         }

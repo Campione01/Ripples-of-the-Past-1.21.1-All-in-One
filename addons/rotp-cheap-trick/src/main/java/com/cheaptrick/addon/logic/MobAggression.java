@@ -44,8 +44,8 @@ public final class MobAggression {
     private MobAggression() {
     }
 
-    public static void tick(MinecraftServer server, ServerPlayer carrier) {
-        List<ServerPlayer> targets = new ArrayList<>();
+    public static void tick(MinecraftServer server, LivingEntity carrier) {
+        List<LivingEntity> targets = new ArrayList<>();
         if (CheapTrickConfig.hostilityAllPlayers()) {
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
                 if (isValidTarget(player)) {
@@ -60,17 +60,17 @@ public final class MobAggression {
             return;
         }
 
-        Set<ServerPlayer> targetSet = new HashSet<>(targets);
+        Set<LivingEntity> targetSet = new HashSet<>(targets);
         Map<Mob, Hostility> affected = HOSTILITY.computeIfAbsent(server, ignored -> new WeakHashMap<>());
         affected.keySet().removeIf(mob -> !mob.isAlive());
         UUID carrierId = carrier.getUUID();
         double radius = CheapTrickConfig.hostilityRadius();
         boolean tamedAllowed = CheapTrickConfig.hostilityAffectsTamed();
 
-        for (ServerPlayer target : targets) {
+        for (LivingEntity target : targets) {
             AABB searchBox = target.getBoundingBox().inflate(radius);
-            for (Mob mob : target.serverLevel().getEntitiesOfClass(Mob.class, searchBox,
-                    candidate -> candidate.isAlive() && !candidate.isNoAi() && canBeAggressive(candidate, tamedAllowed))) {
+            for (Mob mob : target.level().getEntitiesOfClass(Mob.class, searchBox,
+                    candidate -> candidate != target && candidate.isAlive() && !candidate.isNoAi() && canBeAggressive(candidate, tamedAllowed))) {
                 Hostility changes = affected.get(mob);
                 if (changes == null || !changes.carrierId.equals(carrierId)) {
                     changes = new Hostility(carrierId);
@@ -120,8 +120,8 @@ public final class MobAggression {
         }
     }
 
-    private static boolean isValidTarget(ServerPlayer player) {
-        return player.isAlive() && !player.isSpectator() && !player.isCreative();
+    private static boolean isValidTarget(LivingEntity player) {
+        return player.isAlive() && !player.isSpectator() && !(player instanceof Player p && p.isCreative());
     }
 
     private static boolean canBeAggressive(Mob mob, boolean tamedAllowed) {
@@ -134,11 +134,11 @@ public final class MobAggression {
         return mob.getAttributes().hasAttribute(Attributes.ATTACK_DAMAGE) || mob instanceof NeutralMob;
     }
 
-    private static void apply(Mob mob, ServerPlayer nearbyTarget, Set<ServerPlayer> targetSet, Hostility changes) {
+    private static void apply(Mob mob, LivingEntity nearbyTarget, Set<LivingEntity> targetSet, Hostility changes) {
         LivingEntity currentTarget = mob.getTarget();
-        boolean retainsTarget = currentTarget instanceof ServerPlayer player
-                && targetSet.contains(player) && player.level() == mob.level();
-        ServerPlayer attackTarget = retainsTarget ? (ServerPlayer) currentTarget : nearbyTarget;
+        boolean retainsTarget = currentTarget != null && targetSet.contains(currentTarget)
+                && currentTarget.level() == mob.level();
+        LivingEntity attackTarget = retainsTarget ? currentTarget : nearbyTarget;
 
         if (!retainsTarget && mob instanceof TamableAnimal pet && (pet.isInSittingPose() || pet.isOrderedToSit())) {
             pet.setInSittingPose(false);
@@ -200,7 +200,7 @@ public final class MobAggression {
             return brain;
         }
 
-        private void forceTarget(Mob mob, @Nullable LivingEntity current, ServerPlayer forced) {
+        private void forceTarget(Mob mob, @Nullable LivingEntity current, LivingEntity forced) {
             WeakReference<LivingEntity> previous = target != null && target.owns(mob, current)
                     ? target.previous() : new WeakReference<>(current);
             settingTarget = true;
@@ -217,7 +217,7 @@ public final class MobAggression {
             }
         }
 
-        private void forceAnger(Mob mob, NeutralMob neutral, @Nullable LivingEntity current, ServerPlayer forced) {
+        private void forceAnger(Mob mob, NeutralMob neutral, @Nullable LivingEntity current, LivingEntity forced) {
             UUID previousId = neutral.getPersistentAngerTarget();
             int previousTime = neutral.getRemainingPersistentAngerTime();
             boolean refreshing = anger != null && anger.owns(mob, neutral);

@@ -51,6 +51,7 @@
                                               ]
                                },
     "the_world_ova_barrage_hit":  {
+                                      "subtitle":  "jojo_ripples.subtitle.stand_attack_light",
                                       "sounds":  [
                                                      {
                                                          "name":  "jojo_ripples:stand_punch_light",
@@ -86,6 +87,7 @@
                                          ]
                           },
     "dio_ova_time_resume":  {
+                                "subtitle":  "jojo_ripples.subtitle.time_resumes.dasu",
                                 "sounds":  [
                                                "rotp_ova_addon:stand_user/dio_ova_time_resume",
                                                "rotp_ova_addon:stand_user/dio_ova_time_resume_2",
@@ -106,6 +108,7 @@
                                          ]
                           },
     "dio_ova_die":  {
+                        "subtitle":  "jojo_ripples.subtitle.die",
                         "sounds":  [
                                        "rotp_ova_addon:stand_user/dio_ova_die",
                                        "rotp_ova_addon:stand_user/dio_ova_die_2"
@@ -117,31 +120,11 @@
                                        ]
                         },
     "dio_ova_times_up":  {
+                             "subtitle":  "jojo_ripples.subtitle.times_up",
                              "sounds":  [
                                             "rotp_ova_addon:stand_user/dio_ova_times_up",
                                             "rotp_ova_addon:stand_user/dio_ova_time_resume",
                                             "rotp_ova_addon:stand_user/dio_ova_time_resume_2"
                                         ]
-                         },
-    "the_world_ova_ost_30": {
-        "sounds": []
-    },
-    "the_world_ova_ost_60": {
-        "sounds": []
-    },
-    "the_world_ova_ost_75": {
-        "sounds": []
-    },
-    "the_world_ova_ost_90": {
-        "sounds": []
-    },
-    "the_world_ova_ost_120": {
-        "sounds": []
-    },
-    "the_world_ova_ost_full": {
-        "sounds": []
-    },
-    "the_world_ova_ost_cassette": {
-        "sounds": []
-    }
+                         }
 }

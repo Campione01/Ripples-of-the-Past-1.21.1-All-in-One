@@ -23,7 +23,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.ThrowableItemProjectile;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -44,6 +43,8 @@ import rotp.addons.softandwet.SoftAndWetTargets;
 import rotp.addons.softandwet.shooting.Shooting;
 import rotp.addons.softandwet.shooting.ShootingDamage;
 import rotp.core.JojoModConfig;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.entity_projectile.ThrownBlockEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
@@ -142,8 +143,9 @@ public final class CombatBubbleEntity extends ModdedProjectileEntity {
             }
             if (phase() == Phase.ORBIT) {
                 double angle = tickCount * WATER_SHIELD_ORBIT_SPEED + getId() * Math.TAU / WATER_SHIELD_CAP;
-                Vec3 point = owner.position().add(Math.cos(angle) * WATER_SHIELD_ORBIT_RADIUS,
-                        owner.getBbHeight() * 0.5, Math.sin(angle) * WATER_SHIELD_ORBIT_RADIUS);
+                double radius = WATER_SHIELD_ORBIT_RADIUS * StandUserSize.stand(owner).moveSizeScale();
+                Vec3 point = owner.position().add(Math.cos(angle) * radius,
+                        owner.getBbHeight() * 0.5, Math.sin(angle) * radius);
                 setDeltaMovement(point.subtract(position()));
             } else if (phase() == Phase.RETURNING) {
                 Vec3 point = owner.getEyePosition();
@@ -154,7 +156,7 @@ public final class CombatBubbleEntity extends ModdedProjectileEntity {
                 }
                 setDeltaMovement(remaining.normalize().scale(ITEM_BUBBLE_RECALL_SPEED));
             } else if (isExplosive()) {
-                double remaining = EXPLOSIVE_BUBBLE_RANGE - distanceTraveled;
+                double remaining = explosiveRange() - distanceTraveled;
                 if (remaining <= 0) {
                     discard();
                     return;
@@ -175,6 +177,10 @@ public final class CombatBubbleEntity extends ModdedProjectileEntity {
                 && Shooting.hasStand(owner) ? owner : null;
     }
 
+    private double explosiveRange() {
+        return EXPLOSIVE_BUBBLE_RANGE * StandUserSize.stand(getOwner()).rangeScale();
+    }
+
     @Override
     protected void moveProjectile() {
         if (isRemoved() || phase() == Phase.RELEASING) {
@@ -182,10 +188,10 @@ public final class CombatBubbleEntity extends ModdedProjectileEntity {
         }
         if (!level().isClientSide() && isExplosive()) {
             // A final shortened step still covers only the configured range.
-            distanceTraveled = Math.min(EXPLOSIVE_BUBBLE_RANGE,
-                    distanceTraveled + getDeltaMovement().length());
-            if (EXPLOSIVE_BUBBLE_RANGE - distanceTraveled < 1.0E-6) {
-                distanceTraveled = EXPLOSIVE_BUBBLE_RANGE;
+            double range = explosiveRange();
+            distanceTraveled = Math.min(range, distanceTraveled + getDeltaMovement().length());
+            if (range - distanceTraveled < 1.0E-6) {
+                distanceTraveled = range;
             }
         }
         super.moveProjectile();
@@ -196,15 +202,25 @@ public final class CombatBubbleEntity extends ModdedProjectileEntity {
         if (level().isClientSide() || phase() != Phase.FLYING && phase() != Phase.LAUNCHED) {
             return NO_HIT;
         }
-        return new HitResult[] {ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity,
-                isExplosive() ? ClipContext.Block.OUTLINE : ClipContext.Block.COLLIDER)};
+        Vec3 start = position();
+        Vec3 motion = getDeltaMovement();
+        BlockHitResult block = level().clip(new ClipContext(start, start.add(motion),
+                isExplosive() ? ClipContext.Block.OUTLINE : ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+        // Keep the fixed move-vector margin even when the shooter's size changes.
+        HitResult hit = TargetContacts.projectileRay(level(), this, start, block.getLocation(),
+                getBoundingBox().expandTowards(motion).inflate(1), 0.3F, (contact, body) -> canHitEntity(contact))
+                // ProjectileUtil centers ordinary impacts on the entity. Keep multipart impacts local.
+                .<HitResult>map(result -> result.contact() == result.owner() && !result.owner().isMultipartEntity()
+                        ? new EntityHitResult(result.contact())
+                        : new EntityHitResult(result.contact(), result.hitPoint())).orElse(block);
+        return new HitResult[] { hit };
     }
 
     @Override
     protected boolean canHitEntity(Entity entity) {
         LivingEntity owner = getOwner();
-        return entity instanceof LivingEntity && owner != null && super.canHitEntity(entity)
-                && SoftAndWetTargets.mayAffect(owner, entity, SoftAndWetTargets.Kind.DAMAGE);
+        return TargetContacts.owner(entity) instanceof LivingEntity body && owner != null && super.canHitEntity(entity)
+                && SoftAndWetTargets.mayAffect(owner, body, SoftAndWetTargets.Kind.DAMAGE);
     }
 
     @Override
@@ -221,7 +237,7 @@ public final class CombatBubbleEntity extends ModdedProjectileEntity {
 
     @Override
     protected boolean hurtTarget(Entity target, @Nullable LivingEntity owner) {
-        if (owner == null || !SoftAndWetTargets.mayAffect(owner, target, SoftAndWetTargets.Kind.DAMAGE)) {
+        if (owner == null || !SoftAndWetTargets.mayAffect(owner, TargetContacts.owner(target), SoftAndWetTargets.Kind.DAMAGE)) {
             return false;
         }
         return isChargedBomb() ? target.hurt(getDamageSource(owner), getBaseDamage()
@@ -275,19 +291,20 @@ public final class CombatBubbleEntity extends ModdedProjectileEntity {
         ExplosionDamageCalculator damage = new ExplosionDamageCalculator() {
             @Override
             public boolean shouldDamageEntity(Explosion explosion, Entity entity) {
-                return SoftAndWetTargets.mayAffect(owner, entity, SoftAndWetTargets.Kind.DAMAGE);
+                return SoftAndWetTargets.mayAffect(owner, TargetContacts.owner(entity), SoftAndWetTargets.Kind.DAMAGE);
             }
 
             @Override
             public float getKnockbackMultiplier(Entity entity) {
-                return SoftAndWetTargets.mayAffect(owner, entity, SoftAndWetTargets.Kind.DAMAGE) ? 1 : 0;
+                return SoftAndWetTargets.mayAffect(owner, TargetContacts.owner(entity), SoftAndWetTargets.Kind.DAMAGE) ? 1 : 0;
             }
         };
         level.explode(this, ShootingDamage.source(ShootingDamage.CHARGED_BOMB, this, owner), damage, position(),
-                radius, false, Level.ExplosionInteraction.NONE);
+                radius * StandUserSize.stand(owner).moveSizeScale(), false, Level.ExplosionInteraction.NONE);
     }
 
-    private void pushNearby(LivingEntity owner, double radius, float strength) {
+    private void pushNearby(LivingEntity owner, double baseRadius, float strength) {
+        double radius = baseRadius * StandUserSize.stand(owner).moveSizeScale();
         Vec3 center = position();
         for (LivingEntity target : level().getEntitiesOfClass(LivingEntity.class, new AABB(center, center).inflate(radius),
                 entity -> entity.distanceToSqr(center) <= radius * radius

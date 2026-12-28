@@ -6,10 +6,12 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchChargedAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
@@ -57,10 +59,14 @@ final class TwohFistPunches {
         if (from.equals(to)) {
             return ordinary;
         }
-        var supplemental = TwohRaycast.clipEntities(level, aiming, from, to,
-                candidate -> candidate != stand && candidate.getBoundingBox().distanceToSqr(standEye) <= reach * reach
-                        && TwohFistErasure.canEraseTarget(stand, candidate), 0);
-        return supplemental == null ? ordinary : new ActionTarget(supplemental.getEntity());
+        var candidates = TargetContacts.candidates(level, aiming, new AABB(from, to).inflate(1),
+                candidate -> TargetContacts.owner(candidate) != stand
+                        && (!TargetContacts.owner(candidate).isMultipartEntity() || candidate.isPickable())
+                        && candidate.getBoundingBox().distanceToSqr(standEye) <= reach * reach
+                        && TwohFistErasure.canEraseTarget(stand, candidate));
+        var supplemental = TwohRaycast.clipEntities(candidates, from, to, 0);
+        return supplemental == null ? ordinary : new ActionTarget(supplemental.getEntity())
+                .withClipPos(java.util.Optional.of(supplemental.getLocation()));
     }
 
     static final class LightAbility extends StandEntityPunchAbility {
@@ -95,8 +101,7 @@ final class TwohFistPunches {
 
         @Override
         protected void hitEntity(ActionTarget target, Level level, StandEntity stand) {
-            var entity = target.getMainEntity();
-            if (entity == null || !TwohFistErasure.entityHit(stand, entity)) {
+            if (!TwohFistErasure.entityHit(stand, target.getEntity())) {
                 super.hitEntity(target, level, stand);
             }
         }
@@ -148,8 +153,7 @@ final class TwohFistPunches {
         @Override
         protected void hitEntity(ActionTarget target, Level level, StandEntity stand,
                 DamageSource source, float damage) {
-            var entity = target.getMainEntity();
-            if (entity == null || !TwohFistErasure.entityHit(stand, entity)) {
+            if (!TwohFistErasure.entityHit(stand, target.getEntity())) {
                 super.hitEntity(target, level, stand, source, damage);
             }
         }

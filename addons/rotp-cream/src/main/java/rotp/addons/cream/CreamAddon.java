@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
@@ -16,7 +17,6 @@ import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.standpower.entity.StandControlType;
 import rotp.core.powersystem.standpower.type.StandType;
-import rotp.core.util.sound.OstSoundList;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 
@@ -40,6 +40,7 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -345,8 +346,6 @@ public final class CreamAddon {
             CREAM_VOID_END = sound("cream_void_end");
     public static final DeferredHolder<SoundEvent, SoundEvent>
             CREAM_CHOP_SOUND = sound("cream_chop");
-    public static final OstSoundList CREAM_OST =
-            new OstSoundList(id("cream_ost"), SOUND_EVENTS);
 
     public static final DeferredHolder<
             StandType, CreamStandType> CREAM =
@@ -359,6 +358,10 @@ public final class CreamAddon {
             throw new IllegalStateException(
                     "RotP Cream requires the core's Stand nullification event (stand_nullification_v1).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1)) {
+            throw new IllegalStateException(
+                    "RotP Cream requires the core's Saint's Corpse holders (saint_corpse_holders_v1).");
+        }
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         BLOCKS.register(modEventBus);
@@ -370,6 +373,8 @@ public final class CreamAddon {
                 CreamGameEvents::registerAttributes);
         modContainer.registerConfig(
                 ModConfig.Type.COMMON, CreamConfig.SPEC);
+        LivingHandUseBlockers.registerItemUse(id("void"),
+                (entity, hand) -> entity instanceof Player player && CreamGameEvents.isInteractionRestricted(player));
     }
 
     public static ResourceLocation id(String path) {

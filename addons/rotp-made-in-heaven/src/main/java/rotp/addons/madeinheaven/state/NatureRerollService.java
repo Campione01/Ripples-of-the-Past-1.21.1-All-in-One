@@ -52,7 +52,7 @@ import net.minecraft.world.item.DyeColor;
  * rest when they next load from disk; each is stamped with the epoch it has seen, so it is decided once per universe,
  * and a mob born in the new universe is stamped at birth and left as it is. Only the types in rotp_mih:rerollable
  * that have a rule here, never one in rotp_mih:never_reroll, and never a tame, named, leashed, persistent,
- * bucket-born, riding or ridden mob. Villagers are left alone: MCA, which gives them looks, has no API for them.
+ * bucket-born, riding or ridden mob. ResetVariants handles the local changes around the singularity separately.
  */
 public final class NatureRerollService {
     public static final TagKey<EntityType<?>> REROLLABLE =
@@ -96,7 +96,7 @@ public final class NatureRerollService {
     }
 
     private static void visitFromCut(Mob mob, UniverseSavedData data, int epoch, double share) {
-        if (data.exemptFromCut(mob)) {
+        if (data.exemptFromCut(mob) || data.resetOrbit.handlesVariant(mob)) {
             CompoundTag persistent = mob.getPersistentData();
             if (persistent.getInt(STAMP) < epoch) {
                 persistent.putInt(STAMP, epoch);
@@ -121,6 +121,10 @@ public final class NatureRerollService {
         if (!RerollRules.picked(seed, share)) {
             return false;
         }
+        return changeLook(mob, kind, seed);
+    }
+
+    static boolean changeLook(Mob mob, RerollRules.Kind kind, long seed) {
         List<Holder<CatVariant>> cats = kind == RerollRules.Kind.CAT ? catVariants() : List.of();
         RerollRules.Look look = RerollRules.draw(kind, seed, currentLook(mob, cats), rabbitBiome(mob), cats.size());
         if (look == null) {
@@ -131,12 +135,16 @@ public final class NatureRerollService {
     }
 
     static RerollRules.Guard guard(Mob mob) {
+        return guard(mob, mob.getType().is(REROLLABLE));
+    }
+
+    static RerollRules.Guard guard(Mob mob, boolean listed) {
         EntityType<?> type = mob.getType();
         boolean tame = mob instanceof TamableAnimal pet && pet.isTame()
                 || mob instanceof AbstractHorse horse && horse.isTamed()
                 || mob instanceof OwnableEntity owned && owned.getOwnerUUID() != null;
         return new RerollRules.Guard(
-                type.is(REROLLABLE),
+                listed,
                 type.is(NEVER_REROLL),
                 tame,
                 mob.hasCustomName(),
@@ -285,7 +293,7 @@ public final class NatureRerollService {
         }
     }
 
-    private static void setHorse(Horse horse, Variant coat, Markings markings) {
+    static void setHorse(Horse horse, Variant coat, Markings markings) {
         if (HORSE_COAT_AND_MARKINGS != null) {
             try {
                 HORSE_COAT_AND_MARKINGS.invoke(horse, coat, markings);

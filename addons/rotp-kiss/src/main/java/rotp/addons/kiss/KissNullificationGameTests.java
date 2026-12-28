@@ -7,11 +7,13 @@ import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import rotp.addons.kiss.entity.KissBombEntity;
 import rotp.addons.kiss.entity.KissStickerEntity;
+import rotp.addons.kiss.service.KissService;
 import rotp.addons.kiss.service.KissTokenService;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.target.ActionTarget;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -24,6 +26,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.GameType;
@@ -141,6 +144,81 @@ public final class KissNullificationGameTests {
             caster.close();
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = KissAddon.MOD_ID, batch = "kiss_sticker_flight",
+            timeoutTicks = 40)
+    public static void aStickerFliesPastTheTouchingMobToTheAimedTarget(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        User owner = user(helper, "kiss-flight");
+        KissStickerEntity sticker = new KissStickerEntity(KissAddon.STICKER_ENTITY.get(), level);
+        Zombie touching = EntityType.ZOMBIE.create(level);
+        Zombie target = EntityType.ZOMBIE.create(level);
+        try {
+            owner.player.setYRot(0.0F);
+            owner.player.setXRot(0.0F);
+            Vec3 feet = owner.player.position();
+            touching.setPos(feet.add(0.0D, 0.0D, 0.6D));
+            target.setPos(feet.add(0.0D, 0.0D, 1.9D));
+            helper.assertTrue(level.addFreshEntity(touching) && level.addFreshEntity(target),
+                    "Fixture: both mobs must spawn");
+            sticker.launch(owner.player, owner.stand);
+            helper.assertTrue(level.addFreshEntity(sticker), "Fixture: the sticker was not added");
+            Vec3 start = sticker.position();
+            helper.assertTrue(touching.getBoundingBox().contains(start)
+                            && target.getBoundingBox().clip(start, start.add(sticker.getDeltaMovement())).isPresent(),
+                    "Fixture: the sticker must start inside the touching mob and cross the aimed target");
+
+            sticker.tick();
+
+            helper.assertTrue(sticker.mode() == KissStickerEntity.Mode.LIVING && sticker.attachedEntity() == target,
+                    "The sticker must attach to the aimed target. Attached to touching mob: "
+                            + (sticker.attachedEntity() == touching));
+            helper.assertTrue(KissTokenService.carriesToken(owner.player, t -> target.getUUID().equals(t.entityUuid()))
+                            && !KissTokenService.carriesToken(owner.player, t -> touching.getUUID().equals(t.entityUuid())),
+                    "Only the aimed target should grant a sticker token");
+        }
+        finally {
+            sticker.discard();
+            touching.discard();
+            target.discard();
+            owner.close();
+        }
+        helper.succeed();
+    }
+
+    // A sticker goes on within 8 blocks at size 1; the user's body size scales it.
+    @GameTest(template = "empty", templateNamespace = KissAddon.MOD_ID, batch = "kiss_sticker_size", timeoutTicks = 40)
+    public static void aStickerReachesByTheUsersBodySize(GameTestHelper helper) {
+        User owner = user(helper, "kiss-size");
+        try {
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                owner.player.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean near = stickerGoesOn(helper, owner, 6.5D);
+                boolean far = stickerGoesOn(helper, owner, 11.0D);
+                helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                        + " the sticker went on a zombie 6.5 blocks up: " + near + ", 11 blocks up: " + far);
+            }
+        }
+        finally {
+            owner.close();
+        }
+        helper.succeed();
+    }
+
+    private static boolean stickerGoesOn(GameTestHelper helper, User owner, double up) {
+        ServerLevel level = helper.getLevel();
+        Zombie target = EntityType.ZOMBIE.create(level);
+        target.setNoAi(true);
+        target.setNoGravity(true);
+        target.setPos(owner.player.position().add(0.0D, up, 0.0D));
+        helper.assertTrue(level.addFreshEntity(target), "Fixture: the zombie was not added");
+        KissService.attachFromAim(owner.player, owner.stand, new ActionTarget(target));
+        var stickers = level.getEntitiesOfClass(KissStickerEntity.class, target.getBoundingBox().inflate(2.0D),
+                sticker -> sticker.attachedEntity() == target);
+        stickers.forEach(KissStickerEntity::discard);
+        target.discard();
+        return !stickers.isEmpty();
     }
 
     private static boolean launch(KissBombEntity bomb, User user, Vec3 at, BlockPos block) {

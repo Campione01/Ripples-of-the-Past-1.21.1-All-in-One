@@ -1,0 +1,34 @@
+{
+  "rotp_d4c:sbr/spring_sight": {
+    "base": {
+      "duration_ticks": 1200,
+      "radius": 64,
+      "max_targets": 1
+    }
+  },
+  "rotp_d4c:sbr/companion_parts": {
+    "base": {
+      "duration_ticks": 300,
+      "max_parts": 10,
+      "max_targets": 1
+    }
+  },
+  "rotp_d4c:sbr/companion_direction": {
+    "base": {
+      "duration_ticks": 300,
+      "radius": 64,
+      "max_targets": 1
+    }
+  },
+  "rotp_d4c:sbr/restore_companion_blessings": {
+    "base": {
+      "max_targets": 1
+    }
+  },
+  "rotp_d4c:sbr/vessel_link": {
+    "base": {
+      "duration_ticks": 200,
+      "max_targets": 1
+    }
+  }
+}

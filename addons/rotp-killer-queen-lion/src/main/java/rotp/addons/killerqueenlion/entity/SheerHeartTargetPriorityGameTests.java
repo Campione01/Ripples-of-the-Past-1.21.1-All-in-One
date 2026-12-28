@@ -24,18 +24,23 @@ import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Husk;
+import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.killerqueenlion.KillerQueenGameTests;
 import rotp.addons.killerqueenlion.KillerQueenLionAddon;
 import rotp.addons.killerqueenlion.state.KillerQueenStateService;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
  * 1.16 SheerHeart target selectors: players (1), the owner's attacker and the owner's victim (2), monsters (3).
- * Nothing else is hunted unprovoked. Every fixture stays more than three blocks from the bomb, so it never swells.
+ * Cold fixtures stay beyond swelling range. Heat fixtures also check diversion and return to the donor goals.
  */
 @GameTestHolder(KillerQueenLionAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -273,6 +278,73 @@ public final class SheerHeartTargetPriorityGameTests {
             fixture.cleanup();
             throw failure;
         }
+    }
+
+    @GameTest(template = "empty", batch = "sha_burning_target", timeoutTicks = 60)
+    public static void burningZombieBeatsCoolPlayerAndYieldsToHotterCharge(GameTestHelper helper) {
+        Fixture fixture = Fixture.create(helper, "sha-fire-owner");
+        SheerHeartAttackEntity sheer = fixture.sheer;
+        ServerPlayer rival = fixture.player("sha-cool", 0.0D, -6.0D);
+        rival.setGameMode(GameType.SURVIVAL);
+        fixture.owner.setGameMode(GameType.SURVIVAL);
+        sheer.setTarget(rival);
+        Zombie zombie = EntityType.ZOMBIE.create(fixture.level);
+        helper.assertTrue(zombie != null, "Missing zombie");
+        fixture.place(zombie, 0.0D, 6.0D);
+        zombie.igniteForSeconds(10.0F);
+        helper.assertTrue(sheer.distanceToSqr(zombie) == sheer.distanceToSqr(rival)
+                        && Interplay.heatOf(zombie) > Interplay.heatOf(rival),
+                "The burning zombie and cool player must be equally distant");
+        Interplay.charge(fixture.owner, Element.FIRE, 3, 80, fixture.owner.getUUID());
+        Cow decoy = fixture.cow(7.0D, 0.0D);
+        helper.runAfterDelay(12, () -> {
+            helper.assertTrue(sheer.getTarget() == zombie,
+                    "The burning zombie did not divert the bomb from the player, or the bomb hunted its own user");
+            Interplay.charge(decoy, Element.FIRE, 3, 60, fixture.owner.getUUID());
+        });
+        helper.runAfterDelay(24, () -> {
+            helper.assertTrue(Interplay.heatOf(decoy) > Interplay.heatOf(zombie) && sheer.getTarget() == decoy,
+                    "A hotter FIRE charge did not win over a closer burning target");
+            fixture.cleanup();
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "sha_heat_decoy", timeoutTicks = 600)
+    public static void litCampfireDivertsBombUntilExtinguished(GameTestHelper helper) {
+        Fixture fixture = Fixture.create(helper, "sha-fire-pad");
+        SheerHeartAttackEntity sheer = fixture.sheer;
+        ServerPlayer rival = fixture.player("sha-decoy", 0.0D, -6.0D);
+        rival.setGameMode(GameType.SURVIVAL);
+        sheer.setTarget(rival);
+        BlockPos fire = sheer.blockPosition().south(3);
+        double startZ = sheer.getZ();
+        fixture.level.setBlockAndUpdate(fire, Blocks.CAMPFIRE.defaultBlockState().setValue(BlockStateProperties.LIT, true));
+        sheer.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.3D);
+        boolean[] diverted = { false };
+        helper.onEachTick(() -> {
+            if (fixture.finished) return;
+            if (!diverted[0]) {
+                if (sheer.swellTicks() > 0) {
+                    helper.assertTrue(sheer.getTarget() == null && sheer.getZ() > startZ,
+                            "The bomb must approach and arm at the campfire opposite the cool player");
+                    sheer.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0D);
+                    fixture.level.setBlockAndUpdate(fire, Blocks.CAMPFIRE.defaultBlockState()
+                            .setValue(BlockStateProperties.LIT, false));
+                    diverted[0] = true;
+                }
+                return;
+            }
+            helper.assertTrue(sheer.isAlive() && sheer.postExplosionIdleTicks() == 0,
+                    "The bomb detonated on an extinguished campfire");
+            if (sheer.getTarget() == rival && sheer.swellTicks() == 0) {
+                fixture.cleanup();
+                helper.succeed();
+            }
+        });
+        helper.runAfterDelay(580, () -> {
+            if (!fixture.finished) helper.fail(diverted[0] ? "Player targeting did not resume" : "Campfire ignored");
+        });
     }
 
     private static void next(int[] phase, int[] held, int[] waited) {

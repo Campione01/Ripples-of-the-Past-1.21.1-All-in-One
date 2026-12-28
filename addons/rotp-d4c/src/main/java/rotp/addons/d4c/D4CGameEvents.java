@@ -1,7 +1,9 @@
 package rotp.addons.d4c;
 
+import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.addons.d4c.item.D4CColtItem;
 import rotp.addons.d4c.travel.D4CDimensionTravelService;
 import rotp.addons.d4c.travel.D4CParallelTerrainMirror;
 
@@ -13,7 +15,6 @@ import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -25,7 +26,6 @@ import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
-import net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -35,7 +35,6 @@ import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import top.theillusivec4.curios.api.CuriosApi;
 
 @EventBusSubscriber(
         modid = D4CAddon.MOD_ID,
@@ -48,8 +47,9 @@ public final class D4CGameEvents {
             TimeStopLifecycleEvent.PreStart event) {
         TimeStopState.Instance instance = event.getInstance();
         Entity owner = event.getLevel().getEntity(instance.userId());
-        if (!(owner instanceof ServerPlayer player)
-                || !D4CCorpseService.hasHeartOrComplete(player)) {
+        if (!(owner instanceof LivingEntity holder)
+                || !(holder instanceof ServerPlayer) && !D4CCompanions.isCompanion(holder)
+                || !D4CCorpseService.hasHeartOrComplete(holder)) {
             return;
         }
 
@@ -70,17 +70,6 @@ public final class D4CGameEvents {
                 newTotalTicks));
     }
 
-    static boolean hasSaintCorpseHeart(ServerPlayer player) {
-        ItemStack heart = new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get());
-        if (player.getInventory().contains(heart)) {
-            return true;
-        }
-        return CuriosApi.getCuriosInventory(player)
-                .flatMap(handler -> handler.findFirstCurio(
-                        D4CAddon.SAINT_CORPSE_HEART.get()))
-                .isPresent();
-    }
-
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player) {
@@ -96,14 +85,6 @@ public final class D4CGameEvents {
             PlayerEvent.PlayerLoggedOutEvent event) {
         D4CPhase2BService.forgetSentMark(event.getEntity().getUUID());
         D4CPhase2BService.forgetMark(event.getEntity());
-    }
-
-    @SubscribeEvent
-    public static void onItemPickupAttempt(ItemEntityPickupEvent.Pre event) {
-        if (event.getPlayer() instanceof ServerPlayer player) {
-            D4CSaintCorpseAwakeningService.onPickupAttempt(
-                    player, event.getItemEntity());
-        }
     }
 
     @SubscribeEvent
@@ -229,6 +210,7 @@ public final class D4CGameEvents {
         D4CParallelTerrainMirror.tick();
         D4CCorpseFinderService.tickServer(event.getServer());
         D4CPhase2BService.tickMarks(event.getServer());
+        D4CColtItem.holdReloads(event.getServer());
     }
 
     // 1.16 am.onPlayerChangedDimension: overworld -> parallel copies
@@ -257,6 +239,12 @@ public final class D4CGameEvents {
         D4CCorpseService.modifyIncomingDamage(event);
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onDamagePre(
+            net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Pre event) {
+        D4CCorpseService.rescueLethalDamage(event);
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onMobEffectApplicable(
             MobEffectEvent.Applicable event) {
@@ -266,7 +254,9 @@ public final class D4CGameEvents {
                                 .getEffect()
                                 .value()
                                 .getCategory()
-                        == MobEffectCategory.HARMFUL)) {
+                        == MobEffectCategory.HARMFUL)
+                && !D4CCorpseService.crossesLoveTrain(
+                        event.getEntity(), event.getEffectSource())) {
             event.setResult(
                     MobEffectEvent.Applicable.Result.DO_NOT_APPLY);
         }
@@ -280,6 +270,7 @@ public final class D4CGameEvents {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLoveTrainHarmCrossed(MobEffectEvent.Added event) {
+        D4CCorpseService.keepCrossedEffect(event);
         D4CLoveTrainBreach.onEffectAdded(event);
     }
 
@@ -296,7 +287,9 @@ public final class D4CGameEvents {
             ExplosionEvent.Detonate event) {
         event.getAffectedEntities().removeIf(
                 entity -> entity instanceof LivingEntity living
-                        && living.hasEffect(D4CAddon.LOVE_TRAIN));
+                        && living.hasEffect(D4CAddon.LOVE_TRAIN)
+                        && !HitAnswerExemptions.isExempt(
+                                living, event.getExplosion().damageSource));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

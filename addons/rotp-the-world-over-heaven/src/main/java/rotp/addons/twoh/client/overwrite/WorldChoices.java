@@ -30,8 +30,6 @@ public final class WorldChoices {
     /** The world rules' entry in the corpse limits (the corpse-limits lane's corpse_limits/world_rules.json). */
     public static final String LIMITS = "world_rule";
 
-    private static final char EN_DASH = (char) 0x2013;
-
     /** A rule that needs a corpse value of its own: sanctuary, keep inventory, the sky fixed for good. */
     static final Map<String, String> RULE_FLAGS = Map.of("sanctuary", "sanctuary", "keep_inventory", "keep_inventory",
             "weather_hold", "lock_weather");
@@ -79,7 +77,7 @@ public final class WorldChoices {
 
     private WorldChoices() {}
 
-    /** The scopes a rule offers here: the four radii, the user's own Heaven while he is in it, the dimension, all. */
+    /** The scopes a rule offers here: the radii, the user's own Heaven while he is in it, the dimension, all. */
     public static List<ScopeChoice> scopes(RuleDef def, boolean insideOwnRealm) {
         List<ScopeChoice> out = new ArrayList<>();
         if (def.scopes().contains(Scope.RADIUS)) {
@@ -119,7 +117,7 @@ public final class WorldChoices {
         // a rule without options, and a typed number, take -1 alone on the wire (TwohWorldRuleOrder.fromWire)
         Integer number = def.integer() ? Integer.valueOf(def.initialInteger(view.currentValue(def.index()))) : null;
         return new Order(def.index(), def.options().isEmpty() || number != null ? -1 : 0, scope.scope(), form,
-                scope.radius(), number);
+                scope.radius(), number, def.preferredHoldSeconds());
     }
 
     /** The whole number a typed text stands for, or null when it is none (empty, a lone minus, beyond an int). */
@@ -141,11 +139,6 @@ public final class WorldChoices {
     /** Whether a typed rule has the number it is written with; any other rule is always whole. */
     public static boolean complete(RuleDef def, Order order) {
         return !def.integer() || order.integerValue() != null;
-    }
-
-    /** The bounds of a typed rule as the page shows them, "0 2013 64"; empty for any other rule. */
-    public static String bounds(RuleDef def) {
-        return def.integer() ? def.bounds().min() + " " + EN_DASH + " " + def.bounds().max() : "";
     }
 
     private static boolean flag(Map<String, Double> v, String key) {
@@ -268,15 +261,6 @@ public final class WorldChoices {
         return corpse(corpse, v -> v.getOrDefault("max_active", Double.POSITIVE_INFINITY) > own);
     }
 
-    /** The cap on rules at once the corpse sets now, or -1 for none. */
-    public static int countCap(@Nullable Limits corpse) {
-        if (corpse == null) {
-            return -1;
-        }
-        double cap = corpse.values().getOrDefault("max_active", Double.POSITIVE_INFINITY);
-        return CorpseCaps.unlimited(cap) ? -1 : (int) cap;
-    }
-
     /** Why this order cannot be written now, or null: the rule, its option, its scope, its form, the count. */
     @Nullable
     public static Component reason(RuleDef def, Order order, View view, @Nullable Limits corpse) {
@@ -294,19 +278,5 @@ public final class WorldChoices {
             why = countReason(view, corpse);
         }
         return why;
-    }
-
-    /**
-     * The note under a rule's price: only what cannot be seen on the page, that a whole dimension inscribed stays so for
-     * good (owner, 2026-11-27: notes that explain the rules go; the price already holds every factor). The weather or
-     * the time set once stays nowhere, so it has no such note.
-     */
-    public static List<Component> notes(RuleDef def, Order order) {
-        List<Component> out = new ArrayList<>();
-        if (order.scope() == Scope.DIMENSION && order.form() == Form.INSCRIBED
-                && !def.oneShotChange(order.scope(), order.form())) {
-            out.add(Component.translatable("gui.rotp_twoh.world.forever"));
-        }
-        return out;
     }
 }

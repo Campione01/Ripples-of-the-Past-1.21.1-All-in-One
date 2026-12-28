@@ -21,6 +21,7 @@ import rotp.addons.kingcrimson.epitaph.EpitaphEnd;
 import rotp.addons.kingcrimson.epitaph.EpitaphMode;
 import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipFates;
 import rotp.addons.kingcrimson.epitaph.EpitaphSessions;
+import rotp.core.api.time.TimeImmunities;
 
 /**
  * What the rest of the add-on, and other add-ons, may ask of Epitaph's predictions. Each answer costs one read of a
@@ -104,6 +105,11 @@ public final class EpitaphPredictions {
         }
         session.breakFor(player, cause);
         return true;
+    }
+
+    /** Epitaph of this user as the core's rules about who is exempt from a rewind hear of it: its window pulls back. */
+    public static TimeImmunities.Rewinder rewinder(ServerPlayer user) {
+        return new TimeImmunities.Rewinder(KingCrimsonAddon.id("epitaph"), user.getUUID());
     }
 
     /** Whether any prediction runs on this server. */

@@ -2,13 +2,11 @@ package rotp.addons.ger.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.item.ItemStack;
@@ -18,7 +16,6 @@ import net.minecraft.world.level.Explosion;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.level.ExplosionKnockbackEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -27,18 +24,16 @@ import rotp.addons.ger.ability.GerReturnToZeroAbility;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.state.GerRtzRewindService;
-import rotp.addons.ger.state.GerRtzRewindService.Result;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.stand.WorldStateExemptions;
 import rotp.core.api.stand.ZeroingAbilities;
 import rotp.core.api.stand.ZeroingEvent;
-import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.api.stand.ZeroingStartEvent;
 
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerC7GameTests {
     private static final String RTZ = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME;
-    private static final int MARK_RADIUS = GerMeleeGameTestScene.MARK_CHUNK_RADIUS;
 
     private GerC7GameTests() {}
 
@@ -48,14 +43,18 @@ public final class GerC7GameTests {
         new ZeroingSequence(helper).start();
     }
 
-    private record Observation(ZeroingEvent event, float health, boolean markConsumed) {}
+    private record Observation(ZeroingEvent event, float health, boolean over) {}
 
     private static final class ZeroingSequence extends Sequence {
+        private static final int WATCHED_TICKS = 8;
         private final Vec3 pressPosition;
         private final List<Observation> events = new ArrayList<>();
+        private final List<AABB> starts = new ArrayList<>();
         private Actor owner;
+        private GerRtzUses uses;
         private ChunkPos markChunk;
-        private int pressTick;
+        private boolean moved;
+        private int zeroedAt;
 
         ZeroingSequence(GameTestHelper helper) {
             super(helper, "c7/manual", 80);
@@ -66,49 +65,59 @@ public final class GerC7GameTests {
         @Override
         boolean step() {
             if (owner == null) {
-                owner = scene.actor();
+                owner = scene.listedActor();
+                uses = new GerRtzUses(scene, owner);
                 helper.assertTrue(ZeroingAbilities.isRegistered(owner.type().getId(), RTZ),
                         "GER's actual Return to Zero moveset entry is not registered for zeroing");
-                helper.assertTrue(!ZeroingAbilities.isRegistered(owner.type().getId(),
-                                GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_MARK_NAME),
-                        "The mark-setting ability was registered for zeroing");
                 helper.assertTrue(WorldStateExemptions.isExempt(owner.user())
                                 && WorldStateExemptions.isExempt(owner.stand()),
                         "The holder and the summoned Stand must both be exempt from world states");
+                scene.listen(ZeroingStartEvent.class, event -> {
+                    if (event.getUser() == owner.user()) starts.add(event.getRegion());
+                });
                 scene.listen(ZeroingEvent.class, event -> {
                     if (event.getUser() == owner.user()) {
                         events.add(new Observation(event, owner.user().getHealth(),
-                                !GerRtzRewindService.hasMark(owner.user())));
+                                !GerRtzRewindService.isRunning(owner.user())));
                     }
                 });
                 markChunk = owner.user().chunkPosition();
-                scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), MARK_RADIUS) == Result.SUCCESS,
-                        "the return mark is set");
                 return false;
             }
-            if (pressTick == 0) {
-                owner.user().teleportTo(pressPosition.x, pressPosition.y, pressPosition.z);
-                scene.premise(!owner.user().chunkPosition().equals(markChunk),
-                        "the user presses from a different chunk than the mark");
-                owner.user().setHealth(170);
-                pressTick = tick;
-                scene.press(owner, null, RTZ, RTZ, InputMethod.CLICK, GerMeleeGameTestScene.RMB);
+            if (!moved) {
+                if (uses.begun()) {
+                    helper.assertTrue(events.isEmpty(), "The first use posted a ZeroingEvent");
+                    owner.user().teleportTo(pressPosition.x, pressPosition.y, pressPosition.z);
+                    scene.premise(!owner.user().chunkPosition().equals(markChunk),
+                            "the user zeroes from a different chunk than that of the first use");
+                    owner.user().setHealth(170);
+                    moved = true;
+                }
                 return false;
             }
-            if (tick < pressTick + 8) {
+            if (!uses.zeroed()) {
                 return false;
             }
-            helper.assertTrue(events.size() == 1, "A committed rewind must post exactly one ZeroingEvent");
+            if (zeroedAt == 0) {
+                zeroedAt = tick;
+            }
+            if (tick < zeroedAt + WATCHED_TICKS) {
+                return false;
+            }
+            helper.assertTrue(events.size() == 1, "A zero must post exactly one ZeroingEvent, not " + events.size());
             Observation observed = events.getFirst();
+            int radius = GerReturnToZeroAbility.CHUNK_RADIUS;
             AABB expected = new AABB(
-                    (markChunk.x - MARK_RADIUS) * 16, scene.level.getMinBuildHeight(),
-                    (markChunk.z - MARK_RADIUS) * 16, (markChunk.x + MARK_RADIUS + 1) * 16,
-                    scene.level.getMaxBuildHeight(), (markChunk.z + MARK_RADIUS + 1) * 16);
+                    (markChunk.x - radius) * 16, scene.level.getMinBuildHeight(),
+                    (markChunk.z - radius) * 16, (markChunk.x + radius + 1) * 16,
+                    scene.level.getMaxBuildHeight(), (markChunk.z + radius + 1) * 16);
+            helper.assertTrue(starts.equals(List.of(expected)),
+                    "ZeroingStartEvent did not cover exactly the chunks of the first use");
             helper.assertTrue(observed.event().getLevel() == scene.level && observed.event().getRegion().equals(expected),
-                    "ZeroingEvent did not carry the level and exact rewind mark region");
+                    "ZeroingEvent did not carry the level and exactly the chunks of the first use");
             helper.assertTrue(!observed.event().isAutomatic(), "A press posted a ZeroingEvent that is automatic");
-            helper.assertTrue(observed.health() == 200 && observed.markConsumed(),
-                    "The listener ran before the restored health and consumed mark were visible");
+            helper.assertTrue(observed.health() == 200 && observed.over(),
+                    "The listener ran before the restored health and the end of Return to Zero were visible");
             return true;
         }
     }
@@ -116,62 +125,53 @@ public final class GerC7GameTests {
     @GameTest(template = "empty", timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 150,
             batch = "ger_c7_refused")
     public static void gerRefusedZeroingPostsNothing(GameTestHelper helper) {
-        new Sequence(helper, "c7/refused", 100) {
+        new Sequence(helper, "c7/refused", 150) {
             private Actor owner;
-            private Cow fallen;
+            private GerRtzUses uses;
             private int eventCount;
-            private boolean refuseJoin;
+            private GerReturnBlocker blocker;
+            private boolean failed;
 
             @Override
             boolean step() {
                 if (owner == null) {
                     owner = scene.actor();
+                    uses = new GerRtzUses(scene, owner);
                     scene.listen(ZeroingEvent.class, event -> {
                         if (event.getUser() == owner.user()) {
                             eventCount++;
                         }
                     });
-                    GerReturnToZeroAbility ability = (GerReturnToZeroAbility) owner.power().getAbility(RTZ);
-                    helper.assertTrue(!ability.checkConditions(owner.power()).isPositive()
-                                    && rewind() == Result.NO_MARK && eventCount == 0,
-                            "A no-mark Return to Zero was admitted or posted an event");
-                    fallen = EntityType.COW.create(scene.level);
-                    fallen.setUUID(UUID.fromString("ffffffff-ffff-ffff-ffff-fffffffffffe"));
-                    fallen.setNoAi(true);
-                    scene.add(fallen, scene.origin.add(2, 0, 2));
-                    scene.listen(EntityJoinLevelEvent.class, event -> {
-                        if (refuseJoin && event.getEntity().getUUID().equals(fallen.getUUID())) {
-                            event.setCanceled(true);
-                        }
-                    });
-                    scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), MARK_RADIUS)
-                                    == Result.SUCCESS,
-                            "the return mark is set before the cow dies");
-                    scene.premise(fallen.hurt(fallen.damageSources().generic(), 1000), "the cow dies");
+                    blocker = new GerReturnBlocker(scene,
+                            scene.listedClient(scene.origin.add(2, 0, 2)).player().getUUID());
+                    blocker.arm();
                     return false;
                 }
-                if (scene.level.getEntity(fallen.getUUID()) != null) {
+                if (!failed) {
+                    if (!uses.over()) {
+                        return false;
+                    }
+                    failed = true;
+                    scene.premise(blocker.hasFailedAReturn(),
+                            "the zero failed as the other player was put back: "
+                                    + GerRtzRewindService.lastRefusalForTests());
+                    helper.assertTrue(eventCount == 0
+                                    && owner.power().getStamina() == owner.power().getMaxStamina()
+                                    && owner.power().getAbilityCooldown(RTZ) == 0,
+                            "A zero that failed posted zeroing, or took stamina or time for it");
+                    GerRtzTimeStatesGameTests.releaseReturnToZero(owner);
+                    uses = new GerRtzUses(scene, owner);
                     return false;
                 }
-                float stamina = owner.power().getStamina();
-                refuseJoin = true;
-                Result failed = rewind();
-                refuseJoin = false;
-                scene.premise(failed == Result.COMMIT_FAILED,
-                        "the cancelled revival makes commit fail: " + GerRtzRewindService.lastRefusalForTests());
-                helper.assertTrue(eventCount == 0 && GerRtzRewindService.hasMark(owner.user())
-                                && owner.power().getStamina() == stamina,
-                        "A failed commit posted zeroing, spent the mark, or lost stamina");
-                scene.premise(rewind() == Result.SUCCESS, "retrying the same mark succeeds");
-                scene.owned.add(scene.level.getEntity(fallen.getUUID()));
-                helper.assertTrue(rewind() == Result.FORCE_CLOSED && eventCount == 1,
-                        "Closing the successful presentation posted another event");
+                if (!uses.zeroed()) {
+                    return false;
+                }
+                helper.assertTrue(eventCount == 1, "The zero after the failed one posted " + eventCount + " events");
+                GerRtzTimeStatesGameTests.releaseReturnToZero(owner);
+                helper.assertTrue(GerRtzTimeStatesGameTests.pressReturnToZero(scene, owner)
+                                && !GerRtzRewindService.hasActivePresentation(owner.user()) && eventCount == 1,
+                        "The press that closes the presentation did not, or posted another event");
                 return true;
-            }
-
-            private Result rewind() {
-                return GerRtzRewindService.rewind(scene.level, owner.user(), owner.stand(), owner.power(),
-                        GerReturnToZeroAbility.STAMINA_COST);
             }
         }.start();
     }
@@ -221,7 +221,15 @@ public final class GerC7GameTests {
                         "An ordinary explosion still pushed after a hit was answered");
                 helper.assertTrue(knockback(attacker, push).equals(push),
                         "The exempt explosion's knockback was answered");
+                blockedKnockback(ordinary, push);
                 return true;
+            }
+
+            private void blockedKnockback(Cow source, Vec3 push) {
+                try (var ignored = GerBlockedDimension.block(scene.level)) {
+                    helper.assertTrue(knockback(source, push).equals(push),
+                            "A same-tick answer outside the blocked dimension suppressed knockback inside it");
+                }
             }
 
             private Vec3 knockback(Cow source, Vec3 push) {

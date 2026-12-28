@@ -24,7 +24,9 @@ public record KhnumDisguiseState(
         DisguiseMode mode,
         Optional<ResourceLocation> entityId,
         Optional<UUID> playerId,
-        String playerName) {
+        String playerName,
+        String skinTextures,
+        String skinSignature) {
     public static final KhnumDisguiseState NONE =
             new KhnumDisguiseState(
                     DisguiseMode.NONE,
@@ -43,12 +45,23 @@ public record KhnumDisguiseState(
                     KhnumDisguiseState::playerId,
                     ByteBufCodecs.STRING_UTF8,
                     KhnumDisguiseState::playerName,
-                    (id, entityId, playerId, playerName) ->
+                    ByteBufCodecs.STRING_UTF8,
+                    KhnumDisguiseState::skinTextures,
+                    ByteBufCodecs.STRING_UTF8,
+                    KhnumDisguiseState::skinSignature,
+                    (id, entityId, playerId, playerName, textures, signature) ->
                             new KhnumDisguiseState(
                                     DisguiseMode.byId(id),
                                     entityId,
                                     playerId,
-                                    playerName));
+                                    playerName,
+                                    textures,
+                                    signature));
+
+    public KhnumDisguiseState(DisguiseMode mode, Optional<ResourceLocation> entityId,
+            Optional<UUID> playerId, String playerName) {
+        this(mode, entityId, playerId, playerName, "", "");
+    }
 
     public static KhnumDisguiseState of(@Nullable LivingEntity user) {
         KhnumDisguiseState state = user != null

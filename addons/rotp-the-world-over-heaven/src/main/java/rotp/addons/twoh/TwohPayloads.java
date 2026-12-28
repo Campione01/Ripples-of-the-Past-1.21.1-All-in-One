@@ -6,27 +6,29 @@ import java.util.Set;
 import java.util.Map;
 import java.util.WeakHashMap;
 
-import javax.annotation.Nullable;
-
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.levelgen.RandomSupport;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.OnDatapackSyncEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import rotp.addons.twoh.net.*;
 import rotp.addons.twoh.blackhole.BlackHoleRuntime;
+import rotp.addons.twoh.overwrite.FormTrials;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
+import rotp.addons.twoh.overwrite.OverwriteEntityCatalogue;
 import rotp.addons.twoh.overwrite.conversion.abilities.MorphAbilityService;
 import rotp.addons.twoh.overwrite.limits.CorpseLimitsPayload;
 import rotp.addons.twoh.timeflow.TimeFlowPayloads;
 
 public final class TwohPayloads {
-    private static final double OVERWRITE_FX_RANGE_SQR = 64 * 64;
+    static final double OVERWRITE_FX_RANGE_SQR = 64 * 64;
 
     private static final Map<Connection, OverwriteListPayload.Receiver> LISTS = new WeakHashMap<>();
 
@@ -34,14 +36,14 @@ public final class TwohPayloads {
 
     static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
-        registrar.versioned("3").playToClient(OverwriteListPayload.TYPE, OverwriteListPayload.STREAM_CODEC, (part, context) -> {
+        registrar.versioned("24").playToClient(OverwriteListPayload.TYPE, OverwriteListPayload.STREAM_CODEC, (part, context) -> {
             var receiver = LISTS.computeIfAbsent(context.connection(), ignored -> new OverwriteListPayload.Receiver());
             var payload = receiver.accept(part);
             if (payload != null) dispatchList(payload);
         });
-        registrar.versioned("2").playToClient(SoulEnergyPayload.TYPE, SoulEnergyPayload.STREAM_CODEC,
+        registrar.versioned("3").playToClient(SoulEnergyPayload.TYPE, SoulEnergyPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().soulEnergy(payload));
-        registrar.playToClient(AscensionFxPayload.TYPE, AscensionFxPayload.STREAM_CODEC,
+        registrar.versioned("2").playToClient(AscensionFxPayload.TYPE, AscensionFxPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().ascensionFx(payload));
         registrar.playToClient(DiaryCuePayload.TYPE, DiaryCuePayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().diaryCue(payload));
@@ -49,11 +51,13 @@ public final class TwohPayloads {
                 (payload, context) -> TwohClientHooks.get().diaryStatus(payload));
         registrar.versioned("3").playToClient(CorpsePowerPayload.TYPE, CorpsePowerPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().corpsePower(payload));
+        registrar.playToClient(MayAbsorbPayload.TYPE, MayAbsorbPayload.STREAM_CODEC,
+                (payload, context) -> CorpsePower.acceptAvailability(context.player(), payload.available()));
         registrar.playToClient(StandFullPowerPayload.TYPE, StandFullPowerPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().standFullPower(payload));
-        registrar.playToClient(TimeImmunityPayload.TYPE, TimeImmunityPayload.STREAM_CODEC,
-                (payload, context) -> TwohClientHooks.get().timeImmunity(payload));
 
+        registrar.versioned("2").playToClient(AnnihilationPayload.TYPE, AnnihilationPayload.STREAM_CODEC,
+                (payload, context) -> TwohClientHooks.get().annihilation(payload));
         registrar.versioned("2").playToClient(ArmamentPayload.TYPE, ArmamentPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().armament(payload));
         registrar.playToClient(TrueHitPayload.TYPE, TrueHitPayload.STREAM_CODEC,
@@ -95,13 +99,17 @@ public final class TwohPayloads {
                 (payload, context) -> TwohClientHooks.get().projectileStasis(payload));
         overwrite.versioned("5").playToClient(CorpseLimitsPayload.TYPE, CorpseLimitsPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().corpseLimits(payload));
-        overwrite.playToClient(RaceOverwritePayloads.Status.TYPE, RaceOverwritePayloads.Status.STREAM_CODEC,
+        overwrite.versioned("5").playToClient(RaceOverwritePayloads.Status.TYPE, RaceOverwritePayloads.Status.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().raceStatus(payload));
-        overwrite.versioned("race-details-2").playToClient(RaceOverwritePayloads.Details.TYPE, RaceOverwritePayloads.Details.STREAM_CODEC,
+        overwrite.versioned("race-details-3").playToClient(RaceOverwritePayloads.Details.TYPE, RaceOverwritePayloads.Details.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().raceDetails(payload));
-        overwrite.playToServer(RaceOverwritePayloads.Request.TYPE, RaceOverwritePayloads.Request.STREAM_CODEC,
+        overwrite.versioned("6").playToServer(RaceOverwritePayloads.Request.TYPE, RaceOverwritePayloads.Request.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
+                    if (context.player() instanceof ServerPlayer player && (switch (payload.action()) {
+                        case VIEW, PREVIEW -> TwohOverwriteSession.acceptQuestion(player, payload.nonce());
+                        case ARM -> TwohOverwriteSession.acceptWrite(player, payload);
+                        case DISARM, DISCARD -> TwohOverwriteSession.acceptRequest(player, payload.nonce());
+                    })) {
                         TwohRaceRuntime.request(player, payload);
                     }
                 });
@@ -110,59 +118,77 @@ public final class TwohPayloads {
         registrar.versioned(BlackHoleDebrisPayload.NETWORK_VERSION).optional()
                 .playToClient(BlackHoleDebrisPayload.TYPE, BlackHoleDebrisPayload.STREAM_CODEC,
                         (payload, context) -> TwohClientHooks.get().blackHoleDebris(payload));
-        overwrite.versioned("5").playToClient(TouchMarksV2Payload.TYPE, TouchMarksV2Payload.STREAM_CODEC,
+        overwrite.versioned("6").playToClient(TouchMarksV2Payload.TYPE, TouchMarksV2Payload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().touchMarks(payload));
-        overwrite.versioned("7").playToClient(OverwriteChargeV2Payload.TYPE, OverwriteChargeV2Payload.STREAM_CODEC,
+        overwrite.versioned("17").playToClient(OverwriteChargeV2Payload.TYPE, OverwriteChargeV2Payload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwriteCharge(payload));
-        var quotes = registrar.versioned("1").optional();
-        quotes.versioned("2").playToServer(OverwriteQuotes.Request.TYPE, OverwriteQuotes.Request.STREAM_CODEC, (payload, context) -> {
+        var quotes = registrar.versioned("7").optional();
+        quotes.playToServer(OverwriteQuotes.Request.TYPE, OverwriteQuotes.Request.STREAM_CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player && player.connection != null
                     && player.connection.hasChannel(OverwriteQuotes.Reply.TYPE)
-                    && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
-                TwohOverwriteRuntime.quoteOperations(player, payload);
+                    && TwohOverwriteSession.acceptQuestion(player, payload.nonce())) {
+                TwohOverwriteChecks.quoteOperations(player, payload);
             }
         });
-        quotes.playToClient(OverwriteQuotes.Reply.TYPE, OverwriteQuotes.Reply.STREAM_CODEC,
+        quotes.versioned("11").playToClient(OverwriteQuotes.Reply.TYPE, OverwriteQuotes.Reply.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwriteQuotes(payload));
+        var cells = registrar.versioned("2").optional();
+        cells.playToServer(OverwriteCellPayloads.Watch.TYPE, OverwriteCellPayloads.Watch.STREAM_CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player) TwohOverwriteSession.watchCells(player, payload);
+        });
+        cells.versioned("4").playToClient(OverwriteCellPayloads.Held.TYPE, OverwriteCellPayloads.Held.STREAM_CODEC,
+                (payload, context) -> TwohClientHooks.get().overwriteCells(payload));
         var attributes = registrar.versioned("1").optional();
         attributes.playToServer(AttributeEditorPayloads.Query.TYPE, AttributeEditorPayloads.Query.STREAM_CODEC, (payload, context) -> {
             if (context.player() instanceof ServerPlayer player
                     && AttributeEditorPayloads.negotiated(player, AttributeEditorPayloads.Catalogue.TYPE)
-                    && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
-                TwohOverwriteRuntime.queryAttributes(player, payload);
+                    && TwohOverwriteSession.acceptQuestion(player, payload.nonce())) {
+                TwohOverwriteSession.queryAttributes(player, payload);
             }
         });
-        attributes.playToClient(AttributeEditorPayloads.Catalogue.TYPE, AttributeEditorPayloads.Catalogue.STREAM_CODEC,
+        attributes.versioned("2").playToClient(AttributeEditorPayloads.Catalogue.TYPE, AttributeEditorPayloads.Catalogue.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwriteAttributeCatalogue(payload));
         attributes.playToClient(AttributeEditorPayloads.Change.TYPE, AttributeEditorPayloads.Change.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwriteAttributeChange(payload));
+        var past = registrar.versioned("1").optional();
+        past.playToServer(PastPayloads.Query.TYPE, PastPayloads.Query.STREAM_CODEC, (payload, context) -> {
+            if (context.player() instanceof ServerPlayer player
+                    && AttributeEditorPayloads.negotiated(player, PastPayloads.Past.TYPE)
+                    && TwohOverwriteSession.acceptQuestion(player, payload.nonce())) {
+                TwohOverwriteSession.queryPast(player, payload);
+            }
+        });
+        past.playToClient(PastPayloads.Past.TYPE, PastPayloads.Past.STREAM_CODEC,
+                (payload, context) -> TwohClientHooks.get().overwritePast(payload));
         registrar.versioned(rotp.addons.twoh.net.IndividualTimePayload.NETWORK_VERSION).optional()
                 .playToClient(rotp.addons.twoh.net.IndividualTimePayload.TYPE,
                         rotp.addons.twoh.net.IndividualTimePayload.STREAM_CODEC,
                         (payload, context) -> TwohClientHooks.get().individualTimeState(payload));
         var wire = registrar.versioned("5");
-        wire.versioned("7").playToClient(OverwriteDefsPayload.TYPE, OverwriteDefsPayload.STREAM_CODEC,
+        wire.versioned("18").playToClient(OverwriteDefsPayload.TYPE, OverwriteDefsPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwriteDefs(payload));
+        overwrite.versioned("1").playToClient(FormKindsPayload.TYPE, FormKindsPayload.STREAM_CODEC,
+                (payload, context) -> TwohClientHooks.get().formKinds(payload));
         overwrite.playToClient(ScarcityPayload.TYPE, ScarcityPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().scarcity(payload));
-        wire.versioned("14").playToClient(OverwritePagePayload.TYPE, OverwritePagePayload.STREAM_CODEC,
+        wire.versioned("33").playToClient(OverwritePagePayload.TYPE, OverwritePagePayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwritePage(payload));
         overwrite.playToClient(OverwriteCreatablePayload.TYPE, OverwriteCreatablePayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwriteCreatable(payload));
-        wire.versioned("15").playToClient(OverwritePageUpdatePayload.TYPE, OverwritePageUpdatePayload.STREAM_CODEC,
+        wire.versioned("33").playToClient(OverwritePageUpdatePayload.TYPE, OverwritePageUpdatePayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwritePageUpdate(payload));
-        wire.versioned("7").playToClient(WorldZonesPayload.TYPE, WorldZonesPayload.STREAM_CODEC,
+        wire.versioned("9").playToClient(WorldZonesPayload.TYPE, WorldZonesPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().worldZones(payload));
-        overwrite.versioned("7").playToClient(OverwriteArmedPayload.TYPE, OverwriteArmedPayload.STREAM_CODEC,
+        overwrite.versioned("18").playToClient(OverwriteArmedPayload.TYPE, OverwriteArmedPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwriteArmed(payload));
-        overwrite.versioned("6").playToClient(OverwriteFxPayload.TYPE, OverwriteFxPayload.STREAM_CODEC,
+        overwrite.versioned("9").playToClient(OverwriteFxPayload.TYPE, OverwriteFxPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwriteFx(payload));
-        overwrite.playToClient(InitialMarkFxPayload.TYPE, InitialMarkFxPayload.STREAM_CODEC,
+        overwrite.versioned("1").playToClient(SelfOverwritePayload.TYPE, SelfOverwritePayload.STREAM_CODEC,
+                (payload, context) -> TwohClientHooks.get().selfOverwrite(payload));
+        overwrite.versioned("5").playToClient(InitialMarkFxPayload.TYPE, InitialMarkFxPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().initialMarkFx(payload));
-        wire.versioned("9").playToClient(OverwritesPayload.TYPE, OverwritesPayload.STREAM_CODEC,
+        wire.versioned("13").playToClient(OverwritesPayload.TYPE, OverwritesPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwrites(payload));
-        overwrite.playToClient(TwohOvertimePayload.TYPE, TwohOvertimePayload.STREAM_CODEC,
-                (payload, context) -> TwohClientHooks.get().overtime(payload));
         overwrite.playToClient(AuraArmorPayload.TYPE, AuraArmorPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().auraArmor(payload));
         var seamless = registrar.optional();
@@ -178,108 +204,119 @@ public final class TwohPayloads {
                 rotp.addons.twoh.worldrules.WorldRuleEnvironmentPayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().worldEnvironment(payload));
 
-        var timeFlow = registrar.versioned("time-flow-3").optional();
-        timeFlow.playToClient(TimeFlowPayloads.StatePart.TYPE, TimeFlowPayloads.StatePart.STREAM_CODEC,
+        var timeFlow = registrar.versioned("time-flow-6").optional();
+        timeFlow.versioned("time-flow-7").playToClient(TimeFlowPayloads.StatePart.TYPE, TimeFlowPayloads.StatePart.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().timeFlow(payload));
         timeFlow.playToServer(TimeFlowPayloads.Edit.TYPE, TimeFlowPayloads.Edit.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
-                        TwohOverwriteRuntime.editTimeFlow(player, payload);
+                    if (context.player() instanceof ServerPlayer player
+                            && (payload.purpose() == TimeFlowPayloads.Purpose.PREVIEW
+                                    ? TwohOverwriteSession.acceptQuestion(player, payload.nonce())
+                                    : TwohOverwriteSession.acceptRequest(player, payload.nonce()))) {
+                        TwohOverwriteSession.editTimeFlow(player, payload);
                     }
                 });
         timeFlow.playToServer(TimeFlowPayloads.Stop.TYPE, TimeFlowPayloads.Stop.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
-                        TwohOverwriteRuntime.stopTimeFlow(player, payload);
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptRequest(player, payload.nonce())) {
+                        TwohOverwriteSession.stopTimeFlow(player, payload);
                     }
                 });
 
-        wire.versioned("6").playToServer(OverwriteClientPayloads.Arm.TYPE, OverwriteClientPayloads.Arm.STREAM_CODEC,
+        wire.versioned("13").playToServer(OverwriteClientPayloads.Arm.TYPE, OverwriteClientPayloads.Arm.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
-                        TwohOverwriteRuntime.arm(player, payload);
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptWrite(player, payload)) {
+                        TwohOverwriteWrites.arm(player, payload);
                     }
                 });
         wire.playToServer(OverwriteZoneStopPayload.TYPE, OverwriteZoneStopPayload.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
-                        TwohOverwriteRuntime.stopWorldRule(player, payload);
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptRequest(player, payload.nonce())) {
+                        TwohOverwriteSession.stopWorldRule(player, payload);
                     }
                 });
         overwrite.playToServer(OverwriteClientPayloads.MarkForget.TYPE, OverwriteClientPayloads.MarkForget.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
-                        TwohOverwriteRuntime.forget(player, payload);
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptRequest(player, payload.nonce())) {
+                        TwohOverwriteSession.forget(player, payload);
                     }
                 });
         overwrite.playToServer(OverwriteClientPayloads.Favorite.TYPE, OverwriteClientPayloads.Favorite.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player, payload.nonce())) {
-                        TwohOverwriteRuntime.favorite(player, payload);
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptRequest(player, payload.nonce())) {
+                        TwohOverwriteSession.favorite(player, payload);
                     }
                 });
         overwrite.playToServer(OverwriteClientPayloads.PresetPick.TYPE, OverwriteClientPayloads.PresetPick.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player)) {
-                        TwohOverwriteRuntime.pick(player, payload);
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptRequest(player)) {
+                        TwohOverwriteSession.pick(player, payload);
                     }
                 });
+        var press = registrar.versioned("1");
+        press.playToServer(OverwriteClientPayloads.Press.TYPE, OverwriteClientPayloads.Press.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptRequest(player)) {
+                        TwohOverwriteInputs.press(player, payload.asPress());
+                    }
+                });
+        press.playToServer(OverwriteClientPayloads.SlotPricesAsk.TYPE, OverwriteClientPayloads.SlotPricesAsk.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptQuestion(player)) {
+                        TwohOverwriteChecks.slotPrices(player, payload);
+                    }
+                });
+        press.playToServer(OverwriteClientPayloads.PageRest.TYPE, OverwriteClientPayloads.PageRest.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        TwohOverwriteSession.pageRest(player);
+                    }
+                });
+        press.versioned("2").playToClient(SlotPricesPayload.TYPE, SlotPricesPayload.STREAM_CODEC,
+                (payload, context) -> TwohClientHooks.get().slotPrices(payload));
         overwrite.playToServer(OverwriteClientPayloads.EndProcess.TYPE, OverwriteClientPayloads.EndProcess.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player)) {
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptRequest(player)) {
                         if (payload.processId() == TwohTimeStop.runningProcessId(player)) {
                             TwohTimeStop.endOvertime(player);
                         } else if (payload.processId() == BlackHoleRuntime.processId(player)) {
                             BlackHoleRuntime.collapse(player);
-                        } else {
-                            if (!TwohInviolability.end(player, payload.processId())
-                                    && !TwohFistErasure.end(player, payload.processId())) {
-                                TwohOverwriteRuntime.restoreOwn(player, payload.processId());
-                            }
+                        } else if (!TwohSelfOverwrites.end(player, payload.processId())) {
+                            TwohOverwriteRuntime.restoreOwn(player, payload.processId());
                         }
                     }
                 });
         overwrite.playToServer(OverwriteClientPayloads.PageClose.TYPE, OverwriteClientPayloads.PageClose.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player)) {
-                        TwohOverwriteRuntime.close(player, payload);
+                    if (context.player() instanceof ServerPlayer player) {
+                        TwohOverwriteSession.close(player, payload);
                     }
                 });
         registrar.playToServer(OverwriteClientPayloads.PageRenew.TYPE, OverwriteClientPayloads.PageRenew.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {
-                        TwohOverwriteRuntime.renewPage(player, payload);
+                        TwohOverwriteSession.renewPage(player, payload);
                     }
                 });
-        overwrite.playToServer(OverwriteClientPayloads.Prefs.TYPE, OverwriteClientPayloads.Prefs.STREAM_CODEC,
+        overwrite.versioned("5").playToServer(OverwriteClientPayloads.Prefs.TYPE, OverwriteClientPayloads.Prefs.STREAM_CODEC,
                 (payload, context) -> {
-                    if (context.player() instanceof ServerPlayer player && TwohOverwriteRuntime.acceptRequest(player)) {
-                        TwohOverwriteRuntime.setMarksEnabled(player, payload.marksEnabled());
-                        TwohOvertimePreferences.update(player, payload.autoOvertime(), payload.autoRealmOvertime(),
-                                payload.realmPermanent());
+                    if (context.player() instanceof ServerPlayer player && TwohOverwriteSession.acceptRequest(player)) {
+                        TwohOverwriteSession.setMarksEnabled(player, payload.marksEnabled());
+                        TwohOvertimePreferences.update(player, payload.autoOvertime(), payload.autoRealmOvertime());
                     }
                 });
-        overwrite.optional().playToClient(OverwritePrefsStatePayload.TYPE, OverwritePrefsStatePayload.STREAM_CODEC,
+        registrar.versioned("1").playToServer(OverwriteClientPayloads.SetHold.TYPE, OverwriteClientPayloads.SetHold.STREAM_CODEC,
+                (payload, context) -> {
+                    if (context.player() instanceof ServerPlayer player) {
+                        TwohOverwriteSession.setHold(player, payload);
+                    }
+                });
+        overwrite.versioned("6").optional().playToClient(OverwritePrefsStatePayload.TYPE, OverwritePrefsStatePayload.STREAM_CODEC,
                 (payload, context) -> TwohClientHooks.get().overwritePrefsState(payload));
     }
 
-    public static void sendSoul(ServerPlayer player, long value, long delta) {
-        sendSoul(player, value, delta, null);
-    }
-
-    static void sendSoul(ServerPlayer player, long value, long delta, @Nullable TwohTimeStop.Drain purchase) {
-        var drain = purchase != null ? purchase : TwohTimeStop.currentDrain(player);
-        long rate = addDrain(drain.perSecond(), BlackHoleRuntime.drainPerSecond(player));
-        rate = addDrain(rate, TwohFistErasure.drainPerSecond(player));
-        send(player, new SoulEnergyPayload(value, delta, rate, drain.ticksToDoubling()));
-    }
-
-    private static long addDrain(long left, long right) {
-        return right > Long.MAX_VALUE - left ? Long.MAX_VALUE : left + right;
-    }
-
-    static void sendOvertime(ServerPlayer player, TwohOvertimePayload payload) {
-        send(player, payload);
+    static void sendSoul(ServerPlayer player, long value, long delta) {
+        send(player, new SoulEnergyPayload(value, delta));
     }
 
     static void send(ServerPlayer player, CustomPacketPayload payload) {
@@ -292,6 +329,9 @@ public final class TwohPayloads {
     private static void dispatchList(CustomPacketPayload payload) {
         var hooks = TwohClientHooks.get();
         switch (payload) {
+            case OverwriteDefsPayload definitions -> hooks.overwriteDefs(definitions);
+            case OverwriteQuotes.Reply quotes -> hooks.overwriteQuotes(quotes);
+            case OverwritePrefsStatePayload prefs -> hooks.overwritePrefsState(prefs);
             case OverwritePagePayload open -> hooks.overwritePage(open);
             case OverwritePageUpdatePayload update -> hooks.overwritePageUpdate(update);
             case OverwritesPayload ledger -> hooks.overwrites(ledger);
@@ -324,11 +364,13 @@ public final class TwohPayloads {
         }
     }
 
+    /** A new mark's cracks: one payload, with a seed of its own, to the caster and everyone tracking the target. */
     public static void initialMark(ServerPlayer caster, LivingEntity target, Vec3 hitPosition) {
         var recipients = new LinkedHashSet<ServerPlayer>();
         recipients.add(caster);
         addTrackingPlayers(caster.serverLevel(), target, recipients);
-        var payload = new InitialMarkFxPayload(caster.getId(), target.getId(), hitPosition);
+        var payload = new InitialMarkFxPayload(caster.getId(), target.getId(), hitPosition,
+                RandomSupport.generateUniqueSeed());
         recipients.forEach(player -> send(player, payload));
     }
 
@@ -349,14 +391,19 @@ public final class TwohPayloads {
 
     static void syncDefinitions(OnDatapackSyncEvent event) {
         boolean reloaded = event.getPlayer() == null;
-        if (reloaded) rotp.addons.twoh.worldrules.WorldRuleCatalog.commitReload();
         var server = event.getPlayerList().getServer();
+        if (reloaded) {
+            OverwriteDefinitions.commitReload();
+            TwohItemScarcity.reloaded(server);
+            rotp.addons.twoh.worldrules.WorldRuleCatalog.commitReload();
+        }
         var payload = definitionsPayload(server);
-        var scarcity = TwohItemScarcity.payload(server);
+        var kinds = formKinds(server);
         var players = event.getRelevantPlayers().toList();
         players.forEach(player -> {
             send(player, payload);
-            send(player, scarcity);
+            send(player, kinds);
+            TwohItemScarcity.sendWhenReady(player);
             if (TheWorldOverHeavenAddon.isTwoh(player)) {
                 send(player, CorpseLimitsPayload.forPlayer(player));
             }
@@ -374,26 +421,37 @@ public final class TwohPayloads {
     private static void finishWorldRuleSync(net.minecraft.server.MinecraftServer server, List<ServerPlayer> players) {
         rotp.addons.twoh.worldrules.TwohWorldRules.reconcileGamerules(server);
         rotp.addons.twoh.worldrules.TwohWorldRules.resync(server);
-        players.forEach(TwohOverwriteRuntime::worldCatalogueChanged);
+        players.forEach(TwohOverwriteSession::worldCatalogueChanged);
     }
 
     private static OverwriteDefsPayload definitionsPayload(net.minecraft.server.MinecraftServer server) {
         var definitions = OverwriteDefinitions.current();
-        var excluded = rotp.addons.twoh.overwrite.OverwriteEntityCatalogue.excludedKinds(server.overworld());
         return new OverwriteDefsPayload(definitions.operations(), rotp.addons.twoh.worldrules.WorldRuleViews.definitions(),
-                definitions.tuning(),
-                TwohOverwriteView.rules(), new OverwriteWire.ForbiddenForms(List.of(), List.of(), excluded),
+                TwohOverwriteView.rules(),
                 rotp.addons.twoh.worldrules.WorldRuleViews.priceDefinitions(),
                 TwohItemWireViews.rules(), rotp.addons.twoh.worldrules.WorldRuleCatalog.revision());
     }
 
-    static void syncOverwrites(ServerPlayer player) {
-        var states = rotp.addons.twoh.overwrite.OverwriteStates.records(player).stream().map(state ->
-                new OverwriteWire.StateOnSelf(state.operation(), state.authorName())).toList();
-        send(player, new OverwritesPayload(TwohOverwriteView.authored(player), states, TwohOverwriteView.processes(player)));
+    static void syncFormKinds(net.minecraft.server.MinecraftServer server) {
+        var kinds = formKinds(server);
+        server.getPlayerList().getPlayers().forEach(player -> send(player, kinds));
     }
 
-    public static void sendAscension(ServerPlayer player, int standId) {
-        broadcast(player, new AscensionFxPayload(player.getId(), standId, player.level().getGameTime(), 60));
+    static FormKindsPayload formKinds(net.minecraft.server.MinecraftServer server) {
+        var level = server.overworld();
+        return new FormKindsPayload(FormTrials.leftOut(server, BuiltInRegistries.BLOCK), FormTrials.leftOut(server, BuiltInRegistries.ITEM),
+                OverwriteEntityCatalogue.excludedKinds(level), OverwriteEntityCatalogue.offered(level, true),
+                OverwriteEntityCatalogue.offered(level, false));
+    }
+
+    static void syncOverwrites(ServerPlayer player) {
+        var states = rotp.addons.twoh.overwrite.OverwriteStates.visibleRecords(player).stream().map(state ->
+                new OverwriteWire.StateOnSelf(state.operation(), state.option(), state.authorName())).toList();
+        send(player, new OverwritesPayload(states));
+    }
+
+    public static void sendAscension(ServerPlayer player, int standId, boolean rite) {
+        broadcast(player, new AscensionFxPayload(player.getId(), standId, player.level().getGameTime(),
+                TwohAscension.DURATION_TICKS, rite));
     }
 }

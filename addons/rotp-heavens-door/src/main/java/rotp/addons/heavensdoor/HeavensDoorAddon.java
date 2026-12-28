@@ -8,6 +8,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.MovesetBuilder;
@@ -52,6 +53,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -319,6 +321,12 @@ public final class HeavensDoorAddon {
                     "RotP Heaven's Door requires the core's Stand "
                             + "nullification event (stand_nullification_v1).");
         }
+        if (!RotpAddonApi.supportsFeature(
+                RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1)) {
+            throw new IllegalStateException(
+                    "RotP Heaven's Door requires the core's Saint's "
+                            + "Corpse holders (saint_corpse_holders_v1).");
+        }
 
         HeavensDoorCoreBindings.initialize();
         BookCommandLeaseService.initialize();
@@ -334,6 +342,8 @@ public final class HeavensDoorAddon {
         modEventBus.addListener(HeavensDoorEvents::addMobAttackDamage);
         modEventBus.addListener(HeavensDoorAddon::registerPayloads);
         modEventBus.addListener(HeavensDoorAddon::addCreativeTabItems);
+        LivingHandUseBlockers.registerItemUse(id("forgot_second_hand"),
+                (entity, hand) -> hand == InteractionHand.OFF_HAND && entity.hasEffect(FORGOT_SECOND_HAND));
     }
 
     /** 1.16 listed the page item in the ROTP main tab. */

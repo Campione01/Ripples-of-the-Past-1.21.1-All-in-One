@@ -1,5 +1,6 @@
 package rotp.addons.killerqueen.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -166,7 +167,8 @@ public final class BlockBombAbility
                     stand.isManuallyControlled() ? stand : user;
             Vec3 eyes = aiming.getEyePosition();
             Vec3 look = aiming.getLookAngle();
-            double range = KillerQueenPhase1Spec.BLOCK_BOMB_MARK_RANGE;
+            double range = KillerQueenPhase1Spec.BLOCK_BOMB_MARK_RANGE
+                    * StandUserSize.of(stand).reachScale();
             if (!HitResultUtil.clipMultipleEntities(
                             eyes, look, range, level(), aiming,
                             entity -> entity != stand

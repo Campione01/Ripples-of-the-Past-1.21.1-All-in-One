@@ -14,6 +14,7 @@ import java.util.UUID;
 import rotp.addons.gratefuldead.GratefulDeadAddon;
 import rotp.addons.gratefuldead.network.BlockAgingPayload;
 import rotp.addons.gratefuldead.service.AgingService;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.impl.stands.goldexperience.GETreeLeavesDecayState;
 import rotp.core.util.functions.JojoModUtil;
 import net.minecraft.core.BlockPos;
@@ -27,6 +28,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
@@ -67,6 +69,7 @@ public final class BlockAgingData extends SavedData {
     private static final String FILE_NAME =
             "rotp_grateful_dead-block_aging";
     private static final String RECORDS_TAG = "Records";
+    private static final String TREE_WITHER_TAG = "TreeWither";
     private static final SavedData.Factory<BlockAgingData>
             FACTORY = new SavedData.Factory<>(
                     BlockAgingData::new,
@@ -155,6 +158,14 @@ public final class BlockAgingData extends SavedData {
                 data.insert(entry);
             }
         }
+        // a ticket stands only for a record still waiting at full age
+        for (long key : tag.getLongArray(TREE_WITHER_TAG)) {
+            Entry entry = data.entries.get(key);
+            if (entry != null && !entry.fading() && entry.progress() >= 1.0F
+                    && data.treeWitherQueue.size() < MAX_PENDING_SPREADS) {
+                data.treeWitherQueue.addLast(key);
+            }
+        }
         return data;
     }
 
@@ -188,6 +199,8 @@ public final class BlockAgingData extends SavedData {
                     records.add(entryTag);
                 });
         tag.put(RECORDS_TAG, records);
+        tag.putLongArray(TREE_WITHER_TAG,
+                treeWitherQueue.stream().mapToLong(Long::longValue).toArray());
         return tag;
     }
 
@@ -232,6 +245,10 @@ public final class BlockAgingData extends SavedData {
         return tickQueue.size();
     }
 
+    private static boolean chunkReady(ServerLevel level, BlockPos pos) {
+        return level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) != null;
+    }
+
     public boolean age(
             ServerLevel level,
             BlockPos position,
@@ -239,7 +256,7 @@ public final class BlockAgingData extends SavedData {
             long generation,
             float amount) {
         if (amount <= 0.0F
-                || !level.hasChunkAt(position)
+                || !level.hasChunkAt(position) || !chunkReady(level, position)
                 || !AgingService.isAgeableBlock(
                         level.getBlockState(position))) {
             return false;
@@ -369,7 +386,7 @@ public final class BlockAgingData extends SavedData {
                 Mth.floor(contact.maxY + 0.05D),
                 Mth.floor(contact.maxZ))) {
             Entry entry = entries.get(position.asLong());
-            if (entry != null && entry.progress() >= 1.0F) {
+            if (entry != null && entry.progress() >= 1.0F && chunkReady(level, position)) {
                 crumble(level, entry);
             }
         }
@@ -447,7 +464,7 @@ public final class BlockAgingData extends SavedData {
     private void tickEntry(
             ServerLevel level, Entry entry) {
         boolean chunkLoaded = level.hasChunkAt(entry.position());
-        if (chunkLoaded
+        if (chunkLoaded && chunkReady(level, entry.position())
                 && !AgingService.isAgeableBlock(
                         level.getBlockState(entry.position()))) {
             remove(level, entry.position());
@@ -467,8 +484,7 @@ public final class BlockAgingData extends SavedData {
                                 entry.position().getX() + 0.5D,
                                 entry.position().getY() + 0.5D,
                                 entry.position().getZ() + 0.5D)
-                        > AgingService.AURA_RADIUS
-                                * AgingService.AURA_RADIUS;
+                        > Mth.square(AgingService.auraRange(ownerPlayer));
         // No client tracks this chunk, so nothing has to be drawn: left alone the record
         // would never fade, come back with the chunk and count against the cap.
         if (!chunkLoaded) {
@@ -577,19 +593,29 @@ public final class BlockAgingData extends SavedData {
 
     private void witherNextTree(ServerLevel level) {
         Long key;
-        while ((key = treeWitherQueue.pollFirst()) != null) {
+        int remaining = treeWitherQueue.size();
+        while (remaining-- > 0 && (key = treeWitherQueue.pollFirst()) != null) {
+            // the tickets are saved with the records
+            setDirty();
             Entry entry = entries.get(key);
+            // The queue keeps only positions: a ticket left by a removed record must pass over a younger one there.
             if (entry == null
                     || entry.fading()
-                    || !level.hasChunkAt(entry.position())) {
+                    || entry.progress() < 1.0F) {
                 continue;
             }
             BlockPos position = entry.position();
+            if (!chunkReady(level, position)) {
+                treeWitherQueue.addLast(key);
+                continue;
+            }
             BlockState state = level.getBlockState(position);
             if (!isTreePart(state)) {
                 continue;
             }
             if (!ownerMayBreakBlocks(level, entry)) {
+                // the rule or the owner's switch can allow it later; a dropped ticket would leave the tree aged for good
+                treeWitherQueue.addLast(key);
                 return;
             }
             BlockPos log = state.is(BlockTags.LOGS)
@@ -601,6 +627,15 @@ public final class BlockAgingData extends SavedData {
                         log,
                         TREE_DECAY_TICKS,
                         TREE_DECAY_LEAVES_PER_TICK);
+                return;
+            }
+            LivingEntity owner = agingOwner(level, entry);
+            if (!StandBlockBreaking.canBreak(level, position, owner)) {
+                return;
+            }
+            if (!StandBlockBreaking.hit(level, position, owner)) {
+                // Full age queues a leaf only once. Keep it in rotation until the hit finishes.
+                treeWitherQueue.addLast(key);
             }
             else {
                 Block.dropResources(state, level, position);
@@ -624,7 +659,7 @@ public final class BlockAgingData extends SavedData {
             for (Direction direction : Direction.values()) {
                 BlockPos next = current.relative(direction);
                 if (visited.contains(next)
-                        || !level.hasChunkAt(next)) {
+                        || !chunkReady(level, next)) {
                     continue;
                 }
                 BlockState state = level.getBlockState(next);
@@ -658,7 +693,8 @@ public final class BlockAgingData extends SavedData {
             remove(level, position);
         }
         else if (crumblesOnContact(state)
-                && ownerMayBreakBlocks(level, entry)) {
+                && ownerMayBreakBlocks(level, entry)
+                && StandBlockBreaking.hit(level, position, agingOwner(level, entry))) {
             level.destroyBlock(position, false);
             if (level.random.nextInt(3) == 0) {
                 ItemEntity dust = new ItemEntity(
@@ -685,6 +721,11 @@ public final class BlockAgingData extends SavedData {
                 level.getServer().getPlayerList().getPlayer(entry.owner()));
     }
 
+    private static LivingEntity agingOwner(ServerLevel level, Entry entry) {
+        return level.getEntity(entry.owner()) instanceof LivingEntity owner
+                ? owner : level.getServer().getPlayerList().getPlayer(entry.owner());
+    }
+
     private static boolean crumblesOnContact(BlockState state) {
         Block block = state.getBlock();
         return block instanceof VineBlock
@@ -703,7 +744,7 @@ public final class BlockAgingData extends SavedData {
         for (Direction direction : Direction.values()) {
             BlockPos neighbor =
                     source.position().relative(direction);
-            if (level.hasChunkAt(neighbor)
+            if (chunkReady(level, neighbor)
                     && isTreePart(
                             level.getBlockState(neighbor))
                     && spreadQueue.size()

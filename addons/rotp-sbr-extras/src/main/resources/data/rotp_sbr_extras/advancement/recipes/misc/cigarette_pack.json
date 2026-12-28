@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_cigarette": {
+      "conditions": {
+        "items": [
+          {
+            "items": "rotp_sbr_extras:cigarette"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "rotp_sbr_extras:cigarette_pack"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_cigarette"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "rotp_sbr_extras:cigarette_pack"
+    ]
+  }
+}

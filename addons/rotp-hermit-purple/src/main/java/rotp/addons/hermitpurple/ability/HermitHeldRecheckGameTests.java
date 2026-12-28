@@ -29,14 +29,23 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.addons.anubis.api.AnubisServices;
+import rotp.addons.anubis.dwelling.Dwellings;
+import rotp.addons.anubis.grip.Grips;
+import rotp.addons.anubis.grip.Wielders;
+import rotp.addons.anubis.strike.Stroke;
+import rotp.addons.hermitpurple.HermitHamon;
 import rotp.addons.hermitpurple.HermitPurpleAddon;
 import rotp.addons.hermitpurple.HermitPurpleSpec;
 import rotp.addons.hermitpurple.entity.HermitGrappleVineEntity;
 import rotp.addons.hermitpurple.entity.HermitPurpleStandEntity;
 import rotp.addons.hermitpurple.entity.HermitVineProjectileEntity;
+import rotp.core.init.ModDamageTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
@@ -69,6 +78,113 @@ public final class HermitHeldRecheckGameTests {
     private static final String BREATH_KEY = "jojo.message.action_condition.hamon_breath";
 
     private HermitHeldRecheckGameTests() {}
+
+    @GameTestHolder("rotp_hp_lash")
+    @PrefixGameTestTemplate(false)
+    public static final class VineStrokes {
+        @GameTest(template = "empty", templateNamespace = "rotp_hp_lash", batch = "vine_strokes", timeoutTicks = 500)
+        public static void vinesConductThroughBothStrokes(GameTestHelper helper) {
+            rotp.addons.anubis.gametest.BladeComparison.infusion(helper, HermitPurpleAddon.HERMIT_PURPLE.get(),
+                    rotp.addons.anubis.api.BladeCoat.Kind.VINES, "rebuff_overdrive");
+        }
+    }
+
+    @GameTestHolder("rotp_hp_lash")
+    @PrefixGameTestTemplate(false)
+    public static final class HermitBladeComparison {
+        @GameTest(template = "empty", templateNamespace = "rotp_hp_lash", batch = "hermit_blows", timeoutTicks = 260)
+        public static void compareHermitBlows(GameTestHelper helper) {
+            rotp.addons.anubis.gametest.BladeComparison.compare(helper, "Hermit",
+                    HermitPurpleAddon.HERMIT_PURPLE.get(), player -> {}, "rebuff_overdrive", true);
+        }
+    }
+
+    @GameTestHolder("rotp_hp_lash")
+    @PrefixGameTestTemplate(false)
+    public static final class HamonBladeComparison {
+        @GameTest(template = "empty", templateNamespace = "rotp_hp_lash", batch = "hamon_blows", timeoutTicks = 260)
+        public static void compareHamonBlows(GameTestHelper helper) {
+            rotp.addons.anubis.gametest.BladeComparison.compare(helper, "Hamon", null, player -> {}, "rebuff_overdrive", true);
+        }
+    }
+
+    /**
+     * Apart from the tests: the game reads the signature of every method of a test holder, lambdas too, and one with a type of
+     * rotp-anubis stops each test server that runs without that module.
+     */
+    private static final class Slash {
+        private static boolean cuts(ServerPlayer player, Entity only) {
+            return AnubisServices.strikes().slash(Wielders.of(player), Stroke.SLASHES.getFirst().shape(),
+                    (wielder, target) -> target == only).cut().contains(only);
+        }
+    }
+
+    @GameTestHolder("rotp_hp_lash")
+    @PrefixGameTestTemplate(false)
+    public static final class HamonBladeContact {
+        @GameTest(template = "empty", templateNamespace = "rotp_hp_lash", batch = "hp_blade")
+        public static void onlyTheHoldersHamonTravelsThroughTheSword(GameTestHelper helper) {
+            ServerLevel level = helper.getLevel();
+            EmbeddedChannel[] channels = new EmbeddedChannel[1];
+            ServerPlayer player = joinedPlayer(level, "HPBlade", channels, 0);
+            StandPower power = PowerClass.STAND.attachGet(player);
+            var hits = new java.util.ArrayList<LivingDamageEvent.Post>();
+            java.util.function.Consumer<LivingDamageEvent.Post> listen = event -> {
+                if (event.getSource().getEntity() == player && event.getSource().is(ModDamageTypes.HAMON)
+                        && event.getNewDamage() > 0) hits.add(event);
+            };
+            NeoForge.EVENT_BUS.addListener(listen);
+            try {
+                player.setGameMode(GameType.SURVIVAL);
+                player.moveTo(helper.absolutePos(new BlockPos(2, 3, 1)), 0, 0);
+                power.setStand(HermitPurpleAddon.HERMIT_PURPLE.get());
+                power.getStandInstance().orElseThrow().addPart(StandPart.ARMS);
+                power.skipProgression();
+                helper.assertTrue(HermitPurpleAddon.HERMIT_PURPLE.get().summon(player, power), "Hermit summon failed");
+                ItemStack sword = Dwellings.unseen(new ItemStack(Items.IRON_SWORD));
+                helper.assertTrue(Dwellings.settle(player, sword), "Another sword has the spirit");
+                try {
+                    helper.assertTrue(Grips.takeUp(player, InteractionHand.MAIN_HAND, sword, true).done()
+                            && Grips.holdsBare(player, sword), "The blade stayed asleep");
+                    var plain = helper.spawnWithNoFreeWill(EntityType.HUSK, 2, 3, 3);
+                    helper.assertTrue(HermitHamon.data(player).isEmpty() && Slash.cuts(player, plain) && hits.isEmpty(),
+                            "Vines alone gave Hamon");
+                    PowerClass.PLAYER_POWER.attachGet(player).setPowerType(ModPlayerPowers.HAMON.get());
+                    var hamon = HermitHamon.data(player).orElseThrow();
+                    hamon.setEnergy(499);
+                    var shortOfEnergy = helper.spawnWithNoFreeWill(EntityType.HUSK, 2, 3, 3);
+                    helper.assertTrue(Slash.cuts(player, shortOfEnergy) && hits.isEmpty() && hamon.getEnergy() == 499,
+                            "A short bar must leave the blow plain and the energy untouched");
+
+                    hamon.setEnergy(500);
+                    var charged = helper.spawnWithNoFreeWill(EntityType.HUSK, 2, 3, 3);
+                    helper.assertTrue(Slash.cuts(player, charged) && hits.size() == 1 && hits.getFirst().getEntity() == charged
+                            && hamon.getEnergy() == 0, "The vines must conduct exactly once for 500 energy");
+                    float withVines = hits.getFirst().getNewDamage();
+
+                    power.getPowerType().forceUnsummon(player, power);
+                    power.setStand(null);
+                    helper.assertFalse(power.hasPower(), "The wielder still has a Stand");
+                    hamon.setEnergy(500);
+                    var unaided = helper.spawnWithNoFreeWill(EntityType.HUSK, 2, 3, 3);
+                    helper.assertTrue(Slash.cuts(player, unaided) && hits.size() == 2 && hits.getLast().getEntity() == unaided
+                            && hamon.getEnergy() == 0, "A Hamon user without a Stand must conduct once for 500 energy");
+                    float withoutVines = hits.getLast().getNewDamage();
+                    helper.assertTrue(withVines > withoutVines, "Vines dealt " + withVines + " against " + withoutVines);
+                    LogUtils.getLogger().info("R775_HP_BLOW_PASS {}", "anubis");
+                } finally {
+                    Dwellings.goBack(level.getServer());
+                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                }
+            } finally {
+                NeoForge.EVENT_BUS.unregister(listen);
+                if (power.isSummoned()) power.getPowerType().forceUnsummon(player, power);
+                player.connection.disconnect(Component.empty());
+                channels[0].finishAndReleaseAll();
+            }
+            helper.succeed();
+        }
+    }
 
     @GameTest(template = "empty", templateNamespace = "rotp_hp_lash", timeoutTicks = 100, batch = "hp_held_breath")
     public static void heldBreathEndsOnceTheAirRunsOutAsIn116(GameTestHelper helper) {

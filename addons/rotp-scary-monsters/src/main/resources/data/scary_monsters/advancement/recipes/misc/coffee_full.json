@@ -1,0 +1,32 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_cup": {
+      "conditions": {
+        "items": [
+          {
+            "items": "scary_monsters:coffee_empty"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "scary_monsters:coffee_full"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_cup"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "scary_monsters:coffee_full"
+    ]
+  }
+}

@@ -21,6 +21,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.CommonHooks;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonData;
@@ -157,6 +158,12 @@ public final class UltimateHamonCharge {
      */
     public static boolean dealUltimateHamonDamage(
             LivingEntity target, float amount, @Nullable Entity srcDirect, @Nullable Entity srcIndirect) {
+        return dealUltimateHamonDamage((Entity) target, amount, srcDirect, srcIndirect);
+    }
+
+    public static boolean dealUltimateHamonDamage(
+            Entity contact, float amount, @Nullable Entity srcDirect, @Nullable Entity srcIndirect) {
+        if (!(TargetContacts.owner(contact) instanceof LivingEntity target)) return false;
         if (target.getExistingData(ModDataAttachmentTypes.HAMON_CHARGE).map(EntityHamonChargeState::hasHamonCharge).orElse(false)
                 || PlayerPower.getPowerData(target, ModPlayerPowers.PILLAR_MAN).map(PillarmanData::isStoneFormEnabled).orElse(false)) {
             return false;
@@ -185,7 +192,7 @@ public final class UltimateHamonCharge {
         }
         float spreadAmount = amount;
         amount *= HamonAbilityHelpers.configHamonDamageMultiplier();
-        if (!DamageUtil.hurtThroughInvulTicks(target, source, amount)) {
+        if (!DamageUtil.hurtThroughInvulTicks(contact, source, amount)) {
             return false;
         }
         TrHamonParticlesPacket emitter = TrHamonParticlesPacket.emitter(target,

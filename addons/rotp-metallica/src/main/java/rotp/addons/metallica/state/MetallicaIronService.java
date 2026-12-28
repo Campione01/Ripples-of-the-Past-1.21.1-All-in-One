@@ -4,6 +4,7 @@ import java.util.List;
 
 import rotp.addons.metallica.MetallicaAddon;
 import rotp.addons.metallica.MetallicaPhase1Spec;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -24,7 +25,8 @@ public final class MetallicaIronService {
         if (!(user.level() instanceof ServerLevel level)) {
             return;
         }
-        AABB area = pullBox(user.position());
+        AABB area = pullBox(user.position(),
+                MetallicaPhase1Spec.MAX_RANGE * StandUserSize.stand(user).rangeScale());
         pullItems(level, user, area);
         pullMinecarts(level, user, area);
         stripEquipment(level, user, area);
@@ -32,8 +34,7 @@ public final class MetallicaIronService {
 
     // 1.16 MetallicaStandType.tickUser and pullIron: x - range .. x + range + 1, y - range .. y + range and
     // z - range .. z + range + 1 around the user's position, not a box grown from its hitbox.
-    private static AABB pullBox(Vec3 position) {
-        double range = MetallicaPhase1Spec.MAX_RANGE;
+    private static AABB pullBox(Vec3 position, double range) {
         return new AABB(
                 position.x - range,
                 position.y - range,

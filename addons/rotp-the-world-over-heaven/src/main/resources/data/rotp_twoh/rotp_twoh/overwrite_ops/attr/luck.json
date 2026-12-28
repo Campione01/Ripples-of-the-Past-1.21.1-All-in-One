@@ -15,7 +15,7 @@
     "max": 5,
     "step": 1,
     "default": 2,
-    "reference": 0.25,
+    "reference": 1,
     "exponent": 1,
     "unit": "attribute"
   },

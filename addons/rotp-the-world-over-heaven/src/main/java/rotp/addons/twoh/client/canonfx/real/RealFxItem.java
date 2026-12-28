@@ -44,8 +44,20 @@ public interface RealFxItem {
      */
     default void opaque(RealFxView view, ClientLevel level, float now) {}
 
+    /**
+     * AFTER_BLOCK_ENTITIES, before {@link #opaque}: solid things of the world's own kind (a block's model), into the
+     * frame's buffers, so that a shader pack takes them for a part of the scene and both depth copies hold them.
+     */
+    default void solids(FxDraw.Ctx ctx, ClientLevel level, float partial) {}
+
     /** The frame's lines, sprites, distortion, marks, lights and own passes (after the pack's final image). */
     default void collect(RealFxFrame frame) {}
+
+    /**
+     * The player's own hands are drawn, the last of the world's picture: passes over them alone ({@link RealFx#overHands}) or
+     * over the whole frame ({@link RealFx#overFrame}). After {@link #collect}, in the same frame.
+     */
+    default void hands() {}
 
     /** The world was left (logout, another dimension): forget everything. */
     default void clear() {}

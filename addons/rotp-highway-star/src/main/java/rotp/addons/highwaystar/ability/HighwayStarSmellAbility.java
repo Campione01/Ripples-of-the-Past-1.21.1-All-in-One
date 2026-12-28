@@ -2,6 +2,7 @@ package rotp.addons.highwaystar.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -21,6 +22,7 @@ import rotp.addons.highwaystar.network.HighwayStarPayloads;
 import rotp.addons.highwaystar.smell.HighwayStarSmellHelper;
 import rotp.addons.highwaystar.smell.SmellTargets;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
@@ -36,6 +38,10 @@ public final class HighwayStarSmellAbility extends StandEntityAbility {
         setButtonHoldPhase(ActionPhase.PERFORM);
         setDefaultPhaseLength(ActionPhase.RECOVERY, 0);
         cooldown(40, 0);
+    }
+
+    private static float radius(LivingEntity user) {
+        return RADIUS * StandUserSize.stand(user).rangeScale();
     }
 
     // 1.16 TargetRequirement NONE
@@ -63,15 +69,15 @@ public final class HighwayStarSmellAbility extends StandEntityAbility {
             }
             // 1.16 startedHolding: the user's sniff, then every creature around the user and the Stand is remembered
             user.level().playSound(null, user.getX(), user.getY(), user.getZ(),
-                    HighwayStarAddon.SMELL_VOICE.get(), user.getSoundSource(), 1.0F, 1.0F);
+                    HighwayStarAddon.SMELL_VOICE.get(), SoundSource.VOICE, 1.0F, 1.0F);
             if (user instanceof Player) {
                 SmellTargets smelled = user.getData(HighwayStarAddon.SMELL_TARGETS);
-                user.level().getEntitiesOfClass(LivingEntity.class, user.getBoundingBox().inflate(RADIUS),
+                user.level().getEntitiesOfClass(LivingEntity.class, user.getBoundingBox().inflate(radius(user)),
                         e -> e != user && HighwayStarSmellHelper.isSmellable(e))
                         .forEach(e -> smelled.addTarget(e.getUUID()));
                 StandPower power = StandPower.get(user);
                 if (power != null && power.getSummonedStandEntity() instanceof HighwayStarEntity stand && stand.isAlive()) {
-                    user.level().getEntitiesOfClass(LivingEntity.class, stand.getBoundingBox().inflate(RADIUS),
+                    user.level().getEntitiesOfClass(LivingEntity.class, stand.getBoundingBox().inflate(radius(user)),
                             e -> e != user && e != stand && HighwayStarSmellHelper.isSmellable(e))
                             .forEach(e -> smelled.addTarget(e.getUUID()));
                 }
@@ -101,7 +107,7 @@ public final class HighwayStarSmellAbility extends StandEntityAbility {
 
         private static void sendSmell(LivingEntity caster, boolean enabled) {
             if (caster instanceof ServerPlayer player) {
-                HighwayStarPayloads.sendSmell(player, enabled, enabled ? RADIUS : 0.0F);
+                HighwayStarPayloads.sendSmell(player, enabled, enabled ? radius(caster) : 0.0F);
             }
         }
     }

@@ -2,6 +2,7 @@ package rotp.addons.spin.entity;
 
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
@@ -64,6 +65,11 @@ import rotp.addons.spin.power.SpinResonance;
 import rotp.addons.spin.compat.tusk.SpinTuskCompat;
 import rotp.addons.spin.power.SpinSqueeze;
 import rotp.addons.spin.power.SpinSteer;
+import rotp.addons.tusk.compat.TuskSpinApi;
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -128,7 +134,10 @@ public final class SteelBallEntity extends AbstractArrow {
             if (chipped) {
                 golden = SpinGolden.applyChipped(golden, SpinConfig.GOLDEN_CHIPPED_RETENTION.get());
             }
-            chargedOrGolden = golden > 1;
+            if (golden > 1) {
+                addTag(TuskSpinApi.GOLDEN_SPIN_TAG);
+                chargedOrGolden = true;
+            }
             damage *= impactHooks.damageMultiplier(owner, golden);
             if (level instanceof ServerLevel && SpinConfig.RESONANCE_ENABLED.get()) {
                 int sources = countResonanceSources(owner);
@@ -138,8 +147,15 @@ public final class SteelBallEntity extends AbstractArrow {
                 resonanceTicks = SpinResonance.extraFlightTicks(sources, cap, SpinConfig.RESONANCE_EXTRA_FLIGHT_TICKS_PER_SOURCE.get());
                 resonanceSources = SpinResonance.effectiveSources(sources, cap);
             }
+            // At construction the flag means Golden Spin. A later held throw sets it for damage only.
+            if (level instanceof ServerLevel) publishSpin(owner, chargedOrGolden ? 2 : 1);
         }
         setBaseDamage(damage);
+    }
+
+    private void publishSpin(LivingEntity owner, int strength) {
+        int duration = SpinConfig.BALL_RETURN_AFTER_TICKS.get() + resonanceTicks + SpinConfig.BALL_MAX_RETURN_TICKS.get();
+        Interplay.charge(this, Element.SPIN, strength, duration, owner.getUUID());
     }
 
     private SteelBallEntity(Level level, LivingEntity owner, ItemStack stack, boolean spinning, boolean satellite) {
@@ -337,12 +353,27 @@ public final class SteelBallEntity extends AbstractArrow {
     }
 
     @Override
+    @Nullable
+    protected EntityHitResult findHitEntity(Vec3 start, Vec3 end) {
+        var sweep = getBoundingBox().expandTowards(getDeltaMovement()).inflate(1.0);
+        var hit = TargetContacts.projectileRay(level(), this, start, end, sweep, 0.3F,
+                (contact, body) -> canHitEntity(contact)).orElse(null);
+        if (hit == null) return null;
+        // ProjectileUtil reports the entity position for ordinary arrow hits.
+        return hit.contact() == hit.owner() && !hit.owner().isMultipartEntity()
+                ? new EntityHitResult(hit.contact())
+                : new EntityHitResult(hit.contact(), hit.hitPoint());
+    }
+
+    @Override
     protected boolean canHitEntity(Entity target) {
         if (!super.canHitEntity(target)) {
             return false;
         }
         Entity owner = getOwner();
-        return !(target instanceof Projectile projectile && owner != null && owner.is(projectile.getOwner()));
+        Entity body = TargetContacts.owner(target);
+        if (body != target && body instanceof LivingEntity living && !exposed(living, owner)) return false;
+        return !(body instanceof Projectile projectile && owner != null && owner.is(projectile.getOwner()));
     }
 
     @Override
@@ -466,7 +497,8 @@ public final class SteelBallEntity extends AbstractArrow {
             landSensingThrow(hit.getLocation());
             return;
         }
-        Entity target = hit.getEntity();
+        Entity contact = hit.getEntity();
+        Entity target = TargetContacts.owner(contact);
         Entity owner = getOwner();
         if (owner instanceof LivingEntity living) {
             living.setLastHurtMob(target);
@@ -496,10 +528,10 @@ public final class SteelBallEntity extends AbstractArrow {
                     SpinTuskCompat.beforeSpinningHit(victim, living, chipped);
                     impactHooks.beforeLivingHit(this, living, victim, chipped);
                     hurt = impactHooks.hurtLiving(this, living, victim, chipped,
-                            () -> hurtSteelBall(owner, victim, source, damage));
+                            () -> hurtSteelBall(owner, victim, contact, source, damage));
                 }
                 else {
-                    hurt = target.hurt(source, damage);
+                    hurt = contact.hurt(source, damage);
                 }
                 if (hurt) {
                     boolean techniqueHit = SpinTechniques.onBallHit(technique, living, victim);
@@ -507,19 +539,19 @@ public final class SteelBallEntity extends AbstractArrow {
                     SpinData.practiceHit(living, victim, techniqueHit ? 12 : chargedOrGolden ? 15 : 8);
                     if (steel) {
                         impactHooks.afterLivingHit(this, living, victim, chipped);
-                        if (victim.isAlive()) squeeze(server, living, victim, chipped, source);
+                        if (victim.isAlive()) squeeze(server, living, victim, contact, chipped, source);
                     }
                 }
             }
             else {
-                hurt = target.hurt(source, damage);
+                hurt = contact.hurt(source, damage);
             }
         }
         else if (!isStoneSphere() && !isSatellite() && target instanceof LivingEntity victim) {
-            hurt = hurtSteelBall(owner, victim, source, damage);
+            hurt = hurtSteelBall(owner, victim, contact, source, damage);
         }
         else {
-            hurt = target.hurt(source, damage);
+            hurt = contact.hurt(source, damage);
         }
         if (isStoneSphere()) {
             if (!hurt) target.setRemainingFireTicks(previousFireTicks);
@@ -555,11 +587,11 @@ public final class SteelBallEntity extends AbstractArrow {
         }
     }
 
-    private static boolean hurtSteelBall(@Nullable Entity owner, LivingEntity victim, DamageSource source, float damage) {
+    private static boolean hurtSteelBall(@Nullable Entity owner, LivingEntity victim, Entity contact, DamageSource source, float damage) {
         if (owner instanceof ServerPlayer player) {
-            return SpinScan.hitWithWeakPoint(player, victim, damage, adjusted -> victim.hurt(source, (float) adjusted));
+            return SpinScan.hitWithWeakPoint(player, victim, damage, adjusted -> contact.hurt(source, (float) adjusted));
         }
-        return victim.hurt(source, damage);
+        return contact.hurt(source, damage);
     }
 
     private void shatter(ServerLevel server, Vec3 at) {
@@ -591,14 +623,14 @@ public final class SteelBallEntity extends AbstractArrow {
         }
     }
 
-    private void squeeze(ServerLevel server, LivingEntity owner, LivingEntity target, boolean chipped, DamageSource source) {
+    private void squeeze(ServerLevel server, LivingEntity owner, LivingEntity target, Entity contact, boolean chipped, DamageSource source) {
         if (!SpinSqueeze.applies(SpinConfig.SQUEEZE_ENABLED.get(), SpinData.effectiveLessonOf(owner),
                 SpinConfig.SQUEEZE_MIN_LESSON.get())) {
             return;
         }
         double damagedMult = SpinConfig.BALL_DAMAGED_MULTIPLIER.get();
         double hitY = getY() + getBbHeight() * 0.5;
-        SpinSqueeze.Zone zone = SpinSqueeze.zone(SpinSqueeze.relativeHeight(hitY, target.getY(), target.getBbHeight()),
+        SpinSqueeze.Zone zone = SpinSqueeze.zone(SpinSqueeze.relativeHeight(hitY, contact.getY(), contact.getBbHeight()),
                 SpinConfig.SQUEEZE_LEG_HEIGHT.get(), SpinConfig.SQUEEZE_HEAD_HEIGHT.get());
         int limbTicks = SpinSqueeze.duration(SpinConfig.SQUEEZE_LIMB_TICKS.get(), chipped, damagedMult);
         if (limbTicks > 0 && zone != SpinSqueeze.Zone.HEAD) {
@@ -610,12 +642,12 @@ public final class SteelBallEntity extends AbstractArrow {
             BuiltInRegistries.MOB_EFFECT.getHolder(DESICCATION)
                     .ifPresent(effect -> target.addEffect(new MobEffectInstance(effect, dryTicks)));
             target.clearFire();
-            server.sendParticles(ParticleTypes.DRIPPING_WATER, target.getX(), hitY, target.getZ(), 12,
-                    target.getBbWidth() * 0.4, 0.2, target.getBbWidth() * 0.4, 0);
+            server.sendParticles(ParticleTypes.DRIPPING_WATER, contact.getX(), hitY, contact.getZ(), 12,
+                    contact.getBbWidth() * 0.4, 0.2, contact.getBbWidth() * 0.4, 0);
             float bonus = SpinConfig.SQUEEZE_WATER_MOB_BONUS_DAMAGE.get().floatValue();
             if (bonus > 0 && (target.getType().is(EntityTypeTags.AQUATIC) || target.getType() == EntityType.DROWNED)) {
                 target.invulnerableTime = 0;
-                target.hurt(damageSources().indirectMagic(this, source.getEntity()), bonus);
+                contact.hurt(damageSources().indirectMagic(this, source.getEntity()), bonus);
             }
         }
     }
@@ -660,17 +692,19 @@ public final class SteelBallEntity extends AbstractArrow {
             }
             if (pickup == Pickup.ALLOWED) {
                 ItemStack ball = getPickupItem();
-                if (fromHolster ? !returnStorage.store(player, ball) && !putInEmptyHand(player, ball)
-                        : !putInEmptyHand(player, ball) && !returnStorage.store(player, ball)) {
-                    if (!player.getInventory().add(ball)) {
-                        spawnAtLocation(ball);
-                    }
+                // A holster ball goes back to the holster or the hand; a hand ball to the hand or the pack. Only a
+                // hand ball with a full pack may still fall back to a holster with room before it drops.
+                boolean stored = fromHolster ? returnStorage.store(player, ball) || putInEmptyHand(player, ball)
+                        : putInEmptyHand(player, ball);
+                if (!stored && !player.getInventory().add(ball) && (fromHolster || !returnStorage.store(player, ball))) {
+                    spawnAtLocation(ball);
                 }
             }
             finishPickup(player);
         }
-        else if ((inGround || owner == null || owned) && (inGround || isNoPhysics() || leftOwner) && tryPickup(player)) {
-            finishPickup(player);
+        else if ((inGround || owner == null || owned) && (inGround || isNoPhysics() || leftOwner)) {
+            boolean stored = owned && fromHolster && pickup == Pickup.ALLOWED && returnStorage.store(player, getPickupItem());
+            if (stored || tryPickup(player)) finishPickup(player);
         }
     }
 
@@ -735,9 +769,8 @@ public final class SteelBallEntity extends AbstractArrow {
         entityData.set(SATELLITES_RELEASED, true);
         Vec3 from = impact == null ? position() : impact.add(getDeltaMovement().normalize().scale(-0.3));
         if (getOwner() instanceof LivingEntity owner && owner.level() == server) {
-            LivingEntity victim = server.getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(SpinConfig.WRECKING_SATELLITE_RANGE.get()),
-                            e -> e.isAlive() && !e.is(owner))
-                    .stream().min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+            Entity victim = wreckingContacts(server, owner, SpinConfig.WRECKING_SATELLITE_RANGE.get()).stream()
+                    .map(TargetContact::contact).min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
             Vec3 aim = victim == null ? getDeltaMovement() : victim.position().add(0, victim.getBbHeight() * 0.5, 0).subtract(position());
             if (aim.lengthSqr() < 1.0E-6) {
                 aim = getLookAngle();
@@ -753,14 +786,26 @@ public final class SteelBallEntity extends AbstractArrow {
         server.sendParticles(GOLD_DUST, from.x, from.y, from.z, 24, 0.25, 0.25, 0.25, 0);
     }
 
+    private List<TargetContact> wreckingContacts(ServerLevel server, @Nullable Entity owner, double range) {
+        return TargetContacts.partContacts(server, getBoundingBox().inflate(range), position(),
+                (contact, body) -> body instanceof LivingEntity living && exposed(living, owner));
+    }
+
+    // The same rule as a strike: no spectators, and no player the thrower may not hurt (PvP off, same team).
+    private static boolean exposed(LivingEntity target, @Nullable Entity owner) {
+        return target.isAlive() && !target.is(owner) && !target.isSpectator()
+                && !(target instanceof Player victim && owner instanceof Player thrower && !thrower.canHarmPlayer(victim));
+    }
+
     private void emitShockwave(ServerLevel server) {
         Entity owner = getOwner();
-        for (LivingEntity victim : server.getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(SpinConfig.WRECKING_SHOCKWAVE_RADIUS.get()),
-                e -> e.isAlive() && !e.is(owner))) {
-            victim.hurt(damageSources().thrown(this, owner == null ? this : owner), SpinConfig.WRECKING_SHOCKWAVE_DAMAGE.get().floatValue());
+        for (TargetContact hit : wreckingContacts(server, owner, SpinConfig.WRECKING_SHOCKWAVE_RADIUS.get())) {
+            LivingEntity victim = (LivingEntity) hit.owner();
+            Entity contact = hit.contact();
+            contact.hurt(damageSources().thrown(this, owner == null ? this : owner), SpinConfig.WRECKING_SHOCKWAVE_DAMAGE.get().floatValue());
             BuiltInRegistries.MOB_EFFECT.getHolder(NEGLECT)
                     .ifPresent(effect -> victim.addEffect(new MobEffectInstance(effect, SpinConfig.WRECKING_NEGLECT_DURATION.get())));
-            Vec3 away = new Vec3(victim.getX() - getX(), 0, victim.getZ() - getZ());
+            Vec3 away = new Vec3(contact.getX() - getX(), 0, contact.getZ() - getZ());
             if (away.lengthSqr() > 1.0E-6) {
                 away = away.normalize();
                 victim.push(away.x * 0.6, 0.25, away.z * 0.6);
@@ -901,6 +946,10 @@ public final class SteelBallEntity extends AbstractArrow {
         loveTrainQualified = impactHooks.qualifiesForLoveTrain(owner, ball);
         impactHooks.onSpinThrow(owner, ball);
         breakerPayload = impactHooks.takesPayload(owner);
+        if (!level().isClientSide() && (loveTrainQualified || breakerPayload)
+                && Interplay.strength(this, Element.SPIN) < 2) {
+            publishSpin(owner, 2);
+        }
     }
 
     public boolean hasBreakerPayload() {

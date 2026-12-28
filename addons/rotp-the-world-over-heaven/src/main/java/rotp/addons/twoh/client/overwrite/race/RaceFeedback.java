@@ -38,6 +38,7 @@ public final class RaceFeedback {
         return refusal(phase, code) ? RaceText.code(code) : null;
     }
 
+
     public static void announce(Phase phase, Code code) {
         Minecraft minecraft = Minecraft.getInstance();
         Component line = line(phase, code, minecraft.screen instanceof TruthPageScreen page && page.showsRace());

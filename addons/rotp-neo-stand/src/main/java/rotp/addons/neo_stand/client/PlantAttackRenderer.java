@@ -102,12 +102,15 @@ public final class PlantAttackRenderer
                 Axis.YP.rotationDegrees(yaw + 180.0F));
         poseStack.mulPose(
                 Axis.XP.rotationDegrees(pitch));
+        // the strip's cross-section has one size, its length its own
+        float width = entity.getWidth() / PlantAttackEntity.DEFAULT_WIDTH;
+        poseStack.scale(width, width, width);
         poseStack.translate(-0.09375D, -1.6625D, 1.75D);
         applyGrowth(
                 poseStack,
                 (entity.tickCount + partialTick) / 20.0F,
                 (float) (entity.getLength()
-                        / PlantAttackEntity.DEFAULT_LENGTH));
+                        / PlantAttackEntity.DEFAULT_LENGTH) / width);
         model.renderToBuffer(
                 poseStack,
                 alphaBuffer.getBuffer(

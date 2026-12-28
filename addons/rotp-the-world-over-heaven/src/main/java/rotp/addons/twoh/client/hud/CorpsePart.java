@@ -12,9 +12,8 @@ import net.minecraft.resources.ResourceLocation;
 /**
  * The ten parts of the Saint's Corpse in corpse_power's wire order (v3): the bit of each in the part mask is its ordinal.
  * The eyes are two parts since the split (2026-12-03): the left eye kept the old eyes' bit 1, the right eye took the
- * next free bit, 9. Each part has its name (rotp-d4c's own, without the "Saint Corpse" prefix) and the domain of truth
- * it governs (ADDENDUM-50 3.2; the left eye range and the world, the right eye time and judgement); the soul row shows
- * them grouped as a body is: the head's four, the trunk's three, the limbs' three.
+ * next free bit, 9. Each part has its name (rotp-d4c's own, without the "Saint Corpse" prefix); the soul row shows them
+ * grouped as a body is: the head's four, the trunk's three, the limbs' three.
  */
 public enum CorpsePart {
     EARS, LEFT_EYE, HEAD, HEART, LEFT_ARM, RIGHT_ARM, LEGS, THORAX, SPINE, RIGHT_EYE;
@@ -43,11 +42,6 @@ public enum CorpsePart {
 
     public Component label() {
         return Component.translatable("gui.rotp_twoh.corpse.part." + id());
-    }
-
-    /** What the part opens: "life and status", "will and behaviour" and so on. */
-    public Component domain() {
-        return Component.translatable("gui.rotp_twoh.corpse.domain." + id());
     }
 
     /** The part of a rotp-d4c part item id ({@code rotp_d4c:saint_corpse_<part>}), or null for any other id. */

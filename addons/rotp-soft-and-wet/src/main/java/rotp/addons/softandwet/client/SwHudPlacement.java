@@ -1,19 +1,20 @@
 package rotp.addons.softandwet.client;
 
 /**
- * Where Soft and Wet's HUD goes, free of client classes for SoftAndWetPureTest. The shooting meters flank the crosshair
- * on its middle line, heat to the left and Explosive Spin to the right, each with its mark at the outer end: clear of
- * the core's windup (on the crosshair) and of vanilla's attack indicator (under it). The plundered tiles go under the
- * vanilla effect rows that are showing.
+ * Where Soft and Wet's HUD goes, free of client classes for SoftAndWetPureTest. Explosive Spin's meter stands right of
+ * the crosshair on its middle line, with its mark at the outer end: clear of the core's windup (on the crosshair) and of
+ * vanilla's attack indicator (under it). The plundered tiles' default row is vanilla's first effect row; the core's
+ * top-right stack moves it under the effect rows that show.
  */
 public final class SwHudPlacement {
     public static final int CROSSHAIR = 15;
     public static final int GAP = 4;
     public static final int BAR_HEIGHT = 5;
-    public static final int MARK = 8;
     public static final int MARK_GAP = 2;
-    /** Vanilla's effect rows: 24-pixel tiles, the harmful row 26 under the beneficial one, 15 lower in a demo. */
-    public static final int EFFECT_ROW = 26;
+    /** The spin meter's star mark, 5 by 5. */
+    public static final int STAR = 5;
+    /** Vanilla's effect tiles: 24 pixels, one pixel apart, from the right edge less one; 15 lower in a demo. */
+    public static final int TILE = 24;
     public static final int EFFECT_TOP = 1;
     public static final int DEMO_OFFSET = 15;
 
@@ -27,24 +28,20 @@ public final class SwHudPlacement {
         return (guiHeight - CROSSHAIR) / 2 + (CROSSHAIR - BAR_HEIGHT) / 2;
     }
 
-    public static int heatLeft(int guiWidth, int length) {
-        return crosshairLeft(guiWidth) - GAP - length;
-    }
-
     public static int spinLeft(int guiWidth) {
         return crosshairLeft(guiWidth) + CROSSHAIR + GAP;
-    }
-
-    public static int heatMarkLeft(int guiWidth, int length) {
-        return heatLeft(guiWidth, length) - MARK_GAP - MARK;
     }
 
     public static int spinMarkLeft(int guiWidth, int length) {
         return spinLeft(guiWidth) + length + MARK_GAP;
     }
 
-    public static int plunderedTop(boolean beneficialShown, boolean harmfulShown, boolean demo) {
-        int top = EFFECT_TOP + (demo ? DEMO_OFFSET : 0);
-        return top + (harmfulShown ? 2 * EFFECT_ROW : beneficialShown ? EFFECT_ROW : 0);
+    public static int tilesTop(boolean demo) {
+        return EFFECT_TOP + (demo ? DEMO_OFFSET : 0);
+    }
+
+    /** The left edge of a row of {@code count} plundered tiles laid leftward from the right edge. */
+    public static int tilesLeft(int guiWidth, int count) {
+        return guiWidth - 1 - TILE - (Math.max(1, count) - 1) * (TILE + 1);
     }
 }

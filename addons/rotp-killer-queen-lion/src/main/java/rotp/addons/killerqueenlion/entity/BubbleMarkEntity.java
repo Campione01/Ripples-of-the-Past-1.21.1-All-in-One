@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -92,16 +93,16 @@ public final class BubbleMarkEntity extends ModdedProjectileEntity {
     @Override
     protected boolean hurtTarget(
             Entity target, @Nullable LivingEntity owner) {
-        if (level() instanceof ServerLevel
-                && owner instanceof ServerPlayer player
-                && target instanceof LivingEntity living
-                && living != owner
-                && !(living instanceof StandEntity)) {
-            KillerQueenStateService.markPrimaryBomb(player, living);
-        } else if (level() instanceof ServerLevel
-                && owner instanceof ServerPlayer player
-                && !(target instanceof LivingEntity)) {
-            KillerQueenStateService.clearPrimaryBomb(player);
+        Entity body = TargetContacts.owner(target);
+        if (level() instanceof ServerLevel && owner instanceof ServerPlayer player) {
+            if (body instanceof LivingEntity living
+                    && living != owner
+                    && !(living instanceof StandEntity)) {
+                KillerQueenStateService.markPrimaryBomb(player, living);
+            } else if (body == target && !(target instanceof LivingEntity)) {
+                // Only a direct hit on a nonliving entity clears the existing bomb.
+                KillerQueenStateService.clearPrimaryBomb(player);
+            }
         }
         discard();
         return false;

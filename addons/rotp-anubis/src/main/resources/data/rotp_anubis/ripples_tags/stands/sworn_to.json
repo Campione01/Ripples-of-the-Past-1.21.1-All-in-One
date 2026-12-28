@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "jojo_ripples:the_world",
+    { "id": "rotp_ova_addon:the_world_ova", "required": false },
+    { "id": "rotp_theworld:the_world", "required": false },
+    { "id": "rotp_twoh:the_world_over_heaven", "required": false }
+  ]
+}

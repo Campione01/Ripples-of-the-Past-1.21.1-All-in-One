@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModStandAbilities;
@@ -361,6 +362,7 @@ public final class KraftWorkAddon {
         modEventBus.addListener(
                 KraftWorkGameEvents::registerAttributes);
         modEventBus.addListener(KraftWorkPayloads::register);
+        LivingHandUseBlockers.registerItemUse(id("locked_hand"), KraftWorkGameEvents::isHandLocked);
     }
 
     public static ResourceLocation id(String path) {

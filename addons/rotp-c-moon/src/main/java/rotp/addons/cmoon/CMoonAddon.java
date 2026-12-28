@@ -237,9 +237,6 @@ public final class CMoonAddon {
     public static final DeferredHolder<SoundEvent, SoundEvent>
             C_MOON_PUNCH_SOUND = sound("cm_punch");
     public static final DeferredHolder<SoundEvent, SoundEvent>
-            C_MOON_HEAVY_PUNCH_SOUND =
-                    sound("cm_heavy_punch");
-    public static final DeferredHolder<SoundEvent, SoundEvent>
             C_MOON_BARRAGE_SOUND = sound("cm_barrage");
     public static final DeferredHolder<SoundEvent, SoundEvent>
             C_MOON_HEART_INVERSION_SOUND =

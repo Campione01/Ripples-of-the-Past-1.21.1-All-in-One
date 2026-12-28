@@ -38,6 +38,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -123,7 +124,7 @@ public final class BulletTimeService {
      * leaves alone (the field owners and their Stands, an entity the
      * field's owner cannot perceive such as an erasing King Crimson, and
      * the Made in Heaven owner while his acceleration runs, and an entity
-     * with slowdown immunity).
+     * with slowdown immunity or a projectile whose owner has it).
      */
     public static float dilationFor(Entity entity) {
         if (entity == null) {
@@ -134,6 +135,8 @@ public final class BulletTimeService {
                 : serverFieldDilation(entity);
         if (!(factor < 1.0D)
                 || TimeImmunities.exemptFromSlow(entity)
+                || entity instanceof Projectile projectile
+                        && TimeImmunities.exemptFromSlow(projectile.getOwner())
                 || isMadeInHeavenOwner(entity)) {
             return 1.0F;
         }

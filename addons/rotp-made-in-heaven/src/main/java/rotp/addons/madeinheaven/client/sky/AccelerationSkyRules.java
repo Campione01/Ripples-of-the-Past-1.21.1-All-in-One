@@ -1,86 +1,85 @@
 package rotp.addons.madeinheaven.client.sky;
 
 /**
- * The sky of an accelerating universe (DESIGN B.1 S0, RESEARCH 2.2, 2.3, 3.1 item 1), as pure curves of the
- * acceleration's phase and of how fast the day time runs: from phase 20 of a climb, and again in the catch-up, day and
- * night stop taking turns and merge into one pale sky, the stars shine through it ever brighter and leave trails, the
- * clouds race, the sun draws a band of light along its path that grows into a ring as time runs faster, and in the last
- * phases the sky darkens. As the
- * catch-up comes down through its phases near the original moment, it all eases back to the plain sky.
+ * The accelerating universe's sky as pure rules (PFB-17, MIH-REALISM "Client side"): the sky is vanilla's own, run at the
+ * day time's real rate. The day time the sky shows runs on between the server's ticks at the synced rate; what an eye keeps
+ * of the sun and the moon for a moment draws out behind them, so the faster they race the longer their light reaches back,
+ * until it closes to a ring; past about two turns a second the sky's light, colour and stars settle on the day's mean instead of
+ * flickering (photosensitivity), and the clocks spin at the real rate up to a readable speed. The clouds still race
+ * from phase 20 and ease back as a catch-up comes down near the original moment.
  */
 public final class AccelerationSkyRules {
-    /** The phase where the sky begins to change, and the one where the change is whole. */
+    /** The phase where the clouds begin to race, and the one where they race fastest. */
     public static final int FIRST_PHASE = 20;
     public static final int FULL_PHASE = 31;
-    /** The sky darkens over the last phases. */
-    public static final int DARKENING_PHASE = 27;
-    /** The merged sky of day and night, before it darkens. */
-    public static final float RED = 0.42F;
-    public static final float GREEN = 0.47F;
-    public static final float BLUE = 0.66F;
-    /** How much of the merged colour the sky takes at full strength. */
-    public static final float COLOUR_SHARE = 0.85F;
-    /** How dark the sky goes at the end, as a share of its colour taken away. */
-    public static final float DARKEST = 0.6F;
-    /** The world's light settles between day's and night's instead of flickering. */
-    public static final float STEADY_LIGHT = 0.62F;
-    public static final float LIGHT_SHARE = 0.9F;
-    /** The lowest light vanilla gives, which the sky never goes under. */
-    public static final float LEAST_LIGHT = 0.2F;
-    /** Vanilla's brightest stars, at night. */
-    public static final float BRIGHTEST_STARS = 0.5F;
-    /** How long the eye keeps the sun's path, in ticks: the band is the arc the sun ran in that time. */
-    public static final float TRAIL_TICKS = 12.0F;
     public static final float DAY_TICKS = 24000.0F;
     /** How many times faster than vanilla's the clouds race at full strength. */
     public static final float CLOUD_SPEED = 40.0F;
     /** A gap longer than this between two frames (a pause, a lag spike) is not counted as the clouds' running. */
     public static final double MOST_CLOUD_STEP_TICKS = 20.0D;
     /**
-     * The stars' trails are at most this long: the core draws one copy of the stars per half degree up to 24, so a
-     * longer trail would break into dots.
+     * With the core drawing vanilla's sky (another sky in place of this one's), the stars' trail is the arc the sky turns
+     * in TRAIL_TICKS, at most LONGEST_STAR_TRAIL: the core draws one copy of the stars per half degree up to 24.
      */
+    public static final float TRAIL_TICKS = 12.0F;
     public static final float LONGEST_STAR_TRAIL = 12.0F;
+    /** From AVERAGE_FROM_HZ turns a second the sky eases towards the day's mean, which it shows whole from AVERAGE_FULL_HZ. */
+    public static final float AVERAGE_FROM_HZ = 1.0F;
+    public static final float AVERAGE_FULL_HZ = 2.0F;
+    /** How quickly the eye's averaging follows a change of rate, in seconds. */
+    public static final float AVERAGE_SECONDS = 0.3F;
+    /** From this much averaging a shader pack's sun, of which there is one a frame, comes to rest; below the other it starts off again. */
+    public static final float PARKED = 0.98F;
+    public static final float UNPARKED = 0.5F;
+    /** How quickly the shown day time takes up a difference from the server's, in ticks. */
+    public static final double CATCH_TICKS = 4.0D;
+    /** A difference larger than this (a time command, a cut, a long stall) is jumped, not run. */
+    public static final double LEAST_SNAP_TICKS = 2400.0D;
+    public static final double SNAP_STEPS = 3.0D;
+    /** A frame longer than this many ticks (a hitch) counts as this many for the exposure. */
+    public static final double LONGEST_FRAME_TICKS = 4.0D;
+    public static final double FRAME_EASE = 0.25D;
+    /** So long an eye keeps what it has seen: after it, a little more than a third is left of where a body was. */
+    public static final double PERSISTENCE_SECONDS = 0.1D;
     /**
-     * The merged climb's ring (ADDENDUM-62 B.3): from RING_FROM of the climb's progress the sun and the moon draw light
-     * along their path, the arc the eye keeps growing from TRAIL_TICKS to RING_TRAIL_TICKS of their run, so that the arcs
-     * close into one ring of light; from RING_WHOLE_FROM the ring evens out until it is whole by RING_WHOLE.
+     * How far a body's light reaches back, in radians of its path: up to ROUND_FROM the body is vanilla's own picture and nothing
+     * else, from ROUND_FULL on only the round trail its motion makes of it. The bright core of vanilla's sun is about 0.15 wide.
      */
-    public static final float RING_FROM = 0.6F;
-    public static final float RING_FULL = 0.97F;
-    public static final float RING_TRAIL_FROM = 0.62F;
-    public static final float RING_TRAIL_SPAN = 0.36F;
-    public static final float RING_TRAIL_TICKS = 120.0F;
-    public static final float RING_WHOLE_FROM = 0.86F;
-    public static final float RING_WHOLE = 0.96F;
+    public static final float ROUND_FROM = 0.2F;
+    public static final float ROUND_FULL = 0.9F;
+    /**
+     * From EVEN_FROM_HZ turns a second a frame and the next see the body in places that have nothing to do with one another, and its
+     * trail would flicker: it goes over into the even ring, which it is from EVEN_FULL_HZ on.
+     */
+    public static final float EVEN_FROM_HZ = 3.0F;
+    public static final float EVEN_FULL_HZ = 12.0F;
+    /**
+     * The height above the horizon a shader pack's sun rests at, in degrees: an afternoon, for its light lies between noon and night.
+     * A pack that tilts the path much has no such height near noon; it rests at least so far from the top of its path.
+     */
+    public static final double REST_HEIGHT_DEGREES = 40.0D;
+    public static final double REST_LEAST_FROM_TOP_DEGREES = 25.0D;
+    /** The stars' trails, by how far they reach back in radians, and how bright an arc and a whole circle are against the star. */
+    public static final float STAR_TRAIL_FROM = 0.05F;
+    public static final float STAR_TRAIL_FULL = 0.4F;
+    public static final float STAR_ARC_LIGHT = 1.8F;
+    public static final float STAR_CIRCLE_LIGHT = 0.54F;
+    /** What is left of the zenith's red, green and blue once the sky shows the day's mean: day and night together are deeper than day. */
+    public static final float[] MEAN_ZENITH = {0.92F, 0.80F, 0.74F};
+    /** The light of the stars' trail within one frame grows with its length to this power. */
+    public static final float EXPOSURE = 0.6F;
+    /** The stars: one copy per STAR_SPACING degrees of their turn, at most MOST_STAR_COPIES, gone from STAR_GONE. */
+    public static final float STAR_SPACING = 0.25F;
+    public static final int MOST_STAR_COPIES = 48;
+    public static final float STAR_CORE = 0.12F;
+    public static final float STAR_FADE_FROM = 12.0F;
+    public static final float STAR_GONE = 30.0F;
+    /** The fastest a clock's hand turns while the day runs, in turns a second: quick, but still a turning hand. */
+    public static final double DIAL_TURNS_PER_SECOND = 1.5D;
 
     private AccelerationSkyRules() {}
 
-    /** How bright the climb's ring is, 0 to 1, from the climb's progress. */
-    public static float ringStrength(float progress) {
-        return smooth((progress - RING_FROM) / (RING_FULL - RING_FROM));
-    }
-
-    /** How many ticks of the sun's run the eye keeps as the ring, from the climb's progress. */
-    public static float ringTrailTicks(float progress) {
-        float grown = smooth((progress - RING_TRAIL_FROM) / RING_TRAIL_SPAN);
-        return TRAIL_TICKS + (RING_TRAIL_TICKS - TRAIL_TICKS) * grown * grown;
-    }
-
-    /** The degrees of their path the sun's and the moon's arcs cover, from the sky's rate and the climb's progress. */
-    public static float ringDegrees(float skyRate, float progress) {
-        if (!(skyRate > 0.0F)) {
-            return 0.0F;
-        }
-        return Math.min(360.0F, skyRate * 360.0F / DAY_TICKS * ringTrailTicks(progress));
-    }
-
-    /** How even the ring is, 0 (bright at the sun, fading to its tail) to 1 (one whole ring). */
-    public static float ringWhole(float progress) {
-        return smooth((progress - RING_WHOLE_FROM) / (RING_WHOLE - RING_WHOLE_FROM));
-    }
-
-    /** How much of the accelerated sky shows, 0 to 1. */
+    /** How fast the clouds race, 0 to 1, from the phase of a running acceleration. */
     public static float strength(boolean accelerating, int phase) {
         if (!accelerating) {
             return 0.0F;
@@ -88,50 +87,14 @@ public final class AccelerationSkyRules {
         return smooth((phase - FIRST_PHASE) / (float) (FULL_PHASE - FIRST_PHASE));
     }
 
-    /** How far the sky has darkened towards the end, 0 to 1. */
-    public static float darkening(boolean accelerating, int phase) {
-        if (!accelerating) {
-            return 0.0F;
-        }
-        return smooth((phase - DARKENING_PHASE) / (float) (FULL_PHASE - DARKENING_PHASE));
-    }
-
-    /** One channel of the sky's colour: towards the merged sky, then darker. */
-    public static float skyChannel(float original, float merged, float strength, float darkening) {
-        float mixed = original + (merged - original) * COLOUR_SHARE * strength;
-        return mixed * (1.0F - DARKEST * darkening);
-    }
-
-    /** The world's light, which vanilla takes from the sky: steady, then lower as the sky darkens. */
-    public static float skyDarken(float original, float strength, float darkening) {
-        float steady = original + (STEADY_LIGHT - original) * LIGHT_SHARE * strength;
-        float darker = steady * (1.0F - 0.35F * darkening);
-        return Math.max(LEAST_LIGHT, Math.min(1.0F, darker));
-    }
-
-    /** The stars: never dimmer than vanilla's, shining by day as the acceleration grows, brightest at the end. */
-    public static float starBrightness(float original, float strength, float darkening) {
-        float accelerated = BRIGHTEST_STARS * strength * (0.6F + 0.4F * darkening);
-        return Math.max(original, Math.min(BRIGHTEST_STARS, accelerated));
-    }
-
-    /** The degrees of its path the sun's band covers, from the day time the sky runs per tick; a whole ring at most. */
-    public static float bandDegrees(float dayTicksPerTick) {
-        if (!(dayTicksPerTick > 0.0F)) {
-            return 0.0F;
-        }
-        return Math.min(360.0F, dayTicksPerTick * 360.0F / DAY_TICKS * TRAIL_TICKS);
-    }
-
-    /** How bright the band is at a share of its length behind the sun, 0 at the sun to 1 at its tail. */
-    public static float bandAlpha(float behind, float strength) {
-        float tail = 1.0F - Math.max(0.0F, Math.min(1.0F, behind));
-        return strength * tail * tail;
-    }
-
     /** How many times vanilla's speed the clouds race at. */
     public static float cloudSpeed(float strength) {
         return 1.0F + (CLOUD_SPEED - 1.0F) * Math.max(0.0F, Math.min(1.0F, strength));
+    }
+
+    /** The game time between two ticks. In double: a float has no fraction left past 2^23 ticks (about 5 days). */
+    public static double gameTime(long ticks, float partialTick) {
+        return (double) ticks + partialTick;
     }
 
     /**
@@ -145,20 +108,180 @@ public final class AccelerationSkyRules {
         return total + (speed - 1.0D) * elapsedTicks;
     }
 
-    /** The stars' trail: the arc the sky turned in the eye's {@link #TRAIL_TICKS}, short enough to stay whole. */
+    /** The stars' trail where the core draws vanilla's sky: the arc of TRAIL_TICKS at the rate, short enough to stay whole. */
     public static float starTrailDegrees(float dayTicksPerTick, float strength) {
-        return Math.max(0.0F, Math.min(1.0F, strength)) * Math.min(LONGEST_STAR_TRAIL, bandDegrees(dayTicksPerTick));
+        if (!(dayTicksPerTick > 0.0F)) {
+            return 0.0F;
+        }
+        float arc = Math.min(360.0F, dayTicksPerTick * 360.0F / DAY_TICKS * TRAIL_TICKS);
+        return Math.max(0.0F, Math.min(1.0F, strength)) * Math.min(LONGEST_STAR_TRAIL, arc);
+    }
+
+    /** How much of the day's mean the sky should show at {@code turnsPerSecond}: 0 up to 1 Hz, all of it from 2 Hz. */
+    public static float averagingFor(double turnsPerSecond) {
+        if (!(turnsPerSecond > 0.0D)) {
+            return 0.0F;
+        }
+        return smooth((float) ((turnsPerSecond - AVERAGE_FROM_HZ) / (AVERAGE_FULL_HZ - AVERAGE_FROM_HZ)));
+    }
+
+    /** The averaging after {@code seconds} more of {@code turnsPerSecond}: it follows, never jumps. */
+    public static float averaging(float previous, double turnsPerSecond, double seconds) {
+        float wanted = averagingFor(turnsPerSecond);
+        if (!(seconds > 0.0D)) {
+            return previous;
+        }
+        float follow = (float) (1.0D - Math.exp(-seconds / AVERAGE_SECONDS));
+        return previous + (wanted - previous) * follow;
     }
 
     /**
-     * The day time the sky ran per tick, smoothed: a climb steps every other tick, and a time command or a cut jumps,
-     * which is no running at all.
+     * The day time shown after a frame of {@code elapsedTicks} at {@code rate} day ticks a tick, which the server's
+     * {@code target} (its day time, run on through the tick) corrects: while time runs the shown time never runs back,
+     * it only slows until the server catches up; while it stands it settles on the server's; a difference the rate
+     * cannot explain is jumped.
      */
-    public static float smoothSpeed(float previous, long step) {
-        if (step < 0L || step > DAY_TICKS) {
-            return previous * 0.8F;
+    public static double clockStep(double shown, double target, double rate, double elapsedTicks) {
+        if (Double.isNaN(shown) || Double.isNaN(target)) {
+            return target;
         }
-        return previous * 0.8F + step * 0.2F;
+        double elapsed = Math.max(0.0D, elapsedTicks);
+        double speed = Math.max(0.0D, rate);
+        double run = speed * elapsed;
+        double behind = target - (shown + run);
+        if (Math.abs(behind) > Math.max(LEAST_SNAP_TICKS, SNAP_STEPS * speed)) {
+            return target;
+        }
+        double step = run + behind * (1.0D - Math.exp(-elapsed / CATCH_TICKS));
+        return shown + (speed > 0.0D ? Math.max(0.0D, step) : step);
+    }
+
+    /** The ticks a frame lasts, eased, which with the rate is the span a frame keeps. */
+    public static double frameTicks(double previous, double elapsedTicks) {
+        double elapsed = Math.max(0.0D, Math.min(LONGEST_FRAME_TICKS, elapsedTicks));
+        if (Double.isNaN(previous)) {
+            return elapsed;
+        }
+        return previous + (elapsed - previous) * FRAME_EASE;
+    }
+
+    /**
+     * The tail after {@code seconds} more: the day ticks that pass while an eye keeps what it sees. It follows a change of speed as
+     * quickly as an eye forgets.
+     */
+    public static double tail(double previous, double turnsPerSecond, double seconds) {
+        double wanted = Math.max(0.0D, turnsPerSecond) * SkyCycle.DAY_TICKS * PERSISTENCE_SECONDS;
+        if (Double.isNaN(previous)) {
+            return wanted;
+        }
+        return previous + (wanted - previous) * (1.0D - Math.exp(-Math.max(0.0D, seconds) / PERSISTENCE_SECONDS));
+    }
+
+    /** The turns a second a tail stands for. */
+    public static double tailHz(double tail) {
+        return tail / (SkyCycle.DAY_TICKS * PERSISTENCE_SECONDS);
+    }
+
+    /**
+     * How much of what an eye keeps falls into the time since {@code since} day ticks ago, over all the days it still remembers: 0 for
+     * now, 1 for the whole last day, below 0 for a place the body comes to only then. What an eye keeps fades away evenly in time; the
+     * difference of two of these is how long, by its own measure, it has seen the body between two places.
+     *
+     * @param since -DAY_TICKS to DAY_TICKS
+     * @param even  0 to 1: how far the days run into one another ({@link #evenness})
+     */
+    public static double seen(double since, double tail, double even) {
+        double kept = Math.max(1.0D, tail);
+        double day = Math.exp(-SkyCycle.DAY_TICKS / kept);
+        double fading = (since >= 0.0D ? 1.0D - Math.exp(-since / kept) : day - Math.exp(-(SkyCycle.DAY_TICKS + since) / kept)) / (1.0D - day);
+        return fading + (since / SkyCycle.DAY_TICKS - fading) * even;
+    }
+
+    /** How far a trail has gone over into the even ring, 0 to 1. */
+    public static float evenness(double turnsPerSecond) {
+        return smooth((float) ((turnsPerSecond - EVEN_FROM_HZ) / (EVEN_FULL_HZ - EVEN_FROM_HZ)));
+    }
+
+    /** How far a body has become the round trail of its motion, 0 to 1. */
+    public static float roundness(double turnsPerSecond) {
+        double reach = Math.max(0.0D, turnsPerSecond) * PERSISTENCE_SECONDS * Math.PI * 2.0D;
+        return smooth((float) ((reach - ROUND_FROM) / (ROUND_FULL - ROUND_FROM)));
+    }
+
+    /**
+     * How much more light a trail is shown with than an eye would get of it, so that a whole ring still reads: a real sun is so bright
+     * that its ring would be white too.
+     *
+     * @param coreRadians how wide the bright middle of the body is
+     * @param power       0 for none to 1 for a ring as bright as the body
+     */
+    public static double trailGain(double turnsPerSecond, double coreRadians, double power) {
+        double reach = Math.min(1.0D, Math.max(0.0D, turnsPerSecond) * PERSISTENCE_SECONDS) * Math.PI * 2.0D;
+        return Math.pow(1.0D + reach / coreRadians, power);
+    }
+
+    /** How far the stars have become their trails, 0 to 1: up to a few degrees of trail they are the sky's own points. */
+    public static float starTrailShare(double turnsPerSecond) {
+        double reach = Math.max(0.0D, turnsPerSecond) * PERSISTENCE_SECONDS * Math.PI * 2.0D;
+        return smooth((float) ((reach - STAR_TRAIL_FROM) / (STAR_TRAIL_FULL - STAR_TRAIL_FROM)));
+    }
+
+    /** How bright a star's trail is against the star itself: the longer, the fainter. */
+    public static float starTrailLight(double turnsPerSecond) {
+        float around = smooth((float) (Math.max(0.0D, turnsPerSecond) * PERSISTENCE_SECONDS));
+        return starTrailShare(turnsPerSecond) * (STAR_ARC_LIGHT + (STAR_CIRCLE_LIGHT - STAR_ARC_LIGHT) * around);
+    }
+
+    /** How bright a star is among all the sky's, when a share of {@code rank} (0 to 1) of them is brighter. */
+    public static float starLight(double rank) {
+        return (float) (0.06D + 0.94D * Math.pow(1.0D - Math.max(0.0D, Math.min(1.0D, rank)), 9.0D));
+    }
+
+    /** The time of day a shader pack's sun rests at, in the afternoon, when its path is tilted by {@code tiltDegrees}. */
+    public static float restTimeOfDay(double tiltDegrees) {
+        double top = Math.max(1.0E-3D, Math.cos(Math.toRadians(tiltDegrees)));
+        double fromTop = Math.acos(Math.min(1.0D, Math.sin(Math.toRadians(REST_HEIGHT_DEGREES)) / top));
+        return (float) (Math.max(Math.toRadians(REST_LEAST_FROM_TOP_DEGREES), fromTop) / (Math.PI * 2.0D));
+    }
+
+    /** How many copies of the stars a frame's turn of {@code degrees} draws: one at rest. */
+    public static int starCopies(float degrees) {
+        if (!(degrees > STAR_SPACING)) {
+            return 1;
+        }
+        return Math.min(MOST_STAR_COPIES, (int) Math.ceil(degrees / STAR_SPACING) + 1);
+    }
+
+    /** The share of the stars' light each of the copies over {@code degrees} takes. */
+    public static float starShare(float degrees) {
+        int copies = starCopies(degrees);
+        if (copies == 1) {
+            return 1.0F;
+        }
+        float gain = (float) Math.pow(Math.max(1.0F, degrees / STAR_CORE), EXPOSURE);
+        float fade = 1.0F - smooth((degrees - STAR_FADE_FROM) / (STAR_GONE - STAR_FADE_FROM));
+        return Math.min(1.0F, gain / copies) * fade;
+    }
+
+    /**
+     * A clock's hand after {@code seconds}, in turns, following the sky's {@code turns}: with the day while it runs no
+     * faster than DIAL_TURNS_PER_SECOND, at that speed beyond; whole turns it falls behind are dropped, and a day time
+     * set back is jumped to.
+     */
+    public static double dialStep(double dial, double turns, double seconds) {
+        if (Double.isNaN(dial) || Double.isNaN(turns)) {
+            return turns;
+        }
+        double ahead = turns - dial;
+        if (ahead < -1.0D) {
+            return turns;
+        }
+        if (ahead >= 1.0D) {
+            dial += Math.floor(ahead);
+            ahead -= Math.floor(ahead);
+        }
+        double most = DIAL_TURNS_PER_SECOND * Math.max(0.0D, seconds);
+        return dial + Math.max(-most, Math.min(most, ahead));
     }
 
     static float smooth(float value) {

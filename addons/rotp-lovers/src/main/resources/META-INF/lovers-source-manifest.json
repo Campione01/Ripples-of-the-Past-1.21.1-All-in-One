@@ -143,9 +143,11 @@
     {
       "source": "assets/rotp_lovers/sounds/void.ogg",
       "target": "assets/rotp_lovers/sounds/void.ogg",
-      "bytes": 90110,
-      "sha256": "3D2D0813AB0205328EF272B0B4913B9C4E16F208E19772A8D64327132F7D43E8",
-      "transformation": "none"
+      "bytes": 54907,
+      "sha256": "15AD400D9211D36F31E528CD121394A79CB3F9D023A33CCE22273344DC76D0B6",
+      "transformation": "positional_mono",
+      "source_bytes": 90110,
+      "source_sha256": "3D2D0813AB0205328EF272B0B4913B9C4E16F208E19772A8D64327132F7D43E8"
     }
   ],
   "blocked": []

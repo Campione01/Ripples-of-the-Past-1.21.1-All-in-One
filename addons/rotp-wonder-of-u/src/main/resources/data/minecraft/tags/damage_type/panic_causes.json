@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_wou:calamity_active",
+      "required": false
+    },
+    {
+      "id": "rotp_wou:calamity_car",
+      "required": false
+    }
+  ]
+}

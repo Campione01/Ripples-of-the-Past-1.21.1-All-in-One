@@ -26,7 +26,7 @@ public abstract class BtdMovementPacketMixin {
             ServerboundMovePlayerPacket packet) {
         // Keep the native teleport check and return path, including other add-ons' return hooks.
         boolean awaiting = original.call(listener);
-        if (awaiting || !packet.hasPosition() || !BitesTheDustService.isHeldStill(player.getServer())) {
+        if (awaiting || !packet.hasPosition() || !BitesTheDustService.isHeldStill(player)) {
             return awaiting;
         }
         if (packet.getX(player.getX()) != player.getX() || packet.getY(player.getY()) != player.getY()
@@ -42,7 +42,7 @@ public abstract class BtdMovementPacketMixin {
     private boolean rotp_zkq$holdVehicleMove(ServerGamePacketListenerImpl listener, Operation<Boolean> original,
             ServerboundMoveVehiclePacket packet) {
         boolean awaiting = original.call(listener);
-        if (awaiting || !BitesTheDustService.isHeldStill(player.getServer())) {
+        if (awaiting || !BitesTheDustService.isHeldStill(player)) {
             return awaiting;
         }
         Entity vehicle = player.getRootVehicle();

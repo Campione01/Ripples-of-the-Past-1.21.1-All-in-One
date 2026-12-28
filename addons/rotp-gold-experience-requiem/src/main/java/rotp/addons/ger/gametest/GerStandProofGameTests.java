@@ -5,19 +5,28 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -33,8 +42,9 @@ import net.neoforged.neoforge.registries.RegisterEvent;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.entity.GerBeamEntity;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
+import rotp.addons.ger.gametest.GerMeleeGameTestScene.Client;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
-import rotp.addons.ger.state.GerRtzRewindService;
+import rotp.core.api.stand.StandProofItems;
 import rotp.core.impl.stands.goldexperience.GoldExperienceCreateLifeformAbility;
 import rotp.core.impl.stands.goldexperience.GoldExperienceLifeformState;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -155,39 +165,48 @@ public final class GerStandProofGameTests {
         }.start();
     }
 
+    /** The user keeps the ordinary one too: their side keeps what it got since. */
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_stand_proof_rtz_pickup")
     public static void pickedUpProtectedItemStaysWithPlayerThroughReturnToZero(GameTestHelper helper) {
         new Sequence(helper, "stand-proof/rtz-pickup", 60) {
             private Actor owner;
+            private GerRtzUses uses;
             private ItemEntity protectedDrop;
             private ItemEntity ordinaryDrop;
+            private boolean pickedUp;
 
             @Override
             boolean step() {
                 if (owner == null) {
                     bindTestTag(scene);
-                    owner = scene.actor();
+                    owner = scene.listedActor();
+                    uses = new GerRtzUses(scene, owner);
                     protectedDrop = drop(scene, scene.origin.add(2, 0, 0), protectedItem);
                     ordinaryDrop = drop(scene, scene.origin.add(3, 0, 0), ORDINARY);
-                    mark(scene, owner);
                     return false;
                 }
-
-                protectedDrop.playerTouch(owner.user());
-                ordinaryDrop.playerTouch(owner.user());
-                scene.premise(protectedDrop.isRemoved() && ordinaryDrop.isRemoved()
-                                && owner.user().getInventory().countItem(protectedItem) == 1
-                                && owner.user().getInventory().countItem(ORDINARY) == 1,
-                        "the player picked up both marked drops");
-                rewind(scene, owner);
-
-                Entity protectedCopy = trackRecreated(scene, protectedDrop.getUUID());
-                Entity ordinaryCopy = trackRecreated(scene, ordinaryDrop.getUUID());
-                helper.assertTrue(ordinaryCopy instanceof ItemEntity item && item.getItem().is(ORDINARY)
-                                && owner.user().getInventory().countItem(ORDINARY) == 0,
-                        "ordinary pickup still rewinds to a drop");
-                helper.assertTrue(protectedCopy == null && owner.user().getInventory().countItem(protectedItem) == 1,
+                if (!pickedUp) {
+                    if (uses.begun()) {
+                        pickedUp = true;
+                        protectedDrop.playerTouch(owner.user());
+                        ordinaryDrop.playerTouch(owner.user());
+                        scene.premise(protectedDrop.isRemoved() && ordinaryDrop.isRemoved()
+                                        && owner.user().getInventory().countItem(protectedItem) == 1
+                                        && owner.user().getInventory().countItem(ORDINARY) == 1,
+                                "the player picked up both drops of then");
+                    }
+                    return false;
+                }
+                if (!uses.zeroed()) {
+                    return false;
+                }
+                helper.assertTrue(trackRecreated(scene, protectedDrop.getUUID()) == null
+                                && owner.user().getInventory().countItem(protectedItem) == 1,
                         "Return to Zero erased the collected protected item or reconstructed its historical drop");
+                helper.assertTrue(trackRecreated(scene, ordinaryDrop.getUUID()) == null
+                                && owner.user().getInventory().countItem(ORDINARY) == 1,
+                        "Return to Zero erased the ordinary pickup or reconstructed its historical drop");
+                GerRtzRecordsAllGameTests.assertLies(scene, Map.of(ORDINARY, 0, protectedItem, 0));
                 return true;
             }
         }.start();
@@ -195,38 +214,45 @@ public final class GerStandProofGameTests {
 
     @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_stand_proof_rtz_death")
     public static void revivedHolderDoesNotGetAHistoricalCopyOfItsProtectedDeathDrop(GameTestHelper helper) {
-        new Sequence(helper, "stand-proof/rtz-death", 75) {
+        new Sequence(helper, "stand-proof/rtz-death", 100) {
             private Actor owner;
+            private GerRtzUses uses;
             private Cow holder;
             private ItemEntity protectedDrop;
             private ItemEntity ordinaryDrop;
+            private Vec3 currentDropPosition;
 
             @Override
             boolean step() {
                 if (owner == null) {
                     bindTestTag(scene);
                     owner = scene.actor();
+                    uses = new GerRtzUses(scene, owner);
                     holder = scene.cow(scene.origin.add(3, 0, 0));
                     holder.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(protectedItem));
                     holder.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(ORDINARY));
                     holder.setDropChance(EquipmentSlot.MAINHAND, 2.0F);
                     holder.setDropChance(EquipmentSlot.OFFHAND, 2.0F);
-                    mark(scene, owner);
                     return false;
                 }
                 if (protectedDrop == null) {
-                    holder.hurt(holder.damageSources().genericKill(), Float.MAX_VALUE);
-                    scene.premise(!holder.isAlive(), "the marked holder died");
-                    protectedDrop = deathDrop(scene, holder.position(), protectedItem);
-                    ordinaryDrop = deathDrop(scene, holder.position(), ORDINARY);
+                    if (uses.begun()) {
+                        holder.hurt(holder.damageSources().genericKill(), Float.MAX_VALUE);
+                        scene.premise(!holder.isAlive(), "the holder died after the first use");
+                        protectedDrop = deathDrop(scene, holder.position(), protectedItem);
+                        ordinaryDrop = deathDrop(scene, holder.position(), ORDINARY);
+                    }
                     return false;
                 }
-                if (scene.level.getEntity(holder.getUUID()) != null) {
+                if (currentDropPosition == null) {
+                    if (scene.level.getEntity(holder.getUUID()) == null) {
+                        currentDropPosition = protectedDrop.position();
+                    }
                     return false;
                 }
-
-                Vec3 currentDropPosition = protectedDrop.position();
-                rewind(scene, owner);
+                if (!uses.zeroed()) {
+                    return false;
+                }
 
                 Entity back = trackRecreated(scene, holder.getUUID());
                 scene.premise(back instanceof Cow cow && cow.isAlive(), "Return to Zero revived the holder");
@@ -245,24 +271,164 @@ public final class GerStandProofGameTests {
         }.start();
     }
 
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_stand_proof_rtz_hands")
+    public static void aShieldThatChangedHandsWithAProtectedItemIsNotLost(GameTestHelper helper) {
+        new Sequence(helper, "stand-proof/rtz-hands", 60) {
+            private Actor owner;
+            private GerRtzUses uses;
+            private boolean changed;
+
+            @Override
+            boolean step() {
+                if (owner == null) {
+                    bindTestTag(scene);
+                    owner = scene.listedActor();
+                    uses = new GerRtzUses(scene, owner);
+                    owner.user().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(protectedItem));
+                    owner.user().setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
+                    return false;
+                }
+                if (!changed) {
+                    if (uses.begun()) {
+                        changed = true;
+                        ItemStack protectedStack = owner.user().getMainHandItem();
+                        owner.user().setItemInHand(InteractionHand.MAIN_HAND, owner.user().getOffhandItem());
+                        owner.user().setItemInHand(InteractionHand.OFF_HAND, protectedStack);
+                    }
+                    return false;
+                }
+                if (!uses.zeroed()) {
+                    return false;
+                }
+
+                var inventory = owner.user().getInventory();
+                helper.assertTrue(owner.user().getMainHandItem().is(Items.SHIELD) && inventory.countItem(Items.SHIELD) == 1
+                                && owner.user().getOffhandItem().is(protectedItem) && inventory.countItem(protectedItem) == 1,
+                        "Return to Zero left " + inventory.countItem(Items.SHIELD) + " shields and "
+                                + inventory.countItem(protectedItem) + " protected items, in the hands "
+                                + owner.user().getMainHandItem() + " and " + owner.user().getOffhandItem());
+                return true;
+            }
+        }.start();
+    }
+
+    /** Out of a hand Anubis' sword is no item on the ground, but a thing of its own. Whoever has the spirit's keeps it. */
+    @GameTest(template = "empty", timeoutTicks = TIMEOUT, batch = "ger_stand_proof_rtz_sword")
+    public static void aSwordThatIsNoItemOnTheGroundIsThereOnceAfterReturnToZero(GameTestHelper helper) {
+        new Sequence(helper, "stand-proof/rtz-sword", 60) {
+            private static final String SPIRITS = "the spirit's";
+            private static final String TAKEN = "taken up";
+            private static final String THROWN = "thrown away";
+            private GerRtzUses uses;
+            private ServerPlayer owner;
+            private Client finder;
+            private Entity plain;
+            private Entity home;
+            private boolean takenUp;
+            private int zeroedAt;
+
+            @Override
+            boolean step() {
+                if (uses == null) {
+                    Actor actor = scene.listedActor();
+                    uses = new GerRtzUses(scene, actor);
+                    owner = actor.user();
+                    finder = scene.listedClient(scene.origin.add(5, 0, 0));
+                    owner.setItemInHand(InteractionHand.MAIN_HAND, antiqueSword(scene, THROWN, false));
+                    plain = layDown(scene, antiqueSword(scene, TAKEN, false), scene.origin.add(1, 0, 0));
+                    home = layDown(scene, antiqueSword(scene, SPIRITS, true), scene.origin.add(4, 0, 0));
+                    return false;
+                }
+                if (!takenUp) {
+                    if (uses.begun()) {
+                        takenUp = true;
+                        owner.connection.handlePlayerAction(new ServerboundPlayerActionPacket(
+                                ServerboundPlayerActionPacket.Action.DROP_ITEM, BlockPos.ZERO, Direction.DOWN));
+                        takeUp(owner, plain);
+                        takeUp(finder.player(), home);
+                        scene.premise(swordsAreInPlace(), "the swords have changed hands: " + whereabouts());
+                    }
+                    return false;
+                }
+                if (!uses.zeroed()) {
+                    return false;
+                }
+                if (zeroedAt == 0) {
+                    zeroedAt = tick;
+                }
+                // One that is made again without its sword goes with its own next tick.
+                if (tick < zeroedAt + 3) {
+                    return false;
+                }
+                helper.assertTrue(swordsAreInPlace(), "A sword is lost, doubled or out of place: " + whereabouts());
+                return true;
+            }
+
+            private boolean swordsAreInPlace() {
+                return carried(owner).equals(List.of(TAKEN)) && carried(scene.bodyOf(finder)).equals(List.of(SPIRITS))
+                        && looseNames(scene).equals(List.of(THROWN));
+            }
+
+            private String whereabouts() {
+                return "the user has " + carried(owner) + ", the finder " + carried(scene.bodyOf(finder))
+                        + ", and there lie " + looseNames(scene);
+            }
+        }.start();
+    }
+
+    /** A sword of the Anubis add-on, as it is saved. Its spirit makes it proof against Stands. */
+    private static ItemStack antiqueSword(GerMeleeGameTestScene scene, String name, boolean withSpirit) {
+        CompoundTag parts = new CompoundTag();
+        parts.putString("minecraft:custom_name", '"' + name + '"');
+        if (withSpirit) {
+            parts.put("rotp_anubis:dwelling", new CompoundTag());
+        }
+        CompoundTag saved = new CompoundTag();
+        saved.putString("id", "rotp_anubis:antique_sword");
+        saved.put("components", parts);
+        ItemStack sword = ItemStack.parseOptional(scene.level.registryAccess(), saved);
+        scene.premise(!sword.isEmpty() && StandProofItems.isProtected(sword) == withSpirit,
+                "Anubis is in the test server, and only the spirit's sword is proof against Stands: " + sword);
+        return sword;
+    }
+
+    private static Entity layDown(GerMeleeGameTestScene scene, ItemStack sword, Vec3 at) {
+        List<Entity> before = looseSwords(scene);
+        scene.level.addFreshEntity(new ItemEntity(scene.level, at.x, at.y, at.z, sword, 0, 0, 0));
+        List<Entity> fallen = new ArrayList<>(looseSwords(scene));
+        fallen.removeAll(before);
+        scene.premise(fallen.size() == 1, "the sword that fell lies there as a thing of its own");
+        scene.onClose(() -> looseSwords(scene).forEach(Entity::discard));
+        return fallen.getFirst();
+    }
+
+    private static List<Entity> looseSwords(GerMeleeGameTestScene scene) {
+        EntityType<?> loose = BuiltInRegistries.ENTITY_TYPE.get(ResourceLocation.parse("rotp_anubis:loose_blade"));
+        return scene.level.getEntities((Entity) null, new AABB(scene.origin, scene.origin).inflate(24),
+                entity -> entity.getType() == loose && entity.isAlive());
+    }
+
+    private static List<String> looseNames(GerMeleeGameTestScene scene) {
+        return looseSwords(scene).stream().map(sword -> sword.getName().getString()).toList();
+    }
+
+    /** By name. */
+    private static List<String> carried(ServerPlayer player) {
+        Inventory inventory = player.getInventory();
+        return IntStream.range(0, inventory.getContainerSize()).mapToObj(inventory::getItem).filter(stack -> !stack.isEmpty())
+                .map(stack -> stack.getHoverName().getString()).toList();
+    }
+
+    /** What the client of a player sends with the use button. */
+    private static void takeUp(ServerPlayer player, Entity lying) {
+        player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(lying, false, InteractionHand.MAIN_HAND));
+    }
+
     private static void chooseLifeform(GerMeleeGameTestScene scene, Actor actor) {
         GoldExperienceLifeformState lifeforms = GoldExperienceLifeformState.get(actor.user());
         lifeforms.learnAllValidLifeforms(scene.level);
         lifeforms.setSelected(lifeforms.selectedOrFirstMetId(scene.level));
         scene.premise(GoldExperienceCreateLifeformAbility.hasSelectedLifeform(actor.user()), "a lifeform is chosen");
-    }
-
-    private static void mark(GerMeleeGameTestScene scene, Actor owner) {
-        scene.premise(GerRtzRewindService.setMark(scene.level, owner.user(), GerMeleeGameTestScene.MARK_CHUNK_RADIUS)
-                        == GerRtzRewindService.Result.SUCCESS,
-                "the mark is set");
-    }
-
-    private static void rewind(GerMeleeGameTestScene scene, Actor owner) {
-        GerRtzRewindService.Result result =
-                GerRtzRewindService.rewind(scene.level, owner.user(), owner.stand(), owner.power(), 0);
-        scene.premise(result == GerRtzRewindService.Result.SUCCESS,
-                "Return to Zero succeeded: " + result + " " + GerRtzRewindService.lastRefusalForTests());
     }
 
     private static ItemEntity drop(GerMeleeGameTestScene scene, Vec3 at, Item item) {

@@ -26,7 +26,12 @@ public final class D4CRetiredXrayGameTests {
         var abilities = scheme.groups.values().stream().flatMap(group -> group.hotbars.stream())
                 .flatMap(bar -> bar.slots.stream()).flatMap(slot -> slot.values().stream())
                 .flatMap(inputs -> inputs.values().stream()).toList();
-        helper.assertTrue(abilities.contains(D4CAddon.CORPSE_FINDER_NAME)
+        helper.assertTrue(d4c.getBaseMoveset().getAbility(D4CAddon.CORPSE_FINDER_NAME) == null,
+                "D4C_FINDER_MOVESET_RETIRED");
+        var finder = D4CAddon.CORPSE_FINDER.get()._defaultAbilityInstance;
+        helper.assertTrue(!finder.addToControlSchemeEditing() && !finder.endsOtherHoldOnPress()
+                        && !finder.checkSpecificConditions(null).isPositive(), "D4C_FINDER_REGISTRY_TYPE_INERT");
+        helper.assertTrue(!abilities.contains(D4CAddon.CORPSE_FINDER_NAME)
                         && abilities.contains(D4CAddon.CORPSE_EXTRACT_NAME)
                         && !abilities.contains(retired), "D4C_XRAY_WHEEL_RETIRED");
         var legacy = D4CAddon.SAINT_CORPSE_XRAY.get()._defaultAbilityInstance;

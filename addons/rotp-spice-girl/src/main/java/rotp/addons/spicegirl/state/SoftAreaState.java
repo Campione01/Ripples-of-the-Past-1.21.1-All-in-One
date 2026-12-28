@@ -12,7 +12,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 
 public final class SoftAreaState {
-    public static final int MAX_POSITIONS = 27;
+    public static final int MAX_POSITIONS = 125;
 
     private final List<BlockPos> positions =
             new ArrayList<>(MAX_POSITIONS);

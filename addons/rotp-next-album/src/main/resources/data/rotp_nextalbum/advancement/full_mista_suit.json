@@ -1,4 +1,10 @@
 {
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "rotp_sex_pistols"
+    }
+  ],
   "parent": "jojo_ripples:jojo/summon_stand",
   "criteria": {
     "has_mista_boots": {

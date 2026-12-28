@@ -55,6 +55,8 @@ public final class BlackHoleOpenPacGameTests {
     @GameTest(template = "empty", batch = "twohBlackHoleOpenPac")
     public static void openPacTerrainMatchesNativeClaimAndExplosion(GameTestHelper helper) throws Throwable {
         if (!ModList.get().isLoaded("openpartiesandclaims")) {
+            helper.assertFalse(Boolean.getBoolean("rotp.twoh.gametest.requireOpenPac"),
+                    "The black hole terrain test needs Open Parties and Claims");
             helper.succeed();
             return;
         }

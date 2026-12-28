@@ -7,7 +7,8 @@
     "wave":  2,
     "targets":  [
                     "held_item",
-                    "item_entity"
+                    "item_entity",
+                    "cell"
                 ],
     "beneficial":  true,
     "base_cost":  0,
@@ -20,7 +21,7 @@
     "params":  {
 
                },
-    "realm_price":  "none",
+    "realm_price":  "bound",
     "category":  "item",
     "magnitude":  {
                       "min":  0,

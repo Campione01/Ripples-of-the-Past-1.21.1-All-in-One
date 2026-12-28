@@ -307,6 +307,10 @@ public final class GratefulDeadAddon {
             throw new IllegalStateException(
                     "RotP Grateful Dead requires the core's Stand nullification event (stand_nullification_v1).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_SAINT_CORPSE_HOLDERS_V1)) {
+            throw new IllegalStateException(
+                    "RotP Grateful Dead requires the core's Saint's Corpse holders (saint_corpse_holders_v1).");
+        }
         modContainer.registerConfig(
                 ModConfig.Type.COMMON,
                 GratefulDeadConfig.COMMON_SPEC,
@@ -592,7 +596,7 @@ public final class GratefulDeadAddon {
         return new EntityStandType(
                 new StandStats.Builder()
                         .power(10.0D)
-                        .speed(4.0D)
+                        .speed(8.0D)
                         .range(2.0D, 10.0D)
                         .durability(20.0D)
                         .precision(4.0D)

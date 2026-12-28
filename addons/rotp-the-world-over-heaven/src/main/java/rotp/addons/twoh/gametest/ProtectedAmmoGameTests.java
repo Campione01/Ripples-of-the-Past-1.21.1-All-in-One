@@ -10,6 +10,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundCooldownPacket;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.projectile.AbstractArrow;
@@ -56,7 +57,8 @@ public final class ProtectedAmmoGameTests {
     @GameTest(template = "empty", batch = "twohProtectedAmmo")
     public static void b46ProtectedBowAmmoKeepsStackAndUsesCreativePickup(GameTestHelper helper) {
         var level = helper.getLevel();
-        var shooter = new TwohMockPlayer(helper);
+        var cooldowns = new ItemCooldownTrace(helper);
+        var shooter = cooldowns.player;
         var collector = new TwohMockPlayer(helper);
         var bow = new ItemStack(Items.BOW);
         var ammo = new ItemStack(Items.ARROW);
@@ -65,45 +67,38 @@ public final class ProtectedAmmoGameTests {
         shooter.setItemInHand(InteractionHand.MAIN_HAND, bow);
         shooter.setItemInHand(InteractionHand.OFF_HAND, ammo);
         try {
-            bow.getItem().releaseUsing(bow, level, shooter, bow.getUseDuration(shooter) - 20);
-            var shots = shots(shooter, AbstractArrow.class);
-            helper.assertTrue(shots.size() == 1, "Protected bow did not launch exactly one vanilla arrow");
-            var arrow = shots.getFirst();
-            helper.assertTrue(shooter.getOffhandItem() == ammo && ammo.getCount() == 1
-                    && mark.equals(ammo.get(NeverConsumed.TYPE.get())) && !ammo.has(DataComponents.INTANGIBLE_PROJECTILE),
-                    "Protected ammo stack was changed or consumed");
-            helper.assertTrue(arrow.pickup == AbstractArrow.Pickup.CREATIVE_ONLY
-                    && !NeverConsumed.isPresent(arrow.getPickupItem()),
-                    "The fired arrow did not use vanilla CREATIVE_ONLY pickup without the grant");
+            for (int shot = 1; shot <= 2; shot++) {
+                bow.getItem().releaseUsing(bow, level, shooter, bow.getUseDuration(shooter) - 20);
+                var arrows = shots(shooter, AbstractArrow.class);
+                helper.assertTrue(arrows.size() == 1, "Expected one protected arrow on shot " + shot);
+                var arrow = arrows.getFirst();
+                helper.assertTrue(shooter.getOffhandItem() == ammo && ammo.getCount() == 1
+                        && mark.equals(ammo.get(NeverConsumed.TYPE.get())) && !ammo.has(DataComponents.INTANGIBLE_PROJECTILE),
+                        "Protected ammo stack was changed or consumed");
+                helper.assertTrue(arrow.pickup == AbstractArrow.Pickup.CREATIVE_ONLY
+                        && !NeverConsumed.isPresent(arrow.getPickupItem()),
+                        "The fired arrow did not use vanilla CREATIVE_ONLY pickup without the grant");
+                cooldowns.assertNone(Items.ARROW);
 
-            arrow.setNoPhysics(true);
-            arrow.playerTouch(collector);
-            helper.assertTrue(!arrow.isRemoved() && !collector.getInventory().contains(Items.ARROW.getDefaultInstance()),
-                    "Survival player could collect a protected shot");
-            collector.setGameMode(GameType.CREATIVE);
-            helper.assertTrue(collector.hasInfiniteMaterials(), "Creative pickup control was not in creative mode");
-            arrow.playerTouch(collector);
-            helper.assertTrue(arrow.isRemoved() && !collector.getInventory().contains(Items.ARROW.getDefaultInstance()),
-                    "Creative touch must discard the shot without creating an inventory arrow");
-
-            var cooldowns = shooter.getCooldowns();
-            helper.assertTrue(cooldowns.isOnCooldown(Items.ARROW), "Protected arrow did not start a cooldown");
-            for (int tick = 0; tick < 19; tick++) {
-                cooldowns.tick();
+                collector.setGameMode(GameType.SURVIVAL);
+                arrow.setNoPhysics(true);
+                arrow.playerTouch(collector);
+                helper.assertTrue(!arrow.isRemoved() && !collector.getInventory().contains(Items.ARROW.getDefaultInstance()),
+                        "Survival player could collect a protected shot");
+                collector.setGameMode(GameType.CREATIVE);
+                helper.assertTrue(collector.hasInfiniteMaterials(), "Creative pickup control was not in creative mode");
+                arrow.playerTouch(collector);
+                helper.assertTrue(arrow.isRemoved() && !collector.getInventory().contains(Items.ARROW.getDefaultInstance()),
+                        "Creative touch must discard the shot without creating an inventory arrow");
             }
-            helper.assertTrue(cooldowns.isOnCooldown(Items.ARROW), "Protected arrow cooldown expired before tick twenty");
-            bow.getItem().releaseUsing(bow, level, shooter, bow.getUseDuration(shooter) - 20);
-            helper.assertTrue(shots(shooter, AbstractArrow.class).isEmpty() && ammo.getCount() == 1,
-                    "Bow fired protected ammo during its cooldown");
-            cooldowns.tick();
-            helper.assertTrue(!cooldowns.isOnCooldown(Items.ARROW), "Protected arrow remained on cooldown at tick twenty");
 
             shooter.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.ARROW));
             bow.getItem().releaseUsing(bow, level, shooter, bow.getUseDuration(shooter) - 20);
             var normal = shots(shooter, AbstractArrow.class);
             helper.assertTrue(normal.size() == 1 && normal.getFirst().pickup == AbstractArrow.Pickup.ALLOWED
-                    && shooter.getOffhandItem().isEmpty() && !cooldowns.isOnCooldown(Items.ARROW),
+                    && shooter.getOffhandItem().isEmpty(),
                     "Ordinary arrow escaped vanilla consumption or normal pickup rules");
+            cooldowns.assertNone(Items.ARROW);
         }
         finally {
             shots(shooter, AbstractArrow.class).forEach(AbstractArrow::discard);
@@ -112,9 +107,36 @@ public final class ProtectedAmmoGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohProtectedAmmo")
+    public static void b46ExistingAmmoCooldownDoesNotBlockNativeDraw(GameTestHelper helper) {
+        var cooldowns = new ItemCooldownTrace(helper);
+        var shooter = cooldowns.player;
+        var bow = new ItemStack(Items.BOW);
+        var ammo = new ItemStack(Items.ARROW);
+        ammo.set(NeverConsumed.TYPE.get(), new NeverConsumed(UUID.randomUUID(), shooter.getUUID()));
+        shooter.setItemInHand(InteractionHand.MAIN_HAND, bow);
+        shooter.setItemInHand(InteractionHand.OFF_HAND, ammo);
+        shooter.getCooldowns().addCooldown(Items.ARROW, 40);
+        try {
+            bow.getItem().releaseUsing(bow, helper.getLevel(), shooter, bow.getUseDuration(shooter) - 20);
+            var arrows = shots(shooter, AbstractArrow.class);
+            helper.assertTrue(arrows.size() == 1 && arrows.getFirst().pickup == AbstractArrow.Pickup.CREATIVE_ONLY
+                            && shooter.getOffhandItem() == ammo && ammo.getCount() == 1 && NeverConsumed.isPresent(ammo),
+                    "A pre-existing arrow timer blocked the native draw or consumed protected ammo");
+            helper.assertTrue(shooter.getCooldowns().getCooldownPercent(Items.ARROW, 39) > 0
+                            && shooter.getCooldowns().getCooldownPercent(Items.ARROW, 40) == 0,
+                    "Protected draw changed the existing arrow timer");
+            cooldowns.assertPackets(new ClientboundCooldownPacket(Items.ARROW, 40));
+        } finally {
+            shots(shooter, AbstractArrow.class).forEach(AbstractArrow::discard);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohProtectedAmmo")
     public static void b46ProtectedCrossbowRocketKeepsStackAndSupportsMultishot(GameTestHelper helper) {
         var level = helper.getLevel();
-        var shooter = new TwohMockPlayer(helper);
+        var cooldowns = new ItemCooldownTrace(helper);
+        var shooter = cooldowns.player;
         var crossbow = new ItemStack(Items.CROSSBOW);
         var multishot = level.registryAccess().registryOrThrow(Registries.ENCHANTMENT)
                 .getHolderOrThrow(Enchantments.MULTISHOT);
@@ -125,20 +147,28 @@ public final class ProtectedAmmoGameTests {
         shooter.setItemInHand(InteractionHand.MAIN_HAND, crossbow);
         shooter.setItemInHand(InteractionHand.OFF_HAND, ammo);
         try {
-            crossbow.getItem().releaseUsing(crossbow, level, shooter,
-                    crossbow.getUseDuration(shooter) - CrossbowItem.getChargeDuration(crossbow, shooter));
-            helper.assertTrue(CrossbowItem.isCharged(crossbow) && ammo.getCount() == 1
-                    && mark.equals(ammo.get(NeverConsumed.TYPE.get())) && shooter.getCooldowns().isOnCooldown(Items.FIREWORK_ROCKET),
-                    "Protected rocket was not loaded for free with its cooldown");
+            int releaseAt = crossbow.getUseDuration(shooter) - CrossbowItem.getChargeDuration(crossbow, shooter);
+            crossbow.getItem().releaseUsing(crossbow, level, shooter, releaseAt + 1);
+            helper.assertTrue(!CrossbowItem.isCharged(crossbow), "Protected rockets bypassed the native charge time");
+            crossbow.getItem().releaseUsing(crossbow, level, shooter, releaseAt);
+            helper.assertTrue(CrossbowItem.isCharged(crossbow) && shooter.getOffhandItem() == ammo && ammo.getCount() == 1
+                    && mark.equals(ammo.get(NeverConsumed.TYPE.get())) && !ammo.has(DataComponents.INTANGIBLE_PROJECTILE),
+                    "A full charge did not load the protected rocket while retaining its source");
+            cooldowns.assertNone(Items.FIREWORK_ROCKET);
             crossbow.getItem().use(level, shooter, InteractionHand.MAIN_HAND);
             var rockets = shots(shooter, FireworkRocketEntity.class);
             helper.assertTrue(rockets.size() == 3
                     && rockets.stream().noneMatch(rocket -> NeverConsumed.isPresent(rocket.getItem()))
                     && !CrossbowItem.isCharged(crossbow), "Multishot did not launch three rockets without the grant");
-            crossbow.getItem().releaseUsing(crossbow, level, shooter,
-                    crossbow.getUseDuration(shooter) - CrossbowItem.getChargeDuration(crossbow, shooter));
-            helper.assertTrue(!CrossbowItem.isCharged(crossbow) && ammo.getCount() == 1,
-                    "Virtual projectiles allowed a new Multishot load during the protected rocket cooldown");
+            crossbow.getItem().releaseUsing(crossbow, level, shooter, releaseAt);
+            helper.assertTrue(CrossbowItem.isCharged(crossbow) && shooter.getOffhandItem() == ammo && ammo.getCount() == 1
+                            && mark.equals(ammo.get(NeverConsumed.TYPE.get())),
+                    "Protected Multishot blocked the next full charge or consumed the rocket");
+            var reloaded = crossbow.get(DataComponents.CHARGED_PROJECTILES).getItems();
+            helper.assertTrue(reloaded.size() == 3 && reloaded.stream().allMatch(stack ->
+                            stack.is(Items.FIREWORK_ROCKET) && !NeverConsumed.isPresent(stack)),
+                    "The next charge did not hold three rockets without the grant");
+            cooldowns.assertNone(Items.FIREWORK_ROCKET);
         }
         finally {
             shots(shooter, FireworkRocketEntity.class).forEach(FireworkRocketEntity::discard);

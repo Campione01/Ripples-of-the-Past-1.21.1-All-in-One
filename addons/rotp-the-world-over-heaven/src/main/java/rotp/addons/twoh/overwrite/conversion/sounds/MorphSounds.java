@@ -133,6 +133,10 @@ public final class MorphSounds {
         return sound;
     }
 
+    public static void forget(ServerPlayer player) {
+        AMBIENT.remove(player);
+    }
+
     /** The ambient timer, for the tests; 0 when the player has none. */
     static int ambientTime(ServerPlayer player) {
         int[] time = AMBIENT.get(player);

@@ -3,225 +3,120 @@
     "animations":  {
                        "idle":  {
                                     "loop":  true,
-                                    "animation_length":  4,
+                                    "animation_length":  8.0,
                                     "bones":  {
                                                   "body":  {
-                                                               "rotation":  {
-                                                                                "0.0":  [
-                                                                                            -5,
-                                                                                            30,
-                                                                                            0
-                                                                                        ],
-                                                                                "2.0":  [
-                                                                                            -5,
-                                                                                            30,
-                                                                                            0
-                                                                                        ],
-                                                                                "4.0":  [
-                                                                                            -5,
-                                                                                            30,
-                                                                                            0
-                                                                                        ]
-                                                                            }
-                                                           },
+                                                      "rotation": {
+                                                          "0.0": [-5, 30, 0],
+                                                          "2.0": {"vector": [-2.1139, 29.9685, 1.4426], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [-5, 30, 0], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [-2.1139, 29.9685, 1.4426], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [-5, 30, 0], "easing": "easeInOutSine"}
+                                                      },
+                                                      "position": {
+                                                          "0.0": {"vector": [0, 0, 0]},
+                                                          "2.0": {"vector": [0, 0.75, 0], "easing": "easeOutSine"},
+                                                          "6.0": {"vector": [0, -0.75, 0], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [0, 0, 0], "easing": "easeInSine"}
+                                                      }
+                                                  },
                                                   "torso":  {
-                                                                "rotation":  {
-                                                                                 "0.0":  [
-                                                                                             0,
-                                                                                             0,
-                                                                                             0
-                                                                                         ],
-                                                                                 "2.0":  [
-                                                                                             0,
-                                                                                             0,
-                                                                                             0
-                                                                                         ],
-                                                                                 "4.0":  [
-                                                                                             0,
-                                                                                             0,
-                                                                                             0
-                                                                                         ]
-                                                                             }
-                                                            },
+                                                      "rotation": {"vector": [0, 0, 0]}
+                                                  },
                                                   "torso_no_arms":  {
-                                                                        "rotation":  {
-                                                                                         "0.0":  [
-                                                                                                     0,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ],
-                                                                                         "2.0":  [
-                                                                                                     0,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ],
-                                                                                         "4.0":  [
-                                                                                                     0,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ]
-                                                                                     }
-                                                                    },
+                                                      "rotation": {"vector": [0, 0, 0]}
+                                                  },
                                                   "left_arm":  {
-                                                                   "rotation":  {
-                                                                                    "0.0":  [
-                                                                                                12.5,
-                                                                                                -30,
-                                                                                                -15
-                                                                                            ],
-                                                                                    "2.0":  [
-                                                                                                7.5,
-                                                                                                -30,
-                                                                                                -15
-                                                                                            ],
-                                                                                    "4.0":  [
-                                                                                                12.5,
-                                                                                                -30,
-                                                                                                -15
-                                                                                            ]
-                                                                                }
-                                                               },
+                                                      "rotation": {
+                                                          "0.0": [12.5, -30, -15],
+                                                          "2.0": {"vector": [23.3474, -26.9673, -20.187], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [12.5, -30, -15], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [23.3474, -26.9673, -20.187], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [12.5, -30, -15], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
                                                   "left_arm_bend":  {
-                                                                        "rotation":  {
-                                                                                         "0.0":  [
-                                                                                                     -12.5,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ],
-                                                                                         "2.0":  [
-                                                                                                     -17.5,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ],
-                                                                                         "4.0":  [
-                                                                                                     -12.5,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ]
-                                                                                     }
-                                                                    },
+                                                      "rotation": {
+                                                          "0.0": [-12.5, 0, 0],
+                                                          "2.0": {"vector": [-25, 0, 0], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [-12.5, 0, 0], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [-25, 0, 0], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [-12.5, 0, 0], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
                                                   "right_arm":  {
-                                                                    "rotation":  {
-                                                                                     "0.0":  [
-                                                                                                 10,
-                                                                                                 30,
-                                                                                                 15
-                                                                                             ],
-                                                                                     "2.0":  [
-                                                                                                 12.5,
-                                                                                                 30,
-                                                                                                 15
-                                                                                             ],
-                                                                                     "4.0":  [
-                                                                                                 10,
-                                                                                                 30,
-                                                                                                 15
-                                                                                             ]
-                                                                                 }
-                                                                },
+                                                      "rotation": {
+                                                          "0.0": [10, 30, 15],
+                                                          "2.0": {"vector": [20.8474, 26.9673, 20.187], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [10, 30, 15], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [20.8474, 26.9673, 20.187], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [10, 30, 15], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
                                                   "right_arm_bend":  {
-                                                                         "rotation":  {
-                                                                                          "0.0":  [
-                                                                                                      -15,
-                                                                                                      0,
-                                                                                                      0
-                                                                                                  ],
-                                                                                          "2.0":  [
-                                                                                                      -17.5,
-                                                                                                      0,
-                                                                                                      0
-                                                                                                  ],
-                                                                                          "4.0":  [
-                                                                                                      -15,
-                                                                                                      0,
-                                                                                                      0
-                                                                                                  ]
-                                                                                      }
-                                                                     },
+                                                      "rotation": {
+                                                          "0.0": [-15, 0, 0],
+                                                          "2.0": {"vector": [-24.85, 0, 0], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [-15, 0, 0], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [-24.85, 0, 0], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [-15, 0, 0], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
                                                   "left_leg":  {
-                                                                   "rotation":  {
-                                                                                    "0.0":  [
-                                                                                                20,
-                                                                                                0,
-                                                                                                0
-                                                                                            ],
-                                                                                    "2.0":  [
-                                                                                                20,
-                                                                                                0,
-                                                                                                0
-                                                                                            ],
-                                                                                    "4.0":  [
-                                                                                                20,
-                                                                                                0,
-                                                                                                0
-                                                                                            ]
-                                                                                }
-                                                               },
+                                                      "rotation": {
+                                                          "0.0": [20, 0, 0],
+                                                          "2.0": {"vector": [24.98, 0, 0], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [20, 0, 0], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [24.98, 0, 0], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [20, 0, 0], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
                                                   "left_leg_bend":  {
-                                                                        "rotation":  {
-                                                                                         "0.0":  [
-                                                                                                     0,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ],
-                                                                                         "2.0":  [
-                                                                                                     0,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ],
-                                                                                         "4.0":  [
-                                                                                                     0,
-                                                                                                     0,
-                                                                                                     0
-                                                                                                 ]
-                                                                                     }
-                                                                    },
+                                                      "rotation": {
+                                                          "0.0": [0, 0, 0],
+                                                          "2.0": {"vector": [9.5, 0, 0], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [9.5, 0, 0], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
                                                   "right_leg":  {
-                                                                    "rotation":  {
-                                                                                     "0.0":  [
-                                                                                                 0,
-                                                                                                 0,
-                                                                                                 0
-                                                                                             ],
-                                                                                     "2.0":  [
-                                                                                                 0,
-                                                                                                 0,
-                                                                                                 0
-                                                                                             ],
-                                                                                     "4.0":  [
-                                                                                                 0,
-                                                                                                 0,
-                                                                                                 0
-                                                                                             ]
-                                                                                 }
-                                                                },
+                                                      "rotation": {
+                                                          "0.0": [0, 0, 0],
+                                                          "2.0": {"vector": [5.03, 0, 0], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [5.03, 0, 0], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
                                                   "right_leg_bend":  {
-                                                                         "rotation":  {
-                                                                                          "0.0":  [
-                                                                                                      5,
-                                                                                                      0,
-                                                                                                      0
-                                                                                                  ],
-                                                                                          "2.0":  [
-                                                                                                      5,
-                                                                                                      0,
-                                                                                                      0
-                                                                                                  ],
-                                                                                          "4.0":  [
-                                                                                                      5,
-                                                                                                      0,
-                                                                                                      0
-                                                                                                  ]
-                                                                                      }
-                                                                     },
+                                                      "rotation": {
+                                                          "0.0": [5, 0, 0],
+                                                          "2.0": {"vector": [13.5, 0, 0], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [5, 0, 0], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [13.5, 0, 0], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [5, 0, 0], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
                                                   "head_rot":  {
                                                       "rotation": ["query.head_x_rotation", "query.head_y_rotation", 0]
                                                   },
                                                   "head":  {
                                                       "rotation": {
                                                           "0.0": [5.768632, -29.874201, -2.880659],
-                                                          "2.0": [5.768632, -29.874201, -2.880659],
-                                                          "4.0": [5.768632, -29.874201, -2.880659]
+                                                          "2.0": {"vector": [10.7206, -29.33808, -6.56615], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [5.768632, -29.874201, -2.880659], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [10.7206, -29.33808, -6.56615], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [5.768632, -29.874201, -2.880659], "easing": "easeInOutSine"}
+                                                      }
+                                                  },
+                                                  "torso_bend": {
+                                                      "rotation": {
+                                                          "0.0": {"vector": [0, 0, 0]},
+                                                          "2.0": {"vector": [-6.5, 0, 0], "easing": "easeInOutSine"},
+                                                          "4.0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+                                                          "6.0": {"vector": [-6.5, 0, 0], "easing": "easeInOutSine"},
+                                                          "8.0": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
                                                       }
                                                   }
                                               }

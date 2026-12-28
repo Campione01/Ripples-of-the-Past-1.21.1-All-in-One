@@ -5,7 +5,11 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
 import net.minecraft.world.entity.Entity;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * The core's individual clock (FW-CORE 8ae45535): EntityTimeRates#personalRate(entity) and
@@ -16,6 +20,8 @@ public final class CoreClock {
     static final String CLASS = "rotp.core.api.time.EntityTimeRates";
     static final String RATE = "personalRate";
     static final String FROZEN = "isPersonallyFrozen";
+
+    private static final Logger LOGGER = LogUtils.getLogger();
 
     @Nullable
     private static MethodHandle rate;
@@ -64,6 +70,7 @@ public final class CoreClock {
         catch (Throwable t) {
             // a core whose call breaks is treated as one without it, not retried every frame
             failed = true;
+            LogOnce.warn(LOGGER, null, "The core's personal clock failed; effects run at normal speed", t);
             return Float.NaN;
         }
     }

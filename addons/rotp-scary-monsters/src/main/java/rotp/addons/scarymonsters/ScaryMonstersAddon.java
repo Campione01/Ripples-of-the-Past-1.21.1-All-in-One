@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.overwrite.OverwriteProviders;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.init.ModSoundEvents;
@@ -63,6 +64,7 @@ import net.minecraft.world.item.crafting.SimpleCraftingRecipeSerializer;
 import rotp.addons.scarymonsters.tool.DinosaurizedTool;
 import net.minecraft.core.component.DataComponentType;
 import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import rotp.addons.scarymonsters.state.DinosaurChoices;
 import rotp.addons.scarymonsters.network.ScaryMonstersStatePayload;
 import rotp.addons.scarymonsters.stand.ScaryMonstersStandType;
@@ -93,7 +95,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @Mod(ScaryMonstersAddon.MOD_ID)
 public final class ScaryMonstersAddon {
     public static final String MOD_ID = "scary_monsters";
-    public static final String NETWORK_PROTOCOL_VERSION = "10";
+    public static final String NETWORK_PROTOCOL_VERSION = "11";
     public static final double EFFECTIVE_RANGE = 4.0D;
     public static final double MAX_RANGE = 4.0D;
     public static final double DRAGON_FORM_DAMAGE_REDUCTION = 0.5D;
@@ -123,6 +125,17 @@ public final class ScaryMonstersAddon {
 
     public static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
             DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, MOD_ID);
+
+    public static final Supplier<AttachmentType<DinosaurParts>> PARTS = ATTACHMENTS.register(
+            "dinosaur_parts", () -> AttachmentType.builder(() -> DinosaurParts.RAPTOR)
+                    .serialize(DinosaurParts.CODEC).copyOnDeath()
+                    .sync((holder, player) -> holder == player, DinosaurParts.STREAM_CODEC).build());
+    // Keep the record IDs and clocks on the server. Trackers receive just the current form.
+    static final Supplier<AttachmentType<MorphOverlays>> MORPH_OVERLAYS = ATTACHMENTS.register(
+            "morph_overlays", () -> AttachmentType.builder(MorphOverlays::new).serialize(MorphOverlays.CODEC).build());
+    public static final Supplier<AttachmentType<DinosaurParts>> EFFECTIVE_PARTS = ATTACHMENTS.register(
+            "effective_parts", () -> AttachmentType.builder(() -> DinosaurParts.RAPTOR)
+                    .sync(DinosaurParts.STREAM_CODEC).build());
 
     /** Make Dinosaur's kind per list and size class; kept through death. */
     public static final Supplier<AttachmentType<DinosaurChoices>> CHOICES = ATTACHMENTS.register(
@@ -223,6 +236,9 @@ public final class ScaryMonstersAddon {
         if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_STAND_NULLIFICATION_V1)) {
             throw new IllegalStateException("Scary Monsters requires the core's Stand nullification event (stand_nullification_v1).");
         }
+        if (!RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_OVERWRITE_PROVIDERS_V1)) {
+            throw new IllegalStateException("Scary Monsters requires the core's overwrite_providers_v1 feature.");
+        }
         // the shared creature layer: bonds, orders, the disguise order, outlines, one boss set (CREATURE-AI)
         for (String feature : new String[]{RotpAddonApi.FEATURE_CREATURE_BONDS_V1, RotpAddonApi.FEATURE_CREATURE_ORDERS_V1,
                 RotpAddonApi.FEATURE_MOB_CONTROL_V1, RotpAddonApi.FEATURE_CREATURE_DISGUISE_V1,
@@ -244,6 +260,10 @@ public final class ScaryMonstersAddon {
         bus.addListener(ScaryMonstersEvents::registerAttributes);
         bus.addListener(ScaryDinosaurLifeformRule::register);
         bus.addListener(ScaryMonstersAddon::registerPayloads);
+        bus.addListener(ScaryMonstersAddon::registerOverwrites);
+        if (net.neoforged.fml.ModList.get().isLoaded("rotp_anubis")) {
+            bus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(AnubisBond::register));
+        }
         bus.addListener(ScaryMonstersAddon::addCreativeTabItems);
         modContainer.registerConfig(
                 ModConfig.Type.COMMON, ScaryMonstersConfig.SPEC);
@@ -263,10 +283,15 @@ public final class ScaryMonstersAddon {
         return ResourceLocation.fromNamespaceAndPath(MOD_ID, path);
     }
 
-    /** 1.16 listed Diego's music disc in the ROTP main tab; the coffee items had no tab. */
+    private static void registerOverwrites(FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> OverwriteProviders.register(MOD_ID, MorphPartProvider.HANDLER, new MorphPartProvider()));
+    }
+
     private static void addCreativeTabItems(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == rotp.core.init.ModItems.MAIN_TAB.getKey()) {
             event.accept(DIEGO_MUSIC_ITEM.get());
+            event.accept(COFFEE_EMPTY.get());
+            event.accept(COFFEE_FULL.get());
         }
     }
     public static ScaryMonstersState state(LivingEntity entity) { return entity.getData(STATE); }
@@ -306,6 +331,7 @@ public final class ScaryMonstersAddon {
                         DinosaurChoicesPayload::handle)
                 .playToServer(ChooseDinosaurPayload.TYPE, ChooseDinosaurPayload.STREAM_CODEC,
                         ChooseDinosaurPayload::handle)
+                .playToServer(ChoosePartPayload.TYPE, ChoosePartPayload.STREAM_CODEC, ChoosePartPayload::handle)
                 .playToClient(DinosaurRosterPayload.TYPE, DinosaurRosterPayload.STREAM_CODEC,
                         DinosaurRosterPayload::handle)
                 .playToServer(DinosaurOrderPayload.TYPE, DinosaurOrderPayload.STREAM_CODEC,

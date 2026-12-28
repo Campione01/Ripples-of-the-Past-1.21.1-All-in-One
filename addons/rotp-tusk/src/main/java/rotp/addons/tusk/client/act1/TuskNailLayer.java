@@ -14,6 +14,7 @@ import rotp.addons.tusk.client.TuskClientState;
 import rotp.addons.tusk.client.execution.ExecutionVisuals;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.NailAirSlashMotion;
+import rotp.core.api.client.render.BodyJoints;
 
 /** The nails on the fingers in third person (0.8.0 TuskNailLayer). */
 public class TuskNailLayer extends RenderLayer<AbstractClientPlayer, PlayerModel<AbstractClientPlayer>> {
@@ -42,7 +43,9 @@ public class TuskNailLayer extends RenderLayer<AbstractClientPlayer, PlayerModel
             stack.pushPose();
             ModelPart arm = right ? getParentModel().rightArm : getParentModel().leftArm;
             if (!ExecutionVisuals.forearm(arm, right, stack)) {
+                BodyJoints.toChest(getParentModel(), stack);
                 arm.translateAndRotate(stack);
+                BodyJoints.belowElbow(getParentModel(), right ? HumanoidArm.RIGHT : HumanoidArm.LEFT, stack);
             }
             boolean firing = right == (state.getFiringArm() == HumanoidArm.RIGHT);
             boolean nailsOut = state.getNailCount() > 0 || state.isExecutionCharging();
@@ -67,15 +70,14 @@ public class TuskNailLayer extends RenderLayer<AbstractClientPlayer, PlayerModel
                 int base = state.isExecutionCharging() ? (right ? 0 : 5)
                         : (right == (player.getMainArm() == HumanoidArm.RIGHT) ? 0 : 5);
                 for (int i = 0; i < 4; i++) {
-                    renderFinger(stack, buffers, ticks, 4 - i, base + 3 - i, player, state);
+                    nails.renderFinger(stack, buffers, ticks, 4 - i, base + 3 - i, player, state, false);
                     stack.translate(right ? 0.055 : -0.055, 0.0, 0.0);
                 }
                 stack.mulPose(Axis.ZP.rotationDegrees(90.0F));
                 stack.translate(0.065, 0.0, 0.0);
-                renderFinger(stack, buffers, ticks, 0, base + 4, player, state);
+                nails.renderFinger(stack, buffers, ticks, 0, base + 4, player, state, false);
             } else {
-                int mask = state.getAct() == TuskAddon.ACT_1 ? 31
-                        : state.airThrowTicks() > 0 ? state.airThrowMask()
+                int mask = state.airThrowTicks() > 0 ? state.airThrowMask()
                         : NailAirSlashMotion.readyMask(player, state, right ? HumanoidArm.RIGHT : HumanoidArm.LEFT);
                 if (drill && mask != 0) {
                     stack.pushPose();
@@ -89,22 +91,6 @@ public class TuskNailLayer extends RenderLayer<AbstractClientPlayer, PlayerModel
                 }
                 NailAirSlashEffects.hand(stack, buffers, nails, ticks, state.getAct(), mask);
             }
-            stack.popPose();
-        }
-    }
-
-    private void renderFinger(PoseStack stack, MultiBufferSource buffers, float ticks, int finger, int slot,
-            AbstractClientPlayer player, TuskState state) {
-        if (state.getAct() == TuskAddon.ACT_1) {
-            nails.renderNail(stack, buffers, ticks, finger);
-        } else if (state.isNailReady(slot) || state.isExecutionCharging() && slot == 0) {
-            boolean active = slot == state.getVisualNailSlot();
-            boolean charging = active && state.isCharging();
-            stack.pushPose();
-            float scale = SpinningNailModel.fingerScale(false, charging, state.getChargeTicks());
-            stack.scale(scale, scale, scale);
-            nails.renderDrillNail(stack, buffers, ticks, finger, player, slot, charging, state.getChargeTicks(),
-                    charging && state.getChargeTicks() >= 35);
             stack.popPose();
         }
     }

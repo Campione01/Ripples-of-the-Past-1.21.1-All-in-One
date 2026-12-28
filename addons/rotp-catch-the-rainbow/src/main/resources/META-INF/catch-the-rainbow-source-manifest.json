@@ -42,7 +42,14 @@
       "catch_the_rainbow_rain_blink",
       "catch_the_rainbow_rain_merge",
       "catch_the_rainbow_temp_health",
-      "catch_the_rainbow_rain_redemption"
+      "catch_the_rainbow_rain_redemption",
+      "catch_the_rainbow_rain_shield",
+      "catch_the_rainbow_rain_prison",
+      "catch_the_rainbow_release_prison"
+    ],
+    "stand_effects": [
+      "rain_shield",
+      "rain_prison"
     ],
     "stand_types": [
       "catch_the_rainbow"
@@ -77,15 +84,7 @@
       "revolver_no_ammo",
       "revolver_reload"
     ],
-    "ost_sound_suffixes": [
-      "_30",
-      "_60",
-      "_75",
-      "_90",
-      "_120",
-      "_full",
-      "_cassette"
-    ],
+    "ost_sound_suffixes": [],
     "packets": 0,
     "mixins": 0,
     "capabilities": 0
@@ -101,13 +100,18 @@
       "C_X_CLICK:catch_the_rainbow_rain_blink",
       "C_X_HOLD:catch_the_rainbow_rain_merge",
       "C_X_HOLD:catch_the_rainbow_temp_health",
-      "C_X_HOLD:catch_the_rainbow_rain_redemption"
+      "C_X_HOLD:catch_the_rainbow_rain_redemption",
+      "C_X_HOLD:catch_the_rainbow_rain_prison",
+      "C_X_HOLD:catch_the_rainbow_rain_shield"
+    ],
+    "same_slot_triggers": [
+      "catch_the_rainbow_rain_prison:CLICK:catch_the_rainbow_release_prison"
     ],
     "compatibility_only": [
       "catch_the_rainbow_rain_resume"
     ],
     "wheel_direct_duplication": "none",
-    "rationale": "Rain Blade is the repetitive ranged primary. Six non-primary weather and state actions share the C/X special wheel. Rain Stop is a click toggle that stops the raindrops around its user (R772 F44, after the manga; 1.16 had an unreachable time stop under this ID), and the legacy rain-resume ID remains registered for data compatibility."
+    "rationale": "Rain Blade is the repetitive ranged primary. Eight slots share the C/X special wheel. Hold Rain Prison to cast or refresh it and tap its slot to release it. Rain Shield is an independent toggle. Rain Stop stops the raindrops around its user (R772 F44). The legacy rain-resume ID remains registered for data compatibility."
   },
   "eligibility": {
     "stand_id": "rotp_ctr:catch_the_rainbow",
@@ -171,8 +175,8 @@
     "legacy_asset_files": 56,
     "legacy_data_files": 2,
     "legacy_pack_metadata_files": 1,
-    "byte_identical": 47,
-    "format_adapted": 8,
+    "byte_identical": 42,
+    "format_adapted": 13,
     "archive_evidence": 3,
     "build_supplied": 1,
     "deferred": 0,
@@ -195,7 +199,7 @@
     "policy": "Exclude invalid variants from active selection and runtime packaging while preserving exact donor artifacts in the evidence-only migration archive; do not fabricate or alias audio."
   },
   "source_artifact_gaps": [
-    "Legacy sounds.json declares catch_the_rainbow_ost, but the source JAR contains no OST audio file. Registration suffixes are retained; absent audio was not fabricated.",
+    "Legacy sounds.json declares catch_the_rainbow_ost, but the source JAR contains no OST audio file. The Stand has no OST binding, so the seven unused suffixes are omitted.",
     "The source JAR and sole upstream source commit contain zero-byte umbrella rain variants 2, 3, and 6. Variants 2 and 3 were removed from active selection; all three files remain exact inert donor artifacts under migration/baseline-legacy and are absent from the runtime JAR."
   ],
   "blockers": [],

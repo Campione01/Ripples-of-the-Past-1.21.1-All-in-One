@@ -15,7 +15,6 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -32,7 +31,6 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.kingcrimson.epitaph.human.EpitaphPlayerPhantom;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.state.BlockState;
@@ -64,19 +62,22 @@ public final class SandboxRoom {
         public final EntityTrack track;
         /** The game's own bookkeeping of what a client was told of it: what changed in a tick is asked of it. */
         public final PhantomTracker tracker;
-        /** What was taken out of the saved data the copy was made from, to be put back at the end. */
-        public final Map<String, Tag> stripped;
+        /** The saved data it began with: its body's at the press, or that of its spawn. Null where nobody asks for it. */
+        @Nullable
+        final CompoundTag began;
         boolean ended;
         /** Not shown to the one who foresees, whatever its owner: the loot of a death that will not happen. */
         boolean unseen;
         boolean atEdge;
         boolean dying;
         boolean faulted;
+        /** What it holds, wears and keeps, or is as an item; null for one that can have nothing. */
         @Nullable
-        ItemStack[] equipment;
+        ItemWatch items;
+        /** The items it has laid down in the tick being lived. */
+        final List<ItemWatch.Laid> laid = new ArrayList<>();
         @Nullable
         Entity vehicle;
-        final List<ActorKey> taken = new ArrayList<>();
         /** Per action slot: the generation the room last saw there, and whether it then held an action. */
         final long[] actionGenerations = new long[2];
         final boolean[] acting = new boolean[2];
@@ -92,7 +93,7 @@ public final class SandboxRoom {
         /** The tick from which it has held an item in use (a bow drawn), -1 while it holds none. */
         int usingSince = -1;
 
-        private Phantom(Entity entity, ActorKey owner, boolean child, EntityTrack track, Map<String, Tag> stripped,
+        private Phantom(Entity entity, ActorKey owner, boolean child, EntityTrack track, @Nullable CompoundTag began,
                 PhantomTracker tracker) {
             this.entity = entity;
             this.tracker = tracker;
@@ -100,7 +101,7 @@ public final class SandboxRoom {
             this.owner = owner;
             this.child = child;
             this.track = track;
-            this.stripped = stripped;
+            this.began = began;
         }
 
         public boolean ended() {
@@ -394,16 +395,20 @@ public final class SandboxRoom {
         return present;
     }
 
-    /** Puts a root phantom in the room; its track starts at the press with the state it was copied in. */
-    public Phantom addRoot(Entity phantom, ActorKey owner, Map<String, Tag> stripped) {
-        return add(phantom, owner, false, stripped);
+    /**
+     * Puts a root phantom in the room; its track starts at the press with the state it was copied in.
+     *
+     * @param began the saved data of its body at the press; null for one that takes no end state from its phantom
+     */
+    public Phantom addRoot(Entity phantom, ActorKey owner, @Nullable CompoundTag began) {
+        return add(phantom, owner, false, began);
     }
 
-    private Phantom add(Entity entity, ActorKey owner, boolean child, Map<String, Tag> stripped) {
+    private Phantom add(Entity entity, ActorKey owner, boolean child, @Nullable CompoundTag began) {
         ActorKey key = ActorKey.of(entity);
         PhantomIdentity.mark(entity);
         EntityTrack track = record.open(key, owner.isNone() ? key : owner, child ? workingTick() : 0, child);
-        Phantom phantom = new Phantom(entity, owner.isNone() ? key : owner, child, track, stripped,
+        Phantom phantom = new Phantom(entity, owner.isNone() ? key : owner, child, track, began,
                 new PhantomTracker(level, entity));
         byId.put(key.id(), phantom);
         byUuid.put(entity.getUUID(), phantom);
@@ -431,17 +436,21 @@ public final class SandboxRoom {
         Phantom maker = info(actor);
         boolean free = child instanceof ItemEntity || child instanceof ExperienceOrb;
         boolean simulated = children < maxChildren && !SandboxGuards.denied(child.getType());
+        CompoundTag began = null;
         if (child instanceof StandEntity stand) {
             record(new RecordedOp.StandSummon(ActorKey.of(actor), ActorKey.of(child), ActorKey.of(stand.getUser()),
                     stand.isArmsOnlyMode(), stand.showArm(InteractionHand.MAIN_HAND), stand.showArm(InteractionHand.OFF_HAND)));
         } else {
-            record(new RecordedOp.Spawn(ActorKey.of(actor), ActorKey.of(child), child.getType(),
-                    child.saveWithoutId(new CompoundTag()), free || !simulated));
+            began = child.saveWithoutId(new CompoundTag());
+            record(new RecordedOp.Spawn(ActorKey.of(actor), ActorKey.of(child), child.getType(), began, free || !simulated));
             noteShot(child);
+        }
+        if (child instanceof ItemEntity item && maker != null && !muted()) {
+            maker.laid.add(new ItemWatch.Laid(ActorKey.of(child), item.getItem().copy()));
         }
         if (simulated) {
             children++;
-            Phantom born = add(child, maker != null ? maker.owner : ActorKey.NONE, true, Map.of());
+            Phantom born = add(child, maker != null ? maker.owner : ActorKey.NONE, true, began);
             child.onAddedToLevel();
             SandboxDriver.pair(this, born);
             SandboxDriver.joinQuietly(this, child);
@@ -464,7 +473,8 @@ public final class SandboxRoom {
     /** A phantom made by the room itself for the loot of a death: in the room, with no spawn of its own. */
     Phantom addLoot(Entity loot, ActorKey owner) {
         children++;
-        Phantom phantom = add(loot, owner, true, Map.of());
+        Phantom phantom = add(loot, owner, true, null);
+        phantom.items = ItemWatch.of(loot);
         // What a hidden phantom kills will not die of it for real: its loot is not shown.
         phantom.unseen = hides(EpitaphSandbox.actor());
         loot.onAddedToLevel();

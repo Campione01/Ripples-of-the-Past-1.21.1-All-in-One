@@ -4,9 +4,11 @@ import java.util.UUID;
 
 import rotp.addons.lovers.LoversAddon;
 import rotp.addons.lovers.entity.LoversStandEntity;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -84,7 +86,8 @@ public final class LoversLinkService {
                 || target.level() != owner.level()
                 || owner.distanceToSqr(target)
                         > LoversAddon.MAX_RANGE
-                                * LoversAddon.MAX_RANGE) {
+                                * LoversAddon.MAX_RANGE
+                                * Mth.square(StandUserSize.stand(owner).rangeScale())) {
             clearOwner(owner);
             return null;
         }
@@ -155,7 +158,8 @@ public final class LoversLinkService {
                 && target.level() == owner.level()
                 && owner.distanceToSqr(target)
                         <= LoversAddon.EFFECTIVE_RANGE
-                                * LoversAddon.EFFECTIVE_RANGE;
+                                * LoversAddon.EFFECTIVE_RANGE
+                                * Mth.square(StandUserSize.stand(owner).rangeScale());
     }
 
     private static boolean targetOccupied(

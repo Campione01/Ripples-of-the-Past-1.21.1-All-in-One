@@ -2,6 +2,9 @@ package rotp.addons.tickettoride;
 
 import java.lang.reflect.Method;
 
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
+import rotp.core.util.mod.LogOnce;
 import rotp.addons.tickettoride.ability.TicketToRideAbility.Mode;
 
 import net.neoforged.fml.ModList;
@@ -13,6 +16,7 @@ import net.neoforged.fml.ModList;
  * refused; Tear Cutter and the rest stay hers. D4C is reached only by reflection, so neither add-on needs the other.
  */
 public final class TicketToRideMangaMode {
+    private static final Logger LOGGER = LogUtils.getLogger();
     public static final String D4C_MOD = "rotp_d4c";
     private static final String D4C_API = "rotp.addons.d4c.api.D4CLoveTrainVessel";
     private static volatile Method d4cMangaMode;
@@ -31,6 +35,7 @@ public final class TicketToRideMangaMode {
             return method != null && Boolean.TRUE.equals(method.invoke(null));
         }
         catch (ReflectiveOperationException | RuntimeException failure) {
+            LogOnce.warn(LOGGER, null, "D4C did not answer whether its manga mode is on; Ticket to Ride leaves its own off", failure);
             return false;
         }
     }
@@ -48,6 +53,7 @@ public final class TicketToRideMangaMode {
                 d4cMangaMode = Class.forName(D4C_API).getMethod("mangaMode");
             }
             catch (ReflectiveOperationException | LinkageError missing) {
+                LOGGER.warn("D4C is loaded but its mangaMode is missing; Ticket to Ride's manga mode stays off", missing);
                 d4cMangaMode = null;
             }
             looked = true;

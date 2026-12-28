@@ -1,0 +1,19 @@
+{
+  "entity.rotp_tog.tower_of_gray": "Tower of Gray",
+  "stand.rotp_tog.tower_of_gray": "Tower of Gray",
+  "action.rotp_tog.dash": "Dard de la tour",
+  "action.rotp_tog.fly": "Voler",
+  "action.rotp_tog.quick_reposition": "Repositionnement rapide",
+  "action.rotp_tog.needle_pursuit": "Poursuite d'aiguille",
+  "action.rotp_tog.gray_stinger": "Dard gris",
+  "action.rotp_tog.gray_swarm": "Essaim gris",
+  "action.rotp_tog.dodge": "Esquive",
+  "rotp_tog.ability.dash": "Dard de la tour",
+  "rotp_tog.ability.fly": "Voler",
+  "rotp_tog.ability.quick_reposition": "Repositionnement rapide",
+  "rotp_tog.ability.needle_pursuit": "Poursuite d'aiguille",
+  "rotp_tog.ability.gray_stinger": "Dard gris",
+  "rotp_tog.ability.gray_swarm": "Essaim gris",
+  "rotp_tog.ability.dodge": "Esquive",
+  "rotp_tog.ability.manual_control": "Contrôle manuel"
+}

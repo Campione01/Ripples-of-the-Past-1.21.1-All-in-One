@@ -1,0 +1,19 @@
+{
+  "entity.rotp_tog.tower_of_gray": "Tower of Gray",
+  "stand.rotp_tog.tower_of_gray": "Tower of Gray",
+  "action.rotp_tog.dash": "Голка вежі",
+  "action.rotp_tog.fly": "Політ",
+  "action.rotp_tog.quick_reposition": "Швидке переміщення",
+  "action.rotp_tog.needle_pursuit": "Переслідування голкою",
+  "action.rotp_tog.gray_stinger": "Сіре жало",
+  "action.rotp_tog.gray_swarm": "Сірий рій",
+  "action.rotp_tog.dodge": "Ухилення",
+  "rotp_tog.ability.dash": "Голка вежі",
+  "rotp_tog.ability.fly": "Політ",
+  "rotp_tog.ability.quick_reposition": "Швидке переміщення",
+  "rotp_tog.ability.needle_pursuit": "Переслідування голкою",
+  "rotp_tog.ability.gray_stinger": "Сіре жало",
+  "rotp_tog.ability.gray_swarm": "Сірий рій",
+  "rotp_tog.ability.dodge": "Ухилення",
+  "rotp_tog.ability.manual_control": "Ручне керування"
+}

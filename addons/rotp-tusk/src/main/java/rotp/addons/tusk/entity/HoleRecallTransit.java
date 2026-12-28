@@ -119,7 +119,7 @@ public final class HoleRecallTransit {
                 return false;
             }
             HoleControl control = state.holes();
-            return control.active() && control.entryHole() == entry && HoleControl.withinRange(hole, control.anchor());
+            return control.active() && control.entryHole() == entry && HoleControl.withinRange(user, hole, control.anchor());
         }
 
         private void send(boolean cancel) {

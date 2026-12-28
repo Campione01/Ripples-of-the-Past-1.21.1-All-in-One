@@ -77,10 +77,12 @@ public final class SoftAndWetTuning {
     public static final int PLUNDER_HEAT_MOB_TICKS = 100;
 
     public static final int SHOOTING_MODE_COOLDOWN = 10;
-    public static final int SHOOTING_METER_MAX = 10000;
-    public static final int SHOOTING_COOL_DELAY = 15;
-    public static final int SHOOTING_COOL_STEP = 200;
-    public static final int SHOOTING_OVERHEAT_RELEASE = 5000;
+    /** A shot costs its own stamina up to the free strain, then climbs to the top price at the greatest strain. */
+    public static final int SHOOTING_STRAIN_FREE = 10000;
+    public static final int SHOOTING_STRAIN_MAX = 30000;
+    public static final int SHOOTING_STRAIN_RECOVERY = 200;
+    public static final float SHOOTING_TOP_PRICE = 3;
+    public static final int SPIN_FULL = 10000;
     public static final int SPIN_SHOT_GAIN = 700;
     public static final int SPIN_HIT_GAIN = 400;
     public static final int SPIN_DECAY = 5;
@@ -95,14 +97,14 @@ public final class SoftAndWetTuning {
     public static final double EXPLOSIVE_BUBBLE_POP_RADIUS = 5;
     public static final float EXPLOSIVE_BUBBLE_POP_KNOCKBACK = 1.05F;
     public static final int EXPLOSIVE_BUBBLE_INTERVAL = 4;
-    public static final int EXPLOSIVE_BUBBLE_HEAT = 1250;
+    public static final int EXPLOSIVE_BUBBLE_STRAIN = 1250;
     public static final int EXPLOSIVE_BUBBLE_STAMINA = 15;
     public static final int EXPLOSIVE_BUBBLE_CAP = 16;
 
     public static final int CHARGED_BOMB_WINDUP = 10;
     public static final int CHARGED_BOMB_COOLDOWN = 120;
     public static final int CHARGED_BOMB_STAMINA = 60;
-    public static final int CHARGED_BOMB_HEAT = 5000;
+    public static final int CHARGED_BOMB_STRAIN = 5000;
     public static final float CHARGED_BOMB_DAMAGE = 14;
     public static final float CHARGED_BOMB_ENTITY_RADIUS = 1;
     public static final float CHARGED_BOMB_BLOCK_RADIUS = 2;
@@ -118,7 +120,7 @@ public final class SoftAndWetTuning {
     public static final float ITEM_BUBBLE_LAUNCH_DAMAGE = 3;
     public static final double ITEM_BUBBLE_RECALL_SPEED = 0.4;
     public static final int ITEM_BUBBLE_COOLDOWN = 20;
-    public static final int ITEM_BUBBLE_HEAT = 1250;
+    public static final int ITEM_BUBBLE_STRAIN = 1250;
     public static final int ITEM_BUBBLE_STAMINA = 20;
 
     public static final double GO_BEYOND_RANGE = 30;

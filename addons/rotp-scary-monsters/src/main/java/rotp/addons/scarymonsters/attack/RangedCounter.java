@@ -5,6 +5,8 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerPlayer;
@@ -39,6 +41,7 @@ import rotp.core.impl.stands._entitybase.StandMeleeReach;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class RangedCounter {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final TagKey<DamageType> CONVERTIBLE = damageTag("counter_convertible");
     private static final TagKey<DamageType> BULLET = damageTag("counter_bullet");
     private static final TagKey<DamageType> SONIC = damageTag("counter_sonic");
@@ -68,7 +71,8 @@ public final class RangedCounter {
                         default:
                             break;
                     }
-                } catch (NoSuchMethodException ignored) {
+                } catch (NoSuchMethodException changed) {
+                    LOGGER.warn("{} has no getDamage as known; Scary Monsters' counter does its flat damage", parent.getName(), changed);
                     break;
                 }
             }

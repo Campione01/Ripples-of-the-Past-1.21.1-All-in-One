@@ -1,6 +1,9 @@
 package rotp.addons.survivor;
 
+import java.util.List;
+import rotp.core.JojoModConfig;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.MovesetBuilder;
@@ -19,6 +22,7 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -35,8 +39,8 @@ public final class SurvivorAddon {
 
     public static final float STAND_WIDTH = 0.7F;
     public static final float STAND_HEIGHT = 2.1F;
-    public static final double EFFECTIVE_RANGE = 2.0D;
-    public static final double MAX_RANGE = 3.0D;
+    public static final double EFFECTIVE_RANGE = 100.0D;
+    public static final double MAX_RANGE = 100.0D;
 
     public static final DeferredRegister<EntityType<?>> ENTITY_TYPES =
             DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);
@@ -89,6 +93,15 @@ public final class SurvivorAddon {
     public static boolean isSurvivorUser(LivingEntity entity) {
         StandPower power = StandPower.get(entity);
         return power != null && power.getPowerType() == SURVIVOR.get();
+    }
+
+    /** The Survivor users whose influence, which follows each user's own size, covers the creature. */
+    public static <T extends LivingEntity> List<T> usersInRange(Class<T> type, LivingEntity creature, double range) {
+        AABB body = creature.getBoundingBox();
+        double widest = JojoModConfig.getCommonConfigInstance(false).standBodyScale.rangeScaleMax.get();
+        return creature.level().getEntitiesOfClass(type, body.inflate(range * widest),
+                user -> user.isAlive() && isSurvivorUser(user)
+                        && user.getBoundingBox().intersects(body.inflate(range * StandUserSize.stand(user).rangeScale())));
     }
 
     private static void registerAttributes(EntityAttributeCreationEvent event) {

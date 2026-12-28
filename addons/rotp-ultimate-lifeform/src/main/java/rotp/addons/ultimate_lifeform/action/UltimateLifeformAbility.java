@@ -242,7 +242,7 @@ public final class UltimateLifeformAbility
         }
         // 1.16 PowerBaseImpl.checkRequirements refused an action on
         // cooldown without a message.
-        if (data.isAbilityOnCooldown(spec.id)) {
+        if (isRefusedByCooldown(data.isAbilityOnCooldown(spec.id))) {
             return ConditionCheck.NEGATIVE;
         }
         LivingEntity user = context.getUser();
@@ -264,7 +264,8 @@ public final class UltimateLifeformAbility
             return aimed != null
                             && !ActionTargetRange.isEntityWithinRange(
                                     user, aimed,
-                                    UltimateLifeformCombat.ABSORPTION_RANGE_SQ)
+                                    UltimateLifeformCombat
+                                            .absorptionRangeSq(user))
                     ? ConditionCheck.createNegative("target_too_far")
                     : ConditionCheck.NEGATIVE;
         }

@@ -1,0 +1,289 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold",
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/scabbard"},
+  "children": {
+    "hilt": {"parent": "rotp_anubis:item/antique_sword/hilt"},
+    "scabbard": {"parent": "rotp_anubis:item/antique_sword/scabbard"}
+  },
+  "overrides": [
+    {"predicate": {"rotp_anubis:dwelt": 1}, "model": "rotp_anubis:item/antique_sword_dwelt"},
+    {"predicate": {"rotp_anubis:rust": 0.64}, "model": "rotp_anubis:item/antique_sword_old"},
+    {
+      "predicate": {"rotp_anubis:dwelt": 1, "rotp_anubis:rust": 0.64},
+      "model": "rotp_anubis:item/antique_sword_old_dwelt"
+    },
+    {"predicate": {"rotp_anubis:posture": 0.15}, "model": "rotp_anubis:item/antique_sword_ajar"},
+    {
+      "predicate": {"rotp_anubis:posture": 0.15, "rotp_anubis:rust": 0.3},
+      "model": "rotp_anubis:item/antique_sword_ajar_rust1"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.15, "rotp_anubis:rust": 0.64},
+      "model": "rotp_anubis:item/antique_sword_ajar_rust2"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.15, "rotp_anubis:rust": 0.97},
+      "model": "rotp_anubis:item/antique_sword_ajar_rust3"
+    },
+    {"predicate": {"rotp_anubis:posture": 0.3}, "model": "rotp_anubis:item/antique_sword_half"},
+    {
+      "predicate": {"rotp_anubis:posture": 0.3, "rotp_anubis:rust": 0.3},
+      "model": "rotp_anubis:item/antique_sword_half_rust1"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.3, "rotp_anubis:rust": 0.64},
+      "model": "rotp_anubis:item/antique_sword_half_rust2"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.3, "rotp_anubis:rust": 0.97},
+      "model": "rotp_anubis:item/antique_sword_half_rust3"
+    },
+    {"predicate": {"rotp_anubis:posture": 0.5}, "model": "rotp_anubis:item/antique_sword_bare"},
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:dwelt": 1},
+      "model": "rotp_anubis:item/antique_sword_bare_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:rust": 0.3},
+      "model": "rotp_anubis:item/antique_sword_bare_rust1"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:dwelt": 1, "rotp_anubis:rust": 0.3},
+      "model": "rotp_anubis:item/antique_sword_bare_rust1_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:rust": 0.64},
+      "model": "rotp_anubis:item/antique_sword_bare_rust2"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:dwelt": 1, "rotp_anubis:rust": 0.64},
+      "model": "rotp_anubis:item/antique_sword_bare_rust2_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:rust": 0.97},
+      "model": "rotp_anubis:item/antique_sword_bare_rust3"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:dwelt": 1, "rotp_anubis:rust": 0.97},
+      "model": "rotp_anubis:item/antique_sword_bare_rust3_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:broken": 1},
+      "model": "rotp_anubis:item/antique_sword_broken"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:broken": 1, "rotp_anubis:dwelt": 1},
+      "model": "rotp_anubis:item/antique_sword_broken_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:broken": 1, "rotp_anubis:rust": 0.3},
+      "model": "rotp_anubis:item/antique_sword_broken_rust1"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.3
+      },
+      "model": "rotp_anubis:item/antique_sword_broken_rust1_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:broken": 1, "rotp_anubis:rust": 0.64},
+      "model": "rotp_anubis:item/antique_sword_broken_rust2"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.64
+      },
+      "model": "rotp_anubis:item/antique_sword_broken_rust2_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:broken": 1, "rotp_anubis:rust": 0.97},
+      "model": "rotp_anubis:item/antique_sword_broken_rust3"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.97
+      },
+      "model": "rotp_anubis:item/antique_sword_broken_rust3_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 1},
+      "model": "rotp_anubis:item/antique_sword_empty_scabbard"
+    },
+    {"predicate": {"rotp_anubis:look": 1}, "model": "rotp_anubis:item/antique_sword_anime"},
+    {
+      "predicate": {"rotp_anubis:dwelt": 1, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:rust": 0.64, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_old"
+    },
+    {
+      "predicate": {"rotp_anubis:dwelt": 1, "rotp_anubis:rust": 0.64, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_old_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.15, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_ajar"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.15, "rotp_anubis:rust": 0.3, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_ajar_rust1"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.15, "rotp_anubis:rust": 0.64, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_ajar_rust2"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.15, "rotp_anubis:rust": 0.97, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_ajar_rust3"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.3, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_half"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.3, "rotp_anubis:rust": 0.3, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_half_rust1"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.3, "rotp_anubis:rust": 0.64, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_half_rust2"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.3, "rotp_anubis:rust": 0.97, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_half_rust3"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_bare"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:dwelt": 1, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_bare_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:rust": 0.3, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_bare_rust1"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.3,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_bare_rust1_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:rust": 0.64, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_bare_rust2"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.64,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_bare_rust2_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:rust": 0.97, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_bare_rust3"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.97,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_bare_rust3_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 0.5, "rotp_anubis:broken": 1, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_broken"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_broken_dwelt"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:rust": 0.3,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_broken_rust1"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.3,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_broken_rust1_dwelt"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:rust": 0.64,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_broken_rust2"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.64,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_broken_rust2_dwelt"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:rust": 0.97,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_broken_rust3"
+    },
+    {
+      "predicate": {
+        "rotp_anubis:posture": 0.5,
+        "rotp_anubis:broken": 1,
+        "rotp_anubis:dwelt": 1,
+        "rotp_anubis:rust": 0.97,
+        "rotp_anubis:look": 1
+      },
+      "model": "rotp_anubis:item/antique_sword_anime_broken_rust3_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:posture": 1, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_empty_scabbard"
+    }
+  ]
+}

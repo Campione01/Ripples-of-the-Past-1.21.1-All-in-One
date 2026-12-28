@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.Power;
@@ -98,7 +99,7 @@ public final class StickyFingersClimbZipperAbility
     private static BlockHitResult zipperRaycast(LivingEntity user) {
         Vec3 start = user.getEyePosition();
         Vec3 end = start.add(user.getViewVector(1.0F).scale(
-                StickyFingersPhase1Spec.ZIPPER_RANGE));
+                StickyFingersPhase1Spec.ZIPPER_RANGE * StandUserSize.stand(user).reachScale()));
         return user.level().clip(new ClipContext(
                 start,
                 end,

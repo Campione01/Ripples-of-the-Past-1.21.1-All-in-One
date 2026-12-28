@@ -5,7 +5,6 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Queue;
-import java.util.WeakHashMap;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -31,6 +30,7 @@ import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.time.TuskTimeStop;
 import rotp.addons.tusk.util.TuskParticleEmitter;
+import rotp.addons.tusk.util.TuskParticleSources;
 import rotp.core.client.ClientTimeStopHandler;
 
 /** 0.8.0 CavalryParticlesMixin: remembers which Tusk thing made a particle, and ticks it through stopped time. */
@@ -48,13 +48,13 @@ public abstract class CavalryParticlesMixin implements TuskStoppedParticles {
     protected ClientLevel level;
 
     @Unique
-    private final Map<Particle, Entity> rotp_t$sources = new WeakHashMap<>();
+    private final Map<Particle, Entity> rotp_t$sources = TuskParticleSources.newTable();
 
     // a source that is gone, or of another level, no longer moves its particles
     @Unique
     private boolean rotp_t$live(Particle particle) {
         Entity source = rotp_t$sources.get(particle);
-        return source != null && !source.isRemoved() && source.level() == level && TuskTimeStop.slow(source);
+        return source != null && !source.isRemoved() && source.level() == level && TuskTimeStop.moves(source);
     }
 
     @Inject(method = "createParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)Lnet/minecraft/client/particle/Particle;",

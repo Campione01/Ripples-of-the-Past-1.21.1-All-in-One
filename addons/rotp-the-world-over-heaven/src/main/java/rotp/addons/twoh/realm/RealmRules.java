@@ -3,12 +3,8 @@ package rotp.addons.twoh.realm;
 import java.util.UUID;
 
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
-import net.minecraft.world.entity.npc.InventoryCarrier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
@@ -20,6 +16,7 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import rotp.addons.twoh.StandProof;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.overwrite.conversion.VesselContents;
 import rotp.core.api.stand.WorldStateExemptions;
 
 public final class RealmRules {
@@ -56,7 +53,8 @@ public final class RealmRules {
         }
     }
 
-    private static boolean blocked(ServerLevel level, Vec3 at, Entity actor) {
+    /** Whether the arena that is open here keeps this one from setting and breaking blocks, as it does with everybody but its caster. */
+    static boolean blocked(ServerLevel level, Vec3 at, Entity actor) {
         UUID owner = RealmService.arenaOwnerAt(level, at);
         return owner != null && (actor == null
                 || (!owner.equals(actor.getUUID()) && !WorldStateExemptions.isExempt(actor)));
@@ -93,36 +91,12 @@ public final class RealmRules {
         return StandProof.protects(stack);
     }
 
-    /** Returns false if the entity or an item it holds still needs to be evacuated. */
+    /** Returns false if the entity still needs to be evacuated. What others gave to it lies down and is evacuated as well. */
     static boolean discardBound(Entity entity) {
         if (entity instanceof ItemEntity item && standProof(item.getItem())) {
             return false;
         }
-        if (entity instanceof LivingEntity living) {
-            for (EquipmentSlot slot : EquipmentSlot.values()) {
-                ItemStack stack = living.getItemBySlot(slot);
-                if (standProof(stack)) {
-                    living.setItemSlot(slot, ItemStack.EMPTY);
-                    if (living.spawnAtLocation(stack) == null) {
-                        living.setItemSlot(slot, stack);
-                        return false;
-                    }
-                }
-            }
-        }
-        if (entity instanceof InventoryCarrier carrier) {
-            Container inventory = carrier.getInventory();
-            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-                ItemStack stack = inventory.getItem(slot);
-                if (standProof(stack)) {
-                    inventory.setItem(slot, ItemStack.EMPTY);
-                    if (entity.spawnAtLocation(stack) == null) {
-                        inventory.setItem(slot, stack);
-                        return false;
-                    }
-                }
-            }
-        }
+        VesselContents.leave(entity);
         entity.discard();
         return true;
     }

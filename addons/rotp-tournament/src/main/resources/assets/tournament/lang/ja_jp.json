@@ -1,0 +1,16 @@
+{
+  "block.tournament.spikes": "トゲ",
+  "block.tournament.tile": "タイル",
+  "block.tournament.light_bulb": "電球",
+  "block.tournament.fake_spikes": "偽のトゲ",
+  "item.tournament.assgore_disc": "レコード",
+  "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
+  "weakness.tournament.spike_undead_drain": "トゲで血液・エネルギー減少",
+  "weakness.tournament.grade.full": "完全抑制",
+  "tournament.configuration.title": "Tournament 設定",
+  "tournament.configuration.section.tournament.common.toml": "Tournament 共通設定",
+  "tournament.configuration.section.tournament.common.toml.title": "Tournament 共通設定",
+  "tournament.configuration.Tournament compatibility": "Tournament 互換性",
+  "tournament.configuration.enableCorrectedRecordPlayerList": "修正済みレコード一覧",
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "旧式のレコードドロップ一覧を修正する。"
+}

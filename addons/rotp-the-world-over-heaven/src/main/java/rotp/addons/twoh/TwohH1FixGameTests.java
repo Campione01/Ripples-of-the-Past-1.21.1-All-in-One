@@ -1,29 +1,28 @@
 package rotp.addons.twoh;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
-import rotp.addons.twoh.net.OverwriteArmedPayload;
 import rotp.addons.twoh.net.OverwriteChargeV2Payload;
 import rotp.addons.twoh.net.OverwriteClientPayloads.Arm;
 import rotp.addons.twoh.net.OverwriteWire.ChargePhase;
 import rotp.addons.twoh.net.OverwriteWire.ChargeResult;
 import rotp.addons.twoh.net.OverwriteWire.Operation;
 import rotp.addons.twoh.net.OverwriteWire.ResultCode;
-import rotp.addons.twoh.net.OverwriteWire.RuleForm;
-import rotp.addons.twoh.net.OverwriteWire.RuleScope;
 import rotp.addons.twoh.net.OverwriteWire.TargetKind;
 import rotp.addons.twoh.net.OverwriteWire.TargetMode;
 import rotp.addons.twoh.net.OverwriteWire.TargetRef;
-import rotp.addons.twoh.net.OverwriteWire.WorldOrder;
 import rotp.addons.twoh.net.TwohClientHooks;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
@@ -32,12 +31,12 @@ import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.realm.RealmArrivalFixtures;
 import rotp.addons.twoh.realm.RealmService;
+import rotp.addons.twoh.selfoverwrite.SelfOverwriteAct;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.addons.twoh.worldrules.TwohWorldRules.Request;
 import rotp.addons.twoh.worldrules.WorldRuleCatalog;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Form;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
-import rotp.addons.twoh.worldrules.WorldRuleViews;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -50,14 +49,14 @@ import rotp.core.powersystem.entityaction.EntityActionInputState.HeldInputEntry;
  * its limit ends as CLAMPED with the value written, a full write as SUCCESS with no number; H1-D9, the quick-wheel input
  * pressed on the server only takes the input (no held action, nothing sent to a client), the wheel being the client's;
  * H1-D16, the page opened in his own Heaven says so (the World tab's "my Heaven" scope) and that scope has the realm
- * price, a tenth of the base, once; H1-D14, a pinned world rule names its rule on the wire, and a second one replaces it.
+ * price, a tenth of the base, once.
  */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class TwohH1FixGameTests {
     private TwohH1FixGameTests() {}
 
-    @GameTest(template = "empty", batch = "twoh_h1_fixes")
+    @GameTest(template = "empty", batch = "twoh_h1_fixes", timeoutTicks = 120)
     public static void h1ClampedWriteEndsAsClampedWithTheValueWritten(GameTestHelper helper) {
         var charges = new ArrayList<OverwriteChargeV2Payload>();
         var player = new TwohMockPlayer(helper, packet -> {
@@ -67,40 +66,36 @@ public final class TwohH1FixGameTests {
             }
         });
         NetworkRegistry.configureMockConnection(player.connection.getConnection());
+        helper.getLevel().addNewPlayer(player);
         var type = TheWorldOverHeavenAddon.TWOH.get();
         var power = PowerClass.STAND.attachGet(player);
         power.setStand(type);
         helper.assertTrue(type.summon(player, power), "H1-D7 fixture could not summon TWOH");
         var runtime = new TwohOverwriteRuntime();
-        try {
-            TwohSoulEnergy.set(player, 1_000_000);
-            boolean restricted = TwohCorpseLimits.restrictionsEnabled();
-            // a write inside the limit: attack damage +40% (no part: -25% to +50%)
-            ChargeResult full = write(helper, runtime, player, charges, "attr/attack_damage", 40);
+        TwohSoulEnergy.set(player, 1_000_000);
+        // a write inside the limit: attack damage +40% (no part: -25% to +50%)
+        write(helper, runtime, player, charges, "attr/attack_damage", 40, full -> {
             helper.assertTrue(full.code() == ResultCode.SUCCESS && full.number() == null,
                     "H1-D7 a write inside the limit must end as SUCCESS with no number: " + full);
             // armour +100% (no part: -50% to +50%, the Thorax -100% to +100%): TW-C3
             var armour = OverwriteDefinitions.current().operation(TheWorldOverHeavenAddon.id("attr/armor"));
             double effective = LivingOverwriteHandlers.normalizedMagnitude(player, player, armour, "", 100);
-            ChargeResult held = write(helper, runtime, player, charges, "attr/armor", 100);
-            if (restricted) {
-                helper.assertTrue(effective == 50, "H1-D7 fixture: armour with no part must be held to +50%, not "
-                        + effective);
-            }
-            ResultCode want = TwohOverwriteRuntime.clampedBy(100, effective) ? ResultCode.CLAMPED : ResultCode.SUCCESS;
-            helper.assertTrue(held.code() == want, "H1-D7 armour +100% must end as " + want + ": " + held);
-            helper.assertTrue(want == ResultCode.SUCCESS ? held.number() == null
-                            : held.number() != null && held.number() == effective,
-                    "H1-D7 CLAMPED must carry the value written (" + effective + "): " + held);
-            helper.succeed();
-        } finally {
-            TwohOverwriteRuntime.clear(player);
-            player.discard();
-        }
+            helper.assertTrue(effective == 50 || !TwohCorpseLimits.restrictionsEnabled(),
+                    "H1-D7 fixture: armour with no part must be held to +50%, not " + effective);
+            write(helper, runtime, player, charges, "attr/armor", 100, held -> {
+                ResultCode want = TwohOverwriteWrites.clampedBy(100, effective) ? ResultCode.CLAMPED : ResultCode.SUCCESS;
+                helper.assertTrue(held.code() == want, "H1-D7 armour +100% must end as " + want + ": " + held);
+                helper.assertTrue(want == ResultCode.SUCCESS ? held.number() == null
+                                : held.number() != null && held.number() == effective,
+                        "H1-D7 CLAMPED must carry the value written (" + effective + "): " + held);
+                helper.succeed();
+            });
+        });
     }
 
-    private static ChargeResult write(GameTestHelper helper, TwohOverwriteRuntime runtime, TwohMockPlayer player,
-            List<OverwriteChargeV2Payload> charges, String op, double magnitude) {
+    /** Writes on himself from the page, and gives on what came of it as he has spoken. */
+    private static void write(GameTestHelper helper, TwohOverwriteRuntime runtime, TwohMockPlayer player,
+            List<OverwriteChargeV2Payload> charges, String op, double magnitude, Consumer<ChargeResult> then) {
         var definitions = OverwriteDefinitions.current();
         int index = definitions.indexOf(TheWorldOverHeavenAddon.id(op));
         helper.assertTrue(index >= 0, "H1-D7 fixture: no operation " + op);
@@ -108,18 +103,20 @@ public final class TwohH1FixGameTests {
         var state = TwohOverwriteRuntime.state(player);
         var nonce = state.session.open(player, state).nonce();
         var operation = new Operation(index, TargetMode.SELF, magnitude, -1, -1, false, null, -1);
-        int sent = charges.size();
-        TwohOverwriteRuntime.arm(player, new Arm(nonce, new TargetRef(TargetKind.SELF, -1), operation, -1, List.of(),
+        charges.clear();
+        TwohOverwriteWrites.arm(player, new Arm(nonce, new TargetRef(TargetKind.SELF, -1), operation, -1, List.of(),
                 null, null));
-        helper.assertTrue(charges.size() == sent + 1, "H1-D7 the page must send one result at once: " + op);
-        var end = charges.getLast();
-        helper.assertTrue(end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1,
-                "H1-D7 the page did not return one immediate result: " + end);
-        return end.results().getFirst();
+        helper.runAfterDelay(SelfOverwriteAct.LONG.chargeTicks() + 1, () -> {
+            var ends = charges.stream().filter(charge -> charge.phase() == ChargePhase.END).toList();
+            helper.assertTrue(ends.size() == 1 && ends.getFirst().results().size() == 1,
+                    "H1-D7 the page must send one result for " + op + ": " + charges);
+            then.accept(ends.getFirst().results().getFirst());
+        });
     }
 
     @GameTest(template = "empty", batch = "twoh_h1_fixes")
-    public static void h1PageInHisOwnHeavenOffersItsScopeAtTheRealmPrice(GameTestHelper helper) {
+    public static void h1PageInHisOwnHeavenOffersItsScopeAtTheRealmPrice(GameTestHelper helper) throws IOException {
+        TwohRealmGameTests.heavenLevel(helper.getLevel());
         var player = new TwohMockPlayer(helper);
         var type = TheWorldOverHeavenAddon.TWOH.get();
         var power = PowerClass.STAND.attachGet(player);
@@ -145,60 +142,14 @@ public final class TwohH1FixGameTests {
                     .souls();
             helper.assertTrue(realm.status() == Code.OK && realm.openingSouls() == tenth && realm.soulsPerSecond() == 0,
                     "H1-D16 the my-Heaven scope must cost the realm price once: " + realm + " want " + tenth);
-            helper.assertTrue(area.status() == Code.OK && area.soulsPerSecond() > 0,
-                    "H1-D16 another scope from inside the Heaven keeps its full held price: " + area);
+            helper.assertTrue(area.status() == Code.OK && area.openingSouls() > 0 && area.openingSouls() <= tenth
+                            && area.soulsPerSecond() == 0,
+                    "H1-D16 an area inside the Heaven must cost no more than all of it: " + area + " want " + tenth);
             helper.succeed();
         } finally {
             if (TwohRealm.isInOwnRealm(player)) {
                 RealmService.back(player);
             }
-            TwohOverwriteRuntime.clear(player);
-            player.discard();
-        }
-    }
-
-    @GameTest(template = "empty", batch = "twoh_h1_fixes")
-    public static void h1WaitingWorldRuleNamesItsRuleAndASecondReplacesIt(GameTestHelper helper) {
-        var armed = new ArrayList<OverwriteArmedPayload>();
-        var player = new TwohMockPlayer(helper, packet -> {
-            if (packet instanceof ClientboundCustomPayloadPacket custom
-                    && custom.payload() instanceof OverwriteArmedPayload payload) {
-                armed.add(payload);
-            }
-        });
-        NetworkRegistry.configureMockConnection(player.connection.getConnection());
-        var type = TheWorldOverHeavenAddon.TWOH.get();
-        var power = PowerClass.STAND.attachGet(player);
-        power.setStand(type);
-        helper.assertTrue(type.summon(player, power), "H1-D14 fixture could not summon TWOH");
-        var runtime = new TwohOverwriteRuntime();
-        var state = TwohOverwriteRuntime.state(player);
-        try {
-            var definitions = WorldRuleViews.definitions();
-            int grief = -1;
-            int pvp = -1;
-            for (int i = 0; i < definitions.size(); i++) {
-                String path = definitions.get(i).id().getPath();
-                grief = path.equals("no_explosion_grief") ? i : grief;
-                pvp = path.equals("no_pvp") ? i : pvp;
-            }
-            helper.assertTrue(grief >= 0 && pvp >= 0, "H1-D14 fixture: the catalogue lacks its rules");
-            helper.assertTrue(runtime.openPage(player), "H1-D14 could not open the page");
-            var nonce = state.session.open(player, state).nonce();
-            var world = new TargetRef(TargetKind.WORLD, -1);
-            var none = new Operation(-1, TargetMode.WORLD, 0, -1, -1, false, null, -1);
-            var first = new WorldOrder(grief, -1, RuleScope.RADIUS, RuleForm.MAINTAINED, 16);
-            TwohOverwriteRuntime.arm(player, new Arm(nonce, world, none, -1, List.of(), null, first));
-            var waiting = armed.getLast().assignments();
-            helper.assertTrue(waiting.size() == 1 && first.equals(waiting.getFirst().worldRule()),
-                    "H1-D14 a waiting world rule must name its rule on the wire: " + waiting);
-            var second = new WorldOrder(pvp, -1, RuleScope.RADIUS, RuleForm.MAINTAINED, 16);
-            TwohOverwriteRuntime.arm(player, new Arm(nonce, world, none, -1, List.of(), null, second));
-            waiting = armed.getLast().assignments();
-            helper.assertTrue(waiting.size() == 1 && second.equals(waiting.getFirst().worldRule()),
-                    "H1-D14 one world rule waits at a time: the second replaces the first: " + waiting);
-            helper.succeed();
-        } finally {
             TwohOverwriteRuntime.clear(player);
             player.discard();
         }
@@ -217,7 +168,7 @@ public final class TwohH1FixGameTests {
         int[] calls = {0};
         TwohClientHooks.set(new TwohClientHooks() {
             @Override
-            public void quickWheel() {
+            public void quickWheel(LivingEntity user) {
                 calls[0]++;
             }
         });

@@ -6,61 +6,70 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import javax.annotation.Nullable;
+
 import org.lwjgl.glfw.GLFW;
 
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.addons.bdth.BdthAddon;
+import rotp.addons.bdth.client.GhostComputerLayout.Rect;
 import rotp.addons.bdth.computer.GhostComputerService;
 import rotp.addons.bdth.network.BdthPayloads;
+import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.client.ui.hamonkit.HamonLayout;
+import rotp.core.client.ui.hamonkit.HamonLayout.Box;
+import rotp.core.client.ui.hamonkit.HamonTheme;
+import rotp.core.client.ui.hamonkit.HamonThemes;
+import rotp.core.client.ui.hamonkit.HamonWindow;
 import rotp.core.client.ui.utils.ScrollGrip;
-import rotp.core.config.client.screen.PaperKit;
 
 /**
- * The ghost computer on the ROTP paper window: a row of commands in the player's language, a scrollback of the
- * answers, and a prompt that takes the player's own words for the commands and structures (GhostTerminal), with the
- * commands typed before on Up and Down. Searching for a structure opens a list of their names.
+ * The ghost computer in the 1.16 Hamon window, in Burning Down the House's colours: the commands on buttons in the
+ * player's language, a screen of the answers, and a prompt that takes the player's own words for the commands and
+ * structures (GhostTerminal), with the commands typed before on Up and Down. Searching for a structure shows their names
+ * in place of the answers.
  */
 public class GhostComputerScreen extends Screen {
     private static final String KEY = "computer.burningdownthehouse.";
     private static final List<String> COMMANDS = List.of("players", "ghosts", "time", "stand", "structure", "help");
-    private static final int MAX_WIDTH = 320;
-    private static final int MAX_HEIGHT = 224;
-    private static final int PAD = 8;
-    private static final int GAP = 4;
-    private static final int LINE = 10;
     private static final int WHEEL_STEP = 20;
-    private static final int CLOSE = 14;
+    private static final int LINE = GhostComputerLayout.LINE;
+    private static final int CONTROL = GhostComputerLayout.CONTROL;
+    private static final ResourceLocation TEXT_FIELD = ResourceLocation.withDefaultNamespace("widget/text_field");
+    private static final ResourceLocation TEXT_FIELD_FOCUSED =
+            ResourceLocation.withDefaultNamespace("widget/text_field_highlighted");
+
+    /** How a line of the screen reads: the computer's answer, the player's own line, or the screen's own notice. */
+    private enum Kind { ANSWER, OWN, NOTICE }
 
     private final GhostTerminal<Component> terminal = new GhostTerminal<>();
-    /** The ink of each of the terminal's lines: answers dark, the player's own lines and notices lighter. */
-    private final List<Integer> colors = new ArrayList<>();
+    private final List<Kind> kinds = new ArrayList<>();
     private final List<Row> rows = new ArrayList<>();
-    private final List<PaperKit.Action> structureButtons = new ArrayList<>();
+    private final List<Button> structureButtons = new ArrayList<>();
     private final Map<String, String> commandWords = new HashMap<>();
     private final Map<String, String> structureWords = new HashMap<>();
-    private PaperKit.Field input;
-    private PaperKit.Action structureChip;
+    private EditBox input;
     private String typed = "";
     private boolean picking;
+    /** A button handed the keys to the prompt during this click. */
+    private boolean promptWanted;
     private double logScroll;
     private double pickScroll;
-    private int left;
-    private int top;
-    private int windowWidth;
-    private int windowHeight;
-    private int areaLeft;
-    private int areaRight;
-    private int areaTop;
-    private int areaBottom;
-    private int pickColumns = 1;
+    private HamonTheme theme;
+    private GhostComputerLayout layout = GhostComputerLayout.of(0, 0, 0, COMMANDS.size(), 0, 0,
+            GhostTerminal.STRUCTURES.size());
 
     private final ScrollGrip grip = new ScrollGrip(new ScrollGrip.Target() {
         @Override
@@ -75,7 +84,7 @@ public class GhostComputerScreen extends Screen {
 
         @Override
         public double viewport() {
-            return areaBottom - areaTop;
+            return layout.area().h();
         }
 
         @Override
@@ -88,84 +97,68 @@ public class GhostComputerScreen extends Screen {
                 logScroll = Mth.clamp(amount, 0.0D, maxLogScroll());
             }
         }
-    }, 12);
+    }, HamonLayout.MIN_THUMB);
 
-    private record Row(FormattedCharSequence text, int color) {}
+    private record Row(FormattedCharSequence text, Kind kind) {}
 
     public GhostComputerScreen() {
         super(Component.translatable("screen.burningdownthehouse.computer"));
         terminal.add(Component.translatable(KEY + "welcome"));
-        colors.add(PaperKit.INK);
+        kinds.add(Kind.ANSWER);
     }
 
     @Override
     protected void init() {
         super.init();
-        windowWidth = Math.min(MAX_WIDTH, width - 16);
-        windowHeight = Math.min(MAX_HEIGHT, height - 16);
-        left = (width - windowWidth) / 2;
-        top = (height - windowHeight) / 2;
-        int right = left + windowWidth - PAD;
+        theme = HamonThemes.of(burningDownTheHouse());
         learnWords();
-
-        PaperKit.Action close = new PaperKit.Action(right - CLOSE, top + 5, CLOSE, CLOSE, Component.literal("×"), this::onClose);
-        close.setTooltip(Tooltip.create(Component.translatable("screen.burningdownthehouse.computer.close")));
-        addRenderableWidget(close);
-
-        int x = left + PAD;
-        int y = top + 22;
+        int widestCommand = 0;
         for (String command : COMMANDS) {
-            Component label = Component.translatable(KEY + "command." + command);
-            int w = font.width(label) + 12;
-            if (x > left + PAD && x + w > right) {
-                x = left + PAD;
-                y += PaperKit.CONTROL_HEIGHT + GAP;
-            }
-            PaperKit.Action button = new PaperKit.Action(x, y, w, PaperKit.CONTROL_HEIGHT, label, () -> chip(command));
-            button.setTooltip(Tooltip.create(Component.translatable(KEY + "command." + command + ".tip")));
-            addRenderableWidget(button);
-            if (command.equals("structure")) {
-                structureChip = button;
-            }
-            x += w + GAP;
+            widestCommand = Math.max(widestCommand, font.width(commandName(command)));
         }
-        areaTop = y + PaperKit.CONTROL_HEIGHT + 7;
+        int widest = 0;
+        for (String structure : GhostTerminal.STRUCTURES) {
+            widest = Math.max(widest, font.width(structureName(structure)) + 12);
+        }
+        layout = GhostComputerLayout.of(width, height, widestCommand, COMMANDS.size(), font.width("> ") + 2, widest,
+                GhostTerminal.STRUCTURES.size());
 
-        int prompt = font.width("> ") + 2;
-        int inputY = top + windowHeight - PAD - PaperKit.CONTROL_HEIGHT;
-        input = new PaperKit.Field(font, Component.translatable("screen.burningdownthehouse.computer.prompt"));
+        for (int i = 0; i < COMMANDS.size(); i++) {
+            String command = COMMANDS.get(i);
+            Rect at = layout.commands().get(i);
+            Button button = command.equals("structure")
+                    ? new PickerButton(at, commandName(command), () -> chip(command))
+                    : Button.builder(commandName(command), pressed -> chip(command))
+                            .bounds(at.x(), at.y(), at.w(), at.h()).build();
+            addRenderableWidget(button);
+        }
+
+        Rect field = layout.field();
+        input = new EditBox(font, field.x() + 4, field.y() + 6, field.w() - 8, 12, title);
+        input.setBordered(false);
         input.setMaxLength(GhostComputerService.MAX_QUERY_LENGTH);
-        input.place(left + PAD + prompt, inputY, windowWidth - 2 * PAD - prompt, PaperKit.CONTROL_HEIGHT);
-        input.setHint(Component.translatable("screen.burningdownthehouse.computer.prompt").withColor(PaperKit.INK_FAINT & 0xFFFFFF));
         input.setValue(typed);
         input.setResponder(value -> typed = value);
         addRenderableWidget(input);
         setInitialFocus(input);
 
-        areaLeft = left + PAD;
-        areaRight = right - PaperKit.SCROLL_BAR_WIDTH - 2;
-        areaBottom = inputY - 7;
-
         structureButtons.clear();
-        int widest = 0;
         for (String structure : GhostTerminal.STRUCTURES) {
-            widest = Math.max(widest, font.width(structureName(structure)) + 12);
-        }
-        int areaWidth = areaRight - areaLeft;
-        pickColumns = Math.max(1, Math.min(4, (areaWidth + GAP) / (Math.min(widest, areaWidth) + GAP)));
-        int buttonWidth = (areaWidth - (pickColumns - 1) * GAP) / pickColumns;
-        for (String structure : GhostTerminal.STRUCTURES) {
-            Component name = structureName(structure);
-            PaperKit.Action button = new PaperKit.Action(0, 0, buttonWidth, PaperKit.CONTROL_HEIGHT, name,
-                    () -> pick(structure));
+            Button button = Button.builder(structureName(structure), pressed -> pick(structure))
+                    .bounds(0, 0, layout.pickWidth(structureButtons.size()), CONTROL).build();
             addRenderableWidget(button);
             structureButtons.add(button);
         }
-        structureChip.setPressed(picking);
         rewrap();
         logScroll = maxLogScroll();
         pickScroll = Mth.clamp(pickScroll, 0.0D, maxPickScroll());
         placeStructureButtons();
+    }
+
+    @Nullable
+    private static StandSkin burningDownTheHouse() {
+        return StandSkinsLoader.getInstance() == null ? null
+                : StandSkinsLoader.getInstance().getDefaultSkin(BdthAddon.BURNING_DOWN_THE_HOUSE.getId());
     }
 
     // the commands' and structures' names in the shown language, lower case, to their protocol words
@@ -181,6 +174,10 @@ public class GhostComputerScreen extends Screen {
         }
     }
 
+    private static Component commandName(String command) {
+        return Component.translatable(KEY + "command." + command);
+    }
+
     private static Component structureName(String structure) {
         return Component.translatable(KEY + "structure." + structure);
     }
@@ -189,7 +186,7 @@ public class GhostComputerScreen extends Screen {
         switch (command) {
             case "stand" -> {
                 input.setValue(Language.getInstance().getOrDefault(KEY + "command.stand") + " ");
-                setFocused(input);
+                focusPrompt();
             }
             case "structure" -> showPicker(!picking);
             default -> send(Component.translatable(KEY + "command." + command).getString(), command);
@@ -204,43 +201,46 @@ public class GhostComputerScreen extends Screen {
 
     private void showPicker(boolean show) {
         picking = show;
-        structureChip.setPressed(show);
         placeStructureButtons();
         if (!show) {
-            setFocused(input);
+            focusPrompt();
         }
     }
 
+    // a key on a button lands here at once; a click is followed by vanilla focusing the clicked button, so
+    // mouseClicked hands the keys back to the prompt after it
+    private void focusPrompt() {
+        promptWanted = true;
+        setFocused(input);
+    }
+
     private void placeStructureButtons() {
-        int step = PaperKit.CONTROL_HEIGHT + GAP;
         for (int i = 0; i < structureButtons.size(); i++) {
-            PaperKit.Action button = structureButtons.get(i);
-            int x = areaLeft + (i % pickColumns) * (button.getWidth() + GAP);
-            int y = areaTop + (i / pickColumns) * step - (int) pickScroll;
-            button.setPosition(x, y);
-            button.visible = picking && y >= areaTop && y + PaperKit.CONTROL_HEIGHT <= areaBottom;
+            Button button = structureButtons.get(i);
+            int y = layout.pickY(i, pickScroll);
+            button.setPosition(layout.pickX(i), y);
+            button.visible = picking && layout.pickShown(y);
         }
     }
 
     private double maxPickScroll() {
-        int rowsNeeded = (GhostTerminal.STRUCTURES.size() + pickColumns - 1) / pickColumns;
-        return Math.max(0, rowsNeeded * (PaperKit.CONTROL_HEIGHT + GAP) - GAP - (areaBottom - areaTop));
+        return layout.maxPickScroll();
     }
 
     private double maxLogScroll() {
-        return Math.max(0, rows.size() * LINE - (areaBottom - areaTop));
+        return layout.maxLogScroll(rows.size());
     }
 
     /** Sends a query; false, and a line saying so, when the server would not answer yet. */
     private boolean send(String shown, String query) {
         long now = Util.getMillis();
         if (!terminal.maySend(now)) {
-            add(Component.translatable(KEY + "too_fast"), PaperKit.INK_FAINT);
+            add(Component.translatable(KEY + "too_fast"), Kind.NOTICE);
             return false;
         }
         terminal.sent(now);
         terminal.remember(shown);
-        add(Component.literal("> " + shown), PaperKit.INK_SOFT);
+        add(Component.literal("> " + shown), Kind.OWN);
         PacketDistributor.sendToServer(new BdthPayloads.ComputerQuery(query));
         return true;
     }
@@ -299,7 +299,15 @@ public class GhostComputerScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        return grip.mouseClicked(mouseX, mouseY, button) || super.mouseClicked(mouseX, mouseY, button);
+        promptWanted = false;
+        if (grip.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        boolean clicked = super.mouseClicked(mouseX, mouseY, button);
+        if (promptWanted) {
+            setFocused(input);
+        }
+        return clicked;
     }
 
     @Override
@@ -316,31 +324,31 @@ public class GhostComputerScreen extends Screen {
     /** Answers from the server: the structures they name in the player's language. */
     public void addResult(List<Component> lines) {
         for (Component line : lines) {
-            add(localize(line), PaperKit.INK);
+            add(localize(line), Kind.ANSWER);
         }
     }
 
-    private void add(Component line, int color) {
+    private void add(Component line, Kind kind) {
         boolean atEnd = logScroll >= maxLogScroll() - 0.5D;
         terminal.add(line);
-        colors.add(color);
-        while (colors.size() > terminal.lines().size()) {
-            colors.remove(0);
+        kinds.add(kind);
+        while (kinds.size() > terminal.lines().size()) {
+            kinds.remove(0);
         }
         rewrap();
-        if (atEnd || color != PaperKit.INK) {
+        if (atEnd || kind != Kind.ANSWER) {
             logScroll = maxLogScroll();
         }
     }
 
     private void rewrap() {
         rows.clear();
-        int wrap = Math.max(40, areaRight - areaLeft);
+        int wrap = Math.max(40, layout.textWidth());
         List<Component> lines = terminal.lines();
         for (int i = 0; i < lines.size(); i++) {
-            int color = i < colors.size() ? colors.get(i) : PaperKit.INK;
+            Kind kind = i < kinds.size() ? kinds.get(i) : Kind.ANSWER;
             for (FormattedCharSequence text : font.split(lines.get(i), wrap)) {
-                rows.add(new Row(text, color));
+                rows.add(new Row(text, kind));
             }
         }
     }
@@ -368,40 +376,57 @@ public class GhostComputerScreen extends Screen {
         return Component.translatable(key, args).setStyle(line.getStyle());
     }
 
-    private int barX() {
-        return left + windowWidth - PAD - PaperKit.SCROLL_BAR_WIDTH;
+    // the answers in the theme's text, the player's own lines softer, the screen's notice in the waiting colour
+    private int color(Kind kind) {
+        return switch (kind) {
+            case ANSWER -> theme.text;
+            case OWN -> theme.soft;
+            case NOTICE -> theme.wait;
+        };
     }
 
+    // -- drawing: the inside, the answers, the bar and the prompt, then the frame and the title; the buttons over them
+
     @Override
-    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.render(graphics, mouseX, mouseY, partialTick);
-        PaperKit.text(graphics, font, title, left + PAD, top + 9, PaperKit.INK);
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+        HamonWindow.inside(graphics, theme, box(layout.inside()));
+        Rect area = layout.area();
         if (!picking) {
-            graphics.enableScissor(areaLeft, areaTop, areaRight, areaBottom);
-            int y = areaTop - (int) logScroll;
+            graphics.enableScissor(area.x(), area.y(), layout.textRight(), area.bottom());
+            int y = area.y() - (int) logScroll;
             for (Row row : rows) {
-                if (y + LINE > areaTop && y < areaBottom) {
-                    PaperKit.text(graphics, font, row.text(), areaLeft, y + 1, row.color());
+                if (y + LINE > area.y() && y < area.bottom()) {
+                    HamonWindow.text(graphics, font, theme, row.text(), area.x(), y + 1, color(row.kind()));
                 }
                 y += LINE;
             }
             graphics.disableScissor();
         }
-        double max = picking ? maxPickScroll() : maxLogScroll();
-        double amount = picking ? pickScroll : logScroll;
-        PaperKit.scrollShadows(graphics, areaLeft, areaTop, areaRight, areaBottom, amount > 0.5D, max > 0 && amount < max - 0.5D);
-        grip.bar(barX(), areaTop, PaperKit.SCROLL_BAR_WIDTH, areaBottom - areaTop)
-                .area(areaLeft, areaTop, barX() + PaperKit.SCROLL_BAR_WIDTH, areaBottom)
-                .renderPaper(graphics, mouseX, mouseY);
-        PaperKit.text(graphics, font, Component.literal(">"), left + PAD, input.getY() + (PaperKit.CONTROL_HEIGHT - 8) / 2,
-                PaperKit.INK);
+        grip.bar(layout.scrollX(), area.y(), HamonLayout.SCROLL_BAR_WIDTH, area.h())
+                .area(area.x(), area.y(), area.right(), area.bottom());
+        grip.renderHamon(graphics, theme);
+        Rect field = layout.field();
+        graphics.blitSprite(input.isFocused() ? TEXT_FIELD_FOCUSED : TEXT_FIELD, field.x(), field.y(), field.w(), field.h());
+        HamonWindow.text(graphics, font, theme, Component.literal(">"), layout.promptX(), field.y() + (CONTROL - 8) / 2,
+                theme.text);
+        HamonWindow.frame(graphics, theme, box(layout.window()));
+        HamonWindow.title(graphics, font, title, box(layout.window()));
     }
 
-    @Override
-    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        super.renderBackground(graphics, mouseX, mouseY, partialTick);
-        graphics.blitSprite(PaperKit.WINDOW, left, top, windowWidth, windowHeight);
-        graphics.fill(left + PAD, areaTop - 4, left + windowWidth - PAD, areaTop - 3, PaperKit.LINE_SOFT);
-        graphics.fill(left + PAD, areaBottom + 3, left + windowWidth - PAD, areaBottom + 4, PaperKit.LINE_SOFT);
+    private static Box box(Rect rect) {
+        return new Box(rect.x(), rect.y(), rect.w(), rect.h());
+    }
+
+    /** The Structure command: lit while its picker is shown, as a button under the mouse is. */
+    private final class PickerButton extends Button {
+        private PickerButton(Rect at, Component label, Runnable press) {
+            super(at.x(), at.y(), at.w(), at.h(), label, pressed -> press.run(), DEFAULT_NARRATION);
+        }
+
+        @Override
+        public boolean isHoveredOrFocused() {
+            return picking || super.isHoveredOrFocused();
+        }
     }
 }

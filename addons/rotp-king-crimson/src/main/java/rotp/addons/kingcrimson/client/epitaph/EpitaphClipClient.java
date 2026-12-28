@@ -9,14 +9,12 @@ import it.unimi.dsi.fastutil.ints.IntSet;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
-import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.kingcrimson.KingCrimsonClientConfig;
 import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipView;
-import rotp.addons.kingcrimson.mixin.epitaph.GuiOverlayAccessor;
 import rotp.addons.kingcrimson.mixin.epitaph.ParticleMotionAccessor;
 import rotp.addons.kingcrimson.network.EpitaphClipPayload;
 import rotp.addons.kingcrimson.network.EpitaphPhantomFramePayload;
@@ -26,8 +24,7 @@ import rotp.addons.kingcrimson.network.EpitaphPhantomFramePayload;
  * opening brings its phantoms to the clip's first tick at once, and its frames play one a tick, at the pace of the game,
  * which the server slows meanwhile; the last frame is shown for its whole tick (EpitaphClipView.played). The clip is seen
  * from the caster's own eye as it will be then (EpitaphClipOverlay), under a crimson filter (EpitaphClipFilter); after it
- * the countdown (EpitaphClipCountdown) and the hint run until its moment has passed. END stops all of it at once, the
- * hint it left on the action bar too.
+ * the countdown (EpitaphClipCountdown) runs until its moment has passed. END stops all of it at once.
  */
 @OnlyIn(Dist.CLIENT)
 public final class EpitaphClipClient {
@@ -47,9 +44,6 @@ public final class EpitaphClipClient {
         private Eye lastEye;
         /** The phantoms the blocks hide from the eye of the future, as of the last clip tick. */
         private final IntSet hidden = new IntOpenHashSet();
-        /** The hint this clip last put on the action bar: only it is taken off again. */
-        @Nullable
-        private Component hint;
 
         private Clip(EpitaphClipPayload begin, Eye now) {
             this.session = begin.session();
@@ -127,10 +121,6 @@ public final class EpitaphClipClient {
         if (!running.played) {
             findHidden(running);
         }
-        if ((running.age - 1) % EpitaphClipView.HINT_PERIOD_TICKS == 0) {
-            running.hint = Component.translatable("rotp_kingcrimson.message.epitaph_clip_hint");
-            minecraft.gui.setOverlayMessage(running.hint, false);
-        }
     }
 
     // Once a clip tick, not once a frame: the rays from the eye of the future to every phantom.
@@ -165,20 +155,8 @@ public final class EpitaphClipClient {
         clip = null;
         if (running != null) {
             endSession(running);
-            withdrawHint(running);
         }
         EpitaphClipOverlay.close();
-    }
-
-    // The clip's own hint leaves the action bar; a message anybody else put there since stays.
-    private static void withdrawHint(Clip running) {
-        if (running.hint == null) {
-            return;
-        }
-        GuiOverlayAccessor gui = (GuiOverlayAccessor) Minecraft.getInstance().gui;
-        if (gui.kingCrimson$overlayMessage() == running.hint) {
-            gui.kingCrimson$setOverlayMessageTime(0);
-        }
     }
 
     private static void endSession(Clip running) {

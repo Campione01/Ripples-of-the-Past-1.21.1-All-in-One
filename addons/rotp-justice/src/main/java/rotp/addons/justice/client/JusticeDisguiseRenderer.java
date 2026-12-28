@@ -25,6 +25,7 @@ import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 import rotp.addons.justice.JusticeAddon;
 import rotp.addons.justice.JusticeDisguise.Mode;
+import rotp.addons.justice.JusticeDisguisePose;
 
 @EventBusSubscriber(modid = JusticeAddon.MOD_ID, value = Dist.CLIENT)
 public final class JusticeDisguiseRenderer {
@@ -51,11 +52,12 @@ public final class JusticeDisguiseRenderer {
             models = Models.create(level, minecraft.getEntityModels());
         }
         PoseStack matrices = event.getPoseStack();
+        float partialTick = event.getPartialTick();
         matrices.pushPose();
         try {
             // Legacy DisguiseClient turns around body yaw, then flips about the mid-model Z pivot.
             matrices.translate(0.0, MODEL_VERTICAL_OFFSET, 0.0);
-            matrices.mulPose(Axis.YP.rotationDegrees(180.0F - player.yBodyRot));
+            matrices.mulPose(Axis.YP.rotationDegrees(180.0F - JusticeDisguisePose.bodyYaw(player, partialTick)));
             matrices.translate(0.0, -1.501, 0.0);
             matrices.translate(0.0, 0.75, 0.0);
             matrices.mulPose(Axis.ZP.rotationDegrees(180.0F));
@@ -90,10 +92,9 @@ public final class JusticeDisguiseRenderer {
         proxy.walkDistO = player.walkDistO;
 
         float partialTick = event.getPartialTick();
-        float walkDelta = player.walkDist - player.walkDistO;
-        model.setupAnim(proxy, player.walkDistO + walkDelta * partialTick, Math.min(1.0F, walkDelta),
-                player.tickCount + partialTick, player.getViewYRot(partialTick) - player.yBodyRot,
-                player.getViewXRot(partialTick));
+        model.setupAnim(proxy, JusticeDisguisePose.limbPosition(player, partialTick),
+                JusticeDisguisePose.limbSpeed(player, partialTick), player.tickCount + partialTick,
+                JusticeDisguisePose.headYaw(player, partialTick), JusticeDisguisePose.pitch(player, partialTick));
         model.renderToBuffer(event.getPoseStack(), event.getMultiBufferSource().getBuffer(RenderType.entityCutoutNoCull(texture)),
                 event.getPackedLight(), OverlayTexture.NO_OVERLAY);
     }

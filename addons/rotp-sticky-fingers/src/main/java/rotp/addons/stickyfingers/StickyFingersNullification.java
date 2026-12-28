@@ -148,10 +148,12 @@ public final class StickyFingersNullification {
 
     private static void removeEffects(StandNullificationEvent event, ServerLevel level) {
         ZipperCombatData combat = ZipperCombatData.get(level);
+        // The core clears no players in target mode, so a target who is a player is freed here too.
         for (LivingEntity creature : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                living -> !(living instanceof Player) && !event.isCastersOwn(living))) {
+                living -> living == event.getTarget()
+                        || !(living instanceof Player) && !event.isCastersOwn(living))) {
             creature.removeEffect(StickyFingersAddon.ZIPPER_EFFECT);
-            if (!combat.hasWoundOf(event.getCaster().getUUID(), creature.getUUID())) {
+            if (!event.isCaster(combat.woundOwner(creature.getUUID()))) {
                 creature.removeEffect(StickyFingersAddon.ZIP_WOUNDS_EFFECT);
             }
         }

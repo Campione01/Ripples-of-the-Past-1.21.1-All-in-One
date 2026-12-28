@@ -298,7 +298,10 @@ public final class HermitHamonFollowupAbility
                         points * efficiency);
                 hamon.syncOnUpdate(user);
             }
-            HamonAbilityHelpers.doMeleeAttack(user, target);
+            // The lash carries the Hamon at any length; the user's own blow lands only within his reach.
+            if (HamonAbilityHelpers.reachesWithOwnBlow(user, target)) {
+                HamonAbilityHelpers.doMeleeAttack(user, target);
+            }
             if (user instanceof Player player) {
                 player.resetAttackStrengthTicker();
             }

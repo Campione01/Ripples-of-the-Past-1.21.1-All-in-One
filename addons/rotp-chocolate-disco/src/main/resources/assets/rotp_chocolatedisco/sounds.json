@@ -1,0 +1,5 @@
+{
+  "stand_summon": {"sounds": ["rotp_chocolatedisco:chocolate_disco/summon"]},
+  "stand_unsummon": {"sounds": ["rotp_chocolatedisco:chocolate_disco/unsummon"]},
+  "chocolate_disco_slot_change": {"sounds": ["rotp_chocolatedisco:chocolate_disco/slot_change"]}
+}

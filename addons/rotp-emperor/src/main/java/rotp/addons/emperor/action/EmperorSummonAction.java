@@ -11,6 +11,8 @@ import rotp.core.powersystem.entityaction.type.SpecialEntityActionType;
 
 import rotp.addons.emperor.EmperorAddon;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 public final class EmperorSummonAction extends SpecialEntityActionType {
@@ -40,8 +42,20 @@ public final class EmperorSummonAction extends SpecialEntityActionType {
     @Override
     public ActionAnimIdentifier getEntityAnim(
             EntityActionInstance action) {
-        return handsidedAnimation.get(
-                action.getPerformer().getMainArm());
+        return handsidedAnimation.get(gunArm(action.getPerformer()));
+    }
+
+    /**
+     * R775 EMP-05: the arm that holds the gun. The summon puts it in the off hand when the main hand is busy
+     * (EmperorStandType.gunHand); the donor's gun was always in the main hand.
+     */
+    public static HumanoidArm gunArm(LivingEntity performer) {
+        HumanoidArm main = performer.getMainArm();
+        if (!performer.getMainHandItem().is(EmperorAddon.EMPEROR_ITEM.get())
+                && performer.getOffhandItem().is(EmperorAddon.EMPEROR_ITEM.get())) {
+            return main.getOpposite();
+        }
+        return main;
     }
 
     public static void play(Player player) {

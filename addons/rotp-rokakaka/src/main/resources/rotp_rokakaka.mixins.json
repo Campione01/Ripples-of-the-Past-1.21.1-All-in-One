@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "package": "rotp.addons.rokakaka.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["MeleeAttackGoalMixin"],
+  "client": ["GuiHeartsMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

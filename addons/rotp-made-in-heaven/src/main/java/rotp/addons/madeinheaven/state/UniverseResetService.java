@@ -13,6 +13,7 @@ import rotp.addons.madeinheaven.api.UniverseEvent;
 import rotp.addons.madeinheaven.network.UniverseStatePayload;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -63,6 +64,7 @@ public final class UniverseResetService {
         else {
             data.beginReset(owner.getUUID(), climb.startDayTime(), overworld.getDayTime(), climb.mode(),
                     climb.deadDuringClimb(), gameTime);
+            data.resetOrbit.begin(owner, gameTime + UniverseTimeline.CUT_TICK);
             syncAll(server);
             NeoForge.EVENT_BUS.post(new UniverseEvent.CinematicStarted(server, CinematicKind.RESET, gameTime));
         }
@@ -71,9 +73,13 @@ public final class UniverseResetService {
     /** Server tick, after the climb's: the cinematic and its cut, the catch-up, the rebirths due. */
     public static void tick(MinecraftServer server) {
         UniverseSavedData data = data(server);
+        data.resetOrbit.drain(server);
         CriticalPointService.tick(server, data);
         if (data.cinematicKind() != CinematicKind.NONE) {
             long elapsed = cinematicElapsed(server, data);
+            if (data.cinematicKind() == CinematicKind.RESET && data.stage() == UniverseStage.CINEMATIC) {
+                data.resetOrbit.tick(server, UniverseTimeline.CUT_TICK - elapsed);
+            }
             if (UniverseTimeline.holdsWorld(elapsed)) {
                 CinematicHold.hold(server, data, elapsed);
             }
@@ -138,6 +144,7 @@ public final class UniverseResetService {
     }
 
     public static void onPlayerLogin(ServerPlayer player) {
+        ResetOrbit.release(player);
         MinecraftServer server = player.getServer();
         UniverseSavedData data = data(server);
         CriticalPointService.onPlayerLogin(player, data);
@@ -279,16 +286,12 @@ public final class UniverseResetService {
 
     public static void syncAll(MinecraftServer server) {
         UniverseStatePayload payload = UniverseStatePayload.from(data(server));
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            PacketDistributor.sendToPlayer(player, payload);
-        }
+        // This snapshot belongs to one server-wide session. Encode one packet for all recipients.
+        server.getPlayerList().broadcastAll(new ClientboundCustomPayloadPacket(payload));
     }
 
-    /** A line in every player's chat and on his action bar. */
+    /** A line in every player's chat. */
     static void announce(MinecraftServer server, Component message) {
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            player.sendSystemMessage(message);
-            player.displayClientMessage(message, true);
-        }
+        server.getPlayerList().broadcastSystemMessage(message, false);
     }
 }

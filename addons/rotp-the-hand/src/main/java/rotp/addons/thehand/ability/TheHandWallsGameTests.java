@@ -227,6 +227,44 @@ public final class TheHandWallsGameTests {
         });
     }
 
+    // A miss moves the user 12 blocks along their look at size 1; the
+    // user's body size scales it.
+    @GameTest(
+            template = "empty",
+            batch = "the_hand_miss_size",
+            timeoutTicks = 200 + GameTestChunkTickets.WAIT_TICKS)
+    public static void eraseMissTeleportsByTheUsersBodySize(
+            GameTestHelper helper) {
+        Scene scene = Scene.prepare(helper, 0.0D);
+        if (scene == null) {
+            return;
+        }
+        scene.onceTicking(() -> {
+            ServerPlayer owner = scene.context.owner();
+            try {
+                for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                    owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                    scene.look(-90.0F);
+                    double from = owner.getEyeY();
+                    TheHandCombat.teleportAfterMiss(
+                            owner, scene.context.stand(),
+                            false, false, false);
+                    double moved = owner.getY() - from;
+                    double expected = TheHandCombat.TELEPORT_RANGE
+                            * Math.sqrt(size);
+                    helper.assertTrue(
+                            Math.abs(moved - expected) < 0.01D,
+                            "At size " + size + " the miss moved the user "
+                                    + moved + " blocks instead of "
+                                    + expected);
+                }
+            } finally {
+                scene.close();
+            }
+            helper.succeed();
+        });
+    }
+
     // 1.16 TheHandErase.Teleport: JojoModUtil.rayTrace(..., 0.0, 0.0) grew a
     // hitbox by its pick radius only, so a mob beside the line stays and
     // the one on the line behind it is pulled.

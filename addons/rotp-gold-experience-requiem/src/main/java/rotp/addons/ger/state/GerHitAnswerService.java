@@ -81,7 +81,7 @@ public final class GerHitAnswerService {
 
     @Nullable
     public static Policy policyOf(LivingEntity user) {
-        if (GerUnavoidableDamage.staysOut(user)) {
+        if (GerZeroingRules.blocked(user.level()) || GerUnavoidableDamage.staysOut(user)) {
             return null;
         }
         if (GoldExperienceRequiemAddon.livingState(user).untouchable()) {
@@ -333,6 +333,7 @@ public final class GerHitAnswerService {
                 && !user.level().isClientSide()
                 && GoldExperienceRequiemAddon.livingState(user)
                         .answeredAt(user.level().getGameTime())
+                && !GerZeroingRules.blocked(user.level())
                 && !HitAnswerExemptions.isExempt(user, event.getExplosion().damageSource)) {
             event.setKnockbackVelocity(Vec3.ZERO);
         }

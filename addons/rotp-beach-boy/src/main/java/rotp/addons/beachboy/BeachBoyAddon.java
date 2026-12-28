@@ -3,7 +3,9 @@ package rotp.addons.beachboy;
 import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
@@ -20,9 +22,12 @@ import rotp.addons.beachboy.entity.BeachBoyStandEntity;
 import rotp.addons.beachboy.item.BeachBoyRodItem;
 import rotp.addons.beachboy.network.BeachBoyPayloads;
 import rotp.addons.beachboy.stand.BeachBoyStandType;
+import rotp.addons.beachboy.util.BeachBoyLine;
 import rotp.addons.beachboy.util.BeachBoySettings;
 import rotp.addons.beachboy.util.BeachBoyStaminaPause;
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.hamon.HamonTargetRedirects;
+import rotp.core.api.stand.StandPunchTargetRedirects;
 import rotp.core.api.stand.StandStaminaModifiers;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.MovesetBuilder;
@@ -119,6 +124,10 @@ public final class BeachBoyAddon {
     public static final DeferredHolder<AbilityType<?>, AbilityType<BeachBoyToggleAbility>> SOUND_SENSE_TYPE =
             ability(SOUND_SENSE, (type, id) -> new BeachBoyToggleAbility(type, id, BeachBoySettings.Toggle.SOUND_SENSE));
 
+    // Unsaved, per level on each side. A line can intersect a short aim ray far from its hook.
+    public static final Supplier<AttachmentType<Set<BeachBoyHookEntity>>> LOADED_HOOKS = ATTACHMENT_TYPES.register(
+            "loaded_hooks", () -> AttachmentType.<Set<BeachBoyHookEntity>>builder(() -> new LinkedHashSet<>()).build());
+
     // 1.16 InitStandEffects BEACH_BOY_SETTINGS: kept on the user across summons, deaths and logouts
     public static final Supplier<AttachmentType<Long>> PATH_SWIM_UNTIL = ATTACHMENT_TYPES.register(
             "path_swim_until", () -> AttachmentType.builder(() -> 0L).build());
@@ -205,6 +214,8 @@ public final class BeachBoyAddon {
             BeachBoyMwpCompat.register();
         }
         StandStaminaModifiers.registerTickGain(id("stamina_pause"), BeachBoyStaminaPause::tickGainFactor);
+        StandPunchTargetRedirects.register(BeachBoyLine::redirectStandPunch);
+        HamonTargetRedirects.registerWithClearance(BeachBoyLine::redirectHamonAttack);
     }
 
     public static ResourceLocation id(String path) {
@@ -270,7 +281,7 @@ public final class BeachBoyAddon {
                         .speed(14.0, 16.0)
                         .range(100.0, 100.0)
                         .durability(8.0, 10.0)
-                        .precision(10.0)
+                        .precision(16.0, 18.0)
                         .randomWeight(2.0)
                         .build(),
                 moveset,

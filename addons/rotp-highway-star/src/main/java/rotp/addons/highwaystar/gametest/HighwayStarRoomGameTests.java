@@ -6,6 +6,7 @@ import static rotp.addons.highwaystar.gametest.RoomTestScene.move;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
@@ -20,6 +21,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -85,6 +87,29 @@ public final class HighwayStarRoomGameTests {
             s.check(lease.equals(HighwayStarRoomService.getRoomRef(owner)) && !room.isRemoved()
                             && power.getStamina() == stamina && power.getAbilityCooldown(ROOM) == 0,
                     "HS_ROOM_PLACEMENT: a rejected placement changed the live room, stamina or cooldown");
+            s.finish();
+        });
+    }
+
+    // The 32 blocks above are those of an owner of size 1; the owner's body size scales them.
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
+    public static void roomPlacementReachesByTheOwnersBodySize(GameTestHelper helper) {
+        RoomTestScene.run(helper, s -> {
+            ServerPlayer owner = s.owner();
+            BlockPos wall = s.wall(7);
+            for (int chunk = (wall.getX() - 41) >> 4; chunk <= wall.getX() >> 4; chunk++) {
+                s.level.getChunk(chunk, wall.getZ() >> 4);
+            }
+            s.reached("placement_size");
+            for (double size : new double[] { 0.5, 1, 2 }) {
+                owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                s.aim(owner, wall, 28);
+                boolean near = HighwayStarRoomService.findPlacement(owner) != null;
+                s.aim(owner, wall, 40);
+                boolean far = HighwayStarRoomService.findPlacement(owner) != null;
+                s.check(near == (size >= 1) && far == (size > 1), "HS_ROOM_SIZE: at size " + size
+                        + " a wall 28 blocks away was reached: " + near + ", 40 blocks away: " + far);
+            }
             s.finish();
         });
     }
@@ -208,6 +233,49 @@ public final class HighwayStarRoomGameTests {
                         "HS_ROOM_MOB_ENTRY: consumed Room also triggered for a second entrant");
                 s.finish();
             });
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
+    public static void roomKeepsOneScentUntilTheLastSoleLetsGo(GameTestHelper helper) {
+        RoomTestScene.run(helper, s -> {
+            ServerPlayer owner = s.owner();
+            var known = s.spawn(EntityType.COW, s.parked());
+            var scents = s.scent(owner);
+            scents.addTarget(known.getUUID());
+            var room = s.cast(owner, 0);
+            var first = s.spawn(EntityType.PIG, entry(room, 0.55));
+            s.reached("single_scent");
+            room.tick();
+            pendingAndScent(s, owner, room, first, "HS_ROOM_SINGLE_FIRST");
+            var next = s.cast(owner, 1);
+            var soles = s.soles(owner, room);
+            s.check(room.isRemoved() && isCurrent(owner, next) && soles.size() == HighwayStarRoomEntity.SOLE_COUNT,
+                    "HS_ROOM_SINGLE_PENDING: recasting did not hand the first victim to the soles");
+            var second = s.spawn(EntityType.PIG, entry(next, 0.55));
+            soles.subList(1, soles.size()).forEach(Entity::discard);
+            next.tick();
+            s.check(!next.isConsumed() && !second.hasEffect(MobEffects.MOVEMENT_SLOWDOWN)
+                            && first.getUUID().equals(scents.getSelectedTrackingTarget())
+                            && scents.getTargets().equals(Set.of(known.getUUID(), first.getUUID())),
+                    "HS_ROOM_SINGLE_ACTIVE: a new door marked another victim while one sole was still hunting");
+
+            soles.getFirst().detach();
+            next.tick();
+            pendingAndScent(s, owner, next, second, "HS_ROOM_SINGLE_NEXT");
+            s.check(scents.getTargets().equals(Set.of(known.getUUID(), second.getUUID())),
+                    "HS_ROOM_SINGLE_REPLACE: Room scents accumulated or ordinary Smell was lost");
+
+            // Smell can also learn a creature already marked by a Room.
+            scents.addTarget(second.getUUID());
+            HighwayStarRoomService.invalidate(owner);
+            var last = s.cast(owner, 2);
+            var third = s.spawn(EntityType.PIG, entry(last, 0.55));
+            last.tick();
+            pendingAndScent(s, owner, last, third, "HS_ROOM_SINGLE_OVERLAP");
+            s.check(scents.getTargets().equals(Set.of(known.getUUID(), second.getUUID(), third.getUUID())),
+                    "HS_ROOM_SINGLE_OVERLAP: replacing a Room scent erased an independently learned scent");
+            s.finish();
         });
     }
 

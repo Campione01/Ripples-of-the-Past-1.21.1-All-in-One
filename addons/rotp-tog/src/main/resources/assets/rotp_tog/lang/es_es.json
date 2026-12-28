@@ -1,0 +1,19 @@
+{
+  "entity.rotp_tog.tower_of_gray": "Tower of Gray",
+  "stand.rotp_tog.tower_of_gray": "Tower of Gray",
+  "action.rotp_tog.dash": "Aguja de la torre",
+  "action.rotp_tog.fly": "Volar",
+  "action.rotp_tog.quick_reposition": "Reposición rápida",
+  "action.rotp_tog.needle_pursuit": "Persecución de aguja",
+  "action.rotp_tog.gray_stinger": "Aguijón gris",
+  "action.rotp_tog.gray_swarm": "Enjambre gris",
+  "action.rotp_tog.dodge": "Esquivar",
+  "rotp_tog.ability.dash": "Aguja de la torre",
+  "rotp_tog.ability.fly": "Volar",
+  "rotp_tog.ability.quick_reposition": "Reposición rápida",
+  "rotp_tog.ability.needle_pursuit": "Persecución de aguja",
+  "rotp_tog.ability.gray_stinger": "Aguijón gris",
+  "rotp_tog.ability.gray_swarm": "Enjambre gris",
+  "rotp_tog.ability.dodge": "Esquivar",
+  "rotp_tog.ability.manual_control": "Control manual"
+}

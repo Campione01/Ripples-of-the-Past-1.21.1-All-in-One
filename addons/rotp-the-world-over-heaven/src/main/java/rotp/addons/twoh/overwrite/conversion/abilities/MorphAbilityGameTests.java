@@ -31,6 +31,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.net.MorphAbilityPayload;
 import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.core.api.entity.PlayerForms;
@@ -120,6 +121,7 @@ public final class MorphAbilityGameTests {
         var caster = MorphAbilityFixtures.morph(helper, EntityType.ZOMBIE);
         var level = helper.getLevel();
         var victim = helper.spawnWithNoFreeWill(EntityType.VILLAGER, 3, 2, 1);
+        TwohTestIsolation.of(helper).guard(victim);
         var bounds = new AABB(victim.position(), victim.position()).inflate(2);
         var server = level.getServer();
         var previous = level.getDifficulty();

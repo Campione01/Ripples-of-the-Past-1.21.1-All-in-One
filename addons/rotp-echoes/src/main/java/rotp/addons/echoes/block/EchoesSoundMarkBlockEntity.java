@@ -19,6 +19,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -82,6 +83,10 @@ public final class EchoesSoundMarkBlockEntity extends BlockEntity {
 
     @Nullable
     public static EchoesSoundMarkBlockEntity at(BlockGetter level, BlockPos pos) {
+        if (level instanceof ServerLevel server
+                && server.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) {
+            return null;
+        }
         return level.getBlockEntity(pos) instanceof EchoesSoundMarkBlockEntity mark && mark.sound != null ? mark : null;
     }
 

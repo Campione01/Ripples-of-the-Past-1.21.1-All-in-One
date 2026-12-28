@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
@@ -135,8 +136,9 @@ public final class PuppetTick {
 
     /**
      * What the tick the body skipped would have done to how it looks: the synced data of its phantom at that tick
-     * (its pose, its flags, a swelling creeper), written so that the body's own tracker shows it to every viewer, and
-     * the timers of a hit running down. Health is not taken from the phantom: it is what the real hits leave.
+     * (its pose, its flags, a swelling creeper), written so that the body's own tracker shows it to every viewer, the
+     * timers of a hit running down, and the word to its viewers of what it holds and wears now. Health is not taken from
+     * the phantom: it is what the real hits leave. Nor is the stack of an item on the ground: it is what is left of it.
      */
     public static void pass(Binding binding, int tick, PhantomUuidRemap uuids) {
         Entity body = binding.body;
@@ -156,12 +158,14 @@ public final class PuppetTick {
             SynchedEntityData.DataItem<?>[] items = ((SynchedDataAccessor) data).kingCrimson$items();
             int health = body instanceof LivingEntity ? LivingStateAccessor.kingCrimson$healthData().id() : -1;
             for (SynchedEntityData.DataValue<?> value : binding.track.frame(tick).data()) {
-                if (value.id() != health && value.id() >= 0 && value.id() < items.length) {
+                if (value.id() != health && value.id() >= 0 && value.id() < items.length
+                        && !(body instanceof ItemEntity && value.value() instanceof ItemStack)) {
                     set(data, items[value.id()], value, uuids);
                 }
             }
         }
         if (body instanceof LivingEntity living) {
+            living.detectEquipmentUpdates();
             if (living.hurtTime > 0) {
                 living.hurtTime--;
             }

@@ -7,10 +7,12 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
@@ -32,7 +34,10 @@ import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.stand.TuskActStats;
 import rotp.addons.tusk.time.TuskTimeStop;
 import rotp.addons.tusk.util.NailAirSlashMotion;
+import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.standpower.StandPower;
@@ -40,7 +45,9 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class TuskState implements INBTSerializable<CompoundTag> {
     private static final int NAILS_PER_HAND = 5;
-    private static final int NAIL_SLOTS = 10;
+    // The first ten slots are the fingernails, the same in every Act; ACT1's burst adds the toenails behind them.
+    private static final int FINGERS = 10;
+    private static final int NAIL_SLOTS = Act1Nails.MAX_NAILS;
     private static final int MAX_NAIL_COOLDOWN = 1_728_000;
     private static final int MAX_ACT_CHANGE_TICKS = 200;
     private static final int AIR_THROW_DURATION = 10;
@@ -49,6 +56,8 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     private static final int SHOCKWAVE_RELEASE_TICK = 11;
     private static final int SHOCKWAVE_DURATION = 14;
     private static final int REMOTE_FACE_DURATION = 12;
+    // At full fire every nail that comes back leaves at once; only a longer rest is a gap.
+    private static final int NOTICEABLE_GAP_TICKS = 10;
 
     private final Player owner;
     private final TuskEvolution evolution;
@@ -71,12 +80,14 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     private boolean charging;
     private boolean fired;
     private int chargeTicks;
+    // The nails the charge has loaded and those the last shot took, one bit for each slot.
+    private int loadedNails;
+    private int shotNails;
     private boolean chargeSoundStarted;
     private boolean perfectChargeSoundPlayed;
     private int shotTicks;
-    private int shotCount;
-    private int shotSlot;
     private int act2FireDelay;
+    private int emptyTicks;
     private int shockTicks = -1;
     private int nailLeapTicks = -1;
     private int airThrowTicks;
@@ -145,12 +156,17 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     }
 
     public int getNailCount() {
-        if (act == TuskAddon.ACT_1) {
-            return Act1Nails.MAX_NAILS;
-        }
+        return countReady(NAIL_SLOTS);
+    }
+
+    public int getFingernailCount() {
+        return countReady(FINGERS);
+    }
+
+    private int countReady(int slots) {
         int ready = 0;
-        for (int slot = 0; slot < NAIL_SLOTS; slot++) {
-            if (availableHoleSlot(slot) && isNailReady(slot)) {
+        for (int slot = 0; slot < slots; slot++) {
+            if (isNailReady(slot)) {
                 ready++;
             }
         }
@@ -165,12 +181,24 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         return validNailSlot(slot) ? Math.max(1, sharedCooldownLengths[slot]) : 1;
     }
 
+    /** 1 for a grown nail, else the share that has grown back. */
+    public float getNailGrowth(int slot) {
+        int cooldown = getNailCooldown(slot);
+        return cooldown == 0 ? 1.0F : 1.0F - (float) cooldown / getNailCooldownLength(slot);
+    }
+
     public boolean isNailReady(int slot) {
-        return validNailSlot(slot) && getNailCooldown(slot) == 0;
+        return availableHoleSlot(slot) && getNailCooldown(slot) == 0;
     }
 
     public boolean availableHoleSlot(int slot) {
-        return validNailSlot(slot) && (!holes.armOnly() || armForSlot(slot) == HumanoidArm.RIGHT);
+        return validNailSlot(slot) && (slot < FINGERS || act == TuskAddon.ACT_1)
+                && (!holes.armOnly() || armForSlot(slot) == HumanoidArm.RIGHT);
+    }
+
+    /** Whether a tap could take this nail, or while a charge loads whether it is loaded. */
+    public boolean goesNext(int slot) {
+        return isNailReady(slot) && (charging ? (loadedNails & 1 << slot) != 0 : slot < FINGERS);
     }
 
     private static boolean validNailSlot(int slot) {
@@ -182,8 +210,13 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     }
 
     public int nextAct2Slot() {
-        for (int slot = 0; slot < NAIL_SLOTS; slot++) {
-            if (availableHoleSlot(slot) && isNailReady(slot)) {
+        // A nail keeps charging on its finger when one before it grows back.
+        int charged = Integer.numberOfTrailingZeros(loadedNails);
+        if (charging && act != TuskAddon.ACT_1 && isNailReady(charged)) {
+            return charged;
+        }
+        for (int slot = 0; slot < FINGERS; slot++) {
+            if (isNailReady(slot)) {
                 return slot;
             }
         }
@@ -193,6 +226,10 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     public boolean canFireAct2() {
         return (act != TuskAddon.ACT_4 || act4Stand() != null)
                 && (creative() || act2FireDelay == 0 && nextAct2Slot() >= 0);
+    }
+
+    public boolean canCharge() {
+        return act == TuskAddon.ACT_1 ? getNailCount() > 0 : canFireAct2();
     }
 
     private TuskEntity act4Stand() {
@@ -210,20 +247,35 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
 
     public void playSkillNailShot(int slot) {
         if (validNailSlot(slot)) {
-            shotSlot = slot;
-            shotCount = 1;
+            shotNails = 1 << slot;
             shotTicks = SHOT_DURATION;
             sync();
         }
     }
 
     public HumanoidArm getFiringArm() {
-        return holes.armOnly() ? HumanoidArm.RIGHT : armForSlot(shotTicks > 0 ? shotSlot : nextAct2Slot());
+        if (holes.armOnly()) {
+            return HumanoidArm.RIGHT;
+        }
+        int nails = activeNails();
+        return armForSlot(nails != 0 ? Integer.numberOfTrailingZeros(nails) : nextAct2Slot());
+    }
+
+    /** Whether ACT1's burst takes fingernails of both hands, while it loads and as it leaves. */
+    public boolean usesBothHands() {
+        int nails = activeNails();
+        int hand = (1 << NAILS_PER_HAND) - 1;
+        return (nails & hand) != 0 && (nails & hand << NAILS_PER_HAND) != 0;
+    }
+
+    private int activeNails() {
+        // A new charge can switch hands before the previous shot's recoil ends.
+        return charging ? loadedNails : shotTicks > 0 ? shotNails : 0;
     }
 
     private HumanoidArm armForSlot(int slot) {
         HumanoidArm main = owner.getMainArm();
-        return slot >= NAILS_PER_HAND ? main.getOpposite() : main;
+        return slot % FINGERS >= NAILS_PER_HAND ? main.getOpposite() : main;
     }
 
     public int getVisualNailSlot() {
@@ -234,7 +286,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         if (owner.level().isClientSide()) {
             return false;
         }
-        if (act == TuskAddon.ACT_1 || creative()) {
+        if (creative()) {
             return true;
         }
         int slot = nextAct2Slot();
@@ -243,6 +295,22 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         }
         setNailCooldown(slot, TuskConfig.cooldown(act));
         return true;
+    }
+
+    private boolean payForNails(int count) {
+        StandPower power = StandPower.get(owner);
+        float cost = nailStamina(count);
+        // consumeStamina empties a bar that is too short, so the cost is weighed first.
+        if (!StandAbilityStamina.canPay(power, cost)) {
+            ConditionCheck.sendActionFailedMessage(null, StandAbilityStamina.check(power, cost), owner);
+            return false;
+        }
+        StandAbilityStamina.consume((Ability) null, power, cost, false);
+        return true;
+    }
+
+    private float nailStamina(int count) {
+        return TuskConfig.nailStamina(act) * count;
     }
 
     public void setNailCooldown(int slot, int cooldown) {
@@ -263,10 +331,22 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             return false;
         }
         int next = -1;
-        for (int slot = 0; slot < NAIL_SLOTS; slot++) {
-            if (sharedCooldowns[slot] > 0 && (next < 0 || sharedCooldowns[slot] < sharedCooldowns[next])) {
+        int hidden = -1;
+        for (int slot = 0; slot < (act == TuskAddon.ACT_1 ? NAIL_SLOTS : FINGERS); slot++) {
+            if (sharedCooldowns[slot] == 0) {
+                continue;
+            }
+            if (!availableHoleSlot(slot)) {
+                if (hidden < 0 || sharedCooldowns[slot] < sharedCooldowns[hidden]) {
+                    hidden = slot;
+                }
+            } else if (next < 0 || sharedCooldowns[slot] < sharedCooldowns[next]) {
                 next = slot;
             }
+        }
+        // If the projected hand is full, the herb can still restore a nail for when the other hand returns.
+        if (next < 0) {
+            next = hidden;
         }
         if (next < 0) {
             return false;
@@ -283,6 +363,16 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         }
     }
 
+    /** A save from before the short regrowth can hold a minute for a nail. */
+    public void capNailCooldowns() {
+        int longest = TuskConfig.longestCooldown();
+        for (int slot = 0; slot < NAIL_SLOTS; slot++) {
+            if (sharedCooldowns[slot] > longest) {
+                storeNailCooldown(slot, longest);
+            }
+        }
+    }
+
     public boolean isNailMode() {
         return nailMode;
     }
@@ -293,10 +383,12 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     }
 
     public void fireQuickNail() {
-        if (act == TuskAddon.ACT_1) {
-            fireBurst(1);
-        } else if (canFireAct2()) {
-            fireAct2(0);
+        if (canFireAct2()) {
+            if (act == TuskAddon.ACT_1) {
+                fireBurst(1 << nextAct2Slot());
+            } else {
+                fireAct2(0);
+            }
         }
         resetCharge();
         sync();
@@ -315,10 +407,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     }
 
     public int getChargeCount() {
-        if (!charging || fired) {
-            return 0;
-        }
-        return act == TuskAddon.ACT_1 ? Act1Nails.count(chargeTicks) : 1;
+        return charging && !fired ? Integer.bitCount(loadedNails) : 0;
     }
 
     public int getShotTicks() {
@@ -326,7 +415,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     }
 
     public int getShotCount() {
-        return shotCount;
+        return Integer.bitCount(shotNails);
     }
 
     public int getShockTicks() {
@@ -358,11 +447,11 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     }
 
     public void beginCharge() {
-        if (owner.level().isClientSide() || TuskTimeStop.blocked(owner)
-                || act != TuskAddon.ACT_1 && !canFireAct2()) {
+        if (owner.level().isClientSide() || TuskTimeStop.blocked(owner) || !canCharge()) {
             return;
         }
         resetCharge();
+        loadNails(0);
         charging = true;
         faceRemoteShot();
         if (act == TuskAddon.ACT_1) {
@@ -378,9 +467,12 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         int previous = chargeTicks;
         chargeTicks = Mth.clamp(ticks, 0, fullChargeTicks());
         if (act == TuskAddon.ACT_1) {
-            int count = Act1Nails.count(chargeTicks);
-            if (Act1Nails.count(previous) != count) {
-                playBurstChargeSound(count);
+            int loaded = loadedNails;
+            loadNails(chargeTicks);
+            if (loadedNails > loaded) {
+                playBurstChargeSound(Integer.bitCount(loadedNails));
+            }
+            if (loadedNails != loaded) {
                 sync();
             }
             return;
@@ -401,7 +493,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             if (stand != null && !stand.isManuallyControlled() && !stand.isNailAssaultBusy()) {
                 perfectChargeSoundPlayed = true;
                 owner.level().playSound(null, owner, TuskAddon.JOHNNY_PERFECT_GOLDEN_SPIN.get(),
-                        owner.getSoundSource(), 1.0F, 1.0F);
+                        SoundSource.VOICE, 1.0F, 1.0F);
             }
         }
     }
@@ -411,10 +503,28 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     }
 
     private void playBurstChargeSound(int count) {
-        boolean finger = count <= NAIL_SLOTS;
+        boolean finger = count <= FINGERS;
         SoundEvent sound = finger ? TuskAddon.ACT1_CHARGE.get() : SoundEvents.EXPERIENCE_ORB_PICKUP;
-        float pitch = finger ? 0.8F + (count - 1) * 0.15F : 2.0F - (count - NAIL_SLOTS) * 0.1F;
+        float pitch = finger ? 0.8F + (count - 1) * 0.15F : 2.0F - (count - FINGERS) * 0.1F;
         playSound(owner.position(), sound, 1.0F, pitch);
+    }
+
+    /** ACT1 loads its nails one by one, fingers before toes; those that grow back in time join, those it cannot pay for stay. */
+    private void loadNails(int ticks) {
+        StandPower power = StandPower.get(owner);
+        int count = Integer.bitCount(loadedNails);
+        while (count > 1 && !StandAbilityStamina.canPay(power, nailStamina(count))) {
+            loadedNails ^= Integer.highestOneBit(loadedNails);
+            count--;
+        }
+        int full = act == TuskAddon.ACT_1 ? Act1Nails.count(ticks) : 1;
+        for (int slot = 0; slot < NAIL_SLOTS && count < full; slot++) {
+            if (isNailReady(slot) && (loadedNails & 1 << slot) == 0
+                    && (count == 0 || StandAbilityStamina.canPay(power, nailStamina(count + 1)))) {
+                loadedNails |= 1 << slot;
+                count++;
+            }
+        }
     }
 
     public void endCharge(boolean release, int ticks) {
@@ -423,7 +533,8 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         }
         if (release && !fired && owner.isAlive() && !TuskTimeStop.blocked(owner)) {
             if (act == TuskAddon.ACT_1) {
-                fireBurst(Act1Nails.count(ticks));
+                loadNails(ticks);
+                fireBurst(loadedNails);
             } else if (canFireAct2()) {
                 fireAct2(ticks);
             }
@@ -436,6 +547,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         charging = false;
         fired = false;
         chargeTicks = 0;
+        loadedNails = 0;
         chargeSoundStarted = false;
         perfectChargeSoundPlayed = false;
     }
@@ -446,7 +558,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         airThrowMask = 0;
         nailLeapTicks = -1;
         shotTicks = 0;
-        shotCount = 0;
+        shotNails = 0;
         shockTicks = -1;
         remoteFacePoint = null;
         remoteFaceTicks = 0;
@@ -459,14 +571,13 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             return;
         }
         int slot = nextAct2Slot();
-        if (slot < 0) {
+        if (slot < 0 || !payForNails(1)) {
             return;
         }
         faceRemoteShot();
         fired = true;
-        shotSlot = slot;
+        shotNails = 1 << slot;
         shotTicks = SHOT_DURATION;
-        shotCount = 1;
         if (creative()) {
             act2FireDelay = 0;
         } else {
@@ -484,7 +595,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             NailEntity nail = Act4Nails.spawn(owner, ticks, slot, false);
             if (nail != null && nail.isGolden()) {
                 owner.level().playSound(null, owner, TuskAddon.JOHNNY_GOLDEN_SPIN_NAIL.get(),
-                        owner.getSoundSource(), 1.0F, 1.0F);
+                        SoundSource.VOICE, 1.0F, 1.0F);
             }
             return;
         }
@@ -503,32 +614,44 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         playSound(nail.position(), TuskAddon.ACT2_SHOOT.get(), 1.0F, 0.9F + owner.getRandom().nextFloat() * 0.2F);
         if (nail.isGolden()) {
             LivingEntity projection = inHole ? holes.projection() : null;
-            playSound(projection != null ? projection.position() : owner.position(),
-                    TuskAddon.JOHNNY_GOLDEN_SPIN_NAIL.get(), 1.0F, 1.0F);
+            Vec3 position = projection != null ? projection.position() : owner.position();
+            owner.level().playSound(null, position.x, position.y, position.z,
+                    TuskAddon.JOHNNY_GOLDEN_SPIN_NAIL.get(), SoundSource.VOICE, 1.0F, 1.0F);
         }
     }
 
-    private void fireBurst(int count) {
+    private void fireBurst(int nails) {
+        int count = Integer.bitCount(nails);
+        if (count == 0 || !payForNails(count)) {
+            return;
+        }
         Vec3 remoteAim = faceRemoteShot();
         fired = true;
-        shotCount = count;
+        shotNails = nails;
         shotTicks = SHOT_DURATION;
-        Vec3 right = Vec3.directionFromRotation(0.0F, owner.getYRot() - 90.0F);
-        for (int i = 0; i < count; i++) {
+        Vec3 right = Vec3.directionFromRotation(0.0F, owner.getYRot() + 90.0F);
+        int fingers = 0;
+        int toes = 0;
+        for (int slot = 0; slot < NAIL_SLOTS; slot++) {
+            if ((nails & 1 << slot) == 0) {
+                continue;
+            }
+            HumanoidArm arm = armForSlot(slot);
             NailEntity nail = new NailEntity(owner, owner.level());
-            boolean toe = i >= NAIL_SLOTS;
-            if (count == 1) {
+            boolean toe = slot >= FINGERS;
+            int order = toe ? toes++ : fingers++;
+            if (count == 1 && !toe) {
                 nail.setPointShot(true);
-                nail.setPos(Act1PointShot.muzzle(owner));
+                nail.setPos(Act1PointShot.muzzle(owner, arm));
                 Vec3 direction = Act1PointShot.direction(owner, nail.position());
                 nail.shoot(direction.x, direction.y, direction.z, 1.5F, 0.0F);
             } else {
-                int finger = i % NAILS_PER_HAND;
-                double side = i % NAIL_SLOTS < NAILS_PER_HAND ? 1.0 : -1.0;
+                int finger = slot % NAILS_PER_HAND;
+                double side = arm == HumanoidArm.RIGHT ? 1.0 : -1.0;
                 double offset = side * (toe ? 0.16 : 0.28) + (finger - 2) * 0.025;
                 double height = toe ? 0.2 : owner.getBbHeight() * 0.75;
                 nail.setPos(owner.position().add(right.scale(offset)).add(0.0, height, 0.0));
-                float spread = (float) Math.pow((i % NAIL_SLOTS) * 0.35, 2.3);
+                float spread = (float) Math.pow(order * 0.35, 2.3);
                 if (remoteAim != null) {
                     Vec3 direction = remoteAim.subtract(nail.position());
                     nail.shoot(direction.x, direction.y, direction.z, 1.5F, spread);
@@ -536,11 +659,14 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
                     nail.shootFromRotation(owner, owner.getXRot() - 0.5F, owner.getYRot(), 0.0F, 1.5F, spread);
                 }
             }
-            nail.setGuardBreak(count >= NAIL_SLOTS && !toe);
+            nail.setGuardBreak(count >= FINGERS && !toe);
             owner.level().addFreshEntity(nail);
+            if (!creative()) {
+                storeNailCooldown(slot, TuskConfig.cooldown(act));
+            }
         }
         playSound(owner.position(), TuskAddon.ACT1_SHOOT.get(), 1.0F, 1.0F);
-        if (count > NAIL_SLOTS) {
+        if (count > FINGERS) {
             playSound(owner.position(), TuskAddon.ACT1_SHOOT.get(), 0.7F, 2.0F);
         }
         sync();
@@ -587,6 +713,16 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             airThrowArm = arm;
             airThrowMask = NailAirSlashMotion.readyMask(owner, this, arm);
             sync();
+        }
+    }
+
+    // Only the shooter needs to know that the gap is over, and hears it where they look from.
+    private void playNailReturn() {
+        StandPower power = StandPower.get(owner);
+        if (owner instanceof ServerPlayer player && power != null && power.isSummoned()) {
+            Vec3 at = holes.active() ? holes.eye() : owner.position();
+            player.connection.send(new ClientboundSoundPacket(TuskAddon.NAIL_RETURN, owner.getSoundSource(),
+                    at.x, at.y, at.z, 0.4F, 1.6F, owner.getRandom().nextLong()));
         }
     }
 
@@ -773,8 +909,10 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
 
         boolean hasCooldown = false;
         boolean nailReady = false;
+        // A synced display can animate progress, but only the server's completion packet unlocks a nail.
+        int cooldownFloor = stateSynced ? 1 : 0;
         for (int slot = 0; slot < NAIL_SLOTS; slot++) {
-            if (sharedCooldowns[slot] > 0) {
+            if (sharedCooldowns[slot] > cooldownFloor) {
                 hasCooldown = true;
                 if (--sharedCooldowns[slot] == 0) {
                     nailReady = true;
@@ -798,6 +936,14 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         TuskGoldenSpin.tick(owner);
         if (nailReady || hasCooldown && owner.tickCount % 20 == 0) {
             sync();
+        }
+        if (nextAct2Slot() < 0) {
+            emptyTicks++;
+        } else {
+            if (nailReady && emptyTicks >= NOTICEABLE_GAP_TICKS && !charging) {
+                playNailReturn();
+            }
+            emptyTicks = 0;
         }
         tickNailActions();
         holes.finishServerTick();
@@ -857,9 +1003,9 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         tag.putBoolean("Charging", charging);
         tag.putBoolean("Fired", fired);
         tag.putInt("ChargeTicks", chargeTicks);
+        tag.putInt("LoadedNails", loadedNails);
         tag.putInt("ShotTicks", shotTicks);
-        tag.putInt("ShotCount", shotCount);
-        tag.putInt("ShotSlot", shotSlot);
+        tag.putInt("ShotNails", shotNails);
         tag.putInt("Act2FireDelay", act2FireDelay);
         tag.putInt("ShockTicks", shockTicks);
         tag.putInt("RemoteFaceTicks", remoteFaceTicks);
@@ -896,9 +1042,9 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         charging = tag.getBoolean("Charging");
         fired = tag.getBoolean("Fired");
         chargeTicks = Mth.clamp(tag.getInt("ChargeTicks"), 0, fullChargeTicks());
+        loadedNails = tag.getInt("LoadedNails") & (1 << NAIL_SLOTS) - 1;
         shotTicks = Mth.clamp(tag.getInt("ShotTicks"), 0, SHOT_DURATION);
-        shotCount = Mth.clamp(tag.getInt("ShotCount"), 0, Act1Nails.MAX_NAILS);
-        shotSlot = Mth.clamp(tag.getInt("ShotSlot"), 0, NAIL_SLOTS - 1);
+        shotNails = tag.getInt("ShotNails") & (1 << NAIL_SLOTS) - 1;
         act2FireDelay = Mth.clamp(tag.getInt("Act2FireDelay"), 0, Act2Nails.FIRE_DELAY);
         shockTicks = tag.contains("ShockTicks", Tag.TAG_ANY_NUMERIC)
                 ? Mth.clamp(tag.getInt("ShockTicks"), -1, SHOCKWAVE_DURATION) : -1;
@@ -928,7 +1074,6 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
         cancelTransient();
         holeMark.clear(false);
         airThrowArm = HumanoidArm.RIGHT;
-        shotSlot = 0;
         act2FireDelay = 0;
         stateSynced = false;
         nailMode = false;
@@ -963,13 +1108,13 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
             mergeLegacyCooldowns(tag, "Act4Cooldowns", "Act4CooldownLengths", TuskConfig.cooldown(TuskAddon.ACT_4));
         }
         if (tag.contains("NailCount", Tag.TAG_ANY_NUMERIC)) {
-            int count = Mth.clamp(tag.getInt("NailCount"), 0, NAIL_SLOTS);
+            int count = Mth.clamp(tag.getInt("NailCount"), 0, FINGERS);
             int fallbackAct = act == TuskAddon.ACT_4 && !tag.contains("Act4Cooldowns", Tag.TAG_INT_ARRAY)
                     ? TuskAddon.ACT_4 : TuskAddon.ACT_3;
             int period = TuskConfig.cooldown(fallbackAct);
             int first = tag.contains("NailRegenTimer", Tag.TAG_ANY_NUMERIC)
                     ? Mth.clamp(tag.getInt("NailRegenTimer"), 1, MAX_NAIL_COOLDOWN) : period;
-            for (int slot = count; slot < NAIL_SLOTS; slot++) {
+            for (int slot = count; slot < FINGERS; slot++) {
                 int remaining = Mth.clamp(first + (slot - count) * period, 1, MAX_NAIL_COOLDOWN);
                 mergeLegacySlot(slot, remaining, Math.max(remaining, period));
             }
@@ -979,7 +1124,7 @@ public final class TuskState implements INBTSerializable<CompoundTag> {
     private void mergeLegacyCooldowns(CompoundTag tag, String timerKey, String lengthKey, int fallback) {
         int[] timers = tag.getIntArray(timerKey);
         int[] lengths = tag.getIntArray(lengthKey);
-        for (int slot = 0; slot < Math.min(NAIL_SLOTS, timers.length); slot++) {
+        for (int slot = 0; slot < Math.min(FINGERS, timers.length); slot++) {
             int remaining = Mth.clamp(timers[slot], 0, MAX_NAIL_COOLDOWN);
             int length = slot < lengths.length ? Mth.clamp(lengths[slot], 0, MAX_NAIL_COOLDOWN) : fallback;
             mergeLegacySlot(slot, remaining, Math.max(remaining, length));

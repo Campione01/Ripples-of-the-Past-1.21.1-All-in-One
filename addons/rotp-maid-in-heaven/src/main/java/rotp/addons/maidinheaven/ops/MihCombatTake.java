@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
 
 import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
@@ -176,7 +177,9 @@ public final class MihCombatTake {
         }
         var result = StandPowerTransitions.extract(targetPower, original.getStandId(), new TransitionContext(SOURCE, maid));
         if (result.applied()) {
-            DiscBackpack.add(maid, StandDiscItem.withStand(result.previous().orElseThrow()), null);
+            ItemStack disc = StandDiscItem.withStand(result.previous().orElseThrow());
+            StandDiscItem.markPutOut(target, disc);
+            DiscBackpack.add(maid, disc, null);
             MihDiscStands.requestTakeUp(maid);
         }
     }

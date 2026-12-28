@@ -78,7 +78,7 @@ public final class GravityLeaseService {
         if (!apply(target, owner, Source.DOMAIN)) {
             return;
         }
-        if (target instanceof LivingEntity living) {
+        if (target instanceof LivingEntity living && !owner.equals(living.getUUID())) {
             addLeaseEffect(living, new MobEffectInstance(
                     MobEffects.MOVEMENT_SLOWDOWN,
                     40,

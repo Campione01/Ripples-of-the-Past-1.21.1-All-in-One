@@ -2,6 +2,7 @@ package rotp.addons.whitealbum;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModDamageTypes;
@@ -15,6 +16,8 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.addons.whitealbum.ability.WhiteAlbumFreezeAbility;
 import rotp.addons.whitealbum.entity.WhiteAlbumControllerEntity;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
@@ -229,6 +232,9 @@ public final class WhiteAlbumGameEvents {
         refreshArmor(user, armor);
         applyIceSpeed(user);
         applyAura(user, controller, false);
+        if (user.tickCount % WhiteAlbumSpec.AURA_EFFECT_TICKS == 0) {
+            WhiteAlbumIce.douseNearby(user);
+        }
 
         if (controller.pollGuardStarted()) {
             // 1.16 WA_BLOCK .shout(): the only ice_shield cue, a user voice
@@ -380,6 +386,8 @@ public final class WhiteAlbumGameEvents {
         if (projectile.level().isClientSide()
                 || projectile
                         instanceof OwnerBoundProjectileEntity
+                // what the tag names (a blaze's fireball among them) is taken by the guard, never turned back
+                || projectile.getType().is(WhiteAlbumTags.IRREFLECTABLE)
                 || !(event.getRayTraceResult()
                         instanceof EntityHitResult hit)
                 || !(hit.getEntity()
@@ -437,14 +445,10 @@ public final class WhiteAlbumGameEvents {
             controller.setGentlyWeepsActive(false);
         }
 
-        user.playSound(
-                WhiteAlbumAddon.WA_DEFLECT.get(),
-                1.0F,
-                1.0F);
-        user.playSound(
-                WhiteAlbumAddon.WA_GW.get(),
-                0.8F,
-                1.0F);
+        if (user instanceof ServerPlayer player) {
+            player.playNotifySound(WhiteAlbumAddon.WA_DEFLECT.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+            player.playNotifySound(WhiteAlbumAddon.WA_GW.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+        }
     }
 
     private static void refreshArmor(
@@ -488,25 +492,30 @@ public final class WhiteAlbumGameEvents {
             Player user,
             WhiteAlbumControllerEntity controller,
             boolean guarding) {
+        float size = StandUserSize.moveSizeScale(user);
         for (LivingEntity target :
                 user.level().getEntitiesOfClass(
                         LivingEntity.class,
                         user.getBoundingBox().inflate(
                                 WhiteAlbumSpec
-                                        .AURA_SCAN_RADIUS),
+                                        .AURA_SCAN_RADIUS * size),
                         target -> target.isAlive()
                                 && !target.isRemoved())) {
-            float distance = target.distanceTo(user);
+            float distance = target.distanceTo(user) / size;
             if (distance
                             > WhiteAlbumSpec
                                     .AURA_EFFECT_RADIUS
                     || target == user) {
                 continue;
             }
-            if (!guarding
-                    && (target.isOnFire()
-                            || WhiteAlbumAddon.controller(
-                                    target) != null)) {
+            if (!guarding && target.isOnFire()) {
+                // 1.16 only left a burning target unfrozen; putting it out is the core's cold_douse, as for fire blocks
+                if (rotp.core.api.interplay.InterplayConfig.enabled("cold_douse")) {
+                    target.clearFire();
+                }
+                continue;
+            }
+            if (!guarding && WhiteAlbumAddon.controller(target) != null) {
                 continue;
             }
             int amplifier = guarding

@@ -1,0 +1,19 @@
+{
+  "entity.cmoon_rm.cmoon": "C-Moon (Reimagined)",
+  "stand.cmoon_rm.cmoon": "C-Moon (Reimagined)",
+  "cmoon_rm.ability.punch": "Coup inversif",
+  "cmoon_rm.ability.barrage": "Rafale de coups inversifs",
+  "cmoon_rm.ability.heavy_punch": "Coup puissant",
+  "cmoon_rm.ability.heavy_charged": "Coup puissant chargé",
+  "cmoon_rm.ability.finisher_punch": "Coup final",
+  "cmoon_rm.ability.guard": "Garde",
+  "cmoon_rm.ability.gravity_change": "Changer le sens de la gravité",
+  "effect.cmoon_rm.arms_inversion": "Inversion des bras",
+  "cmoon_rm.subtitle.summon": "C-Moon se manifeste",
+  "cmoon_rm.subtitle.unsummon": "C-Moon se retire",
+  "cmoon_rm.subtitle.barrage": "C-Moon attaque",
+  "cmoon_rm.subtitle.gravity_shift": "La gravité bascule",
+  "jojo_ripples.skill.cmoon.gravity_change.desc": "C-Moon oriente la gravité vers la direction que vous regardez, ou rétablit la gravité normale.",
+  "jojo_ripples.skill.cmoon.gravity_change.controls": "Capacité spéciale ; %s : gravité normale",
+  "cmoon_rm.ability.manual_control": "Contrôle manuel"
+}

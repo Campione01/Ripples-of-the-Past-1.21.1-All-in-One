@@ -1,147 +1,148 @@
 package rotp.addons.d4c;
 
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Consumer;
+import java.util.UUID;
 
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.util.INBTSerializable;
+import net.neoforged.neoforge.items.ItemStackHandler;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
+import rotp.addons.d4c.network.D4CPayloads;
+import rotp.core.subsystems.timestop.TimeStopState;
+import top.theillusivec4.curios.api.CuriosApi;
 
-/** Server data and actions for the Saint's Corpse panel. */
+/** Server actions for the absorbed-parts figure. The figure owns no item stacks. */
 public final class D4CCorpseSlots {
-    public enum Result { MOVED, EMPTY, INCOMPATIBLE, ABSORBED, INVENTORY_FULL }
-
-    public record Slot(ResourceLocation id, Component name, ItemStack stack, boolean collected, boolean absorbed) {}
-
-    public record View(List<Slot> slots, int collected, boolean loveTrainReady) {}
+    private static final String MESSAGE = "message.rotp_d4c.corpse.companion.";
 
     private D4CCorpseSlots() {}
 
-    public static View view(ServerPlayer player) {
-        List<Slot> slots = D4CSaintCorpse.parts().stream().map(part -> {
-            ResourceLocation id = D4CSaintCorpse.id(part);
-            return new Slot(id, part.getDescription(), stack(player, part).copy(),
-                    D4CSaintCorpse.hasPart(player, id), D4CSaintCorpse.hasAbsorbed(player, part));
-        }).toList();
-        int collected = (int) slots.stream().filter(Slot::collected).count();
-        return new View(slots, collected, D4CPhase2BService.hasCorpseItem(player, D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+    public static boolean extractToInventory(ServerPlayer player, ResourceLocation partId) {
+        var part = D4CSaintCorpse.part(partId);
+        if (part == null || !player.isAlive() || player.isSpectator() || TimeStopState.shouldFreezeOnServer(player)
+                || protectedByTrain(player) || !D4CSaintCorpse.hasAbsorbed(player, part)) return false;
+        ItemStack stack = D4CCorpseEvents.takeOut(player.serverLevel(), player.getUUID(), player,
+                part, player, player.blockPosition());
+        if (stack.isEmpty()) return false;
+        giveOrDrop(player, stack);
+        D4CCorpseEvents.refreshHeld(player);
+        return true;
     }
 
-    public static Result swapCursor(ServerPlayer player, ResourceLocation slotId) {
-        var menu = player.containerMenu;
-        return exchange(player, slotId, menu.getCarried(), menu::setCarried);
+    private static boolean protectedByTrain(LivingEntity holder) {
+        return holder.hasEffect(D4CAddon.LOVE_TRAIN) || D4CLoveTrainManga.isCarrying(holder)
+                || holder instanceof ServerPlayer player && D4CPhase2BService.ownsLoveTrainCorpse(player);
     }
 
-    public static Result swapInventory(ServerPlayer player, ResourceLocation slotId, int index) {
-        var inventory = player.getInventory();
-        if (index < 0 || index >= inventory.items.size()) return Result.INCOMPATIBLE;
-        return exchange(player, slotId, inventory.getItem(index), stack -> inventory.setItem(index, stack));
-    }
-
-    public static Result extractToInventory(ServerPlayer player, ResourceLocation slotId) {
-        Item part = D4CSaintCorpse.part(slotId);
-        if (part == null) return Result.INCOMPATIBLE;
-        if (stack(player, part).isEmpty()) {
-            return D4CSaintCorpse.hasAbsorbed(player, part) ? Result.ABSORBED : Result.EMPTY;
+    public static void requestPanel(ServerPlayer owner, int targetId) {
+        if (targetId == -1) {
+            if (owner.isAlive() && !owner.isSpectator() && !protectedByTrain(owner)
+                    && !TimeStopState.shouldFreezeOnServer(owner)) D4CPayloads.openOwnCorpse(owner);
+        } else if (owner.serverLevel().getEntity(targetId) instanceof LivingEntity pet) {
+            openCompanion(owner, pet);
         }
-        int free = player.getInventory().getFreeSlot();
-        return free < 0 ? Result.INVENTORY_FULL : swapInventory(player, slotId, free);
     }
 
-    /**
-     * Settles an extracted cursor part before the panel closes. A full inventory reverses the exchange at
-     * its source slot. The original cursor stack stays with the player until there is inventory space.
-     */
-    public static Result settleCursor(ServerPlayer player, ResourceLocation sourceSlot) {
-        var menu = player.containerMenu;
-        ItemStack carried = menu.getCarried();
-        Item part = D4CSaintCorpse.part(sourceSlot);
-        if (part == null || !carried.is(part)) return Result.INCOMPATIBLE;
+    public static boolean absorbCompanion(ServerPlayer owner, UUID petId, int slot, ResourceLocation itemId) {
+        if (!(owner.serverLevel().getEntity(petId) instanceof LivingEntity pet) || !accessible(owner, pet)) return false;
+        var inventory = owner.getInventory();
+        if (slot < 0 || slot >= inventory.items.size()
+                || !D4CSaintCorpse.id(inventory.getItem(slot).getItem()).equals(itemId)
+                || !D4CCompanions.absorbInventory(owner, pet, slot)) {
+            owner.displayClientMessage(Component.translatable(MESSAGE + "unavailable"), true);
+            return false;
+        }
+        owner.containerMenu.broadcastChanges();
+        D4CPayloads.refreshCompanionCorpse(owner, pet);
+        return true;
+    }
+
+    public static boolean openCompanion(ServerPlayer owner, LivingEntity pet) {
+        if (!accessible(owner, pet) || !D4CPayloads.canOpenCompanionCorpse(owner)) return false;
+        if (owner.containerMenu != owner.inventoryMenu) owner.closeContainer();
+        return D4CPayloads.openCompanionCorpse(owner, pet);
+    }
+
+    public static boolean extractCompanion(ServerPlayer owner, UUID petId, ResourceLocation partId) {
+        if (!(owner.serverLevel().getEntity(petId) instanceof LivingEntity pet) || !accessible(owner, pet)) return false;
+        var part = D4CSaintCorpse.part(partId);
+        if (part == null || !D4CCompanions.extract(owner, pet, part)) return false;
+        D4CPayloads.refreshCompanionCorpse(owner, pet);
+        return true;
+    }
+
+    public static boolean allowVessel(ServerPlayer owner, UUID petId, boolean allowed) {
+        if (!(owner.serverLevel().getEntity(petId) instanceof LivingEntity pet) || !accessible(owner, pet)
+                || !D4CCompanions.setVesselAllowed(owner, pet, allowed)) return false;
+        D4CPayloads.refreshCompanionCorpse(owner, pet);
+        return true;
+    }
+
+    static boolean accessible(ServerPlayer owner, LivingEntity pet) {
+        String reason;
+        if (!owner.isAlive() || owner.isSpectator() || !pet.isAlive() || pet.level() != owner.level()) reason = "unavailable";
+        else if (!D4CCompanions.owns(owner, pet)) reason = "not_owner";
+        else if (owner.distanceToSqr(pet) > 16.0D) reason = "too_far";
+        else if (protectedByTrain(pet) || protectedByTrain(owner)) reason = "serving";
+        else if (TimeStopState.shouldFreezeOnServer(owner) || TimeStopState.shouldFreezeOnServer(pet)) reason = "frozen";
+        else return true;
+        owner.displayClientMessage(Component.translatable(MESSAGE + reason), true);
+        return false;
+    }
+
+    static void giveOrDrop(ServerPlayer player, ItemStack stack) {
         int free = player.getInventory().getFreeSlot();
         if (free >= 0) {
-            if (!D4CCorpseRegistry.get(player.server).moveWithinSlots(player, carried)) return Result.INCOMPATIBLE;
-            player.getInventory().setItem(free, carried);
-            menu.setCarried(ItemStack.EMPTY);
-            D4CCorpseEvents.refreshHeld(player);
-            return Result.MOVED;
+            player.getInventory().setItem(free, stack);
+            return;
         }
-        Result result = swapCursor(player, sourceSlot);
-        if (result != Result.MOVED) return result;
-        ItemStack original = menu.getCarried();
-        if (!original.isEmpty()) {
-            D4CCorpseEvents.keepUntilInventorySpace(player, original);
-            menu.setCarried(ItemStack.EMPTY);
+        ItemEntity drop = new ItemEntity(player.serverLevel(), player.getX(), player.getY(), player.getZ(), stack);
+        drop.setDeltaMovement(Vec3.ZERO);
+        drop.setDefaultPickUpDelay();
+        if (!player.serverLevel().addFreshEntity(drop)) D4CCorpseEvents.keepUntilInventorySpace(player, stack);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void returnUnloadedCurios(ServerPlayer player) {
+        var type = NeoForgeRegistries.ATTACHMENT_TYPES.get(ResourceLocation.parse("curios:inventory"));
+        if (type == null || !(player.getExistingDataOrNull(type) instanceof INBTSerializable<?> saved)
+                || !(saved.serializeNBT(player.registryAccess()) instanceof CompoundTag root)) return;
+        var groups = root.getList("Curios", Tag.TAG_COMPOUND);
+        for (int i = groups.size() - 1; i >= 0; i--) {
+            var group = groups.getCompound(i);
+            if (!"saint_corpse".equals(group.getString("Identifier"))) continue;
+            var contents = group.getCompound("StacksHandler");
+            var items = new java.util.ArrayList<ItemStack>();
+            for (String key : java.util.List.of("Stacks", "Cosmetics")) {
+                var handler = new ItemStackHandler();
+                handler.deserializeNBT(player.registryAccess(), contents.getCompound(key));
+                for (int index = 0; index < handler.getSlots(); index++) {
+                    var stack = handler.getStackInSlot(index);
+                    if (!stack.isEmpty()) items.add(stack);
+                }
+            }
+            groups.remove(i);
+            ((INBTSerializable<CompoundTag>) saved).deserializeNBT(player.registryAccess(), root);
+            items.forEach(stack -> giveOrDrop(player, stack));
         }
-        return Result.INVENTORY_FULL;
     }
 
-    public static Result absorb(ServerPlayer player, ResourceLocation slotId) {
-        Item part = D4CSaintCorpse.part(slotId);
-        if (part == null) return Result.INCOMPATIBLE;
-        if (D4CSaintCorpse.hasAbsorbed(player, part)) return Result.ABSORBED;
-        ItemStack current = stack(player, part);
-        if (current.isEmpty()) return Result.EMPTY;
-        if (!D4CCorpseRegistry.get(player.server).mayUseStack(player, current)) return Result.INCOMPATIBLE;
-        ItemStack remainder = D4CCorpseEvents.absorb(player, current);
-        if (!remainder.isEmpty()) return Result.INCOMPATIBLE;
-        set(player, part, ItemStack.EMPTY);
-        D4CCorpseEvents.refreshHeld(player);
-        return Result.MOVED;
-    }
-
-    private static Result exchange(ServerPlayer player, ResourceLocation slotId, ItemStack incoming,
-            Consumer<ItemStack> setSource) {
-        Item part = D4CSaintCorpse.part(slotId);
-        if (part == null) return Result.INCOMPATIBLE;
-        ItemStack current = stack(player, part);
-        if (current.isEmpty() && D4CSaintCorpse.hasAbsorbed(player, part)) return Result.ABSORBED;
-        if (incoming.isEmpty() && current.isEmpty()) return Result.EMPTY;
-        var registry = D4CCorpseRegistry.get(player.server);
-        if (!incoming.isEmpty() && D4CCorpseRegistry.isWrapper(incoming.getItem())) {
-            List<Item> parts = D4CCorpseRegistry.wrappedKinds(incoming.getItem());
-            if (!parts.contains(part) || parts.stream().anyMatch(kind -> !stack(player, kind).isEmpty()
-                    || D4CSaintCorpse.hasAbsorbed(player, kind))) return Result.INCOMPATIBLE;
-            Map<Item, ItemStack> split = registry.unbundleForSlots(player, incoming);
-            if (split.isEmpty()) return Result.INCOMPATIBLE;
-            split.forEach((kind, stack) -> set(player, kind, stack));
-            setSource.accept(ItemStack.EMPTY);
-        } else {
-            if (!current.isEmpty() && !registry.moveWithinSlots(player, current)) return Result.INCOMPATIBLE;
-            if (!incoming.isEmpty() && (!incoming.is(part) || incoming.getCount() != 1
-                    || !registry.moveWithinSlots(player, incoming))) return Result.INCOMPATIBLE;
-            set(player, part, incoming);
-            setSource.accept(current);
-        }
-        D4CCorpseEvents.refreshHeld(player);
-        return Result.MOVED;
-    }
-
-    static ItemStack stack(Player player, Item part) {
-        return contents(player).getOrDefault(D4CSaintCorpse.id(part), ItemStack.EMPTY);
-    }
-
-    static Map<ResourceLocation, ItemStack> contents(Player player) {
-        Map<ResourceLocation, ItemStack> slots = player.getExistingDataOrNull(D4CSaintCorpse.SLOTS);
-        return slots == null ? Map.of() : slots;
-    }
-
-    static void set(ServerPlayer player, Item part, ItemStack stack) {
-        Map<ResourceLocation, ItemStack> slots = new LinkedHashMap<>(contents(player));
-        ResourceLocation id = D4CSaintCorpse.id(part);
-        if (stack.isEmpty()) {
-            slots.remove(id);
-        } else {
-            slots.put(id, stack);
-        }
-        if (slots.isEmpty()) {
-            player.removeData(D4CSaintCorpse.SLOTS);
-        } else {
-            player.setData(D4CSaintCorpse.SLOTS, Map.copyOf(slots));
+    static void returnLegacyItems(ServerPlayer player) {
+        // Curios drains removed slots on deserialization, unless it has no player slots left and exposes no handler.
+        CuriosApi.getCuriosInventory(player).ifPresentOrElse(handler -> handler.handleInvalidStacks(),
+                () -> returnUnloadedCurios(player));
+        var old = player.getExistingDataOrNull(D4CSaintCorpse.LEGACY_SLOTS);
+        if (old == null) return;
+        player.removeData(D4CSaintCorpse.LEGACY_SLOTS);
+        for (ItemStack stack : old.values()) {
+            if (!stack.isEmpty()) giveOrDrop(player, stack);
         }
     }
 }

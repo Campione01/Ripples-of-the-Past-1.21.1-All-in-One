@@ -13,6 +13,7 @@ import com.mojang.serialization.JsonOps;
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.EncoderException;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
@@ -27,7 +28,7 @@ import rotp.addons.twoh.overwrite.OverwriteAvailability.Facts;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Rules;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Target;
-import rotp.addons.twoh.overwrite.OverwriteTuning;
+import rotp.addons.twoh.overwrite.conversion.FormAnswers;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Handler;
 import rotp.addons.twoh.worldrules.WorldRuleViews.PriceDefinition;
 import rotp.addons.twoh.worldrules.WorldRuleViews.PricingSettings;
@@ -39,8 +40,7 @@ final class OverwriteWireCodecs {
     static final int MAX_DEFINITIONS = 4_096;
     static final int MAX_STATES = 4_096;
     static final int MAX_REGISTRY_VALUES = 131_072;
-    private static final int MAX_EFFECTS = 256;
-    private static final int MAX_ENCHANTMENTS = 256;
+    private static final int MAX_EFFECT_CHOICES = 256;
     private static final int MAX_JSON_LENGTH = 32_767;
     private static final int MAX_RULE_AVAILABILITY = 4_096;
     private static final int MAX_TEXT_LENGTH = 512;
@@ -90,15 +90,17 @@ final class OverwriteWireCodecs {
             },
             buf -> new SessionNonce(buf.readLong(), buf.readLong()));
 
+    static final StreamCodec<FriendlyByteBuf, HoldKey> HOLD_KEY = StreamCodec.composite(
+            enumCodec(HoldDomain.class), HoldKey::domain,
+            ID, HoldKey::id,
+            HoldKey::new);
+
     static final StreamCodec<FriendlyByteBuf, OverwriteOperationDefinition> DEFINITION = StreamCodec.of(
             (buf, value) -> {
                 ID.encode(buf, value.id());
                 JSON.encode(buf, value.toJson());
             },
             buf -> OverwriteOperationDefinition.fromJson(ID.decode(buf), JSON.decode(buf)));
-
-    static final StreamCodec<FriendlyByteBuf, OverwriteTuning> TUNING = StreamCodec.of(
-            (buf, value) -> JSON.encode(buf, value.toJson()), buf -> OverwriteTuning.fromJson(JSON.decode(buf)));
 
     private OverwriteWireCodecs() {}
 
@@ -192,6 +194,7 @@ final class OverwriteWireCodecs {
             enumCodec(FormKind.class), ResultRef::kind,
             INT, ResultRef::registryIndex,
             INT, ResultRef::count,
+            FormAnswers.STREAM_CODEC, ResultRef::answers,
             ResultRef::new);
 
     static final StreamCodec<FriendlyByteBuf, Operation> OPERATION = operationCodec();
@@ -210,9 +213,12 @@ final class OverwriteWireCodecs {
             INT.encode(buf, value.recordIndex());
             POSITION_INPUT.encode(buf, value.positionInput());
             INT.encode(buf, value.secondMarkRow());
+            OverwriteInputCodecs.INPUTS.encode(buf, value.inputs());
+            OverwriteInputCodecs.OPTIONAL_UUID.encode(buf, value.quoteId());
         }, buf -> new Operation(INT.decode(buf), targetModeCodec.decode(buf), NUMBER.decode(buf),
                 INT.decode(buf), INT.decode(buf), BOOL.decode(buf), resultCodec.decode(buf), INT.decode(buf),
-                POSITION_INPUT.decode(buf), INT.decode(buf)));
+                POSITION_INPUT.decode(buf), INT.decode(buf), OverwriteInputCodecs.INPUTS.decode(buf),
+                OverwriteInputCodecs.OPTIONAL_UUID.decode(buf)));
     }
 
     private static final StreamCodec<FriendlyByteBuf, rotp.addons.twoh.overwrite.position.PositionInput> POSITION_INPUT =
@@ -287,7 +293,8 @@ final class OverwriteWireCodecs {
             BOOL.encode(buf, value.overwriteHostileOnPlayers());
             BOOL.encode(buf, value.allowPlayerErase());
             BOOL.encode(buf, value.allowBossErase());
-            BOOL.encode(buf, value.allowBossWill());
+            BOOL.encode(buf, value.allowBossCommands());
+            BOOL.encode(buf, value.allowBossAllies());
             BOOL.encode(buf, value.allowBossRevive());
             BOOL.encode(buf, value.allowBlockOverwrite());
             BOOL.encode(buf, value.allowItemOverwrite());
@@ -295,10 +302,11 @@ final class OverwriteWireCodecs {
             BOOL.encode(buf, value.allowFormChange());
             BOOL.encode(buf, value.allowEnchantOverwrite());
             INT.encode(buf, value.enchantOverwriteMaxLevel());
+            INT.encode(buf, value.formMaxSeconds());
         }, buf -> new Rules(BOOL.decode(buf), disabledOperationsCodec.decode(buf),
                 disabledOperationsOnPlayersCodec.decode(buf), BOOL.decode(buf), BOOL.decode(buf),
                 BOOL.decode(buf), BOOL.decode(buf), BOOL.decode(buf), BOOL.decode(buf), BOOL.decode(buf),
-                BOOL.decode(buf), BOOL.decode(buf), BOOL.decode(buf), INT.decode(buf)));
+                BOOL.decode(buf), BOOL.decode(buf), BOOL.decode(buf), BOOL.decode(buf), INT.decode(buf), INT.decode(buf)));
     }
 
     static final StreamCodec<FriendlyByteBuf, TargetFacts> FACTS = StreamCodec.composite(
@@ -315,6 +323,8 @@ final class OverwriteWireCodecs {
             INT, Effect::amplifier,
             Effect::new);
 
+    private static final StreamCodec<FriendlyByteBuf, Component> THING = nullable(DISPLAY_NAME);
+
     static final StreamCodec<FriendlyByteBuf, StateRow> STATE = StreamCodec.of((buf, row) -> {
         INT.encode(buf, row.index());
         ID.encode(buf, row.operation());
@@ -323,13 +333,23 @@ final class OverwriteWireCodecs {
         LONG.encode(buf, row.restorePrice());
         BOOL.encode(buf, row.realmBound());
         LONG.encode(buf, row.expiresGameTime());
+        THING.encode(buf, row.thing());
+        THING.encode(buf, row.former());
     }, buf -> new StateRow(INT.decode(buf), ID.decode(buf), OPERATION.decode(buf), TEXT.decode(buf),
-            LONG.decode(buf), BOOL.decode(buf), LONG.decode(buf)));
+            LONG.decode(buf), BOOL.decode(buf), LONG.decode(buf), THING.decode(buf), THING.decode(buf)));
+
+    private static final StreamCodec<FriendlyByteBuf, Somebody> SOMEBODY = nullable(StreamCodec.composite(
+            OverwriteInputCodecs.UUID_CODEC, Somebody::id, DISPLAY_NAME, Somebody::name, Somebody::new));
+    private static final StreamCodec<FriendlyByteBuf, Relations> RELATIONS = nullable(StreamCodec.of((buf, value) -> {
+        SOMEBODY.encode(buf, value.master());
+        SOMEBODY.encode(buf, value.foe());
+        BOOL.encode(buf, value.canFight());
+    }, buf -> new Relations(SOMEBODY.decode(buf), SOMEBODY.decode(buf), BOOL.decode(buf))));
 
     static final StreamCodec<FriendlyByteBuf, LivingSnapshot> LIVING = livingCodec();
 
     private static StreamCodec<FriendlyByteBuf, LivingSnapshot> livingCodec() {
-        var effectsCodec = list(EFFECT, MAX_EFFECTS);
+        var effectsCodec = pagedList(EFFECT);
         var standNameCodec = nullable(TEXT);
         var ownerNameCodec = nullable(TEXT);
         var statesCodec = pagedList(STATE);
@@ -350,12 +370,16 @@ final class OverwriteWireCodecs {
             LONG.encode(buf, value.soulValue());
             standTypeIdCodec.encode(buf, value.standTypeId());
             sealableCodec.encode(buf, value.sealableAbilities());
+            RELATIONS.encode(buf, value.relations());
+            NUMBER.encode(buf, value.absorption());
         }, buf -> new LivingSnapshot(DISPLAY_NAME.decode(buf), ID.decode(buf), NUMBER.decode(buf), NUMBER.decode(buf),
                 NUMBER.decode(buf), NUMBER.decode(buf), NUMBER.decode(buf), effectsCodec.decode(buf),
                 standNameCodec.decode(buf), ownerNameCodec.decode(buf), statesCodec.decode(buf),
-                LONG.decode(buf), standTypeIdCodec.decode(buf), sealableCodec.decode(buf)));
+                LONG.decode(buf), standTypeIdCodec.decode(buf), sealableCodec.decode(buf), RELATIONS.decode(buf),
+                NUMBER.decode(buf)));
     }
 
+    private static final StreamCodec<FriendlyByteBuf, Code> RESTORE_STATUS = enumCodec(Code.class);
     static final StreamCodec<FriendlyByteBuf, MarkRow> MARK_ROW = markRowCodec();
 
     private static StreamCodec<FriendlyByteBuf, MarkRow> markRowCodec() {
@@ -375,6 +399,9 @@ final class OverwriteWireCodecs {
                 INT.encode(buf, value.traceSeconds());
                 LONG.encode(buf, value.summonPrice());
             }
+            BOOL.encode(buf, value.erased());
+            RESTORE_STATUS.encode(buf, value.restoreStatus());
+            BOOL.encode(buf, value.held());
         }, buf -> {
             int row = INT.decode(buf);
             int entityId = INT.decode(buf);
@@ -385,9 +412,11 @@ final class OverwriteWireCodecs {
             var pending = pendingCodec.decode(buf);
             boolean favorite = BOOL.decode(buf);
             var dimension = traceDimensionCodec.decode(buf);
-            return dimension == null ? new MarkRow(row, entityId, distance, direction, facts, snapshot, pending, favorite)
-                    : new MarkRow(row, entityId, distance, direction, facts, snapshot, pending, favorite,
-                            Optional.of(dimension), INT.decode(buf), LONG.decode(buf));
+            int seconds = dimension == null ? 0 : INT.decode(buf);
+            long price = dimension == null ? -1 : LONG.decode(buf);
+            return new MarkRow(row, entityId, distance, direction, facts, snapshot, pending, favorite,
+                    Optional.ofNullable(dimension), seconds, price, BOOL.decode(buf), RESTORE_STATUS.decode(buf),
+                    BOOL.decode(buf));
         });
     }
 
@@ -407,15 +436,17 @@ final class OverwriteWireCodecs {
             BOOL.encode(buf, value.summoned());
             assignmentCodec.encode(buf, value.assignment());
             statesCodec.encode(buf, value.states());
+            LONG.encode(buf, value.markExpiresAt());
+            BOOL.encode(buf, value.held());
         }, buf -> new StandRow(INT.decode(buf), INT.decode(buf), ID.decode(buf), DISPLAY_NAME.decode(buf),
                 DISPLAY_NAME.decode(buf), INT.decode(buf), INT.decode(buf), BOOL.decode(buf),
-                assignmentCodec.decode(buf), statesCodec.decode(buf)));
+                assignmentCodec.decode(buf), statesCodec.decode(buf), LONG.decode(buf), BOOL.decode(buf)));
     }
 
     static final StreamCodec<FriendlyByteBuf, DeadSnapshot> DEAD_SNAPSHOT = StreamCodec.composite(
             NUMBER, DeadSnapshot::health,
             NUMBER, DeadSnapshot::maxHealth,
-            list(EFFECT, MAX_EFFECTS), DeadSnapshot::effects,
+            pagedList(EFFECT), DeadSnapshot::effects,
             nullable(TEXT), DeadSnapshot::ownerName,
             nullable(TEXT), DeadSnapshot::standName,
             DeadSnapshot::new);
@@ -444,10 +475,31 @@ final class OverwriteWireCodecs {
                 DEAD_SNAPSHOT.decode(buf), LONG.decode(buf), statusCodec.decode(buf), pendingCodec.decode(buf)));
     }
 
+    static final StreamCodec<FriendlyByteBuf, RegisteredRow> REGISTERED_ROW = StreamCodec.composite(
+            INT, RegisteredRow::row,
+            DISPLAY_NAME, RegisteredRow::name,
+            ID, RegisteredRow::type,
+            enumCodec(RegistrationState.class), RegisteredRow::state,
+            BOOL, RegisteredRow::revivable,
+            INT, RegisteredRow::deadRow,
+            RegisteredRow::new);
+
+    static final StreamCodec<FriendlyByteBuf, RestorableRow> RESTORABLE_ROW = StreamCodec.of((buf, row) -> {
+        INT.encode(buf, row.row());
+        DISPLAY_NAME.encode(buf, row.name());
+        ID.encode(buf, row.type());
+        ID.encode(buf, row.dimension());
+        POS.encode(buf, row.position());
+        LONG.encode(buf, row.restorePrice());
+        RESTORE_STATUS.encode(buf, row.status());
+    }, buf -> new RestorableRow(INT.decode(buf), DISPLAY_NAME.decode(buf), ID.decode(buf), ID.decode(buf),
+            POS.decode(buf), LONG.decode(buf), RESTORE_STATUS.decode(buf)));
+
     static final StreamCodec<FriendlyByteBuf, SelfRow> SELF_ROW = StreamCodec.composite(
             FACTS, SelfRow::facts,
             LIVING, SelfRow::snapshot,
             nullable(OPERATION), SelfRow::pending,
+            BOOL, SelfRow::ascended,
             SelfRow::new);
 
     static final StreamCodec<FriendlyByteBuf, Enchantment> ENCHANTMENT = StreamCodec.composite(
@@ -460,7 +512,7 @@ final class OverwriteWireCodecs {
             INT, EffectChoice::level,
             EffectChoice::new);
     private static final StreamCodec<FriendlyByteBuf, List<EffectChoice>> EFFECT_CHOICES =
-            list(EFFECT_CHOICE, MAX_EFFECTS);
+            list(EFFECT_CHOICE, MAX_EFFECT_CHOICES);
 
     static final StreamCodec<FriendlyByteBuf, ItemEdit> ITEM_EDIT = StreamCodec.of((buf, edit) -> {
         TEXT.encode(buf, edit.mode());
@@ -492,10 +544,9 @@ final class OverwriteWireCodecs {
         BOOL.encode(buf, props.neverConsumed());
         NEVER_USES.encode(buf, props.neverUses());
         LONG.encode(buf, props.neverConsumedBase());
-        INT.encode(buf, props.neverCooldownSeconds());
     }, buf -> new ItemProps(OPTIONAL_GRANT.decode(buf), OPTIONAL_GRANT.decode(buf), LONG.decode(buf),
             INT.decode(buf), INT.decode(buf), BOOL.decode(buf), LONG.decode(buf), BOOL.decode(buf),
-            NEVER_USES.decode(buf), LONG.decode(buf), INT.decode(buf)));
+            NEVER_USES.decode(buf), LONG.decode(buf)));
 
     private static final StreamCodec<FriendlyByteBuf, EffectRule> EFFECT_RULE = StreamCodec.composite(
             ID, EffectRule::effect,
@@ -515,7 +566,7 @@ final class OverwriteWireCodecs {
     static final StreamCodec<FriendlyByteBuf, ItemSnapshot> ITEM = itemCodec();
 
     private static StreamCodec<FriendlyByteBuf, ItemSnapshot> itemCodec() {
-        var enchantmentsCodec = list(ENCHANTMENT, MAX_ENCHANTMENTS);
+        var enchantmentsCodec = pagedList(ENCHANTMENT);
         var pendingCodec = nullable(OPERATION);
         var props = nullable(ITEM_PROPS);
         return StreamCodec.of((buf, value) -> {
@@ -529,9 +580,10 @@ final class OverwriteWireCodecs {
             NUMBER.encode(buf, value.scarcity());
             pendingCodec.encode(buf, value.pending());
             props.encode(buf, value.props());
+            ItemPicture.STREAM_CODEC.encode(buf, value.picture());
         }, buf -> new ItemSnapshot(DISPLAY_NAME.decode(buf), ID.decode(buf), INT.decode(buf), INT.decode(buf),
                 INT.decode(buf), TEXT.decode(buf), enchantmentsCodec.decode(buf), NUMBER.decode(buf),
-                pendingCodec.decode(buf), props.decode(buf)));
+                pendingCodec.decode(buf), props.decode(buf), ItemPicture.STREAM_CODEC.decode(buf)));
     }
 
     static final StreamCodec<FriendlyByteBuf, ObjectSnapshot> OBJECT = objectCodec();
@@ -561,6 +613,7 @@ final class OverwriteWireCodecs {
             kindCodec.encode(buf, value.kind());
             DISPLAY_NAME.encode(buf, value.name());
             positionCodec.encode(buf, value.position());
+            INT.encode(buf, value.entityId());
             NUMBER.encode(buf, value.distance());
             NUMBER.encode(buf, value.reachLimit());
             BOOL.encode(buf, value.present());
@@ -568,7 +621,7 @@ final class OverwriteWireCodecs {
             OBJECT.encode(buf, value.snapshot());
             pendingCodec.encode(buf, value.pending());
         }, buf -> new CrosshairRow(kindCodec.decode(buf), DISPLAY_NAME.decode(buf), positionCodec.decode(buf),
-                NUMBER.decode(buf), NUMBER.decode(buf), BOOL.decode(buf), FACTS.decode(buf),
+                INT.decode(buf), NUMBER.decode(buf), NUMBER.decode(buf), BOOL.decode(buf), FACTS.decode(buf),
                 OBJECT.decode(buf), pendingCodec.decode(buf)));
     }
 
@@ -576,6 +629,7 @@ final class OverwriteWireCodecs {
             NUMBER, CrosshairStatus::distance,
             BOOL, CrosshairStatus::present,
             nullable(OPERATION), CrosshairStatus::pending,
+            pagedList(STATE), CrosshairStatus::states,
             CrosshairStatus::new);
 
     static final StreamCodec<FriendlyByteBuf, TargetDescriptor> TARGET = StreamCodec.composite(
@@ -599,14 +653,8 @@ final class OverwriteWireCodecs {
             OPERATION, Preset::operation,
             nullable(WORLD_ORDER), Preset::worldRule,
             nullable(ITEM_EDIT), Preset::itemEdit,
+            INT, Preset::holdSeconds,
             Preset::new);
-
-    static final StreamCodec<FriendlyByteBuf, Assignment> ASSIGNMENT = StreamCodec.composite(
-            TARGET, Assignment::target,
-            OPERATION, Assignment::operation,
-            LONG, Assignment::cost,
-            nullable(WORLD_ORDER), Assignment::worldRule,
-            Assignment::new);
 
     static final StreamCodec<FriendlyByteBuf, ArmSkip> ARM_SKIP = StreamCodec.composite(
             TARGET_REF, ArmSkip::target,
@@ -634,11 +682,14 @@ final class OverwriteWireCodecs {
     static final StreamCodec<FriendlyByteBuf, AuthoredState> AUTHORED_STATE = StreamCodec.composite(
             LONG, AuthoredState::id,
             ID, AuthoredState::operation,
-            TARGET, AuthoredState::target,
+            DISPLAY_NAME, AuthoredState::target,
+            nullable(GlobalPos.STREAM_CODEC.cast()), AuthoredState::place,
+            BOOL, AuthoredState::waiting,
             AuthoredState::new);
 
     static final StreamCodec<FriendlyByteBuf, StateOnSelf> STATE_ON_SELF = StreamCodec.composite(
             ID, StateOnSelf::operation,
+            TEXT, StateOnSelf::option,
             TEXT, StateOnSelf::authorName,
             StateOnSelf::new);
 
@@ -647,6 +698,7 @@ final class OverwriteWireCodecs {
             ID, Process::kind,
             LONG, Process::costPerSecond,
             INT, Process::elapsedSeconds,
+            LONG, Process::remainingTicks,
             Process::new);
 
     static final StreamCodec<FriendlyByteBuf, WorldZone> WORLD_ZONE = worldZoneCodec();
@@ -666,8 +718,11 @@ final class OverwriteWireCodecs {
             TEXT.encode(buf, value.ownerName());
             formCodec.encode(buf, value.form());
             valueCodec.encode(buf, value.integerValue());
+            LONG.encode(buf, value.holdEndsAt());
+            BOOL.encode(buf, value.owned());
         }, buf -> new WorldZone(LONG.decode(buf), INT.decode(buf), INT.decode(buf), scopeCodec.decode(buf),
-                centerCodec.decode(buf), INT.decode(buf), TEXT.decode(buf), formCodec.decode(buf), valueCodec.decode(buf)));
+                centerCodec.decode(buf), INT.decode(buf), TEXT.decode(buf), formCodec.decode(buf), valueCodec.decode(buf),
+                LONG.decode(buf), BOOL.decode(buf)));
     }
 
     static final StreamCodec<FriendlyByteBuf, WorldRuleAvailability> RULE_AVAILABILITY = StreamCodec.composite(
@@ -683,6 +738,7 @@ final class OverwriteWireCodecs {
             LONG, ZoneRestore::price,
             enumCodec(Code.class), ZoneRestore::status,
             BOOL, ZoneRestore::active,
+            nullable(ID), ZoneRestore::dimension,
             ZoneRestore::new);
 
     private static final StreamCodec<FriendlyByteBuf, WorldEffects.Key> WORLD_EFFECT_KEY = StreamCodec.composite(
@@ -767,6 +823,7 @@ final class OverwriteWireCodecs {
         var restores = pagedList(ZONE_RESTORE);
         var effects = pagedList(WORLD_EFFECT);
         var effectNames = pagedList(DISPLAY_NAME);
+        var rows = pagedList(INT);
         return StreamCodec.of((buf, view) -> {
             zones.encode(buf, view.zones());
             rules.encode(buf, view.rules());
@@ -777,8 +834,12 @@ final class OverwriteWireCodecs {
             WORLD_PRICING.encode(buf, view.pricing());
             effectNames.encode(buf, view.effectNames());
             LONG.encode(buf, view.catalogRevision());
+            LONG.encode(buf, view.operationRevision());
+            rows.encode(buf, view.zoneRows());
+            rows.encode(buf, view.effectRows());
         }, buf -> new WorldView(zones.decode(buf), rules.decode(buf), INT.decode(buf), restores.decode(buf),
-                effects.decode(buf), INT.decode(buf), WORLD_PRICING.decode(buf), effectNames.decode(buf), LONG.decode(buf)));
+                effects.decode(buf), INT.decode(buf), WORLD_PRICING.decode(buf),
+                effectNames.decode(buf), LONG.decode(buf), LONG.decode(buf), rows.decode(buf), rows.decode(buf)));
     }
 
     static final StreamCodec<FriendlyByteBuf, WorldRuleDefinition> WORLD_RULE = worldRuleCodec();
@@ -814,11 +875,5 @@ final class OverwriteWireCodecs {
                 optionalTextCodec.decode(buf),
                 optionalTextCodec.decode(buf), inputKindCodec.decode(buf), boundsCodec.decode(buf), defaultCodec.decode(buf)));
     }
-
-    static final StreamCodec<FriendlyByteBuf, ForbiddenForms> FORBIDDEN_FORMS = StreamCodec.composite(
-            list(ID, MAX_REGISTRY_VALUES), ForbiddenForms::blocks,
-            list(ID, MAX_REGISTRY_VALUES), ForbiddenForms::items,
-            list(ID, MAX_REGISTRY_VALUES), ForbiddenForms::entities,
-            ForbiddenForms::new);
 }
 

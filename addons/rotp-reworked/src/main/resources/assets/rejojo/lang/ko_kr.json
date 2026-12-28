@@ -1,0 +1,15 @@
+{
+  "action.rejojo.the_world_ts_blink_recovery": "타임 브레이커 복귀",
+  "action.rejojo.star_platinum_heavy_punch_ts": "신속 펀치",
+  "action.rejojo.star_platinum_uppercut_ts": "신속 어퍼컷",
+  "rejojo.ability.rejojo_the_world_ts_blink_recovery": "타임 브레이커 복귀",
+  "rejojo.ability.rejojo_star_platinum_heavy_punch_ts": "신속 펀치",
+  "rejojo.ability.rejojo_star_platinum_uppercut_ts": "신속 어퍼컷",
+  "effect.rejojo.slowburn": "지속 화상",
+  "rejojo.config.enableNewTSIcons": "스탠드별 시간 정지 아이콘",
+  "rejojo.config.enableTSResolve": "시간 정지 각오 보상",
+  "rejojo.configuration.title": "Ripples of the Past Reworked 설정",
+  "rejojo.configuration.Ripples of the Past Reworked": "Reworked",
+  "rejojo.config.enableTSResolve.tooltip": "더 월드의 시간 정지 도중 및 종료 시 각오를 얻습니다.",
+  "rejojo.config.enableNewTSIcons.tooltip": "스타 플래티나와 더 월드에 각각 다른 시간 정지 아이콘을 사용합니다."
+}

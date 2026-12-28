@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "rotp.addons.lonesomeme.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["LivingEntityRendererTravelNameTagMixin", "PlayerItemInHandLayerMixin"],
+  "client": ["LivingEntityRendererTravelNameTagMixin", "PlayerItemInHandLayerMixin", "HumanoidArmorLayerDetachedArmMixin"],
   "injectors": { "defaultRequire": 1 }
 }

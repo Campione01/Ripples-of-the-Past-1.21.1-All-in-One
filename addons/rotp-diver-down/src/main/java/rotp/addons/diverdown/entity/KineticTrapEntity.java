@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.functions.DamageUtil;
 
@@ -153,7 +154,7 @@ public final class KineticTrapEntity extends Entity {
         // 1.16 KineticTrapEntity.tick (049 :143-166): the trap turned to the first living entity near it, its owner too,
         // and fired only if it might hit that one (canDamage, then activate's invulnerability check)
         List<LivingEntity> near = serverLevel.getEntitiesOfClass(
-                LivingEntity.class, getBoundingBox().inflate(TRIGGER_RANGE));
+                LivingEntity.class, getBoundingBox().inflate(TRIGGER_RANGE * StandUserSize.moveSizeScale(owner)));
         if (!near.isEmpty()) {
             LivingEntity target = near.get(0);
             lookAt(EntityAnchorArgument.Anchor.EYES, target.getEyePosition());

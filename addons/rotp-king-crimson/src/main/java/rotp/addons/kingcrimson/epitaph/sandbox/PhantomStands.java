@@ -1,7 +1,6 @@
 package rotp.addons.kingcrimson.epitaph.sandbox;
 
 import java.util.List;
-import java.util.Map;
 
 import javax.annotation.Nullable;
 
@@ -91,9 +90,8 @@ final class PhantomStands {
             return null;
         }
         room.uuids().assign(out.getUUID(), made.getUUID());
-        SandboxRoom.Phantom phantom = room.addRoot(made, user.owner, Map.of());
+        SandboxRoom.Phantom phantom = room.addRoot(made, user.owner, null);
         made.onAddedToLevel();
-        phantom.equipment = PhantomFactory.equipment(made);
         phantom.track.add(TrackFrame.of(made, List.of()));
         SandboxDriver.pair(room, phantom);
         SandboxDriver.joinQuietly(room, made);

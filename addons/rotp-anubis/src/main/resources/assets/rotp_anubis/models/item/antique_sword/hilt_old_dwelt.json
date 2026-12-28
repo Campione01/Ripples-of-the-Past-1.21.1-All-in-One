@@ -1,0 +1,45 @@
+{
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/hilt_old_dwelt"},
+  "children": {
+    "angle_0": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/hilt_old_dwelt",
+        "particle": "rotp_anubis:item/antique_sword/hilt_old_dwelt"
+      },
+      "elements": [
+        {"from": [7.587, -2.478, 7.744], "to": [8.413, 2, 8.256], "faces": {"north": {"uv": [1.5, 0.5, 0.5, 5], "texture": "#t"}, "south": {"uv": [0.5, 0.5, 1.5, 5], "texture": "#t"}, "east": {"uv": [2, 0.5, 2.5, 5], "texture": "#t"}, "west": {"uv": [3, 0.5, 3.5, 5], "texture": "#t"}, "up": {"uv": [4, 0.5, 5, 1], "texture": "#t"}, "down": {"uv": [5.5, 0.5, 6.5, 1], "texture": "#t"}}},
+        {"from": [7.892, 0.737, 7.725], "to": [8.108, 0.953, 8.275], "faces": {"north": {"uv": [7, 0.5, 7.5, 1], "texture": "#t"}, "south": {"uv": [7, 0.5, 7.5, 1], "texture": "#t"}, "east": {"uv": [8, 0.5, 8.5, 1], "texture": "#t"}, "west": {"uv": [9, 0.5, 9.5, 1], "texture": "#t"}, "up": {"uv": [10, 0.5, 10.5, 1], "texture": "#t"}, "down": {"uv": [11, 0.5, 11.5, 1], "texture": "#t"}}},
+        {"from": [7.892, -0.572, 7.725], "to": [8.108, -0.356, 8.275], "faces": {"north": {"uv": [12, 0.5, 12.5, 1], "texture": "#t"}, "south": {"uv": [12, 0.5, 12.5, 1], "texture": "#t"}, "east": {"uv": [13, 0.5, 13.5, 1], "texture": "#t"}, "west": {"uv": [14, 0.5, 14.5, 1], "texture": "#t"}, "up": {"uv": [15, 0.5, 15.5, 1], "texture": "#t"}, "down": {"uv": [0.5, 5.5, 1, 6], "texture": "#t"}}},
+        {"from": [7.892, -1.881, 7.725], "to": [8.108, -1.665, 8.275], "faces": {"north": {"uv": [1.5, 5.5, 2, 6], "texture": "#t"}, "south": {"uv": [1.5, 5.5, 2, 6], "texture": "#t"}, "east": {"uv": [2.5, 5.5, 3, 6], "texture": "#t"}, "west": {"uv": [3.5, 5.5, 4, 6], "texture": "#t"}, "up": {"uv": [4.5, 5.5, 5, 6], "texture": "#t"}, "down": {"uv": [5.5, 5.5, 6, 6], "texture": "#t"}}},
+        {"from": [7.571, 1.5, 7.723], "to": [8.429, 2, 8.277], "faces": {"north": {"uv": [1.5, 12, 0.5, 13], "texture": "#t"}, "south": {"uv": [0.5, 12, 1.5, 13], "texture": "#t"}, "east": {"uv": [7.5, 5.5, 8, 6.5], "texture": "#t"}, "west": {"uv": [8.5, 5.5, 9, 6.5], "texture": "#t"}, "up": {"uv": [9.5, 5.5, 10.5, 6], "texture": "#t"}, "down": {"uv": [11, 5.5, 12, 6], "texture": "#t"}}},
+        {"from": [7.512, -2.904, 7.636], "to": [8.488, -2.428, 8.364], "faces": {"north": {"uv": [13.5, 5.5, 12.5, 6.5], "texture": "#t"}, "south": {"uv": [12.5, 5.5, 13.5, 6.5], "texture": "#t"}, "east": {"uv": [2, 12, 3, 13], "texture": "#t"}, "west": {"uv": [3.5, 12, 4.5, 13], "texture": "#t"}, "up": {"uv": [0.5, 7, 1.5, 7.5], "texture": "#t"}, "down": {"uv": [2, 7, 3, 7.5], "texture": "#t"}}},
+        {"from": [7.469, 2, 7.489], "to": [8.531, 2.562, 8.511], "faces": {"north": {"uv": [5, 7, 3.5, 8], "texture": "#t"}, "south": {"uv": [3.5, 7, 5, 8], "texture": "#t"}, "east": {"uv": [5, 12, 6.5, 13], "texture": "#t"}, "west": {"uv": [7, 12, 8.5, 13], "texture": "#t"}, "up": {"uv": [8.5, 7, 9.5, 8], "texture": "#t"}, "down": {"uv": [10, 7, 11, 8], "texture": "#t"}}},
+        {"from": [8.492, 2, 7.685], "to": [9.022, 2.344, 8.315], "faces": {"north": {"uv": [3.5, 8.5, 2.5, 9.5], "texture": "#t"}, "south": {"uv": [2.5, 8.5, 3.5, 9.5], "texture": "#t"}, "east": {"uv": [4, 8.5, 4.5, 9], "texture": "#t"}, "west": {"uv": [5, 8.5, 5.5, 9], "texture": "#t"}, "up": {"uv": [6, 8.5, 6.5, 9], "texture": "#t"}, "down": {"uv": [7, 8.5, 7.5, 9], "texture": "#t"}}},
+        {"from": [6.978, 2, 7.685], "to": [7.508, 2.344, 8.315], "faces": {"north": {"uv": [14, 8.5, 13, 9.5], "texture": "#t"}, "south": {"uv": [13, 8.5, 14, 9.5], "texture": "#t"}, "east": {"uv": [14.5, 8.5, 15, 9], "texture": "#t"}, "west": {"uv": [0.5, 10.5, 1, 11], "texture": "#t"}, "up": {"uv": [1.5, 10.5, 2, 11], "texture": "#t"}, "down": {"uv": [2.5, 10.5, 3, 11], "texture": "#t"}}},
+        {"from": [7.76, 2.039, 7.39], "to": [8.24, 2.519, 8.61], "faces": {"north": {"uv": [12.5, 7, 11.5, 8], "texture": "#t", "neoforge_data": {"block_light": 14}}, "south": {"uv": [11.5, 7, 12.5, 8], "texture": "#t", "neoforge_data": {"block_light": 14}}, "east": {"uv": [13, 7, 14, 7.5], "texture": "#t", "neoforge_data": {"block_light": 14}}, "west": {"uv": [14.5, 7, 15.5, 7.5], "texture": "#t", "neoforge_data": {"block_light": 14}}, "up": {"uv": [0.5, 8.5, 1, 9.5], "texture": "#t", "neoforge_data": {"block_light": 14}}, "down": {"uv": [1.5, 8.5, 2, 9.5], "texture": "#t", "neoforge_data": {"block_light": 14}}}},
+        {"from": [7.386, 2.244, 7.759], "to": [8.614, 2.562, 8.241], "faces": {"north": {"uv": [9.5, 10.5, 8.5, 11], "texture": "#t"}, "south": {"uv": [8.5, 10.5, 9.5, 11], "texture": "#t"}, "east": {"uv": [10, 10.5, 10.5, 11], "texture": "#t"}, "west": {"uv": [11, 10.5, 11.5, 11], "texture": "#t"}, "up": {"uv": [12, 10.5, 13, 11], "texture": "#t"}, "down": {"uv": [13.5, 10.5, 14.5, 11], "texture": "#t"}}}
+      ]
+    },
+    "angle_1": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/hilt_old_dwelt",
+        "particle": "rotp_anubis:item/antique_sword/hilt_old_dwelt"
+      },
+      "transform": {"rotation": {"z": -6}, "origin": [0.565125, 0.1265, 0.5]},
+      "elements": [
+        {"from": [8.816, 2.024, 7.735], "to": [9.042, 2.757, 8.265], "faces": {"north": {"uv": [8, 8.5, 8.5, 10], "texture": "#t"}, "south": {"uv": [8, 8.5, 8.5, 10], "texture": "#t"}, "east": {"uv": [9, 12, 10, 13.5], "texture": "#t"}, "west": {"uv": [10.5, 12, 11.5, 13.5], "texture": "#t"}, "up": {"uv": [11, 8.5, 11.5, 9], "texture": "#t"}, "down": {"uv": [12, 8.5, 12.5, 9], "texture": "#t"}}}
+      ]
+    },
+    "angle_2": {
+      "textures": {
+        "t": "rotp_anubis:item/antique_sword/hilt_old_dwelt",
+        "particle": "rotp_anubis:item/antique_sword/hilt_old_dwelt"
+      },
+      "transform": {"rotation": {"z": 6}, "origin": [0.434875, 0.1265, 0.5]},
+      "elements": [
+        {"from": [6.958, 2.024, 7.735], "to": [7.184, 2.757, 8.265], "faces": {"north": {"uv": [3.5, 10.5, 4, 12], "texture": "#t"}, "south": {"uv": [3.5, 10.5, 4, 12], "texture": "#t"}, "east": {"uv": [12, 12, 13, 13.5], "texture": "#t"}, "west": {"uv": [13.5, 12, 14.5, 13.5], "texture": "#t"}, "up": {"uv": [6.5, 10.5, 7, 11], "texture": "#t"}, "down": {"uv": [7.5, 10.5, 8, 11], "texture": "#t"}}}
+      ]
+    }
+  }
+}

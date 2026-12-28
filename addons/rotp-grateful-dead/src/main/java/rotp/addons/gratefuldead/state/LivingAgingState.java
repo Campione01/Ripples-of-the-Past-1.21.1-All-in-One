@@ -3,6 +3,7 @@ package rotp.addons.gratefuldead.state;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.init.ModEntityAttributes;
 
 import rotp.addons.gratefuldead.GratefulDeadAddon;
@@ -84,6 +85,7 @@ public final class LivingAgingState
                     state.fadeTicks = buffer.readVarInt();
                     state.fadePerTick = buffer.readFloat();
                     state.woolDropped = buffer.readBoolean();
+                    state.standLockLifted = buffer.readBoolean();
                     state.progress = Mth.clamp(
                             state.progress, 0.0F, 1.0F);
                     state.ownerGeneration = Math.max(
@@ -118,6 +120,7 @@ public final class LivingAgingState
                     buffer.writeVarInt(state.fadeTicks);
                     buffer.writeFloat(state.fadePerTick);
                     buffer.writeBoolean(state.woolDropped);
+                    buffer.writeBoolean(state.standLockLifted);
                 }
             };
 
@@ -128,6 +131,7 @@ public final class LivingAgingState
     private int fadeTicks = DEFAULT_FADE_TICKS;
     private float fadePerTick;
     private boolean woolDropped;
+    private boolean standLockLifted;
     private boolean forcedSwim;
     private boolean forcedNoAi;
     private int lastOverkillTick = -1;
@@ -252,9 +256,7 @@ public final class LivingAgingState
                     || ownerPlayer.level() != level
                     || ownerPlayer.distanceToSqr(
                                     target)
-                            > AgingService.AURA_RADIUS
-                                    * AgingService
-                                            .AURA_RADIUS) {
+                            > Mth.square(AgingService.auraRange(ownerPlayer))) {
                 beginFade(DEFAULT_FADE_TICKS);
             }
         }
@@ -269,6 +271,7 @@ public final class LivingAgingState
         }
         applyModifiers(target);
         applyThresholdSemantics(target);
+        updateStandLock(target);
         tickForcedStates(target);
         if (progress >= MAX_PROGRESS_EPSILON
                 && target.tickCount % AGING_DAMAGE_INTERVAL == 0) {
@@ -347,11 +350,27 @@ public final class LivingAgingState
                 && strengthEfficiency(progress) <= 0.001D;
     }
 
-    /** 0.1.13 cannotUseStand: an aged (not self-aged) user's Stand at 0 durability. */
+    /**
+     * 0.1.13 cannotUseStand: an aged (not self-aged) user's Stand at 0 durability. The owner, R775: but not that of a user
+     * who has the whole Saint's Corpse.
+     */
     public boolean cannotUseStand(LivingEntity target) {
+        return !standLockLifted && ageLocksStand(target);
+    }
+
+    private boolean ageLocksStand(LivingEntity target) {
         return progress > 0.0F
                 && !selfInflicted(target)
                 && durabilityEfficiency(progress) <= 0.001D;
+    }
+
+    // Synced: the refusal is judged on the user's client too, which does not know who has the corpse.
+    private void updateStandLock(LivingEntity target) {
+        boolean lifted = ageLocksStand(target) && SaintCorpseHolders.isStandUserWithAll(target);
+        if (lifted != standLockLifted) {
+            standLockLifted = lifted;
+            sync(target, true);
+        }
     }
 
     /**
@@ -476,6 +495,7 @@ public final class LivingAgingState
         fadeTicks = DEFAULT_FADE_TICKS;
         fadePerTick = 0.0F;
         woolDropped = false;
+        standLockLifted = false;
         lastOverkillTick = -1;
         releaseForcedStates(target);
         removeModifiers(target);

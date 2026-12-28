@@ -7,6 +7,7 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
 
 public final class RhcpState implements INBTSerializable<CompoundTag> {
     public static final float MAX_ENERGY = 8000.0F;
+    private static final float DEPLETED_ENERGY = 99.0F;
 
     private float energy;
     private int potency;
@@ -28,7 +29,12 @@ public final class RhcpState implements INBTSerializable<CompoundTag> {
     }
 
     public boolean powered() {
-        return potency > 0 && energy > 99.0F;
+        return potency > 0 && energy > DEPLETED_ENERGY;
+    }
+
+    /** Whether the battery has power now and still has some with that much energy less. */
+    public boolean staysPoweredAfter(float cost) {
+        return powered() && energy - cost > DEPLETED_ENERGY;
     }
 
     public boolean inConductor() {
@@ -66,7 +72,7 @@ public final class RhcpState implements INBTSerializable<CompoundTag> {
     public boolean setEnergy(float value) {
         float clamped = Math.max(0.0F, Math.min(MAX_ENERGY, value));
         int nextPotency = potency;
-        if (clamped <= 99.0F) {
+        if (clamped <= DEPLETED_ENERGY) {
             nextPotency = 0;
         }
         else if (clamped >= 400.0F && nextPotency == 0) {
@@ -84,7 +90,7 @@ public final class RhcpState implements INBTSerializable<CompoundTag> {
 
     public boolean setPotency(int value) {
         int clamped = Math.max(0, Math.min(5, value));
-        if (energy <= 99.0F) {
+        if (energy <= DEPLETED_ENERGY) {
             clamped = 0;
         }
         boolean changed = potency != clamped;
@@ -195,7 +201,7 @@ public final class RhcpState implements INBTSerializable<CompoundTag> {
         potency = Math.max(
                 0,
                 Math.min(5, tag.getInt("Potency")));
-        if (energy <= 99.0F) {
+        if (energy <= DEPLETED_ENERGY) {
             potency = 0;
         }
         clearTransient();

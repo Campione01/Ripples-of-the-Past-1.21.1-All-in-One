@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -178,7 +179,9 @@ public final class KingCrimsonEraseSuspensionGameTests {
             helper.assertTrue(listener.payloadsSince(packets, TimeEraseTransitionPayload.class).isEmpty()
                             && listener.payloadsSince(packets, PlayVoiceLinePacket.class).isEmpty()
                             && listener.sentSince(packets).stream().noneMatch(packet -> packet instanceof ClientboundSoundPacket sound
-                                    && sound.getSound().value() == KingCrimsonAddon.TIME_ERASE_START.get())
+                                    && sound.getSound().value() == KingCrimsonAddon.TIME_ERASE_START.get()
+                                    || packet instanceof ClientboundSoundEntityPacket bound
+                                    && bound.getSound().value() == KingCrimsonAddon.TIME_ERASE_START.get())
                             && listener.payloadsSince(packets, TemporalStateSyncPayload.class)
                                     .stream().anyMatch(TemporalStateSyncPayload::swiftErase),
                     "Swift emitted an opener or failed to synchronize its own presentation");

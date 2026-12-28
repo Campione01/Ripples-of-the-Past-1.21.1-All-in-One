@@ -1,6 +1,7 @@
 {
   "pos_pull": {
     "base": {
+      "item_base_cost": 1,
       "multiple_targets": 0,
       "cross_dimension": 0
     },
@@ -23,6 +24,8 @@
   },
   "pos_banish": {
     "base": {
+      "item_base_cost": 7,
+      "object_base_cost": 7,
       "multiple_targets": 0,
       "cross_dimension": 0,
       "midair": 0,

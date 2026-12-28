@@ -19,7 +19,11 @@ import rotp.core.impl.powers.vampirism.SunWeakness;
 
 @Mixin(value = SunWeakness.class, remap = false)
 abstract class TwohCoreSunburnMixin {
-    @ModifyExpressionValue(method = "getSunDamage", at = @At(value = "INVOKE",
+    // Override natural daylight only. A projected LIGHT field cannot darken a zone or exempt its author.
+    private static final String ENTITY_SUNNY =
+            "isSunny(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;)Z";
+
+    @ModifyExpressionValue(method = ENTITY_SUNNY, at = @At(value = "INVOKE",
             target = "Lrotp/core/impl/powers/vampirism/SunWeakness;isSunny(Lnet/minecraft/world/level/Level;)Z"))
     private static boolean twoh$localUltravioletDaytime(boolean vanilla,
                                                         @Local(argsOnly = true) LivingEntity entity,
@@ -37,7 +41,7 @@ abstract class TwohCoreSunburnMixin {
                 && (weather == null ? !level.isRaining() && !level.isThundering() : !weather.isRain());
     }
 
-    @ModifyExpressionValue(method = "getSunDamage", at = @At(value = "INVOKE",
+    @ModifyExpressionValue(method = ENTITY_SUNNY, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/LivingEntity;getLightLevelDependentMagicValue()F"))
     private static float twoh$localUltravioletBrightness(float vanilla, @Local(argsOnly = true) LivingEntity entity,
                                                         @Share("sunDarken") LocalRef<Integer> sunDarken) {
@@ -45,7 +49,7 @@ abstract class TwohCoreSunburnMixin {
         return darken == null ? vanilla : WorldRuleDaylightHooks.sunburnBrightness(entity, darken, vanilla);
     }
 
-    @WrapOperation(method = "getSunDamage", at = @At(value = "INVOKE",
+    @WrapOperation(method = ENTITY_SUNNY, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/Level;canSeeSky(Lnet/minecraft/core/BlockPos;)Z"))
     private static boolean twoh$localUltravioletExposure(Level level, BlockPos pos, Operation<Boolean> original,
                                                          @Share("sunDarken") LocalRef<Integer> sunDarken) {

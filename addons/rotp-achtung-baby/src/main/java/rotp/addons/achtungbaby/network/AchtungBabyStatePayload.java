@@ -11,7 +11,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 public record AchtungBabyStatePayload(
         int entityId,
         boolean perfectInvisible,
-        boolean ghostMode) implements CustomPacketPayload {
+        boolean ghostMode,
+        boolean standInvisible) implements CustomPacketPayload {
     public static final Type<AchtungBabyStatePayload> TYPE =
             new Type<>(AchtungBabyAddon.id("state"));
     public static final StreamCodec<
@@ -23,6 +24,7 @@ public record AchtungBabyStatePayload(
                     return new AchtungBabyStatePayload(
                             buffer.readVarInt(),
                             buffer.readBoolean(),
+                            buffer.readBoolean(),
                             buffer.readBoolean());
                 }
 
@@ -33,6 +35,7 @@ public record AchtungBabyStatePayload(
                     buffer.writeVarInt(payload.entityId());
                     buffer.writeBoolean(payload.perfectInvisible());
                     buffer.writeBoolean(payload.ghostMode());
+                    buffer.writeBoolean(payload.standInvisible());
                 }
             };
 
@@ -41,7 +44,8 @@ public record AchtungBabyStatePayload(
         return new AchtungBabyStatePayload(
                 player.getId(),
                 state.perfectInvisible(),
-                state.ghostMode());
+                state.ghostMode(),
+                state.standInvisible());
     }
 
     public static void handle(
@@ -52,7 +56,8 @@ public record AchtungBabyStatePayload(
         if (entity instanceof Player player) {
             AchtungBabyAddon.state(player).applyClientSnapshot(
                     payload.perfectInvisible(),
-                    payload.ghostMode());
+                    payload.ghostMode(),
+                    payload.standInvisible());
         }
     }
 

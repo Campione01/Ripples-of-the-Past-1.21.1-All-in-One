@@ -5,12 +5,14 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.WorldRenderBuffers;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import rotp.addons.tusk.TuskAddon;
@@ -64,7 +66,7 @@ public final class LoveTrainCurtain {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+        if (!WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -73,7 +75,7 @@ public final class LoveTrainCurtain {
         }
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Vec3 camera = event.getCamera().getPosition();
-        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        MultiBufferSource.BufferSource buffers = WorldRenderBuffers.ordered(mc.renderBuffers().bufferSource());
         for (TuskEntity stand : TuskSceneIndex.stands()) {
             if (!TuskSceneIndex.live(stand) || !stand.isLoveTrainBreach()) {
                 continue;
@@ -92,14 +94,16 @@ public final class LoveTrainCurtain {
             stack.translate(center.x - camera.x, center.y - camera.y, center.z - camera.z);
             stack.mulPose(Axis.YP.rotationDegrees(-yaw));
             Matrix4f pose = stack.last().pose();
-            wall(pose, buffers.getBuffer(TuskRenderTypes.GLOW), age);
-            buffers.endBatch(TuskRenderTypes.GLOW);
+            RenderType glow = TuskRenderTypes.glow();
+            wall(pose, buffers.getBuffer(glow), age);
+            buffers.endBatch(glow);
             if (age >= LoveTrainBreachTiming.ANOMALY && age < LoveTrainBreachTiming.PUSH) {
                 float yawRad = (float) Math.toRadians(yaw);
                 Vector3f right = event.getCamera().rotation().transform(new Vector3f(1.0F, 0.0F, 0.0F)).rotateY(yawRad);
                 Vector3f up = event.getCamera().rotation().transform(new Vector3f(0.0F, 1.0F, 0.0F)).rotateY(yawRad);
-                anomaly(pose, buffers.getBuffer(TuskRenderTypes.FLAT), age, right, up);
-                buffers.endBatch(TuskRenderTypes.FLAT);
+                RenderType flat = TuskRenderTypes.flat();
+                anomaly(pose, buffers.getBuffer(flat), age, right, up);
+                buffers.endBatch(flat);
             }
             stack.popPose();
         }

@@ -3,23 +3,27 @@ package rotp.addons.spicegirl.state;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.spicegirl.SpiceGirlAddon;
 import rotp.addons.spicegirl.entity.SpiceGirlStandEntity;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 
 public final class SpiceGirlSoftAreaService {
     public static final int DURATION_TICKS = 450;
     public static final int AREA_RADIUS = 1;
+    private static final int MAX_AREA_RADIUS = 2;
 
     private SpiceGirlSoftAreaService() {}
 
@@ -32,12 +36,16 @@ public final class SpiceGirlSoftAreaService {
                 || center == null
                 || center.distSqr(owner.blockPosition())
                         > SpiceGirlAddon.MAX_RANGE
-                                * SpiceGirlAddon.MAX_RANGE) {
+                                * SpiceGirlAddon.MAX_RANGE
+                                * Mth.square(StandUserSize.stand(owner).rangeScale())) {
             return false;
         }
 
+        int radius = Mth.clamp(
+                Math.round(AREA_RADIUS * StandUserSize.stand(owner).moveSizeScale()),
+                AREA_RADIUS, MAX_AREA_RADIUS);
         List<BlockPos> positions =
-                areaPositions(center);
+                areaPositions(center, radius);
         if (positions.stream().anyMatch(
                 position -> loadedChunk(level, position) == null)) {
             return false;
@@ -62,7 +70,7 @@ public final class SpiceGirlSoftAreaService {
                 stand.getUUID(),
                 level.dimension().location(),
                 expiresAt);
-        emitAreaFeedback(level, center);
+        emitAreaFeedback(level, center, radius);
         return true;
     }
 
@@ -121,7 +129,7 @@ public final class SpiceGirlSoftAreaService {
     }
 
     public static int removeAreasOfOthers(
-            ServerLevel level, AABB region, UUID keepOwner) {
+            ServerLevel level, AABB region, Predicate<UUID> keepOwner) {
         if (!level.hasData(SpiceGirlAddon.SOFT_AREA_INDEX)) {
             return 0;
         }
@@ -139,14 +147,14 @@ public final class SpiceGirlSoftAreaService {
     }
 
     private static List<BlockPos> areaPositions(
-            BlockPos center) {
+            BlockPos center, int radius) {
         List<BlockPos> positions =
                 new ArrayList<>(SoftAreaState.MAX_POSITIONS);
-        for (int x = -AREA_RADIUS; x <= AREA_RADIUS; x++) {
-            for (int y = -AREA_RADIUS;
-                    y <= AREA_RADIUS; y++) {
-                for (int z = -AREA_RADIUS;
-                        z <= AREA_RADIUS; z++) {
+        for (int x = -radius; x <= radius; x++) {
+            for (int y = -radius;
+                    y <= radius; y++) {
+                for (int z = -radius;
+                        z <= radius; z++) {
                     positions.add(
                             center.offset(x, y, z));
                 }
@@ -164,15 +172,13 @@ public final class SpiceGirlSoftAreaService {
     }
 
     private static void emitAreaFeedback(
-            ServerLevel level, BlockPos center) {
-        for (int x = -AREA_RADIUS; x <= AREA_RADIUS; x++) {
-            for (int y = -AREA_RADIUS;
-                    y <= AREA_RADIUS; y++) {
-                for (int z = -AREA_RADIUS;
-                        z <= AREA_RADIUS; z++) {
-                    if (Math.abs(x) != AREA_RADIUS
-                            && Math.abs(y) != AREA_RADIUS
-                            && Math.abs(z) != AREA_RADIUS) {
+            ServerLevel level, BlockPos center, int radius) {
+        for (int x = -radius; x <= radius; x += radius) {
+            for (int y = -radius;
+                    y <= radius; y += radius) {
+                for (int z = -radius;
+                        z <= radius; z += radius) {
+                    if (x == 0 && y == 0 && z == 0) {
                         continue;
                     }
                     BlockPos position =
@@ -183,9 +189,9 @@ public final class SpiceGirlSoftAreaService {
                             position.getY() + 0.5D,
                             position.getZ() + 0.5D,
                             3,
-                            0.2D,
-                            0.2D,
-                            0.2D,
+                            0.2D * radius,
+                            0.2D * radius,
+                            0.2D * radius,
                             0.02D);
                 }
             }

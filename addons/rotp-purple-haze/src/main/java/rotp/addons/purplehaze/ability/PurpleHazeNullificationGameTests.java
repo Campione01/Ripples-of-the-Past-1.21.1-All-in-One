@@ -22,6 +22,8 @@ import rotp.addons.purplehaze.PurpleHazeAddon;
 import rotp.addons.purplehaze.effect.PurpleHazeVirusEffect;
 import rotp.addons.purplehaze.entity.PurpleHazeCloudEntity;
 import rotp.addons.purplehaze.entity.PurpleHazeEntity;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -196,6 +198,48 @@ public final class PurpleHazeNullificationGameTests {
             }
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "ph_local_sunlight", skyAccess = true,
+            timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
+    public static void localSunlightHalvesVirusExposureAtNight(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> {
+            ServerLevel level = h.getLevel();
+            long previousTime = level.getDayTime();
+            Vec3 centre = h.absoluteVec(new Vec3(1.5D, 40.0D, 1.5D));
+            Cow source = mob(h, EntityType.COW, centre);
+            Pig exposed = mob(h, EntityType.PIG, centre.add(1, 0, 0));
+            Pig outside = mob(h, EntityType.PIG, centre.add(5, 0, 0));
+            try {
+                level.setDayTime(18000L);
+                level.updateSkyBrightness();
+                h.assertTrue(!level.isDay() && level.canSeeSky(exposed.blockPosition())
+                                && level.canSeeSky(outside.blockPosition()),
+                        "Expected open sky at night");
+                Interplay.field(source, centre, 2.0D, Element.LIGHT, 5);
+                h.assertTrue(PurpleHazeVirusEffect.applyVirus(exposed, 3, 101)
+                                && PurpleHazeVirusEffect.applyVirus(outside, 3, 101),
+                        "Expected both pigs to contract the virus");
+                var lit = exposed.getEffect(PurpleHazeAddon.PH_VIRUS);
+                var dark = outside.getEffect(PurpleHazeAddon.PH_VIRUS);
+                h.assertTrue(lit != null && lit.getDuration() == 50 && lit.getAmplifier() == 2,
+                        "Local light must use daylight duration and amplifier rounding");
+                h.assertTrue(dark != null && dark.getDuration() == 101 && dark.getAmplifier() == 3,
+                        "Local light attenuated an infection outside the field");
+                h.assertTrue(PurpleHazeVirusEffect.applyVirusUnattenuated(source, 3, 101),
+                        "Expected a direct infection");
+                var direct = source.getEffect(PurpleHazeAddon.PH_VIRUS);
+                h.assertTrue(direct != null && direct.getDuration() == 101 && direct.getAmplifier() == 3,
+                        "Explicit direct infections must stay unattenuated");
+            }
+            finally {
+                Interplay.clearField(source, Element.LIGHT);
+                discard(source, exposed, outside);
+                level.setDayTime(previousTime);
+                level.updateSkyBrightness();
+            }
+            h.succeed();
+        });
     }
 
     private static PurpleHazeEntity summonWithAura(GameTestHelper helper, FakePlayer user) {

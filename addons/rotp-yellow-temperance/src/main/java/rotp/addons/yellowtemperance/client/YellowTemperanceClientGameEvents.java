@@ -5,6 +5,7 @@ import rotp.addons.yellowtemperance.YellowTemperanceAddon;
 import rotp.addons.yellowtemperance.disguise.DisguiseMode;
 import rotp.addons.yellowtemperance.disguise.YellowTemperanceDisguiseState;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
@@ -13,6 +14,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderNameTagEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 @EventBusSubscriber(
         modid = YellowTemperanceAddon.MOD_ID,
@@ -35,29 +37,34 @@ public final class YellowTemperanceClientGameEvents {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void restoreShadow(RenderPlayerEvent.Pre event) {
+        YellowTemperanceDisguiseLayer.restoreShadow(event.getRenderer());
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void hidePlayer(RenderPlayerEvent.Pre event) {
-        if (!(event.getEntity()
-                instanceof AbstractClientPlayer player)
-                || !YellowTemperanceDisguiseLayer.canRender(
-                        player, event.getPartialTick())) {
+        if (!(event.getEntity() instanceof AbstractClientPlayer player)
+                || YellowTemperanceVisuals.resolve(player, event.getPartialTick()) == null) {
             return;
         }
-        ScopedPlayerModelVisibility.hideForCurrentRender(
-                player,
-                event.getRenderer().getModel());
+        DisguiseMode mode = YellowTemperanceDisguiseState.of(player).mode();
+        if ((mode == DisguiseMode.ENTITY || mode == DisguiseMode.STAND_SELF)
+                && YellowTemperanceDisguiseLayer.renderEntityDisguise(
+                        player, event.getRenderer(), event.getPoseStack(), event.getMultiBufferSource(),
+                        event.getPackedLight(), event.getPartialTick())) {
+            event.setCanceled(true);
+            return;
+        }
+        if (mode == DisguiseMode.PLAYER && YellowTemperanceDisguiseLayer.canRender(player, event.getPartialTick())) {
+            ScopedPlayerModelVisibility.hideForCurrentRender(player, event.getRenderer().getModel());
+        }
     }
 
     @SubscribeEvent
-    public static void restorePlayer(RenderPlayerEvent.Post event) {
-        if (event.getEntity() instanceof AbstractClientPlayer player) {
-            YellowTemperanceDisguiseLayer.renderEntityDisguise(
-                    player,
-                    event.getRenderer().getModel(),
-                    event.getPoseStack(),
-                    event.getMultiBufferSource(),
-                    event.getPackedLight(),
-                    event.getPartialTick());
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ClientLevel level) {
+            YellowTemperanceDisguiseLayer.clearCache(level);
         }
     }
 

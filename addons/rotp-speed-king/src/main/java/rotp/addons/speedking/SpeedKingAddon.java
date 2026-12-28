@@ -38,7 +38,9 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -193,6 +195,9 @@ public final class SpeedKingAddon {
         ATTACHMENTS.register(modEventBus);
         modEventBus.addListener(SpeedKingEvents::registerAttributes);
         modEventBus.addListener(SpeedKingAddon::registerPayloads);
+        if (ModList.get().isLoaded("rotp_anubis")) {
+            modEventBus.addListener((FMLCommonSetupEvent event) -> event.enqueueWork(AnubisBond::register));
+        }
     }
 
     public static ResourceLocation id(String path) {

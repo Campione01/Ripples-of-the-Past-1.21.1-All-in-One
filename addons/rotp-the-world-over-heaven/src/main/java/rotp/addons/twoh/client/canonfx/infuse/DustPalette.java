@@ -16,6 +16,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -23,6 +24,7 @@ import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.core.util.mod.LogOnce;
 
 /**
  * The colours of an entity's dust (CANON-FX.md 3.8): sixteen opaque texels of its own texture, read once per texture.
@@ -48,10 +50,16 @@ final class DustPalette {
 
     static int[] of(Entity entity) {
         Minecraft mc = Minecraft.getInstance();
+        EntityRenderer<? super Entity> renderer = mc.getEntityRenderDispatcher().getRenderer(entity);
+        if (renderer == null) {
+            return FALLBACK;
+        }
         ResourceLocation texture;
         try {
-            texture = mc.getEntityRenderDispatcher().getRenderer(entity).getTextureLocation(entity);
+            texture = renderer.getTextureLocation(entity);
         } catch (RuntimeException e) {
+            LogOnce.debug(LOGGER, renderer.getClass(), "Renderer {} gave no texture; plain dust is used",
+                    renderer.getClass().getName(), e);
             return FALLBACK;
         }
         return texture == null ? FALLBACK : ofTexture(texture, entity instanceof AbstractClientPlayer);

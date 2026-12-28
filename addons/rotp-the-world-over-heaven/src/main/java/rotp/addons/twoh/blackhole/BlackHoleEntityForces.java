@@ -20,11 +20,9 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
-import net.minecraft.world.entity.projectile.AbstractHurtingProjectile;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.entity.projectile.ThrowableProjectile;
-import net.minecraft.world.entity.vehicle.AbstractMinecart;
-import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -34,6 +32,7 @@ import rotp.addons.twoh.StandProof;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.api.BlackHoleEvent;
+import rotp.addons.twoh.overwrite.conversion.ConversionEvents;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.entity.BossLikeEntities;
@@ -65,23 +64,20 @@ final class BlackHoleEntityForces {
         }
         return canCrossHorizon(entity) || entity instanceof ItemEntity || entity instanceof AbstractArrow
                 || entity instanceof DamagingEntity
-                || entity instanceof Boat || entity instanceof AbstractMinecart;
+                || entity instanceof VehicleEntity;
     }
 
     static boolean canCrossHorizon(Entity entity) {
-        Class<? extends Entity> kind = entity.getClass();
-        return kind == ItemEntity.class || kind == ExperienceOrb.class || kind == PrimedTnt.class
-                || entity instanceof Projectile projectile && vanillaProjectile(projectile);
+        return entity instanceof ItemEntity || entity instanceof ExperienceOrb || entity instanceof PrimedTnt
+                || entity instanceof Projectile projectile && isFlying(projectile);
     }
 
-    private static boolean vanillaProjectile(Projectile projectile) {
-        if (!"minecraft".equals(BuiltInRegistries.ENTITY_TYPE.getKey(projectile.getType()).getNamespace())) {
-            return false;
-        }
+    /** Whether it is on its way by itself. What a Stand has shot is only pulled, and a hook hangs on its line. */
+    private static boolean isFlying(Projectile projectile) {
         if (projectile instanceof AbstractArrow arrow) {
             return !arrow.inGround && !arrow.isNoPhysics();
         }
-        return projectile instanceof ThrowableProjectile || projectile instanceof AbstractHurtingProjectile;
+        return !(projectile instanceof DamagingEntity || projectile instanceof FishingHook);
     }
 
     static boolean exempt(BlackHoleRuntime.ActiveHole state, Entity entity) {
@@ -262,8 +258,11 @@ final class BlackHoleEntityForces {
         if (winner == null || !winner.working() || protectedCarrier(entity) || !allowsDisplacement(winner, entity)) {
             return false;
         }
-        entity.discard();
-        if (!entity.isRemoved()) {
+        // A being that has become this thing dies by the owner of the black hole.
+        if (!ConversionEvents.whileDamaged(entity, winner.source(BlackHoleRuntime.CORE), () -> {
+            entity.discard();
+            return entity.isRemoved();
+        })) {
             return false;
         }
         Vec3 hit = first == 0 ? flight.origin() : flight.origin().add(step.scale(first));

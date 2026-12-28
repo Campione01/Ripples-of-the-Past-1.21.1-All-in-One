@@ -1,0 +1,17 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "rotp_rokakaka:block/rokakaka_tree_lower"
+      }
+    },
+    {
+      "when": {
+        "has_branch": "true"
+      },
+      "apply": {
+        "model": "rotp_rokakaka:block/part/rokakaka_tree_lower_branch"
+      }
+    }
+  ]
+}

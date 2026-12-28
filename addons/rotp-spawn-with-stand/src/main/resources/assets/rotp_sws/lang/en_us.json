@@ -5,10 +5,8 @@
   "rotp_sws.configuration.section.rotp.sws.common.toml.title": "Spawn With Stand Settings",
   "rotp_sws.configuration.Stand Spawn Settings": "Stand Spawn",
   "rotp_sws.configuration.standChance": "Stand Chance",
-  "rotp_sws.configuration.standChance.tooltip": "Chance (0-100%%) to get a stand upon first joining a world (Default: 13.0)",
+  "rotp_sws.configuration.standChance.tooltip": "Percentage chance to receive a Stand when first joining a world.",
   "rotp_sws.configuration.useStandOrder": "Use Stand Order",
-  "rotp_sws.configuration.useStandOrder.tooltip": "If true, stands are given in the order specified in standOrder. If false, eligible stands are selected randomly.",
   "rotp_sws.configuration.standOrder": "Stand Order",
-  "rotp_sws.configuration.standOrder.tooltip": "Stand ids given in turn on first login.",
-  "rotp_sws.configuration.standOrder.hover": "For example jojo_ripples:the_world.\nWhen the list runs out: random.\nAn invalid entry uses up its turn; no other Stand is given."
+  "rotp_sws.configuration.standOrder.tooltip": "Stand IDs given in turn upon first joining a world."
 }

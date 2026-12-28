@@ -145,6 +145,7 @@ public final class ZipperPhasing {
     }
 
     private static boolean boundary(BlockGetter level, BlockPos cell, Direction direction) {
+        if (ZipperInGround.unavailable(level, cell)) return true;
         BlockState neighbour = level.getBlockState(cell);
         if (neighbour.getBlock() instanceof DoorBlock
                 || neighbour.getBlock() instanceof TrapDoorBlock
@@ -172,6 +173,7 @@ public final class ZipperPhasing {
     }
 
     private static boolean zipperFacing(BlockGetter level, BlockPos pos, Direction facing) {
+        if (ZipperInGround.unavailable(level, pos)) return false;
         return StickyFingersZipperBlock.faces(level.getBlockState(pos), facing);
     }
 

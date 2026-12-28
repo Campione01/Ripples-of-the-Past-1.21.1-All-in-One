@@ -14,6 +14,8 @@ public final class EchoesOnomatopoeiaMark {
     private int variant;
     private boolean triggered;
     private long nextTantan;
+    // master OnomatopoeiaAttachedEntity's EchoesWetTimer
+    private int slipTicks;
 
     public void set(UUID owner, EchoesOnomatopoeia word, int variant) {
         this.owner = owner;
@@ -21,6 +23,7 @@ public final class EchoesOnomatopoeiaMark {
         this.variant = variant;
         this.triggered = false;
         this.nextTantan = Long.MIN_VALUE;
+        this.slipTicks = 0;
     }
 
     @Nullable
@@ -51,5 +54,14 @@ public final class EchoesOnomatopoeiaMark {
 
     public void setNextTantan(long gameTime) {
         nextTantan = gameTime;
+    }
+
+    /** Ticks for which Shilu still keeps its player from sprinting. */
+    public int slipTicks() {
+        return slipTicks;
+    }
+
+    public void setSlipTicks(int ticks) {
+        slipTicks = ticks;
     }
 }

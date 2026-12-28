@@ -2,6 +2,7 @@ package rotp.addons.spicegirl.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -130,7 +131,7 @@ public final class SoftenAreaAbility
                 area.setCooldownOnUse(power);
             }
             HitResult hit = owner.pick(
-                    RAYCAST_RANGE, 0.0F, false);
+                    RAYCAST_RANGE * StandUserSize.stand(owner).rangeScale(), 0.0F, false);
             if (!(hit instanceof BlockHitResult blockHit)
                     || hit.getType() != HitResult.Type.BLOCK) {
                 return;

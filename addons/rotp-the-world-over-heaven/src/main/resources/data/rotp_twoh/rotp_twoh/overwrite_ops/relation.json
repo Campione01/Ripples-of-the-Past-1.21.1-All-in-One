@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "group": "will",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["mob"],
+  "beneficial": false,
+  "base_cost": 1,
+  "options": [
+    "owner.you",
+    "owner.other",
+    "owner.named",
+    "owner.nobody",
+    "grudge.never",
+    "grudge.other",
+    "grudge.named"
+  ],
+  "params": {"external_handler": "rotp_twoh:relation"},
+  "category": "living",
+  "realm_price": "bound"
+}

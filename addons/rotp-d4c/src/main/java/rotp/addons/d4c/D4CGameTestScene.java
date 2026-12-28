@@ -220,22 +220,6 @@ final class D4CGameTestScene implements AutoCloseable {
         }
     }
 
-    // the key of the first argument of each translatable message, "" where it has none or a plain one
-    List<String> firstArgumentKeys() {
-        List<String> found = new ArrayList<>();
-        for (Component message : actionBarMessages()) {
-            String key = "";
-            if (message.getContents() instanceof TranslatableContents translatable
-                    && translatable.getArgs().length > 0
-                    && translatable.getArgs()[0] instanceof Component argument
-                    && argument.getContents() instanceof TranslatableContents inner) {
-                key = inner.getKey();
-            }
-            found.add(key);
-        }
-        return found;
-    }
-
     private List<Component> actionBarMessages() {
         return connected != null
                 ? connected.actionBarMessages()

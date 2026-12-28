@@ -2,7 +2,6 @@ package rotp.addons.maidinheaven.compat.tlm.client;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.AbstractMaidContainerGui;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -10,10 +9,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.compat.tlm.MihBackpackMenu;
-import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.maidinheaven.network.MihBackpackFilterPayload;
 import rotp.addons.maidinheaven.ops.MihMaids;
-import rotp.addons.whitesnake.disc.StandDiscAuthorityData;
 import rotp.core.client.ui.utils.ScrollGrip;
 import rotp.core.client.ui.utils.ScrollPaging;
 import rotp.core.client.ui.utils.SearchQuery;
@@ -69,7 +66,6 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
     static final int MIN_THUMB = 10;
     /** Darker as TLM's task list shows a task she cannot take (TaskButton). */
     static final int LOCKED_SHADE = 0x80000000;
-    static final int EMPTY_TEXT = 0xFFE0CA9F;
     /** The equip mark: TLM's green for a task she can take, dark enough for the khaki row. */
     static final int EQUIP_MARK = 0xFF2E7D32;
     static final String EQUIP_GLYPH = "✔";
@@ -147,17 +143,14 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
             ItemStack disc = menu.shown(row);
             boolean present = !disc.isEmpty();
             boolean locked = present && menu.rowLocked(row);
-            Optional<StandDiscAuthorityData> bound = StandDiscAuthorityData.get(disc);
-            boolean boundElsewhere = bound.isPresent() && !bound.get().ownerId().equals(minecraft.player.getUUID());
             MihButton swap = swaps.get(row);
             swap.visible = present && !locked;
-            String refusal = MihPageRules.useRefusal(maidRefusalKey, ownerHasStand, boundElsewhere);
+            String refusal = MihPageRules.useRefusal(maidRefusalKey, ownerHasStand);
             swap.active = swap.visible && refusal == null;
             swap.setTooltip(Tooltip.create(Component.translatable(refusal != null ? refusal : KEY + "swap.tooltip")));
             MihButton take = takes.get(row);
             take.visible = present && !locked;
             take.active = take.visible;
-            take.setTooltip(Tooltip.create(Component.translatable(KEY + "take_out.tooltip")));
             MihButton front = fronts.get(row);
             front.visible = present && !locked && menu.rowCanPrioritize(row);
             front.active = front.visible;
@@ -321,11 +314,6 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
                 renderRow(graphics, row, disc, x, topPos + LIST_Y + row * ROW_HEIGHT, mouseX, mouseY);
             }
         }
-        if (menu.viewSize() == 0) {
-            Component empty = Component.translatable(KEY + (menu.total() == 0 ? "empty" : "no_match"));
-            MihUi.line(graphics, font, empty, x + 4, topPos + LIST_Y, x + ROW_WIDTH - 4,
-                    topPos + LIST_Y + ROW_HEIGHT * 2, EMPTY_TEXT, false, true);
-        }
         renderThumb(graphics, mouseX, mouseY);
         Component notice = MihUi.notice();
         if (notice != null) {
@@ -336,17 +324,8 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
         }
         if (menu.getCarried().isEmpty() && depositEmpty() && over(mouseX, mouseY, leftPos + DEPOSIT_X,
                 topPos + DEPOSIT_Y, MihUi.SLOT_SIZE, MihUi.SLOT_SIZE)) {
-            setTooltipForNextRenderPass(depositTooltip());
+            setTooltipForNextRenderPass(Component.translatable(KEY + "deposit"));
         }
-    }
-
-    /** What the slot takes, and for a Stand-less maid how she gets a Stand of her own. */
-    private Component depositTooltip() {
-        Component deposit = Component.translatable(KEY + "deposit");
-        if (MihMaids.hasStand(getMaid()) || !MihConfig.ownerGift()) {
-            return deposit;
-        }
-        return deposit.copy().append("\n").append(Component.translatable(KEY + "gift_hint").withStyle(ChatFormatting.GRAY));
     }
 
     private boolean depositEmpty() {
@@ -374,9 +353,6 @@ public final class MihBackpackScreen extends AbstractMaidContainerGui<MihBackpac
         }
         Component name = known ? MihUi.standName(stand, Component.empty())
                 : Component.translatable(KEY + "missing").withStyle(ChatFormatting.STRIKETHROUGH);
-        if (StandDiscAuthorityData.get(disc).isPresent()) {
-            name = Component.translatable(KEY + "bound_name", name);
-        }
         boolean locked = menu.rowLocked(row);
         boolean hovered = !locked && overRowName(row, mouseX, mouseY);
         boolean equips = menu.rowWillEquip(row);

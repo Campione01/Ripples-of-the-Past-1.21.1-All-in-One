@@ -1,0 +1,11 @@
+{
+  "values": [
+    "minecraft:generic_kill",
+    "minecraft:out_of_world",
+    "jojo_ripples:blood_gift",
+    {
+      "id": "rotp_tubularbells:internal_recoil",
+      "required": false
+    }
+  ]
+}

@@ -10,7 +10,7 @@ import net.minecraft.util.Mth;
 import rotp.addons.scarymonsters.kind.DinosaurKind;
 
 /**
- * What a dinosaur's client shows of the moments the server syncs (the server contracts, 2026-11-25): the seconds
+ * What a dinosaur's client shows of the moments the server syncs (the server contracts of 2026-11-25): the seconds
  * into a clip that started at a server game tick, the emerging source's shrinking copy and the tag its entity copy
  * loads, a ridden flyer's flight; and the rules of its clip controller (CONTROLLER-SPEC, R774 ANIM pilot).
  */
@@ -154,6 +154,22 @@ final class DinosaurPresentation {
         mixed = (mixed ^ mixed >>> 27) * 0x94D049BB133111EBL;
         mixed ^= mixed >>> 31;
         return Math.floorMod(mixed, (long) melee.bite() + melee.attack()) < melee.bite();
+    }
+
+    /** The look the model takes, in degrees: the head's yaw from the body's, the short way round. */
+    static float lookYaw(float bodyYaw, float headYaw) {
+        return Mth.wrapDegrees(headYaw - bodyYaw);
+    }
+
+    /** The full form's body is the player's box times this (DinosaurFormMorph). */
+    static final float FORM_SIZE = 1.7F;
+
+    /**
+     * The third-person camera behind a player in the dinosaur form, before the game shortens it at blocks: as far back
+     * as the form is larger, so the tail stays in front of it. The front view is left as it is.
+     */
+    static float formCameraDistance(float distance, boolean dinosaurForm, boolean flipped) {
+        return dinosaurForm && !flipped ? distance * FORM_SIZE : distance;
     }
 
     /** The weight of the clip fading in, this many ticks after the change: 0 at it, 1 after 0.15 s. */

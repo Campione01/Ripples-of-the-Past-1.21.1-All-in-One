@@ -6,6 +6,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
+import rotp.addons.twoh.overwrite.blockstate.BlockFact;
+import rotp.core.api.overwrite.OperationSchema;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,6 +16,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -36,7 +40,8 @@ public record OverwriteOperationDefinition(
         RealmPrice realmPrice,
         double openingCost,
         double costPerSecond,
-        boolean batch
+        boolean batch,
+        @Nullable OperationSchema externalSchema
 ) {
     private static final Set<String> FIELDS = Set.of(
             "enabled", "group", "handler", "kind", "wave", "targets", "beneficial", "base_cost", "magnitude",
@@ -47,6 +52,8 @@ public record OverwriteOperationDefinition(
             "attack", "break", "place", "use_item", "containers", "craft", "jump", "move", "stand");
     private static final Set<String> ATTRIBUTE_OPERATIONS = Set.of(
             "add_value", "add_multiplied_base", "add_multiplied_total");
+    /** Withering away, and the fall when the floating ends. */
+    private static final Set<String> DEADLY_EFFECTS = Set.of("minecraft:wither", "minecraft:levitation");
     private static final String DEFAULT_ABSOLUTE_ATTRIBUTE = "minecraft:generic.max_health";
     private static final String WORLD_EFFECT_TARGET = "world_effect";
 
@@ -64,10 +71,17 @@ public record OverwriteOperationDefinition(
     }
 
     public String nameKey() {
+        if (handler == Handler.EXTERNAL && params.has("presentation") && params.getAsJsonObject("presentation").has("name_key")) {
+            return params.getAsJsonObject("presentation").get("name_key").getAsString();
+        }
         return "overwrite.rotp_twoh.op." + id.getNamespace() + "." + id.getPath();
     }
 
     public String descriptionKey() {
+        if (handler == Handler.EXTERNAL && params.has("presentation")
+                && params.getAsJsonObject("presentation").has("description_key")) {
+            return params.getAsJsonObject("presentation").get("description_key").getAsString();
+        }
         return nameKey() + ".desc";
     }
 
@@ -82,14 +96,63 @@ public record OverwriteOperationDefinition(
         return option == null || option.isEmpty() ? defaultOption() : option;
     }
 
+    /**
+     * Whether an order of this operation names an option by its place in a list: its own options, or one that is not in
+     * its file (enchantments, a Stand's moves, slots). Both sides.
+     */
+    public boolean takesOption() {
+        return !options.isEmpty() || handler.dynamicOptions();
+    }
+
+    /** Whether this option costs its target its life, for which the Dark Dimension asks no less. */
+    public boolean isDeadly(String option) {
+        return handler == Handler.EFFECT && DEADLY_EFFECTS.contains(resolvedOption(option));
+    }
+
+    /** Whether he may choose in his arena that he pays the full price and this does not end with it by itself. Both sides. */
+    public boolean hasRealmSwitch(String option) {
+        return realmPrice == RealmPrice.BOUND && !isDeadly(option);
+    }
+
     public double defaultMagnitude() {
-        return magnitude == null ? 0 : magnitude.defaultValue();
+        if (magnitude != null) return magnitude.defaultValue();
+        if (externalSchema == null) return 0;
+        return externalSchema.modes().get(defaultOption()).magnitude().map(range ->
+                range.accepts(0) ? 0.0 : range.min()).orElse(0.0);
+    }
+
+    public ResourceLocation externalHandler() {
+        if (handler != Handler.EXTERNAL) throw new IllegalStateException("Not an external operation " + id);
+        return resourceId(readString(params.get("external_handler"), "external_handler"), "external_handler");
+    }
+
+    /** What of a block it writes: its options are words of that. Null for an operation that is not about how a block is. */
+    public @Nullable BlockFact blockFact() {
+        return handler == Handler.BLOCK_STATE ? BlockFact.of(options) : null;
+    }
+
+    /** A pack may describe the inputs, but cannot override the registered capabilities. */
+    OverwriteOperationDefinition bind(OperationSchema schema) {
+        if (externalSchema != null && !externalSchema.equals(schema)) {
+            throw new IllegalArgumentException("Operation schema differs from " + externalHandler());
+        }
+        var bound = new OverwriteOperationDefinition(id, enabled, group, handler, kind, wave, targets,
+                beneficial, baseCost, magnitude, options, shapes, params, voice, category, realmPrice,
+                openingCost, costPerSecond, batch, schema);
+        bound.validate();
+        return bound;
+    }
+
+    /** Whether its author sets how long it lasts, up to what his parts allow; without his word it lasts as long as it may. */
+    public boolean timed() {
+        return kind == Kind.PROCESS || handler == Handler.WILL_FORBID || handler == Handler.WILL_PACIFY
+                || handler == Handler.SEAL_ABILITY || handler == Handler.SEAL_ALL;
     }
 
     public double optionBaseCost(String option) {
         return switch (handler) {
             case EFFECT -> effect(resolvedOption(option)).get("base_cost").getAsDouble();
-            case WILL_FORBID -> {
+            case WILL_FORBID, EXTERNAL -> {
                 JsonObject costs = params.getAsJsonObject("option_costs");
                 String chosen = resolvedOption(option);
                 yield costs != null && costs.has(chosen) ? costs.get(chosen).getAsDouble() : baseCost;
@@ -99,6 +162,10 @@ public record OverwriteOperationDefinition(
     }
 
     public boolean isBeneficial(double value, String option) {
+        if (externalSchema != null) {
+            var mode = externalSchema.modes().get(resolvedOption(option));
+            return mode != null && mode.intent() == OperationSchema.Intent.BENEFICIAL;
+        }
         return switch (beneficial) {
             case YES -> true;
             case NO -> false;
@@ -143,6 +210,20 @@ public record OverwriteOperationDefinition(
                 : RegistryAttributes.Input.VALUE;
     }
 
+    /** What moving something from or to another body costs in souls, before its kind counts. */
+    public double beingBaseCost() {
+        return params.has("being_base_cost") ? params.get("being_base_cost").getAsDouble() : baseCost;
+    }
+
+    /**
+     * What every block of a patch but its dearest one costs in souls, before its hardness counts; that one costs the
+     * base cost. Empty: they all cost the base cost, and a patch the surcharge of the tuning.
+     */
+    public OptionalDouble furtherBlockBaseCost() {
+        return params.has("further_block_base_cost")
+                ? OptionalDouble.of(params.get("further_block_base_cost").getAsDouble()) : OptionalDouble.empty();
+    }
+
     public boolean fullRestore() {
         return handler == Handler.HEAL && params.has("full_restore") && params.get("full_restore").getAsBoolean();
     }
@@ -152,6 +233,12 @@ public record OverwriteOperationDefinition(
     }
 
     public boolean acceptsParameters(double value, String option, String shape) {
+        if (externalSchema != null) {
+            var mode = externalSchema.modes().get(resolvedOption(option));
+            return mode != null && (magnitude == null || magnitude.accepts(value))
+                    && (mode.magnitude().isPresent() ? mode.magnitude().get().accepts(value) : value == 0)
+                    && (shape == null || shape.isEmpty() || mode.shapes().contains(shape));
+        }
         // A world effect supplies its own alteration bounds at runtime.
         if (!Double.isFinite(value) || (magnitude == null ? value != 0 && handler != Handler.WORLD_EFFECT_ALTER
                 : !magnitude.accepts(value, handler.continuousValue()))) {
@@ -242,7 +329,9 @@ public record OverwriteOperationDefinition(
         RealmPrice realmDefault = handler.realmPrice(kind);
         RealmPrice realmPrice = json.has("realm_price")
                 ? enumValue(RealmPrice.class, readString(json.get("realm_price"), "realm_price")) : realmDefault;
-        if (realmPrice != RealmPrice.NONE && realmPrice != realmDefault) {
+        // What an add-on writes at once can have a way back all the same, and then it can end with the realm.
+        boolean goesBack = handler == Handler.EXTERNAL && realmPrice == RealmPrice.BOUND;
+        if (realmPrice != RealmPrice.NONE && realmPrice != realmDefault && !goesBack) {
             throw new IllegalArgumentException("realm_price can only be lowered to none for " + key(handler));
         }
         double opening = 0;
@@ -256,8 +345,14 @@ public record OverwriteOperationDefinition(
         }
 
         boolean batch = json.has("batch") && readBoolean(json.get("batch"), "batch");
+        OperationSchema schema = null;
+        if (handler == Handler.EXTERNAL && params.has("schema")) {
+            params = params.deepCopy();
+            schema = ExternalDefinitionSchema.read(id, kind, readObject(params.remove("schema"), "schema"));
+        }
         var definition = new OverwriteOperationDefinition(id, enabled, group, handler, kind, wave, targets,
-                beneficial, baseCost, magnitude, options, shapes, params, voice, category, realmPrice, opening, perSecond, batch);
+                beneficial, baseCost, magnitude, options, shapes, params, voice, category, realmPrice, opening,
+                perSecond, batch, schema);
         definition.validate();
         return definition;
     }
@@ -298,10 +393,10 @@ public record OverwriteOperationDefinition(
             throw new IllegalArgumentException("Invalid kind or option for " + key(handler));
         }
         if (beneficial == Beneficial.BY_SIGN && handler != Handler.ATTRIBUTE && handler != Handler.EFFECT
-                && handler != Handler.CURIOS_SLOTS && !handler.value()) {
+                && handler != Handler.CURIOS_SLOTS && handler != Handler.EXTERNAL && !handler.value()) {
             throw new IllegalArgumentException("beneficial by_sign needs an attribute, effect or value");
         }
-        if (!shapes.isEmpty() && !targets.contains(Target.BLOCK)) {
+        if (!shapes.isEmpty() && !targets.contains(Target.BLOCK) && handler != Handler.EXTERNAL) {
             throw new IllegalArgumentException("Shapes require a block target");
         }
         boolean targetsDeadArea = targets.contains(Target.DEAD);
@@ -322,7 +417,8 @@ public record OverwriteOperationDefinition(
             throw new IllegalArgumentException("Missing magnitude for " + key(handler));
         }
         if (magnitude != null && handler != Handler.ATTRIBUTE && handler != Handler.ATTR_SET
-                && handler != Handler.CURIOS_SLOTS && handler != Handler.SET_XP && magnitude.min() < 0) {
+                && handler != Handler.CURIOS_SLOTS && handler != Handler.SET_XP && handler != Handler.EXTERNAL
+                && magnitude.min() < 0) {
             throw new IllegalArgumentException("Unexpected negative magnitude for " + key(handler));
         }
 
@@ -332,9 +428,13 @@ public record OverwriteOperationDefinition(
             case ATTR_SET -> Set.of("good_directions", "attribute_input");
             case EFFECT -> Set.of("effects");
             case WILL_FORBID -> Set.of("option_costs");
+            case EXTERNAL -> ExternalDefinitionSchema.PARAMETERS;
             case POSITION -> Set.of("throw_base_cost");
             case NEGATE_ATTACKS -> Set.of("hit_base_cost", "hit_damage_factor", "stand_user_factor");
             case NEGATE_FIELD -> Set.of("magnitudes");
+            case CELL_TAKE, CELL_PUT -> Set.of("being_base_cost");
+            // A lock closes one container, whatever number of blocks that is.
+            case BLOCK_PROPERTY -> options.contains("lock") ? Set.of() : Set.of("further_block_base_cost");
             default -> Set.of();
         };
         onlyFields(params, allowedParams, "params");
@@ -396,11 +496,18 @@ public record OverwriteOperationDefinition(
                     }
                 }
             }
-            case WILL_FORBID -> {
+            case WILL_FORBID, EXTERNAL -> {
+                if (handler == Handler.EXTERNAL) ExternalDefinitionSchema.validate(this, params);
                 if (params.has("option_costs")) {
                     JsonObject costs = readObject(params.get("option_costs"), "option_costs");
                     onlyFields(costs, Set.copyOf(options), "option_costs");
                     costs.entrySet().forEach(entry -> nonnegative(entry.getValue(), "option_costs." + entry.getKey()));
+                }
+            }
+            case CELL_TAKE, CELL_PUT -> nonnegative(params.get("being_base_cost"), "being_base_cost");
+            case BLOCK_PROPERTY -> {
+                if (params.has("further_block_base_cost")) {
+                    nonnegative(params.get("further_block_base_cost"), "further_block_base_cost");
                 }
             }
             case NEGATE_FIELD -> {
@@ -443,7 +550,9 @@ public record OverwriteOperationDefinition(
         }
         json.add("options", writeList(options));
         json.add("shapes", writeList(shapes.stream().map(OverwriteOperationDefinition::key).toList()));
-        json.add("params", params.deepCopy());
+        JsonObject data = params.deepCopy();
+        if (externalSchema != null) data.add("schema", ExternalDefinitionSchema.write(externalSchema));
+        json.add("params", data);
         json.addProperty("voice", key(voice));
         json.addProperty("category", key(category));
         json.addProperty("realm_price", key(realmPrice));
@@ -456,19 +565,19 @@ public record OverwriteOperationDefinition(
 
     public enum Kind { EVENT, STATE, PROCESS }
     public enum Target {
-        SELF, LIVING, MOB, PLAYER, STAND_USER, BLOCK, EMPTY, ITEM_ENTITY, HELD_ITEM, PROJECTILE, OBJECT, AREA, DEAD, STAND;
+        SELF, LIVING, MOB, PLAYER, STAND_USER, BLOCK, EMPTY, ITEM_ENTITY, HELD_ITEM, PROJECTILE, OBJECT, AREA, DEAD, STAND, CELL;
 
         private boolean objectTarget() {
             return switch (this) {
-                case BLOCK, EMPTY, ITEM_ENTITY, HELD_ITEM, PROJECTILE, OBJECT -> true;
+                case BLOCK, EMPTY, ITEM_ENTITY, HELD_ITEM, PROJECTILE, OBJECT, CELL -> true;
                 default -> false;
             };
         }
     }
     public enum Category { LIVING, BLOCK, ITEM, FORM, WORLD }
     public enum RealmPrice { NONE, EVENT, BOUND }
-    public enum Voice { RELEASE, ERASE, NEGATE, REVIVE }
-    public enum Shape { SINGLE, VEIN, CUBE1, CUBE2, CUBE3 }
+    public enum Voice { RELEASE, ERASE, NEGATE, REVIVE, NONE }
+    public enum Shape { SINGLE, VEIN, CUBE1, CUBE2, CUBE3, SPHERE4, SPHERE8 }
 
     public enum Beneficial {
         YES, NO, BY_SIGN;
@@ -494,13 +603,14 @@ public record OverwriteOperationDefinition(
         PROJECTILE, NEGATE_ATTACKS, SET_HEALTH, ATTR_SET, SET_ABSORPTION, SET_FOOD, SET_SATURATION,
         SET_AIR, SET_XP, SET_FIRE, SET_FREEZE, FIST_ERASE, INFUSION, NEGATE_TARGET,
         ITEM_DURABILITY, ITEM_AURA, ITEM_MEAL, ITEM_NEVER_CONSUMED, TIME_FLOW, SEAL_ALL, STAND_ERASE, STAND_AWAKENING,
-        WORLD_EFFECT_CANCEL, WORLD_EFFECT_ALTER, CURIOS_SLOTS, GROWTH, INDIVIDUAL_TIME, CORPSE_INTERVENTION;
+        WORLD_EFFECT_CANCEL, WORLD_EFFECT_ALTER, CURIOS_SLOTS, GROWTH, INDIVIDUAL_TIME, CORPSE_INTERVENTION, EXTERNAL,
+        CELL_TAKE, CELL_PUT, BLOCK_STATE;
 
         public int firstWave() {
             return switch (this) {
                 case FORM, SEAL_ABILITY, BLOCK_PROPERTY, ITEM_REPAIR, ITEM_UNCURSE, ITEM_UNBREAKABLE,
                         ITEM_ENCHANT, ITEM_DURABILITY, ITEM_AURA, ITEM_MEAL, ITEM_NEVER_CONSUMED,
-                        PROJECTILE, NEGATE_ATTACKS, FIST_ERASE, TIME_FLOW -> 2;
+                        PROJECTILE, NEGATE_ATTACKS, FIST_ERASE, TIME_FLOW, EXTERNAL, CELL_TAKE, CELL_PUT, BLOCK_STATE -> 2;
                 case SEAL_ALL, STAND_ERASE, STAND_AWAKENING, WORLD_EFFECT_CANCEL, WORLD_EFFECT_ALTER -> 4;
                 default -> 1;
             };
@@ -551,6 +661,8 @@ public record OverwriteOperationDefinition(
                 case ATTR_SET -> kind == Kind.STATE && !options.isEmpty();
                 case CURIOS_SLOTS, INDIVIDUAL_TIME, CORPSE_INTERVENTION -> kind == Kind.STATE;
                 case GROWTH -> kind == Kind.EVENT && options.equals(List.of("adult", "baby"));
+                case EXTERNAL -> kind == Kind.EVENT || kind == Kind.STATE;
+                case BLOCK_STATE -> kind == Kind.EVENT && BlockFact.of(options) != null;
                 case UNDYING, ATTRIBUTE, WILL_ALLY, WILL_PACIFY, WILL_ENRAGE, WILL_STOP, INFUSION ->
                         kind == Kind.STATE && options.isEmpty();
                 case NEGATE_ATTACKS, FIST_ERASE -> kind == Kind.PROCESS && options.isEmpty();
@@ -560,10 +672,9 @@ public record OverwriteOperationDefinition(
 
         private RealmPrice realmPrice(Kind kind) {
             return switch (this) {
-                case ERASE, REVIVE, BLOCK_PROPERTY, ITEM_REPAIR, ITEM_UNCURSE, ITEM_UNBREAKABLE, ITEM_ENCHANT,
-                        ITEM_DURABILITY, ITEM_AURA, ITEM_MEAL, ITEM_NEVER_CONSUMED, STAND_ERASE,
-                        WORLD_EFFECT_CANCEL, WORLD_EFFECT_ALTER -> RealmPrice.NONE;
-                case FORM -> RealmPrice.BOUND;
+                case ERASE, REVIVE, STAND_ERASE, WORLD_EFFECT_CANCEL, WORLD_EFFECT_ALTER -> RealmPrice.NONE;
+                case FORM, BLOCK_STATE, ITEM_ENCHANT, ITEM_DURABILITY, ITEM_UNBREAKABLE, ITEM_AURA, ITEM_MEAL,
+                        ITEM_NEVER_CONSUMED, CELL_TAKE, CELL_PUT -> RealmPrice.BOUND;
                 default -> kind == Kind.STATE ? RealmPrice.BOUND : RealmPrice.EVENT;
             };
         }
@@ -626,7 +737,7 @@ public record OverwriteOperationDefinition(
         return value.getAsBoolean();
     }
 
-    private static String readString(JsonElement value, String field) {
+    static String readString(JsonElement value, String field) {
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()
                 || value.getAsString().isBlank()) {
             throw new IllegalArgumentException("Expected a nonempty string for " + field);
@@ -634,7 +745,7 @@ public record OverwriteOperationDefinition(
         return value.getAsString();
     }
 
-    private static double number(JsonElement value, String field) {
+    static double number(JsonElement value, String field) {
         if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()
                 || !Double.isFinite(value.getAsDouble())) {
             throw new IllegalArgumentException("Expected a finite number for " + field);
@@ -642,7 +753,7 @@ public record OverwriteOperationDefinition(
         return value.getAsDouble();
     }
 
-    private static int wholeNumber(JsonElement value, String field) {
+    static int wholeNumber(JsonElement value, String field) {
         number(value, field);
         try {
             return value.getAsBigDecimal().intValueExact();
@@ -668,11 +779,11 @@ public record OverwriteOperationDefinition(
         }
     }
 
-    private static <T> List<T> optionalList(JsonObject json, String field, Function<String, T> parser) {
+    static <T> List<T> optionalList(JsonObject json, String field, Function<String, T> parser) {
         return json.has(field) ? readList(json.get(field), field, parser) : List.of();
     }
 
-    private static <T> List<T> readList(JsonElement value, String field, Function<String, T> parser) {
+    static <T> List<T> readList(JsonElement value, String field, Function<String, T> parser) {
         if (value == null || !value.isJsonArray()) {
             throw new IllegalArgumentException("Expected an array for " + field);
         }
@@ -686,7 +797,7 @@ public record OverwriteOperationDefinition(
         return List.copyOf(result);
     }
 
-    private static JsonArray writeList(List<String> list) {
+    static JsonArray writeList(List<String> list) {
         JsonArray array = new JsonArray();
         list.forEach(array::add);
         return array;
@@ -700,7 +811,7 @@ public record OverwriteOperationDefinition(
         return id;
     }
 
-    private static <E extends Enum<E>> E enumValue(Class<E> type, String name) {
+    static <E extends Enum<E>> E enumValue(Class<E> type, String name) {
         try {
             return Enum.valueOf(type, name.toUpperCase(Locale.ROOT));
         }

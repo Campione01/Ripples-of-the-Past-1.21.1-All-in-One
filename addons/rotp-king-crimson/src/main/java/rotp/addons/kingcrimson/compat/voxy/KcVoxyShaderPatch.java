@@ -232,9 +232,13 @@ public final class KcVoxyShaderPatch {
 
             """;
 
+    // The quad as the vertex stage hands it to Voxy's setup: Voxy's own read from its buffer, or what another mod has read and
+    // unpacked, with pos, on the line before (VSS). The blocks above take the same one, never the buffer's.
+    private static final Pattern QUAD_SETUP =
+            Pattern.compile("setupQuad\\(quad, ([^;\\n]+), pos, \\(gl_VertexID&3\\) == 1\\);");
+
     // Before Voxy's own corner setup: an instance with no plate of its own, or a quad under the ground, stops there.
     private static final String VERT_EARLY = """
-            kcSetup(quadData[uint(gl_VertexID)>>2], pos);
             #ifndef USE_NV_JANK
                 if (kcActive != 0u && kcId == KC_NONE) {
                     gl_Position = vec4(0.0);
@@ -398,25 +402,47 @@ public final class KcVoxyShaderPatch {
                     }
                     """;
 
-    private record Edit(String anchor, UnaryOperator<String> replace) {
+    /** @param shape null for an anchor that is its own text; else what it looks like, and the anchor only names it in a report */
+    private record Edit(String anchor, Pattern shape, UnaryOperator<String> replace) {
         private static Edit before(String anchor, String text) {
-            return new Edit(anchor, found -> text + found);
+            return new Edit(anchor, null, found -> text + found);
         }
 
         private static Edit after(String anchor, String text) {
-            return new Edit(anchor, found -> found + text);
+            return new Edit(anchor, null, found -> found + text);
         }
 
         private static Edit with(String anchor, String text) {
-            return new Edit(anchor, found -> text);
+            return new Edit(anchor, null, found -> text);
         }
+
+        private int count(String text) {
+            return shape == null ? occurrences(text, anchor) : (int) shape.matcher(text).results().count();
+        }
+
+        /** The anchor as it stands in this text, where a shape occurs once; null where it does not occur. */
+        private String in(String text) {
+            if (shape == null) {
+                return anchor;
+            }
+            Matcher found = shape.matcher(text);
+            return found.find() ? found.group() : null;
+        }
+    }
+
+    private static String beforeQuadSetup(String found) {
+        Matcher setup = QUAD_SETUP.matcher(found);
+        if (!setup.matches()) {
+            throw new IllegalArgumentException(found);
+        }
+        return "kcSetup(" + setup.group(1) + ", pos);\n" + VERT_EARLY + found;
     }
 
     private static final Map<String, List<Edit>> EDITS = Map.of(
             VERT, List.of(
                     Edit.before("vec4 getQuadCornerPos(in QuadData quad, uint cornerId) {", VERT_BLOCK),
                     Edit.with("vec4 pos = MVP * vec4(point, 1.0f);", "vec4 pos = MVP * vec4(kcMove(point), 1.0f);"),
-                    Edit.before("setupQuad(quad, quadData[uint(gl_VertexID)>>2], pos, (gl_VertexID&3) == 1);", VERT_EARLY)),
+                    new Edit("setupQuad(quad, <quad>, pos, (gl_VertexID&3) == 1);", QUAD_SETUP, KcVoxyShaderPatch::beforeQuadSetup)),
             FRAG, List.of(
                     Edit.before("void main() {", FRAG_BLOCK),
                     Edit.after("void main() {", FRAG_MAIN),
@@ -452,6 +478,10 @@ public final class KcVoxyShaderPatch {
                     "ivec3 ipos = extractPosition(meta);"),
             TRAVERSAL, List.of("bool testPlane(vec4 plane, vec3 base, float size) {"));
 
+    // What the blocks above declare for themselves: the buffer bindings, and the varyings 8 to 15.
+    private static final Pattern TAKEN =
+            Pattern.compile("(?:\\bbinding\\s*=\\s*|BINDING\\s+)1[34]\\b|\\blocation\\s*=\\s*(?:[89]|1[0-5])\\b");
+
     private static volatile Decision decision;
     private static final ThreadLocal<Boolean> VERIFYING = ThreadLocal.withInitial(() -> false);
     private static volatile UnaryOperator<String> parser;
@@ -478,13 +508,13 @@ public final class KcVoxyShaderPatch {
         return count;
     }
 
-    /** The first anchor that does not fit, or null. */
+    /** The first place in Voxy's text that does not fit the patch, or null. */
     static String firstMismatch(String path, String source) {
         if (source == null) {
             return path + ": no shader text";
         }
         for (Edit edit : EDITS.get(path)) {
-            int count = occurrences(source, edit.anchor());
+            int count = edit.count(source);
             if (count != 1) {
                 return path + ": anchor occurs " + count + " times: " + edit.anchor();
             }
@@ -494,7 +524,8 @@ public final class KcVoxyShaderPatch {
                 return path + ": needed text absent: " + need;
             }
         }
-        return null;
+        Matcher taken = TAKEN.matcher(source);
+        return taken.find() ? path + ": Voxy uses what the patch declares: " + taken.group() : null;
     }
 
     /** Voxy's own text back from a source that holds one of the patches, or null if it holds none. */
@@ -512,12 +543,16 @@ public final class KcVoxyShaderPatch {
         String out = text;
         for (int i = edits.size() - 1; i >= 0; i--) {
             Edit edit = edits.get(i);
-            String placed = edit.replace().apply(edit.anchor());
+            String anchor = edit.in(out);
+            if (anchor == null) {
+                return null;
+            }
+            String placed = edit.replace().apply(anchor);
             if (occurrences(out, placed) != 1) {
                 return null;
             }
             int at = out.indexOf(placed);
-            out = out.substring(0, at) + edit.anchor() + out.substring(at + placed.length());
+            out = out.substring(0, at) + anchor + out.substring(at + placed.length());
         }
         return out;
     }
@@ -531,8 +566,9 @@ public final class KcVoxyShaderPatch {
     static String patch(String path, String source) {
         String text = source;
         for (Edit edit : EDITS.get(path)) {
-            int at = text.indexOf(edit.anchor());
-            text = text.substring(0, at) + edit.replace().apply(edit.anchor()) + text.substring(at + edit.anchor().length());
+            String anchor = edit.in(text);
+            int at = text.indexOf(anchor);
+            text = text.substring(0, at) + edit.replace().apply(anchor) + text.substring(at + anchor.length());
         }
         return text;
     }

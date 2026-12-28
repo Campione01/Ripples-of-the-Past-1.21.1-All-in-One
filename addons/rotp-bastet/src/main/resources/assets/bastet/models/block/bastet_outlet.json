@@ -1,8 +1,8 @@
 {
   "parent": "block/block",
   "textures": {
-    "particle": "bastet:block/bastet_outlet",
-    "0": "bastet:block/bastet_outlet"
+    "particle": "minecraft:block/iron_block",
+    "0": "minecraft:block/iron_block"
   },
   "elements": [
     {

@@ -102,6 +102,11 @@ public final class RealDissolve {
         return new double[] {-hw, 0.3 * h, -hd, hw, 1.54 * h, hd};
     }
 
+    /** Whether an eye at (x, y, z) from the feet is in that box, where the shimmer would bend all it sees. */
+    public static boolean inside(double[] box, double x, double y, double z) {
+        return x > box[0] && x < box[3] && y > box[1] && y < box[4] && z > box[2] && z < box[5];
+    }
+
     /** Where the warm light sits: 0.41 h up, 0.4 block from the feet toward the eye (level). */
     public static double[] warmLight(double fx, double fy, double fz, float h, double eyeX, double eyeZ) {
         double dx = eyeX - fx;

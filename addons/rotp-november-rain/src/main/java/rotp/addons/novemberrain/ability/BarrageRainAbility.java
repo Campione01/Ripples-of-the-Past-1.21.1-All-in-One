@@ -43,18 +43,19 @@ public final class BarrageRainAbility extends NovemberRainStandAbility {
         float staminaPercent = userPower != null && userPower.getMaxStamina() > 0
                 ? userPower.getStamina() / userPower.getMaxStamina() : 0.0F;
         float finalDamage = 0.0F + MAX_DAMAGE * staminaPercent;
-        Vec3 look = user.getLookAngle();
+        Vec3 look = stand.isManuallyControlled() ? stand.getLookAngle() : user.getLookAngle();
         Vec3 backPush = look.normalize().scale(-PUSH_STRENGTH);
         user.setDeltaMovement(user.getDeltaMovement().add(backPush.x, UPWARD_STRENGTH, backPush.z));
         user.hasImpulse = true;
         user.hurtMarked = true;
 
+        float body = stand.getScale();
         for (int i = 0; i < DROPS; i++) {
             RainDropEntity raindrop = new RainDropEntity(level, user);
             raindrop.setDamage(finalDamage);
-            double x = stand.getX() + (level.random.nextDouble() - 0.5D) * 1.2D;
-            double y = stand.getY() + 1.6D + level.random.nextDouble() * 0.5D;
-            double z = stand.getZ() + (level.random.nextDouble() - 0.5D) * 1.2D;
+            double x = stand.getX() + (level.random.nextDouble() - 0.5D) * 1.2D * body;
+            double y = stand.getY() + (1.6D + level.random.nextDouble() * 0.5D) * body;
+            double z = stand.getZ() + (level.random.nextDouble() - 0.5D) * 1.2D * body;
             raindrop.setPos(x, y, z);
             raindrop.shoot(look.x, look.y, look.z, DROP_VELOCITY, DROP_INACCURACY);
             level.addFreshEntity(raindrop);

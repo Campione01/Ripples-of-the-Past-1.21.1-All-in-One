@@ -3,7 +3,7 @@ package com.cheaptrick.addon.util;
 import com.cheaptrick.addon.CheapTrickAddon;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 
@@ -13,7 +13,7 @@ public final class CheapTrickDamage {
 
     private CheapTrickDamage() {}
 
-    public static void kill(ServerPlayer victim) {
+    public static void kill(LivingEntity victim) {
         if (!victim.isAlive()) {
             return;
         }

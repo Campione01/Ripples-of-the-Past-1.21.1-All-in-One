@@ -47,6 +47,7 @@ import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohCreatureTestFixtures;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition;
@@ -219,7 +220,7 @@ public final class TwohLivingOverwriteGameTests {
     public static void o11StandingRecordsSurviveReloadTimeMilkAndNullification(GameTestHelper helper) {
         try (TestPlayer author = new TestPlayer(helper); TestPlayer negator = new TestPlayer(helper)) {
             equipCorpsePart(helper, author, "heart");
-            var wolf = helper.spawn(EntityType.WOLF, new BlockPos(2, 1, 2));
+            var wolf = TwohCreatureTestFixtures.spawnWithoutChanceStand(() -> helper.spawn(EntityType.WOLF, new BlockPos(2, 1, 2)));
             float max = wolf.getMaxHealth();
             require(helper, apply(author, wolf, "attr/max_health", "", 100), "max health");
             require(helper, apply(author, wolf, "effect_hostile", "minecraft:weakness", 1), "standing weakness");
@@ -326,6 +327,7 @@ public final class TwohLivingOverwriteGameTests {
             require(helper, apply(author, target, "harm", "", 40), "capped player harm");
             helper.assertTrue(target.getHealth() == 20, "Half-health cap did not reduce harm to 20");
 
+            completeAscension(helper, author);
             TwohConfig.ALLOW_PLAYER_ERASE.set(false);
             helper.assertTrue(!valid(author, target, "erase", "", 0), "Erase ignored the player option");
             server.setPvpAllowed(false);
@@ -365,6 +367,7 @@ public final class TwohLivingOverwriteGameTests {
         try (TestPlayer author = new TestPlayer(helper)) {
             var zombie = helper.spawn(EntityType.ZOMBIE, new BlockPos(2, 1, 2));
             zombie.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            completeAscension(helper, author);
             long souls = TwohSoulEnergy.get(author);
             boolean[] emitted = {false, false, false};
             Consumer<LivingDropsEvent> loot = event -> {
@@ -435,10 +438,16 @@ public final class TwohLivingOverwriteGameTests {
             helper.assertTrue(PlayerOperationPolicies.intercept(original, PlayerOperation.MENU_OPEN_STANDARD)
                     && !PlayerOperationPolicies.intercept(original, PlayerOperation.CRAFT_RESULT_TAKE),
                     "The prohibition denied the wrong player operations");
-            require(helper, apply(author, original, "will_forbid", "move", 0), "rewrite the prohibition");
-            helper.assertTrue(!PlayerOperationPolicies.intercept(original, PlayerOperation.MENU_OPEN_STANDARD)
+            helper.assertTrue(!valid(author, original, "will_forbid", "move", 0), "A second prohibition is no second record");
+            TwohConfig.MAX_OVERWRITES_PER_TARGET.set(2);
+            TwohConfig.MAX_OVERWRITES_PER_AUTHOR.set(2);
+            require(helper, apply(author, original, "will_forbid", "move", 0), "forbid moving as well");
+            helper.assertTrue(PlayerOperationPolicies.intercept(original, PlayerOperation.MENU_OPEN_STANDARD)
                     && original.getAttributeValue(Attributes.MOVEMENT_SPEED) == 0
-                    && original.getAttributeValue(Attributes.JUMP_STRENGTH) == 0, "Move forbiddance stacked or missed an attribute");
+                    && original.getAttributeValue(Attributes.JUMP_STRENGTH) == 0, "One prohibition ended the other or missed an attribute");
+            OverwriteStates.restore(original, state(original, "will_forbid").id());
+            helper.assertTrue(!PlayerOperationPolicies.intercept(original, PlayerOperation.MENU_OPEN_STANDARD)
+                    && original.getAttributeValue(Attributes.MOVEMENT_SPEED) == 0, "The undo took the wrong prohibition");
             OverwriteStates.restore(original, state(original, "will_forbid").id());
             helper.succeed();
         }
@@ -472,9 +481,15 @@ public final class TwohLivingOverwriteGameTests {
             try {
                 author.addEffect(new MobEffectInstance(MobEffects.POISON, 200));
                 require(helper, apply(author, author, "negate_self", "", 0), "self-negation");
+                var zombie = EntityType.ZOMBIE.create(helper.getLevel());
+                zombie.setPos(author.position());
+                zombie.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200));
+                helper.assertTrue(helper.getLevel().addFreshEntity(zombie), "Could not spawn what the field takes from");
                 require(helper, apply(author, author, "negate_field", "", 8), "field negation");
-                helper.assertTrue(!author.hasEffect(MobEffects.POISON) && observed.get("negate_self") == 1.5
-                        && observed.get("negate_field") == 8, "Negation missed cleansing or the core nullification radius");
+                helper.assertTrue(!author.hasEffect(MobEffects.POISON) && !zombie.hasEffect(MobEffects.MOVEMENT_SPEED)
+                        && observed.get("negate_self") == 1.5 && observed.get("negate_field") == 8,
+                        "Negation missed cleansing or the core nullification radius");
+                zombie.discard();
             }
             finally {
                 NeoForge.EVENT_BUS.unregister(witness);
@@ -484,6 +499,13 @@ public final class TwohLivingOverwriteGameTests {
         finally {
             server.setPvpAllowed(pvp);
         }
+    }
+
+    private static void completeAscension(GameTestHelper helper, ServerPlayer author) {
+        if (!TheWorldOverHeavenAddon.isTwoh(author)) {
+            PowerClass.STAND.attachGet(author).setStand(TheWorldOverHeavenAddon.TWOH.get());
+        }
+        helper.assertTrue(TwohSoulEnergy.grantAscension(author), "The erasure fixture needs a completed Ascension");
     }
 
     private static void equipCorpsePart(GameTestHelper helper, ServerPlayer author, String... names) {

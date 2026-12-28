@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.customobjects.RoadRollerEntity;
 import rotp.core.customobjects.entity_projectile.BladeHatEntity;
@@ -827,7 +828,12 @@ public final class KraftWorkGameTests {
                 target.setNoAi(original);
                 target.addEffect(new MobEffectInstance(KraftWorkAddon.LOCKED_MAIN_HAND, 40));
                 KraftWorkAddon.LOCKED_MAIN_HAND.get().applyEffectTick(target, 0);
+                helper.assertTrue(!LivingHandUseBlockers.canUseHand(target, InteractionHand.MAIN_HAND)
+                                && LivingHandUseBlockers.canUseHand(target, InteractionHand.OFF_HAND),
+                        "A gun must not fire from the locked hand, and only from the other.");
                 target.addEffect(new MobEffectInstance(KraftWorkAddon.LOCKED_OFF_HAND, 40));
+                helper.assertTrue(!LivingHandUseBlockers.canUseHand(target, InteractionHand.OFF_HAND),
+                        "A gun can be fired from the locked off hand.");
                 KraftWorkGameEvents.onEffectExpired(new MobEffectEvent.Expired(
                         target, target.getEffect(KraftWorkAddon.LOCKED_MAIN_HAND)));
                 KraftWorkLockService.postTick(target);
@@ -1023,6 +1029,39 @@ public final class KraftWorkGameTests {
         owner.connection.disconnect(Component.literal(
                 "Kraft Work release-near GameTest complete"));
         helper.succeed();
+    }
+
+    // A lock takes and holds within 15 blocks at size 1; the user's body
+    // size scales it.
+    @GameTest(template = "empty", timeoutTicks = 20)
+    public static void aLockReachesByTheUsersBodySize(
+            GameTestHelper helper) {
+        TestContext context =
+                prepareKraftWork(helper, "kw-lock-size");
+        ServerPlayer owner = context.owner();
+        for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+            owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+            boolean near = locksSnowball(helper, owner, 12.5D);
+            boolean far = locksSnowball(helper, owner, 18.0D);
+            helper.assertTrue(
+                    near == (size >= 1.0D) && far == (size > 1.0D),
+                    "At size " + size + " a snowball 12.5 blocks up was"
+                            + " locked: " + near + ", 18 blocks up: " + far);
+        }
+        context.stand().discard();
+        owner.connection.disconnect(Component.literal(
+                "Kraft Work lock size GameTest complete"));
+        helper.succeed();
+    }
+
+    private static boolean locksSnowball(
+            GameTestHelper helper, ServerPlayer owner, double up) {
+        Snowball snowball = new Snowball(helper.getLevel(),
+                owner.getX(), owner.getY() + up, owner.getZ());
+        helper.getLevel().addFreshEntity(snowball);
+        boolean locked = KraftWorkLockService.lockWhole(owner, snowball);
+        snowball.discard();
+        return locked;
     }
 
     private static Snowball lockedSnowball(
@@ -3845,11 +3884,22 @@ public final class KraftWorkGameTests {
     public static void placeProjectileFiresOnAnEmptyBar(
             GameTestHelper helper) {
         TestContext context = prepareEmptyBar(helper, "kw-place-empty");
+        Ability ability = context.power().getAbility(
+                KraftWorkAddon.PLACE_PROJECTILE);
+        // 1.16 KraftWorkPlaceProjectile (:179-182)
+        Component refused = ability.checkSpecificConditions(
+                context.power()).getWarning();
+        helper.assertTrue(
+                refused != null
+                        && refused.getContents()
+                                instanceof TranslatableContents said
+                        && said.getKey().equals(
+                                "jojo.message.action_condition.item_offhand"),
+                "Place Projectile did not say that the off hand is "
+                        + "empty: " + refused);
         context.owner().setItemSlot(
                 EquipmentSlot.OFFHAND,
                 new ItemStack(Items.COBBLESTONE));
-        Ability ability = context.power().getAbility(
-                KraftWorkAddon.PLACE_PROJECTILE);
         helper.assertTrue(
                 ability instanceof KraftWorkActionAbility
                         && AbilityInput.withConditionCheck(

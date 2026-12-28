@@ -7,10 +7,12 @@ import javax.annotation.Nullable;
 import rotp.addons.kraftwork.KraftWorkAddon;
 import rotp.addons.kraftwork.KraftWorkSpec;
 import rotp.addons.kraftwork.state.KraftWorkLockService;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -78,9 +80,10 @@ public final class KraftWorkBlockMarkerEntity extends Entity {
     // 1.16 KWBlockEntity kept a block lock only while its user stood within
     // sqrt(140), about 11.8 blocks, feet to the marker's bottom centre.
     public static boolean withinLockRange(
-            Entity owner, BlockPos blockPos) {
+            LivingEntity owner, BlockPos blockPos) {
         return owner.distanceToSqr(Vec3.atBottomCenterOf(blockPos))
-                <= KraftWorkSpec.BLOCK_MARKER_RANGE_SQR;
+                <= KraftWorkSpec.BLOCK_MARKER_RANGE_SQR
+                        * Mth.square(StandUserSize.stand(owner).rangeScale());
     }
 
     @Override

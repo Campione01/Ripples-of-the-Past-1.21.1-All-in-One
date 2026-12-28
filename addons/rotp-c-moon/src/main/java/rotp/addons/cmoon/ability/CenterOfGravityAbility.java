@@ -2,6 +2,7 @@ package rotp.addons.cmoon.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.stand.WorldEffects.Bounds;
 import rotp.core.api.stand.WorldEffects.Effect;
 import rotp.core.api.stand.WorldEffects.Magnitude;
@@ -215,7 +216,7 @@ public final class CenterOfGravityAbility
             for (LivingEntity target
                     : server.getEntitiesOfClass(
                             LivingEntity.class,
-                            user.getBoundingBox().inflate(RADIUS),
+                            user.getBoundingBox().inflate(RADIUS * StandUserSize.stand(user).moveSizeScale()),
                             entity -> entity != user
                                     && entity != stand
                                     && !(entity

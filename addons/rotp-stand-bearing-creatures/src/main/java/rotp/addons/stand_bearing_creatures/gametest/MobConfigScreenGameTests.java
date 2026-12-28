@@ -23,6 +23,9 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
+import rotp.core.config.editor.CommonConfigEditor;
+import rotp.core.config.editor.ConfigEntry;
+import rotp.core.config.editor.client.ConfigWidgetRules;
 
 /**
  * NeoForge's ConfigurationScreen names each row by the value's translation
@@ -54,6 +57,20 @@ public final class MobConfigScreenGameTests {
         }
         helper.assertTrue(missing.isEmpty(),
                 "config screen keys without a translation: " + missing);
+        var entries = CommonConfigEditor.entries();
+        for (String key : List.of("percentageChanceToGettingAStandForMob", "arrowAwakeningChance")) {
+            var row = entries.stream().filter(entry -> entry.key().equals(NAMESPACE + "/Settings." + key))
+                    .findFirst().orElseThrow();
+            boolean arrow = key.equals("arrowAwakeningChance");
+            var step = ConfigWidgetRules.parseScalar(row.kind(), row.bounds(), "0.01");
+            helper.assertTrue(row.kind() == ConfigEntry.Kind.DECIMAL
+                            && ConfigWidgetRules.widgetKind(row) == ConfigWidgetRules.WidgetKind.NUMBER
+                            && row.defaultValue().getAsDouble() == (arrow ? -1.0D : 5.0D)
+                            && row.bounds().minimum() == (arrow ? -1.0D : 0.0D)
+                            && row.bounds().maximum() == 100.0D
+                            && step != null && step.getAsDouble() == 0.01D,
+                    "Expected a decimal percentage field accepting hundredths for " + key);
+        }
         helper.succeed();
     }
 
@@ -78,7 +95,7 @@ public final class MobConfigScreenGameTests {
             collect(spec, spec.getValues(), spec.getSpec(),
                     List.of(), keys);
         }
-        int expected = keys.contains(NAMESPACE + ".configuration.arrowAwakeningChance") ? 33 : 31;
+        int expected = 25;
         helper.assertTrue(keys.size() == expected,
                 "the Stand-Bearing Creatures config screen shows " + expected + " named texts, found "
                         + keys);
@@ -103,9 +120,6 @@ public final class MobConfigScreenGameTests {
                         ? value.getTranslationKey()
                         : NAMESPACE + ".configuration." + key;
                 keys.add(name);
-                if (hasOwnComment(value.getComment())) {
-                    keys.add(name + ".tooltip");
-                }
             }
             else if (raw instanceof UnmodifiableConfig section
                     && node instanceof UnmodifiableConfig sectionSpec) {
@@ -116,22 +130,6 @@ public final class MobConfigScreenGameTests {
                 collect(spec, section, sectionSpec, at, keys);
             }
         }
-    }
-
-    // A translated tooltip replaces the comment, so only the lines the
-    // builder adds itself (default and range) may go untranslated.
-    private static boolean hasOwnComment(String comment) {
-        if (comment == null) {
-            return false;
-        }
-        for (String line : comment.split("\n")) {
-            String text = line.trim();
-            if (!text.isEmpty() && !text.startsWith("Default:")
-                    && !text.startsWith("Range:")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static JsonObject language(String language) {

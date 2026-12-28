@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.HitResultUtil;
@@ -69,11 +70,13 @@ public final class JumpingJackFlashService {
         if (stand == null) {
             return;
         }
+        double range = SNOWBALL_TARGET_RANGE
+                * StandUserSize.stand(player).rangeScale();
         ActionTarget aimed = HitResultUtil.clip(
                 player.getEyePosition(),
                 player.getLookAngle(),
-                SNOWBALL_TARGET_RANGE,
-                SNOWBALL_TARGET_RANGE,
+                range,
+                range,
                 player.level(),
                 entity -> entity instanceof LivingEntity living
                         && living.isAlive()

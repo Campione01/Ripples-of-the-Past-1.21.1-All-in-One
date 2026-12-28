@@ -65,6 +65,7 @@ import rotp.addons.stand_bearing_creatures.gametest.TemplateChunkLayout;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.ComboManager;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.ComboStep;
 import rotp.addons.stand_bearing_creatures.mechanics.combo.PowerComboData;
+import rotp.addons.stand_bearing_creatures.gametest.MobStandPoolGameTests;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 
 @GameTestHolder(MobsWithPowersAddon.MOD_ID)
@@ -828,7 +829,7 @@ public final class MobPressConditionGameTests {
         level.addFreshEntity(mob);
         level.addFreshEntity(cow);
         helper.assertTrue(MobPowerUtil.isEligibleMob(mob)
-                        && MobPowerUtil.grantStand(mob, ModStands.THE_WORLD.get(), true),
+                        && MobStandPoolGameTests.grantForTest(mob, ModStands.THE_WORLD.get()),
                 "Could not give the husk The World.");
         StandPower power = StandPower.get(mob);
         power.setResolveLevel(2);
@@ -933,7 +934,7 @@ public final class MobPressConditionGameTests {
         level.addFreshEntity(mob);
         level.addFreshEntity(cow);
         helper.assertTrue(MobPowerUtil.isEligibleMob(mob)
-                        && MobPowerUtil.grantStand(mob, ModStands.THE_WORLD.get(), true),
+                        && MobStandPoolGameTests.grantForTest(mob, ModStands.THE_WORLD.get()),
                 "Could not give the husk The World.");
         StandPower power = StandPower.get(mob);
         power.setResolveLevel(2);

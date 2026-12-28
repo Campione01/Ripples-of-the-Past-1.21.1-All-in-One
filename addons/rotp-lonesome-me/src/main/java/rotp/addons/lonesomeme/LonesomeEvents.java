@@ -2,6 +2,7 @@ package rotp.addons.lonesomeme;
 
 import java.util.function.Predicate;
 
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.neoforged.bus.api.EventPriority;
@@ -33,6 +34,12 @@ public final class LonesomeEvents {
 
     private static boolean cannotInteract(LivingEntity entity, Predicate<LivingEntity> armDispatch) {
         return cannotMove(entity) || RopeArmEntity.blocksBodyInteraction(entity) && !armDispatch.test(entity);
+    }
+
+    // While the arm is out no use of the body's own begins, so one that goes on in the arm's hand is the arm's.
+    static boolean cannotUseItem(LivingEntity entity, InteractionHand hand) {
+        return cannotInteract(entity, user -> hand == RopeArmEntity.HAND && (RopeArmEntity.allowsRemoteItemUse(user)
+                || user.isUsingItem() && user.getUsedItemHand() == hand));
     }
 
     @SubscribeEvent(priority = EventPriority.HIGH)

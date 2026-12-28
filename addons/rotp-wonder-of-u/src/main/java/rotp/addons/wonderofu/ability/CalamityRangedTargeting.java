@@ -3,6 +3,7 @@ package rotp.addons.wonderofu.ability;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.target.StandPrecisionRay;
@@ -116,11 +117,12 @@ final class CalamityRangedTargeting {
     // 1.16 precisionRayTrace(aiming, 100): friendly fire allowed
     private static Aim precisionTrace(
             Entity aiming, WonderOfUStandEntity stand, boolean wallsHide) {
+        double range = MAX_RANGE * StandUserSize.of(stand).rangeScale();
         ActionTarget target = StandPrecisionRay.trace(
-                aiming, stand, MAX_RANGE, 0.0D, true, wallsHide);
+                aiming, stand, range, 0.0D, true, wallsHide);
         Vec3 from = aiming.getEyePosition();
         Vec3 look = aiming.getLookAngle();
-        Vec3 rayEnd = from.add(look.normalize().scale(MAX_RANGE));
+        Vec3 rayEnd = from.add(look.normalize().scale(range));
         Vec3 location = switch (target.getType()) {
             case ENTITY -> target.getClipPos().orElse(from);
             case BLOCK -> HitResultUtil.clipBlocks(
@@ -131,7 +133,7 @@ final class CalamityRangedTargeting {
                             ClipContext.Fluid.NONE,
                             aiming),
                     aiming.level()).getLocation();
-            default -> from.add(look.scale(MAX_RANGE));
+            default -> from.add(look.scale(range));
         };
         return new Aim(target, location);
     }

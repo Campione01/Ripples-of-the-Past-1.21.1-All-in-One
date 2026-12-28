@@ -127,7 +127,7 @@ final class WeatherReportAim {
         ActionTarget[] closestWithPriority = new ActionTarget[4];
         int priority = 3;
         for (ActionTarget target : targets) {
-            Entity entity = target.getEntity();
+            Entity entity = target.getMainEntity();
             if (entity instanceof LivingEntity) {
                 if (entity instanceof Player || entity instanceof StandEntity) {
                     priority = 0;

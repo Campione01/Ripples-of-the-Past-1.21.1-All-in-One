@@ -1,0 +1,22 @@
+{
+  "action.kiss.kiss_punch": "Schlag",
+  "action.kiss.kiss_heavy_punch": "Schwerer Schlag",
+  "action.kiss.kiss_finisher_punch": "Finisher-Schlag",
+  "action.kiss.kiss_barrage": "Schlagsalve",
+  "action.kiss.kiss_block": "Blocken",
+  "action.kiss.kiss_sticker_place": "Sticker platzieren",
+  "action.kiss.kiss_sticker": "Sticker abfeuern",
+  "action.kiss.kiss_pull": "Ziehen",
+  "action.kiss.kiss_bomb": "Zerstören",
+  "kiss.ability.kiss_punch": "Schlag",
+  "kiss.ability.kiss_barrage": "Schlagsalve",
+  "kiss.ability.kiss_finisher_punch": "Finisher-Schlag",
+  "kiss.ability.kiss_heavy_punch": "Schwerer Schlag",
+  "kiss.ability.heavy_charged": "Geladener schwerer Schlag",
+  "kiss.ability.kiss_block": "Blocken",
+  "kiss.ability.kiss_sticker_place": "Sticker platzieren",
+  "kiss.ability.kiss_sticker": "Sticker abfeuern",
+  "kiss.ability.kiss_pull": "Ziehen",
+  "kiss.ability.kiss_bomb": "Zerstören",
+  "item.kiss.mob_head": "Kopf von %s"
+}

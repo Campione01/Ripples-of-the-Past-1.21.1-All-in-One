@@ -1,0 +1,7 @@
+{
+  "jojo_ripples.ability.time_resume": "Reanudar el tiempo",
+  "jojo_ripples.ability.time_stop": "\"Tiempo, ¡Detente!\" (%ss)",
+  "jojo_ripples.ability.time_stop_blink": "Movimiento rápido",
+  "jojo_ripples.skill.time_stop": "\"Tiempo, ¡Detente!\"",
+  "jojo_ripples.skill.time_stop.desc": "The World Over Heaven detiene el flujo del tiempo por un breve instante, permitiendo que solo tú actúes libremente mientras el tiempo está congelado."
+}

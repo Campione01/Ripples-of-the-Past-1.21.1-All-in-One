@@ -13,6 +13,7 @@ import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.buffdisc.DiscItem;
 import rotp.addons.whitesnake.buffdisc.EffectRegistry;
 import rotp.addons.whitesnake.network.InjectEffectPayload;
+import rotp.core.api.client.hud.HidesModHud;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -31,7 +32,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * a normal tooltip (PATCH1 clamped it to the button's own width and drew it off screen), and the background is the
  * lower-case buff.png the screen asks for (PATCH1 shipped Buff.png).
  */
-public final class InjectEffectScreen extends Screen {
+public final class InjectEffectScreen extends Screen implements HidesModHud {
     private static final ResourceLocation BG_TEXTURE =
             WhitesnakeAddon.id("textures/gui/buff.png");
     private static final int BUTTON_SIZE = 30;
@@ -274,16 +275,6 @@ public final class InjectEffectScreen extends Screen {
                     width / 2,
                     height / 2 + GRID_HEIGHT / 2 + 25,
                     0x888888);
-        }
-        if (filteredEffects.isEmpty()) {
-            graphics.drawCenteredString(
-                    font,
-                    Component.translatable(showFavoritesOnly
-                            ? "gui.rotp_whitesnake.inject_effect.no_favorites"
-                            : "gui.rotp_whitesnake.inject_effect.empty"),
-                    width / 2,
-                    height / 2,
-                    0xFF5555);
         }
     }
 

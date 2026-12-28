@@ -25,6 +25,8 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
@@ -341,6 +343,10 @@ final class RoomTestScene {
             move(player, pos);
         }
 
+        List<Packet<?>> trackingVoices() {
+            return connection.tracking;
+        }
+
         List<ViewStartPayload> starts(HighwayStarRoomEntity room) {
             return connection.views.stream().filter(ViewStartPayload.class::isInstance).map(ViewStartPayload.class::cast)
                     .filter(start -> room.getUUID().equals(start.roomId())).toList();
@@ -371,6 +377,7 @@ final class RoomTestScene {
 
     private static final class Recorder extends Connection {
         private final List<CustomPacketPayload> views = new ArrayList<>();
+        private final List<Packet<?>> tracking = new ArrayList<>();
 
         private Recorder() {
             super(PacketFlow.SERVERBOUND);
@@ -385,6 +392,10 @@ final class RoomTestScene {
         private void record(Packet<?> packet) {
             if (packet instanceof ClientboundBundlePacket bundle) {
                 bundle.subPackets().forEach(this::record);
+            }
+            else if (packet instanceof ClientboundSoundPacket sound && sound.getSound().value() == HighwayStarAddon.TRACKING_VOICE.get()
+                    || packet instanceof ClientboundSoundEntityPacket bound && bound.getSound().value() == HighwayStarAddon.TRACKING_VOICE.get()) {
+                tracking.add(packet);
             }
             else if (packet instanceof ClientboundCustomPayloadPacket custom
                     && (custom.payload() instanceof ViewStartPayload || custom.payload() instanceof ViewEndPayload)) {

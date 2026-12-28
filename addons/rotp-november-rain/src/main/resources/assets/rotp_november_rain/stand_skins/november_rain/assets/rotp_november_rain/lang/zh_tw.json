@@ -1,4 +1,17 @@
 {
-  "stand.rotp_november_rain.november_rain": "『十一月的雨』",
-  "entity.rotp_november_rain.november_rain": "十一月的雨"
+  "stand.rotp_november_rain.november_rain": "『十一月雨』",
+  "rotp_november_rain.ability.light_rain": "降雨",
+  "rotp_november_rain.ability.rain_thread": "雨絲",
+  "rotp_november_rain.ability.heavy_rain": "暴雨",
+  "rotp_november_rain.ability.rain_shield": "雨盾",
+  "rotp_november_rain.ability.rain_barrier": "大雨盾",
+  "rotp_november_rain.ability.destroy_item": "破壞物品",
+  "rotp_november_rain.ability.barrage_rain": "雨滴連射",
+  "rotp_november_rain.ability.rain_at_spot": "定點降雨",
+  "rotp_november_rain.ability.follow_rain": "跟隨守護",
+  "rotp_november_rain.ability.follow_rain.crush": "跟隨壓碎",
+  "rotp_november_rain.message.follow_out_of_range": "%s 超出射程",
+  "rotp_november_rain.ability.precision_drop": "精準落雨",
+  "rotp_november_rain.ability.manual_control": "手動控制",
+  "entity.rotp_november_rain.november_rain": "十一月雨"
 }

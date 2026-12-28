@@ -38,6 +38,16 @@
       "rotp_twoh:sfx/the_world_time_stop"
     ]
   },
+  "twoh.time_field_enter": {
+    "subtitle": "rotp_twoh.subtitle.time_field_enter",
+    "sounds": [
+      {
+        "name": "minecraft:note/bd",
+        "volume": 0.9,
+        "pitch": 0.6
+      }
+    ]
+  },
   "twoh.overwrite_negate": {
     "subtitle": "rotp_twoh.subtitle.overwrite_negate",
     "sounds": [
@@ -193,22 +203,10 @@
       "rotp_twoh:voice/04_shinjitsu_inomamani"
     ]
   },
-  "twoh.voice.overwrite_ready": {
-    "subtitle": "rotp_twoh.subtitle.voice.overwrite_ready",
-    "sounds": [
-      "rotp_twoh:voice/24_ki_wa_jukushita"
-    ]
-  },
   "twoh.voice.overwrite_release": {
     "subtitle": "rotp_twoh.subtitle.voice.overwrite_release",
     "sounds": [
       "rotp_twoh:voice/06_koregashinjitsu"
-    ]
-  },
-  "twoh.voice.erase_charge": {
-    "subtitle": "rotp_twoh.subtitle.voice.erase_charge",
-    "sounds": [
-      "rotp_twoh:voice/29a_shin_no_nouryoku"
     ]
   },
   "twoh.voice.erase_release": {
@@ -221,6 +219,12 @@
     "subtitle": "rotp_twoh.subtitle.voice.erase_release_sp",
     "sounds": [
       "rotp_twoh:voice/29b_sp_sonzaigoto_kiero_jotaro"
+    ]
+  },
+  "twoh.voice.execution_disappear": {
+    "subtitle": "rotp_twoh.subtitle.voice.execution_disappear",
+    "sounds": [
+      "rotp_twoh:voice/execution_disappear"
     ]
   },
   "twoh.voice.negate": {
@@ -254,21 +258,6 @@
     "subtitle": "rotp_twoh.subtitle.voice.hit_by_overwrite",
     "sounds": [
       "rotp_twoh:voice/32_korewa_over_heaven"
-    ]
-  },
-  "twoh.voice.world_rule": {
-    "subtitle": "rotp_twoh.subtitle.voice.world_rule",
-    "sounds": [
-      "rotp_twoh:voice/13_shin_no_teiou"
-    ]
-  },
-  "twoh.voice.world_rule_ritual": {
-    "subtitle": "rotp_twoh.subtitle.voice.world_rule_ritual",
-    "sounds": [
-      {
-        "name": "rotp_twoh:voice/14_shinjitsu_hitotsu",
-        "stream": true
-      }
     ]
   },
   "twoh.voice.rush": {

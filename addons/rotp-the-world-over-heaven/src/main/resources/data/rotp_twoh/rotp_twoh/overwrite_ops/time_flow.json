@@ -6,9 +6,9 @@
   "wave": 2,
   "targets": ["area"],
   "beneficial": false,
-  "base_cost": 25,
+  "base_cost": 400,
   "magnitude": {
-    "min": 0.125,
+    "min": 0.0,
     "max": 8.0,
     "step": 0.125,
     "default": 2.0,

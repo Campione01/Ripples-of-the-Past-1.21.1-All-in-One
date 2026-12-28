@@ -28,6 +28,7 @@ import net.minecraft.world.phys.Vec3;
 import rotp.addons.twoh.StandProof;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohRealm;
+import rotp.addons.twoh.net.PositionEchoPayloads.Trace;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Target;
 import rotp.addons.twoh.overwrite.PositionLanding.Safety;
@@ -35,6 +36,7 @@ import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Params;
 import rotp.addons.twoh.overwrite.position.PositionInput;
+import rotp.addons.twoh.realm.RealmArrivalChunks;
 import rotp.addons.twoh.realm.RealmService;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -49,29 +51,46 @@ public final class OverwritePosition {
     private OverwritePosition() {}
 
     public enum Status {
-        OK, WRONG_TARGET, DISABLED, NO_PERMISSION, CORPSE_PART_REQUIRED, OUT_OF_REACH, LIMIT_REACHED, SPECIAL,
+        OK, WRONG_TARGET, DISABLED, NO_PERMISSION, PVP_OFF, IMMUNE, PROTECTED, CORPSE_PART_REQUIRED, OUT_OF_REACH, LIMIT_REACHED, SPECIAL,
         POSITION_UNSAFE, POSITION_RETURN_LOCKED, POSITION_HISTORY_UNAVAILABLE, POSITION_RETURN_POINT_UNAVAILABLE
     }
 
     public record Check(Status status, @Nullable Plan plan) {}
 
-    /** Use the ordinary target, realm and config factors with this per-target base and position factor. */
-    public record Charge(Entity target, double baseCost, double factor) {}
+    /** How a target goes: moved, sent away, or sent away into the air, from where it falls. */
+    public enum Way { MOVED, SENT, DROPPED }
 
-    public record Applied(boolean changed, List<Entity> targets) {
+    /** Use the ordinary target, realm and config factors with this per-target base and position factor. */
+    public record Charge(Entity target, double baseCost, double factor, Way way) {
+        private Charge(Entity target, double baseCost, double factor) {
+            this(target, baseCost, factor, Way.MOVED);
+        }
+    }
+
+    public record Applied(boolean changed, List<Entity> targets, boolean unsafe) {
         private static final Applied REFUSED = new Applied(false, List.of());
+        private static final Applied UNSAFE = new Applied(false, List.of(), true);
         private static final Applied SAVED = new Applied(true, List.of());
 
         public Applied {
             targets = List.copyOf(targets);
         }
+
+        private Applied(boolean changed, List<Entity> targets) {
+            this(changed, targets, false);
+        }
+    }
+
+    /** {@code session} is the Heaven whose price was paid: what stays written ends with it. */
+    private interface Effect {
+        Applied apply(long paid, @Nullable UUID session);
     }
 
     public static final class Plan {
         private final List<Charge> charges;
-        private final LongFunction<Applied> effect;
+        private final Effect effect;
 
-        private Plan(List<Charge> charges, LongFunction<Applied> effect) {
+        private Plan(List<Charge> charges, Effect effect) {
             this.charges = List.copyOf(charges);
             this.effect = effect;
         }
@@ -133,7 +152,11 @@ public final class OverwritePosition {
     }
 
     public static Applied apply(Plan plan, long soulsPaid) {
-        return soulsPaid < 0 ? Applied.REFUSED : plan.effect.apply(soulsPaid);
+        return apply(plan, soulsPaid, null);
+    }
+
+    public static Applied apply(Plan plan, long soulsPaid, @Nullable UUID session) {
+        return soulsPaid < 0 ? Applied.REFUSED : plan.effect.apply(soulsPaid, session);
     }
 
     private static Status targetStatus(ServerPlayer author, OverwriteOperationDefinition op, @Nullable Entity target) {
@@ -146,7 +169,10 @@ public final class OverwritePosition {
             return Status.DISABLED;
         }
         if (target.getType().is(IMMUNE)) {
-            return Status.NO_PERMISSION;
+            return Status.IMMUNE;
+        }
+        if (HostileWrites.hasWholeCorpse(author, target)) {
+            return Status.PROTECTED;
         }
         var kind = switch (target) {
             case Player player -> player == author ? Target.SELF : Target.PLAYER;
@@ -172,10 +198,8 @@ public final class OverwritePosition {
             if (disabled.contains(op.id().toString()) || disabled.contains("#" + op.group())) {
                 return Status.DISABLED;
             }
-            if (player != author && !op.isBeneficial(op.defaultMagnitude(), op.defaultOption())
-                    && (!TwohConfig.overwriteHostileOnPlayers() || !author.server.isPvpAllowed()
-                        || !author.canHarmPlayer(player))) {
-                return Status.NO_PERMISSION;
+            if (!op.isBeneficial(op.defaultMagnitude(), op.defaultOption()) && !HostileWrites.allowed(author, player)) {
+                return TwohConfig.overwriteHostileOnPlayers() ? Status.PVP_OFF : Status.DISABLED;
             }
         }
         if (target != author && target.level() == author.level()) {
@@ -229,7 +253,7 @@ public final class OverwritePosition {
                 return fail(Status.NO_PERMISSION);
             }
             moves.add(move(target, level, point, Vec3.ZERO, 0, false));
-            charges.add(charge(op, target, trace ? 2 : 1));
+            charges.add(new Charge(target, baseCost(op, target, limits), trace ? 2 : 1));
             occupied.add(bounds.move(point));
         }
         return approve(charges, paid -> applyMoves(moves, author));
@@ -286,6 +310,9 @@ public final class OverwritePosition {
         ServerLevel level;
         Vec3 origin;
         if (input instanceof PositionInput.Coordinates coordinates && coordinates.dimension() != null) {
+            if (recallCloses(author.level().dimension().location(), coordinates.dimension())) {
+                return fail(Status.NO_PERMISSION);
+            }
             level = author.server.getLevel(ResourceKey.create(Registries.DIMENSION, coordinates.dimension()));
             origin = coordinates.position();
         } else if (input instanceof PositionInput.Crosshair) {
@@ -313,6 +340,9 @@ public final class OverwritePosition {
         boolean allowMidair = limits.enabled("midair");
         int returnTicks = (int) limits.number("return_block_ticks", 0);
         for (Entity target : targets) {
+            if (across && StandProof.carriesProtected(target)) {
+                return fail(Status.SPECIAL);
+            }
             if (across && !target.canChangeDimensions(target.level(), level)) {
                 return fail(Status.NO_PERMISSION);
             }
@@ -335,15 +365,16 @@ public final class OverwritePosition {
                 return fail(Status.POSITION_RETURN_LOCKED);
             }
             moves.add(move(target, level, point, Vec3.ZERO, returnTicks, allowMidair));
-            charges.add(charge(op, target, banishFactor(target.position().distanceTo(point), across,
-                    safety == Safety.MIDAIR, returnTicks > 0)));
+            charges.add(new Charge(target, baseCost(op, target, limits),
+                    banishFactor(target.position().distanceTo(point), across), safety == Safety.MIDAIR ? Way.DROPPED : Way.SENT));
             occupied.add(bounds.move(point));
         }
         return approve(charges, paid -> applyMoves(moves));
     }
 
-    static double banishFactor(double distance, boolean across, boolean midair, boolean returnBlock) {
-        return Math.min(8, 1 + distance / 256) * (across ? 2 : 1) * (midair ? 1.25 : 1) * (returnBlock ? 1.5 : 1);
+    /** Counted in steps of 64 blocks: whoever walks on while the price is shown is sent away at that price. */
+    static double banishFactor(double distance, boolean across) {
+        return Math.min(8, 1 + Math.floor(distance / 64) / 4) * (across ? 2 : 1);
     }
 
     private static Check recall(ServerPlayer author, OverwriteOperationDefinition op, List<? extends Entity> targets,
@@ -369,15 +400,58 @@ public final class OverwritePosition {
         if (saved == null) {
             return fail(Status.POSITION_RETURN_POINT_UNAVAILABLE);
         }
-        ServerLevel level = author.serverLevel();
-        if (!level.dimension().location().equals(saved.dimension())) {
-            return fail(Status.WRONG_TARGET);
+        var here = author.level().dimension().location();
+        if (recallCloses(here, saved.dimension())) {
+            return fail(Status.NO_PERMISSION);
         }
-        double range = limits.number("same_dimension_range", 256);
-        if (saved.position().distanceToSqr(target.position()) > range * range) {
-            return fail(Status.OUT_OF_REACH);
+        boolean across = !here.equals(saved.dimension());
+        if (across && !limits.enabled("cross_dimension")) {
+            return fail(Status.CORPSE_PART_REQUIRED);
         }
-        return singleMove(op, move(target, level, saved.position(), Vec3.ZERO, 0, false));
+        ServerLevel level = across ? author.server.getLevel(ResourceKey.create(Registries.DIMENSION, saved.dimension()))
+                : author.serverLevel();
+        if (level == null) {
+            return fail(Status.POSITION_RETURN_POINT_UNAVAILABLE);
+        }
+        if (disabledDimension(level)) {
+            return fail(Status.DISABLED);
+        }
+        if (across) {
+            if (target != author && StandProof.carriesProtected(target)) {
+                return fail(Status.SPECIAL);
+            }
+            if (!target.canChangeDimensions(target.level(), level)) {
+                return fail(Status.NO_PERMISSION);
+            }
+        } else {
+            double range = limits.number("same_dimension_range", 256);
+            if (saved.position().distanceToSqr(target.position()) > range * range) {
+                return fail(Status.OUT_OF_REACH);
+            }
+        }
+        var move = move(target, level, saved.position(), Vec3.ZERO, 0, false);
+        var landing = PositionLanding.bounds(target).move(saved.position());
+        if (PositionLanding.chunksReady(level, landing)) {
+            return singleMove(op, move);
+        }
+        if (!PositionRestrictions.canPlanTeleport(target, level.dimension(), saved.position())) {
+            return fail(Status.POSITION_RETURN_LOCKED);
+        }
+        // Nobody keeps the ground of a far point loaded: it is looked at on arrival, and an unsafe one refunds.
+        return approve(List.of(charge(op, target, 1)), paid -> {
+            PositionLanding.loadChunks(level, landing);
+            return applyMoves(List.of(move));
+        });
+    }
+
+    /** D4C's parallel worlds and a Heaven are entered and left by their own ways only. */
+    public static boolean recallCloses(ResourceLocation from, ResourceLocation to) {
+        return !from.equals(to) && (hasOwnWays(from) || hasOwnWays(to));
+    }
+
+    private static boolean hasOwnWays(ResourceLocation world) {
+        return world.equals(TwohRealm.DIMENSION.location()) || world.getNamespace().equals("rotp_d4c")
+                && (world.getPath().equals("parallel_world") || world.getPath().startsWith("parallel/"));
     }
 
     private static Check anchor(ServerPlayer author, OverwriteOperationDefinition op, List<? extends Entity> targets,
@@ -391,17 +465,18 @@ public final class OverwritePosition {
         }
         double radius = limits.number("radius", 6);
         boolean strict = limits.enabled("deny_teleports");
-        return approve(List.of(charge(op, target, 1)), paid -> {
-            boolean resisted = CorpseMiracles.resists(author, target);
+        boolean resisted = CorpseMiracles.resists(author, target);
+        long duration = resisted ? CorpseMiracles.resistedDuration(0) : 0;
+        return new Check(Status.OK, new Plan(List.of(charge(op, target, OverwriteCost.timeFactor(duration, true))), (paid, session) -> {
             if (!OverwriteStates.write(author, target, op.id(), Handler.POSITION, "anchor", radius, paid, true,
-                    List.of(), resisted ? CorpseMiracles.resistedDuration(0) : 0, 0)) {
+                    List.of(), duration, 0, session)) {
                 return Applied.REFUSED;
             }
             var written = OverwriteStates.records(target).getLast();
-            PositionRestrictions.anchor(target, written.id(), target.position(), radius, strict);
+            PositionRestrictions.anchor(target, written, target.position(), radius, strict);
             if (resisted) CorpseMiracles.showResistance(author, target);
             return new Applied(true, List.of(target));
-        });
+        }));
     }
 
     private static Check rewind(ServerPlayer author, OverwriteOperationDefinition op, List<? extends Entity> targets,
@@ -411,7 +486,7 @@ public final class OverwritePosition {
             return fail(Status.WRONG_TARGET);
         }
         var level = author.serverLevel();
-        int age = Math.clamp((int) limits.number("ticks", 60), 1, PositionHistory.MAX_AGE);
+        int age = rewindAge(limits);
         var frame = PositionHistory.at(target, now(level) - age);
         if (frame == null) {
             return fail(Status.POSITION_HISTORY_UNAVAILABLE);
@@ -421,6 +496,31 @@ public final class OverwritePosition {
                 ? new Move(target, level, level, frame.position(), frame.yaw(), frame.pitch(), frame.velocity(), 0, false)
                 : move(target, level, frame.position(), target.getDeltaMovement(), 0, false);
         return singleMove(op, movement);
+    }
+
+    private static int rewindAge(Limits limits) {
+        return Math.clamp((int) limits.number("ticks", 60), 1, PositionHistory.MAX_AGE);
+    }
+
+    /**
+     * The runtime has checked this exact order, binding and record on the server thread. Rewind uses the same
+     * tick as the checked move. Removing a standing effect normally leaves the body where it is.
+     */
+    @Nullable
+    public static Trace echo(ServerPlayer author, LivingEntity target, boolean rewind,
+            @Nullable OverwriteStates.StateRecord restore) {
+        var level = author.serverLevel();
+        int age = rewindAge(TwohCorpseLimits.limitsFor(author, id("pos_rewind")));
+        var samples = PositionHistory.samples(target, now(level), age);
+        Vec3 landing;
+        if (rewind) {
+            if (samples.isEmpty() || samples.getFirst().age() != age) return null;
+            landing = samples.getFirst().position();
+        } else {
+            landing = restore == null ? target.position() : BodyScaleOverwrite.restoreLanding(target, restore);
+        }
+        if (landing == null || !PositionLanding.finite(landing)) return null;
+        return new Trace(level.dimension().location(), target.getId(), target.getUUID(), landing, samples);
     }
 
     private static Check momentum(ServerPlayer author, OverwriteOperationDefinition op, List<? extends Entity> targets,
@@ -465,7 +565,7 @@ public final class OverwritePosition {
         if (safety == Safety.UNSAFE || (safety == Safety.MIDAIR && !move.allowMidair())) {
             return fail(Status.POSITION_UNSAFE);
         }
-        if (!PositionRestrictions.canTeleport(target, move.level().dimension(), move.destination())) {
+        if (!PositionRestrictions.canPlanTeleport(target, move.level().dimension(), move.destination())) {
             return fail(Status.POSITION_RETURN_LOCKED);
         }
         return approve(List.of(charge(op, target, 1)), paid -> applyMoves(List.of(move)));
@@ -477,6 +577,7 @@ public final class OverwritePosition {
 
     private static Applied applyMoves(List<Move> moves, @Nullable ServerPlayer pullAuthor) {
         var applied = new ArrayList<Entity>();
+        boolean unsafe = false;
         for (Move move : moves) {
             var source = move.target();
             if (!source.isAlive() || source.level() != move.source()) {
@@ -485,6 +586,7 @@ public final class OverwritePosition {
             var safety = PositionLanding.safety(move.level(), move.destination(), PositionLanding.bounds(source),
                     source, null, List.of());
             if (safety == Safety.UNSAFE || (safety == Safety.MIDAIR && !move.allowMidair())) {
+                unsafe = true;
                 continue;
             }
             var origin = source.position();
@@ -512,7 +614,8 @@ public final class OverwritePosition {
                 applied.add(result);
             }
         }
-        return applied.isEmpty() ? Applied.REFUSED : new Applied(true, applied);
+        if (applied.isEmpty()) return unsafe ? Applied.UNSAFE : Applied.REFUSED;
+        return new Applied(true, applied);
     }
 
     private static Applied applySwap(Move first, Move second) {
@@ -550,9 +653,12 @@ public final class OverwritePosition {
         if (target.isVehicle() || !PositionRestrictions.canTeleport(target, move.level().dimension(), destination)) {
             return null;
         }
+        target.stopRiding();
         if (target.level() != move.level()) {
-            Entity result = target.changeDimension(new DimensionTransition(move.level(), destination, move.velocity(),
-                    move.yaw(), move.pitch(), DimensionTransition.PLACE_PORTAL_TICKET));
+            var way = new DimensionTransition(move.level(), destination, move.velocity(),
+                    move.yaw(), move.pitch(), DimensionTransition.PLACE_PORTAL_TICKET);
+            Entity result = target instanceof ServerPlayer player
+                    ? RealmArrivalChunks.offHisBlock(player, () -> player.changeDimension(way)) : target.changeDimension(way);
             if (result == null || result.level() != move.level() || !result.isAddedToLevel()) {
                 return null;
             }
@@ -560,7 +666,6 @@ public final class OverwritePosition {
             result.setYHeadRot(move.yaw());
             return result;
         }
-        target.stopRiding();
         return target.teleportTo(move.level(), destination.x, destination.y, destination.z, Set.of(),
                 move.yaw(), move.pitch()) && target.position().distanceToSqr(destination) < EPSILON ? target : null;
     }
@@ -578,7 +683,7 @@ public final class OverwritePosition {
     }
 
     private static Check approve(List<Charge> charges, LongFunction<Applied> effect) {
-        return new Check(Status.OK, new Plan(charges, effect));
+        return new Check(Status.OK, new Plan(charges, (paid, session) -> effect.apply(paid)));
     }
 
     private static Check fail(Status status) {
@@ -589,8 +694,14 @@ public final class OverwritePosition {
         return new Charge(target, op.baseCost(), factor);
     }
 
+    /** The operation's own price is for beings; a stack and any other thing have theirs. */
+    private static double baseCost(OverwriteOperationDefinition op, Entity target, Limits limits) {
+        return target instanceof LivingEntity ? op.baseCost()
+                : limits.number(target instanceof ItemEntity ? "item_base_cost" : "object_base_cost", op.baseCost());
+    }
+
     private static boolean disabledDimension(ServerLevel level) {
-        return TwohConfig.value(TwohConfig.OVERWRITE_BLOCKED_DIMENSIONS).contains(level.dimension().location().toString());
+        return TwohConfig.overwriteBlocked(level);
     }
 
     private static boolean inAuthorLevel(ServerPlayer author, List<? extends Entity> targets) {
@@ -645,5 +756,11 @@ public final class OverwritePosition {
     public static Vec3 find(ServerLevel level, Vec3 origin, AABB boundsRelativeToFeet, @Nullable Entity moving,
             @Nullable Entity otherMoving) {
         return PositionLanding.find(level, origin, boundsRelativeToFeet, moving, otherMoving, List.of());
+    }
+
+    /** A place at somebody's feet, or as near to him as a body fits that is too wide for that; null where there is none. */
+    @Nullable
+    public static Vec3 findBeside(ServerLevel level, Vec3 origin, AABB boundsRelativeToFeet, @Nullable Entity moving) {
+        return PositionLanding.findBeside(level, origin, boundsRelativeToFeet, moving);
     }
 }

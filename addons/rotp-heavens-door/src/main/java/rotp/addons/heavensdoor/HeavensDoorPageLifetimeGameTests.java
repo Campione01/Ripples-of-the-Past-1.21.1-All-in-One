@@ -37,6 +37,7 @@ import rotp.addons.heavensdoor.item.PageItem;
 import rotp.addons.heavensdoor.state.BookState;
 import rotp.addons.heavensdoor.state.BookStateService;
 import rotp.addons.heavensdoor.state.PageOwnerSavedData;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -285,6 +286,9 @@ public final class HeavensDoorPageLifetimeGameTests {
                         && Math.abs(target.getAttributeValue(Attributes.GRAVITY) - (gravity - 0.001D)) < 0.00001D
                         && target.hasEffect(HeavensDoorAddon.FORGOT_SECOND_HAND),
                 "Book lifetime removed page modifiers or forgotten action");
+        helper.assertTrue(!LivingHandUseBlockers.canUseHand(target, InteractionHand.OFF_HAND)
+                        && LivingHandUseBlockers.canUseHand(target, InteractionHand.MAIN_HAND),
+                "A gun must not fire from the forgotten second hand, and only from the first");
     }
 
     private static void assertRestored(GameTestHelper helper, Cow target, float health, double gravity) {
@@ -297,6 +301,8 @@ public final class HeavensDoorPageLifetimeGameTests {
                         + ", maxHealth=" + target.getMaxHealth() + "/" + health
                         + ", gravity=" + target.getAttributeValue(Attributes.GRAVITY) + "/" + gravity
                         + ", forgot=" + target.hasEffect(HeavensDoorAddon.FORGOT_SECOND_HAND));
+        helper.assertTrue(LivingHandUseBlockers.canUseHand(target, InteractionHand.OFF_HAND),
+                "The remembered second hand fires no gun");
     }
 
     private static CompoundTag unload(GameTestHelper helper, Cow target) {

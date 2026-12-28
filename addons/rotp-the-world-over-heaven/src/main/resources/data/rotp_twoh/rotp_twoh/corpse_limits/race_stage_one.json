@@ -35,14 +35,6 @@
     "base": {"race_stage_one": true},
     "gates": {"marked_other": {"part": "head"}, "mode": {"part": "spine", "minimum_parts": 3}}
   },
-  "race_trait/sunlight": {
-    "base": {"race_stage_one": true},
-    "gates": {"marked_other": {"part": "head"}}
-  },
-  "race_trait/hamon": {
-    "base": {"race_stage_one": true},
-    "gates": {"marked_other": {"part": "head"}}
-  },
   "stand_training/xp": {
     "base": {"race_stage_one": true, "max": 1000},
     "parts": {"left_eye": {"max": 10000}},

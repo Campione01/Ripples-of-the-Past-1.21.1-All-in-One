@@ -1,5 +1,6 @@
 package rotp.addons.kingcrimson.client;
 
+import rotp.core.api.client.render.BodyJoints;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.stand.StandOpacityPolicy;
 import rotp.core.client.entityrender.stand.StandVisualContext;
@@ -76,6 +77,7 @@ public final class KingCrimsonEpitaphLayer extends RenderLayer<
         float zScale = head.zScale;
         poseStack.pushPose();
         try {
+            BodyJoints.toChest(getParentModel(), poseStack);
             head.translateAndRotate(poseStack);
             poseStack.translate(0.0F, 0.0F, -FACE_LIFT);
             head.loadPose(PartPose.ZERO);

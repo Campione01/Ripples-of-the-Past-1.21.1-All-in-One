@@ -1,0 +1,17 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "rotp_rokakaka:block/potted_rokakaka"
+      }
+    },
+    {
+      "when": {
+        "fruit_ready": "true"
+      },
+      "apply": {
+        "model": "rotp_rokakaka:block/part/potted_rokakaka_fruit"
+      }
+    }
+  ]
+}

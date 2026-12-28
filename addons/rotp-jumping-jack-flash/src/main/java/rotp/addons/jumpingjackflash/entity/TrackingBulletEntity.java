@@ -3,7 +3,9 @@ package rotp.addons.jumpingjackflash.entity;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.TommyGunBulletEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -100,14 +102,14 @@ public final class TrackingBulletEntity extends TommyGunBulletEntity {
     }
 
     private LivingEntity findTarget() {
-        AABB search = getBoundingBox().inflate(TRACKING_RANGE);
-        return level().getEntitiesOfClass(
-                        LivingEntity.class,
-                        search,
-                        this::validTarget)
+        AABB search = getBoundingBox().inflate(TRACKING_RANGE
+                * StandUserSize.stand(getOwner() instanceof LivingEntity owner ? owner : null).rangeScale());
+        return TargetContacts.partContacts(level(), search, position(),
+                        (contact, body) -> body instanceof LivingEntity living && validTarget(living)
+                                && (contact == body || contact.isPickable()))
                 .stream()
-                .min(java.util.Comparator.comparingDouble(
-                        this::distanceToSqr))
+                .min(java.util.Comparator.comparingDouble(hit -> distanceToSqr(hit.contact())))
+                .map(hit -> (LivingEntity) hit.owner())
                 .orElse(null);
     }
 
@@ -148,7 +150,7 @@ public final class TrackingBulletEntity extends TommyGunBulletEntity {
     @Override
     protected boolean canHitEntity(Entity entity) {
         return super.canHitEntity(entity)
-                && (!(entity instanceof LivingEntity living)
+                && (!(TargetContacts.owner(entity) instanceof LivingEntity living)
                         || validTarget(living));
     }
 

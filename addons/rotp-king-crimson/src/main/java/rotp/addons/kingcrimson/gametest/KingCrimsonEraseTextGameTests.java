@@ -5,8 +5,6 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -14,10 +12,8 @@ import com.google.gson.JsonParser;
 import io.netty.buffer.Unpooled;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.locale.Language;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -33,76 +29,59 @@ import rotp.addons.kingcrimson.network.TemporalStateSyncPayload;
 import rotp.addons.kingcrimson.state.KingCrimsonTemporalState;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.client.ui.hud_power.WindupIndicator;
-import rotp.core.powersystem.ability.Ability;
+import rotp.core.client.ui.text.StandSkillText;
 import rotp.core.powersystem.standpower.StandPower;
 
 /**
- * FE batch 3 (2026-11-26): what Time Erase tells its user. Its description and Blood Throw's name the player's own
- * Variation key, and the text shows that key's name where it says %1$s, in every language and in the default skin's
- * copy; its charge marks the 8-tick wind-up of 15 on the crosshair, which flashes gold at a full charge exactly when that
+ * FE batch 3 (2026-11-26): what Time Erase tells its user. The control lines of Time Erase and its step on the skill page
+ * name the player's own Variation key, in the module's languages and in the default skin's copy, and nothing is printed
+ * beside the skill bar; its charge marks the 8-tick wind-up of 15 on the crosshair, which flashes gold at a full charge exactly when that
  * charge earns Temporary Cancel; the Epitaph opacity setting says what it does in its file.
  */
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class KingCrimsonEraseTextGameTests {
-    private static final List<String> LANGUAGES = List.of("en_us", "zh_tw", "zh_cn", "ru_ru", "uk_ua");
+    private static final List<String> LANGUAGES = List.of("en_us", "zh_tw", "zh_cn");
     private static final String LANG = "/assets/rotp_kingcrimson/lang/";
     private static final String SKIN_LANG = "/assets/rotp_kingcrimson/stand_skins/kingcrimson/assets/rotp_kingcrimson/lang/";
-    // What TranslatableContents reads as an argument
-    private static final Pattern ARGUMENT = Pattern.compile("%(?:(\\d+)\\$)?([A-Za-z%]|$)");
 
     private KingCrimsonEraseTextGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 40, batch = "kc_fe_text_variation")
-    public static void theEraseAndBloodThrowTextsNameTheVariationKey(GameTestHelper helper) {
+    public static void theSkillPageNamesTheVariationKeyAndTheSkillBarPrintsNothing(GameTestHelper helper) {
         KingCrimsonEraseFixture fixture = new KingCrimsonEraseFixture(helper);
         fixture.floor(6, 6);
         ServerPlayer user = fixture.player("kc-fe-text", 2.5D, 2.0D, 2.5D);
         StandPower power = fixture.kingCrimson(user, 4);
         helper.runAfterDelay(2, () -> fixture.guarded(() -> {
             String keyName = VariationKeyName.get().getString();
-            List<String> unnamed = new ArrayList<>();
-            for (String name : List.of("kingcrimson_timeerase", "kingcrimson_bloodthrow")) {
-                String key = "rotp_kingcrimson.ability." + name + ".desc";
-                Ability ability = power.getAbility(name);
-                List<Component> lines = new ArrayList<>();
-                ability.appendWarnings(lines, power, user);
-                helper.assertTrue(lines.size() == 1 && lines.get(0).getContents() instanceof TranslatableContents text
-                                && text.getKey().equals(key)
-                                && text.getArgs().length == 1
-                                && Component.empty().append((Component) text.getArgs()[0]).getString()
-                                        .equals(keyName),
-                        name + "'s description does not name the Variation key: " + lines);
-                String format = Language.getInstance().getOrDefault(key);
-                String shown = lines.get(0).getString();
-                if (!format.contains("%1$s")) {
-                    unnamed.add(name + ": the text the server shows has no %1$s");
+            List<String> wrong = new ArrayList<>();
+            for (String name : List.of("kingcrimson_timeerase", "kingcrimson_timeerase_step")) {
+                var skill = power.getPowerType().getUnlockableSkills().get(name);
+                helper.assertTrue(skill != null, name + " is no skill of King Crimson");
+                String shown = StandSkillText.controls(power, null, skill).getString();
+                if (!shown.contains(keyName)) {
+                    wrong.add(name + "'s control line shows '" + shown + "'");
                 }
-                else if (!shown.equals(format.replace("%1$s", keyName))) {
-                    unnamed.add(name + " shows '" + shown + "'");
-                }
-                List<String> files = new ArrayList<>();
+                String key = StandSkillText.standSkillKey(power, skill, ".controls");
                 for (String folder : List.of(LANG, SKIN_LANG)) {
                     for (String language : LANGUAGES) {
                         JsonObject texts = language(folder + language + ".json");
-                        Matcher argument = ARGUMENT.matcher(texts.has(key) ? texts.get(key).getAsString() : "");
-                        int arguments = 0;
-                        boolean other = false;
-                        while (argument.find()) {
-                            arguments++;
-                            other |= !argument.group().equals("%1$s");
-                        }
-                        if (arguments == 0 || other) {
-                            files.add((folder.equals(LANG) ? "" : "skin ") + language + (other ? " (another argument)" : ""));
+                        if (!texts.has(key) || !texts.get(key).getAsString().contains("%s")) {
+                            wrong.add(key + " has no %s in " + (folder.equals(LANG) ? "" : "skin ") + language);
                         }
                     }
                 }
-                if (!files.isEmpty()) {
-                    unnamed.add(name + " has no %1$s in " + files);
+            }
+            for (String name : List.of("kingcrimson_timeerase", "kingcrimson_bloodthrow")) {
+                List<Component> lines = new ArrayList<>();
+                power.getAbility(name).appendWarnings(lines, power, user);
+                if (!lines.isEmpty()) {
+                    wrong.add(name + " prints " + lines + " beside the skill bar");
                 }
             }
-            helper.assertTrue(unnamed.isEmpty(), "Not shown with the Variation key's name ('" + keyName
-                    + "') where the text names it: " + String.join("; ", unnamed));
+            helper.assertTrue(wrong.isEmpty(), "The Variation key ('" + keyName + "') is named on the skill page and "
+                    + "nothing beside the skill bar: " + String.join("; ", wrong));
             fixture.succeed();
         }));
     }

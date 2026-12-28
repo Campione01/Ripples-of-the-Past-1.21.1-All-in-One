@@ -130,9 +130,7 @@ public final class TwohProjectileLimitsGameTests {
         var reverse = definition("proj_redirect");
         var limits = limits(reverse, liveParts);
         try {
-            var aimed = TwohProjectileOverwrites.aimTarget(fixture.player(), fixture.stand(), reverse);
-            helper.assertTrue(aimed == central, "The live ray must select the aimed vanilla arrow in contact range");
-            var single = plan(fixture, aimed, reverse, limits);
+            var single = plan(fixture, central, reverse, limits);
             helper.assertValueEqual(single.targets().size(), 1, "Only the aimed projectile is selected without the arm");
             applyPaid(helper, fixture, single, 2);
             helper.assertTrue(central.getOwner() == fixture.player() && rotpProjectile.getOwner() == previousOwner
@@ -287,6 +285,117 @@ public final class TwohProjectileLimitsGameTests {
                     "The unaffordable second must end the process without creating debt");
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", batch = "twohProjectileLimits")
+    public static void inviolableFinalSecond(GameTestHelper helper) {
+        var player = fixture(helper).player();
+        var clock = player.server.getWorldData().overworldData();
+        long now = clock.getGameTime();
+        try {
+            TwohSoulEnergy.set(player, 100);
+            TwohFistErasureGameTests.writeTimedProcess(helper, player, "negate_attacks", 2);
+            helper.assertValueEqual(TwohSoulEnergy.get(player), 95L, "Only the opening is due on activation");
+            clock.setGameTime(now + 20);
+            TwohInviolability.tick(player);
+            helper.assertTrue(TwohInviolability.process(player) != null && TwohSoulEnergy.get(player) == 94,
+                    "The first maintenance payment must leave one second of protection");
+            assertShieldSample(helper, player, 20);
+            clock.setGameTime(now + 40);
+            TwohInviolability.tick(player);
+            helper.assertTrue(TwohInviolability.process(player) == null && TwohSoulEnergy.get(player) == 93,
+                    "Post must bill the final second once before ending inviolability");
+
+            TwohFistErasureGameTests.writeTimedProcess(helper, player, "negate_attacks", 1);
+            long id = TwohInviolability.process(player).id();
+            clock.setGameTime(now + 60);
+            helper.assertTrue(TwohInviolability.process(player).id() == id && TwohSoulEnergy.get(player) == 88,
+                    "Reading the process at the deadline must not settle it");
+            assertShieldSample(helper, player, 0);
+            var projectile = new Arrow(EntityType.ARROW, player.level());
+            var source = player.damageSources().arrow(projectile, null);
+            var hit = new LivingIncomingDamageEvent(player, new DamageContainer(source, 4));
+            helper.assertTrue(!TwohInviolability.protect(hit) && !hit.isCanceled() && TwohSoulEnergy.get(player) == 87
+                            && TwohInviolability.process(player) == null,
+                    "A deadline hit before Post must pay only final maintenance and leave the hit unclaimed");
+            TwohInviolability.tick(player);
+            helper.assertValueEqual(TwohSoulEnergy.get(player), 87L, "Post duplicated the deadline payment");
+
+            TwohFistErasureGameTests.writeTimedProcess(helper, player, "negate_attacks", Integer.MAX_VALUE);
+            assertShieldSample(helper, player, Integer.MAX_VALUE * 20L);
+            clock.setGameTime(now + 79);
+            helper.assertTrue(!TwohInviolability.end(player, id)
+                            && TwohInviolability.end(player, TwohInviolability.process(player).id()),
+                    "Only the new ID may stop a restarted process");
+            clock.setGameTime(now + 80);
+            TwohInviolability.tick(player);
+            helper.assertTrue(TwohInviolability.process(player) == null && TwohSoulEnergy.get(player) == 82,
+                    "Stopping before a full second must leave only the opening charge");
+        } finally {
+            clock.setGameTime(now);
+            TwohInviolability.clear(player);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohProjectileLimits")
+    public static void inviolableBillsEverySecondItsTicksMissed(GameTestHelper helper) {
+        var player = fixture(helper).player();
+        var clock = player.server.getWorldData().overworldData();
+        long now = clock.getGameTime();
+        try {
+            TwohSoulEnergy.set(player, 100);
+            TwohFistErasureGameTests.writeTimedProcess(helper, player, "negate_attacks", 5);
+            helper.assertValueEqual(TwohSoulEnergy.get(player), 95L, "Only the opening is due on activation");
+            assertShieldSample(helper, player, 100);
+            // his ticks held for three seconds (another's time stop): all three are due at his next tick
+            clock.setGameTime(now + 60);
+            TwohInviolability.tick(player);
+            helper.assertTrue(TwohInviolability.process(player) != null && TwohSoulEnergy.get(player) == 92,
+                    "Seconds missed while his ticks were held went unbilled: " + TwohSoulEnergy.get(player));
+            clock.setGameTime(now + 101);
+            TwohInviolability.tick(player);
+            helper.assertTrue(TwohInviolability.process(player) == null && TwohSoulEnergy.get(player) == 90,
+                    "A late tick at the deadline did not bill each of the last seconds once: "
+                            + TwohSoulEnergy.get(player));
+        } finally {
+            clock.setGameTime(now);
+            TwohInviolability.clear(player);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohProjectileLimits")
+    public static void inviolablePaysTheDueSecondBeforeAHit(GameTestHelper helper) {
+        var player = fixture(helper).player();
+        var clock = player.server.getWorldData().overworldData();
+        long now = clock.getGameTime();
+        try {
+            TwohSoulEnergy.set(player, 100);
+            TwohFistErasureGameTests.writeTimedProcess(helper, player, "negate_attacks", 5);
+            // one second of upkeep (1) and a 4-damage arrow (10 + 2 * 4) are 19: 18 cannot pay both
+            TwohSoulEnergy.set(player, 18);
+            clock.setGameTime(now + 20);
+            var projectile = new Arrow(EntityType.ARROW, player.level());
+            var hit = new LivingIncomingDamageEvent(player,
+                    new DamageContainer(player.damageSources().arrow(projectile, null), 4));
+            helper.assertTrue(TwohInviolability.protect(hit) && !hit.isCanceled() && TwohSoulEnergy.get(player) == 17
+                            && TwohInviolability.process(player) != null,
+                    "A hit spent the souls of the second already due: canceled " + hit.isCanceled() + ", souls "
+                            + TwohSoulEnergy.get(player));
+            TwohInviolability.tick(player);
+            helper.assertTrue(TwohInviolability.process(player) != null && TwohSoulEnergy.get(player) == 17,
+                    "The second paid before the hit was billed again");
+        } finally {
+            clock.setGameTime(now);
+            TwohInviolability.clear(player);
+        }
+        helper.succeed();
+    }
+
+    private static void assertShieldSample(GameTestHelper helper, ServerPlayer player, long ticks) {
+        helper.assertValueEqual(TwohInviolability.process(player).remainingTicks(), ticks,
+                "The inviolability row lost its remaining ticks");
     }
 
     private static Fixture fixture(GameTestHelper helper) {

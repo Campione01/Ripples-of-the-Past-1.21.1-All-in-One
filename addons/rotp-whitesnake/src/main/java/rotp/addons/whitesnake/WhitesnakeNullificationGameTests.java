@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 
+import rotp.addons.whitesnake.buffdisc.DiscItem;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.core.JojoRegistries;
 import rotp.core.mechanics.standdisc.StandDiscItem;
@@ -33,6 +34,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -171,6 +173,42 @@ public final class WhitesnakeNullificationGameTests {
         finally {
             cleanUp(users, List.of());
         }
+    }
+
+    // The blast of an explosion disc is as wide as its strength at size 1; the body size of its user scales it.
+    @GameTest(template = "empty", templateNamespace = TEMPLATES, batch = BATCH, timeoutTicks = 20)
+    public static void theDiscExplosionReachesByTheUsersBodySize(GameTestHelper helper) {
+        List<Player> users = new ArrayList<>();
+        List<Entity> added = new ArrayList<>();
+        try {
+            Player user = whitesnakeUser(helper, users, "ws-size-blast", CENTRE);
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean near = blastReaches(helper, added, user, 1.6D);
+                boolean far = blastReaches(helper, added, user, 2.6D);
+                helper.assertTrue(near == size >= 1.0D && far == size > 1.0D, "At size " + size
+                        + " a blast of strength 2 reached 1.6 blocks: " + near + ", 2.6 blocks: " + far);
+            }
+            helper.succeed();
+        }
+        finally {
+            cleanUp(users, added);
+        }
+    }
+
+    private static boolean blastReaches(GameTestHelper helper, List<Entity> added, Player user, double up) {
+        Pig marked = pig(helper, added, FAR);
+        Pig bystander = pig(helper, added, FAR.add(0.0D, up, 0.0D));
+        explosionBy(user, marked);
+        for (int tick = 0; tick <= 40; tick++) {
+            DiscItem.tickPendingExplosion(marked);
+        }
+        helper.assertTrue(!pending(marked) && marked.getHealth() < marked.getMaxHealth(),
+                "Fixture: the disc explosion did not go off");
+        boolean reached = bystander.getHealth() < bystander.getMaxHealth();
+        marked.discard();
+        bystander.discard();
+        return reached;
     }
 
     private static void nullify(GameTestHelper helper, Player caster) {

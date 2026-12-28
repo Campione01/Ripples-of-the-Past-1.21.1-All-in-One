@@ -1,11 +1,13 @@
 {
   "pj_inject": {
+    "subtitle": "rotp_pj.subtitle.pj_inject",
     "sounds": [
       "rotp_pj:pj_inject1",
       "rotp_pj:pj_inject2"
     ]
   },
   "pj_unject": {
+    "subtitle": "rotp_pj.subtitle.pj_unject",
     "sounds": [
       "rotp_pj:pj_unject1",
       "rotp_pj:pj_unject2"

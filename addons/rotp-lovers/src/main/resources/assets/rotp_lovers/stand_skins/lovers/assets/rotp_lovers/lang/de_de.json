@@ -1,0 +1,10 @@
+{
+  "rotp_lovers.ability.into_entity": "In Entität eindringen",
+  "rotp_lovers.ability.retract": "Aus Entität zurückziehen",
+  "rotp_lovers.config.multiple_damage": "Schadensfaktor",
+  "rotp_lovers.configuration.title": "RotP - Lovers-Konfiguration",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml": "Allgemeine Einstellungen",
+  "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "Lovers: Allgemeine Konfiguration",
+  "rotp_lovers.configuration.Lovers Settings": "Lovers-Einstellungen",
+  "rotp_lovers.config.multiple_damage.tooltip": "Schadensfaktor für Angriffe, die auf das von Lovers befallene Wesen übertragen werden."
+}

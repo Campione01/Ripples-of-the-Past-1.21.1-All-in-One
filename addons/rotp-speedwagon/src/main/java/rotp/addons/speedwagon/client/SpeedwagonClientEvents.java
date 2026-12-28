@@ -1,6 +1,11 @@
 package rotp.addons.speedwagon.client;
 
 import rotp.addons.speedwagon.SpeedwagonAddon;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.HudStack;
+import rotp.core.client.ui.hud_layout.HudTier;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -56,5 +61,11 @@ public final class SpeedwagonClientEvents {
         event.registerAboveAll(
                 SpeedwagonAddon.id("speedwagon_energy"),
                 new SpeedwagonEnergyHud());
+        HudLayout.register(HudSpec.builder(SpeedwagonEnergyHud.ID, SpeedwagonAddon.MOD_ID)
+                .anchor(HudAnchor.TOP_LEFT).stack(HudStack.TOP_LEFT, HudTier.PERSISTENT).tags("power:speedwagon")
+                .box(frame -> SpeedwagonEnergyHud.box(
+                        SpeedwagonEnergyHud.numberWidth(frame.textWidth(SpeedwagonEnergyHud.NUMBER_SAMPLE)), frame.width()))
+                .visible(SpeedwagonEnergyHud::shown).relevant(SpeedwagonEnergyHud::shown)
+                .preview((graphics, frame, box) -> SpeedwagonEnergyHud.preview(graphics)).build());
     }
 }

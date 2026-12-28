@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-khnum`, mod id `rotp_khnum`, version `0.9.4b-port.12`.
+- Module: `rotp-khnum`, mod id `rotp_khnum`, version `0.9.4b-port.13`.
 - Original 1.16.5 add-on: `rotp_yellowtemperance-0.9.4b.jar` (Yellow Temperance Addon, mod id `rotp_yellowtemperance`), by TheChaYe; declared license: GNU GPL v3.0; SHA-256 `F1D39C5A28C77BFCB9E8BC6FF2D273135E2EA551CCA2AA469F9CC2A16876125D`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -27,9 +27,9 @@ The source archive contains 104 decompiled top-level Java files and 64 asset
 files. The closure audit classifies the Java census as 61 Khnum-owned or
 shared reachable files, 33 Yellow Temperance-owned files, 8 unreachable dead
 files, 1 other-owner file, and 1 genuine ABI exception. The resource census is
-closed as 5 source-exact runtime glyphs, 2 migrated language files, 1
-audit-only transparent body, 3 native-UI replacements, and 53 Yellow
-Temperance-owned resources.
+closed as 6 source-exact runtime copies (5 glyphs and the disguise slot
+atlas), 2 migrated language files, 1 audit-only transparent body, 2 native-UI
+replacements, and 53 Yellow Temperance-owned resources.
 
 The shared donor-resource restoration ledger keeps
 `rotp-yellow-temperance` as the canonical owner of the legacy namespace.
@@ -43,6 +43,14 @@ integration, audio, and visuals are outside this module. AppleSkin therefore
 is not a Khnum blocker. Signed-chat author substitution is the only reachable
 ABI exception because Minecraft 1.21 cannot preserve signed-chat trust while
 changing the message author.
+
+The 128x128 `textures/gui/fmcui_bg.png` is a byte-for-byte GPL source copy
+of the 1.16 disguise slot atlas `assets/rotp_yellowtemperance/textures/gui/
+fmcui_bg.png` by TheChaYe (24252 bytes, SHA-256
+`1741FCCCC7E4430CDE030826A6C3DDC859E461B602EB82D2A8886FA0D4C0090E`). Since
+R775 the disguise picker draws its choices in these slots again, as the 1.16
+form choice screen did. The two 20x20 search-helper buttons stay replaced:
+the restored player name field has no auto-case switch.
 
 The four 22x22 action icons and 8x8 power icon are byte-for-byte GPL source
 copies used as native UI glyphs. The source 64x64 `Khnum.png` contains zero

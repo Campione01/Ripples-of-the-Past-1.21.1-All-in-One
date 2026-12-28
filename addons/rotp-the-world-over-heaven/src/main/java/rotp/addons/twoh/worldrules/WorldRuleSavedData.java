@@ -94,14 +94,16 @@ public final class WorldRuleSavedData extends SavedData {
             ResourceLocation rule = ResourceLocation.tryParse(record.getString("Rule"));
             ResourceLocation dimension = ResourceLocation.tryParse(record.getString("Dimension"));
             Scope scope = decodeScope(record.getString("Scope"));
+            // The widest radius was larger once.
+            int radius = Math.min(record.getInt("Radius"), TwohWorldRules.Settings.DEFAULT.maxRadius());
             long id = record.getLong("Id");
             if (rule == null || dimension == null || scope == null
                     || !record.hasUUID("Owner") || id <= 0
-                    || scope == Scope.AREA && !TwohWorldRules.validRadius(record.getInt("Radius"))
-                    || scope == Scope.REALM && record.getInt("Radius") != 0) continue;
+                    || scope == Scope.AREA && !TwohWorldRules.validRadius(radius)
+                    || scope == Scope.REALM && radius != 0) continue;
             WorldRuleZone zone = new WorldRuleZone(id, rule, record.getString("Option"), scope, Form.INSCRIBED,
                     ResourceKey.create(Registries.DIMENSION, dimension), BlockPos.of(record.getLong("Center")),
-                    record.getInt("Radius"), record.getUUID("Owner"), record.getString("OwnerName"), null,
+                    radius, record.getUUID("Owner"), record.getString("OwnerName"), null,
                     record.getLong("CreatedAt"), record.getLong("SoulsPaid"), record.getLong("FixedTime"));
             data.entries.put(zone.id(), zone);
         }

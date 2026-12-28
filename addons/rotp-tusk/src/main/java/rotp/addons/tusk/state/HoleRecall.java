@@ -23,6 +23,7 @@ import rotp.addons.tusk.entity.NailEntity;
 import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.entity.SurfacePath;
 import rotp.addons.tusk.entity.TuskEntity;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -60,7 +61,7 @@ public final class HoleRecall {
         HoleControl control = state.holes();
         NailHoleEntity hole = control.hole();
         if (!control.active() || hole == null || hole.isRemoved() || hole.level() != user.level()
-                || hole.getAct() != TuskAddon.ACT_3 || !hole.ownedBy(user) || !HoleControl.withinRange(hole, control.anchor())) {
+                || hole.getAct() != TuskAddon.ACT_3 || !hole.ownedBy(user) || !HoleControl.withinRange(user, hole, control.anchor())) {
             return null;
         }
         NailHoleEntity entry = control.entryHole();
@@ -91,15 +92,16 @@ public final class HoleRecall {
 
         NailHoleEntity hole = control.hole();
         Vec3 start = control.eye();
-        Vec3 end = start.add(control.look().scale(4.0));
+        double range = RANGE * StandUserSize.moveSizeScale(user);
+        Vec3 end = start.add(control.look().scale(2.0 * range));
         BlockHitResult block = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user));
         if (block.getType() == HitResult.Type.BLOCK) {
             end = block.getLocation();
         }
         Entity best = null;
         double nearest = start.distanceToSqr(end);
-        for (Entity target : level.getEntities(user, hole.getBoundingBox().inflate(RANGE),
-                candidate -> eligible(user, candidate) && SurfacePath.distanceToBox(hole.position(), candidate.getBoundingBox()) <= RANGE)) {
+        for (Entity target : level.getEntities(user, hole.getBoundingBox().inflate(range),
+                candidate -> eligible(user, candidate) && SurfacePath.distanceToBox(hole.position(), candidate.getBoundingBox()) <= range)) {
             AABB box = target.getBoundingBox().inflate(Math.max(0.08, target.getPickRadius()));
             double distance = box.contains(start) ? 0.0 : box.clip(start, end).map(start::distanceToSqr).orElse(Double.POSITIVE_INFINITY);
             if (distance < nearest) {

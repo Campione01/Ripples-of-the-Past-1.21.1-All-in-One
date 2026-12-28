@@ -1,5 +1,8 @@
 package rotp.addons.echoes.entity;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -137,8 +140,9 @@ public final class EchoesTailNeedleEntity extends ThrowableProjectile {
         hitProcessed = true;
         EchoesOnomatopoeia word = word();
         ServerPlayer owner = ownerPlayer();
-        if (result.getEntity() instanceof LivingEntity living && word != null && owner != null) {
-            living.hurt(damageSources().magic(), DIRECT_DAMAGE);
+        Entity contact = result.getEntity();
+        if (TargetContacts.owner(contact) instanceof LivingEntity living && word != null && owner != null) {
+            Elements.hurtAs(contact, DamageTypes.MAGIC, DIRECT_DAMAGE, owner, this);
             EchoesOnomatopoeiaService.attachFromNeedle(living, owner, word, entityData.get(VARIANT));
             discard();
         }
@@ -169,7 +173,7 @@ public final class EchoesTailNeedleEntity extends ThrowableProjectile {
     public void releaseTail() {
         ServerPlayer owner = ownerPlayer();
         if (owner != null) {
-            RotpEchoes.userState(owner).setTailOut(false);
+            EchoesOnomatopoeiaService.setTailOut(owner, false);
         }
         discard();
     }

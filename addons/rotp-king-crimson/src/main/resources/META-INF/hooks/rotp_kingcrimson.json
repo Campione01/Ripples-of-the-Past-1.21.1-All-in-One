@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "addon": "rotp_kingcrimson",
-  "addonVersion": "1.0.3-port.34",
+  "addonVersion": "1.0.3-port.35",
   "hosts": [
     {
       "modId": "iris",
@@ -332,34 +332,6 @@
               "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;)V"
             }
           ]
-        },
-        {
-          "branch": "far-terrain",
-          "kind": "resource",
-          "class": "voxy",
-          "method": "assets/voxy/shaders/lod/gl46/quads3.vert",
-          "desc": "f1f75b3545508c216bd3ee862accb7e5613769ad1012b60e93e988c6ec69ed0d"
-        },
-        {
-          "branch": "far-terrain",
-          "kind": "resource",
-          "class": "voxy",
-          "method": "assets/voxy/shaders/lod/gl46/quads.frag",
-          "desc": "ce92f3337ce47ab6d6e5b78dd94b8698d28afba485c488135163b787b4f926a0"
-        },
-        {
-          "branch": "far-terrain",
-          "kind": "resource",
-          "class": "voxy",
-          "method": "assets/voxy/shaders/lod/gl46/cmdgen.comp",
-          "desc": "acc826526287ed7003118076b3df4d127879bac081a268b536291bfae4e18aa8"
-        },
-        {
-          "branch": "far-terrain",
-          "kind": "resource",
-          "class": "voxy",
-          "method": "assets/voxy/shaders/lod/hierarchical/traversal_dev.comp",
-          "desc": "ed1b36f0eb8f1dc4a51ad1f62b9825c87ab56b67cd9aba9bbb9cddb86f30e959"
         },
         {
           "branch": "render-timing",

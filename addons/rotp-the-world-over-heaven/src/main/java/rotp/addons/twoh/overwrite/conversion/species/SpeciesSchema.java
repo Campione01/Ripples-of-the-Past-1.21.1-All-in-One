@@ -29,6 +29,7 @@ final class SpeciesSchema {
             effect_immunity effects:ids
             undead
             arthropod
+            attack damage:damage
             attack_effect effect:id duration:ticks amplifier:amplifier
             thorns amount:damage
             damage_modifier damage_tag:selector multiplier:factor
@@ -150,6 +151,7 @@ final class SpeciesSchema {
         for (var required : switch (type) {
             case "effect", "attack_effect" -> List.of("effect");
             case "effect_immunity" -> List.of("effects");
+            case "attack" -> List.of("damage");
             case "immune_to" -> List.of("blocks");
             case "damage_modifier" -> List.of("damage_tag", "multiplier");
             case "shoot_projectile" -> List.of("projectile");

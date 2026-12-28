@@ -2,12 +2,15 @@ package rotp.addons.twoh.client.overwrite.timeflow;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.twoh.client.overwrite.OwState;
+import rotp.addons.twoh.client.overwrite.RealmAnswer;
+import rotp.addons.twoh.client.overwrite.line.LineControl.Switch;
 import rotp.addons.twoh.timeflow.TimeFlowSpec;
 import rotp.addons.twoh.timeflow.TwohTimeFlow;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
@@ -25,12 +28,12 @@ import net.minecraft.resources.ResourceLocation;
 public final class TimeFlowDraft {
     /** The fine step, the operation's own (overwrite_ops/time_flow.json). */
     public static final float STEP = 0.125F;
-    /** The fixed stops; those outside the server's limits are not offered. */
+    /** The fixed stops; those outside the server's limits are not offered. "Still" (x0) is offered on its own. */
     public static final float[] STOPS = {0.125F, 0.25F, 0.5F, 2F, 4F, 8F};
     public static final ResourceLocation PLAYER = ResourceLocation.withDefaultNamespace("player");
-    /** Before the server has said anything: nothing may be written. */
+    /** Before the server has said anything: nothing may be written, and no rate stops time. */
     public static final TwohTimeFlow.Limits NONE = new TwohTimeFlow.Limits(false, 0, false, false, false,
-            TimeFlowSpec.MIN_MULTIPLIER, TimeFlowSpec.MAX_MULTIPLIER, 0);
+            TimeFlowSpec.FIRST_MOVING_RATE, TimeFlowSpec.MAX_MULTIPLIER, 0);
 
     public enum Change { CHANGED, UNCHANGED }
 
@@ -54,6 +57,7 @@ public final class TimeFlowDraft {
     @Nullable
     private Float chosenRate;
     private boolean thought = true;
+    private RealmAnswer realm = new RealmAnswer();
     private final LinkedHashMap<UUID, Boolean> beings = new LinkedHashMap<>();
     private final LinkedHashMap<ResourceLocation, Boolean> kinds = new LinkedHashMap<>();
 
@@ -99,9 +103,7 @@ public final class TimeFlowDraft {
     }
 
     private float clampRate(float value) {
-        float lo = Math.max(TimeFlowSpec.MIN_MULTIPLIER, limits.minimum());
-        float hi = Math.max(lo, limits.maximum());
-        return Math.max(lo, Math.min(hi, value));
+        return RateRange.clamp(limits.available(), limits.minimum(), limits.maximum(), value);
     }
 
     /** The default rate inside the limits; a server whose top rate is 1x cannot speed time up, so it starts slowing. */
@@ -116,6 +118,7 @@ public final class TimeFlowDraft {
         chosenRadius = 1;
         chosenRate = null;
         thought = true;
+        forgetRealmAnswer();
         beings.clear();
         kinds.clear();
     }
@@ -137,6 +140,7 @@ public final class TimeFlowDraft {
         chosenRadius = Math.max(1, s.radius());
         chosenRate = s.multiplier();
         thought = s.thought();
+        forgetRealmAnswer();
         beings.clear();
         kinds.clear();
         beings.putAll(s.beings());
@@ -200,7 +204,17 @@ public final class TimeFlowDraft {
 
     /** Whether a stop is offered: inside the server's limits. */
     public boolean offers(float stop) {
-        return stop >= Math.max(TimeFlowSpec.MIN_MULTIPLIER, limits.minimum()) && stop <= limits.maximum();
+        return RateRange.offers(limits.available(), limits.minimum(), limits.maximum(), stop);
+    }
+
+    /** "Still" (x0) is offered only when the server says its lowest rate is 0. */
+    public boolean offersStill() {
+        return RateRange.offersStill(limits.available(), limits.minimum());
+    }
+
+    /** The lowest rate the fine step reaches: x0 only where still is offered. */
+    public float lowest() {
+        return RateRange.lowest(limits.available(), limits.minimum());
     }
 
     public boolean speedsUp() {
@@ -218,6 +232,20 @@ public final class TimeFlowDraft {
 
     public void setThought(boolean on) {
         thought = on;
+    }
+
+    /** For a place in his own Dark Dimension whether it is for that only, on until he turns it off; empty for any other. */
+    public List<Switch> realmSwitches() {
+        return limits.realm() && (scope() == Scope.REALM || scope() == Scope.AREA) ? realm.switches() : List.of();
+    }
+
+    public void turnRealmAnswer() {
+        realm.turn();
+    }
+
+    /** Unlike the other choices it does not outlast a page: the next one starts with the lower price. */
+    public void forgetRealmAnswer() {
+        realm = new RealmAnswer();
     }
 
     // ---------------------------------------------------------------------------------------------- who is affected
@@ -315,6 +343,7 @@ public final class TimeFlowDraft {
         Scope s = scope();
         var choices = new LinkedHashMap<>(kinds);
         choices.keySet().removeAll(OwState.excludedEntityKinds());
-        return new TimeFlowSpec(s, s == Scope.AREA ? radius() : 0, multiplier(), t, beings, choices);
+        return new TimeFlowSpec(s, s == Scope.AREA ? radius() : 0, multiplier(), t, beings, choices,
+                !realmSwitches().isEmpty() && realm.lasts());
     }
 }

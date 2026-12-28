@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
@@ -423,19 +424,24 @@ public final class AgingService {
         return stand != null && stand.isAlive() ? stand : owner;
     }
 
+    /** How far the full-grown aura of this owner reaches, and its aging lasts. */
+    public static double auraRange(LivingEntity owner) {
+        return AURA_RADIUS * StandUserSize.stand(owner).rangeScale();
+    }
+
     /** 0.1.13 getExpandedRadius: grows from 0 with the aura's ticks up to its range. */
-    public static double auraRadius(int auraTicks) {
-        return Math.min(
+    public static double auraRadius(LivingEntity owner, int auraTicks) {
+        return StandUserSize.stand(owner).rangeScale() * Math.min(
                 AURA_RADIUS,
                 Math.max(0.0D, auraTicks * AURA_EXPAND_PER_TICK));
     }
 
     /** The chunk cells around the centre's chunk that a radius reaches, at most the full schedule's. */
-    public static int auraChunkReach(double radius) {
+    private static int auraChunkReach(LivingEntity owner, double radius) {
         return Mth.clamp(
                 Mth.ceil(radius / 16.0D),
                 1,
-                AURA_DIAMETER_CHUNKS / 2);
+                Math.max(1, Math.round(AURA_DIAMETER_CHUNKS / 2 * StandUserSize.stand(owner).rangeScale())));
     }
 
     public static void tickAura(LivingEntity owner, int auraTicks) {
@@ -446,7 +452,7 @@ public final class AgingService {
         if (isCold(level, owner.blockPosition())) {
             return;
         }
-        double radius = auraRadius(auraTicks);
+        double radius = auraRadius(owner, auraTicks);
         if (radius <= 0.0D) {
             return;
         }
@@ -458,7 +464,7 @@ public final class AgingService {
                 level, owner, center, radius, ownerId, ownerGeneration);
         // A smaller aura cycles through fewer cells, visiting each more often
         // for a share of the full cycle's per-visit amounts: the same rate.
-        int diameter = 2 * auraChunkReach(radius) + 1;
+        int diameter = 2 * auraChunkReach(owner, radius) + 1;
         int cells = diameter * diameter;
         float cycleShare = (float) cells / AURA_CHUNK_COUNT;
         int cell = Math.floorMod(

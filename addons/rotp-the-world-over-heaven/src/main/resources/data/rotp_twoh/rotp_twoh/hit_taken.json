@@ -1,0 +1,10 @@
+{
+  "window_ticks": 200,
+  "grace_ticks": 10,
+  "join_ticks": 10,
+  "join_ticks_without_attacker": 45,
+  "least_price_souls": 2.0,
+  "price_per_point_souls": 1.0,
+  "shortest_throw_blocks": 1.0,
+  "farthest_return_blocks": 8.0
+}

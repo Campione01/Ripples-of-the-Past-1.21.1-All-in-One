@@ -1,12 +1,15 @@
 package rotp.addons.catchtherainbow.client;
 
 import rotp.addons.catchtherainbow.CatchTheRainbowAddon;
+import rotp.core.client.ClientGlobals;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
+import net.minecraft.client.renderer.item.ItemProperties;
 import net.minecraft.client.resources.PlayerSkin;
 
 @EventBusSubscriber(
@@ -83,5 +86,14 @@ public final class CatchTheRainbowClientEvents {
         event.registerItem(
                 new CatchTheRainbowMaskExtensions(),
                 CatchTheRainbowAddon.MASK_ITEM);
+    }
+
+    @SubscribeEvent
+    public static void clientSetup(FMLClientSetupEvent event) {
+        event.enqueueWork(() -> ItemProperties.register(
+                CatchTheRainbowAddon.MASK_ITEM.get(),
+                CatchTheRainbowAddon.id("stand_invisible"),
+                (stack, level, entity, seed) ->
+                        ClientGlobals.canSeeStands ? 0.0F : 1.0F));
     }
 }

@@ -8,23 +8,26 @@ import rotp.core.api.timestop.TimeStopAudioContext;
 import rotp.core.api.timestop.TimeStopAudioDecision;
 import rotp.core.api.timestop.TimeStopBehaviorPolicies;
 import rotp.core.api.timestop.TimeStopBehaviorPolicy;
+import rotp.core.api.timestop.TimeStopProgressionPolicy;
 import rotp.core.api.timestop.TimeStopStartupCostContext;
 import rotp.core.api.timestop.TimeStopStartupCostDecision;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputKey;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.ActionPhase;
+import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandControlType;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.timestop.TimeStopLearning;
-import rotp.core.util.sound.OstSoundList;
+import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
@@ -41,6 +44,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
@@ -204,14 +208,20 @@ public final class OvaTheWorldAddon {
     public static final DeferredHolder<SoundEvent, SoundEvent>
             DIO_OVA_TIMES_UP = sound("dio_ova_times_up");
 
-    // The locked source registers this family but supplies no OST audio.
-    public static final OstSoundList THE_WORLD_OVA_OST =
-            new OstSoundList(id("the_world_ova_ost"), SOUND_EVENTS);
+
+    // 1.16 TimeStop.Builder defaults: 100 human, 180 vampire/pillarman, 120 zombie.
+    private static final TimeStopProgressionPolicy TIME_STOP_PROGRESSION =
+            new TimeStopProgressionPolicy(100, 180, 120, 0.1F, 0.0F, 3.0F);
 
     // 1.16 THE_WORLD_OVA_TIME_STOP staminaCost(250) against the core's 225,
     // scaled like the core cost for a released charge.
     private static final TimeStopBehaviorPolicy TIME_STOP_COST =
             new TimeStopBehaviorPolicy() {
+                @Override
+                public TimeStopProgressionPolicy progression() {
+                    return TIME_STOP_PROGRESSION;
+                }
+
                 @Override
                 public TimeStopStartupCostDecision startupCost(
                         TimeStopStartupCostContext context) {
@@ -233,10 +243,17 @@ public final class OvaTheWorldAddon {
                 public TimeStopAudioDecision audio(
                         TimeStopAudioContext context) {
                     return switch (context.cue()) {
-                        case START_VOICE -> TimeStopAudioDecision.sound(
-                                context.standAlreadySummoned()
-                                        ? DIO_OVA_TIME_STOP
-                                        : DIO_OVA_THE_WORLD);
+                        case START_VOICE -> {
+                            LivingEntity user = context.user();
+                            if (user.getRandom().nextFloat() < 0.05F
+                                    && PlayerPower.getPowerData(user, ModPlayerPowers.HAMON)
+                                            .map(hamon -> hamon.characterIs(ModHamonSkills.CHARACTER_JONATHAN.get()))
+                                            .orElse(false)) {
+                                yield TimeStopAudioDecision.sound(ModSoundEvents.JONATHAN_THE_WORLD);
+                            }
+                            yield TimeStopAudioDecision.sound(context.standAlreadySummoned()
+                                    ? DIO_OVA_TIME_STOP : DIO_OVA_THE_WORLD);
+                        }
                         case RESUME_VOICE -> TimeStopAudioDecision.sound(
                                 context.isManualResume()
                                         ? DIO_OVA_TIME_RESUMES
@@ -520,7 +537,6 @@ public final class OvaTheWorldAddon {
                 .manualControl(true)
                 .distanceStrengthDecay(true)
                 .standDimensions(0.85F, 2.35F)
-                .summonShout(() -> DIO_OVA_THE_WORLD)
                 .summonSound(() -> THE_WORLD_OVA_SUMMON)
                 .unsummonSound(() -> THE_WORLD_OVA_UNSUMMON);
     }

@@ -18,7 +18,6 @@ import rotp.addons.maidinheaven.config.MihConfig;
 import rotp.addons.whitesnake.api.WhitesnakeDiscShows;
 import rotp.addons.whitesnake.api.WhitesnakeDiscShows.Kind;
 import rotp.addons.whitesnake.api.WhitesnakeDiscShows.Outcome;
-import rotp.addons.whitesnake.standdisc.StandDiscService;
 import rotp.core.api.RotpAddonApi;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.stand.StandPowerTransitions;
@@ -141,8 +140,8 @@ public final class MihDiscStands {
 
     /**
      * The Stands she should hold now, front first: from the first {@link #FRONT_SCAN} discs of her backpack, those whose
-     * Stand exists and is not banned, not bound to a player by Whitesnake, and not of her own Stand's identity or one taken
-     * before, up to the cap less her own Stand. None while the setting is off or she has no job Stand.
+     * Stand exists and is not banned, and not of her own Stand's identity or one taken before, up to the cap less her own
+     * Stand. None while the setting is off or she has no job Stand.
      */
     public static List<StandInstance> frontStands(Mob maid) {
         return frontDiscs(maid, extraSlotsWanted(maid)).stream().map(SelectedDisc::stand).toList();
@@ -168,8 +167,8 @@ public final class MihDiscStands {
         for (DiscBackpack.Entry entry : DiscBackpack.front(maid, FRONT_SCAN)) {
             ItemStack disc = entry.disc();
             StandInstance stand = DiscBackpack.isStandDisc(disc) ? DiscBackpack.standOf(disc) : null;
-            if (stand == null || !stand.standExists() || StandDiscService.isAuthoritative(disc)
-                    || StandUtil.isStandBanned(stand.getStandType(), false) || sameAsAny(stand, own, wanted)) {
+            if (stand == null || !stand.standExists() || StandUtil.isStandBanned(stand.getStandType(), false)
+                    || sameAsAny(stand, own, wanted)) {
                 continue;
             }
             wanted.add(new SelectedDisc(entry.id(), stand));

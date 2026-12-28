@@ -265,64 +265,13 @@ public final class BadCompanyHelicopterModel
 
         PartDefinition rotor = body.addOrReplaceChild(
                 "rotor",
-                CubeListBuilder.create()
-                        .texOffs(0, 42)
-                        .addBox(
-                                -50.0F,
-                                -2.0F,
-                                -3.0F,
-                                100,
-                                0,
-                                6)
-                        .texOffs(0, 24)
-                        .addBox(
-                                -3.0F,
-                                -2.0F,
-                                -50.0F,
-                                6,
-                                0,
-                                100),
+                rotorBlade(42),
                 PartPose.offset(0.0F, -39.0F, 0.0F));
-        rotor.addOrReplaceChild(
-                "cross_a",
-                CubeListBuilder.create()
-                        .texOffs(0, 18)
-                        .addBox(
-                                -50.0F,
-                                -2.0F,
-                                -3.0F,
-                                100,
-                                0,
-                                6)
-                        .texOffs(0, 12)
-                        .addBox(
-                                -3.0F,
-                                -2.0F,
-                                -50.0F,
-                                6,
-                                0,
-                                100),
-                PartPose.rotation(0.0F, 0.1745F, 0.0F));
-        rotor.addOrReplaceChild(
-                "cross_b",
-                CubeListBuilder.create()
-                        .texOffs(0, 30)
-                        .addBox(
-                                -50.0F,
-                                -2.0F,
-                                -3.0F,
-                                100,
-                                0,
-                                6)
-                        .texOffs(0, 0)
-                        .addBox(
-                                -3.0F,
-                                -2.0F,
-                                -50.0F,
-                                6,
-                                0,
-                                100),
-                PartPose.rotation(0.0F, -0.1745F, 0.0F));
+        rotor.addOrReplaceChild("cross_a", rotorBlade(18), PartPose.rotation(0, 0.1745F, 0));
+        rotor.addOrReplaceChild("cross_b", rotorBlade(30), PartPose.rotation(0, -0.1745F, 0));
+        rotor.addOrReplaceChild("cross_c", rotorBlade(0), PartPose.rotation(0, -1.5708F, 0));
+        rotor.addOrReplaceChild("cross_d", rotorBlade(12), PartPose.rotation(0, 0.1745F - 1.5708F, 0));
+        rotor.addOrReplaceChild("cross_e", rotorBlade(24), PartPose.rotation(0, -0.1745F - 1.5708F, 0));
 
         PartDefinition rearRotor = body.addOrReplaceChild(
                 "rear_rotor",
@@ -373,13 +322,18 @@ public final class BadCompanyHelicopterModel
                         0.0F,
                         0.0F));
 
-        addMissile(body, "missile_1", 0.0F, true, 156, 174);
-        addMissile(body, "missile_2", -5.0F, true, 170, 95);
-        addMissile(body, "missile_3", -10.0F, true, 170, 84);
-        addMissile(body, "missile_4", 0.0F, false, 159, 59);
-        addMissile(body, "missile_5", 5.0F, false, 67, 150);
-        addMissile(body, "missile_6", 10.0F, false, 73, 103);
+        addMissile(body, "missile_1", 0.0F, true, 156, 174, 97, 120, 88, 60);
+        addMissile(body, "missile_2", -5.0F, true, 170, 95, 73, 120, 88, 48);
+        addMissile(body, "missile_3", -10.0F, true, 170, 84, 0, 115, 22, 60);
+        addMissile(body, "missile_4", 0.0F, false, 159, 59, 0, 103, 6, 58);
+        addMissile(body, "missile_5", 5.0F, false, 67, 150, 73, 60, 22, 54);
+        addMissile(body, "missile_6", 10.0F, false, 73, 103, 73, 48, 22, 48);
         return LayerDefinition.create(mesh, 512, 512);
+    }
+
+    private static CubeListBuilder rotorBlade(int v) {
+        return CubeListBuilder.create().texOffs(0, v)
+                .addBox(-50.0F, -2.0F, -3.0F, 100, 0, 6);
     }
 
     private static void addMissile(
@@ -387,14 +341,15 @@ public final class BadCompanyHelicopterModel
             String name,
             float xOffset,
             boolean right,
-            int u,
-            int v) {
+            int u1, int v1,
+            int u2, int v2,
+            int u3, int v3) {
         float x = right ? 32.0F : -37.0F;
         float coreX = right ? 32.5F : -36.5F;
         body.addOrReplaceChild(
                 name,
                 CubeListBuilder.create()
-                        .texOffs(u, v)
+                        .texOffs(u1, v1)
                         .addBox(
                                 x,
                                 -10.0F,
@@ -402,7 +357,7 @@ public final class BadCompanyHelicopterModel
                                 4,
                                 4,
                                 7)
-                        .texOffs(right ? 97 : 0, 120)
+                        .texOffs(u2, v2)
                         .addBox(
                                 coreX,
                                 -9.5F,
@@ -410,7 +365,7 @@ public final class BadCompanyHelicopterModel
                                 3,
                                 3,
                                 9)
-                        .texOffs(right ? 88 : 22, 60)
+                        .texOffs(u3, v3)
                         .addBox(
                                 x,
                                 -10.0F,

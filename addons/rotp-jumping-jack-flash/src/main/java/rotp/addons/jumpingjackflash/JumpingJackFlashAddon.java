@@ -17,6 +17,7 @@ import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.entity_useitem.StandItemUse;
 import rotp.core.util.sound.OstSoundList;
 
 import rotp.addons.jumpingjackflash.ability.JumpingJackFlashAbility;
@@ -50,6 +51,7 @@ public final class JumpingJackFlashAddon {
             "jumping_jack_flash_finisher_punch";
     public static final String HEAVY =
             "jumping_jack_flash_heavy_punch";
+    public static final String CHARGED_HEAVY = "heavy_charged";
     public static final String GUARD = "jumping_jack_flash_block";
     public static final String VOLLEY =
             "jumping_jack_flash_throw_pickaxe";
@@ -233,7 +235,9 @@ public final class JumpingJackFlashAddon {
                 .addAbility(PUNCH, ModStandAbilities.PUNCH)
                 .addAbility(BARRAGE, ModStandAbilities.BARRAGE)
                 .addAbility(HEAVY, ModStandAbilities.HEAVY_PUNCH)
-                .addAbility(FINISHER, ModStandAbilities.HEAVY_CHARGED)
+                .addAbility(FINISHER, ModStandAbilities.HEAVY_PUNCH,
+                        punch -> punch.initIsFinisher(HEAVY))
+                .addAbility(CHARGED_HEAVY, ModStandAbilities.HEAVY_CHARGED)
                 .addAbility(GUARD, ModStandAbilities.GUARD)
                 .addAbility(VOLLEY, VOLLEY_ABILITY)
                 .addAbility(GRAVITY_SNOWBALL, GRAVITY_SNOWBALL_ABILITY)
@@ -246,7 +250,7 @@ public final class JumpingJackFlashAddon {
                     .bind(HEAVY, InputMethod.CLICK, InputKey.RMB)
                     .bind(GUARD, InputMethod.HOLD, InputKey.RMB)
                     .bind(
-                            FINISHER,
+                            CHARGED_HEAVY,
                             InputMethod.HOLD,
                             MovesetBuilder.DEFAULT_CHARGED_HEAVY_INPUT)
                     .makeHotbar(0, USE_SPECIAL, SWITCH_SPECIAL)
@@ -271,7 +275,7 @@ public final class JumpingJackFlashAddon {
                     .bind(HEAVY, InputMethod.CLICK, InputKey.RMB)
                     .bind(GUARD, InputMethod.HOLD, InputKey.RMB)
                     .bind(
-                            FINISHER,
+                            CHARGED_HEAVY,
                             InputMethod.HOLD,
                             MovesetBuilder.DEFAULT_CHARGED_HEAVY_INPUT)
                 .finalizeControlScheme()
@@ -280,6 +284,7 @@ public final class JumpingJackFlashAddon {
                 .addSkill(
                         StandUnlockableSkill.startingAbility(HEAVY)
                                 .withAbility(FINISHER))
+                .addSkill(StandUnlockableSkill.startingAbility(CHARGED_HEAVY))
                 .addSkill(StandUnlockableSkill.startingAbility(GUARD))
                 .addSkill(StandUnlockableSkill.startingAbility(VOLLEY))
                 .addSkill(
@@ -289,7 +294,8 @@ public final class JumpingJackFlashAddon {
                 .addSkill(
                         StandUnlockableSkill.startingAbility(DOMAIN)
                                 .withAbility(DOMAIN_CLOSE))
-                .addHumanoidStandSkills();
+                .addSkill(StandUnlockableSkill.startingAbility("manual_control"))
+                .addSkill(new StandUnlockableSkill(StandItemUse.SKILL).setIsStartingSkill());
 
         JumpingJackFlashStandType stand =
                 new JumpingJackFlashStandType(

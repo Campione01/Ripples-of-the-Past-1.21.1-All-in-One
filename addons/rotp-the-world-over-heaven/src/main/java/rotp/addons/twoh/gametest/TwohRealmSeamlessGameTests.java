@@ -889,6 +889,7 @@ public final class TwohRealmSeamlessGameTests {
             }
             server.getPlayerList().placeNewPlayer(transport, player,
                     new CommonListenerCookie(profile, 0, info, false, ConnectionType.NEOFORGE));
+            TwohTestIsolation.of(helper).guard(player);
             var pos = origin(helper);
             player.connection.teleport(pos.x, pos.y, pos.z, 0, 0);
             player.setNoGravity(true);

@@ -9,9 +9,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import com.google.gson.JsonArray;
@@ -55,6 +57,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
@@ -68,11 +71,16 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 import net.neoforged.fml.ModList;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.whitesnake.WhitesnakeAddon;
+import rotp.addons.whitesnake.buffdisc.DiscEffectData;
+import rotp.addons.whitesnake.buffdisc.DiscItem;
+import rotp.addons.whitesnake.disc.DiscPayload;
 import rotp.addons.whitesnake.disc.MemoryDiscItem;
 import rotp.addons.whitesnake.disguise.WhitesnakeDisguiseEvents;
 import rotp.addons.whitesnake.disguise.WhitesnakeDisguiseState;
@@ -81,6 +89,7 @@ import rotp.addons.whitesnake.entity.projectile.DiscProjectile;
 import rotp.addons.whitesnake.blockentity.MeltHeartBlockEntity;
 import rotp.addons.whitesnake.entity.projectile.MeltHeartProjectile;
 import rotp.addons.whitesnake.memory.MemoryDiscService;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModEntityAttributes;
@@ -1384,6 +1393,237 @@ public final class WhitesnakeStaminaGameTests {
         }
     }
 
+    // The owner, R775: nobody takes the Stand of whoever has the whole Saint's Corpse, neither out of their head nor with a
+    // thrown disc, and the disc that kills costs them one part. With nine parts all three do as ever. A disc is the hand of
+    // whoever threw it: it goes into the Stand of their own creature, but not when it was turned aside or nobody threw it.
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_far_whole_corpse", timeoutTicks = 40)
+    public static void whoeverHasTheWholeCorpseKeepsStandAndLife(GameTestHelper helper) throws ReflectiveOperationException {
+        Recorder caster = player(helper, "ws-whole");
+        Recorder target = player(helper, "ws-whole-t");
+        Wolf pet = EntityType.WOLF.create(helper.getLevel());
+        try {
+            StandEntity stand = summon(helper, caster);
+            StandPower power = StandPower.get(caster);
+            StandPower targetPower = StandPower.get(target);
+            targetPower.setStand(WhitesnakeAddon.WHITESNAKE.get());
+            target.setPos(caster.position().add(0.0D, 0.0D, 4.0D));
+            aimAt(caster, target);
+            Ability taking = power.getAbility("whitesnake_remove_stand_disc");
+            assertDiscCheck(helper, taking, power, null, "a Stand user");
+            giveCorpse(helper, target);
+
+            assertDiscCheck(helper, taking, power, "jojo.message.action_condition.whitesnake_protected_disc",
+                    "whoever has the whole corpse");
+            perform(taking, stand, caster);
+            throwInto(target, stand, DiscPayload.Type.STAND_DISC,
+                    StandDiscItem.withStand(new StandInstance(ModStands.STAR_PLATINUM.get())));
+            helper.assertTrue(targetPower.getPowerType() == WhitesnakeAddon.WHITESNAKE.get(),
+                    "the Stand of whoever has the whole corpse was taken: " + targetPower.getPowerType());
+            helper.assertTrue(discsAround(target).size() == 1, "the thrown Stand disc is not back: " + discsAround(target));
+            throwInto(target, new DiscProjectile(WhitesnakeAddon.DISC_ENTITY.get(), helper.getLevel()),
+                    DiscPayload.Type.STAND_DISC, StandDiscItem.withStand(new StandInstance(ModStands.STAR_PLATINUM.get())));
+            helper.assertTrue(targetPower.getPowerType() == WhitesnakeAddon.WHITESNAKE.get(),
+                    "a disc nobody threw took the Stand of whoever has the whole corpse: " + targetPower.getPowerType());
+
+            pet.setNoAi(true);
+            pet.setNoGravity(true);
+            pet.tame(caster);
+            pet.setPos(caster.position().add(0.0D, 0.0D, 2.0D));
+            helper.assertTrue(helper.getLevel().addFreshEntity(pet), "Fixture: the wolf could not enter the level");
+            StandPower petPower = PowerClass.STAND.attachGet(pet);
+            petPower.setStand(WhitesnakeAddon.WHITESNAKE.get());
+            petPower.skipProgression();
+            helper.assertTrue(WhitesnakeAddon.WHITESNAKE.get().summon(pet, petPower), "Fixture: the wolf's Stand did not come out");
+            StandEntity petStand = petPower.getSummonedStandEntity();
+            petStand.setPos(pet.position());
+            if (ModList.get().isLoaded("rotp_d4c")) {
+                caster.setItemInHand(InteractionHand.MAIN_HAND, corpse());
+                caster.setShiftKeyDown(true);
+                NeoForge.EVENT_BUS.post(new PlayerInteractEvent.EntityInteract(caster, InteractionHand.MAIN_HAND, pet));
+                caster.setShiftKeyDown(false);
+            } else {
+                WITH_THE_WHOLE_CORPSE.add(pet.getUUID());
+            }
+            helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(pet), "the wolf has no corpse");
+            throwInto(petStand, stand, DiscPayload.Type.STAND_DISC,
+                    StandDiscItem.withStand(new StandInstance(ModStands.STAR_PLATINUM.get())));
+            helper.assertTrue(petPower.getPowerType() == ModStands.STAR_PLATINUM.get(),
+                    "its owner's own disc did not replace the wolf's Stand: " + petPower.getPowerType());
+
+            giveCorpse(helper, caster);
+            DiscProjectile turned = new DiscProjectile(stand, helper.getLevel());
+            turned.setIsDeflected(null, turned.position());
+            throwInto(caster, turned, DiscPayload.Type.STAND_DISC,
+                    StandDiscItem.withStand(new StandInstance(ModStands.STAR_PLATINUM.get())));
+            helper.assertTrue(turned.isRemoved() && power.getPowerType() == WhitesnakeAddon.WHITESNAKE.get(),
+                    "the holder's own disc, turned back on them, did not hit or took their Stand: " + power.getPowerType());
+
+            if (ModList.get().isLoaded("rotp_d4c")) {
+                // Once the corpse opens, the spine may be among the nine. Spend its separate rescue first.
+                unprotect(target);
+                ItemStack whole = target.containerMenu.getCarried();
+                target.containerMenu.setCarried(ItemStack.EMPTY);
+                target.getInventory().setItem(9, whole);
+                target.invulnerableTime = 0;
+                target.hurt(target.damageSources().generic(), 1000.0F);
+                helper.assertTrue(target.hasEffect(MobEffects.ABSORPTION)
+                                && SaintCorpseHolders.isStandUserWithAll(target), "the spine did not answer first");
+                target.invulnerableTime = 0;
+            }
+            ItemStack deadly = DiscItem.createEffect(DiscEffectData.INSTANT_KILL, 0, 0);
+            throwInto(target, stand, DiscPayload.Type.EFFECT_DISC, deadly);
+            helper.assertTrue(target.isAlive(), "the deadly disc killed whoever has the whole corpse");
+            helper.assertTrue(!SaintCorpseHolders.isStandUserWithAll(target), "the deadly disc cost no part");
+
+            throwInto(target, stand, DiscPayload.Type.STAND_DISC,
+                    StandDiscItem.withStand(new StandInstance(ModStands.STAR_PLATINUM.get())));
+            helper.assertTrue(targetPower.getPowerType() == ModStands.STAR_PLATINUM.get(),
+                    "with nine parts the thrown disc did not replace the Stand: " + targetPower.getPowerType());
+            // a blow of its own, not what is left of the first one in the same tick
+            target.invulnerableTime = 0;
+            throwInto(target, stand, DiscPayload.Type.EFFECT_DISC, deadly);
+            helper.assertTrue(target.isDeadOrDying(), "with nine parts the deadly disc did not kill");
+            helper.succeed();
+        }
+        finally {
+            WITH_THE_WHOLE_CORPSE.clear();
+            caster.containerMenu.setCarried(ItemStack.EMPTY);
+            target.containerMenu.setCarried(ItemStack.EMPTY);
+            // what was knocked out of the target fell with their death; no Stand may stay counted for other tests
+            for (LivingEntity by : List.of(target, caster)) {
+                for (ItemEntity disc : discsAround(by)) {
+                    StandDiscItem.takePutOut(by, disc.getItem());
+                    disc.discard();
+                }
+            }
+            StandPower.get(target).setStand(null);
+            PowerClass.STAND.attachGet(pet).setStand(null);
+            pet.discard();
+            disconnect(target);
+            disconnect(caster);
+        }
+    }
+
+    private static ItemStack corpse() {
+        return new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse")));
+    }
+
+    private static void giveCorpse(GameTestHelper helper, Recorder user) {
+        if (ModList.get().isLoaded("rotp_d4c")) {
+            // A finished corpse on the cursor counts, without the spine's separate rescue.
+            user.containerMenu.setCarried(corpse());
+        } else {
+            answerForTheCorpse();
+            WITH_THE_WHOLE_CORPSE.add(user.getUUID());
+        }
+        helper.assertTrue(SaintCorpseHolders.isStandUserWithAll(user), "the holder has no corpse");
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_kill_disc_stand")
+    public static void aKillDiscOnTheStandCostsItsUserOnePart(GameTestHelper helper) {
+        Recorder user = player(helper, "ws-disc-stand");
+        try {
+            StandEntity stand = summon(helper, user);
+            giveCorpse(helper, user);
+            DiscItem.applyEffectTo(stand, DiscItem.createEffect(DiscEffectData.INSTANT_KILL, 0, 0));
+            assertSaved(helper, user);
+            helper.succeed();
+        } finally {
+            clearCorpse(user);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_kill_disc_impact")
+    public static void theDiscThatCostAPartDoesNotStrikeAgain(GameTestHelper helper) throws ReflectiveOperationException {
+        Recorder caster = player(helper, "ws-disc-hand");
+        Recorder user = player(helper, "ws-disc-low");
+        try {
+            StandEntity stand = summon(helper, caster);
+            StandPower.get(user).setStand(WhitesnakeAddon.WHITESNAKE.get());
+            user.setPos(caster.position().add(0.0D, 0.0D, 4.0D));
+            unprotect(user);
+            user.setHealth(1.0F);
+            giveCorpse(helper, user);
+            throwInto(user, stand, DiscPayload.Type.EFFECT_DISC, DiscItem.createEffect(DiscEffectData.INSTANT_KILL, 0, 0));
+            assertSaved(helper, user);
+            helper.assertTrue(user.getHealth() == 1.0F, "the disc changed the holder's last point of health");
+            if (ModList.get().isLoaded("rotp_d4c")) {
+                discsAround(user).forEach(Entity::discard);
+                user.getInventory().clearContent();
+                Runnable hit = () -> throwInto(user, stand, DiscPayload.Type.EFFECT_DISC,
+                        DiscItem.createEffect(DiscEffectData.INSTANT_KILL, 0, 0));
+                Class.forName("rotp.addons.d4c.D4CWholeCorpseGameTests")
+                        .getMethod("twoCorpses", GameTestHelper.class, ServerPlayer.class, Runnable.class)
+                        .invoke(null, helper, user, hit);
+            }
+            helper.succeed();
+        } finally {
+            clearCorpse(user);
+            disconnect(caster);
+        }
+    }
+
+    private static void unprotect(Recorder user) throws ReflectiveOperationException {
+        Field protection = ServerPlayer.class.getDeclaredField("spawnInvulnerableTime");
+        protection.setAccessible(true);
+        protection.setInt(user, 0);
+    }
+
+    private static void assertSaved(GameTestHelper helper, Recorder user) {
+        helper.assertTrue(user.isAlive() && !SaintCorpseHolders.isStandUserWithAll(user),
+                "the user did not survive at the cost of one part");
+        if (ModList.get().isLoaded("rotp_d4c")) {
+            helper.assertTrue(user.containerMenu.getCarried().isEmpty() && discsAround(user).size() == 1
+                            && user.getInventory().items.stream().filter(stack -> !stack.isEmpty()).count() == 9,
+                    "the corpse did not open into nine carried parts and one drop");
+        }
+    }
+
+    private static void clearCorpse(Recorder user) {
+        WITH_THE_WHOLE_CORPSE.remove(user.getUUID());
+        user.containerMenu.setCarried(ItemStack.EMPTY);
+        discsAround(user).forEach(Entity::discard);
+        disconnect(user);
+    }
+
+    private static void throwInto(LivingEntity target, StandEntity thrower, DiscPayload.Type type, ItemStack carrier) {
+        throwInto(target, new DiscProjectile(thrower, target.level()), type, carrier);
+    }
+
+    // the last block of a disc's flight, right before the target's eyes
+    private static void throwInto(LivingEntity target, DiscProjectile disc, DiscPayload.Type type, ItemStack carrier) {
+        disc.setPayload(new DiscPayload(type, InteractionHand.MAIN_HAND, carrier, new CompoundTag()), true);
+        disc.setPos(target.getX(), target.getEyeY(), target.getZ() - 1.0D);
+        disc.setDeltaMovement(0.0D, 0.0D, 2.0D);
+        disc.tick();
+    }
+
+    private static List<ItemEntity> discsAround(LivingEntity target) {
+        return target.level().getEntitiesOfClass(ItemEntity.class, target.getBoundingBox().inflate(3.0D));
+    }
+
+    private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    private static boolean answersForTheCorpse;
+
+    private static void answerForTheCorpse() {
+        if (answersForTheCorpse) {
+            return;
+        }
+        answersForTheCorpse = true;
+        SaintCorpseHolders.register(WhitesnakeAddon.id("gametest_corpse"), new SaintCorpseHolders.Corpse() {
+            @Override
+            public boolean isWholeWith(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.contains(body.getUUID());
+            }
+
+            @Override
+            public boolean dropOnePart(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.remove(body.getUUID());
+            }
+        });
+    }
+
     // 1.16 StandEntity.canAttack (:1932-1949), asked of both disc targets by StandEntityAction.checkStandTarget: not
     // the user's own tamed animal, not an animal riding the user's vehicle, not a teammate without friendly fire.
     // The press summoned the Stand first, so with it away the same rules hold for its user. The tamed wolf and the
@@ -1904,11 +2144,30 @@ public final class WhitesnakeStaminaGameTests {
                         && followsLook,
                 "Whitesnake's " + name + " head must stay [0, 0, 0] with the look on head_rot: head "
                         + bones.get("head") + ", head_rot " + bones.get("head_rot"));
+        // R775: the idle breathes out of its pose and back (8 s, keys every 2 s); the action holds the idle's rest legs
         for (String leg : List.of("left_leg", "right_leg", "left_leg_bend", "right_leg_bend")) {
-            helper.assertTrue(Objects.equals(bones.get(leg), idle.getAsJsonObject("bones").get(leg)),
-                    "Whitesnake's " + name + " must keep Whitesnake's own idle " + leg + " as 1.16 did: "
+            JsonObject rotation = new JsonObject();
+            rotation.add("vector", restVector(idle.getAsJsonObject("bones").getAsJsonObject(leg).getAsJsonObject("rotation")));
+            JsonObject rest = new JsonObject();
+            rest.add("rotation", rotation);
+            helper.assertTrue(rest.equals(bones.get(leg)),
+                    "Whitesnake's " + name + " must keep Whitesnake's own idle rest " + leg + " as 1.16 did: "
                             + bones.get(leg) + ", idle " + idle.getAsJsonObject("bones").get(leg));
         }
+    }
+
+    private static JsonElement restVector(JsonObject channel) {
+        if (channel.has("vector")) {
+            return channel.get("vector");
+        }
+        String first = null;
+        for (String time : channel.keySet()) {
+            if (first == null || Double.parseDouble(time) < Double.parseDouble(first)) {
+                first = time;
+            }
+        }
+        JsonElement key = first == null ? null : channel.get(first);
+        return key != null && key.isJsonObject() ? key.getAsJsonObject().get("vector") : key;
     }
 
     private static double phaseStart(JsonObject clip, String phase) {
@@ -2173,6 +2432,25 @@ public final class WhitesnakeStaminaGameTests {
     }
 
     // The perform boundary the Stand task reaches once the hold is released.
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "maid_buff_empty")
+    public static void emptyBuffTargetExplainsRefusal(GameTestHelper helper) {
+        Recorder caster = player(helper, "ws-empty-buff");
+        Recorder target = player(helper, "ws-empty-target");
+        try {
+            StandEntity stand = summon(helper, caster);
+            target.setPos(caster.position().add(0, 0, 2));
+            target.removeAllEffects();
+            aimAt(caster, target);
+            perform(StandPower.get(caster).getAbility("insert_disc"), stand, caster);
+            helper.assertTrue(caster.actionBarKeys.contains("message.rotp_whitesnake.no_buff_to_extract"),
+                    "No feedback when the target has no effects");
+            helper.succeed();
+        } finally {
+            disconnect(target);
+            disconnect(caster);
+        }
+    }
+
     private static void perform(Ability ability, StandEntity performer, Recorder caster) {
         perform(ability, performer, caster, () -> {});
     }

@@ -1,6 +1,7 @@
 package rotp.addons.killerqueenlion.ability;
 
 import net.minecraft.world.entity.LivingEntity;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -202,7 +203,8 @@ public final class BlockBombDetonateAbility
                             serverLevel,
                             position,
                             state,
-                            stand)) {
+                            stand)
+                    && StandBlockBreaking.hit(serverLevel, position, user)) {
                 serverLevel.destroyBlock(
                         position, false, user);
             }
@@ -212,7 +214,7 @@ public final class BlockBombDetonateAbility
                     position.getX(),
                     position.getY(),
                     position.getZ(),
-                    KillerQueenStateService.blockBlastRadius(),
+                    KillerQueenStateService.blockBlastRadius(user),
                     Level.ExplosionInteraction.NONE);
             KillerQueenStateService.clearBlockBomb(user);
         }

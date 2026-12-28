@@ -34,5 +34,9 @@ public final class EchoesDataComponents {
                                     .networkSynchronized(
                                             ByteBufCodecs.VAR_LONG));
 
+    public static final Supplier<DataComponentType<Integer>> REACHED_ACT =
+            DATA_COMPONENT_TYPES.registerComponentType("reached_act", builder -> builder
+                    .persistent(Codec.intRange(0, 3)).networkSynchronized(ByteBufCodecs.VAR_INT));
+
     private EchoesDataComponents() {}
 }

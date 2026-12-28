@@ -5,17 +5,13 @@ import rotp.core.api.client.render.FirstPersonPostArmLayers;
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.buffdisc.InjectEffectClientBridge;
 import rotp.addons.whitesnake.disguise.DisguiseClientBridge;
-import rotp.addons.whitesnake.disc.StandDiscAuthorityData;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
-import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
-import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
 
 @EventBusSubscriber(modid = WhitesnakeAddon.MOD_ID, value = Dist.CLIENT)
 public final class WhitesnakeClientEvents {
@@ -81,20 +77,5 @@ public final class WhitesnakeClientEvents {
                         WhitesnakeAddon.id("melt_heart"),
                         0,
                         MeltHeartOverlayRenderer::renderFirstPerson));
-    }
-
-    @SubscribeEvent
-    public static void addStandDiscAuthorityTooltip(
-            ItemTooltipEvent event) {
-        StandDiscAuthorityData.get(event.getItemStack())
-                .ifPresent(data -> {
-                    event.getToolTip().add(Component.translatable(
-                                    "rotp_whitesnake.stand_disc.owner",
-                                    data.ownerName().copy())
-                            .withStyle(ChatFormatting.GRAY));
-                    event.getToolTip().add(Component.translatable(
-                                    "rotp_whitesnake.stand_disc.bound_hint")
-                            .withStyle(ChatFormatting.DARK_GRAY));
-                });
     }
 }

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
@@ -30,8 +31,9 @@ import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
 import rotp.addons.kingcrimson.mixin.epitaph.MobMindAccessor;
 
 /**
- * A foreseen death drops the room's ordinary loot and the body's native protected drops. The foreseen experience
- * is awarded. The drops event and the experience event of other mods run once, here, for real.
+ * A foreseen death drops the room's ordinary loot and the body's native protected drops. What the body has on it and in
+ * its bag drops as the room saw it, or, when somebody has taken or added something since, by itself. The foreseen
+ * experience is awarded. The drops event and the experience event of other mods run once, here, for real.
  */
 public final class FutureDrops {
     private FutureDrops() {}
@@ -52,8 +54,10 @@ public final class FutureDrops {
             DamageSource source) {
         LivingStateAccessor state = (LivingStateAccessor) dying;
         List<ItemEntity> drops = new ArrayList<>();
+        List<ItemStack> things = EpitaphProtectedItems.nativeDropStacks(dying);
+        boolean asForeseen = foreseen.carried() == null || isSame(foreseen.carried(), things);
         for (RecordedOp.Drop drop : foreseen.drops()) {
-            if (EpitaphProtectedItems.protects(drop.stack())) {
+            if (EpitaphProtectedItems.protects(drop.stack()) || drop.own() && !asForeseen) {
                 continue;
             }
             ItemEntity item = EntityType.ITEM.create(level);
@@ -69,11 +73,14 @@ public final class FutureDrops {
             }
         }
         boolean byPlayer = state.kingCrimson$lastHurtByPlayerTime() > 0;
-        List<ItemEntity> nativeProtected = naturalProtectedDrops(dying, level, source, state, byPlayer);
-        drops.addAll(nativeProtected);
+        Set<ItemStack> byThemselves = Collections.newSetFromMap(new IdentityHashMap<>());
+        things.stream().filter(stack -> !stack.isEmpty() && (!asForeseen || EpitaphProtectedItems.protects(stack)))
+                .forEach(byThemselves::add);
+        List<ItemEntity> natural = naturalDrops(dying, level, source, state, byPlayer, byThemselves);
+        drops.addAll(natural);
         if (!CommonHooks.onLivingDrops(dying, source, drops, byPlayer)) {
             for (ItemEntity item : drops) {
-                if (EpitaphProtectedItems.protectsDrop(item) && !nativeProtected.contains(item)) {
+                if (EpitaphProtectedItems.protectsDrop(item) && !natural.contains(item)) {
                     continue;
                 }
                 if (level.addFreshEntity(item)) {
@@ -87,14 +94,40 @@ public final class FutureDrops {
         }
     }
 
-    private static List<ItemEntity> naturalProtectedDrops(LivingEntity dying, ServerLevel level, DamageSource source,
-            LivingStateAccessor state, boolean byPlayer) {
-        Set<ItemStack> originals = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (ItemStack stack : EpitaphProtectedItems.nativeDropStacks(dying)) {
-            if (EpitaphProtectedItems.protects(stack)) {
-                originals.add(stack);
+    /** Whether these are the same things, but for what the real hits have done to them. The protected ones are not asked. */
+    private static boolean isSame(List<ItemStack> foreseen, List<ItemStack> real) {
+        List<ItemStack> left = unworn(foreseen);
+        for (ItemStack stack : unworn(real)) {
+            for (ItemStack other : left) {
+                if (ItemStack.isSameItemSameComponents(stack, other)) {
+                    int count = Math.min(stack.getCount(), other.getCount());
+                    stack.shrink(count);
+                    other.shrink(count);
+                }
+            }
+            if (!stack.isEmpty()) {
+                return false;
             }
         }
+        return left.stream().allMatch(ItemStack::isEmpty);
+    }
+
+    private static List<ItemStack> unworn(List<ItemStack> stacks) {
+        List<ItemStack> copies = new ArrayList<>();
+        for (ItemStack stack : stacks) {
+            if (!stack.isEmpty() && !EpitaphProtectedItems.protects(stack)) {
+                ItemStack copy = stack.copy();
+                copy.remove(DataComponents.DAMAGE);
+                copy.remove(DataComponents.CHARGED_PROJECTILES);
+                copies.add(copy);
+            }
+        }
+        return copies;
+    }
+
+    // Of these stacks of the body, the ones that fall by themselves.
+    private static List<ItemEntity> naturalDrops(LivingEntity dying, ServerLevel level, DamageSource source,
+            LivingStateAccessor state, boolean byPlayer, Set<ItemStack> originals) {
         if (originals.isEmpty()) {
             return List.of();
         }
@@ -112,7 +145,7 @@ public final class FutureDrops {
         List<ItemEntity> captured = new ArrayList<>();
         Collection<ItemEntity> outer = dying.captureDrops(captured);
         try {
-            // The ordinary loot already came from the room. Drop chances of the live protected gear stay native.
+            // The rest already came from the room. The drop chances of what falls by itself stay native.
             if (dying instanceof Mob mob) {
                 for (EquipmentSlot slot : ordinaryEquipment.keySet()) {
                     ordinaryChances.put(slot, ((MobMindAccessor) mob).kingCrimson$getEquipmentDropChance(slot));

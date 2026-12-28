@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 
 import net.minecraft.core.BlockPos;
@@ -13,6 +14,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
@@ -23,10 +25,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
@@ -103,6 +108,46 @@ public final class CMoonDestroyHoldGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", batch = "cm_destroy_part", timeoutTicks = 200)
+    public static void destroyTracksAndHitsDecodedDragonPart(GameTestHelper helper) {
+        Scene scene = new Scene(helper);
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(helper.getLevel().isPositionEntityTicking(scene.userPos),
+                        "C-Moon's chunk never started ticking entities."))
+                .thenExecute(() -> {
+                    try {
+                        scene.runDragon();
+                    }
+                    finally {
+                        scene.close();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    private static final class ObservedDragon extends EnderDragon {
+        private int directHits;
+        private int partHits;
+        private EnderDragonPart hit;
+
+        private ObservedDragon(ServerLevel level) {
+            super(EntityType.ENDER_DRAGON, level);
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float damage) {
+            directHits++;
+            return super.hurt(source, damage);
+        }
+
+        @Override
+        public boolean hurt(EnderDragonPart part, DamageSource source, float damage) {
+            partHits++;
+            hit = part;
+            return super.hurt(part, source, damage);
+        }
+    }
+
     private static final class Scene {
         private final GameTestHelper helper;
         private final ServerLevel level;
@@ -172,6 +217,47 @@ public final class CMoonDestroyHoldGameTests {
             LogUtils.getLogger().info("R770_CM_DESTROY_HOLD_PASS target={}", cow.getUUID());
         }
 
+        private void runDragon() {
+            setUp();
+            ObservedDragon dragon = new ObservedDragon(level);
+            dragon.setPos(user.position().add(0, 24, 0));
+            helper.assertTrue(level.addFreshEntity(dragon), "Could not add the dragon");
+            spawned.add(dragon);
+            for (EnderDragonPart part : dragon.getSubEntities()) {
+                part.setPos(dragon.position());
+            }
+            dragon.head.setPos(stand.position().add(5, 0, 0));
+            press(dragon.head);
+            ActionTarget task = stand.getCurStandAction().getTaskTarget(level);
+            helper.assertTrue(task.getEntity() == dragon.head && task.getMainEntity() == dragon,
+                    "Destroy lost the decoded dragon head at the press");
+            for (int i = 0; i < 15 && running() && !stand.hasAutoAttackTarget(); i++) {
+                tickHold();
+            }
+            helper.assertTrue(stand.getAutoAttackTarget() == dragon && power.isAbilityOnCooldown(CMoonAddon.DESTROY),
+                    "Destroy did not fire on the nearby head of a distant dragon");
+            aim(null);
+            stand.tickCount = 10;
+            stand.tick();
+            helper.assertTrue(stand.getDeltaMovement().x > 0 && dragon.partHits == 0 && dragon.directHits == 0,
+                    "Destroy should chase the head before it is close enough to hit");
+            dragon.head.setPos(stand.position().add(1, 0, 0));
+            float health = dragon.getHealth();
+            stand.tickCount = 20;
+            stand.tick();
+            helper.assertTrue(dragon.hit == dragon.head && dragon.partHits == 1 && dragon.directHits == 0
+                            && dragon.getHealth() < health,
+                    "Destroy must hurt the aimed head once: part=" + dragon.hit + ", calls=" + dragon.partHits
+                            + ", direct=" + dragon.directHits + ", health loss=" + (health - dragon.getHealth()));
+
+            dragon.discard();
+            stand.tick();
+            helper.assertTrue(!stand.hasAutoAttackTarget(), "Destroy kept chasing a removed dragon");
+            power.resetAbilityCooldowns();
+            aim(dragon.head);
+            helper.assertTrue(!pressable(), "Destroy charged on the removed head's missing id");
+        }
+
         private void runCooldowns() {
             setUp();
             Mob cow = mob(EntityType.COW, 3.0D, 0.0D);
@@ -237,6 +323,21 @@ public final class CMoonDestroyHoldGameTests {
 
         // What the client sends as the user's and the Stand's crosshair.
         private void aim(Entity target) {
+            if (target instanceof EnderDragonPart) {
+                RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), level.registryAccess());
+                try {
+                    ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.encode(buf, new ActionTarget(target));
+                    ActionTarget wire = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID.decode(buf);
+                    LivingComponentAction.getComponent(user).entityAim.setTargetFromClient(wire, level);
+                    LivingComponentAction.getComponent(stand).entityAim.setTargetFromClient(wire, level);
+                    helper.assertTrue(wire.getEntity() == null && LivingComponentAction.getAim(stand).isClientEntityMissing(),
+                            "Fixture requires a decoded id outside ordinary entity lookup");
+                }
+                finally {
+                    buf.release();
+                }
+                return;
+            }
             ActionTarget aimed = target != null ? new ActionTarget(target) : ActionTarget.EMPTY;
             LivingComponentAction.getComponent(user).entityAim.setTarget(aimed);
             LivingComponentAction.getComponent(stand).entityAim.setTarget(aimed);

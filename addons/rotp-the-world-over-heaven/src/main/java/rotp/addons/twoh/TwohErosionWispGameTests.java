@@ -15,6 +15,7 @@ import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -22,7 +23,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.GameType;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -90,7 +90,7 @@ public final class TwohErosionWispGameTests {
         var boss = helper.spawnWithNoFreeWill(EntityType.ELDER_GUARDIAN, pos);
         assertKill(helper, packets, boss, owner, melee, true, "ordinary hit against a boss");
         boss.discard();
-        var otherPlayer = helper.makeMockPlayer(GameType.SURVIVAL);
+        var otherPlayer = new TwohMockPlayer(helper);
         otherPlayer.setPos(helper.absoluteVec(pos.getCenter()));
         assertKill(helper, packets, otherPlayer, owner, melee, true, "ordinary hit against another player");
 
@@ -135,7 +135,12 @@ public final class TwohErosionWispGameTests {
         long income = TwohSoulEnergy.killValue(victim, false);
         int packetCount = packets.size();
         helper.assertTrue(income > 0, scenario + " fixture must pay souls");
-        helper.assertTrue(victim.hurt(source, 1_000) && victim.isDeadOrDying(), scenario + " did not die");
+        // A fresh server player shrugs off every hit for three seconds, so his death is reported directly.
+        if (victim instanceof ServerPlayer) {
+            NeoForge.EVENT_BUS.post(new LivingDeathEvent(victim, source));
+        } else {
+            helper.assertTrue(victim.hurt(source, 1_000) && victim.isDeadOrDying(), scenario + " did not die");
+        }
         helper.assertValueEqual(TwohSoulEnergy.get(owner), balance + income, scenario + " soul award");
         helper.assertValueEqual(packets.size(), packetCount + (wisp ? 1 : 0), scenario + " wisp packet count");
         if (wisp) {

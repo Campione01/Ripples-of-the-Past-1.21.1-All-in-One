@@ -38,6 +38,11 @@ final class MorphRelationGoals {
         }
 
         @Override
+        public boolean canUse() {
+            return MorphRelations.anyoneTransformed() && super.canUse();
+        }
+
+        @Override
         public boolean canContinueToUse() {
             return mob.getTarget() instanceof ServerPlayer player && !player.isCreative() && !player.isSpectator()
                     && MorphRelations.relation(mob, player) == MorphRelations.Relation.HOSTILE
@@ -50,6 +55,11 @@ final class MorphRelationGoals {
             super(mob, ServerPlayer.class, 8, 1.1, 1.4, target -> target instanceof ServerPlayer player
                     && !player.isCreative() && !player.isSpectator()
                     && MorphRelations.relation(mob, player) == MorphRelations.Relation.FLEE);
+        }
+
+        @Override
+        public boolean canUse() {
+            return MorphRelations.anyoneTransformed() && super.canUse();
         }
 
         @Override
@@ -80,7 +90,8 @@ final class MorphRelationGoals {
 
         @Override
         public boolean canUse() {
-            threat = MorphRelations.nearby(phantom, MorphRelations.Relation.FLEE, FEAR_RANGE);
+            threat = MorphRelations.anyoneTransformed()
+                    ? MorphRelations.nearby(phantom, MorphRelations.Relation.FLEE, FEAR_RANGE) : null;
             return threat != null;
         }
 

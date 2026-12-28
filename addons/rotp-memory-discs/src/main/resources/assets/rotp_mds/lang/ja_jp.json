@@ -1,0 +1,19 @@
+{
+  "item.rotp_mds.memory_disc": "記憶DISC：%1$s",
+  "item.rotp_mds.memory_remover": "記憶を取り除く",
+  "item.rotp_mds.memory_remover_one_time": "記憶を取り除く（使い捨て）",
+  "item.rotp_mds.memory_eject": "記憶DISCを取り出す",
+  "item.rotp_mds.memory_eject_one_time": "記憶DISCを取り出す（使い捨て）",
+  "item.rotp_mds.empty_memory_disc": "空の記憶DISC",
+  "item.rotp_mds.empty_memory_disc.tooltip": "空",
+  "item.rotp_mds.invalid_memory_disc": "無効な記憶DISC",
+  "item.rotp_mds.invalid_memory_disc.tooltip": "このDISCに入っていた能力はもう存在しない",
+  "item.rotp_mds.transition.not_server": "今は能力を変更できない",
+  "item.rotp_mds.transition.invalid_target": "使える対象がいない",
+  "item.rotp_mds.transition.power_unavailable": "この生き物はその能力を扱えない",
+  "item.rotp_mds.transition.invalid_disc": "有効な記憶DISCではない",
+  "item.rotp_mds.transition.invalid_power_id": "このDISCに入っていた能力はもう存在しない",
+  "item.rotp_mds.transition.no_active_power": "取り除ける能力がない",
+  "item.rotp_mds.transition.rejected": "能力を変更できなかった",
+  "item.jojo.creative_only_tooltip": "クリエイティブモード限定"
+}

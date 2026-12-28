@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-cmoon-reimagined`, mod id `cmoon_rm`, version `1.0.0-port.9`.
+- Module: `rotp-cmoon-reimagined`, mod id `cmoon_rm`, version `1.0.0-port.10`.
 - Original 1.16.5 add-on: `RotP-newcmoon.jar` (C-Moon Reimagined, mod id `cmoon_rm`), by silentevermore; declared license: GNU GPL v3.0; SHA-256 `176E7C48FDF4F2B311D8EFEC8786B29C7EFD8E90DB2E61601D8224B9A32DDA98`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-11-27); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -63,3 +63,9 @@ application. The resolved implementation blocker, remaining final-pin gate, and
 all still-unexecuted live checks are recorded in
 `migration/blocker-ledger.json` and
 `migration/manual-runtime-matrix.json`.
+
+### The Stand atlas (R775)
+
+The 256x256 Stand atlas is the 1.16 128x128 atlas (migration/baseline-legacy) with every texel drawn as a 2x2 block
+of its own colour (migration/CMoonTextureRemaster.java). It replaces a bicubic material pass that had left 39.1% of
+the visible pixels semi-transparent and thousands of colours the 1.16 art never had.

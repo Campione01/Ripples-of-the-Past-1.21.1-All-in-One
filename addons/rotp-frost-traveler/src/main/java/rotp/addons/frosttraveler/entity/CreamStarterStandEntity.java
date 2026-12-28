@@ -28,4 +28,10 @@ public final class CreamStarterStandEntity extends StandEntity {
     public boolean isPickable() {
         return false;
     }
+
+    // the Stand is the can in its user's own hand; this body is never drawn
+    @Override
+    public boolean canHoldItems() {
+        return false;
+    }
 }

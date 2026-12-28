@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModSoundEvents;
@@ -294,7 +295,7 @@ public final class StickyFingersExtendedPunchEntity
             Entity target, @Nullable LivingEntity owner) {
         if (getEntityAttachedTo() == null
                 && pullsTargets()
-                && target instanceof LivingEntity livingTarget
+                && TargetContacts.owner(target) instanceof LivingEntity livingTarget
                 && !JojoModUtil.isTargetBlocking(livingTarget)) {
             // 1.16 catch cue here, not in attachToEntity: reload re-attach stays silent
             attachToEntity(livingTarget);

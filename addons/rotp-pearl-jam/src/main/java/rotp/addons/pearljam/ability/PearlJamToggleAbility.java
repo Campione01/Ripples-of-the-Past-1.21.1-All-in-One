@@ -21,6 +21,7 @@ import rotp.addons.pearljam.state.PearlJamPlayerState;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -129,9 +130,13 @@ public final class PearlJamToggleAbility
         if (setting != Setting.HAND) {
             return super.getSpriteName(context);
         }
-        return state(context).mainHandSelected()
-                ? "pj_hand_toggle_main"
-                : "pj_hand_toggle_off";
+        HumanoidArm arm = context != null && context.getUser() instanceof Player player
+                ? player.getMainArm() : HumanoidArm.RIGHT;
+        return handSpriteName(state(context).mainHandSelected(), arm);
+    }
+
+    public static String handSpriteName(boolean mainHandSelected, HumanoidArm mainArm) {
+        return mainHandSelected == (mainArm == HumanoidArm.RIGHT) ? "pj_hand_toggle_main" : "pj_hand_toggle_off";
     }
 
     private PearlJamPlayerState state(Power<?> context) {

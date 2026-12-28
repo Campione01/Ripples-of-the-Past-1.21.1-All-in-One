@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "handler": "external",
+  "wave": 2,
+  "kind": "state",
+  "group": "position",
+  "category": "world",
+  "targets": [
+    "area"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 20,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_sbr_extras:camp_home",
+    "version": 1
+  },
+  "voice": "release",
+  "realm_price": "none"
+}

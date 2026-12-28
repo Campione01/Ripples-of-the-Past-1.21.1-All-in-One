@@ -4,6 +4,7 @@ import java.util.List;
 
 import rotp.addons.diegosworld.DiegosTheWorldAddon;
 import rotp.addons.diegosworld.entity.DiegoRevolverBulletEntity;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.ChatFormatting;
@@ -59,6 +60,14 @@ public final class RevolverItem extends Item {
             int remainingTicks) {
         if (remainingTicks <= 1) {
             entity.releaseUsingItem();
+            return;
+        }
+        // Vanilla asks this only as the use begins.
+        if (!LivingHandUseBlockers.canUseHand(
+                entity, entity.getUsedItemHand())) {
+            if (!level.isClientSide()) {
+                entity.releaseUsingItem();
+            }
             return;
         }
         int modulo = remainingTicks % 43;

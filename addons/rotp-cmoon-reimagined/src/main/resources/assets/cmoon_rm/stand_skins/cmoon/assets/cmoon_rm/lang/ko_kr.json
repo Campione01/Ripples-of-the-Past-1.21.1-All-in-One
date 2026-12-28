@@ -1,0 +1,15 @@
+{
+  "entity.cmoon_rm.cmoon": "C-MOON (리이매진드)",
+  "stand.cmoon_rm.cmoon": "C-MOON (리이매진드)",
+  "cmoon_rm.ability.punch": "반전 펀치",
+  "cmoon_rm.ability.barrage": "반전 연타",
+  "cmoon_rm.ability.heavy_punch": "강펀치",
+  "cmoon_rm.ability.heavy_charged": "차지 강펀치",
+  "cmoon_rm.ability.guard": "방어",
+  "cmoon_rm.ability.gravity_change": "중력 방향 변경",
+  "effect.cmoon_rm.arms_inversion": "팔 반전",
+  "cmoon_rm.subtitle.summon": "C-MOON 나타남",
+  "cmoon_rm.subtitle.unsummon": "C-MOON 사라짐",
+  "cmoon_rm.subtitle.barrage": "C-MOON 공격",
+  "cmoon_rm.subtitle.gravity_shift": "중력 변화"
+}

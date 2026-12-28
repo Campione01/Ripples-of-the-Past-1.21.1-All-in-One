@@ -34,16 +34,18 @@ final class UniverseCut {
         if (data.cutDone() || data.stage() != UniverseStage.CINEMATIC) {
             return;
         }
+        data.resetOrbit.prepare(server);
         ServerLevel overworld = server.overworld();
         CompoundTag started = data.cutStarted() ? data.archive() : null;
         int epoch = started != null ? started.getInt("Epoch") : data.epoch() + 1;
         long gameTime = started != null ? started.getLong("GameTime") : overworld.getGameTime();
         long wallClock = started != null ? started.getLong("WallClock") : System.currentTimeMillis();
+        TimeImmunities.Rewinder rewinder = UniverseSavedData.rewinder(data.ownerUuid());
         for (UUID uuid : List.copyOf(data.deadPending())) {
             ServerPlayer player = server.getPlayerList().getPlayer(uuid);
             boolean exempt = player != null
-                    ? TimeImmunities.exemptFromRewind(player, gameTime)
-                    : TimeImmunities.exemptFromRewind(overworld, uuid, gameTime);
+                    ? TimeImmunities.exemptFromRewind(player, gameTime, rewinder)
+                    : TimeImmunities.exemptFromRewind(overworld, uuid, gameTime, rewinder);
             if (exempt) {
                 data.excludeFromReset(uuid);
             }
@@ -104,7 +106,7 @@ final class UniverseCut {
         }
         for (UUID known : UniverseArchive.knownPlayers(server)) {
             if (!online.contains(known) && !data.deadPending().contains(known) && !data.isSurvivor(known)
-                    && !TimeImmunities.exemptFromRewind(overworld, known, gameTime)) {
+                    && !TimeImmunities.exemptFromRewind(overworld, known, gameTime, rewinder)) {
                 data.addPendingArrival(known);
             }
         }
@@ -112,6 +114,7 @@ final class UniverseCut {
         // (f)
         discardFlyingProjectiles(server, data);
         NeoForge.EVENT_BUS.post(new UniverseEvent.Cut(server, data.epoch(), data.skySeed()));
+        data.resetOrbit.finish(server, data.resetCount());
 
         // (g)
         data.finishCut();

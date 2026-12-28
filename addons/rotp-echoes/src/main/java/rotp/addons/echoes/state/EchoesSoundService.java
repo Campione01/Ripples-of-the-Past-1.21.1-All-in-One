@@ -175,8 +175,10 @@ public final class EchoesSoundService {
             return false;
         }
         List<EchoesSoundMarkBlockEntity> own = EchoesSoundMarkBlockEntity.marksOf(player.getUUID());
-        for (int i = 0; i <= own.size() - MAX_MARKS; i++) {
-            takeOff(own.get(i));
+        if (!RotpEchoes.userState(player).infiniteSoundMarks()) {
+            for (int i = 0; i <= own.size() - MAX_MARKS; i++) {
+                takeOff(own.get(i));
+            }
         }
         level.setBlock(markPos, mark, Block.UPDATE_ALL);
         if (!(level.getBlockEntity(markPos) instanceof EchoesSoundMarkBlockEntity markEntity)) {

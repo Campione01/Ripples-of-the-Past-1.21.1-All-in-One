@@ -29,6 +29,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.EffectCure;
+import net.neoforged.neoforge.common.NeoForgeMod;
 import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
@@ -53,8 +54,10 @@ import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Kind;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Target;
 import rotp.addons.twoh.overwrite.OverwriteStates.ModifierSpec;
 import rotp.addons.twoh.overwrite.OverwriteStates.StateRecord;
+import rotp.addons.twoh.overwrite.conversion.ConversionMorphs;
 import rotp.addons.twoh.overwrite.limits.CorpseAttributeLimits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
+import rotp.addons.twoh.overwrite.past.PastTies;
 import rotp.addons.twoh.overwrite.position.PositionInput;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
 import rotp.addons.twoh.overwrite.revive.ReviveService;
@@ -73,11 +76,12 @@ import rotp.core.api.creature.CreatureOrders;
 import rotp.core.api.creature.CreaturePanels;
 import rotp.core.api.creature.OrderLimits;
 import rotp.core.api.entity.BossLikeEntities;
+import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.entity.MobAiPause;
 import rotp.core.api.power.AbilityRefusals;
-import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandSummonCommandBlockers;
+import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -96,6 +100,7 @@ import java.util.WeakHashMap;
 import java.util.function.BooleanSupplier;
 
 import static rotp.addons.twoh.TheWorldOverHeavenAddon.id;
+import static rotp.core.api.entity.LivingRevivalKind.LETHAL_DAMAGE_RESCUE;
 
 public final class LivingOverwriteHandlers {
     private static final ResourceLocation OWNER = id("living_overwrites");
@@ -114,6 +119,8 @@ public final class LivingOverwriteHandlers {
     public static void register(IEventBus gameBus) {
         BodyScaleOverwrite.register();
         OverwriteStates.registerEvents(gameBus);
+        // Before the journals, which note what a write is about to change.
+        gameBus.addListener(EventPriority.HIGHEST, HostileWrites::beforeWrite);
         gameBus.addListener(LivingOverwriteHandlers::onTick);
         gameBus.addListener(LivingOverwriteHandlers::onLogin);
         gameBus.addListener(LivingOverwriteHandlers::onPlayerRespawn);
@@ -132,7 +139,10 @@ public final class LivingOverwriteHandlers {
         gameBus.addListener(LivingOverwriteHandlers::onRemoveEffect);
         gameBus.addListener(LivingOverwriteHandlers::onHeal);
         gameBus.addListener(EventPriority.LOWEST, LivingOverwriteHandlers::onDeath);
+        gameBus.addListener(EventPriority.LOWEST, LivingOverwriteHandlers::keepWrittenAmount);
         gameBus.addListener(EventPriority.LOWEST, LivingOverwriteHandlers::onDamagePre);
+        gameBus.addListener(EventPriority.HIGHEST, LivingOverwriteHandlers::onDamagePost);
+        MobOrders.register(gameBus);
 
         CreatureBonds.registerOverrideProvider(ALLY, LivingOverwriteHandlers::allyBond);
         OrderLimits noCost = OrderLimits.of(OrderLimits.UNLIMITED, 0, 0);
@@ -179,6 +189,122 @@ public final class LivingOverwriteHandlers {
                 normalizedMagnitude(author, target, definition, option, magnitude, limits), restoreId, limits);
     }
 
+    /**
+     * Why this write is refused although the catalogue, the thresholds and the target's facts allow it; OK for one that
+     * is not. {@code realm}: the session of his Heaven that ends the write with it, null for one that stays;
+     * {@code chosenSeconds}: how long he wants it to last, 0 for as long as he may.
+     */
+    public static OverwriteAvailability.Code refusal(ServerPlayer author, LivingEntity target,
+            OverwriteOperationDefinition definition, String option, double magnitude, @Nullable UUID restoreId,
+            @Nullable UUID realm, int chosenSeconds) {
+        String chosen = definition.resolvedOption(option);
+        if (!changes(author, target, definition, chosen, magnitude, realm, chosenSeconds)) {
+            return OverwriteAvailability.Code.ALREADY_EXISTS;
+        }
+        if (valid(author, target, definition, option, magnitude, restoreId)) {
+            return OverwriteAvailability.Code.OK;
+        }
+        Handler handler = definition.handler();
+        if (keepsOff(author, target, handler)) {
+            return OverwriteAvailability.Code.PROTECTED;
+        }
+        if (!hasRoom(author, target, definition, chosen, magnitude)) {
+            return OverwriteAvailability.Code.LIMIT_REACHED;
+        }
+        if (handler == Handler.INFUSION) {
+            // it takes what the erase of such a being takes
+            var erase = TwohCorpseLimits.check(author, id("erase"), new TwohCorpseLimits.Params(0,
+                    target instanceof ServerPlayer ? "player" : BossLikeEntities.is(target) ? "boss" : "", 1));
+            if (erase.requirement() != null) {
+                return OverwriteAvailability.Code.valueOf(erase.requirement().rejection().name());
+            }
+        }
+        Limits whole = TwohCorpseLimits.forParts(definition.id(), CorpsePower.allPartIds());
+        if (validNormalized(author, target, definition, chosen,
+                normalizedMagnitude(author, target, definition, option, magnitude, whole), restoreId, whole)) {
+            return OverwriteAvailability.Code.CORPSE_PART_REQUIRED;
+        }
+        boolean full = switch (handler) {
+            case EFFECT -> effect(chosen) != null;
+            case WILL_ALLY -> target instanceof Mob;
+            case SEAL_ABILITY -> sealableAbilities(target).stream().anyMatch(move -> move.toString().equals(chosen));
+            default -> false;
+        };
+        return full ? OverwriteAvailability.Code.LIMIT_REACHED : switch (handler) {
+            case SET_HEALTH -> OverwriteAvailability.Code.PROTECTED;
+            case SET_FIRE, SET_FREEZE -> ValueOverwrites.immune(target, definition, magnitude)
+                    ? OverwriteAvailability.Code.IMMUNE : OverwriteAvailability.Code.WRONG_TARGET;
+            // nothing of his is on it
+            case RESTORE_TRUTH -> OverwriteAvailability.Code.ALREADY_EXISTS;
+            default -> OverwriteAvailability.Code.WRONG_TARGET;
+        };
+    }
+
+    /** Whether the parts of the Corpse that the target has keep this write off it. */
+    private static boolean keepsOff(ServerPlayer author, LivingEntity target, Handler handler) {
+        return handler.will() && CorpseMiracles.protectsWill(target)
+                || handler != Handler.RESTORE_TRUTH && HostileWrites.hasWholeCorpse(author, target);
+    }
+
+    /** Whether the write would leave the target other than it is. */
+    private static boolean changes(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition,
+            String chosen, double magnitude, @Nullable UUID realm, int chosenSeconds) {
+        Handler handler = definition.handler();
+        boolean alight = target.isOnFire() || target.getTicksFrozen() > 0;
+        return switch (handler) {
+            case HEAL -> target.getHealth() < target.getMaxHealth()
+                    || definition.fullRestore() && (alight || afflicted(target, false) || spent(target));
+            case CLEANSE -> alight || afflicted(target, false);
+            case PURGE -> afflicted(target, true);
+            case RECALL_STAND -> StandNegation.hasSummonedStand(target);
+            case NEGATE_SELF -> afflicted(target, false) || StandNegation.othersPossible(author, target);
+            case NEGATE_FIELD -> StandNegation.clearsEffects(author, TwohCorpseLimits.limitsFor(author, definition).clamp(magnitude))
+                    || StandNegation.othersPossible(author, target);
+            case NEGATE_TARGET -> StandNegation.othersPossible(author, target);
+            // a being without the attribute is refused for that
+            case ATTRIBUTE, ATTR_SET -> AttributeWrites.attributes(definition, chosen).stream()
+                    .anyMatch(attribute -> RegistryAttributes.instance(target, attribute) == null)
+                    || AttributeWrites.changes(target, definition, chosen, magnitude, realm != null);
+            default -> {
+                if (handler.value()) {
+                    yield ValueOverwrites.changes(target, definition, chosen, magnitude);
+                }
+                // a time of his own choosing ends what would stand until it is restored
+                var own = definition.kind() != Kind.STATE || chosenSeconds > 0 ? null
+                        : OverwriteStates.standing(author, target, definition, chosen, magnitude, realm);
+                // an undying written before he had the heart gives back less
+                yield own == null || handler == Handler.UNDYING && own.effectValue()
+                        != TwohCorpseLimits.limitsFor(author, definition).number("recovery_fraction", 0.5);
+            }
+        };
+    }
+
+    /** Whether the target and the author can keep the record of this write; an undo leaves none. */
+    private static boolean hasRoom(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition,
+            String chosen, double magnitude) {
+        if (definition.kind() != Kind.STATE || AttributeWrites.undoes(target, definition, chosen, magnitude)) {
+            return true;
+        }
+        return AttributeWrites.handles(definition.handler())
+                ? OverwriteStates.canWriteAttributes(author, target, definition.id(), AttributeWrites.attributes(definition, chosen))
+                : OverwriteStates.canWrite(author, target, definition.id(), definition.handler(), chosen);
+    }
+
+    private static boolean afflicted(LivingEntity target, boolean beneficial) {
+        var written = effects(OverwriteStates.records(target));
+        return target.getActiveEffects().stream().map(MobEffectInstance::getEffect).anyMatch(effect ->
+                !written.containsKey(effect) && effect.value().getCategory()
+                        == (beneficial ? MobEffectCategory.BENEFICIAL : MobEffectCategory.HARMFUL));
+    }
+
+    private static boolean spent(LivingEntity target) {
+        StandPower power = StandPower.get(target);
+        return target.getAirSupply() < target.getMaxAirSupply()
+                || target instanceof Player player && (player.getFoodData().getFoodLevel() < 20
+                        || player.getFoodData().getSaturationLevel() < 20)
+                || power != null && power.hasPower() && power.getStamina() < power.getMaxStamina();
+    }
+
     public static double normalizedMagnitude(ServerPlayer author, LivingEntity target,
             OverwriteOperationDefinition definition, String option, double magnitude) {
         return normalizedMagnitude(author, target, definition, option, magnitude,
@@ -206,7 +332,7 @@ public final class LivingOverwriteHandlers {
                 || target instanceof StandEntity || !definition.enabled()
                 || (definition.wave() != 1 && handler != Handler.ERASE && handler != Handler.SEAL_ABILITY
                         && handler != Handler.POSITION && handler != Handler.INDIVIDUAL_TIME)
-                || handler.will() && CorpseMiracles.protectsWill(target)
+                || keepsOff(author, target, handler)
                 || !definition.acceptsParameters(magnitude, selected, null)
                 || !acceptsTarget(author, target, definition)) {
             return false;
@@ -218,18 +344,17 @@ public final class LivingOverwriteHandlers {
                     || erasurePolicy && !TwohConfig.allowPlayerErase()) {
                 return false;
             }
-            if (author != player && !beneficial(target, definition, selected, magnitude)
-                    && (!TwohConfig.overwriteHostileOnPlayers()
-                        || !author.serverLevel().getServer().isPvpAllowed() || !author.canHarmPlayer(player))) {
+            if (!HostileWrites.allowed(author, player) && !beneficial(author, target, definition, selected, magnitude)) {
                 return false;
             }
         }
         boolean boss = BossLikeEntities.is(target);
-        if (boss && ((handler.will() && !TwohConfig.allowBossWill())
-                || erasurePolicy && !TwohConfig.allowBossErase())) {
+        if (boss && (handler.will() && !(handler == Handler.WILL_ALLY ? TwohConfig.allowBossAllies()
+                        : TwohConfig.allowBossCommands()) || erasurePolicy && !TwohConfig.allowBossErase())
+                || !MobOrders.canObey(target, handler, selected) || formDecides(target, definition, selected)) {
             return false;
         }
-        if (definition.kind() == Kind.STATE && !OverwriteStates.canWrite(author, target, definition.id(), handler, selected)) {
+        if (!hasRoom(author, target, definition, selected, magnitude)) {
             return false;
         }
         return switch (handler) {
@@ -260,7 +385,7 @@ public final class LivingOverwriteHandlers {
             case SEAL_ABILITY -> StandNegation.canSeal(target, selected, limits);
             case NEGATE_TARGET -> OverwriteMarks.canContact(author, target) && inNegateTargetRange(author, target);
             case RESTORE_TRUTH -> {
-                var record = restoreId == null ? null : OverwriteStates.find(target, restoreId);
+                var record = restoreId == null ? null : OverwriteStates.visibleFind(target, restoreId);
                 yield record != null && record.author().equals(author.getUUID());
             }
             case HEAL -> !definition.fullRestore() || limits.number("touched_targets", 1) != 0
@@ -268,6 +393,16 @@ public final class LivingOverwriteHandlers {
             case UNDYING -> target == author || limits.number("touched_targets", 1) != 0;
             case HARM, CLEANSE, PURGE, NEGATE_SELF, NEGATE_FIELD -> true;
             default -> handler.value() && ValueOverwrites.valid(target, definition, selected, magnitude);
+        };
+    }
+
+    /** Whether his form sets what this would write, and would write over it on his next tick. */
+    public static boolean formDecides(LivingEntity target, OverwriteOperationDefinition definition, String option) {
+        return switch (definition.handler()) {
+            case ATTR_SET -> ConversionMorphs.decides(target, ResourceLocation.parse(definition.resolvedOption(option)), true);
+            case ATTRIBUTE -> !BodyScaleOverwrite.is(definition) && definition.attributes().stream().anyMatch(attribute ->
+                    ConversionMorphs.decides(target, attribute, definition.attributeOperation().equals("add_value")));
+            default -> false;
         };
     }
 
@@ -282,19 +417,22 @@ public final class LivingOverwriteHandlers {
 
     private static boolean canMakeAlly(ServerPlayer author, LivingEntity target, ResourceLocation operation,
                                        Limits limits) {
-        if (!(target instanceof Mob)) {
+        if (!(target instanceof Mob mob)) {
             return false;
         }
-        int kind = ReviveSnapshot.kindBitsOf(target);
-        if (limits.number("humanoid_and_stand_targets", 1) == 0
-                && ((kind & (ReviveSnapshot.HUMANOID | ReviveSnapshot.STAND_USER)) != 0
-                    || !(target instanceof Animal || target instanceof WaterAnimal || target instanceof AmbientCreature
-                        || target instanceof Enemy))) {
+        if (limits.number("humanoid_and_stand_targets", 1) == 0 && isPersonOrHasStand(target)) {
             return false;
         }
         return OverwriteStates.records(target).stream().anyMatch(record -> record.operation().equals(operation)
                     && record.author().equals(author.getUUID()))
-                || OverwriteStates.authoredCount(author, operation) < limits.number("max_allies", 32);
+                || PastTies.given(author, mob) < limits.number("max_allies", 32);
+    }
+
+    /** Whether it is no common animal or monster: one like a person, one that a player built, or one with a Stand. */
+    public static boolean isPersonOrHasStand(LivingEntity target) {
+        return (ReviveSnapshot.kindBitsOf(target) & (ReviveSnapshot.HUMANOID | ReviveSnapshot.STAND_USER)) != 0
+                || !(target instanceof Animal || target instanceof WaterAnimal || target instanceof AmbientCreature
+                        || target instanceof Enemy);
     }
 
     private static boolean canForbid(LivingEntity target, String option, Limits limits) {
@@ -350,17 +488,62 @@ public final class LivingOverwriteHandlers {
 
     static boolean apply(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition,
                          String option, double magnitude, @Nullable UUID restoreId, long soulsPaid, Limits limits) {
-        return apply(author, target, definition, option, magnitude, restoreId, soulsPaid, limits, null);
+        return apply(author, target, definition, option, magnitude, restoreId, soulsPaid, limits, null, 0);
     }
 
+    /** {@code chosenSeconds}: how long a timed state is to last, 0 for as long as he may. */
     public static boolean applyRealmPriced(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition,
-            String option, double magnitude, @Nullable UUID restoreId, long soulsPaid, @Nullable UUID realm) {
+            String option, double magnitude, @Nullable UUID restoreId, long soulsPaid, @Nullable UUID realm, int chosenSeconds) {
         return apply(author, target, definition, option, magnitude, restoreId, soulsPaid,
-                TwohCorpseLimits.limitsFor(author, definition), realm);
+                TwohCorpseLimits.limitsFor(author, definition), realm, chosenSeconds);
+    }
+
+    /** The server ticks this state would last on the target, by his parts, his choice and its resistance; 0 until restored. */
+    public static long durationTicks(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition,
+            String option, double magnitude, int chosenSeconds) {
+        return durationTicks(author, target, definition, definition.resolvedOption(option), magnitude, chosenSeconds,
+                TwohCorpseLimits.limitsFor(author, definition));
+    }
+
+    private static long durationTicks(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition,
+            String chosen, double magnitude, int chosenSeconds, Limits limits) {
+        long most = Math.round(20 * switch (definition.handler()) {
+            case WILL_PACIFY -> target instanceof ServerPlayer ? limits.number("player_duration_seconds", 0) : 0;
+            case WILL_FORBID -> chosen.equals("stand") ? limits.number("stand_duration_seconds", 0)
+                    : target instanceof ServerPlayer ? limits.number("player_duration_seconds", 0) : 0;
+            case SEAL_ABILITY -> limits.number("duration_seconds", 0);
+            default -> 0;
+        });
+        long ticks = definition.timed() ? chosenTicks(most, chosenSeconds) : most;
+        return !beneficial(author, target, definition, chosen, magnitude) && CorpseMiracles.resists(author, target)
+                ? CorpseMiracles.resistedDuration(ticks) : ticks;
+    }
+
+    /** {@code mostTicks} is the longest his parts allow, 0 until restored; {@code chosenSeconds} 0 asks for just that. */
+    public static long chosenTicks(long mostTicks, int chosenSeconds) {
+        long chosen = 20L * chosenSeconds;
+        return chosen == 0 ? mostTicks : mostTicks == 0 ? chosen : Math.min(mostTicks, chosen);
+    }
+
+    /** Whether what this does costs the target its life, for which no Heaven asks less. */
+    public static boolean takesLife(LivingEntity target, OverwriteOperationDefinition definition, String option,
+            double magnitude) {
+        return switch (definition.handler()) {
+            case SET_HEALTH -> ValueOverwrites.takesHealth(target, magnitude);
+            case EFFECT -> definition.isDeadly(option);
+            default -> false;
+        };
+    }
+
+    public static OverwriteOperationDefinition.RealmPrice realmPrice(LivingEntity target,
+            OverwriteOperationDefinition definition, String option, double magnitude) {
+        return takesLife(target, definition, option, magnitude)
+                ? OverwriteOperationDefinition.RealmPrice.NONE : definition.realmPrice();
     }
 
     private static boolean apply(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition,
-            String option, double magnitude, @Nullable UUID restoreId, long soulsPaid, Limits limits, @Nullable UUID realm) {
+            String option, double magnitude, @Nullable UUID restoreId, long soulsPaid, Limits limits, @Nullable UUID realm,
+            int chosenSeconds) {
         String chosen = definition.resolvedOption(option);
         magnitude = normalizedMagnitude(author, target, definition, chosen, magnitude, limits);
         if (!validNormalized(author, target, definition, chosen, magnitude, restoreId, limits)) {
@@ -369,31 +552,30 @@ public final class LivingOverwriteHandlers {
         Handler handler = definition.handler();
         if (handler == Handler.POSITION) {
             var position = OverwritePosition.plan(author, definition, List.of(target), PositionInput.Default.INSTANCE);
-            return position.plan() != null && OverwritePosition.apply(position.plan(), soulsPaid).changed();
+            return position.plan() != null && OverwritePosition.apply(position.plan(), soulsPaid, realm).changed();
         }
         if (handler == Handler.INDIVIDUAL_TIME) {
             return IndividualTimeOverwrite.write(author, target, magnitude, soulsPaid, realm);
         }
-        boolean hostile = !beneficial(target, definition, chosen, magnitude);
+        boolean hostile = !beneficial(author, target, definition, chosen, magnitude);
         if (definition.kind() == Kind.STATE) {
             double effectValue = switch (handler) {
                 case UNDYING -> limits.number("recovery_fraction", 0.5);
+                case INFUSION -> limits.number("dissolve_seconds", LivingInfusion.DEFAULT_SECONDS);
                 default -> 0;
             };
-            long duration = Math.round(20 * switch (handler) {
-                case WILL_PACIFY -> target instanceof ServerPlayer ? limits.number("player_duration_seconds", 0) : 0;
-                case WILL_FORBID -> chosen.equals("stand") ? limits.number("stand_duration_seconds", 0)
-                        : target instanceof ServerPlayer ? limits.number("player_duration_seconds", 0) : 0;
-                case SEAL_ABILITY -> limits.number("duration_seconds", 0);
-                default -> 0;
-            });
-            var writtenModifiers = handler == Handler.ATTR_SET
-                    ? ValueOverwrites.modifiers(target, definition, chosen, magnitude) : modifiers(definition, magnitude);
-            if (handler == Handler.ATTR_SET && writtenModifiers.isEmpty()) return false;
+            boolean attribute = AttributeWrites.handles(handler);
+            if (attribute && !AttributeWrites.changes(target, definition, chosen, magnitude, realm != null)) return false;
+            if (attribute && AttributeWrites.undoes(target, definition, chosen, magnitude)) {
+                return OverwriteStates.endAttributes(target, AttributeWrites.attributes(definition, chosen));
+            }
+            List<ModifierSpec> writtenModifiers = attribute
+                    ? AttributeWrites.modifiers(target, definition, chosen, magnitude) : List.of();
             boolean resisted = hostile && CorpseMiracles.resists(author, target);
             boolean written = OverwriteStates.write(author, target, definition.id(), handler, chosen, magnitude, soulsPaid,
-                    hostile, writtenModifiers, resisted ? CorpseMiracles.resistedDuration(duration) : duration,
-                    effectValue, realm);
+                    attribute ? AttributeWrites.harms(target, definition, chosen, magnitude, author == target) : hostile,
+                    writtenModifiers,
+                    durationTicks(author, target, definition, chosen, magnitude, chosenSeconds, limits), effectValue, realm);
             if (written && resisted) CorpseMiracles.showResistance(author, target);
             return written;
         }
@@ -418,68 +600,73 @@ public final class LivingOverwriteHandlers {
                         chosen.equals("baby") ? 1 : 0);
                 yield true;
             }
-            case HARM -> damage(target, new DamageSource(target.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
-                    .getHolderOrThrow(ValueOverwrites.HARM_DAMAGE), author), harmCap(target, magnitude));
+            case HARM -> damage(target, new ValueOverwrites.WrittenHit(target, ValueOverwrites.HARM_DAMAGE, author, author),
+                    harmCap(target, magnitude));
             case ERASE -> DisplacedPlayers.erase(author, target, soulsPaid);
             case HEAL -> heal(target, magnitude, chosen.equals("full"), definition.fullRestore());
             case CLEANSE -> cleanse(target, false, effectRemovalLimit(limits)) | extinguishAndThaw(target);
             case PURGE -> cleanse(target, true, effectRemovalLimit(limits));
             case RECALL_STAND -> StandNegation.recall(target, limits);
-            case NEGATE_SELF -> {
-                StandNullificationEvent.post(author, author.position(), 1.5, id("negate_self"));
-                cleanse(author, false, Integer.MAX_VALUE);
-                yield true;
-            }
-            case NEGATE_FIELD -> {
-                StandNullificationEvent.post(author, author.position(), magnitude, id("negate_field"));
-                yield true;
-            }
-            case NEGATE_TARGET -> {
-                StandNullificationEvent.postStandTarget(author, target, definition.id());
-                yield true;
-            }
-            case RESTORE_TRUTH -> OverwriteStates.restore(target, restoreId);
+            case NEGATE_SELF -> StandNegation.endAround(author, 1.5, id("negate_self")) | cleanse(author, false, Integer.MAX_VALUE);
+            case NEGATE_FIELD -> StandNegation.endAround(author, magnitude, id("negate_field"));
+            case NEGATE_TARGET -> StandNegation.endOn(author, target, definition.id());
+            case RESTORE_TRUTH -> OverwriteStates.restore(author, target, restoreId);
             default -> handler.value() && ValueOverwrites.apply(author, target, definition, chosen, magnitude);
         };
     }
 
-    public static boolean beneficial(LivingEntity target, OverwriteOperationDefinition definition, String option, double magnitude) {
+    /** Whether the write helps the target as it is now. What the author undoes of his own harms nobody. */
+    public static boolean beneficial(ServerPlayer author, LivingEntity target, OverwriteOperationDefinition definition,
+            String option, double magnitude) {
+        if (AttributeWrites.undoesOwn(author, target, definition, option, magnitude)) return true;
         if (definition.handler() == Handler.INDIVIDUAL_TIME) return magnitude >= IndividualTimeOverwrite.currentRate(target);
-        return definition.handler().value() ? ValueOverwrites.beneficial(target, definition, option, magnitude)
+        return definition.handler().value() || definition.handler() == Handler.ATTRIBUTE
+                ? ValueOverwrites.beneficial(target, definition, option, magnitude, author == target)
                 : definition.isBeneficial(magnitude, option);
     }
 
     public static boolean bondRevived(ServerPlayer author, Mob target) {
-        if (BossLikeEntities.is(target) && !TwohConfig.allowBossWill()) {
+        if (BossLikeEntities.is(target) && !TwohConfig.allowBossAllies()
+                || !MobOrders.canObey(target, Handler.WILL_ALLY, "")) {
             return false;
         }
         return OverwriteStates.write(author, target, ALLY, Handler.WILL_ALLY, "", 0, 0, false, List.of());
     }
 
-    private static List<ModifierSpec> modifiers(OverwriteOperationDefinition definition, double magnitude) {
-        if (definition.handler() != Handler.ATTRIBUTE) {
-            return List.of();
-        }
-        return definition.attributes().stream().map(attribute ->
-                new ModifierSpec(attribute, definition.attributeOperation(),
-                        CorpseAttributeLimits.modifierAmount(definition, magnitude))).toList();
-    }
-
-    private static float harmCap(LivingEntity target, double magnitude) {
+    /** The points this harm can take of the target at most. */
+    public static float harmCap(LivingEntity target, double magnitude) {
         return target instanceof ServerPlayer player
                 ? (float) Math.min(magnitude, player.getMaxHealth() * TwohConfig.playerHarmCapFraction())
                 : (float) magnitude;
     }
 
+    /** Health and golden hearts together, in health points. */
+    public static float hearts(LivingEntity target) {
+        return target.getHealth() + target.getAbsorptionAmount();
+    }
+
+    /**
+     * How much of a harm that changed something has really come, from 0 to 1. One that was deadly is whole, also when a
+     * totem, undying or the like then kept the target alive.
+     *
+     * @param before the target's {@link #hearts} before the harm
+     */
+    public static double harmWritten(LivingEntity target, float before, double magnitude) {
+        double asked = Math.min(before, harmCap(target, magnitude));
+        double taken = before - hearts(target);
+        return ValueOverwrites.wasDeadly(target.getLastDamageSource()) || taken > asked - ValueOverwrites.HEALTH_TOLERANCE ? 1
+                : Math.clamp(taken / asked, 0, 1);
+    }
+
+    /** Whether the hit took something: hearts, or a life that something then saved. */
     static boolean damage(LivingEntity target, DamageSource source, float amount) {
         if (amount <= 0.0F) {
             return false;
         }
-        if (target instanceof EnderDragon dragon) {
-            float before = target.getHealth();
-            return dragon.hurt(dragon.head, source, amount) && target.getHealth() != before;
-        }
-        return target.hurt(source, amount);
+        float before = hearts(target);
+        if (target instanceof EnderDragon dragon) dragon.hurt(dragon.head, source, amount);
+        else target.hurt(source, amount);
+        return ValueOverwrites.wasDeadly(source) || hearts(target) < before;
     }
 
     private static boolean heal(LivingEntity target, double magnitude, boolean full, boolean restore) {
@@ -567,6 +754,21 @@ public final class LivingOverwriteHandlers {
         }
     }
 
+    /** Whether a write of this kind, other than one on an attribute, can stand on this creature at all, whoever wrote it. */
+    static boolean standsOn(LivingEntity body, StateRecord record) {
+        return switch (record.handler()) {
+            case WILL_ALLY, WILL_PACIFY, WILL_ENRAGE -> body instanceof Mob && MobOrders.canObey(body, record.handler(), record.option());
+            case WILL_STOP -> body instanceof Mob mob && MobAiPause.canPause(mob);
+            case WILL_FORBID -> MobOrders.canObey(body, record.handler(), record.option())
+                    && (!record.option().equals("stand") || StandSlots.holdsAnyStand(body));
+            case SEAL_ABILITY -> StandSlots.holdsAnyStand(body);
+            case CURIOS_SLOTS -> rotp.addons.twoh.overwrite.slots.CuriosSlotOverwrites.supports(body, record.option());
+            // It is about what one body carries.
+            case CORPSE_INTERVENTION -> false;
+            default -> true;
+        };
+    }
+
     static void attach(LivingEntity target, StateRecord record) {
         if (record.handler() == Handler.CURIOS_SLOTS) {
             rotp.addons.twoh.overwrite.slots.CuriosSlotOverwrites.attach(target, record.option(), (int) record.magnitude());
@@ -574,7 +776,7 @@ public final class LivingOverwriteHandlers {
         else if (BodyScaleOverwrite.is(record)) {
             BodyScaleOverwrite.attach(target, record);
         }
-        else if (record.handler() == Handler.ATTRIBUTE || record.handler() == Handler.ATTR_SET) {
+        else if (AttributeWrites.handles(record.handler())) {
             ResourceLocation modifierId = modifierId(record);
             for (ModifierSpec spec : record.modifiers()) {
                 Holder<Attribute> attribute = attribute(spec.attribute());
@@ -642,14 +844,17 @@ public final class LivingOverwriteHandlers {
         }
     }
 
+    /** Whether the write takes our records off its attributes and leaves none; it needs no room in any list. */
+    public static boolean undoes(LivingEntity target, OverwriteOperationDefinition definition, String option, double magnitude) {
+        return AttributeWrites.undoes(target, definition, option, magnitude);
+    }
+
     private static ResourceLocation modifierId(StateRecord record) {
-        ResourceLocation operation = record.operation();
         if (record.handler() == Handler.ATTR_SET && !record.modifiers().isEmpty()) {
             return ValueOverwrites.modifierId(record.modifiers().getFirst().attribute());
         }
-        String path = operation.getNamespace().equals(TheWorldOverHeavenAddon.MOD_ID) ? operation.getPath()
-                : operation.getNamespace() + "/" + operation.getPath();
-        return id("ow/" + path);
+        var id = CorpseAttributeLimits.relativeModifierId(record.operation());
+        return record.handler() == Handler.WILL_FORBID ? id.withSuffix("/" + record.option()) : id;
     }
 
     @Nullable
@@ -757,19 +962,20 @@ public final class LivingOverwriteHandlers {
     }
 
     static boolean forbids(@Nullable LivingEntity subject, String option) {
+        return forbids(subject, option, option.equals("stand"));
+    }
+
+    /** @param byStand whether it is something of their Stand's: the whole Corpse frees that, while a ban on the body stays */
+    private static boolean forbids(@Nullable LivingEntity subject, String option, boolean byStand) {
         return subject != null && subject.level() instanceof ServerLevel && enforcing()
                 && OverwriteStates.records(subject).stream().anyMatch(record ->
                         OverwriteStates.active(subject, record)
-                                && record.handler() == Handler.WILL_FORBID && record.option().equals(option));
+                                && record.handler() == Handler.WILL_FORBID && record.option().equals(option)
+                                && !(byStand && HostileWrites.liftsSeal(record.author(), subject)));
     }
 
     private static void installForbid(LivingEntity target, StateRecord record) {
-        if (record.option().equals("move")) {
-            zeroAttribute(target, Attributes.MOVEMENT_SPEED, modifierId(record));
-        }
-        if (record.option().equals("move") || record.option().equals("jump")) {
-            zeroAttribute(target, Attributes.JUMP_STRENGTH, modifierId(record));
-        }
+        for (var attribute : forbiddenAttributes(target, record.option())) zeroAttribute(target, attribute, modifierId(record));
         switch (record.option()) {
             case "attack" -> {
                 if (target instanceof Mob mob) {
@@ -777,8 +983,32 @@ public final class LivingOverwriteHandlers {
                 }
             }
             case "use_item" -> target.stopUsingItem();
-            case "stand" -> StandSlots.unsummonAll(target);
+            case "stand" -> {
+                if (!HostileWrites.liftsSeal(record.author(), target)) {
+                    StandSlots.unsummonAll(target);
+                }
+            }
             default -> {}
+        }
+    }
+
+    /** A player's own client moves him by these, and by the swimming speed in water. A mob is held in its tick and stays afloat. */
+    private static List<Holder<Attribute>> forbiddenAttributes(LivingEntity target, String option) {
+        return switch (option) {
+            case "move" -> target instanceof Player
+                    ? List.of(Attributes.MOVEMENT_SPEED, Attributes.JUMP_STRENGTH, NeoForgeMod.SWIM_SPEED)
+                    : List.of(Attributes.MOVEMENT_SPEED, Attributes.JUMP_STRENGTH);
+            case "jump" -> List.of(Attributes.JUMP_STRENGTH);
+            default -> List.of();
+        };
+    }
+
+    /** Gliding and flying ask for none of them. */
+    private static void ground(ServerPlayer player) {
+        if (player.isFallFlying()) player.stopFallFlying();
+        if (player.getAbilities().flying && !player.isSpectator()) {
+            player.getAbilities().flying = false;
+            player.onUpdateAbilities();
         }
     }
 
@@ -791,17 +1021,10 @@ public final class LivingOverwriteHandlers {
     }
 
     private static void removeForbid(LivingEntity target, StateRecord record) {
-        ResourceLocation modifierId = modifierId(record);
-        if (record.option().equals("move")) {
-            var movement = target.getAttribute(Attributes.MOVEMENT_SPEED);
-            if (movement != null) {
-                movement.removeModifier(modifierId);
-            }
-        }
-        if (record.option().equals("move") || record.option().equals("jump")) {
-            var jump = target.getAttribute(Attributes.JUMP_STRENGTH);
-            if (jump != null) {
-                jump.removeModifier(modifierId);
+        for (var attribute : forbiddenAttributes(target, record.option())) {
+            var instance = target.getAttribute(attribute);
+            if (instance != null) {
+                instance.removeModifier(modifierId(record));
             }
         }
     }
@@ -925,14 +1148,17 @@ public final class LivingOverwriteHandlers {
             return;
         }
         // Key commands and auto-summoning abilities already refuse. Keep direct slot summons from leaving a Stand out.
-        if (StandNegation.recallLocked(target) || forbids(target, "stand")) {
+        boolean written = !OverwriteStates.records(target).isEmpty();
+        if (StandNegation.recallLocked(target) || written && forbids(target, "stand")) {
             StandSlots.unsummonAll(target);
         }
-        if (OverwriteStates.records(target).isEmpty()) {
+        if (target instanceof Mob mob) MobOrders.tick(mob);
+        if (!written) {
             return;
         }
         if (target.tickCount % 20 == 0) {
             OverwriteStates.expireRealmStates(target);
+            OverwriteStates.uniteAttributes(target);
         }
         OverwriteStates.expireTimedStates(target);
         if (target instanceof ServerPlayer player) {
@@ -940,6 +1166,9 @@ public final class LivingOverwriteHandlers {
         }
         if (!enforcing()) {
             return;
+        }
+        if (target instanceof ServerPlayer player && forbids(player, "move")) {
+            ground(player);
         }
         for (StateRecord record : OverwriteStates.records(target)) {
             switch (record.handler()) {
@@ -950,6 +1179,8 @@ public final class LivingOverwriteHandlers {
                     }
                 }
                 case INFUSION -> LivingInfusion.tick(target, record);
+                // It is seen again once a later change of what the being is has been undone.
+                case FORM -> Looks.sync(target, List.of(record));
                 default -> {}
             }
         }
@@ -1015,7 +1246,8 @@ public final class LivingOverwriteHandlers {
 
     private static void onIncomingDamage(LivingIncomingDamageEvent event) {
         if (event.getEntity().level() instanceof ServerLevel && enforcing()
-                && forbids(CreatureBonds.attackOrigin(event.getSource()), "attack")) {
+                && forbids(CreatureBonds.attackOrigin(event.getSource()), "attack",
+                        StandDamageContext.attackerOf(event.getSource()) != null)) {
             event.setCanceled(true);
         }
     }
@@ -1087,22 +1319,41 @@ public final class LivingOverwriteHandlers {
         }
     }
 
+    /** The amount was written and paid for as it is; the target's size and the powers around it do not scale it. */
+    private static void keepWrittenAmount(LivingIncomingDamageEvent event) {
+        if (event.getSource().is(TwohSoulEnergy.OVERWRITE_DAMAGE) || event.getSource().is(ValueOverwrites.HARM_DAMAGE)) {
+            event.setAmount(event.getOriginalAmount());
+        }
+    }
+
     private static void onDamagePre(LivingDamageEvent.Pre event) {
         LivingEntity target = event.getEntity();
         DamageSource source = event.getSource();
+        if (source.is(TwohSoulEnergy.OVERWRITE_DAMAGE) || source.is(ValueOverwrites.HARM_DAMAGE)) {
+            // Nothing adds to what was written, but a power or an enchantment that took something off was spent for it.
+            event.setNewDamage(Math.min(event.getNewDamage(), event.getOriginalDamage()));
+        }
         if (!(target.level() instanceof ServerLevel) || !enforcing()
                 || source.is(DamageTypes.GENERIC_KILL) || source.is(DamageTypes.FELL_OUT_OF_WORLD)
                 || event.getNewDamage() < target.getHealth() + target.getAbsorptionAmount()) {
             return;
         }
+        if (LivingRevivalBlockers.isBlocked(target, LETHAL_DAMAGE_RESCUE)) {
+            return;
+        }
         for (StateRecord record : OverwriteStates.records(target)) {
             if (record.handler() == Handler.UNDYING && OverwriteStates.restore(target, record.id())) {
                 event.setNewDamage(0);
+                ValueOverwrites.deadly(source);
                 double recovery = record.effectValue() > 0 ? record.effectValue() : 0.5;
                 target.setHealth((float) (target.getMaxHealth() * recovery));
                 return;
             }
         }
+    }
+
+    private static void onDamagePost(LivingDamageEvent.Post event) {
+        if (event.getEntity().isDeadOrDying()) ValueOverwrites.deadly(event.getSource());
     }
 
 }

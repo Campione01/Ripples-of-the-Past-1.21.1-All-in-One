@@ -168,6 +168,7 @@ public final class MadeInHeavenServerConfig {
                 .comment("How many creatures around each group are foreseen with it, the nearest first.")
                 .defineInRange("maxTargets", Fate.DEFAULTS.maxTargets(), 0, 64);
         builder.pop();
+        AgingConfig.define(builder);
         SPEC = builder.build();
     }
 

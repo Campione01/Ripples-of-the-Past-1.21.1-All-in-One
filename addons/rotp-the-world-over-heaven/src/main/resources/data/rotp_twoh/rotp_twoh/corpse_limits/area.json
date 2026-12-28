@@ -1,0 +1,36 @@
+{
+  "area_rewind": {
+    "base": {
+      "max": 600
+    },
+    "parts": {
+      "legs": {
+        "max": 1200
+      }
+    },
+    "gates": {
+      "40": {
+        "part": "legs"
+      },
+      "56": {
+        "part": "legs",
+        "minimum_parts": 6
+      }
+    }
+  },
+  "area_note": {
+    "base": {},
+    "gates": {
+      "40": {
+        "part": "legs"
+      },
+      "56": {
+        "part": "legs",
+        "minimum_parts": 6
+      }
+    }
+  },
+  "area_return": {
+    "base": {}
+  }
+}

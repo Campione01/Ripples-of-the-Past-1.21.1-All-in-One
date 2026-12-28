@@ -36,6 +36,7 @@ public final class MihPanelMenu extends TaskConfigContainer {
     public static final int TOGGLE_FIGHT = 2;
     public static final int RETURN_STAND = 3;
     public static final int TOGGLE_VESSEL = 4;
+    public static final int OPEN_CORPSE = 5;
 
     public static final int DATA_FIGHT = 0;
     public static final int DATA_DISCS = 1;
@@ -120,6 +121,23 @@ public final class MihPanelMenu extends TaskConfigContainer {
             }
             case TOGGLE_VESSEL -> {
                 return isMihJob() && MihVessel.toggle(owner, maid);
+            }
+            case OPEN_CORPSE -> {
+                if (owner.containerMenu != this || !stillValid(owner) || !MihVessel.supportsCorpsePanel(owner)) {
+                    return false;
+                }
+                refusal = 0;
+                // Finish this click's slot sync before D4C closes the panel and opens the figure.
+                MihScheduler.later(0, () -> {
+                    if (owner.containerMenu != this || !stillValid(owner)) {
+                        return;
+                    }
+                    if (!isMihJob()) {
+                        refusal = Refusal.NOT_JOB.menuCode();
+                        return;
+                    }
+                    MihVessel.openCorpsePanel(owner, maid);
+                });
             }
             default -> {
                 return false;

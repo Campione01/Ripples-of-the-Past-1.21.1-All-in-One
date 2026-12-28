@@ -1,27 +1,26 @@
 package rotp.addons.softandwet.ability;
 
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.softandwet.SoftAndWetAddon;
 import rotp.addons.softandwet.SoftAndWetClips;
 import rotp.addons.softandwet.SoftAndWetConfig;
+import rotp.addons.softandwet.SoftAndWetPopTargeting;
 import rotp.addons.softandwet.SoftAndWetSelection;
 import rotp.addons.softandwet.encasement.Encasement;
 import rotp.addons.softandwet.ladder.BubbleLadders;
 import rotp.addons.softandwet.plunder.PlunderKind;
 import rotp.addons.softandwet.shooting.Shooting;
+import rotp.addons.softandwet.shooting.ShootingPlace;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
-import rotp.core.client.ui.hud_power.PowerHudControlsElement;
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -38,12 +37,16 @@ import rotp.core.powersystem.entityaction.HeldInput;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 
 import static rotp.addons.softandwet.SoftAndWetTuning.*;
 
 public final class BubbleActionAbility extends StandEntityAbility {
+    /** Where the Stand stands for the moves without a shot, and where every shot starts. */
+    private static final double FRONT_BLOCKS = 0.5;
+
     private final Move move;
 
     public BubbleActionAbility(AbilityType<?> type, AbilityId abilityId, Move move) {
@@ -63,6 +66,10 @@ public final class BubbleActionAbility extends StandEntityAbility {
         if (move == Move.PLUNDER_SPREAD) {
             standUserWalkSpeed(PLUNDER_SPREAD_WALK);
         }
+        // the two on SHIFT: 1.16 let a SHIFT variation shout while its user sneaks
+        if (move == Move.PLUNDER_SPREAD || move == Move.CHARGED_BOMB) {
+            setPlaysVoiceLineOnSneak();
+        }
     }
 
     @Override
@@ -81,12 +88,13 @@ public final class BubbleActionAbility extends StandEntityAbility {
     }
 
     @Override
-    public void renderAbilityIcon(Power<?> context, GuiGraphics graphics, TextureAtlasSprite sprite, float x, float y, int color) {
-        super.renderAbilityIcon(context, graphics, sprite, x, y, color);
+    public void drawAbilityIcon(Power<?> context, AbilityIconCanvas canvas) {
+        Runnable icon = () -> super.drawAbilityIcon(context, canvas);
         if (move == Move.PLUNDER_SPREAD && context instanceof StandPower power) {
-            PowerHudControlsElement.renderCooldownFill(graphics, x - 3, y - 3,
-                    power.getAbilityCooldownRatio(BubbleVolleyAbility.SPREAD_RECHARGE, 0));
+            canvas.cooling(power.getAbilityCooldownRatio(BubbleVolleyAbility.SPREAD_RECHARGE, 0), icon);
+            return;
         }
+        icon.run();
     }
 
     @Override
@@ -104,7 +112,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
 
     @Override
     public float getStaminaCost(Power<?> context) {
-        return move.cost;
+        return move.isShot() ? move.cost * Shooting.price(context.getUser()) : move.cost;
     }
 
     @Override
@@ -122,7 +130,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
             return ConditionCheck.POSITIVE;
         }
         ConditionCheck ready = readiness(power.getUser());
-        return ready.isPositive() ? StandAbilityStamina.check(power, move.cost) : ready;
+        return ready.isPositive() ? StandAbilityStamina.check(power, getStaminaCost(power)) : ready;
     }
 
     private ConditionCheck readiness(LivingEntity user) {
@@ -142,14 +150,7 @@ public final class BubbleActionAbility extends StandEntityAbility {
     }
 
     private static ConditionCheck shootingReadiness(LivingEntity user) {
-        if (Shooting.canShoot(user)) {
-            return ConditionCheck.POSITIVE;
-        }
-        if (!Shooting.isOn(user)) {
-            return refusal("shooting_off");
-        }
-        Shooting.State state = Shooting.state(user);
-        return state != null && state.overheated() ? refusal("overheated") : ConditionCheck.NEGATIVE;
+        return Shooting.isOn(user) ? ConditionCheck.noMessage(Shooting.canShoot(user)) : refusal("shooting_off");
     }
 
     private static ConditionCheck refusal(String key) {
@@ -206,6 +207,19 @@ public final class BubbleActionAbility extends StandEntityAbility {
             this.held = held;
             this.replaces = replaces;
         }
+
+        /** The shots of shooting mode, which strain the user. */
+        boolean isShot() {
+            return switch (this) {
+                case EXPLOSIVE_BUBBLE, RAPID_FIRE, CHARGED_BOMB, ITEM_BUBBLE -> true;
+                default -> false;
+            };
+        }
+
+        /** The moves that send bubbles where the user looks, and the one into and out of shooting mode. */
+        boolean standsAside() {
+            return isShot() || this == PLUNDER || this == PLUNDER_SPREAD || this == GO_BEYOND || this == SHOOTING_MODE;
+        }
     }
 
     private static final class Action extends EntityActionInstance {
@@ -230,7 +244,12 @@ public final class BubbleActionAbility extends StandEntityAbility {
 
         @Override
         public void onActionSet(EntityActionInstance previous) {
-            setStandOffset(0, 0.5, StandOffsetFromUser.Rotations.HEAD, false);
+            if (bubbleAbility().move.standsAside()) {
+                setStandOffset(-ShootingPlace.RIGHT_BLOCKS, ShootingPlace.FRONT_BLOCKS,
+                        StandOffsetFromUser.Rotations.HEAD, false);
+            } else {
+                setStandOffset(0, FRONT_BLOCKS, StandOffsetFromUser.Rotations.HEAD, false);
+            }
         }
 
         @Override
@@ -264,11 +283,12 @@ public final class BubbleActionAbility extends StandEntityAbility {
             if (!started) {
                 started = true;
                 boolean ready = move == Move.GO_BEYOND || ability.readiness(user).isPositive();
-                if (!ready || !StandAbilityStamina.canPay(power, move.cost)) {
+                float cost = ability.getStaminaCost(power);
+                if (!ready || !StandAbilityStamina.canPay(power, cost)) {
                     startRecovery();
                     return;
                 }
-                if (!start(user, power, ability)) {
+                if (!start(user, power, ability, cost)) {
                     startRecovery();
                     return;
                 }
@@ -286,14 +306,22 @@ public final class BubbleActionAbility extends StandEntityAbility {
             }
         }
 
+        /** A Stand beside its user shoots from the height of its eyes, but before the user, where the aim runs. */
         private Vec3 origin(LivingEntity user) {
-            return getPerformer().getEyePosition().add(user.getLookAngle().scale(0.45));
+            LivingEntity performer = getPerformer();
+            Vec3 eyes = performer.getEyePosition();
+            if (performer instanceof StandEntity stand && stand.isFollowingUser() && !stand.isArmsOnlyMode()) {
+                Vec3 beforeUser = new PlaceBeforeUser(stand).getPosition(user);
+                eyes = eyes.add(stand.collideNextPos(beforeUser).subtract(stand.position()));
+            }
+            return eyes.add(user.getLookAngle().scale(0.45));
         }
 
-        private boolean start(LivingEntity user, StandPower power, BubbleActionAbility ability) {
+        private boolean start(LivingEntity user, StandPower power, BubbleActionAbility ability, float cost) {
             Move move = ability.move;
             Vec3 origin = origin(user);
             int cooldown = move.cooldown;
+            boolean firstShot = move.isShot() && !Shooting.isStrained(user);
             boolean applied = switch (move) {
                 case PLUNDER -> BubbleVolleyAbility.spawn(user, origin, user.getLookAngle(),
                         SoftAndWetSelection.selectedKind(user), false);
@@ -323,29 +351,42 @@ public final class BubbleActionAbility extends StandEntityAbility {
                 default -> false;
             };
             if (applied) {
-                StandAbilityStamina.consume((Ability) ability, power, move.cost, false);
+                StandAbilityStamina.consume((Ability) ability, power, cost, false);
                 if (cooldown > 0) {
                     power.setAbilityCooldown(move.id, cooldown);
+                }
+                if (firstShot || move == Move.PLUNDER) {
+                    shout(user);
                 }
             }
             return applied;
         }
 
+        // 1.16: .shout(JOSUKE_BUBBLE_SHOOT) on every bubble move
+        private void shout(LivingEntity user) {
+            bubbleAbility().sayShout(user, SoftAndWetAddon.JOSUKE_BUBBLE_SHOOT);
+        }
+
         private void tickHeld(ServerLevel level, LivingEntity user, StandPower power, BubbleActionAbility ability) {
-            if (!ability.readiness(user).isPositive() || !StandAbilityStamina.canPay(power, ability.move.cost)) {
+            float cost = ability.getStaminaCost(power);
+            if (!ability.readiness(user).isPositive() || !StandAbilityStamina.canPay(power, cost)) {
                 startRecovery();
                 return;
             }
             switch (ability.move) {
                 case RAPID_FIRE -> {
+                    boolean firstShot = !Shooting.isStrained(user);
                     if (Shooting.fire(user, origin(user))) {
-                        StandAbilityStamina.consume((Ability) ability, power, EXPLOSIVE_BUBBLE_STAMINA, true);
+                        StandAbilityStamina.consume((Ability) ability, power, cost, true);
+                        if (firstShot) {
+                            shout(user);
+                        }
                     }
                 }
                 case PLUNDER_REDIRECT -> {
                     Vec3 point = aimPoint(user);
                     BubbleVolleyAbility.owned(level, user.getUUID()).forEach(bubble -> bubble.redirect(point));
-                    StandAbilityStamina.consume((Ability) ability, power, PLUNDER_REDIRECT_COST, true);
+                    StandAbilityStamina.consume((Ability) ability, power, cost, true);
                 }
                 case ENCASE_FLOAT -> Encasement.lift(user);
                 default -> { }
@@ -357,19 +398,39 @@ public final class BubbleActionAbility extends StandEntityAbility {
             float yaw = user.getYRot() + (random.nextFloat() - 0.5F) * PLUNDER_SPREAD_APERTURE;
             float pitch = -PLUNDER_SPREAD_PITCH_MIN
                     - random.nextFloat() * (PLUNDER_SPREAD_PITCH_MAX - PLUNDER_SPREAD_PITCH_MIN);
-            BubbleVolleyAbility.spawn(user, user.getEyePosition(), Vec3.directionFromRotation(new Vec2(pitch, yaw)),
-                    spreadingKind, true);
+            boolean released = BubbleVolleyAbility.spawn(user, user.getEyePosition(),
+                    Vec3.directionFromRotation(new Vec2(pitch, yaw)), spreadingKind, true);
+            if (released && emitted == 0) {
+                shout(user);
+            }
+        }
+    }
+
+    /** The place of the moves without a shot, by the core's arithmetic, for a Stand that stands elsewhere. */
+    private static final class PlaceBeforeUser extends StandOffsetFromUser {
+        private PlaceBeforeUser(StandEntity stand) {
+            super(stand, stand.offsetFromUser.idleOffset, stand.offsetFromUser.idleRotations);
+            grabOffset(stand.offsetFromUser.grabIdleOffset);
+            setOffset(new Vec3(0, stand.Y_OFFSET, FRONT_BLOCKS), Rotations.HEAD, false);
+        }
+
+        // For a Stand that has its user already, the core's constructor asks for the place before any offset is set.
+        @Override
+        public Vec3 getAbsoluteOffset(LivingEntity user, boolean lerp) {
+            return getRelativeOffset() == null ? Vec3.ZERO : super.getAbsoluteOffset(user, lerp);
         }
     }
 
     private static Vec3 aimPoint(LivingEntity user) {
         Vec3 eyes = user.getEyePosition();
-        Vec3 end = eyes.add(user.getLookAngle().scale(BUBBLE_CONTROL_RANGE));
+        Vec3 end = eyes.add(user.getLookAngle().scale(SoftAndWetPopTargeting.range(user)));
         Vec3 stop = user.level().clip(new ClipContext(
                 eyes, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user)).getLocation();
-        EntityHitResult hit = ProjectileUtil.getEntityHitResult(user.level(), user, eyes, stop,
-                user.getBoundingBox().expandTowards(stop.subtract(eyes)).inflate(1),
-                entity -> entity instanceof LivingEntity && !PerceptionBlockers.isBlocked(user, entity));
-        return hit == null ? stop : hit.getLocation();
+        return TargetContacts.projectileRay(user.level(), user, eyes, stop,
+                user.getBoundingBox().expandTowards(stop.subtract(eyes)).inflate(1), 0.3F,
+                (contact, body) -> body instanceof LivingEntity && !PerceptionBlockers.isBlocked(user, body))
+                // The aim margin exceeds the bubble's contact radius. Steer into the target.
+                .map(hit -> hit.contact() == hit.owner() ? hit.contact().position()
+                        : hit.contact().getBoundingBox().getCenter()).orElse(stop);
     }
 }

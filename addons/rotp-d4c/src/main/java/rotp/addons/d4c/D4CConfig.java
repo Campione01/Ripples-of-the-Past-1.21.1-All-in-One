@@ -29,6 +29,7 @@ public final class D4CConfig {
     public static final ModConfigSpec.DoubleValue CORPSE_ATTRACTION_MAX_MULTIPLIER;
     public static final ModConfigSpec.IntValue CORPSE_ABSORB_TICKS;
     public static final ModConfigSpec.BooleanValue EROSION_OVERRIDES_KEEP_INVENTORY;
+    public static final ModConfigSpec.BooleanValue THE_WORLD_OVER_HEAVEN_DROPS_PARTS;
     public static final ModConfigSpec.IntValue CORPSE_EXTRACT_HOLD_TICKS;
     public static final ModConfigSpec.DoubleValue CORPSE_EXTRACT_RANGE;
     public static final ModConfigSpec.DoubleValue CORPSE_EXTRACT_DAMAGE;
@@ -45,10 +46,12 @@ public final class D4CConfig {
     public static final ModConfigSpec.DoubleValue SUS_BLOCK_LEFT_ARM_CHANCE;
     public static final ModConfigSpec.DoubleValue DEVIL_PALM_LEFT_ARM_CHANCE;
     public static final ModConfigSpec.BooleanValue DEVIL_PALM_LEFT_ARM_PITY;
+    public static final ModConfigSpec.DoubleValue CORPSE_CHEST_PART_CHANCE;
     public static final ModConfigSpec.IntValue PALM_SPACING_CHUNKS;
     public static final ModConfigSpec.IntValue PALM_SEPARATION_CHUNKS;
     public static final ModConfigSpec.IntValue PALM_FOOTPRINT_RADIUS;
     public static final ModConfigSpec.DoubleValue PALM_AWAKEN_CHANCE;
+    public static final ModConfigSpec.DoubleValue PALM_RUMOR_MAP_CHANCE;
     public static final ModConfigSpec.BooleanValue LOVE_TRAIN_MANGA_MODE;
     public static final ModConfigSpec.DoubleValue LOVE_TRAIN_VESSEL_RADIUS;
     public static final ModConfigSpec.DoubleValue LOVE_TRAIN_TETHER_BREAK_RADIUS;
@@ -96,12 +99,17 @@ public final class D4CConfig {
                 .translation("rotp_d4c.configuration.saintCorpseAttractionMaxMultiplier")
                 .defineInRange("corpseAttractionMaxMultiplier", 5.0D, 1.0D, Double.MAX_VALUE);
         CORPSE_ABSORB_TICKS = builder
-                .comment("Ticks of sneak + held use that absorb a part into the body.")
+                .comment("Ticks of held use to absorb the held corpse parts.")
                 .translation("rotp_d4c.configuration.saintCorpseAbsorbTicks")
                 .defineInRange("absorbTicks", 20, 1, 1200);
         EROSION_OVERRIDES_KEEP_INVENTORY = builder
                 .comment("Allow a valid erosion claim to take corpse parts when keepInventory is enabled.")
                 .define("erosionOverridesKeepInventory", false);
+        THE_WORLD_OVER_HEAVEN_DROPS_PARTS = builder
+                .comment("Whether a player with The World Over Heaven drops their corpse parts on death. False: they still "
+                        + "have them after the respawn. A hardcore world always drops them.")
+                .translation("rotp_d4c.configuration.saintCorpseTheWorldOverHeavenDropsParts")
+                .define("theWorldOverHeavenDropsParts", false);
         CORPSE_EXTRACT_HOLD_TICKS = builder
                 .comment("D4C's corpse_extract: ticks the button is held before one part is pulled out.")
                 .translation("rotp_d4c.configuration.saintCorpseExtractHoldTicks")
@@ -135,7 +143,7 @@ public final class D4CConfig {
                 .translation("rotp_d4c.configuration.saintCorpseGuidanceMinGapTicks")
                 .defineInRange("guidanceMinGapTicks", 200, 20, 72000);
         CORPSE_GUIDANCE_MAX_GAP_TICKS = builder
-                .comment("Guidance is shown at least this often while there is a part to point at.")
+                .comment("The heartbeat is felt at least this often while there is a part to point at.")
                 .translation("rotp_d4c.configuration.saintCorpseGuidanceMaxGapTicks")
                 .defineInRange("guidanceMaxGapTicks", 1200, 20, 720000);
         CORPSE_RESERVATION_LAPSE_TICKS = builder
@@ -165,6 +173,10 @@ public final class D4CConfig {
         DEVIL_PALM_LEFT_ARM_PITY = builder
                 .comment("Guarantee the unissued Left Arm on the last unbrushed suspicious block of a Devil's Palm.")
                 .define("devilPalmLeftArmPity", true);
+        CORPSE_CHEST_PART_CHANCE = builder
+                .comment("Chance of a corpse part in a dungeon or village weaponsmith chest, before corpse attraction.")
+                .translation("rotp_d4c.configuration.saintCorpseChestPartChance")
+                .defineInRange("chestPartChance", 0.09D, 0.0D, 1.0D);
         builder.pop();
         builder.comment("Natural Devil's Palms: about one per 10000 x 10000 blocks of vanilla terrain (1.03 measured "
                 + "over four seeds with these defaults), never two within 2048 blocks. Candidates sit one per cell; a "
@@ -199,6 +211,10 @@ public final class D4CConfig {
                         + "none.")
                 .translation("rotp_d4c.configuration.devilPalmAwakenChance")
                 .defineInRange("awakenChance", 0.25D, 0.0D, 1.0D);
+        PALM_RUMOR_MAP_CHANCE = builder
+                .comment("Chance of a Desert Rumor Map in a desert pyramid chest. A change counts at once.")
+                .translation("rotp_d4c.configuration.devilPalmRumorMapChance")
+                .defineInRange("rumorMapChance", 0.04D, 0.0D, 1.0D);
         builder.pop();
         builder.comment("D4C's Love Train in manga mode (Steel Ball Run): with Ticket to Ride (rotp_ttr) loaded, Love "
                 + "Train needs a vessel, a Ticket to Ride user close by, and the complete corpse held by the D4C user "
@@ -254,7 +270,8 @@ public final class D4CConfig {
         if (!SPEC.isLoaded()) {
             return List.of(OVERWORLD);
         }
-        return List.copyOf(PARALLEL_DIMENSIONS.get());
+        // raw, here and for the Palms: get() keeps a world-restart value from the first world until the game closes
+        return List.copyOf(PARALLEL_DIMENSIONS.getRaw());
     }
 
     /** A value as configured; its default where no config is loaded (a client in a menu, a contract run). */
@@ -284,6 +301,10 @@ public final class D4CConfig {
 
     static boolean erosionOverridesKeepInventory() {
         return get(EROSION_OVERRIDES_KEEP_INVENTORY, false);
+    }
+
+    static boolean theWorldOverHeavenDropsParts() {
+        return get(THE_WORLD_OVER_HEAVEN_DROPS_PARTS, false);
     }
 
     public static int extractHoldTicks() {
@@ -339,15 +360,15 @@ public final class D4CConfig {
     }
 
     public static int palmSpacingChunks() {
-        return get(PALM_SPACING_CHUNKS, 64);
+        return get(PALM_SPACING_CHUNKS::getRaw, 64);
     }
 
     public static int palmSeparationChunks() {
-        return get(PALM_SEPARATION_CHUNKS, 127);
+        return get(PALM_SEPARATION_CHUNKS::getRaw, 127);
     }
 
     public static int palmFootprintRadius() {
-        return get(PALM_FOOTPRINT_RADIUS, 8);
+        return get(PALM_FOOTPRINT_RADIUS::getRaw, 8);
     }
 
     public static double palmAwakenChance() {

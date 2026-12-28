@@ -2,10 +2,9 @@ package rotp.addons.sexpistols.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.input.InputHandler;
-import rotp.core.init.ModStatusEffects;
-import rotp.core.subsystems.timestop.TimeStopState;
 
 import rotp.addons.sexpistols.SexPistolsIds;
 import rotp.addons.sexpistols.content.revolver.item.RevolverItem;
@@ -83,8 +82,10 @@ public final class RevolverClientInputEvents {
             return;
         }
         while (RevolverKeyMappings.RELOAD.consumeClick()) {
+            // The server would refuse it, and an aim ended here alone stays up for everyone else.
             if (player.getMainHandItem().getItem()
-                    instanceof RevolverItem) {
+                    instanceof RevolverItem
+                    && mainHandCanAct(player)) {
                 player.stopUsingItem();
                 send(RevolverChamberControlPayload.TOGGLE_CYLINDER);
             }
@@ -142,17 +143,22 @@ public final class RevolverClientInputEvents {
                 new RevolverChamberControlPayload(operation));
     }
 
-    // A player steering something else, stunned or stopped in someone's time keeps the core's rules for the click.
+    // A player steering something else, or one whose hand cannot act, keeps the core's rules for the click.
     private static boolean holdsUsableRevolver(Minecraft minecraft) {
         LocalPlayer player = minecraft.player;
         return player != null
                 && !player.isSpectator()
                 && minecraft.getCameraEntity() == player
                 && player.getMainHandItem().getItem() instanceof RevolverItem
-                && !ModStatusEffects.isStunned(player)
-                && !TimeStopState.shouldFreezeClientEntity(player)
+                && mainHandCanAct(player)
                 && (ClientGlobals.playerStandEntity == null
                         || !ClientGlobals.playerStandEntity.isManuallyControlled());
+    }
+
+    private static boolean mainHandCanAct(LocalPlayer player) {
+        return !player.isHandsBusy()
+                && LivingHandUseBlockers.canUseHand(
+                        player, InteractionHand.MAIN_HAND);
     }
 
     private static boolean hasOpenMainHandRevolver() {

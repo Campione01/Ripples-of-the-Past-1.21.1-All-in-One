@@ -23,5 +23,12 @@
   "entity.kiss.kiss_bomb": "親吻炸彈",
   "entity.kiss.kiss_sticker": "親吻貼紙",
   "item.kiss.mob_head": "%s的頭顱",
+  "kiss.subtitle.kiss_summon": "親吻顯現",
+  "kiss.subtitle.kiss_summon_voiceline": "親吻說話",
+  "kiss.subtitle.kiss_lianda": "親吻連打",
+  "kiss.subtitle.kiss_teshuzhongji": "親吻終結拳",
+  "kiss.subtitle.kiss_zhongji": "親吻重拳",
+  "kiss.subtitle.kiss_tiezhi": "親吻貼上貼紙",
+  "kiss.subtitle.kiss_tiezhi2": "親吻貼紙拉動",
   "entity.kiss.kiss": "親吻"
 }

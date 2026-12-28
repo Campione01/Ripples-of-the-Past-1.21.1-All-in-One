@@ -9,6 +9,7 @@ import rotp.addons.jumpingjackflash.JumpingJackFlashAddon;
 import rotp.addons.jumpingjackflash.state.GravityLeaseService;
 import rotp.addons.jumpingjackflash.state.GravityLeaseService.Source;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
@@ -53,6 +54,11 @@ public final class GravityDomainEntity extends Entity {
                     GravityDomainEntity.class,
                     EntityDataSerializers.FLOAT);
 
+    private static final EntityDataAccessor<Float> SIZE =
+            SynchedEntityData.defineId(
+                    GravityDomainEntity.class,
+                    EntityDataSerializers.FLOAT);
+
     private final Set<UUID> affected = new HashSet<>();
     private final Set<UUID> releasedTargets = new HashSet<>();
     private boolean released;
@@ -67,12 +73,18 @@ public final class GravityDomainEntity extends Entity {
     public void initialize(LivingEntity owner) {
         entityData.set(OWNER_UUID, Optional.of(owner.getUUID()));
         entityData.set(START_TICK, level().getGameTime());
+        entityData.set(SIZE, StandUserSize.stand(owner).rangeScale());
         setPos(owner.position());
         GravityLeaseService.markOwner(owner.getUUID());
     }
 
     public UUID ownerUuid() {
         return entityData.get(OWNER_UUID).orElse(null);
+    }
+
+    /** The radius at full size, for the owner's size when the domain opened. */
+    public float maxRadius() {
+        return MAX_RADIUS * entityData.get(SIZE);
     }
 
     public boolean isClosing() {
@@ -94,12 +106,12 @@ public final class GravityDomainEntity extends Entity {
         float elapsed = Math.max(
                 0.0F, now - entityData.get(START_TICK));
         if (elapsed >= EXPAND_TICKS) {
-            return MAX_RADIUS;
+            return maxRadius();
         }
         float progress = elapsed / EXPAND_TICKS;
         float eased = 1.0F
                 - (float) Math.pow(1.0F - progress, 3.0D);
-        return MAX_RADIUS * eased;
+        return maxRadius() * eased;
     }
 
     // 1.16 DomainInstance.currentAlphaFactor: fades in with the expansion
@@ -193,7 +205,8 @@ public final class GravityDomainEntity extends Entity {
 
     private void applyDomain(
             ServerLevel level, LivingEntity owner) {
-        AABB area = getBoundingBox().inflate(MAX_RADIUS + 1.0D);
+        float radius = maxRadius();
+        AABB area = getBoundingBox().inflate(radius + 1.0D);
         Set<UUID> current = new HashSet<>();
         long elapsed = level.getGameTime()
                 - entityData.get(START_TICK);
@@ -204,7 +217,7 @@ public final class GravityDomainEntity extends Entity {
                 area,
                 LivingEntity::isAlive)) {
             if (releasedTargets.contains(target.getUUID())
-                    || target.position().distanceToSqr(position()) > MAX_RADIUS * MAX_RADIUS) {
+                    || target.position().distanceToSqr(position()) > radius * radius) {
                 continue;
             }
             current.add(target.getUUID());
@@ -221,7 +234,7 @@ public final class GravityDomainEntity extends Entity {
                 area,
                 ItemEntity::isAlive)) {
             if (item.position().distanceToSqr(position())
-                    > MAX_RADIUS * MAX_RADIUS) {
+                    > radius * radius) {
                 continue;
             }
             current.add(item.getUUID());
@@ -254,7 +267,7 @@ public final class GravityDomainEntity extends Entity {
                 || !(level() instanceof ServerLevel serverLevel)) {
             return;
         }
-        AABB area = getBoundingBox().inflate(MAX_RADIUS);
+        AABB area = getBoundingBox().inflate(maxRadius());
         for (LivingEntity target : serverLevel.getEntitiesOfClass(
                 LivingEntity.class,
                 area,
@@ -317,6 +330,7 @@ public final class GravityDomainEntity extends Entity {
         builder.define(CLOSING, false);
         builder.define(CLOSE_START_TICK, 0L);
         builder.define(CLOSE_START_RADIUS, 0.0F);
+        builder.define(SIZE, 1.0F);
     }
 
     @Override
@@ -336,6 +350,7 @@ public final class GravityDomainEntity extends Entity {
                 CLOSE_START_TICK, tag.getLong("CloseStartTick"));
         entityData.set(
                 CLOSE_START_RADIUS, tag.getFloat("CloseStartRadius"));
+        entityData.set(SIZE, tag.contains("Size") ? tag.getFloat("Size") : 1.0F);
     }
 
     @Override
@@ -354,6 +369,7 @@ public final class GravityDomainEntity extends Entity {
         tag.putFloat(
                 "CloseStartRadius",
                 entityData.get(CLOSE_START_RADIUS));
+        tag.putFloat("Size", entityData.get(SIZE));
     }
 
     @Override
@@ -371,7 +387,7 @@ public final class GravityDomainEntity extends Entity {
 
     @Override
     public AABB getBoundingBoxForCulling() {
-        return getBoundingBox().inflate(MAX_RADIUS);
+        return getBoundingBox().inflate(maxRadius());
     }
 
     @Override

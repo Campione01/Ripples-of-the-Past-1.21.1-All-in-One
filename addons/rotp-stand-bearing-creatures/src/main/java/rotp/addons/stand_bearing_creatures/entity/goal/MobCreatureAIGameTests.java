@@ -12,11 +12,17 @@ import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.api.stand.StandSummonCommandBlockers;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandStats;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.StandControlType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.target.ActionTarget;
 
@@ -26,6 +32,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.horse.Horse;
@@ -37,7 +44,9 @@ import rotp.addons.stand_bearing_creatures.MobsWithPowersAddon;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactic;
 import rotp.addons.stand_bearing_creatures.api.MobStandTacticContext;
 import rotp.addons.stand_bearing_creatures.api.MobStandTactics;
+import rotp.addons.stand_bearing_creatures.config.MobPowerConfig;
 import rotp.addons.stand_bearing_creatures.gametest.TemplateChunkLayout;
+import rotp.addons.stand_bearing_creatures.mechanics.combo.ComboStep;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 
 /** Creature policies exercised through the live Stand goal. */
@@ -88,6 +97,122 @@ public final class MobCreatureAIGameTests {
         for (int tick = 0; tick < ticks; tick++) {
             fight.goal().tick();
         }
+    }
+
+    private static void resize(Mob mob, double factor) {
+        mob.getAttribute(Attributes.SCALE).setBaseValue(factor);
+        mob.refreshDimensions();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+    public static void aStandMobScalesItsSearchAndAimOnce(GameTestHelper helper) {
+        Fight fight = fight(helper);
+        var longRange = MobPowerConfig.LONG_RANGE_STANDS.get();
+        try {
+            Mob mob = fight.mob();
+            MobPowerConfig.LONG_RANGE_STANDS.set(List.of());
+            helper.assertTrue(fight.goal().maximumTargetRange(fight.power()) == 12.5D, "Normal target range changed");
+            mob.setPos(TemplateChunkLayout.absolute(helper, new Vec3(2.5D, 2.0D, 2.5D), 0, 11, 0, 5));
+            resize(mob, 0.25D);
+            mob.setTarget(fight.cow());
+            fight.cow().setPos(mob.position().add(7.25D, 0, 0));
+            tick(fight, 1);
+            helper.assertTrue(!fight.power().isSummoned() && fight.goal().lookTarget().getMainEntity() != fight.cow(),
+                    "A quarter-size husk searched or aimed past 6.25 blocks");
+            fight.cow().setPos(mob.position().add(6.25D, 0, 0));
+            tick(fight, 1);
+            helper.assertTrue(fight.power().isSummoned() && fight.goal().lookTarget().getMainEntity() == fight.cow(),
+                    "A quarter-size husk failed to summon and aim at the search boundary");
+            MobPowerConfig.LONG_RANGE_STANDS.set(List.of(CRAZY_DIAMOND.toString()));
+            helper.assertTrue(fight.goal().maximumTargetRange(fight.power()) == 16.0D, "Long-range search did not shrink");
+            resize(mob, 4.0D);
+            helper.assertTrue(fight.goal().maximumTargetRange(fight.power()) == 48.0D, "Long-range search exceeded its cap");
+        }
+        finally {
+            MobPowerConfig.LONG_RANGE_STANDS.set(longRange);
+            end(fight);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+    public static void aStandComboKeepsNormalThresholdsAndScalesBoxGaps(GameTestHelper helper) {
+        Fight fight = fight(helper);
+        try {
+            Mob mob = fight.mob();
+            helper.assertTrue(fight.power().getPowerType().summon(mob, fight.power()), "Could not summon Crazy Diamond");
+            fight.power().getSummonedStandEntity().summonLockTicks = 0;
+            Ability punch = fight.power().getAbility("punch");
+            helper.assertTrue(accepts(fight, punch, "<=2") && accepts(fight, punch, ">=2")
+                            && !accepts(fight, punch, "<2") && !accepts(fight, punch, ">2"),
+                    "A normal two-block combo changed its strict or inclusive boundary");
+            resize(mob, 0.25D);
+            double widths = (mob.getBbWidth() + fight.cow().getBbWidth()) / 2.0D;
+            // The two-block step now spans 0.707 blocks between the nearest faces.
+            fight.cow().setPos(mob.position().add(widths + 0.65D, 0, 0));
+            helper.assertTrue(accepts(fight, punch, "<2") && !accepts(fight, punch, ">=2"),
+                    "A shrunken Stand counted the widths of the two combatants against its combo reach");
+            fight.cow().setPos(mob.position().add(-widths - 0.75D, 0, 0));
+            helper.assertTrue(!accepts(fight, punch, "<=2") && accepts(fight, punch, ">2"),
+                    "A shrunken Stand accepted a combo outside its scaled reach");
+            fight.cow().setPos(mob.position().add(widths + 0.51D, 0, widths + 0.51D));
+            helper.assertFalse(accepts(fight, punch, "<2"), "The combo ignored the diagonal gap");
+            fight.cow().setPos(mob.position().add(0, mob.getBbHeight() + 0.75D, 0));
+            helper.assertFalse(accepts(fight, punch, "<2"), "The combo ignored the vertical gap");
+            resize(mob, 4.0D);
+            widths = (mob.getBbWidth() + fight.cow().getBbWidth()) / 2.0D;
+            fight.cow().setPos(mob.position().add(widths + 4.1D, 0, 0));
+            helper.assertFalse(accepts(fight, punch, "<2"), "The enlarged Stand exceeded the twofold combo cap");
+        }
+        finally {
+            end(fight);
+        }
+        helper.succeed();
+    }
+
+    private static boolean accepts(Fight fight, Ability punch, String distance) {
+        return fight.goal().isAvailable(fight.power(), punch, new ComboStep("punch", distance, null), fight.cow());
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+    public static void aColonySlotExemptsOnlyItsOwnSearchAimAndCombos(GameTestHelper helper) {
+        Fight fight = fight(helper);
+        try {
+            Mob mob = fight.mob();
+            var hamon = PowerClass.PLAYER_POWER.attachGet(mob);
+            helper.assertTrue(hamon.trySetPowerType(ModPlayerPowers.HAMON.get()), "Could not give the husk Hamon");
+            PlayerPowerMobGoal goal = new PlayerPowerMobGoal(mob);
+            // Use the core's colony policy without requiring any particular Stand add-on.
+            var colony = new EntityStandType(new StandStats(8, 8, 4, 12, 8, 8), new MovesetBuilder(),
+                    MobsWithPowersAddon.id("scale_test_colony"), StandControlType.COLONY, 4, 12, false, false);
+            helper.assertTrue(StandSlots.enable(mob, SETTER, 1), "Could not enable a second Stand slot");
+            StandPower slot = StandSlots.power(mob, 1);
+            helper.assertTrue(StandPowerTransitions.insert(slot, new StandInstance(colony)).applied(),
+                    "Could not give the second slot a colony");
+            resize(mob, 0.25D);
+            StandSlots.inSlot(mob, 1, () -> {
+                helper.assertTrue(fight.goal().maximumTargetRange(slot) == 12.5D
+                                && fight.goal().comboScale(slot) == 1.0D, "The active colony inherited the user's size");
+                helper.assertTrue(goal.maximumTargetRange(hamon) == 16.0D && goal.lookTarget().getMainEntity() != fight.cow()
+                                && AbstractPowerMobGoal.lookTarget(mob, slot).getMainEntity() == fight.cow(),
+                        "A colony's exemption changed Hamon targeting or lost its own manual aim");
+                Ability overdrive = hamon.getAbility("hamon_overdrive");
+                ComboStep step = new ComboStep("hamon_overdrive", "<2", null);
+                helper.assertFalse(goal.isAvailable(hamon, overdrive, step, fight.cow()), "Hamon used the colony's reach");
+                fight.cow().setPos(mob.position().add(1.15D, 0, 0));
+                helper.assertTrue(goal.isAvailable(hamon, overdrive, step, fight.cow()),
+                        "Hamon missed a target within its scaled edge-to-edge reach");
+                return null;
+            });
+            helper.assertTrue(StandSlots.summon(mob, 1), "Could not summon the second slot");
+            helper.assertTrue(fight.goal().maximumTargetRange(slot) == 12.5D && fight.goal().comboScale(slot) == 1.0D
+                            && fight.goal().maximumTargetRange(fight.power()) == 6.25D,
+                    "The summoned colony and the primary Stand used each other's reach");
+        }
+        finally {
+            end(fight);
+        }
+        helper.succeed();
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)

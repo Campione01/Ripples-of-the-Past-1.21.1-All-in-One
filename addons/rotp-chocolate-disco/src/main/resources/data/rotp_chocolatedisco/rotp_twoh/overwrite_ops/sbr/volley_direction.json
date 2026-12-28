@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "projectile",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["projectile"],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 2,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_chocolatedisco:hazard"
+  },
+  "voice": "negate",
+  "category": "living",
+  "realm_price": "event"
+}

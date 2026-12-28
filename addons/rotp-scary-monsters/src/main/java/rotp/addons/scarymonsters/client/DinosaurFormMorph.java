@@ -10,7 +10,7 @@ import rotp.core.client.render.PlayerFormRenderer;
 
 /** Styling for the full form's client-only body. */
 final class DinosaurFormMorph {
-    private static final float SOURCE_SIZE_FACTOR = 1.7F;
+    private static final float SOURCE_SIZE_FACTOR = DinosaurPresentation.FORM_SIZE;
     /** The donor proxy's movement speed drives the controlled walk clip. */
     private static final double CONTROLLED_MOVEMENT_SPEED = 1.3D;
 

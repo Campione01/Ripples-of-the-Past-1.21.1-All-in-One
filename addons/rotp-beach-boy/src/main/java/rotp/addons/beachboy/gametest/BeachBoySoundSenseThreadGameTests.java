@@ -19,6 +19,7 @@ import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
@@ -41,6 +42,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import rotp.addons.beachboy.BeachBoyAddon;
 import rotp.addons.beachboy.event.BeachBoyEvents;
+import rotp.addons.beachboy.network.BeachBoyPayloads.HeardSound;
 import rotp.addons.beachboy.util.BeachBoySettings;
 import rotp.core.powersystem.PowerClass;
 
@@ -143,9 +145,9 @@ public final class BeachBoySoundSenseThreadGameTests {
         BeachBoySettings.toggle(senseOff.player, BeachBoySettings.Toggle.SOUND_SENSE);
         helper.setBlock(gate, Blocks.OAK_FENCE_GATE);
         helper.setBlock(gate.east(), Blocks.REDSTONE_BLOCK);
-        helper.assertTrue(far.gateSounds() == 1,
+        helper.assertTrue(far.gateSounds() == 1 && far.connection.relayedGates == 1,
                 "a sound sense user 40 blocks away was sent the gate's sound " + far.gateSounds() + " times");
-        helper.assertTrue(near.gateSounds() == 1,
+        helper.assertTrue(near.gateSounds() == 1 && near.connection.relayedGates == 0,
                 "a user inside the gate's own range was sent its sound " + near.gateSounds() + " times");
         helper.assertTrue(senseOff.gateSounds() == 0, "a user with sound sense off was sent the gate's far sound");
         helper.assertTrue(beyond.gateSounds() == 0, "sound sense heard the gate past its 128 blocks");
@@ -257,6 +259,7 @@ public final class BeachBoySoundSenseThreadGameTests {
 
     private static final class Recorder extends Connection {
         private final List<Packet<?>> packets = new ArrayList<>();
+        private int relayedGates;
 
         private Recorder() {
             super(PacketFlow.SERVERBOUND);
@@ -271,6 +274,12 @@ public final class BeachBoySoundSenseThreadGameTests {
         private void record(Packet<?> packet) {
             if (packet instanceof ClientboundBundlePacket bundle) {
                 bundle.subPackets().forEach(this::record);
+            }
+            else if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof HeardSound heard) {
+                if (heard.sound().getSound().value() == SoundEvents.FENCE_GATE_OPEN) {
+                    relayedGates++;
+                }
+                record(heard.sound());
             }
             else {
                 synchronized (packets) {

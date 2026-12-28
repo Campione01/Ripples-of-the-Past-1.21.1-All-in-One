@@ -14,13 +14,17 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.d4c.ability.D4CPhase2BAbility.Mode;
-import rotp.addons.d4c.client.MinionAiSelectorLayout;
+import rotp.addons.d4c.entity.D4CColtBulletEntity;
 import rotp.addons.d4c.entity.D4CMinionAiMode;
 import rotp.addons.d4c.entity.D4CMinionEntity;
 import rotp.addons.d4c.network.OpenMinionAiSelectorPayload;
@@ -113,13 +117,8 @@ public final class D4CMinionAiControlGameTests {
                 if (others.aiMode() != D4CMinionAiMode.DEFAULT) {
                     wrong.add("chose " + chosen + ": another player's minion took mode " + others.aiMode());
                 }
-                if (!scene.keys().equals(List.of("rotp_d4c.message.minion_ai_mode"))) {
-                    wrong.add("chose " + chosen + ": the port's mode message was not sent: " + scene.keys());
-                }
-                // the line names the mode as the screen's button does, not by a second set of texts
-                if (!scene.firstArgumentKeys().equals(List.of(MinionAiSelectorLayout.MODE_KEYS[chosen]))) {
-                    wrong.add("chose " + chosen + ": the message named the mode " + scene.firstArgumentKeys()
-                            + ", the screen calls it " + MinionAiSelectorLayout.MODE_KEYS[chosen]);
+                if (!scene.keys().isEmpty()) {
+                    wrong.add("chose " + chosen + ": the player's own choice was told back: " + scene.keys());
                 }
             }
             for (int bad : new int[] {-1, D4CMinionAiMode.COUNT}) {
@@ -142,6 +141,75 @@ public final class D4CMinionAiControlGameTests {
         helper.assertTrue(wrong.isEmpty(), "1.16 minion_ai_control (aa/aa/ad.java:48-58, ak/aa/ab/aa.java:51): "
                 + wrong);
         helper.succeed();
+    }
+
+    /**
+     * 1.16 ag.ad (ag/ag.java:1049-1150): in Smart Combat a hurt minion within 3 blocks of its target puts its weapon away
+     * and strikes it with bare hands (2 damage), not again before 40 ticks; farther away it keeps to Colt and sword.
+     */
+    @GameTest(template = "empty", batch = "d4cMinionStrikesBack")
+    public static void aHurtMinionStrikesBackWithBareHandsNearItsTarget(GameTestHelper helper) {
+        List<String> wrong = new ArrayList<>();
+        try (D4CGameTestScene scene = new D4CGameTestScene(helper, "d4c-minion-strikes-back")) {
+            Cow target = scene.cow(new Vec3(0.0D, 0.0D, 6.0D));
+            D4CMinionEntity minion = minion(scene, new Vec3(0.0D, 0.0D, 4.0D));
+            minion.setAiMode(D4CMinionAiMode.SMART);
+            minion.setTarget(target);
+            for (int tick = 0; tick < 25; tick++) {
+                tick(minion, target);
+            }
+            helper.assertTrue(minion.getMainHandItem().is(Items.DIAMOND_SWORD) && minion.getTarget() == target
+                            && target.getHealth() == target.getMaxHealth(),
+                    "fixture: 2 blocks from its target the minion holds " + minion.getMainHandItem());
+
+            helper.assertTrue(minion.hurt(minion.damageSources().mobAttack(target), 1.0F), "fixture: no hurt");
+            List<Integer> blows = new ArrayList<>();
+            for (int tick = 0; tick < 130; tick++) {
+                float health = target.getHealth();
+                tick(minion, target);
+                float dealt = health - target.getHealth();
+                if (dealt > 0.0F) {
+                    blows.add(tick);
+                    if (dealt != 2.0F || !minion.getMainHandItem().isEmpty()) {
+                        wrong.add("blow at tick " + tick + ": " + dealt + " damage with " + minion.getMainHandItem()
+                                + "; 1.16 struck with bare hands for 2");
+                    }
+                }
+            }
+            if (blows.isEmpty() || blows.get(0) > 2) {
+                wrong.add("the first blow came at " + blows + "; 1.16 struck back at once");
+            }
+            for (int i = 1; i < blows.size(); i++) {
+                if (blows.get(i) - blows.get(i - 1) < D4CMinionAiMode.STRIKE_BACK_WAIT_TICKS) {
+                    wrong.add("blows at " + blows + "; 1.16 waited 40 ticks");
+                }
+            }
+            if (!minion.getMainHandItem().is(Items.DIAMOND_SWORD)) {
+                wrong.add("after the hurt is forgotten the minion holds " + minion.getMainHandItem() + ", not its sword");
+            }
+
+            target.setHealth(target.getMaxHealth());
+            minion.moveTo(scene.owner.position().add(0.0D, 0.0D, 1.0D));
+            helper.assertTrue(minion.hurt(minion.damageSources().mobAttack(target), 1.0F), "fixture: no second hurt");
+            for (int tick = 0; tick < 60; tick++) {
+                tick(minion, target);
+                if (minion.getMainHandItem().isEmpty()) {
+                    wrong.add("5 blocks from its target the hurt minion put its weapon away at tick " + tick);
+                    break;
+                }
+            }
+            scene.around(D4CColtBulletEntity.class).forEach(Entity::discard);
+        }
+        helper.assertTrue(wrong.isEmpty(), "1.16 Smart Combat, the blow back: " + wrong);
+        helper.succeed();
+    }
+
+    // as the level ticks them
+    private static void tick(LivingEntity... entities) {
+        for (LivingEntity entity : entities) {
+            entity.tickCount++;
+            entity.tick();
+        }
     }
 
     private static D4CMinionEntity minion(D4CGameTestScene scene, Vec3 offset) {

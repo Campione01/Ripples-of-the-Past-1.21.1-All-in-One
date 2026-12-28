@@ -31,7 +31,7 @@
   "converted_animation": {
     "source_bytes": 145471,
     "source_sha256": "835FD987B3E49523358A2DD00607EA73D5833DE3B6C5325CD31DEA9898FAA6DF",
-    "target_sha256": "5928F0E6D9AB8B514D4039236A732BC5841F68EBD4A0623032D5647B24C27873",
+    "target_sha256": "412911E9D0555ECD3A667AAD86E15AFEEA126027136A78DDB7F7A1E1F8C79DDD",
     "legacy_clip_count": 16,
     "target_clip_count": 22,
     "dedicated_current_clips": ["wall_climb", "heavy_charged", "grab", "grab_punch", "grab_barrage", "grab_throw"],

@@ -19,6 +19,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 public final class CheapTrickChat {
@@ -78,7 +79,7 @@ public final class CheapTrickChat {
         NEXT_PHRASE.put(carrierId, now + phraseDelay());
     }
 
-    public static void tickWhispers(MinecraftServer server, ServerPlayer carrier, long now) {
+    public static void tickWhispers(MinecraftServer server, LivingEntity carrier, long now) {
         if (nextWhisperTick < 0L) {
             nextWhisperTick = now + whisperDelay();
             return;
@@ -90,7 +91,7 @@ public final class CheapTrickChat {
             nextWhisperTick = now + 1200L;
             return;
         }
-        if (!carrier.isAlive() || !CheapTrickManager.isOnline(carrier)
+        if (!carrier.isAlive() || carrier instanceof ServerPlayer host && !CheapTrickManager.isOnline(host)
                 || now < whisperGlobalCooldownUntil || onMessageCooldown(now)) {
             nextWhisperTick = now + 600L;
             return;
@@ -116,7 +117,7 @@ public final class CheapTrickChat {
         BlockPos carrierPos = carrier.blockPosition();
         Component body = Component.translatable(pickWhisper(), Component.translatable(CheapTrickWhispers.POSITION,
                 carrierPos.getX(), carrierPos.getY(), carrierPos.getZ()));
-        var dimension = carrier.serverLevel().dimension();
+        var dimension = carrier.level().dimension();
         for (int i = 0; i < count; i++) {
             ServerPlayer recipient = eligible.get(i);
             Component text = body;

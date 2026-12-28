@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/handheld",
+  "textures": {
+    "layer0": "rotp_rokakaka:item/mutated_rokakaka_branch"
+  }
+}

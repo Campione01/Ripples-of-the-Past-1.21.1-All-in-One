@@ -1,0 +1,35 @@
+{
+  "enabled": true,
+  "handler": "external",
+  "wave": 2,
+  "kind": "state",
+  "group": "existence",
+  "category": "living",
+  "targets": [
+    "self",
+    "player",
+    "mob"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 3,
+  "options": [
+    "slot",
+    "coat"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_sbr_extras:appearance_slot",
+    "version": 1,
+    "option_costs": {
+      "slot": 3,
+      "coat": 3
+    },
+    "option_intents": {
+      "slot": "neutral",
+      "coat": "neutral"
+    }
+  },
+  "voice": "release",
+  "realm_price": "none"
+}

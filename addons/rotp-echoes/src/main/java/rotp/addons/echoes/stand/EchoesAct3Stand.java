@@ -186,7 +186,7 @@ public final class EchoesAct3Stand {
                         .prerequisiteSkill("grab"))
                 .addHumanoidStandSkills();
 
-        return new EntityStandType(
+        return new EchoesStandType(
                 // the author's ACT3 stats (master EchoesStandStats and his 1.21.1 AddonStands): power 11, speed 11,
                 // durability 11, precision 8; range his 1.21.1 3 to 5, as the core's close-range Stand needs a decay
                 // interval and the master's 5.1 / 3 has none

@@ -19,6 +19,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -50,6 +51,7 @@ import rotp.core.api.fate.LedgerRecording;
 import rotp.core.api.fate.LedgerRequest;
 import rotp.core.api.fate.LedgerSession;
 import rotp.core.api.fate.LedgerSummary;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.stand.HitAnswerExemptions;
 import rotp.core.api.time.event.TimeEraseStartEvent;
 import rotp.core.powersystem.standpower.StandPower;
@@ -597,6 +599,10 @@ public final class KingCrimsonFatedDeathAnswerGameTests {
                             && KingCrimsonTemporalStateService.beginChargedTimeErase(erasing, 100, false)
                             && KingCrimsonEraseFixture.erasing(erasing),
                     "Setup: the mangled body or his own erase did not begin");
+            for (InteractionHand hand : InteractionHand.values()) {
+                scene.rule(!LivingHandUseBlockers.canUseHand(attacker, hand) && LivingHandUseBlockers.canUseHand(ready, hand),
+                        "a gun must not fire from the " + hand + " of a mangled body, and only from that of a whole one");
+            }
             // the control: a real blow of an attacker with a mangled body is stopped, as it always has been
             boolean landed = cow.hurt(cow.damageSources().playerAttack(attacker), 4.0F);
             scene.rule(!landed && cow.getHealth() == cow.getMaxHealth(),

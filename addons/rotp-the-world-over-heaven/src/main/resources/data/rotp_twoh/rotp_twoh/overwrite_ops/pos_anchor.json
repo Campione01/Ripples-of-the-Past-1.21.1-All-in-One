@@ -8,7 +8,7 @@
     "living"
   ],
   "beneficial": false,
-  "base_cost": 25,
+  "base_cost": 50,
   "options": [
     "anchor"
   ],

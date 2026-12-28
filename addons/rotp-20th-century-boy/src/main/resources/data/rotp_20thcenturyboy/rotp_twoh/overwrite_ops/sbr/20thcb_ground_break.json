@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "player"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 3,
+  "options": [
+    "release",
+    "kneel"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_20thcenturyboy:20thcb_ground_break",
+    "version": 1,
+    "option_intents": {
+      "release": "hostile",
+      "kneel": "hostile"
+    }
+  },
+  "voice": "negate",
+  "category": "living",
+  "realm_price": "bound"
+}

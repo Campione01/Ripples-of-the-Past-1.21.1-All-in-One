@@ -1,0 +1,16 @@
+{
+  "block.tournament.spikes": "Pinchos",
+  "block.tournament.tile": "Baldosa",
+  "block.tournament.light_bulb": "Bombilla",
+  "block.tournament.fake_spikes": "Pinchos falsos",
+  "item.tournament.assgore_disc": "Disco de música",
+  "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
+  "weakness.tournament.spike_undead_drain": "Pérdida de sangre o energía sobre pinchos",
+  "weakness.tournament.grade.full": "Totalmente suprimido",
+  "tournament.configuration.title": "Configuración de Tournament",
+  "tournament.configuration.section.tournament.common.toml": "Ajustes comunes de Tournament",
+  "tournament.configuration.section.tournament.common.toml.title": "Configuración común de Tournament",
+  "tournament.configuration.Tournament compatibility": "Compatibilidad con Tournament",
+  "tournament.configuration.enableCorrectedRecordPlayerList": "Lista de discos corregida",
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Corrige la lista clásica de discos de música que pueden caer."
+}

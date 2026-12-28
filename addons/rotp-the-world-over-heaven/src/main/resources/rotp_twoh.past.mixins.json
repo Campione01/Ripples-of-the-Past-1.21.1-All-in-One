@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.overwrite.past.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "PastBarterMixin",
+    "PastCreeperAccess",
+    "PastLevelMixin",
+    "PastMobAccess",
+    "PastSpillMixin",
+    "PastStandMixin",
+    "PastTakeMixin",
+    "PastTraderAccess"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

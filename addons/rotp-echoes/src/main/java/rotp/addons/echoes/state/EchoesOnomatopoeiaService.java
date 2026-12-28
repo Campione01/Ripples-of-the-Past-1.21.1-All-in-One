@@ -1,11 +1,17 @@
 package rotp.addons.echoes.state;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+import rotp.core.api.interplay.Element;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -33,13 +39,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -60,11 +64,22 @@ public final class EchoesOnomatopoeiaService {
     private static final double YOUHUO_RANGE = 8.0D;
     private static final int YOUHUO_IMMUNITY_TICKS = 600;
     private static final long TANTAN_INTERVAL_TICKS = 40L;
+    private static final float SLIP_CHANCE_PER_TICK = 0.1F;
+    private static final int SLIP_TICKS = 60;
 
     private EchoesOnomatopoeiaService() {}
 
     public static void select(ServerPlayer player, @Nullable EchoesOnomatopoeia word) {
         RotpEchoes.userState(player).setOnomatopoeia(word);
+    }
+
+    /** Server: whether the user's tail is out; his client is told of a change. */
+    public static void setTailOut(ServerPlayer player, boolean out) {
+        EchoesUserState state = RotpEchoes.userState(player);
+        if (state.tailOut() != out) {
+            state.setTailOut(out);
+            EchoesOnomatopoeiaPayloads.sendTail(player);
+        }
     }
 
     /**
@@ -80,15 +95,17 @@ public final class EchoesOnomatopoeiaService {
         StandPower power = StandPower.get(player);
         StandEntity stand = power != null ? power.getSummonedStandEntity() : null;
         Vec3 start = player.getEyePosition();
-        Vec3 end = start.add(player.getLookAngle().scale(ATTACH_RANGE));
+        double reach = ATTACH_RANGE * StandUserSize.stand(player).reachScale();
+        Vec3 end = start.add(player.getLookAngle().scale(reach));
         int variant = player.getRandom().nextInt(EchoesOnomatopoeia.VARIANTS);
-        EntityHitResult hit = ProjectileUtil.getEntityHitResult(player.level(), player, start, end,
-                player.getBoundingBox().inflate(ATTACH_RANGE),
-                entity -> entity != player && entity != stand && entity.isAlive() && entity instanceof LivingEntity,
-                0.0F);
-        if (hit != null && hit.getEntity() instanceof LivingEntity target) {
+        BiPredicate<Entity, Entity> eligible = (contact, body) ->
+                body != player && body != stand && body.isAlive() && body instanceof LivingEntity;
+        var hit = TargetContacts.projectileRay(player.level(), player, start, end,
+                player.getBoundingBox().inflate(reach), 0.0F, eligible)
+                .orElse(null);
+        if (hit != null && hit.owner() instanceof LivingEntity target) {
             attach(target, player.getUUID(), word, variant);
-            state.setTailOut(true);
+            setTailOut(player, true);
             return true;
         }
         if (word == EchoesOnomatopoeia.YOUHUO) {
@@ -100,7 +117,7 @@ public final class EchoesOnomatopoeiaService {
                 block.getBlockPos(), block.getDirection(), word, variant, state.entityForm())) {
             return false;
         }
-        state.setTailOut(true);
+        setTailOut(player, true);
         return true;
     }
 
@@ -154,7 +171,7 @@ public final class EchoesOnomatopoeiaService {
         needle.moveTo(eyes.x, eyes.y, eyes.z, player.getYRot(), player.getXRot());
         needle.setDeltaMovement(player.getLookAngle().scale(EchoesTailNeedleEntity.SPEED));
         player.level().addFreshEntity(needle);
-        state.setTailOut(true);
+        setTailOut(player, true);
         return true;
     }
 
@@ -207,7 +224,7 @@ public final class EchoesOnomatopoeiaService {
         // the master's recall took every attachment of the owner, the one on himself too
         takeBackSelfMark(player);
         if (!flying) {
-            RotpEchoes.userState(player).setTailOut(false);
+            setTailOut(player, false);
         }
     }
 
@@ -231,7 +248,7 @@ public final class EchoesOnomatopoeiaService {
             return false;
         }
         attach(player, player.getUUID(), word, player.getRandom().nextInt(EchoesOnomatopoeia.VARIANTS));
-        state.setTailOut(true);
+        setTailOut(player, true);
         return true;
     }
 
@@ -257,7 +274,7 @@ public final class EchoesOnomatopoeiaService {
         marked.forEach(EchoesOnomatopoeiaService::removeMark);
         EchoesOnomatopoeiaMarkBlockEntity.marksOf(player.getUUID()).forEach(EchoesOnomatopoeiaMarkBlockEntity::takeOff);
         takeBackSelfMark(player);
-        RotpEchoes.userState(player).setTailOut(false);
+        setTailOut(player, false);
     }
 
     public static void takeBackSelfMark(ServerPlayer player) {
@@ -302,7 +319,7 @@ public final class EchoesOnomatopoeiaService {
         // the self word held the tail, which nothing else can then hold (master EchoesOnomatopoeiaSelfCancelAction)
         if (mark != null && target instanceof ServerPlayer player && player.getUUID().equals(mark.owner())
                 && player.hasData(EchoesAttachments.USER_STATE)) {
-            RotpEchoes.userState(player).setTailOut(false);
+            setTailOut(player, false);
         }
         target.removeData(EchoesAttachments.ONOMATOPOEIA_MARK);
         EchoesOnomatopoeiaPayloads.syncMark(target);
@@ -324,6 +341,9 @@ public final class EchoesOnomatopoeiaService {
         }
         if (!ownerHasAct2(level, mark)) {
             return;
+        }
+        if (word == EchoesOnomatopoeia.SHILU && target instanceof Player player) {
+            tickSlip(mark, player);
         }
         if (word == EchoesOnomatopoeia.YOUHUO) {
             tickYouhuo(level, mark, target);
@@ -348,6 +368,21 @@ public final class EchoesOnomatopoeiaService {
         }
     }
 
+    // master OnomatopoeiaAttachedEntity.tickWet: a sprint on wet ground may end in a slip, and no sprint for 3 s after it
+    private static void tickSlip(EchoesOnomatopoeiaMark mark, Player player) {
+        if (mark.slipTicks() > 0) {
+            player.setDeltaMovement(0.0D, Math.min(player.getDeltaMovement().y, 0.0D), 0.0D);
+            player.xxa = 0.0F;
+            player.zza = 0.0F;
+            player.setSprinting(false);
+            mark.setSlipTicks(mark.slipTicks() - 1);
+        }
+        else if (player.isSprinting() && player.onGround() && player.getRandom().nextFloat() < SLIP_CHANCE_PER_TICK) {
+            mark.setSlipTicks(SLIP_TICKS);
+            player.setSprinting(false);
+        }
+    }
+
     // master tickYouhuo: the marked mob drops its fight and follows its owner; mobs within 8 blocks come to it, and a
     // player other than the owner is drawn to it unless he walks away from it, which keeps him free for 30 s
     private static void tickYouhuo(ServerLevel level, EchoesOnomatopoeiaMark mark, LivingEntity attached) {
@@ -360,7 +395,8 @@ public final class EchoesOnomatopoeiaService {
             }
         }
         for (LivingEntity other : level.getEntitiesOfClass(LivingEntity.class,
-                attached.getBoundingBox().inflate(YOUHUO_RANGE), entity -> entity != attached && entity.isAlive())) {
+                attached.getBoundingBox().inflate(YOUHUO_RANGE * StandUserSize.moveSizeScale(owner)),
+                entity -> entity != attached && entity.isAlive())) {
             if (other instanceof Mob mob) {
                 stopMobAi(mob);
                 mob.getNavigation().moveTo(attached, 1.0D);
@@ -467,29 +503,34 @@ public final class EchoesOnomatopoeiaService {
     /** A word applied by its owner's Stand: its damage takes the Stand's damage share, whichever tick delivers it. */
     public static void applyBy(@Nullable UUID owner, EchoesOnomatopoeia word, LivingEntity target) {
         try (var running = StandDamageContext.enter(RotpEchoes.powerOf(target.level(), owner))) {
-            apply(word, target);
+            Player user = owner != null ? target.level().getPlayerByUUID(owner) : null;
+            apply(word, target, user != target ? user : null);
         }
     }
 
     /** master OnomatopoeiaEffect.apply. */
     public static void apply(EchoesOnomatopoeia word, LivingEntity target) {
+        apply(word, target, null);
+    }
+
+    private static void apply(EchoesOnomatopoeia word, LivingEntity target, @Nullable Player user) {
         switch (word) {
-            case ZIZI -> electric(target, 0);
-            case PIKA -> electric(target, 1);
+            case ZIZI -> electric(target, 0, user);
+            case PIKA -> electric(target, 1, user);
             case RERE -> effect(target, EchoesMobEffects.HOT, EFFECT_DURATION, 0);
             case BING -> effect(target, EchoesMobEffects.COLD, EFFECT_DURATION, 0);
             case HONG -> {
-                hurt(target);
+                hurt(target, user);
                 Vec3 back = backwards(target).scale(1.5D);
                 target.setDeltaMovement(back.x, 0.8D, back.z);
                 target.hurtMarked = true;
                 target.fallDistance = 0.0F;
             }
             case KACHA -> {
-                hurt(target);
+                hurt(target, user);
                 effect(target, MobEffects.MOVEMENT_SLOWDOWN, 40, 0);
             }
-            case JIAN -> hurt(target);
+            case JIAN -> hurt(target, user);
             case WENG, FUWA -> {
                 Vec3 motion = target.getDeltaMovement();
                 target.setDeltaMovement(motion.x, motion.y + Math.sin(target.level().getGameTime() * 0.3D) * 0.08D,
@@ -502,7 +543,7 @@ public final class EchoesOnomatopoeiaService {
             case YANGYANG -> effect(target, EchoesMobEffects.ITCHY, EFFECT_DURATION, 0);
             case GOGOGO -> effect(target, EchoesMobEffects.PRESSURE, EFFECT_DURATION, 0);
             case DON -> {
-                hurt(target);
+                hurt(target, user);
                 Vec3 back = backwards(target).scale(1.8D);
                 Vec3 motion = target.getDeltaMovement();
                 target.setDeltaMovement(motion.x + back.x, motion.y + 0.4D, motion.z + back.z);
@@ -549,15 +590,15 @@ public final class EchoesOnomatopoeiaService {
         }
     }
 
-    private static void electric(LivingEntity target, int amplifier) {
-        hurt(target);
+    private static void electric(LivingEntity target, int amplifier, @Nullable Player user) {
+        Elements.hurt(target, Element.ELECTRIC, DAMAGE_PER_TRIGGER, user, user);
         effect(target, EchoesMobEffects.ELECTRIC, EFFECT_DURATION, amplifier);
         Vec3 motion = target.getDeltaMovement();
         target.setDeltaMovement(0.0D, Math.min(motion.y, 0.0D), 0.0D);
     }
 
-    private static void hurt(LivingEntity target) {
-        target.hurt(target.damageSources().magic(), DAMAGE_PER_TRIGGER);
+    private static void hurt(LivingEntity target, @Nullable Player user) {
+        Elements.hurtAs(target, DamageTypes.MAGIC, DAMAGE_PER_TRIGGER, user, user);
     }
 
     // the master's states left a creative player alone (StatusEffect.isApplicable)

@@ -111,7 +111,7 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
             return data.hasUUID(ACTIVE_ROPE) && level.getEntity(data.getUUID(ACTIVE_ROPE)) instanceof LonesomeRopeEntity rope
                     && rope.hasActiveOwner(user) ? rope : null;
         }
-        double range = 2.0 * LonesomeMeAddon.totalRopeLength() + 8.0;
+        double range = 2.0 * LonesomeMeAddon.totalRopeLength(user) + 8.0;
         return user.level().getEntitiesOfClass(LonesomeRopeEntity.class, user.getBoundingBox().inflate(range),
                 rope -> rope.isAlive() && rope.getOwner() == user).stream()
                 .min(Comparator.comparingDouble(rope -> rope.distanceToSqr(user))).orElse(null);
@@ -266,7 +266,7 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
     }
 
     private void updateTension(LivingEntity owner) {
-        double capacity = LonesomeMeAddon.totalRopeLength();
+        double capacity = LonesomeMeAddon.totalRopeLength(owner);
         Vec3 hand = getStartPos(1.0F);
         Vec3 fromHand = position().subtract(hand);
         double distance = fromHand.length();
@@ -321,7 +321,7 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
         if (state != State.FLYING) return new HitResult[0];
         Vec3 movement = getDeltaMovement();
         Vec3 offset = position().subtract(getStartPos(1.0F));
-        double capacitySq = Mth.square(LonesomeMeAddon.totalRopeLength());
+        double capacitySq = Mth.square(LonesomeMeAddon.totalRopeLength(getOwner()));
         double startSq = offset.lengthSqr();
         if (startSq >= capacitySq) return new HitResult[0];
         if (offset.add(movement).lengthSqr() <= capacitySq) return super.rayTrace();
@@ -463,7 +463,7 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
         entityData.set(STATE, state.ordinal());
         setNoGravity(state != State.FLYING && state != State.DROPPED);
         float length = tag.getFloat("Deployed");
-        entityData.set(DEPLOYED, Float.isFinite(length) ? Mth.clamp(length, 0F, (float) LonesomeMeAddon.totalRopeLength()) : 0F);
+        entityData.set(DEPLOYED, Float.isFinite(length) ? Math.max(length, 0F) : 0F);
         bindMode = tag.getBoolean("BindMode");
         entityData.set(ROPE_OWNER, tag.hasUUID("RopeOwner") ? Optional.of(tag.getUUID("RopeOwner")) : Optional.empty());
         if (state == State.ATTACHED_BLOCK && tag.contains("AttachedBlock", Tag.TAG_LONG)) {

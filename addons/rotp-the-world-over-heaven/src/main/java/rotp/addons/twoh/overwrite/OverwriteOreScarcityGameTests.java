@@ -30,6 +30,8 @@ import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration;
+import net.minecraft.world.level.levelgen.feature.configurations.SimpleBlockConfiguration;
+import net.minecraft.world.level.levelgen.feature.stateproviders.BlockStateProvider;
 import net.minecraft.world.level.levelgen.placement.CountPlacement;
 import net.minecraft.world.level.levelgen.placement.InSquarePlacement;
 import net.minecraft.world.level.levelgen.placement.NoiseThresholdCountPlacement;
@@ -65,7 +67,7 @@ public final class OverwriteOreScarcityGameTests {
 
         var skipped = new ArrayList<String>();
         var registries = fixture.finish();
-        var estimates = OverwriteOreScarcity.estimate(registries, OverwriteTuning.DEFAULT, skipped::add);
+        var estimates = OverwriteOreScarcity.estimate(registries, OverwriteTuning.DEFAULT, reason -> skipped.add(reason.get()));
         near(helper, estimates.expectedBlocksPerChunk(), "iron_ore", 8);
         near(helper, estimates.expectedBlocksPerChunk(), "ancient_debris", 5);
         near(helper, estimates.expectedBlocksPerChunk(), "copper_ore", 4);
@@ -75,7 +77,7 @@ public final class OverwriteOreScarcityGameTests {
         near(helper, estimates.blocks(), "deepslate_copper_ore", 12);
         helper.assertTrue(estimates.blocks().equals(estimates.items()) && skipped.isEmpty(),
                 "O21 ore block/item maps diverged, or an approved vanilla-style placement was skipped: " + skipped);
-        helper.assertTrue(estimates.equals(OverwriteOreScarcity.estimate(registries, OverwriteTuning.DEFAULT, skipped::add)),
+        helper.assertTrue(estimates.equals(OverwriteOreScarcity.estimate(registries, OverwriteTuning.DEFAULT, reason -> skipped.add(reason.get()))),
                 "O21 repeating the worldgen read changed the estimate");
         helper.succeed();
     }
@@ -95,7 +97,7 @@ public final class OverwriteOreScarcityGameTests {
         fixture.biome("present", List.of(readable, dynamic, unmodeledCount, zero));
 
         var skipped = new ArrayList<String>();
-        var estimates = OverwriteOreScarcity.estimate(fixture.finish(), OverwriteTuning.DEFAULT, skipped::add);
+        var estimates = OverwriteOreScarcity.estimate(fixture.finish(), OverwriteTuning.DEFAULT, reason -> skipped.add(reason.get()));
         helper.assertTrue(estimates.blocks().keySet().equals(java.util.Set.of(id("iron_ore")))
                         && estimates.items().keySet().equals(estimates.blocks().keySet()),
                 "O21 a zero-count, unsupported or biome-unreferenced placement supplied a seed: " + estimates);
@@ -114,14 +116,25 @@ public final class OverwriteOreScarcityGameTests {
     public static void o21ServerBiomeRegistryProvidesVanillaOreSeeds(GameTestHelper helper) {
         var reports = new ArrayList<String>();
         var registry = helper.getLevel().registryAccess();
-        var estimates = OverwriteOreScarcity.estimate(registry, OverwriteTuning.DEFAULT, reports::add);
+        var estimates = OverwriteOreScarcity.estimate(registry, OverwriteTuning.DEFAULT, reason -> reports.add(reason.get()));
         for (String ore : List.of("iron_ore", "deepslate_iron_ore", "ancient_debris", "gold_ore")) {
             ResourceLocation id = id(ore);
             var rate = estimates.expectedBlocksPerChunk().get(id);
             helper.assertTrue(rate != null && rate > 0 && estimates.blocks().get(id).equals(estimates.items().get(id)),
                     "O21 the live registry did not expose ore " + ore + ": " + reports);
         }
-        helper.assertTrue(!estimates.blocks().containsKey(id("stone")),
+        // A pack can legitimately place ordinary rock via minecraft:ore. Control the feature type here.
+        var fixture = new Fixture();
+        var stone = new ConfiguredFeature<>(Feature.SIMPLE_BLOCK,
+                new SimpleBlockConfiguration(BlockStateProvider.simple(Blocks.STONE)));
+        var deepslate = fixture.place("deepslate", Feature.ORE, 64, List.of(target(Blocks.DEEPSLATE)),
+                CountPlacement.of(2));
+        fixture.biome("rocks", List.of(Holder.direct(new PlacedFeature(Holder.direct(stone), List.of())), deepslate));
+        var rocks = OverwriteOreScarcity.estimate(fixture.finish(), OverwriteTuning.DEFAULT, reason -> reports.add(reason.get()));
+        near(helper, rocks.expectedBlocksPerChunk(), "deepslate", 128);
+        helper.assertTrue(rocks.expectedBlocksPerChunk().keySet().equals(java.util.Set.of(id("deepslate"))),
+                "O21 the rock fixture estimate must hold only its own deepslate vein: " + rocks.expectedBlocksPerChunk());
+        helper.assertTrue(!rocks.blocks().containsKey(id("stone")) && !rocks.items().containsKey(id("stone")),
                 "O21 a non-ore biome feature produced an ore seed");
         helper.succeed();
     }

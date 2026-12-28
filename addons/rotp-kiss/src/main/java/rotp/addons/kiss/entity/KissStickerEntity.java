@@ -3,6 +3,8 @@ package rotp.addons.kiss.entity;
 import java.util.Optional;
 import java.util.UUID;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.kiss.service.KissService;
@@ -15,13 +17,13 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.projectile.ProjectileUtil;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
@@ -168,6 +170,11 @@ public final class KissStickerEntity extends Entity {
         }
     }
 
+    private float flightScale() {
+        UUID owner = getOwnerUuid();
+        return StandUserSize.stand(owner == null ? null : level().getPlayerByUUID(owner)).rangeScale();
+    }
+
     private void tickFlying() {
         if (tickCount > FLYING_LIFETIME_TICKS) {
             discard();
@@ -175,19 +182,22 @@ public final class KissStickerEntity extends Entity {
         }
         if (launchOrigin != null
                 && position().distanceToSqr(launchOrigin)
-                        > MAX_FLIGHT_DISTANCE * MAX_FLIGHT_DISTANCE) {
+                        > MAX_FLIGHT_DISTANCE * MAX_FLIGHT_DISTANCE * Mth.square(flightScale())) {
             discard();
             return;
         }
-        HitResult hit = ProjectileUtil.getHitResultOnMoveVector(
-                this, this::canHitEntity);
-        if (hit instanceof EntityHitResult entityHit
-                && entityHit.getEntity() instanceof LivingEntity living) {
-            attachLiving(living, entityHit.getLocation());
+        Vec3 start = position();
+        Vec3 motion = getDeltaMovement();
+        BlockHitResult blockHit = level().clip(new ClipContext(start, start.add(motion),
+                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, this));
+        var hit = TargetContacts.projectileRay(level(), this, start, blockHit.getLocation(),
+                getBoundingBox().expandTowards(motion).inflate(1.0D), 0.3F,
+                (contact, body) -> canHitEntity(body)).orElse(null);
+        if (hit != null && hit.owner() instanceof LivingEntity living) {
+            attachLiving(living, living.isMultipartEntity() ? hit.hitPoint() : living.position());
             return;
         }
-        if (hit instanceof BlockHitResult blockHit
-                && hit.getType() == HitResult.Type.BLOCK) {
+        if (blockHit.getType() == HitResult.Type.BLOCK) {
             attachBlock(blockHit.getBlockPos(), blockHit.getDirection());
             return;
         }

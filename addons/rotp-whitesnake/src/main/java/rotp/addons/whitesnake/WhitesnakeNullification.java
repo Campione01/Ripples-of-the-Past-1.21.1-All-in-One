@@ -48,10 +48,12 @@ public final class WhitesnakeNullification {
         for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
                 LivingEntity::isAlive)) {
             endExplosion(event, living);
+            if (living == event.getTarget() || !event.isCaster(living)) {
+                living.removeEffect(WhitesnakeAddon.MELT_HEART_EFFECT);
+            }
             if (event.isCaster(living)) {
                 continue;
             }
-            living.removeEffect(WhitesnakeAddon.MELT_HEART_EFFECT);
             if (living.hasData(WhitesnakeAddon.BLINDNESS_STATE)) {
                 BlindnessState blindness = WhitesnakeAddon.blindnessState(living);
                 if (blindness.isActive()) {

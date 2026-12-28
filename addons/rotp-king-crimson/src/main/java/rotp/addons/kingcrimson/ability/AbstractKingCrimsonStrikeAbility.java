@@ -1,5 +1,8 @@
 package rotp.addons.kingcrimson.ability;
 
+import rotp.core.api.entity.TargetContact;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.customobjects.DamageSourceModified;
@@ -446,19 +449,20 @@ abstract class AbstractKingCrimsonStrikeAbility
                 ActionTarget target,
                 Level level,
                 StandEntity stand) {
+            Entity contact = target.getEntity();
             Entity targetEntity = target.getMainEntity();
             if (targetEntity != null
                     && !(targetEntity instanceof LivingEntity)
                     && ability instanceof AbstractKingCrimsonStrikeAbility strikeAbility
                     && strikeAbility.hitsNonLivingPrimary()) {
                 float damage = strikeAbility.rawDamage(stand);
-                float strikeFactor = StandMeleeReach.strikeFactor(stand, targetEntity);
+                float strikeFactor = StandMeleeReach.strikeFactor(stand, contact);
                 boolean admitted = damage > 0.0F && stand.canAttackEntity(targetEntity);
                 boolean hurt = false;
                 if (admitted) {
-                    hurt = standEntityAttack(stand, targetEntity, makePunchDamageSource(), damage);
+                    hurt = standEntityAttack(stand, contact, makePunchDamageSource(), damage);
                     if (strikeAbility.usesDetachedPrimaryKnockback()) {
-                        strikeAbility.applyPrimaryKnockback(stand, targetEntity, strikeFactor);
+                        strikeAbility.applyPrimaryKnockback(stand, contact, strikeFactor);
                     }
                 }
                 impactSoundDue = true;
@@ -493,7 +497,7 @@ abstract class AbstractKingCrimsonStrikeAbility
             float damage = strikeAbility.rawDamage(stand);
             // owner T2: the core weakens the damage and knockback past the base reach; this strike's own
             // guard break, shield break, detached knockback and effects fall with them
-            float strikeFactor = StandMeleeReach.strikeFactor(stand, targetLiving);
+            float strikeFactor = StandMeleeReach.strikeFactor(stand, contact);
             float armorPiercing =
                     (float) stand.getAttackDamage()
                             * strikeAbility
@@ -510,7 +514,7 @@ abstract class AbstractKingCrimsonStrikeAbility
                     strikeAbility.fixedDisableBlockingChance >= 0.0F
                             ? strikeAbility.fixedDisableBlockingChance
                             : disableBlockingChance(
-                                    stand, targetLiving);
+                                    stand, contact);
             disableBlockingChance *= strikeFactor;
             // Capture raw admission before guard break or virtual hurt can change target state.
             boolean admitted = damage > 0.0F && stand.canAttackEntity(targetLiving)
@@ -525,11 +529,11 @@ abstract class AbstractKingCrimsonStrikeAbility
             }
             boolean hurt = false;
             impactSoundDue = false;
-            if (standEntityAttack(stand, targetLiving, damageSource, damage)) {
+            if (standEntityAttack(stand, contact, damageSource, damage)) {
                 hurt = true;
                 impactSoundDue = true;
                 if (strikeAbility.usesDetachedPrimaryKnockback()) {
-                    strikeAbility.applyPrimaryKnockback(stand, targetLiving, strikeFactor);
+                    strikeAbility.applyPrimaryKnockback(stand, contact, strikeFactor);
                 }
                 strikeAbility.applyHitEffects(
                         stand, targetLiving, strikeFactor);
@@ -546,7 +550,7 @@ abstract class AbstractKingCrimsonStrikeAbility
             // evade: an evaded blow is no hit at all, and pushes nothing (R3-12)
             if (admitted && strikeAbility.usesDetachedPrimaryKnockback()
                     && !rotp.core.api.fate.FateLedger.evadedThisTick(targetLiving)) {
-                strikeAbility.applyPrimaryKnockback(stand, targetLiving, strikeFactor);
+                strikeAbility.applyPrimaryKnockback(stand, contact, strikeFactor);
             }
             if (hurt && strikeAbility.heavyAttack()) {
                 heavyHitHooks(stand, targetLiving);
@@ -556,7 +560,7 @@ abstract class AbstractKingCrimsonStrikeAbility
         // 1.16 StandEntity.getProximityRatio: the eye-ray distance over the Stand's melee reach
         private static float disableBlockingChance(
                 StandEntity stand,
-                LivingEntity target) {
+                Entity target) {
             double attackRange = stand.getAttributeValue(
                     Attributes.ENTITY_INTERACTION_RANGE);
             double proximity = attackRange > 0.0D
@@ -584,8 +588,9 @@ abstract class AbstractKingCrimsonStrikeAbility
                 impact.onPunchSetKnockbackImpact(
                                 knockedBack.getDeltaMovement(), stand)
                         .withImpactExplosion(
-                                Math.max(StandEntityHeavyPunchAbility
-                                        .calcExplosionRadius(stand) - 0.5F, 0.0F),
+                                StandStatFormulas.getHeavyImpactBlastRadius(stand,
+                                        StandEntityHeavyPunchAbility
+                                                .calcExplosionRadius(stand)),
                                 null,
                                 0.0F);
             }
@@ -617,16 +622,17 @@ abstract class AbstractKingCrimsonStrikeAbility
 
         private static Entity punchedTargetEntity(ActionTarget target) {
             return target.getType() == TargetType.ENTITY
-                    ? target.getMainEntity()
+                    ? target.getEntity()
                     : null;
         }
     }
 
-    private void applyPrimaryKnockback(StandEntity stand, Entity target, float strikeFactor) {
+    private void applyPrimaryKnockback(StandEntity stand, Entity contact, float strikeFactor) {
         if (addedKnockback <= 0.0F) {
             return;
         }
-        Vec3 toTarget = target.position().subtract(stand.position());
+        Entity target = TargetContacts.owner(contact);
+        Vec3 toTarget = contact.position().subtract(stand.position());
         float yaw = (float) -Mth.atan2(toTarget.x, toTarget.z);
         float strength = addedKnockback * 0.5F * strikeFactor;
         if (target instanceof LivingEntity living) {
@@ -641,6 +647,8 @@ abstract class AbstractKingCrimsonStrikeAbility
             StandEntity stand,
             ActionTarget target,
             Entity directHit) {
+        double areaRange = this.areaRange
+                * StandUserSize.of(stand).moveSizeScale();
         if (areaRange <= 0.0D
                 || stand.level().isClientSide()
                 || target.getType() == TargetType.EMPTY) {
@@ -663,23 +671,23 @@ abstract class AbstractKingCrimsonStrikeAbility
                         DamageTypes.MOB_ATTACK),
                 stand,
                 user);
-        for (Entity entity : stand.level().getEntities(
-                stand,
-                bounds,
-                candidate -> candidate.isAlive()
-                        && candidate != user
-                        && candidate != directHit)) {
-            if (entity instanceof LivingEntity living) {
-                double distance = center.distanceTo(
-                        living.position());
+        Entity primaryOwner = directHit == null ? null : TargetContacts.owner(directHit);
+        for (TargetContact hit : TargetContacts.partContacts(stand.level(), bounds, center,
+                (contact, owner) -> owner.isAlive() && owner != stand
+                        && owner != user && owner != primaryOwner
+                        && (contact == owner || contact.isPickable()))) {
+            Entity entity = hit.owner();
+            Entity contact = hit.contact();
+            if (entity instanceof LivingEntity) {
+                double distance = center.distanceTo(contact.position());
                 float damage = (float) (stand.getAttackDamage()
                         * (0.5D - distance / areaRange));
                 damage = Math.max(0.25F, damage) * strikeFactor;
-                living.hurt(source, damage);
+                contact.hurt(source, damage);
             }
 
-            double pushX = (entity.getX() - center.x) * 0.4D * strikeFactor;
-            double pushZ = (entity.getZ() - center.z) * 0.4D * strikeFactor;
+            double pushX = (contact.getX() - center.x) * 0.4D * strikeFactor;
+            double pushZ = (contact.getZ() - center.z) * 0.4D * strikeFactor;
             entity.push(pushX, areaVerticalKnockback * strikeFactor, pushZ);
             entity.hurtMarked = true;
         }

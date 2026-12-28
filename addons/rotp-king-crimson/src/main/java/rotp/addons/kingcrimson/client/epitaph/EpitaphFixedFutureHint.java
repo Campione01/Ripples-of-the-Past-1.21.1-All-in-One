@@ -4,25 +4,22 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
-import rotp.addons.kingcrimson.epitaph.clip.EpitaphClipView;
 import rotp.addons.kingcrimson.epitaph.human.ForcedWalk;
 
 /**
- * The full prediction's hint on the action bar, while the local player is walked by his own prediction: the vanilla
- * overlay lasts 60 ticks, so it is said again every 40, and fades on its own after the walk ends.
+ * The full prediction's line on the action bar, once as the local player begins to be walked by his own prediction: his
+ * keys do nothing then, and nothing else on the screen says why.
  */
 @OnlyIn(Dist.CLIENT)
 public final class EpitaphFixedFutureHint {
-    private static int walkedTicks;
+    private static boolean walked;
 
     private EpitaphFixedFutureHint() {}
 
     public static void tick() {
-        if (!ForcedWalk.localPlayerWalked || !EpitaphClientSession.isOwn()) {
-            walkedTicks = 0;
-            return;
-        }
-        if (walkedTicks++ % EpitaphClipView.HINT_PERIOD_TICKS == 0) {
+        boolean before = walked;
+        walked = ForcedWalk.localPlayerWalked && EpitaphClientSession.isOwn();
+        if (walked && !before) {
             Minecraft.getInstance().gui.setOverlayMessage(Component.translatable("rotp_kingcrimson.message.epitaph_fixed_future"), false);
         }
     }

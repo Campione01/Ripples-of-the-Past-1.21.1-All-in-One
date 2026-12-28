@@ -1,5 +1,6 @@
 {
   "stand.rotp_littlefeet.little_feet":  "Little Feet",
+  "stand.rotp_littlefeet.little_feet.desc":  "A close-range Stand that fights with sharp index-finger claws capable of gradually shrinking anything they slash. It can also shrink or restore its user's own size at will.",
   "entity.rotp_littlefeet.little_feet":  "Little Feet",
   "rotp_littlefeet.ability.punch":  "Punch",
   "rotp_littlefeet.ability.barrage":  "Barrage",

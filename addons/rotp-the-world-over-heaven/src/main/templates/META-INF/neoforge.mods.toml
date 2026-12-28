@@ -7,11 +7,8 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
 authors="Campione01"
-credits="Inza (textures of the 1.16.5 add-on The World Over Heaven)"
+credits="Inza (Amethyst skin texture from the 1.16.5 add-on)"
 description='''${mod_description}'''
-
-[[mixins]]
-config="rotp_twoh.soul.mixins.json"
 
 [[mixins]]
 config="rotp_twoh.protected_ammo.mixins.json"
@@ -41,6 +38,9 @@ config="rotp_twoh.block_properties.mixins.json"
 config="rotp_twoh.position.mixins.json"
 
 [[mixins]]
+config="rotp_twoh.orders.mixins.json"
+
+[[mixins]]
 config="rotp_twoh.race.mixins.json"
 
 [[mixins]]
@@ -54,6 +54,18 @@ config="overwrite/conversion/sounds/twoh.morph_sounds.mixins.json"
 
 [[mixins]]
 config="client/morph/twoh.morph_client.mixins.json"
+
+[[mixins]]
+config="overwrite/conversion/body/twoh.walking_body.mixins.json"
+
+[[mixins]]
+config="client/overwrite/body/twoh.walking_body_client.mixins.json"
+
+[[mixins]]
+config="client/overwrite/looks/twoh.looks_client.mixins.json"
+
+[[mixins]]
+config="client/overwrite/placed/twoh.placed_looks_client.mixins.json"
 
 [[dependencies.${mod_id}]]
 modId="neoforge"
@@ -99,6 +111,24 @@ config="overwrite/conversion/interop/twoh.morph-interop.mixins.json"
 [[mixins]]
 config="rotp_twoh.form_place.mixins.json"
 
+[[mixins]]
+config="rotp_twoh.ledgers.mixins.json"
+
+[[mixins]]
+config="rotp_twoh.past.mixins.json"
+
+# optional: creatures of VanillaBackport, Immersive Machinery and Alex's Mobs leave a sealed container alone
+[[mixins]]
+config="rotp_twoh.seal_hooks.mixins.json"
+
 # optional: keeps Iris shader pipelines through the seamless realm move (only with Iris)
 [[mixins]]
 config="rotp_twoh.iris_keep.mixins.json"
+
+# optional: what is worn in a slot of Curios is drawn as what it looks like
+[[mixins]]
+config="client/overwrite/looks/twoh.looks_curios.mixins.json"
+
+# optional: Sodium draws a placed block as what it looks like
+[[mixins]]
+config="client/overwrite/placed/twoh.placed_looks_sodium.mixins.json"

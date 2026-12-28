@@ -1,5 +1,7 @@
 package rotp.addons.frosttraveler.client;
 
+import java.util.Map;
+
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import rotp.core.client.rendertype.AlphaMultiBufferSource;
@@ -13,6 +15,7 @@ import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -20,6 +23,22 @@ import net.neoforged.neoforge.client.ClientHooks;
 
 public final class CreamSprayerRenderer
         extends BlockEntityWithoutLevelRenderer {
+    /** Full Stand skin id to can; a look that is not named here wears the default one after the manga. */
+    private static final Map<String, ModelResourceLocation> MODEL_BY_SKIN =
+            Map.of(
+                    FrostTravelerAddon.id("pkmn").toString(),
+                    FrostTravelerClientEvents.SPRAYER_PKMN_MODEL,
+                    FrostTravelerAddon.id("cream_starter_original").toString(),
+                    FrostTravelerClientEvents.SPRAYER_MODEL);
+
+    /** The can of a look by its full id, empty for the default. Render thread. */
+    static BakedModel modelOf(String standSkin) {
+        return Minecraft.getInstance().getModelManager().getModel(
+                MODEL_BY_SKIN.getOrDefault(
+                        standSkin,
+                        FrostTravelerClientEvents.SPRAYER_MANGA_MODEL));
+    }
+
     public CreamSprayerRenderer() {
         super(
                 Minecraft.getInstance()
@@ -55,12 +74,7 @@ public final class CreamSprayerRenderer
             }
             alpha = visualContext.effectiveAlpha();
         }
-        BakedModel model = minecraft.getModelManager().getModel(
-                data != null
-                        && data.standSkin().endsWith(":pkmn")
-                        ? FrostTravelerClientEvents
-                                .SPRAYER_PKMN_MODEL
-                        : FrostTravelerClientEvents.SPRAYER_MODEL);
+        BakedModel model = modelOf(data != null ? data.standSkin() : "");
         boolean leftHand =
                 displayContext
                                 == ItemDisplayContext

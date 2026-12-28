@@ -174,10 +174,11 @@ public final class D4CNullificationGameTests {
         helper.succeed();
     }
 
-    // R773 D6: another user's Love Train in the box ends by the manual exit (the corpse comes back, the light wall and
-    // the Stand's effect go); one out of the box and the caster's stay
+    // R775, the owner: the Stand of whoever has the whole corpse is not nullified, so another user's Love Train in the box
+    // runs on with it. R773 D6: what runs of it without the corpse ends by the manual exit; one out of the box and the
+    // caster's stay
     @GameTest(template = "empty", batch = "d4cNullificationLoveTrain", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)
-    public static void anotherUsersLoveTrainInRangeEndsAndGivesTheCorpseBack(GameTestHelper helper) {
+    public static void anotherUsersLoveTrainInRangeRunsOnWithTheCorpseAndEndsWithout(GameTestHelper helper) {
         GameTestChunkTickets.aroundOrigin(helper).whenTicking(() -> {}, h -> loveTrainBody(h));
     }
 
@@ -192,16 +193,23 @@ public final class D4CNullificationGameTests {
 
             StandNullificationEvent.post(caster.owner, centre(helper), RADIUS, DISABLER);
 
+            if (!runs(other) || corpses(other) != 0) {
+                wrong.add("another user's Love Train in the box ended although it has the whole corpse: running "
+                        + runs(other) + ", corpses back " + corpses(other));
+            }
+
+            other.owner.getPersistentData().remove(LOVE_TRAIN_CORPSE);
+            StandNullificationEvent.post(caster.owner, centre(helper), RADIUS, DISABLER);
+
             if (other.owner.hasEffect(D4CAddon.LOVE_TRAIN) || other.owner.hasEffect(D4CAddon.LOVE_TRAIN_LIGHT_WALL)
                     || other.owner.hasEffect(D4CAddon.LUCKY_GODDESS)) {
-                wrong.add("another user's Love Train, light wall or Lucky Goddess in the box ran on");
+                wrong.add("another user's Love Train, light wall or Lucky Goddess in the box ran on without the corpse");
             }
             if (other.stand.hasEffect(D4CAddon.LOVE_TRAIN)) {
-                wrong.add("another user's Stand kept the Love Train effect");
+                wrong.add("another user's Stand kept the Love Train effect without the corpse");
             }
-            if (D4CPhase2BService.ownsLoveTrainCorpse(other.owner) || corpses(other) != 1) {
-                wrong.add("another user's Saint Corpse did not come back once: owned "
-                        + D4CPhase2BService.ownsLoveTrainCorpse(other.owner) + ", in the inventory " + corpses(other));
+            if (corpses(other) != 0) {
+                wrong.add("a corpse that was not there came back: " + corpses(other));
             }
             if (!runs(away) || corpses(away) != 0) {
                 wrong.add("a Love Train out of the box ended: running " + runs(away) + ", corpses back " + corpses(away));

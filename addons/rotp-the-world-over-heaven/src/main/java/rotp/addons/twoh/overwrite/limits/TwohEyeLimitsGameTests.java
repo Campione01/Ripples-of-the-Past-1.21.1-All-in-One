@@ -1,5 +1,6 @@
 package rotp.addons.twoh.overwrite.limits;
 
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.netty.buffer.Unpooled;
 import io.netty.handler.codec.DecoderException;
@@ -85,6 +86,36 @@ public final class TwohEyeLimitsGameTests {
         helper.assertTrue(upgraded.number("max", -1) == 25 && upgraded.enabled("legacy_tier")
                         && upgraded.gates().get("legacy_gate").available() && upgraded.upgrades().isEmpty(),
                 "EYE_LEGACY_BOTH: two eyes satisfy the old upgrade, explicit tier and gate");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_eyes_split")
+    public static void stackedOverlaysAreCheckedAndPartUpgradesApplyInBitOrder(GameTestHelper helper) {
+        boolean rejected = false;
+        try {
+            TwohCorpseLimits.Rule.read(JsonParser.parseString("""
+                    {
+                      "base": {"min": 0, "max": 10},
+                      "parts": {"head": {"min": 8}},
+                      "tiers": [{"require": {"minimum_parts": 2}, "values": {"max": 4}}]
+                    }
+                    """).getAsJsonObject());
+        } catch (IllegalArgumentException expected) {
+            rejected = true;
+        }
+        helper.assertTrue(rejected, "Overlays that are valid alone but reverse min and max when held together were accepted");
+        var upgrades = new JsonObject();
+        for (int index = 0; index < CorpsePower.PART_IDS.size(); index++) {
+            var change = new JsonObject();
+            change.addProperty("max", index + 1);
+            upgrades.add(CorpsePower.PART_IDS.get(index).toString(), change);
+        }
+        var json = new JsonObject();
+        json.add("parts", upgrades);
+        var rule = TwohCorpseLimits.Rule.read(json);
+        helper.assertValueEqual(TwohCorpseLimits.resolve(rule, CorpsePower.allPartIds(), false).number("max", -1),
+                (double) CorpsePower.PART_IDS.size(),
+                "Part upgrades of one key must resolve in wire bit order, the right eye last, on every launch");
         helper.succeed();
     }
 

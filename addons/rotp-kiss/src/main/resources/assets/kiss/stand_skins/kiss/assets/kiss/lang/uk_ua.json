@@ -1,0 +1,22 @@
+{
+  "action.kiss.kiss_punch": "Удар",
+  "action.kiss.kiss_heavy_punch": "Важкий Удар",
+  "action.kiss.kiss_finisher_punch": "Фінальний удар",
+  "action.kiss.kiss_barrage": "Серія Ударів",
+  "action.kiss.kiss_block": "Блокувати",
+  "action.kiss.kiss_sticker_place": "Приклеїти наліпку",
+  "action.kiss.kiss_sticker": "Запуск наліпки",
+  "action.kiss.kiss_pull": "Притягнення",
+  "action.kiss.kiss_bomb": "Знищити",
+  "kiss.ability.kiss_punch": "Удар",
+  "kiss.ability.kiss_barrage": "Серія Ударів",
+  "kiss.ability.kiss_finisher_punch": "Фінальний удар",
+  "kiss.ability.kiss_heavy_punch": "Важкий Удар",
+  "kiss.ability.heavy_charged": "Заряджений сильний удар",
+  "kiss.ability.kiss_block": "Блокувати",
+  "kiss.ability.kiss_sticker_place": "Приклеїти наліпку",
+  "kiss.ability.kiss_sticker": "Запуск наліпки",
+  "kiss.ability.kiss_pull": "Притягнення",
+  "kiss.ability.kiss_bomb": "Знищити",
+  "item.kiss.mob_head": "Голова %s"
+}

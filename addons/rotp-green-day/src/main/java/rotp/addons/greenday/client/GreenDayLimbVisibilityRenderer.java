@@ -1,5 +1,6 @@
 package rotp.addons.greenday.client;
 
+import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
 import rotp.core.api.client.render.ScopedPlayerModelVisibility;
 import rotp.core.api.client.render.ScopedPlayerModelVisibility.Part;
 
@@ -36,6 +37,9 @@ public final class GreenDayLimbVisibilityRenderer {
                     event.getRenderer().getModel(),
                     Part.LEFT_ARM,
                     Part.LEFT_SLEEVE);
+            ScopedHumanoidArmorVisibility.hidePartsForCurrentRender(
+                    player,
+                    ScopedHumanoidArmorVisibility.Part.LEFT_ARM);
         }
         if (GreenDayGameEvents.armMissing(
                 player, HumanoidArm.RIGHT)) {
@@ -44,6 +48,9 @@ public final class GreenDayLimbVisibilityRenderer {
                     event.getRenderer().getModel(),
                     Part.RIGHT_ARM,
                     Part.RIGHT_SLEEVE);
+            ScopedHumanoidArmorVisibility.hidePartsForCurrentRender(
+                    player,
+                    ScopedHumanoidArmorVisibility.Part.RIGHT_ARM);
         }
     }
 

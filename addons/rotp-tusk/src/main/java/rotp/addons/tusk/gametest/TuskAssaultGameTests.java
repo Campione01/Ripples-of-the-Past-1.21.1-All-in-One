@@ -560,6 +560,31 @@ public final class TuskAssaultGameTests {
         return target;
     }
 
+    @GameTest(template = "empty", batch = "tusk_mounted_dragon", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void mountedSectorHitsOnlyTheExposedDragonTail(GameTestHelper helper) {
+        BlockPos origin = helper.absolutePos(new BlockPos(1, 12, 1));
+        rotp.addons.tusk.GameTestChunkTickets.aroundOrigin(helper)
+                .coverBox(origin.getX(), origin.getZ(), origin.getX() + 16, origin.getZ() + 8)
+                .whenTicking(() -> {}, () -> {
+            var fixture = TuskAct4NailGameTests.act4(helper, "TuskSector");
+            mount(helper, fixture);
+            var dragon = EntityType.ENDER_DRAGON.create(fixture.level);
+            dragon.setNoAi(true);
+            dragon.setNoGravity(true);
+            dragon.setPos(fixture.feet.add(16, 0, 4));
+            helper.assertTrue(fixture.level.addFreshEntity(dragon), "Could not add the dragon");
+            TuskAct4NailGameTests.onFinish(helper, dragon::discard);
+            for (var part : dragon.getSubEntities()) part.setPos(dragon.position());
+            dragon.getSubEntities()[3].setPos(fixture.feet.add(0, 1, 4));
+            float before = dragon.getHealth();
+            fixture.click(MOUNTED);
+            helper.startSequence().thenWaitUntil(() -> {
+                helper.assertTrue(fixture.stand().getNailPhase() == MOUNTED_SECTOR && dragon.getHealth() < before,
+                        "The mounted sector missed the exposed tail while the body was outside");
+            }).thenSucceed();
+        });
+    }
+
     private static void mount(GameTestHelper helper, TuskFixture fixture) {
         var horse = EntityType.HORSE.create(fixture.level);
         helper.assertTrue(horse != null, "Could not create the test horse");

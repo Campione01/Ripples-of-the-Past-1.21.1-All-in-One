@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.BiFunction;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.world.StructureSpreadSettings;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.MovesetBuilder;
@@ -178,10 +179,14 @@ public final class SpeedwagonAddon {
         if (!RotpAddonApi.supportsAbi(REQUIRED_CORE_ABI)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi
-                                .FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)) {
+                                .FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi
+                                .FEATURE_STRUCTURE_SPREAD_SETTINGS_V1)) {
             throw new IllegalStateException(
                     "RotP Speedwagon requires ROTP addon ABI 1 "
-                            + "with namespaced ability resources.");
+                            + "with namespaced ability resources "
+                            + "and structure spread settings.");
         }
         ABILITY_TYPES.register(modEventBus);
         PLAYER_POWERS.register(modEventBus);
@@ -195,6 +200,10 @@ public final class SpeedwagonAddon {
                 SpeedwagonModEvents::buildCreativeTab);
         modContainer.registerConfig(
                 ModConfig.Type.COMMON, SpeedwagonConfig.SPEC);
+        StructureSpreadSettings.register(
+                id("instructors_house"),
+                SpeedwagonConfig.INSTRUCTORS_HOUSE_SPACING,
+                SpeedwagonConfig.INSTRUCTORS_HOUSE_SEPARATION);
         if (FMLEnvironment.dist.isClient()) {
             SpeedwagonClientEvents.registerConfigScreen(modContainer);
         }

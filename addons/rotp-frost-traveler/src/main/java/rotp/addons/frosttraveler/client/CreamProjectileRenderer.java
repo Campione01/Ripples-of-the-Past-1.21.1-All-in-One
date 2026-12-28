@@ -52,7 +52,7 @@ public final class CreamProjectileRenderer<T extends Entity>
                         buffer,
                         visualContext.effectiveAlpha());
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucentCull(TEXTURE));
+                ModRenderTypes.standEmissiveCull(TEXTURE));
         poseStack.pushPose();
         poseStack.mulPose(
                 entityRenderDispatcher.cameraOrientation());

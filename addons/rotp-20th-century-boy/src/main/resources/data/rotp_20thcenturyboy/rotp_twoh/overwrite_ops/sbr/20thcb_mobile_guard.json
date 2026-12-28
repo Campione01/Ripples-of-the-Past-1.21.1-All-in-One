@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "group": "negation",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "self"
+  ],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 10,
+  "options": [
+    "mobile",
+    "armor"
+  ],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_20thcenturyboy:20thcb_mobile_guard",
+    "version": 1,
+    "option_intents": {
+      "mobile": "beneficial",
+      "armor": "beneficial"
+    }
+  },
+  "voice": "negate",
+  "category": "living",
+  "realm_price": "bound"
+}

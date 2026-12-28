@@ -31,6 +31,8 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohRealmGameTests;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteStates;
@@ -63,12 +65,13 @@ public final class TwohZeroingGameTests {
                 addResistance(test, author, zeroer);
                 addResistance(test, author, bystander);
                 ZEROERS.add(zeroer.getUUID());
+                TwohMockPlayer.holdParts(zeroer, 1);
                 var hooks = new TwohZeroing.Hooks(event -> {
                     test.assertTrue(event.getUser() == zeroer && event.getRegion().equals(area),
                             "The mark route did not receive the completed zeroer's exact region");
                     return Map.of(writer, 2);
-                }, (level, region) -> {
-                    test.assertTrue(level == test.getLevel() && region.equals(area),
+                }, event -> {
+                    test.assertTrue(event.getLevel() == test.getLevel() && event.getRegion().equals(area),
                             "Released skills did not receive the exact level and region");
                     return Set.of(writer);
                 }, user -> Optional.of(writer), user -> false, user -> {
@@ -100,7 +103,8 @@ public final class TwohZeroingGameTests {
             var region = new AABB(test.absolutePos(new BlockPos(0, 0, 0))).inflate(6);
             var sealed = new AtomicBoolean(true);
             var notices = new ArrayList<Map<UUID, TwohZeroing.Outcome>>();
-            var hooks = new TwohZeroing.Hooks(event -> Map.of(writer, 1), (level, area) -> Set.of(),
+            TwohMockPlayer.holdParts(zeroer, 1);
+            var hooks = new TwohZeroing.Hooks(event -> Map.of(writer, 1), event -> Set.of(),
                     user -> Optional.empty(), user -> sealed.get(), user -> Map.of(writer, 1),
                     (event, outcomes) -> notices.add(outcomes));
             try {
@@ -137,7 +141,8 @@ public final class TwohZeroingGameTests {
             var region = new AABB(test.absolutePos(new BlockPos(0, 0, 0))).inflate(6);
             var notices = new ArrayList<Map<UUID, TwohZeroing.Outcome>>();
             // Admit the completed event so this test exercises the living-record filter.
-            var hooks = new TwohZeroing.Hooks(event -> Map.of(), (level, area) -> Set.of(),
+            TwohMockPlayer.holdParts(zeroer, 1);
+            var hooks = new TwohZeroing.Hooks(event -> Map.of(), event -> Set.of(),
                     user -> Optional.empty(), user -> false, user -> Map.of(),
                     (event, outcomes) -> notices.add(outcomes));
             try {
@@ -186,6 +191,29 @@ public final class TwohZeroingGameTests {
             }
         } finally {
             ZeroingAbilities.unregister(standId, "time_stop");
+        }
+        test.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_zeroing")
+    public static void zeroingCannotClearRecordsAcrossOrInsideTheRealm(GameTestHelper test) throws java.io.IOException {
+        var realm = TwohRealmGameTests.heavenLevel(test.getLevel());
+        var zeroer = new net.minecraft.world.entity.monster.Zombie(net.minecraft.world.entity.EntityType.ZOMBIE, realm);
+        var calls = new ArrayList<ZeroingEvent>();
+        var hooks = new TwohZeroing.Hooks(event -> {
+            calls.add(event);
+            return Map.of();
+        }, event -> Set.of(), player -> Optional.empty(), user -> false, player -> Map.of(),
+                (event, outcomes) -> {});
+        ZEROERS.add(zeroer.getUUID());
+        try {
+            for (var level : List.of(test.getLevel(), realm)) {
+                TwohZeroing.onZeroing(new ZeroingEvent(zeroer, level, zeroer.getBoundingBox(), false), hooks);
+                test.assertTrue(calls.isEmpty(), "Forbidden zeroing reached the mark clearing route in " + level.dimension());
+            }
+        } finally {
+            ZEROERS.remove(zeroer.getUUID());
+            zeroer.discard();
         }
         test.succeed();
     }

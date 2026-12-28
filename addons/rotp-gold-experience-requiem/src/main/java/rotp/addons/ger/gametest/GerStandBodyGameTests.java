@@ -1,9 +1,14 @@
 package rotp.addons.ger.gametest;
 
+import java.util.Optional;
+
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
@@ -11,9 +16,11 @@ import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.ObservedCow;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility.StandEntityPunch;
+import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.powersystem.standpower.type.StandType;
 
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -28,6 +35,39 @@ public final class GerStandBodyGameTests {
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 200, batch = "ger_stand_body")
     public static void standBodyKeepsDonorArmEyeHeightAndSize(GameTestHelper helper) {
         new Body(helper).start();
+    }
+
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 200, batch = "ger_stand_body_skin")
+    public static void theMangaSkinChosenInR774StaysOnUnderItsNewId(GameTestHelper helper) {
+        new Sequence(helper, "stand/r774-skin", 40) {
+            @Override
+            boolean step() {
+                ResourceLocation old = GoldExperienceRequiemAddon.id("ger_manga");
+                ResourceLocation pack = GoldExperienceRequiemAddon.id("ger_pack");
+                assertSkinAfterLogin(GoldExperienceRequiemAddon.GER_STAND.get(), old,
+                        GoldExperienceRequiemAddon.id("ger_manga_previous"));
+                assertSkinAfterLogin(GoldExperienceRequiemAddon.GER_STAND.get(), pack, pack);
+                assertSkinAfterLogin(ModStands.GOLD_EXPERIENCE.get(), old, old);
+                return true;
+            }
+
+            private void assertSkinAfterLogin(StandType type, ResourceLocation saved, ResourceLocation expected) {
+                Actor actor = scene.standUser(scene.origin, 0, type, false);
+                actor.power().setSelectedSkin(Optional.of(saved));
+                reload(actor);
+                scene.premise(actor.power().getSelectedSkin().equals(Optional.of(saved)), "the saved skin was loaded");
+                NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(actor.user()));
+                reload(actor);
+                helper.assertTrue(actor.power().getSelectedSkin().equals(Optional.of(expected)),
+                        scene.id + ": " + type.getId() + " saved with " + saved + " has " + actor.power().getSelectedSkin());
+            }
+
+            private void reload(Actor actor) {
+                var registries = scene.level.registryAccess();
+                actor.power().deserializeNBT(registries, actor.power().serializeNBT(registries));
+            }
+        }.start();
     }
 
     private static final class Body extends Sequence {

@@ -1,0 +1,8 @@
+{
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause": "爪弾の牽引を停止",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_pull_pause.short": "牽引停止",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal": "貫通ラッシュを封印",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/nail_barrage_seal.short": "爪弾封印",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery": "貫通ラッシュを中断",
+  "overwrite.rotp_twoh.op.rotp_t.sbr/barrage_recovery.short": "中断"
+}

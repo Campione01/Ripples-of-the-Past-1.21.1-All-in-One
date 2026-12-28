@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-tempdisc`, mod id `rotp_tempdisc`, version `1.0.0-port.2`.
+- Module: `rotp-tempdisc`, mod id `rotp_tempdisc`, version `1.0.0-port.3`.
 - Original 1.16.5 add-on: `RotP-TempDisc-1.16.5-1.0.0.jar` (RotP: Temporary Stand Disc, mod id `rotp_tempdisc`); author not stated in the original release; declared license: MIT; SHA-256 `E08784D3FD20E6613C3021C8823CE97278D0E4EB50EAF8BA09677FE919315902`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-10 to 2026-12-10); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-10 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: MIT (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 

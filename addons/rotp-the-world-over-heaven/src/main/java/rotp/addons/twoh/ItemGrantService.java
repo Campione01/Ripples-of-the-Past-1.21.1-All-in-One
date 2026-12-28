@@ -18,7 +18,6 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.PotionItem;
 import net.minecraft.world.item.ThrowablePotionItem;
 import net.minecraft.world.item.alchemy.PotionContents;
@@ -29,6 +28,7 @@ import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.overwrite.ItemGrantComponents;
 import rotp.addons.twoh.overwrite.ItemGrantComponents.PotionOriginal;
 import rotp.addons.twoh.overwrite.ItemGrantPricing;
+import rotp.addons.twoh.overwrite.ItemWrites;
 import rotp.addons.twoh.overwrite.OverwriteCost;
 import rotp.addons.twoh.overwrite.ItemProperties;
 import rotp.addons.twoh.overwrite.ItemProperties.Effect;
@@ -72,7 +72,7 @@ public final class ItemGrantService {
 
     static Settings serverSettings() {
         return new Settings(TwohConfig.value(TwohConfig.ITEM_EFFECT_MAX_SECONDS),
-                TwohConfig.value(TwohConfig.ITEM_EFFECT_PERMANENT_FACTOR),
+                TwohConfig.value(TwohConfig.LASTING_ITEM_EFFECT_FACTOR),
                 TwohConfig.value(TwohConfig.ITEM_EFFECT_MAX_LEVEL),
                 TwohConfig.value(TwohConfig.ITEM_EFFECT_MAX_PER_ITEM));
     }
@@ -105,11 +105,10 @@ public final class ItemGrantService {
         if (effects.isEmpty()) {
             boolean hasGrant = mode == Mode.AURA ? stack.has(ItemGrantComponents.AURA.get())
                     : stack.has(ItemGrantComponents.MEAL.get());
-            return hasGrant ? new Preparation(Result.OK, 1, new Plan(stack, mode, List.of(), PERMANENT, 0))
+            return hasGrant ? new Preparation(Result.OK, 0, new Plan(stack, mode, List.of(), PERMANENT, 0))
                     : refused(Result.WRONG_TARGET);
         }
-        if (mode == Mode.MEAL && (stack.is(Items.SNOWBALL) || stack.is(Items.EGG)
-                || stack.is(Items.ENDER_PEARL) || stack.is(Items.WIND_CHARGE))) {
+        if (mode == Mode.MEAL && NeverConsumedUse.thrown(stack) && !(stack.getItem() instanceof ThrowablePotionItem)) {
             return refused(Result.NOT_EDIBLE);
         }
         if (mode == Mode.MEAL && stack.getItem() instanceof ThrowablePotionItem && ticks == PERMANENT) {
@@ -232,6 +231,10 @@ public final class ItemGrantService {
 
         /** Call on the server for the still-locked stack after obtaining a fresh release quote. */
         public boolean apply(ItemStack stack, UUID author) {
+            return apply(stack, author, 0);
+        }
+
+        public boolean apply(ItemStack stack, UUID author, long now) {
             if (!ItemStack.matches(expected, stack) || special(stack)) {
                 return false;
             }
@@ -239,36 +242,39 @@ public final class ItemGrantService {
                 if (mode == Mode.AURA) {
                     stack.remove(ItemGrantComponents.AURA.get());
                 } else {
-                    restoreMeal(stack, stack.remove(ItemGrantComponents.MEAL.get()));
+                    removeMeal(stack);
                 }
                 return true;
             }
             var choices = effects.stream().map(ResolvedEffect::choice).toList();
-            restoreMeal(stack, stack.remove(ItemGrantComponents.MEAL.get()));
+            removeMeal(stack);
             if (mode == Mode.AURA) {
                 stack.set(ItemGrantComponents.AURA.get(),
-                        new ItemGrantComponents.Aura(UUID.randomUUID(), choices, ticks, ticks, author));
+                        new ItemGrantComponents.Aura(UUID.randomUUID(), choices, ticks, ticks, author, now));
             } else {
+                var origin = Optional.of(new ItemWrites.Origin(UUID.randomUUID(), author, now));
                 stack.remove(ItemGrantComponents.AURA.get());
                 if (stack.getItem() instanceof PotionItem) {
                     var original = Optional.ofNullable(stack.get(DataComponents.POTION_CONTENTS));
                     boolean inherited = stack.getComponentsPatch().get(DataComponents.POTION_CONTENTS) == null;
                     stack.set(DataComponents.POTION_CONTENTS, addPotionEffects(original.orElse(PotionContents.EMPTY), effects, ticks));
                     stack.set(ItemGrantComponents.MEAL.get(), new ItemGrantComponents.Meal(choices, ticks, paidPerItem,
-                            Optional.empty(), false, Optional.of(new PotionOriginal(original, inherited))));
+                            Optional.empty(), false, Optional.of(new PotionOriginal(original, inherited)), origin));
                 } else {
                     var original = Optional.ofNullable(stack.get(DataComponents.FOOD));
                     boolean inherited = stack.getComponentsPatch().get(DataComponents.FOOD) == null;
                     stack.set(DataComponents.FOOD, addMealEffects(original.orElse(NON_FOOD), effects, ticks));
                     stack.set(ItemGrantComponents.MEAL.get(), new ItemGrantComponents.Meal(choices, ticks, paidPerItem,
-                            original, inherited, Optional.empty()));
+                            original, inherited, Optional.empty(), origin));
                 }
             }
             return true;
         }
     }
 
-    private static void restoreMeal(ItemStack stack, @Nullable ItemGrantComponents.Meal meal) {
+    /** Gives the stack back the food or drink it was before the grant. */
+    static void removeMeal(ItemStack stack) {
+        var meal = stack.remove(ItemGrantComponents.MEAL.get());
         if (meal == null) {
             return;
         }

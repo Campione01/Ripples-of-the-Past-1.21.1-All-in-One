@@ -1,0 +1,7 @@
+{
+  "jojo_ripples.ability.time_resume": "再始動",
+  "jojo_ripples.ability.time_stop": "時間停止 (%ss)",
+  "jojo_ripples.ability.time_stop_blink": "止まった時の中を動く",
+  "jojo_ripples.skill.time_stop": "「時よ止まれ！」",
+  "jojo_ripples.skill.time_stop.desc": "ザ・ワールド・オーバーヘブンが一瞬だけ時の流れを止め、時間停止中は自分だけが自由に動けるようになる。"
+}

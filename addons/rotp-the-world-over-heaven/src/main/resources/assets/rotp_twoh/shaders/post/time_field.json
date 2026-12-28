@@ -1,0 +1,33 @@
+{
+  "targets": [
+    "swap",
+    "depth",
+    {
+      "name": "chunks",
+      "width": 128,
+      "height": 128
+    }
+  ],
+  "passes": [
+    {
+      "name": "rotp_twoh:time_field",
+      "intarget": "minecraft:main",
+      "outtarget": "swap",
+      "auxtargets": [
+        {
+          "name": "DepthSampler",
+          "id": "depth:depth"
+        },
+        {
+          "name": "ChunkSampler",
+          "id": "chunks"
+        }
+      ]
+    },
+    {
+      "name": "blit",
+      "intarget": "swap",
+      "outtarget": "minecraft:main"
+    }
+  ]
+}

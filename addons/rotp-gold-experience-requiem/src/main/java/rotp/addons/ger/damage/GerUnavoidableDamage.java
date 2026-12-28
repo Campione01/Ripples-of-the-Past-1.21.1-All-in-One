@@ -1,12 +1,9 @@
 package rotp.addons.ger.damage;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-
 import javax.annotation.Nullable;
 
 import rotp.core.api.damage.DefencePiercing;
-import rotp.core.customobjects.DamageSourceModified;
+import rotp.core.util.functions.DamageUtil;
 
 import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.state.GerSides;
@@ -44,13 +41,7 @@ import net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent;
  */
 @EventBusSubscriber(modid = GoldExperienceRequiemAddon.MOD_ID)
 public final class GerUnavoidableDamage {
-    private static final ThreadLocal<Deque<Dealing>> DEALING =
-            ThreadLocal.withInitial(ArrayDeque::new);
-
     private GerUnavoidableDamage() {}
-
-    /** The hit Requiem is dealing now, with the amount it means the target to take. */
-    private record Dealing(Entity target, DamageSource source, float amount) {}
 
     /** Test tools: no Requiem hit reaches a creative or spectator player. */
     public static boolean staysOut(@Nullable Entity target) {
@@ -81,41 +72,13 @@ public final class GerUnavoidableDamage {
                 && GoldExperienceRequiemAddon.activeStand(holder) != null;
     }
 
-    /**
-     * Deals a hit of one of Requiem's types past the target's hurt cooldown,
-     * which it leaves as it was. A cap the target's own code put on the
-     * amount before any event is taken off again.
-     */
+    /** The core handles caps while the target's original hurt cooldown is saved. */
     public static boolean deal(
             Entity target, DamageSource source, float amount) {
         if (target.level().isClientSide() || staysOut(target)) {
             return false;
         }
-        Deque<Dealing> dealing = DEALING.get();
-        dealing.push(new Dealing(target, source, amount));
-        try {
-            return rotp.core.util.functions.DamageUtil
-                    .hurtThroughInvulTicks(target, source, amount);
-        }
-        finally {
-            dealing.pop();
-        }
-    }
-
-    /** Runs a hit the core deals for Requiem's Stand, so that {@link #deal}'s cap rule holds for it too. */
-    public static boolean dealing(
-            Entity target,
-            DamageSource source,
-            float amount,
-            java.util.function.BooleanSupplier hit) {
-        Deque<Dealing> dealing = DEALING.get();
-        dealing.push(new Dealing(target, source, amount));
-        try {
-            return hit.getAsBoolean();
-        }
-        finally {
-            dealing.pop();
-        }
+        return DamageUtil.hurtThroughInvulTicks(target, source, amount);
     }
 
     // Creative and spectator players stay out, though vanilla's tag on the types would let a hit through to them.
@@ -160,15 +123,6 @@ public final class GerUnavoidableDamage {
                 && GerSides.isOwn(caster, target)) {
             event.setCanceled(true);
             return;
-        }
-        Dealing dealing = DEALING.get().peek();
-        if (dealing != null
-                && dealing.target() == target
-                && dealing.source() == source
-                && event.getAmount() < dealing.amount()
-                && !(source instanceof DamageSourceModified modified
-                        && modified.jojo_ripples$isNonLethal())) {
-            event.setAmount(dealing.amount());
         }
         if (!typed) {
             // The types skip Resistance by their tag.

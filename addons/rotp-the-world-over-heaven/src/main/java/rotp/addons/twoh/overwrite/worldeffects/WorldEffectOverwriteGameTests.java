@@ -116,11 +116,7 @@ public final class WorldEffectOverwriteGameTests {
             var cancel = WorldEffectOverwrites.quote(holder, lock, CANCEL, 0);
             helper.assertTrue(alter.equals(new Quote(Code.OK, 100)) && cancel.equals(new Quote(Code.OK, 200)),
                     "O58: time effect flat prices are 100 to alter and 200 to cancel");
-            helper.assertTrue(WorldEffectOverwrites.chargeTicks(false, 80) == 40
-                            && WorldEffectOverwrites.chargeTicks(true, 18) == 40
-                            && WorldEffectOverwrites.chargeTicks(true, 80) == 80,
-                    "O58: the dimension effect charge is 40 ticks and mixed charges preserve longer waits");
-            helper.runAfterDelay(WorldEffectOverwrites.CHARGE_TICKS, () -> {
+            helper.runAfterDelay(40, () -> {
                 try {
                     helper.assertTrue(state.getInstance(owner.getId()).filter(stop -> stop.ticksPassed() >= 10).isPresent(),
                             "Fixture ordinary stop did not survive until release");

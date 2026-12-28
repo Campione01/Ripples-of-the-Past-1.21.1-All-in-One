@@ -158,8 +158,10 @@ public final class RealInfuse implements RealFxItem {
             float[] c = ElectricColours.blackbody(RealDissolve.WARM_KELVIN);
             out.light(l[0], l[1], l[2], c[0], c[1], c[2], RealDissolve.WARM_I * heat, RealDissolve.WARM_R0, RealDissolve.WARM_RMAX);
             double[] b = RealDissolve.heatBox(d.width(), d.height());
-            out.heat(feet.x + b[0], feet.y + b[1], feet.z + b[2], feet.x + b[3], feet.y + b[4], feet.z + b[5],
-                    RealDissolve.HEAT_PX * heat, t);
+            if (!RealDissolve.inside(b, eye.x - feet.x, eye.y - feet.y, eye.z - feet.z)) {
+                out.heat(feet.x + b[0], feet.y + b[1], feet.z + b[2], feet.x + b[3], feet.y + b[4], feet.z + b[5],
+                        RealDissolve.HEAT_PX * heat, t);
+            }
         }
     }
 }

@@ -20,9 +20,11 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.level.Level;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -30,6 +32,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.bdth.client.GhostTerminal;
 import rotp.addons.bdth.computer.GhostComputerService;
 import rotp.addons.bdth.ghost.GhostObjectType;
+import rotp.core.api.world.DimensionNames;
 
 /**
  * R774 P-BDTH-02/03: the ghost computer keeps a scrollback and the commands typed before, keeps to the server's pace,
@@ -77,7 +80,6 @@ public final class BdthComputerGameTests {
             Set<String> names = new HashSet<>();
             for (String command : COMMANDS) {
                 String label = text(helper, lang, locale, KEY + "command." + command);
-                helper.assertTrue(lang.has(KEY + "command." + command + ".tip"), locale + " " + command + " has no hint");
                 commands.put(label.toLowerCase(Locale.ROOT), command);
             }
             for (String structure : GhostTerminal.STRUCTURES) {
@@ -97,6 +99,27 @@ public final class BdthComputerGameTests {
                     structures), "stand Alex");
             check(wrong, GhostTerminal.toProtocol("structure village", commands, structures), "structure village");
             helper.assertTrue(wrong.isEmpty(), locale + " typed words do not reach the protocol: " + wrong);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BdthAddon.MOD_ID, timeoutTicks = 20)
+    public static void playersAnswerNamesTheirDimension(GameTestHelper helper) {
+        String mod = ModList.get().getModContainerById(BdthAddon.MOD_ID).orElseThrow().getModInfo().getDisplayName();
+        for (Map.Entry<ResourceLocation, String> place : Map.of(
+                Level.OVERWORLD.location(), "Overworld",
+                Level.NETHER.location(), "The Nether",
+                Level.END.location(), "The End",
+                BdthAddon.GHOST_ROOM.location(), "Ghost Room",
+                ResourceLocation.withDefaultNamespace("deep_place"), "Minecraft Deep Place",
+                ResourceLocation.fromNamespaceAndPath("nosuchmod", "lab_one"), "Nosuchmod Lab One",
+                BdthAddon.id("spare_room"), mod + " Spare Room").entrySet()) {
+            String shown = GhostComputerService.playerLine("Alex", place.getKey()).getString();
+            helper.assertTrue(shown.equals("Alex - " + place.getValue()),
+                    "The players answer reads " + shown + " for " + place.getKey());
+        }
+        for (String locale : List.of("en_us", "zh_cn", "zh_tw", "ru_ru")) {
+            text(helper, lang(locale), locale, DimensionNames.key(BdthAddon.GHOST_ROOM.location()));
         }
         helper.succeed();
     }

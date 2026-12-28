@@ -13,6 +13,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
@@ -31,11 +32,10 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionPhaseTimePacket;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
-import top.theillusivec4.curios.api.CuriosApi;
 
 /**
  * R772 EV-B SB3 n9: Love Train held as a player holds it in game (creative, the Complete Saint Corpse in the inventory
- * and in its Curios slot, the player's own tick running, so the corpse effects refresh every tick) fires after its
+ * and offhand, the player's own tick running, so the corpse effects refresh every tick) fires after its
  * 540-tick charge (1.16 holdToFire(540, false)) and consumes one corpse; a charge let go early fires nothing and ends
  * on the user's client too.
  */
@@ -101,12 +101,7 @@ public final class D4CLoveTrainHoldGameTests {
                             + player.position() + "), so none of its packets can reach it");
             stand.summonLockTicks = 0;
             player.getInventory().setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
-            CuriosApi.getCuriosInventory(player).ifPresent(handler -> handler.setEquippedCurio(
-                    D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get())));
-            boolean curio = CuriosApi.getCuriosInventory(player)
-                    .flatMap(handler -> handler.findFirstCurio(D4CAddon.COMPLETE_SAINT_CORPSE.get()))
-                    .isPresent();
-            trace.add("curio " + curio);
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
             power.tick();
             Ability ability = power.getAbility("love_train");
             helper.assertTrue(AbilityInput.withConditionCheck(ability, player),
@@ -142,7 +137,8 @@ public final class D4CLoveTrainHoldGameTests {
                 helper.runAfterDelay(releaseTick + 20, () -> {
                     try {
                         helper.assertTrue(!player.hasEffect(D4CAddon.LOVE_TRAIN)
-                                        && player.getInventory().getItem(0).is(D4CAddon.COMPLETE_SAINT_CORPSE.get()),
+                                        && player.getInventory().getItem(0).is(D4CAddon.COMPLETE_SAINT_CORPSE.get())
+                                        && player.getOffhandItem().is(D4CAddon.COMPLETE_SAINT_CORPSE.get()),
                                 "A released charge fired Love Train");
                         if (lateTracking) {
                             verifyLateTracking(helper, player, -1);
@@ -174,6 +170,7 @@ public final class D4CLoveTrainHoldGameTests {
                 }
                 helper.assertTrue(tick[0] >= 540, "Love Train fired before its 540-tick charge: tick " + tick[0]);
                 helper.assertTrue(!player.getInventory().getItem(0).is(D4CAddon.COMPLETE_SAINT_CORPSE.get())
+                                && player.getOffhandItem().is(D4CAddon.COMPLETE_SAINT_CORPSE.get())
                                 && D4CPhase2BService.ownsLoveTrainCorpse(player),
                         "Love Train did not consume the inventory corpse first");
                 recording.close();

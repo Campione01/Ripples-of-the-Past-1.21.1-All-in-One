@@ -1,9 +1,11 @@
 package rotp.addons.maidinheaven.ops;
 
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Mob;
@@ -12,7 +14,6 @@ import net.neoforged.fml.ModList;
 import rotp.addons.d4c.api.D4CLoveTrainVessel;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.config.MihConfig;
-import rotp.addons.whitesnake.standdisc.StandDiscService;
 import rotp.core.api.stand.StandSlots;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -22,9 +23,26 @@ public final class MihVessel {
 
     private MihVessel() {}
 
-    private static boolean supported() {
+    private static boolean hasCorpseMod() {
         ModList mods = ModList.get();
-        return mods != null && mods.isLoaded("rotp_d4c") && mods.isLoaded(TICKET.getNamespace());
+        return mods != null && mods.isLoaded("rotp_d4c");
+    }
+
+    private static boolean supported() {
+        return hasCorpseMod() && ModList.get().isLoaded(TICKET.getNamespace());
+    }
+
+    public static boolean supportsCorpsePanel(Predicate<CustomPacketPayload.Type<?>> hasChannel) {
+        return hasCorpseMod() && D4CLoveTrainVessel.supportsCorpsePanel(hasChannel);
+    }
+
+    public static boolean supportsCorpsePanel(ServerPlayer owner) {
+        return owner.connection != null && owner.connection.getConnection().channel() != null
+                && supportsCorpsePanel(owner.connection::hasChannel);
+    }
+
+    public static void openCorpsePanel(ServerPlayer owner, Mob maid) {
+        if (hasCorpseMod()) D4CLoveTrainVessel.openCorpsePanel(owner, maid);
     }
 
     public static boolean canToggle() {
@@ -44,7 +62,6 @@ public final class MihVessel {
             return false;
         }
         D4CLoveTrainVessel.setAllowed(maid, !D4CLoveTrainVessel.isAllowed(maid));
-        owner.displayClientMessage(D4CLoveTrainVessel.canServe(maid, owner).message(), true);
         return true;
     }
 
@@ -75,7 +92,7 @@ public final class MihVessel {
         }
         for (DiscBackpack.Entry entry : DiscBackpack.front(maid, MihDiscStands.FRONT_SCAN)) {
             StandInstance stand = DiscBackpack.standOf(entry.disc());
-            if (stand != null && isTicket(stand) && !StandDiscService.isAuthoritative(entry.disc())) {
+            if (stand != null && isTicket(stand)) {
                 return entry.id();
             }
         }

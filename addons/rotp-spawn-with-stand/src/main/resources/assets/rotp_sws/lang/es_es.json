@@ -1,0 +1,12 @@
+{
+  "rotp_ss.stand_granted_pog": "§6¡Un poder misterioso ha despertado en tu interior!",
+  "rotp_sws.configuration.title": "Configuración de RotP Spawn With Stand",
+  "rotp_sws.configuration.section.rotp.sws.common.toml": "Ajustes comunes",
+  "rotp_sws.configuration.section.rotp.sws.common.toml.title": "Ajustes de Spawn With Stand",
+  "rotp_sws.configuration.Stand Spawn Settings": "Aparición con Stand",
+  "rotp_sws.configuration.standChance": "Probabilidad de Stand",
+  "rotp_sws.configuration.standChance.tooltip": "Probabilidad porcentual de recibir un Stand al entrar por primera vez a un mundo.",
+  "rotp_sws.configuration.useStandOrder": "Usar orden de Stands",
+  "rotp_sws.configuration.standOrder": "Orden de Stands",
+  "rotp_sws.configuration.standOrder.tooltip": "IDs de Stands entregados por turno al entrar por primera vez a un mundo."
+}

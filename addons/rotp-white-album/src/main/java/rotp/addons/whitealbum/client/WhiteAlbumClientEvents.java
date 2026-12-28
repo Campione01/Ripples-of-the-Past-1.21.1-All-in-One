@@ -4,6 +4,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
+import rotp.core.api.client.render.ClothesLookPolicies;
 import rotp.core.api.client.render.PlayerBaseModelVisibilityPolicies;
 import rotp.core.api.client.render.ScopedPlayerModelVisibility.Part;
 import rotp.core.client.ClientGlobals;
@@ -85,6 +86,9 @@ public final class WhiteAlbumClientEvents {
                                         query.player()) != null
                         ? OUTER_SKIN_PARTS
                         : Set.of());
+        ClothesLookPolicies.registerCover(
+                WhiteAlbumAddon.id("white_album_suit"),
+                WhiteAlbumVisuals::coveredClothes);
         event.registerEntityRenderer(
                 WhiteAlbumAddon
                         .WHITE_ALBUM_CONTROLLER.get(),
@@ -156,7 +160,6 @@ public final class WhiteAlbumClientEvents {
                                         : WhiteAlbumWearableModel
                                                 .SHIELD_DEFAULT),
                         slim,
-                        WhiteAlbumWearableModel.DonorLayer.SHIELD),
-                slim));
+                        WhiteAlbumWearableModel.DonorLayer.SHIELD)));
     }
 }

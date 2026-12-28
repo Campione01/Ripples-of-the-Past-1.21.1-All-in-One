@@ -2,6 +2,10 @@ package rotp.addons.cmoon.gametest;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Cow;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.cmoon.CMoonAddon;
@@ -44,6 +48,56 @@ public final class CMoonCenterFiredTickGameTests {
             }
             helper.succeed();
         });
+    }
+
+    // Center of Gravity lifts creatures within 8 blocks at size 1; the user's body size scales the field.
+    @GameTest(template = "empty", batch = "cmCenterBodySize", timeoutTicks = 100)
+    public static void theFieldFollowsTheUsersBodySize(GameTestHelper helper) {
+        GravityTestSupport.Actor actor = new GravityTestSupport.Actor(helper, false, false, false);
+        helper.runAfterDelay(3, () -> {
+            try {
+                EntityActionInstance center = startCenter(actor);
+                center.setPhase(ActionPhase.PERFORM, 1);
+                for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                    actor.user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                    boolean near = lifts(actor, center, 6.0D);
+                    boolean far = lifts(actor, center, 11.0D);
+                    helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                            + " the field held a cow 6 blocks off: " + near + ", one 11 blocks off: " + far);
+                }
+            }
+            finally {
+                actor.close();
+            }
+            helper.succeed();
+        });
+    }
+
+    private static boolean lifts(GravityTestSupport.Actor actor, EntityActionInstance center, double above) {
+        Cow cow = EntityType.COW.create(actor.level);
+        cow.moveTo(actor.user.getX(), actor.user.getBoundingBox().maxY + above, actor.user.getZ(), 0, 0);
+        cow.setNoAi(true);
+        cow.setNoGravity(true);
+        try {
+            actor.premise(actor.level.addFreshEntity(cow), "the cow was added");
+            center.actionTick();
+            return cow.hasEffect(MobEffects.MOVEMENT_SLOWDOWN);
+        }
+        finally {
+            cow.discard();
+        }
+    }
+
+    private static EntityActionInstance startCenter(GravityTestSupport.Actor actor) {
+        Ability centerAbility = actor.power.getAbility(CMoonAddon.CENTER_OF_GRAVITY);
+        var checked = actor.resolved(centerAbility);
+        BufferingState held = BufferingState.clickOnly();
+        AbilityInput.keyPress(GravityTestSupport.KEY, checked.ability, actor.user, null, InputMethod.HOLD,
+                0, held, centerAbility.getAbilityId());
+        EntityActionInstance center = actor.stand.getCurStandAction();
+        actor.premise(held.isActionSuccess && center instanceof CenterOfGravityAbility.CenterAction,
+                "real Center charge started");
+        return center;
     }
 
     private static void run(GameTestHelper helper, GravityTestSupport.Actor actor) {

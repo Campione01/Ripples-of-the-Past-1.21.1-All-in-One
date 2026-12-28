@@ -11,6 +11,7 @@ import java.util.function.Predicate;
 
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.Unpooled;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -25,23 +26,33 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -65,10 +76,14 @@ import rotp.addons.bnrwk.entity.ClockBombEntity;
 import rotp.addons.bnrwk.network.UseKeyTracker;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementTags;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.AbilityUsageGroup;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.AbilityInput;
@@ -78,18 +93,36 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.util.objects_mc.ContainerSlotInput;
 
 @GameTestHolder(BnrwkAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class BnrwkGameTests {
     private static final short KEY = 1;
-    private static final PowerSkillUnlocks.Owner UNLOCKS = PowerSkillUnlocks.register(BnrwkAddon.id("gametest"));
+    static final PowerSkillUnlocks.Owner UNLOCKS = PowerSkillUnlocks.register(BnrwkAddon.id("gametest"));
 
     private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     private static final ResourceLocation TEST_PART = BnrwkAddon.id("stand_proof_test_part");
 
     private BnrwkGameTests() {}
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 40)
+    public static void bothClockPinSourcesAreExplosions(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 18);
+        var playerHit = BombUtil.playerDamageSource(scene.level, scene.user);
+        var standHit = BombUtil.createDamageSource(scene.level, scene.user);
+        scene.check(playerHit.is(BombUtil.BOMB_DAMAGE) && playerHit.getDirectEntity() == scene.user,
+                "The player pin hit lost its custom damage type or direct source");
+        scene.check(standHit.is(BombUtil.STAND_BOMB_DAMAGE) && standHit.getDirectEntity() == scene.stand,
+                "The manifested pin hit must use its Stand damage type, not the vanilla fallback");
+        for (var hit : List.of(playerHit, standHit)) {
+            scene.check(hit.getEntity() == scene.user && hit.is(DamageTypeTags.IS_EXPLOSION)
+                            && hit.is(ElementTags.damage(Element.EXPLOSION)) && hit.is(DamageTypeTags.PANIC_CAUSES),
+                    "Clock pin damage lacks blast, panic or owner attribution: " + hit);
+        }
+        helper.succeed();
+    }
 
     @EventBusSubscriber(modid = BnrwkAddon.MOD_ID)
     public static final class StandProofFixtureRegistration {
@@ -199,6 +232,352 @@ public final class BnrwkGameTests {
     }
 
     @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 60)
+    public static void inventoryBombArmsOnlyTheSelectedOwnItem(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 162);
+        Player user = scene.user;
+        Inventory inventory = user.getInventory();
+        Ability ability = scene.power.getAbility(InventoryItemBombAbility.ID);
+        scene.check(ability != null && ability.addToControlSchemeEditing()
+                && ability.getAbilityUsageCategory() == AbilityUsageGroup.INVENTORY
+                && AbilityInput.withConditionCheck(ability, user), "Item Bomb did not unlock the inventory input");
+        Player other = scene.player("OtherInventory", 0, 0, 5);
+        other.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
+        inventory.setItem(0, new ItemStack(Items.DIRT));
+        ItemStack source = new ItemStack(Items.STICK, 4);
+        source.set(DataComponents.CUSTOM_NAME, Component.literal("Selected stack"));
+        inventory.setItem(21, source.copy());
+        float before = scene.power.getStamina();
+
+        user.containerMenu = ChestMenu.threeRows(7, inventory, other.getInventory());
+        try {
+            scene.check(!pressInventory(scene, ability, 0) && !ArmedItems.isArmed(other.getMainHandItem()),
+                    "A container slot belonging to another player was armed");
+        }
+        finally {
+            user.containerMenu = user.inventoryMenu;
+        }
+        scene.check(!pressInventory(scene, ability, -1) && !pressInventory(scene, ability, 22)
+                && !ArmedItems.isArmed(user.getMainHandItem()), "A missing or empty selection armed the hand");
+        scene.check(scene.power.getAbilityCooldown(ability.name()) == 0, "A refused slot started cooldown");
+        scene.near(before, scene.power.getStamina(), "A refused slot took stamina");
+
+        scene.check(pressInventory(scene, ability, 21), "The selected inventory slot was refused");
+        ItemStack armed = inventory.getItem(21);
+        ListTag pins = ArmedItems.getPins(armed);
+        scene.check(armed.getCount() == 1 && armed.is(Items.STICK) && pins != null && pins.size() == 1
+                && ItemStack.matches(inventory.getItem(1), source.copyWithCount(3))
+                && ItemStack.matches(user.getMainHandItem(), new ItemStack(Items.DIRT))
+                && scene.pins().isEmpty(), "The pin or the remainder landed in the wrong slot");
+        CompoundTag pin = pins.getCompound(0);
+        long due = scene.level.getGameTime() + BnrwkAbility.FUSE_TICKS;
+        scene.check(pin.hasUUID("Owner") && pin.getUUID("Owner").equals(user.getUUID())
+                && pin.getLong("Detonate") == due && pin.getFloat("Damage") == BnrwkAbility.ITEM_DAMAGE
+                && pin.getFloat("Radius") == BnrwkAbility.ITEM_RADIUS, "The stored Item Bomb lost its owner or fuse");
+        scene.check(scene.power.getAbilityCooldown(ability.name()) == Move.ITEM_BOMB.cooldown, "Inventory cooldown");
+        scene.near(before - Move.ITEM_BOMB.stamina, scene.power.getStamina(), "Inventory stamina");
+        Cow witness = scene.cow(1, 0, 0);
+        float health = witness.getHealth();
+        BnrwkEvents.tickStack(user, armed, false, due - 1);
+        scene.check(!armed.isEmpty() && witness.getHealth() == health, "Inventory pin exploded early");
+        BnrwkEvents.tickStack(user, armed, false, due);
+        scene.check(armed.isEmpty() && witness.getHealth() < health && inventory.countItem(Items.STICK) == 3,
+                "The inventory fuse did not detonate exactly the armed item");
+
+        scene.power.setAbilityCooldown(ability.name(), 0);
+        for (int i = 0; i < inventory.items.size(); i++) {
+            inventory.setItem(i, new ItemStack(Items.DIRT, 64));
+        }
+        inventory.setItem(21, source.copy());
+        inventory.setItem(9, source.copyWithCount(63));
+        float full = scene.power.getStamina();
+        scene.check(!pressInventory(scene, ability, 21) && ItemStack.matches(inventory.getItem(21), source)
+                && inventory.getItem(9).getCount() == 63 && scene.power.getAbilityCooldown(ability.name()) == 0,
+                "A full inventory caused a partial merge, drop or cooldown");
+        scene.near(full, scene.power.getStamina(), "Full inventory stamina");
+        inventory.setItem(10, source.copyWithCount(62));
+        scene.check(pressInventory(scene, ability, 21) && ArmedItems.isArmed(inventory.getItem(21))
+                && ItemStack.matches(inventory.getItem(9), source.copyWithCount(64))
+                && ItemStack.matches(inventory.getItem(10), source.copyWithCount(64)),
+                "Compatible stacks did not take the complete unarmed remainder");
+        StandNullificationEvent.postContact(other, List.of(user), BnrwkAddon.id("gametest_inventory_dispel"));
+        scene.check(ItemStack.matches(inventory.getItem(21), source.copyWithCount(1)),
+                "Dispel did not remove the selected pin and preserve the original item");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 40)
+    public static void entityBombArmsOnlyTheExposedOffhandAtItemCost(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 174);
+        Player target = facingPlayer(scene);
+        ItemStack main = new ItemStack(Items.STICK);
+        target.setItemInHand(InteractionHand.MAIN_HAND, main.copy());
+        target.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.EMERALD));
+        // Facing north, the right-handed player's offhand is west of the torso.
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, target.position().add(-0.33, 0.84, -0.24));
+        float before = scene.power.getStamina();
+        long start = scene.level.getGameTime();
+        scene.press(Move.ENTITY_BOMB);
+        helper.runAfterDelay(2, () -> {
+            CompoundTag pin = itemPin(scene, target.getOffhandItem(), Items.EMERALD);
+            scene.check(ItemStack.matches(main, target.getMainHandItem()) && scene.pins().isEmpty(),
+                    "The offhand hit also pinned the main hand or body");
+            long planted = pin.getLong("Detonate") - BnrwkAbility.FUSE_TICKS;
+            scene.check(planted >= start && planted <= scene.level.getGameTime(), "Wrong Item Bomb fuse");
+            scene.near(before - Move.ITEM_BOMB.stamina, scene.power.getStamina(), "Held Item Bomb stamina");
+            int cooldown = scene.power.getAbilityCooldownTotal(InventoryItemBombAbility.ID);
+            scene.check(cooldown == 60 && scene.power.getAbilityCooldown(InventoryItemBombAbility.ID) > 55
+                    && scene.power.getAbilityCooldown(Move.ITEM_BOMB.id) == 0
+                    && scene.power.getAbilityCooldown(Move.ENTITY_BOMB.id) == 0
+                    && scene.power.getAbilityCooldown(Move.PLANT_BOMB.id) == 0,
+                    "Only the inventory Item Bomb should start a 60-tick cooldown, got " + cooldown);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID)
+    public static void aTorsoHitWithBothHandsFullStillPinsTheBody(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 186);
+        Player target = facingPlayer(scene);
+        ItemStack main = new ItemStack(Items.STICK);
+        ItemStack off = new ItemStack(Items.EMERALD);
+        target.setItemInHand(InteractionHand.MAIN_HAND, main.copy());
+        target.setItemInHand(InteractionHand.OFF_HAND, off.copy());
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, target.getBoundingBox().getCenter());
+        scene.check(BnrwkAbility.perform(Move.ENTITY_BOMB, scene.level, scene.stand, scene.user),
+                "A torso hit was refused with both hands full");
+        List<ClockBombEntity> pins = scene.pins();
+        scene.check(pins.size() == 1 && pins.getFirst().isAttachedTo(target)
+                && ItemStack.matches(main, target.getMainHandItem()) && ItemStack.matches(off, target.getOffhandItem()),
+                "A torso hit must leave both hands unchanged and pin the body once");
+        scene.near(BnrwkAbility.ENTITY_DAMAGE, pins.getFirst().getDamage(), "Body pin damage");
+        scene.near(BnrwkAbility.ENTITY_RADIUS, pins.getFirst().getRadius(), "Body pin radius");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 40)
+    public static void plantBombPinFollowsHandSwapDropPickupAndChestStorage(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 198);
+        Player holder = facingPlayer(scene);
+        holder.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND));
+        holder.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STICK));
+        Vec3 eye = scene.user.getEyePosition();
+        scene.stand.setPos(eye.x, eye.y - scene.stand.getEyeHeight(), eye.z);
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, holder.position().add(0.33, 0.84, -0.24));
+        scene.check(BnrwkAbility.perform(Move.PLANT_BOMB, scene.level, scene.stand, scene.user),
+                "The aligned Plant Bomb ray missed the main hand");
+        CompoundTag record = itemPin(scene, holder.getMainHandItem(), Items.DIAMOND);
+        long due = scene.level.getGameTime() + BnrwkAbility.FUSE_TICKS;
+        scene.check(record.getLong("Detonate") == due && scene.pins().isEmpty(), "Wrong initial held pin or fuse");
+        ItemStack armed = holder.getMainHandItem().copy();
+        holder.inventoryMenu.clicked(InventoryMenu.SHIELD_SLOT, holder.getInventory().selected, ClickType.SWAP, holder);
+        scene.check(ItemStack.matches(armed, holder.getOffhandItem())
+                && ItemStack.matches(new ItemStack(Items.STICK), holder.getMainHandItem()),
+                "The pin did not follow the diamond to the other hand");
+
+        Player picker = scene.player("PinPicker", 0, 0, 5);
+        ItemEntity drop = carrierDrop(scene, picker.position(), holder.getInventory().removeItemNoUpdate(Inventory.SLOT_OFFHAND));
+        helper.runAfterDelay(2, () -> {
+            List<ClockBombEntity> pins = scene.pins();
+            scene.check(holder.getOffhandItem().isEmpty() && pins.size() == 1 && pins.getFirst().isAttachedTo(drop)
+                    && ItemStack.matches(new ItemStack(Items.DIAMOND), drop.getItem()),
+                    "The dropped diamond did not transfer its single pin into the world");
+            ClockBombEntity live = pins.getFirst();
+            scene.check(Math.abs(scene.level.getGameTime() + live.getFuseLeft() - due) <= 1,
+                    "Dropping the diamond reset its fuse");
+            CompoundTag expected = live.writeStored();
+            drop.setNoPickUpDelay();
+            drop.playerTouch(picker);
+            CompoundTag picked = itemPin(scene, picker.getMainHandItem(), Items.DIAMOND);
+            scene.check(drop.isRemoved() && scene.pins().isEmpty() && expected.equals(picked)
+                    && record.getLong("Uid") == picked.getLong("Uid"),
+                    "Pickup lost or duplicated the live pin");
+
+            BlockPos pos = picker.blockPosition();
+            ChestBlockEntity chest = new ChestBlockEntity(pos, Blocks.CHEST.defaultBlockState());
+            chest.setItem(7, picker.getInventory().removeItemNoUpdate(picker.getInventory().selected));
+            ChestBlockEntity restored = new ChestBlockEntity(pos, Blocks.CHEST.defaultBlockState());
+            restored.loadWithComponents(chest.saveWithFullMetadata(scene.level.registryAccess()), scene.level.registryAccess());
+            scene.check(picker.getMainHandItem().isEmpty() && picked.equals(itemPin(scene, restored.getItem(7), Items.DIAMOND)),
+                    "Chest storage lost the picked-up pin");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID)
+    public static void entityBombArmsTheSwordHeldByAZombie(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 210);
+        Zombie zombie = EntityType.ZOMBIE.create(scene.level);
+        scene.check(zombie != null, "Could not create the sword carrier");
+        zombie.setNoAi(true);
+        zombie.setNoGravity(true);
+        zombie.setLeftHanded(false);
+        zombie.moveTo(scene.origin.add(0, 0, 2.5), 180, 0);
+        zombie.yBodyRot = 180;
+        zombie.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
+        scene.check(scene.level.addFreshEntity(zombie), "Could not add the sword carrier");
+        scene.extras.add(zombie);
+        // A zombie carries its sword ahead of its chest, above a player's resting grip.
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, zombie.position().add(0.33, 1.31, -0.62));
+        scene.check(BnrwkAbility.perform(Move.ENTITY_BOMB, scene.level, scene.stand, scene.user),
+                "The ray missed the zombie's sword");
+        itemPin(scene, zombie.getMainHandItem(), Items.IRON_SWORD);
+        scene.check(scene.pins().isEmpty() && zombie.getOffhandItem().isEmpty(), "The sword hit also pinned the zombie");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID)
+    public static void anEmptyHandHitPinsTheBodyInsteadOfTheOtherItem(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 222);
+        Player target = facingPlayer(scene);
+        ItemStack off = new ItemStack(Items.EMERALD);
+        target.setItemInHand(InteractionHand.OFF_HAND, off.copy());
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, target.position().add(0.33, 0.84, -0.24));
+        scene.check(BnrwkAbility.perform(Move.ENTITY_BOMB, scene.level, scene.stand, scene.user),
+                "An empty hand hit was refused");
+        List<ClockBombEntity> pins = scene.pins();
+        scene.check(pins.size() == 1 && pins.getFirst().isAttachedTo(target) && target.getMainHandItem().isEmpty()
+                && ItemStack.matches(off, target.getOffhandItem()), "An empty hand hit must pin only the body");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_stand_proof", timeoutTicks = 40)
+    public static void unavailableHeldItemsFallBackToTheBodyExceptOnCooldown(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 234, 0);
+        Player target = facingPlayer(scene);
+        ItemStack item = new ItemStack(Items.STICK);
+        target.setItemInHand(InteractionHand.MAIN_HAND, item.copy());
+        Vec3 eye = scene.user.getEyePosition();
+        scene.stand.setPos(eye.x, eye.y - scene.stand.getEyeHeight(), eye.z);
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, target.position().add(0.33, 0.84, -0.24));
+        Ability inventoryBomb = scene.power.getAbility(InventoryItemBombAbility.ID);
+        scene.check(inventoryBomb != null && !inventoryBomb.isAbilityUnlocked(scene.power),
+                "Expected a locked Item Bomb at Resolve 0");
+        scene.check(BnrwkAbility.perform(Move.PLANT_BOMB, scene.level, scene.stand, scene.user)
+                && scene.pins().size() == 1 && scene.pins().getFirst().isAttachedTo(target)
+                && ItemStack.matches(item, target.getMainHandItem()), "A locked grip intercepted Plant Bomb");
+        scene.pins().forEach(Entity::discard);
+
+        scene.power.setResolveLevel(4);
+        UNLOCKS.forceUnlock(scene.power, Move.ITEM_BOMB.id);
+        UNLOCKS.forceUnlock(scene.power, Move.ENTITY_BOMB.id);
+        scene.check(inventoryBomb.isAbilityUnlocked(scene.power), "Item Bomb did not unlock");
+        scene.power.setAbilityCooldown(InventoryItemBombAbility.ID, 60);
+        scene.check(!BnrwkAbility.perform(Move.PLANT_BOMB, scene.level, scene.stand, scene.user)
+                && scene.pins().isEmpty() && ItemStack.matches(item, target.getMainHandItem()),
+                "An item on cooldown was armed or fell back to a body pin");
+        scene.power.setAbilityCooldown(InventoryItemBombAbility.ID, 0);
+        ItemStack part = protectedFixture(helper);
+        Runnable restoreTags = bindFixtureTag(part.getItem());
+        try {
+            target.setItemInHand(InteractionHand.MAIN_HAND, part.copy());
+            scene.check(BnrwkAbility.perform(Move.PLANT_BOMB, scene.level, scene.stand, scene.user)
+                    && scene.pins().size() == 1 && scene.pins().getFirst().isAttachedTo(target)
+                    && ItemStack.matches(part, target.getMainHandItem()), "A protected grip did not pin only its carrier");
+        }
+        finally {
+            restoreTags.run();
+        }
+        scene.pins().forEach(Entity::discard);
+
+        Inventory inventory = target.getInventory();
+        for (int i = 0; i < inventory.items.size(); i++) inventory.setItem(i, new ItemStack(Items.DIRT, 64));
+        ItemStack stack = new ItemStack(Items.STICK, 4);
+        target.setItemInHand(InteractionHand.MAIN_HAND, stack.copy());
+        scene.power.setStamina(scene.power.getMaxStamina());
+        float before = scene.power.getStamina();
+        scene.press(Move.ENTITY_BOMB);
+        helper.runAfterDelay(2, () -> {
+            List<ClockBombEntity> pins = scene.pins();
+            scene.check(pins.size() == 1 && pins.getFirst().isAttachedTo(target)
+                    && ItemStack.matches(stack, target.getMainHandItem()), "An unsplittable stack blocked the body pin");
+            scene.near(BnrwkAbility.ENTITY_DAMAGE, pins.getFirst().getDamage(), "Fallback pin damage");
+            scene.near(before - Move.ENTITY_BOMB.stamina, scene.power.getStamina(), "Fallback stamina");
+            scene.check(scene.power.getAbilityCooldown(Move.ENTITY_BOMB.id) > 55
+                    && scene.power.getAbilityCooldown(InventoryItemBombAbility.ID) == 0, "Fallback charged the wrong action");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID)
+    public static void plantBombKeepsTheCrosshairContactOnTheBody(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 246);
+        Player target = facingPlayer(scene);
+        Vec3 eye = scene.user.getEyePosition();
+        scene.stand.setPos(eye.x + 0.75, eye.y - scene.stand.getEyeHeight(), eye.z);
+        scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, target.position().add(-0.12, 1.54, -0.30));
+        Vec3 end = eye.add(scene.user.getViewVector(1).scale(BnrwkAbility.PLANT_REACH));
+        Vec3 contact = target.getBoundingBox().clip(eye, end).orElseThrow();
+        scene.check(BnrwkAbility.perform(Move.PLANT_BOMB, scene.level, scene.stand, scene.user),
+                "The offset Stand missed the visible contact");
+        List<ClockBombEntity> pins = scene.pins();
+        scene.check(pins.size() == 1 && pins.getFirst().isAttachedTo(target)
+                && pins.getFirst().getFacing() == Direction.NORTH, "Expected one pin on the front of the target");
+        scene.near(0, pins.getFirst().getCenter().distanceTo(contact), "Pin drift from the crosshair");
+        helper.succeed();
+    }
+
+    // Entity Bomb touches at 3.5 blocks and its pin bursts 2.2 blocks wide at size 1; the user's body size scales both.
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 20)
+    public static void entityBombFollowsTheUsersBodySize(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 234);
+        double[] sizes = {0.5D, 1.0D, 2.0D};
+        double[] areas = {Math.pow(0.5D, 0.75D), 1.0D, Math.pow(2.0D, 0.75D)};
+        for (int i = 0; i < sizes.length; i++) {
+            scene.user.getAttribute(Attributes.SCALE).setBaseValue(sizes[i]);
+            for (double distance : new double[] {1.2D, 3.3D, 5.6D}) {
+                Cow cow = scene.cow(0, 0, distance);
+                scene.user.lookAt(EntityAnchorArgument.Anchor.EYES, cow.getBoundingBox().getCenter());
+                boolean touched = BnrwkAbility.perform(Move.ENTITY_BOMB, scene.level, scene.stand, scene.user);
+                List<ClockBombEntity> pins = scene.pins();
+                scene.check(touched == (distance < 2.0D || (distance < 5.0D ? sizes[i] >= 1.0D : sizes[i] > 1.0D))
+                        && pins.size() == (touched ? 1 : 0),
+                        "Entity Bomb at size " + sizes[i] + " touched a cow " + distance + " blocks off: " + touched);
+                if (touched) {
+                    scene.near(BnrwkAbility.ENTITY_RADIUS * ClockBombEntity.sizeFactor(cow) * areas[i],
+                            pins.getFirst().getRadius(), "Pin radius at size " + sizes[i]);
+                }
+                pins.forEach(Entity::discard);
+                cow.discard();
+            }
+        }
+        helper.succeed();
+    }
+
+    private static Player facingPlayer(Scene scene) {
+        Player target = scene.player("TouchTarget", 0, 0, 2.5);
+        target.setMainArm(HumanoidArm.RIGHT);
+        target.setYRot(180);
+        target.setYHeadRot(180);
+        target.yBodyRot = 180;
+        return target;
+    }
+
+    private static CompoundTag itemPin(Scene scene, ItemStack stack, Item item) {
+        ListTag pins = ArmedItems.getPins(stack);
+        scene.check(stack.is(item) && stack.getCount() == 1 && pins != null && pins.size() == 1,
+                "Expected one armed " + item + " with a single pin");
+        CompoundTag pin = pins.getCompound(0);
+        scene.check(pin.hasUUID("Owner") && pin.getUUID("Owner").equals(scene.user.getUUID())
+                && pin.getFloat("Damage") == BnrwkAbility.ITEM_DAMAGE && pin.getFloat("Radius") == BnrwkAbility.ITEM_RADIUS,
+                "The touched item lost its owner or Item Bomb stats");
+        return pin;
+    }
+
+    private static boolean pressInventory(Scene scene, Ability ability, int slot) {
+        FriendlyByteBuf input = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            var menu = scene.user.containerMenu;
+            InventoryItemBombAbility.writeSelection(input, new ContainerSlotInput(menu.containerId, slot), menu.getStateId());
+            BufferingState state = BufferingState.clickOnly();
+            AbilityInput.keyPress(KEY, ability, scene.user, input, InputMethod.CLICK, 0, state, ability.getAbilityId());
+            return state.isActionSuccess;
+        }
+        finally {
+            input.release();
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 60)
     public static void blastSparesOwnerAndHeldPinPauses(GameTestHelper helper) {
         Scene scene = new Scene(helper, 78);
         Cow cow = scene.cow(0, 0, 3);
@@ -283,6 +662,176 @@ public final class BnrwkGameTests {
                 helper.succeed();
             });
         });
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 20)
+    public static void onlyTheDuePinOfAnItemGoesOff(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 258);
+        Player carrier = scene.player("ManyPins", 0, 0, 6);
+        long now = scene.level.getGameTime();
+        ListTag pins = new ListTag();
+        pins.add(storedPin(scene, 1, now, null));
+        pins.add(storedPin(scene, 2, now + 60, null));
+        pins.add(storedPin(scene, 3, now + 5, new PinPause(UUID.randomUUID(), now + 100, 30)));
+        ItemStack stack = new ItemStack(Items.STICK);
+        ArmedItems.setPins(stack, pins);
+        BnrwkEvents.tickStack(carrier, stack, false, now);
+        List<ClockBombEntity> left = scene.pins();
+        ClockBombEntity later = left.stream().filter(pin -> pin.pinUid() == 2).findFirst().orElse(null);
+        ClockBombEntity paused = left.stream().filter(pin -> pin.pinUid() == 3).findFirst().orElse(null);
+        scene.check(stack.isEmpty() && left.size() == 2 && later != null && later.pause() == null
+                && later.getFuseLeft() == 60 && paused != null && paused.pause() != null && paused.getFuseLeft() == 30,
+                "The due pin set off the item's other pins: " + left.size() + " left");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 20)
+    public static void aPauseThatRanOutInStorageDoesNotRestartTheFuse(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        long now = level.getGameTime();
+        CompoundTag ranOut = new CompoundTag();
+        ranOut.putLong("Detonate", now - 500);
+        ranOut.putFloat("Damage", 1.0F);
+        ranOut.putFloat("Radius", 1.0F);
+        CompoundTag running = ranOut.copy();
+        new PinPause(UUID.randomUUID(), now - 10, 30).save(ranOut);
+        new PinPause(UUID.randomUUID(), now + 50, 30).save(running);
+        ClockBombEntity late = new ClockBombEntity(level);
+        late.readStored(ranOut, now);
+        ClockBombEntity early = new ClockBombEntity(level);
+        early.readStored(running, now);
+        helper.assertTrue(late.pause() == null && late.getFuseLeft() == 20 && !late.isHeld(),
+                "A pause that ran out in storage gave its pin the whole fuse again: " + late.getFuseLeft());
+        helper.assertTrue(early.pause() != null && early.getFuseLeft() == 30 && early.isHeld(),
+                "A pause still running lost its fuse: " + early.getFuseLeft());
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, timeoutTicks = 20)
+    public static void aFullInventoryCannotStripThePinFromAPickedUpItem(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 270);
+        Player carrier = scene.player("FullCarrier", 0, 0, 6);
+        Inventory inventory = carrier.getInventory();
+        for (int i = 0; i < inventory.items.size(); i++) {
+            inventory.setItem(i, new ItemStack(Items.DIRT, 64));
+        }
+        inventory.setItem(0, new ItemStack(Items.STICK));
+        ItemEntity item = new ItemEntity(scene.level, carrier.getX(), carrier.getY(), carrier.getZ(), new ItemStack(Items.STICK));
+        item.setNoPickUpDelay();
+        item.setNoGravity(true);
+        scene.check(scene.level.addFreshEntity(item), "Could not add the item");
+        ClockBombEntity pin = new ClockBombEntity(scene.level);
+        pin.setOwner(scene.user);
+        pin.configure(1.0F, 1.0F, 200, false);
+        pin.attachTo(item, item.position().add(0, item.getBbHeight() * 0.5, 0), Direction.UP, false);
+        scene.check(scene.level.addFreshEntity(pin), "Could not add the pin");
+        item.playerTouch(carrier);
+        scene.check(item.isAlive() && pin.isAlive() && pin.isAttachedTo(item) && inventory.getItem(0).getCount() == 1,
+                "A full inventory took the item into a plain stack and left its pin behind");
+        helper.succeed();
+    }
+
+    // An armed block use that placed nothing has no claim on the next placement and leaves no record behind.
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_pending_place", timeoutTicks = 20)
+    public static void anArmedUseThatPlacedNothingPinsNoOtherBlock(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 282);
+        Player placer = new FakePlayer(scene.level, new GameProfile(UUID.randomUUID(), "MissedPlacer"));
+        Player idle = new FakePlayer(scene.level, new GameProfile(UUID.randomUUID(), "IdlePlacer"));
+        for (Player player : List.of(placer, idle)) {
+            player.moveTo(scene.origin.x, scene.origin.y, scene.origin.z + 3, 0, 0);
+            scene.check(scene.level.addFreshEntity(player), "Could not add " + player.getGameProfile().getName());
+            scene.extras.add(player);
+        }
+        ItemStack armed = new ItemStack(Items.DIRT);
+        ArmedItems.setPins(armed, pinRecords(storedPin(scene, 7, scene.level.getGameTime() + 200, null)));
+        placer.setItemInHand(InteractionHand.MAIN_HAND, armed);
+        placer.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.COBBLESTONE));
+        idle.setItemInHand(InteractionHand.MAIN_HAND, armed.copy());
+        BlockPos missed = BlockPos.containing(scene.origin.add(0, 0, 4));
+        BlockPos placed = missed.east(2);
+        var before = scene.level.getBlockState(placed);
+        try {
+            NeoForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickBlock(placer, InteractionHand.MAIN_HAND,
+                    missed.below(), new BlockHitResult(Vec3.atCenterOf(missed.below()), Direction.UP, missed.below(), false)));
+            NeoForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickBlock(idle, InteractionHand.MAIN_HAND,
+                    missed.below(), new BlockHitResult(Vec3.atCenterOf(missed.below()), Direction.UP, missed.below(), false)));
+            BlockSnapshot snapshot = BlockSnapshot.create(scene.level.dimension(), scene.level, placed);
+            NeoForge.EVENT_BUS.post(new PlayerInteractEvent.RightClickBlock(placer, InteractionHand.OFF_HAND,
+                    placed.below(), new BlockHitResult(Vec3.atCenterOf(placed.below()), Direction.UP, placed.below(), false)));
+            scene.level.setBlockAndUpdate(placed, Blocks.COBBLESTONE.defaultBlockState());
+            scene.check(!EventHooks.onBlockPlace(placer, snapshot, Direction.UP), "Placement fixture was cancelled");
+            BnrwkEvents.onServerTick(new ServerTickEvent.Post(() -> true, scene.level.getServer()));
+            List<ClockBombEntity> moved = scene.level.getEntitiesOfClass(ClockBombEntity.class, new AABB(placed).inflate(1.5));
+            scene.extras.addAll(moved);
+            scene.check(moved.isEmpty() && ArmedItems.isArmed(placer.getMainHandItem()),
+                    "The other hand's block took the pins of an armed use that placed nothing");
+        }
+        finally {
+            scene.level.setBlockAndUpdate(placed, before);
+        }
+        helper.runAfterDelay(3, () -> {
+            scene.check(!BnrwkEvents.pendingPlacement(idle.getUUID()), "An armed use that placed nothing kept its record");
+            helper.succeed();
+        });
+    }
+
+    // Plant and Smoke Bomb trace from the Stand's eye: what that ray crosses is found wherever the user stands.
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_r775_minor", timeoutTicks = 20)
+    public static void aRayFromAwayFromTheUserFindsWhatItCrosses(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 18);
+        Cow cow = scene.cow(4, 0, 2.5);
+        Vec3 start = scene.origin.add(4, 1, 0);
+        BombUtil.Touch touch = BombUtil.touch(scene.level, scene.user, start, new Vec3(0, 0, 1), BnrwkAbility.PLANT_REACH);
+        scene.check(touch != null && touch.entity() == cow,
+                "A ray 4 blocks beside the user passed through a cow and found " + (touch == null ? "nothing" : touch.entity()));
+        helper.succeed();
+    }
+
+    // The blast bypasses the cooldown of a hit before it; when the blast itself is refused, that cooldown stays.
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_r775_minor", timeoutTicks = 20)
+    public static void aRefusedBlastLeavesTheCooldownOfTheHitBefore(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 30);
+        Cow refusing = scene.cow(-1.5, 0, 4);
+        Cow open = scene.cow(1.5, 0, 4);
+        refusing.setInvulnerable(true);
+        refusing.invulnerableTime = 15;
+        open.invulnerableTime = 15;
+        float health = open.getHealth();
+        BombUtil.detonate(scene.level, scene.origin.add(0, 0.7, 4), 3.0F, 2.0F, scene.user, null, true);
+        scene.check(refusing.invulnerableTime == 15,
+                "A blast the cow refused took away the cooldown of the hit before it: " + refusing.invulnerableTime);
+        scene.check(open.getHealth() < health, "The blast no longer passes the cooldown of an earlier hit");
+        helper.succeed();
+    }
+
+    // A thrown pin tests for a hit along the step it then takes, drag and gravity included: 3 blocks a tick, its feet
+    // 0.02 above the cow's hit margin, it sinks into the margin right over the cow.
+    @GameTest(template = "empty", templateNamespace = BnrwkAddon.MOD_ID, batch = "bnrwk_r775_minor", timeoutTicks = 20)
+    public static void aThrownPinHitsWhatItsOwnStepCrosses(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 42);
+        Cow cow = scene.cow(0, 0, 4);
+        double top = cow.getBoundingBox().inflate(0.3).maxY;
+        ClockBombEntity pin = new ClockBombEntity(scene.level);
+        pin.setOwner(scene.user);
+        pin.configure(1.0F, 1.0F, 200, false);
+        pin.moveTo(cow.getX() - 1.485, top + 0.02, cow.getZ());
+        pin.launch(new Vec3(3.0, 0, 0));
+        scene.check(scene.level.addFreshEntity(pin), "Could not add the pin");
+        pin.tick();
+        scene.check(pin.isAttachedTo(cow), "A pin whose step crossed the cow flew past it, now at "
+                + pin.position().subtract(cow.position()) + ", state " + pin.getState());
+        helper.succeed();
+    }
+
+    private static CompoundTag storedPin(Scene scene, long uid, long detonate, PinPause pause) {
+        CompoundTag pin = new CompoundTag();
+        pin.putLong("Detonate", detonate);
+        pin.putFloat("Damage", 1.0F);
+        pin.putFloat("Radius", 1.0F);
+        pin.putUUID("Owner", scene.user.getUUID());
+        pin.putLong("Uid", uid);
+        if (pause != null) pause.save(pin);
+        return pin;
     }
 
     // King Crimson's Epitaph room summons again, for the copy of a user (EntitySimulations), the Stand its body has had out
@@ -666,6 +1215,10 @@ public final class BnrwkGameTests {
         boolean closed;
 
         Scene(GameTestHelper helper, int height) {
+            this(helper, height, 4);
+        }
+
+        Scene(GameTestHelper helper, int height, int resolve) {
             this.helper = helper;
             level = helper.getLevel();
             BlockPos base = helper.absolutePos(BlockPos.ZERO);
@@ -676,9 +1229,9 @@ public final class BnrwkGameTests {
             power = PowerClass.STAND.attachGet(user);
             var type = BnrwkAddon.STAND.get();
             check(StandPowerTransitions.insert(power, new StandInstance(type)).applied(), "Could not grant registered Stand");
-            power.setResolveLevel(4);
+            power.setResolveLevel(resolve);
             for (Move move : Move.values()) {
-                if (move.resolve > 0) {
+                if (move.resolve > 0 && move.resolve <= resolve) {
                     UNLOCKS.forceUnlock(power, move.id);
                 }
             }

@@ -7,7 +7,7 @@ import net.minecraft.network.chat.Component;
 /**
  * Heaven's size as the user sets it before he casts (ADDENDUM-60): "max", which follows his limit as he absorbs more of
  * the Saint's Corpse, or a fixed radius of at least the server's minimum (realmRadiusMin). The server keeps the setting
- * and sends it back with his limit, the parts behind it and the minimum (rotp_twoh:realm_radius, its fourth field); the
+ * and sends it back with his limit and the minimum (rotp_twoh:realm_radius); the
  * World tab's slider shows it. Its positions run from the minimum up to the limit, then "max" at the
  * right end. A drag is sent when it is let go, a turn of the wheel once the wheel has rested; what he chose is shown
  * until the server answers with it, or for {@link #ANSWER_MILLIS} at most. Nothing is shown before the server's first
@@ -24,8 +24,8 @@ public final class RealmSize {
     public static final long ANSWER_MILLIS = 3000;
     private static final int NONE = Integer.MIN_VALUE;
 
-    /** What the server last sent: his setting, his limit in blocks, the parts he has absorbed, the least he may set. */
-    public record Synced(int setting, int cap, int parts, int min) {}
+    /** What the server last sent: his setting, his limit in blocks, the least he may set. */
+    public record Synced(int setting, int cap, int min) {}
 
     @Nullable
     private static Synced synced;
@@ -38,11 +38,11 @@ public final class RealmSize {
     private RealmSize() {}
 
     /**
-     * The server's word: his setting (-1 for max) as the server keeps it, his limit as the server computes it, his
-     * parts, and the least radius he may set.
+     * The server's word: his setting (-1 for max) as the server keeps it, his limit as the server computes it, and the
+     * least radius he may set.
      */
-    public static void accept(int setting, int cap, int parts, int min) {
-        synced = new Synced(setting < 0 ? MAX : setting, Math.max(1, cap), parts, Math.max(1, min));
+    public static void accept(int setting, int cap, int min) {
+        synced = new Synced(setting < 0 ? MAX : setting, Math.max(1, cap), Math.max(1, min));
         if (!unsent && chosen == synced.setting()) {
             chosen = NONE;
         }
@@ -154,17 +154,5 @@ public final class RealmSize {
     public static Component label(int setting) {
         return setting == MAX ? Component.translatable("gui.rotp_twoh.world.realm_size.max")
                 : Component.translatable("gui.rotp_twoh.world.realm_size.blocks", setting);
-    }
-
-    /**
-     * The line under it: the limit and the parts absorbed, or the limit alone where the server has no Saint's Corpse
-     * (all ten count there, which names no part he holds).
-     */
-    public static Component capLine(int cap, int parts, boolean corpse) {
-        if (!corpse || parts < 0) {
-            return Component.translatable("gui.rotp_twoh.world.realm_size.cap.plain", cap);
-        }
-        return Component.translatable(parts == 1 ? "gui.rotp_twoh.world.realm_size.cap.one"
-                : "gui.rotp_twoh.world.realm_size.cap", cap, parts);
     }
 }

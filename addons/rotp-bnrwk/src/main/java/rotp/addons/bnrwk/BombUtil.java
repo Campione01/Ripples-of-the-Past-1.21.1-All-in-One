@@ -1,5 +1,6 @@
 package rotp.addons.bnrwk;
 
+import java.util.IdentityHashMap;
 import java.util.Optional;
 
 import javax.annotation.Nullable;
@@ -15,6 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
@@ -34,6 +36,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.bnrwk.entity.ClockBombEntity;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -43,6 +47,8 @@ import rotp.core.util.functions.JojoModUtil;
 public final class BombUtil {
     public static final int MAX_PLANTED_BOMBS = 8;
     public static final String STORED_TAG = "BnrwkPins";
+    /** In a pin's record while its fuse is held: the ticks left on it. */
+    public static final String HELD_FUSE_TAG = "Frozen";
     public static final ResourceKey<DamageType> BOMB_DAMAGE =
             ResourceKey.create(Registries.DAMAGE_TYPE, BnrwkAddon.id("bnrwk_bomb"));
     public static final ResourceKey<DamageType> STAND_BOMB_DAMAGE =
@@ -61,92 +67,93 @@ public final class BombUtil {
         return entity instanceof ItemEntity item && isProtected(item.getItem());
     }
 
-    public record Touch(Vec3 pos, Direction face, @Nullable Entity entity) {}
+    public record Touch(Vec3 pos, Direction face, @Nullable Entity entity, @Nullable InteractionHand hand) {}
+
+    private enum TraceMode { TOUCH, PLANT, ENTITY }
 
     @Nullable
     public static Touch touch(Level level, LivingEntity user, Vec3 start, Vec3 look, double range) {
-        Vec3 end = start.add(look.scale(range));
-        BlockHitResult blockHit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.ANY, user));
-        double bestSqr = range * range;
-        boolean blockCloser = blockHit.getType() != HitResult.Type.MISS;
-        if (blockCloser) {
-            bestSqr = start.distanceToSqr(blockHit.getLocation());
-        }
-        Entity bestEntity = null;
-        Vec3 bestEntityPos = null;
-        AABB search = user.getBoundingBox().expandTowards(look.scale(range)).inflate(1.5);
-        for (Entity e : level.getEntities(user, search, ex -> isTouchable(ex, user))) {
-            AABB box = e.getBoundingBox().inflate(0.2);
-            Optional<Vec3> clip = box.clip(start, end);
-            if (box.contains(start)) {
-                clip = Optional.of(start);
-            }
-            if (clip.isPresent()) {
-                double d = start.distanceToSqr(clip.get());
-                if (d <= bestSqr) {
-                    bestSqr = d;
-                    bestEntity = e;
-                    bestEntityPos = clip.get();
-                    blockCloser = false;
-                }
-            }
-        }
-        if (bestEntity != null) {
-            return new Touch(bestEntityPos, faceFromEntityHit(bestEntity, bestEntityPos), bestEntity);
-        }
-        if (blockCloser) {
-            Direction face = blockHit.getDirection();
-            Vec3 p = blockHit.getLocation().add(face.getStepX() * 0.04, face.getStepY() * 0.04, face.getStepZ() * 0.04);
-            return new Touch(p, face, null);
-        }
-        return null;
+        return trace(level, user, start, look, range, TraceMode.TOUCH, false);
     }
 
-    /**
-     * The direction from the Stand's eye to what the user's crosshair touches. 1.16 cast the Stand's ray along the
-     * user's look itself, which from the Stand's place beside and behind the user passes a cow-wide target the crosshair
-     * is on; with nothing under the crosshair the donor's direction stays.
-     */
-    public static Vec3 aimFromStand(Level level, LivingEntity user, Vec3 standEye, double range) {
-        Vec3 userEye = user.getEyePosition(1.0F);
-        Vec3 look = user.getViewVector(1.0F);
-        Touch aimed = touch(level, user, userEye, look, range + standEye.distanceTo(userEye));
-        if (aimed == null) {
-            return look;
+    @Nullable
+    public static Touch touchEntity(Level level, LivingEntity user, Vec3 start, Vec3 look, double range) {
+        return touchEntity(level, user, start, look, range, true);
+    }
+
+    @Nullable
+    static Touch touchEntity(Level level, LivingEntity user, Vec3 start, Vec3 look, double range, boolean hands) {
+        return trace(level, user, start, look, range, TraceMode.ENTITY, hands);
+    }
+
+    /** Plant Bomb must reach the same exposed grip from the Stand's eye as from the user's crosshair. */
+    @Nullable
+    static Touch plantTarget(Level level, LivingEntity user, Vec3 standEye, double range, boolean hands) {
+        Vec3 eye = user.getEyePosition(1);
+        Vec3 look = user.getViewVector(1);
+        Touch aimed = trace(level, user, eye, look, range + standEye.distanceTo(eye), TraceMode.PLANT, hands);
+        if (aimed != null && aimed.hand() != null) {
+            Vec3 grip = HeldItemTouch.grip((LivingEntity) aimed.entity(), aimed.hand());
+            Touch reached = trace(level, user, standEye, grip.subtract(standEye).normalize(), range, TraceMode.PLANT, true);
+            return reached != null && reached.entity() == aimed.entity() && reached.hand() == aimed.hand()
+                    ? reached : null;
         }
+        Vec3 point = aimed == null ? null : aimed.pos();
+        return trace(level, user, standEye, direction(standEye, look, point), range, TraceMode.PLANT, false);
+    }
+
+    /** Smoke Bomb keeps the original center correction for a Stand beside its user. */
+    public static Vec3 aimFromStand(Level level, LivingEntity user, Vec3 standEye, double range) {
+        Vec3 eye = user.getEyePosition(1);
+        Vec3 look = user.getViewVector(1);
+        Touch aimed = touch(level, user, eye, look, range + standEye.distanceTo(eye));
+        if (aimed == null) return look;
         Vec3 point = aimed.entity() != null ? aimed.entity().getBoundingBox().getCenter() : aimed.pos();
+        return direction(standEye, look, point);
+    }
+
+    private static Vec3 direction(Vec3 standEye, Vec3 look, @Nullable Vec3 point) {
+        if (point == null) return look;
         Vec3 dir = point.subtract(standEye);
         return dir.lengthSqr() < 1.0E-6 ? look : dir.normalize();
     }
 
     @Nullable
-    public static Touch touchEntity(Level level, LivingEntity user, Vec3 start, Vec3 look, double range) {
+    private static Touch trace(Level level, LivingEntity user, Vec3 start, Vec3 look, double range,
+            TraceMode mode, boolean hands) {
+        boolean entityOnly = mode == TraceMode.ENTITY;
         Vec3 end = start.add(look.scale(range));
-        BlockHitResult blockHit = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user));
-        double limitSqr = range * range;
-        if (blockHit.getType() != HitResult.Type.MISS) {
-            limitSqr = start.distanceToSqr(blockHit.getLocation());
-        }
-        Entity best = null;
-        double bestSqr = limitSqr;
-        AABB search = user.getBoundingBox().expandTowards(look.scale(range)).inflate(2.0);
-        for (Entity e : level.getEntities(user, search, en -> isTouchable(en, user))) {
-            AABB box = e.getBoundingBox().inflate(0.35);
-            Optional<Vec3> clip = box.contains(start) ? Optional.of(start) : box.clip(start, end);
-            if (clip.isPresent()) {
-                double d = start.distanceToSqr(clip.get());
-                if (d <= bestSqr) {
-                    bestSqr = d;
-                    best = e;
-                }
+        BlockHitResult block = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER,
+                entityOnly ? ClipContext.Fluid.NONE : ClipContext.Fluid.ANY, user));
+        boolean blocked = block.getType() != HitResult.Type.MISS;
+        Vec3 visibleEnd = blocked ? block.getLocation() : end;
+        double bestSqr = start.distanceToSqr(visibleEnd);
+        Touch best = null;
+        // around the ray itself: Plant and Smoke Bomb trace from the Stand's eye, not the user's
+        AABB search = new AABB(start, end).inflate(entityOnly ? 2.0 : 1.5);
+        for (Entity target : level.getEntities(user, search, e -> isTouchable(e, user))) {
+            // The donor's padded box assists body aim. It must not hide a hand or count as touching an item.
+            Touch held = hands && target instanceof LivingEntity living
+                    ? HeldItemTouch.clip(living, start, visibleEnd) : null;
+            AABB box = target.getBoundingBox().inflate(entityOnly ? 0.35 : 0.2);
+            Vec3 hit = held != null ? held.pos() : box.contains(start) ? start : box.clip(start, end).orElse(null);
+            if (hit == null || start.distanceToSqr(hit) > bestSqr) continue;
+            bestSqr = start.distanceToSqr(hit);
+            if (held != null) {
+                best = held;
+            } else {
+                Vec3 point = switch (mode) {
+                    case TOUCH -> hit;
+                    case PLANT -> target.getBoundingBox().clip(start, visibleEnd).orElse(hit);
+                    case ENTITY -> target.getBoundingBox().clip(start, end).orElse(target.getBoundingBox().getCenter());
+                };
+                best = new Touch(point, faceFromEntityHit(target, point), target, null);
             }
         }
-        if (best == null) {
-            return null;
-        }
-        Vec3 onBody = best.getBoundingBox().clip(start, end)
-                .orElse(best.position().add(0, best.getBbHeight() * 0.5, 0));
-        return new Touch(onBody, faceFromEntityHit(best, onBody), best);
+        if (best != null || entityOnly || !blocked) return best;
+        Direction face = block.getDirection();
+        Vec3 p = block.getLocation().add(face.getStepX() * 0.04, face.getStepY() * 0.04, face.getStepZ() * 0.04);
+        return new Touch(p, face, null, null);
     }
 
     private static boolean isTouchable(Entity e, LivingEntity user) {
@@ -197,29 +204,37 @@ public final class BombUtil {
 
         DamageSource source = createDamageSource(level, owner);
         AABB area = new AABB(pos, pos).inflate(radius);
-        for (Entity e : level.getEntities(bomb, area, entity -> entity.isAlive() && !entity.isSpectator())) {
-            if (e instanceof ClockBombEntity || e instanceof Projectile) {
-                continue;
-            }
-            if (owner != null && (e == owner || e instanceof StandEntity stand && stand.getUser() == owner)) {
-                continue;
-            }
-            Vec3 center = e.position().add(0, e.getBbHeight() * 0.5, 0);
+        record Exposure(Vec3 center, double dist, float seen) {}
+        var exposures = new IdentityHashMap<Entity, Exposure>();
+        for (var hit : TargetContacts.partContacts(level, area, pos, (contact, body) -> {
+            if (body == bomb || !body.isAlive() || body.isSpectator()
+                    || body instanceof ClockBombEntity || body instanceof Projectile) return false;
+            if (owner != null && (body == owner || body instanceof StandEntity stand && stand.getUser() == owner)) return false;
+            Vec3 center = contact.position().add(0, contact.getBbHeight() * 0.5, 0);
             double dist = center.distanceTo(pos) / radius;
-            if (dist > 1.0) {
-                continue;
-            }
-            float seen = Explosion.getSeenPercent(pos, e);
-            if (seen <= 0.0F) {
-                continue;
-            }
+            if (dist > 1.0) return false;
+            float seen = Explosion.getSeenPercent(pos, contact);
+            if (seen <= 0.0F) return false;
+            exposures.put(contact, new Exposure(center, dist, seen));
+            return true;
+        })) {
+            Entity e = hit.owner();
+            Exposure exposure = exposures.get(hit.contact());
+            Vec3 center = exposure.center();
+            double dist = exposure.dist();
+            float seen = exposure.seen();
             float amount = damage * (float) (1.0 - dist * 0.5) * (0.4F + 0.6F * seen);
+            int cooldown = e.invulnerableTime;
             if (e instanceof LivingEntity) {
                 e.invulnerableTime = 0;
             }
             // 1.16 hit a player a second time with armor bypass when the first hurt failed; one native hurt
             // keeps PvP, team and other mods' refusals intact
-            boolean hurt = e.hurt(e instanceof Player ? playerDamageSource(level, owner) : source, amount);
+            boolean hurt = hit.contact().hurt(e instanceof Player ? playerDamageSource(level, owner) : source, amount);
+            if (!hurt && e.invulnerableTime == 0) {
+                // a refused blast leaves the cooldown of the hit before it; a shield's block set its own
+                e.invulnerableTime = cooldown;
+            }
             if (hurt && e instanceof LivingEntity) {
                 Vec3 dir = center.subtract(pos);
                 dir = dir.lengthSqr() < 1.0E-4 ? new Vec3(0, 1, 0) : dir.normalize();
@@ -242,7 +257,10 @@ public final class BombUtil {
                 }
                 float hardness = state.getDestroySpeed(level, p);
                 if (hardness >= 0.0F && hardness <= 0.8F && mayBreak(level, p, state, owner)) {
-                    level.destroyBlock(p.immutable(), true);
+                    BlockPos block = p.immutable();
+                    if (StandBlockBreaking.hit(level, block, owner)) {
+                        level.destroyBlock(block, true);
+                    }
                 }
             }
         }

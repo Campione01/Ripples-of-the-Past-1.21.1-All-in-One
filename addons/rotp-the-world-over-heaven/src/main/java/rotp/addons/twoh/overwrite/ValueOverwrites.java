@@ -7,6 +7,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -29,6 +30,11 @@ import static rotp.addons.twoh.TheWorldOverHeavenAddon.id;
 /** Absolute living values use the same native setters and event flows as ordinary gameplay. */
 public final class ValueOverwrites {
     public static final ResourceKey<DamageType> HARM_DAMAGE = ResourceKey.create(Registries.DAMAGE_TYPE, id("harm"));
+    private static final double FIRE_DAMAGE_PER_SECOND = 1;
+    /** Frozen ticks thaw two at a time and hurt for one point in every forty. */
+    private static final double FREEZE_DAMAGE_PER_SECOND = 0.25;
+    /** Points of health between what was written and what is there that are only the rounding of floats. */
+    public static final float HEALTH_TOLERANCE = 1.0E-3F;
 
     private ValueOverwrites() {}
 
@@ -48,7 +54,7 @@ public final class ValueOverwrites {
             case ATTR_SET -> {
                 var instance = attribute(target, definition.resolvedOption(option));
                 yield instance != null && Double.isFinite(RegistryAttributes.currentValue(instance))
-                        && Double.isFinite(desired(instance, definition, definition.resolvedOption(option), magnitude));
+                        && Double.isFinite(desired(instance, definition, magnitude));
             }
             case SET_FOOD -> target instanceof Player && magnitude == Math.rint(magnitude) && magnitude <= 20;
             case SET_SATURATION -> target instanceof Player && magnitude <= 20;
@@ -58,7 +64,7 @@ public final class ValueOverwrites {
             case SET_AIR -> magnitude == Math.rint(magnitude);
             case SET_FIRE, SET_FREEZE -> {
                 double requested = magnitude * 20;
-                yield requested <= Integer.MAX_VALUE
+                yield !immune(target, definition, magnitude) && requested <= Integer.MAX_VALUE
                         && Math.abs(requested - Math.rint(requested)) <= Math.max(1e-9, Math.ulp(requested));
             }
             case SET_ABSORPTION -> true;
@@ -66,23 +72,34 @@ public final class ValueOverwrites {
         };
     }
 
-    public static boolean beneficial(LivingEntity target, OverwriteOperationDefinition definition, String option,
-                                     double magnitude) {
+    /** Whether this fire or frost would do nothing to the target; putting either out always works. */
+    static boolean immune(LivingEntity target, OverwriteOperationDefinition definition, double magnitude) {
+        return magnitude > 0 && switch (definition.handler()) {
+            case SET_FIRE -> target.fireImmune();
+            case SET_FREEZE -> !target.canFreeze();
+            default -> false;
+        };
+    }
+
+    /** False only for a value the target has already. */
+    static boolean changes(LivingEntity target, OverwriteOperationDefinition definition, String option, double magnitude) {
+        return !valid(target, definition, option, magnitude)
+                || difference(target, definition, definition.resolvedOption(option), magnitude) != 0;
+    }
+
+    /** Whether the write is good for the being as it is now; {@code own}: it writes on itself. */
+    static boolean beneficial(LivingEntity target, OverwriteOperationDefinition definition, String option,
+                              double magnitude, boolean own) {
         String chosen = definition.resolvedOption(option);
         if (definition.beneficial() != Beneficial.BY_SIGN) {
             return definition.isBeneficial(magnitude, chosen);
         }
+        if (AttributeWrites.handles(definition.handler())) {
+            return AttributeWrites.beneficial(target, definition, chosen, magnitude, own);
+        }
         return switch (definition.handler()) {
-            case SET_HEALTH -> health(target, magnitude) >= target.getHealth();
-            case ATTR_SET -> {
-                var instance = attribute(target, chosen);
-                var absolute = OverwriteDefinitions.current().operation(id("attr_set"));
-                int direction = absolute == null || definition.attributeInput() == RegistryAttributes.Input.VALUE
-                        ? definition.attributeGoodDirection(chosen)
-                        : absolute.attributeGoodDirection(chosen);
-                yield instance != null && direction != 0
-                        && Math.signum(desired(instance, definition, chosen, magnitude) - RegistryAttributes.currentValue(instance)) == direction;
-            }
+            case SET_HEALTH -> !takesHealth(target, magnitude);
+            case SET_ABSORPTION -> absorption(target, magnitude) >= target.getAbsorptionAmount();
             case SET_FOOD -> target instanceof Player player && magnitude >= player.getFoodData().getFoodLevel();
             case SET_SATURATION -> target instanceof Player player
                     && (float) magnitude >= player.getFoodData().getSaturationLevel();
@@ -91,28 +108,37 @@ public final class ValueOverwrites {
         };
     }
 
-    public static Price price(LivingEntity target, OverwriteOperationDefinition definition, String option,
-                              double magnitude, OverwriteCost cost, LivingKind kind, double realmFactor,
+    static boolean takesHealth(LivingEntity target, double magnitude) {
+        return health(target, magnitude) < target.getHealth();
+    }
+
+    /** The price for {@code author}; {@code bound} for a write that ends with his Heaven. Free where nothing would change. */
+    public static Price price(ServerPlayer author, boolean bound, LivingEntity target, OverwriteOperationDefinition definition,
+                              String option, double magnitude, OverwriteCost cost, LivingKind kind, double realmFactor,
                               double multiplier) {
         String chosen = definition.resolvedOption(option);
+        if (AttributeWrites.handles(definition.handler())) {
+            if (!AttributeWrites.changes(target, definition, chosen, magnitude, bound)) return Price.FREE;
+            // An undo does not end with his Heaven, so it has no Heaven's price either.
+            boolean undoes = AttributeWrites.undoes(target, definition, chosen, magnitude);
+            double own = definition.optionBaseCost(chosen);
+            double souls = AttributePrice.of(new AttributePrice.Terms(author.getUUID(), bound && !undoes), target, definition,
+                    chosen, magnitude, cost, kind);
+            return undoes && souls == 0 ? Price.FREE
+                    : cost.price(own, own == 0 ? 0 : souls / own, 1, 1, false, undoes ? 1 : realmFactor, multiplier);
+        }
         double delta = difference(target, definition, chosen, magnitude);
         if (delta == 0) {
             return Price.FREE;
         }
-        double factor = cost.livingFactor(kind, target.getMaxHealth(), beneficial(target, definition, chosen, magnitude));
+        double factor = cost.livingFactor(kind, target.getMaxHealth(),
+                beneficial(target, definition, chosen, magnitude, author == target));
         double base = definition.baseCost();
         double units = Math.abs(delta);
         switch (definition.handler()) {
-            case SET_HEALTH -> factor = delta > 0 ? 1 : factor;
-            case ATTR_SET -> {
-                var instance = attribute(target, chosen);
-                units = switch (definition.attributeInput()) {
-                    case PERCENT -> OverwriteCost.magnitudeFactor(magnitude, definition.magnitude().reference(),
-                            definition.magnitude().exponent());
-                    case TOGGLE -> 1;
-                    case VALUE -> units / (definition.magnitude().reference()
-                            * Math.max(Math.abs(RegistryAttributes.currentValue(instance)), 1));
-                };
+            case SET_HEALTH -> {
+                if (delta < 0) return cost.harmLiving(kind, units, target.getMaxHealth(), realmFactor, multiplier);
+                factor = 1;
             }
             case SET_ABSORPTION -> factor = 1;
             case SET_FOOD, SET_SATURATION -> {
@@ -140,7 +166,9 @@ public final class ValueOverwrites {
                     units = 1;
                 }
                 else {
-                    units = ticks(magnitude) / 20.0;
+                    boolean fire = definition.handler() == OverwriteOperationDefinition.Handler.SET_FIRE;
+                    double points = ticks(magnitude) / 20.0 * (fire ? FIRE_DAMAGE_PER_SECOND : FREEZE_DAMAGE_PER_SECOND);
+                    return cost.harmLiving(kind, points, target.getMaxHealth(), realmFactor, multiplier);
                 }
             }
             default -> throw new IllegalArgumentException("Not a value operation: " + definition.handler());
@@ -196,31 +224,25 @@ public final class ValueOverwrites {
         };
     }
 
-    public static List<ModifierSpec> modifiers(LivingEntity target, String option, double magnitude) {
-        return modifiers(target, null, option, magnitude);
+    static List<ModifierSpec> modifiers(LivingEntity target, OverwriteOperationDefinition definition, String option,
+            double magnitude) {
+        var instance = attribute(target, option);
+        return instance == null ? List.of()
+                : modifiers(RegistryAttributes.baseline(instance), ResourceLocation.parse(option), desired(instance, definition, magnitude));
     }
 
-    public static List<ModifierSpec> modifiers(LivingEntity target, @Nullable OverwriteOperationDefinition definition,
-            String option, double magnitude) {
-        var instance = attribute(target, option);
-        if (instance == null) {
-            return List.of();
-        }
-        double desired = definition == null ? attrValue(instance, magnitude) : desired(instance, definition, option, magnitude);
-        if (desired == RegistryAttributes.currentValue(instance)) return List.of();
-        ResourceLocation attribute = ResourceLocation.parse(option);
+    /** The one modifier that brings this natural state of the attribute to {@code desired}; empty where none can. */
+    static List<ModifierSpec> modifiers(AttributeInstance probe, ResourceLocation attribute, double desired) {
         ResourceLocation modifier = modifierId(attribute);
-        double base = RegistryAttributes.baseValue(instance);
-        for (var other : instance.getModifiers(AttributeModifier.Operation.ADD_VALUE).values()) {
-            if (!modifier.equals(other.id())) {
-                base += other.amount();
-            }
+        double base = RegistryAttributes.baseValue(probe);
+        for (var other : probe.getModifiers(AttributeModifier.Operation.ADD_VALUE).values()) {
+            base += other.amount();
         }
         double factor = 1;
-        for (var other : instance.getModifiers(AttributeModifier.Operation.ADD_MULTIPLIED_BASE).values()) {
+        for (var other : probe.getModifiers(AttributeModifier.Operation.ADD_MULTIPLIED_BASE).values()) {
             factor += other.amount();
         }
-        for (var other : instance.getModifiers(AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL).values()) {
+        for (var other : probe.getModifiers(AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL).values()) {
             factor *= 1 + other.amount();
         }
         double amount = desired / factor - base;
@@ -228,10 +250,6 @@ public final class ValueOverwrites {
             return List.of();
         }
 
-        // Calculate and check the one additive modifier without applying it to the entity.
-        var probe = new AttributeInstance(instance.getAttribute(), ignored -> {});
-        probe.replaceFrom(instance);
-        probe.removeModifier(modifier);
         var operation = AttributeModifier.Operation.ADD_VALUE;
         probe.addOrUpdateTransientModifier(new AttributeModifier(modifier, amount, operation));
         double actual = RegistryAttributes.currentValue(probe);
@@ -247,7 +265,7 @@ public final class ValueOverwrites {
     }
 
     public static ResourceLocation modifierId(ResourceLocation attribute) {
-        return id("ow/attr/" + attribute.getNamespace() + "/" + attribute.getPath());
+        return RegistryAttributes.modifierId("attr/" + attribute.getNamespace() + "/" + attribute.getPath());
     }
 
     private static boolean canWriteHealth(LivingEntity target, float desired) {
@@ -262,8 +280,7 @@ public final class ValueOverwrites {
                 || target instanceof WitherBoss wither && wither.getInvulnerableTicks() > 0) {
             return false;
         }
-        if (target instanceof ServerPlayer player
-                && (player.isChangingDimension() || !player.serverLevel().getServer().isPvpAllowed())) {
+        if (target instanceof ServerPlayer player && player.isChangingDimension()) {
             return false;
         }
         if (target instanceof EnderDragon dragon) {
@@ -278,20 +295,18 @@ public final class ValueOverwrites {
         float before = target.getHealth();
         if (desired > before) {
             target.heal(desired - before);
-            return target.getHealth() == desired;
+            return target.getHealth() > before;
         }
-        var type = target.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE)
-                .getHolderOrThrow(TwohSoulEnergy.OVERWRITE_DAMAGE);
-        var source = new DamageSource(type, author);
+        // No attacker for one's own health: with PvP off the game refuses every hit a player causes, on himself too.
+        var hit = new WrittenHit(target, TwohSoulEnergy.OVERWRITE_DAMAGE, author, author == target ? null : author);
         float amount = before - desired;
         float formerAbsorption = target.getAbsorptionAmount();
         target.setAbsorptionAmount(0);
         try {
-            boolean hurt = target instanceof EnderDragon dragon
-                    ? dragon.hurt(dragon.head, source, amount)
-                    : target.hurt(source, amount);
-            // For a lethal write the native damage path may save the victim with a totem or undying.
-            return hurt && (desired == 0 || target.getHealth() == desired);
+            if (target instanceof EnderDragon dragon) dragon.hurt(dragon.head, hit, amount);
+            else target.hurt(hit, amount);
+            // A rescue from death may leave more health than there was before.
+            return hit.deadly || target.getHealth() < before;
         }
         finally {
             if (target.isAlive() && target.getAbsorptionAmount() == 0 && formerAbsorption > 0) {
@@ -300,15 +315,40 @@ public final class ValueOverwrites {
         }
     }
 
+    /**
+     * How much of a health write that changed something has really come, from 0 to 1: a power of the target's own may
+     * hold it back. One that was deadly is whole, also when a totem, undying or the like then kept the target alive.
+     */
+    public static double healthWritten(LivingEntity target, float before, double magnitude) {
+        float desired = health(target, magnitude);
+        return desired == 0 && wasDeadly(target.getLastDamageSource())
+                || Math.abs(target.getHealth() - desired) < HEALTH_TOLERANCE ? 1
+                : Math.clamp((target.getHealth() - before) / (double) (desired - before), 0, 1);
+    }
+
+    /** Notes that this hit took the target's last health, whatever may keep it alive after that. */
+    static void deadly(DamageSource source) {
+        if (source instanceof WrittenHit hit) hit.deadly = true;
+    }
+
+    static boolean wasDeadly(@Nullable DamageSource source) {
+        return source instanceof WrittenHit hit && hit.deadly;
+    }
+
+    /** The hit of one health write or one harm. */
+    static final class WrittenHit extends DamageSource {
+        private boolean deadly;
+
+        /** @param attacker null when the hit is to count as nobody's attack */
+        WrittenHit(LivingEntity target, ResourceKey<DamageType> type, ServerPlayer author, @Nullable Entity attacker) {
+            super(target.registryAccess().registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(type), author, attacker);
+        }
+    }
+
     private static double difference(LivingEntity target, OverwriteOperationDefinition definition, String option,
                                      double magnitude) {
         return switch (definition.handler()) {
             case SET_HEALTH -> (double) health(target, magnitude) - target.getHealth();
-            case ATTR_SET -> {
-                var instance = attribute(target, option);
-                yield instance == null ? 0 : desired(instance, definition, option, magnitude)
-                        - RegistryAttributes.currentValue(instance);
-            }
             case SET_ABSORPTION -> (double) absorption(target, magnitude) - target.getAbsorptionAmount();
             case SET_FOOD -> target instanceof Player player ? magnitude - player.getFoodData().getFoodLevel() : 0;
             case SET_SATURATION -> target instanceof Player player
@@ -316,7 +356,8 @@ public final class ValueOverwrites {
             case SET_AIR -> (double) air(target, magnitude) - target.getAirSupply();
             case SET_XP -> target instanceof Player player ? (double) experienceLevel(player, magnitude)
                     - player.experienceLevel : 0;
-            case SET_FIRE -> (double) ticks(magnitude) - target.getRemainingFireTicks();
+            // Below zero counts the ticks it can still stand in fire.
+            case SET_FIRE -> (double) ticks(magnitude) - Math.max(0, target.getRemainingFireTicks());
             case SET_FREEZE -> (double) ticks(magnitude) - target.getTicksFrozen();
             default -> 0;
         };
@@ -344,13 +385,8 @@ public final class ValueOverwrites {
         return id == null ? null : BuiltInRegistries.ATTRIBUTE.getHolder(id).map(target::getAttribute).orElse(null);
     }
 
-    private static double attrValue(AttributeInstance instance, double magnitude) {
-        return instance.getAttribute().value().sanitizeValue(magnitude);
-    }
-
-    private static double desired(AttributeInstance instance, OverwriteOperationDefinition definition, String option,
-            double magnitude) {
-        return RegistryAttributes.desired(instance, ResourceLocation.parse(option), definition.attributeInput(), magnitude);
+    private static double desired(AttributeInstance instance, OverwriteOperationDefinition definition, double magnitude) {
+        return RegistryAttributes.desired(RegistryAttributes.baseline(instance), definition.attributeInput(), magnitude);
     }
 
     private static int experienceLevel(Player player, double delta) {

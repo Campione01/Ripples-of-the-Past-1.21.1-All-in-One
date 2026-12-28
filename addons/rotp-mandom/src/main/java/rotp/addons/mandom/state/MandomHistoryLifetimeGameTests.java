@@ -9,7 +9,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -24,6 +23,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.mandom.MandomAddon;
 import rotp.addons.mandom.MandomEvents;
+import rotp.core.api.history.BlockCopy;
 import rotp.core.powersystem.PowerClass;
 
 /**
@@ -199,7 +199,7 @@ public final class MandomHistoryLifetimeGameTests {
     }
 
     private static MandomRewindService.BlockPreimage preimage() {
-        return new MandomRewindService.BlockPreimage(100L, BlockPos.ZERO, new CompoundTag(), null, true);
+        return new MandomRewindService.BlockPreimage(100L, BlockCopy.of(BlockPos.ZERO, Blocks.STONE.defaultBlockState(), null));
     }
 
     /** A server and a level allocated without their constructors: the level answers getServer and dimension. */

@@ -1,5 +1,6 @@
 package rotp.addons.heavensdoor.state;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.init.ModStatusEffects;
@@ -42,6 +43,10 @@ public final class BookStateRules {
     public static final int RETURN_PAGE_NO_DECAY_TICKS = 10;
 
     private BookStateRules() {}
+
+    public static double actionRange(LivingEntity owner) {
+        return ACTION_RANGE * StandUserSize.stand(owner).reachScale();
+    }
 
     public static void addResolve(LivingEntity user, float points) {
         StandPower power = user != null ? StandPower.get(user) : null;

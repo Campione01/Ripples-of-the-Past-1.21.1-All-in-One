@@ -6,8 +6,8 @@ license="GNU GPL v3.0"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-authors="LL, LangLang, StandoByte"
-credits="The original Shadow The World and Ripples of the Past contributors"
+authors="LL, 浪浪"
+credits="The original Shadow The World and Ripples of the Past contributors; StandoByte"
 description='''${mod_description}
 
 This migration derives from RotP-影世界-1.2.0.jar. See the packaged

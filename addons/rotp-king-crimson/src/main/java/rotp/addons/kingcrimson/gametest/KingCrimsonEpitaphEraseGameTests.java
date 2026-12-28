@@ -3,8 +3,6 @@ package rotp.addons.kingcrimson.gametest;
 import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.chat.contents.TranslatableContents;
-import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -27,7 +25,7 @@ public final class KingCrimsonEpitaphEraseGameTests {
     private KingCrimsonEpitaphEraseGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 220, batch = "kc_pf4_d1b")
-    public static void immediateEndOfEmergencyEraseClosesEpitaphAndExplainsCooldown(GameTestHelper helper) {
+    public static void immediateEndOfEmergencyEraseClosesEpitaphAndCoolsDown(GameTestHelper helper) {
         KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-pf4-d1b", 4, 14, 8);
         fixture.budget(0);
         ServerPlayer user = fixture.user;
@@ -78,15 +76,9 @@ public final class KingCrimsonEpitaphEraseGameTests {
             retryAt[0] = (int) helper.getTick() + cooldown + 2;
         }));
         helper.runAfterDelay(8 + TimeStopAbility.DOUBLE_PRESS_WINDOW_TICKS + 2, () -> fixture.guarded(() -> {
-            int packets = listener.sentCount();
             fixture.rule(!fixture.base.holdErase(user).isActionSuccess && KingCrimsonEraseFixture.state(user).isIdle(),
                     "a retry during the cooldown started another erase");
             fixture.base.release(user, X);
-            fixture.rule(listener.sentSince(packets).stream().anyMatch(packet ->
-                            packet instanceof ClientboundSystemChatPacket notice && notice.overlay()
-                                    && notice.content().getContents() instanceof TranslatableContents text
-                                    && text.getKey().equals("rotp_kingcrimson.message.timeerase_cooldown")),
-                    "the cooldown refused the retry without an action-bar message");
         }));
         helper.onEachTick(() -> fixture.guarded(() -> {
             if (helper.getTick() != retryAt[0]) {

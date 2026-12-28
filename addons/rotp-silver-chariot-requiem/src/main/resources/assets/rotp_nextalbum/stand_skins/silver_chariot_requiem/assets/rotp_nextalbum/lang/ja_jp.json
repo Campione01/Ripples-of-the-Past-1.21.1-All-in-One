@@ -1,0 +1,13 @@
+{
+  "stand.rotp_nextalbum.silver_chariot_requiem": "チャリオッツ・レクイエム",
+  "entity.rotp_nextalbum.silver_chariot_requiem": "チャリオッツ・レクイエム",
+  "rotp_nextalbum.ability.chariot_requiem_punch": "打撃",
+  "rotp_nextalbum.ability.chariot_requiem_barrage": "ラッシュ",
+  "rotp_nextalbum.ability.chariot_requiem_heavy_punch": "強打撃",
+  "rotp_nextalbum.ability.chariot_requiem_finisher_punch": "フィニッシュパンチ",
+  "rotp_nextalbum.ability.chariot_requiem_block": "防御",
+  "rotp_nextalbum.ability.chariot_requiem_aura": "眠りのオーラ",
+  "rotp_nextalbum.ability.chariot_requiem_virus": "ウイルス放出",
+  "rotp_nextalbum.ability.chariot_requiem_stand_virus": "隕石ウイルス放出",
+  "rotp_nextalbum.ability.heavy_charged": "チャージ強パンチ"
+}

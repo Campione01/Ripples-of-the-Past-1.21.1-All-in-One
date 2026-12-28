@@ -34,6 +34,11 @@ final class TwohArmamentTornado {
         return user.level() != level || now >= expiresAt;
     }
 
+    /** Whether it draws in whatever stands there. */
+    boolean holds(AABB body) {
+        return body.distanceToSqr(center) <= influence * influence;
+    }
+
     boolean tick(ServerPlayer user, long now) {
         if (expired(user, now)) {
             return false;
@@ -41,7 +46,7 @@ final class TwohArmamentTornado {
         int timeLeft = (int) (expiresAt - now);
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, new AABB(center, center).inflate(influence),
                 entity -> TwohArmament.mayHit(user, entity) && !entity.getType().is(Tags.EntityTypes.BOSSES)
-                        && entity.getBoundingBox().distanceToSqr(center) <= influence * influence)) {
+                        && holds(entity.getBoundingBox()))) {
             Vec3 held = center.add(0, 1, 0);
             AABB box = target.getBoundingBox().move(held.subtract(target.position()));
             if (!level.getWorldBorder().isWithinBounds(box) || level.getBlockCollisions(target, box).iterator().hasNext()) {

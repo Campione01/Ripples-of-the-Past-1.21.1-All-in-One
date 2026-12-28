@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
@@ -21,20 +22,27 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.addons.twoh.CorpsePower;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.overwrite.revive.ReviveRecords;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -94,13 +102,13 @@ public final class MarkRelogGameTests {
                     "US2-D08: a creature loading after the login did not get its mark back, or a gone one kept it: "
                             + ids(OverwriteMarks.marks(second)));
             var records = ReviveRecords.get(helper.getLevel().getServer());
-            helper.assertTrue(records.live(second.getUUID(), cows.getFirst().getUUID()) != null,
-                    "US2-D08: a restored mark has no revival snapshot, so its death would leave no record");
+            helper.assertTrue(records.live(second.getUUID(), cows.getFirst().getUUID()) == null,
+                    "US2-D08: restoring a mark registered a revival");
             LivingEntity dying = cows.get(1);
             dying.kill();
-            helper.assertTrue(!OverwriteMarks.hasMark(second, dying) && records.deadFor(second.getUUID()).stream()
-                            .anyMatch(row -> row.identity().equals(dying.getUUID())),
-                    "US2-D08: the death of a restored mark did not become a death record");
+            helper.assertTrue(!OverwriteMarks.hasPositionHistoryMark(dying) && records.deadFor(second.getUUID()).stream()
+                            .noneMatch(row -> row.identity().equals(dying.getUUID())),
+                    "US2-D08: death kept a restored mark or created an unregistered revival");
             NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(second));
             var again = new ArrayList<UUID>();
             ListTag resaved = savedMarks(second.saveWithoutId(new CompoundTag()));
@@ -131,6 +139,162 @@ public final class MarkRelogGameTests {
                             + ids(OverwriteMarks.marks(second)));
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", batch = "twoh_us_d08_early", timeoutTicks = 200)
+    public static void earlyContactWaitsForTheFirstPartScanBeforeTrimming(GameTestHelper helper) {
+        var fixture = new Fixture(helper, "TwohRelogEarly", TwohConfig.UNLIMITED);
+        FakePlayer first = fixture.join(null);
+        List<LivingEntity> cows = fixture.markCows(first, 5);
+        NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(first));
+        CompoundTag data = first.saveWithoutId(new CompoundTag());
+        first.discard();
+        LivingEntity fresh = EntityType.COW.create(helper.getLevel());
+        fresh.setPos(helper.absolutePos(new BlockPos(1, 1, 5)).getCenter());
+        fixture.add(fresh);
+        // A held-part stage not yet republished reads as this smaller limit until the first scan.
+        TwohConfig.MAX_ENTITY_MARKS.set(3);
+        FakePlayer second = fixture.join(data);
+        NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(second));
+        helper.assertTrue(OverwriteMarks.contact(second, fresh), "The early contact was refused");
+        var expected = new ArrayList<>(uuids(cows));
+        expected.add(fresh.getUUID());
+        helper.assertTrue(ids(OverwriteMarks.marks(second)).equals(expected),
+                "A contact before the first held-part scan evicted restored marks: " + ids(OverwriteMarks.marks(second)));
+        helper.runAfterDelay(30, () -> {
+            helper.assertTrue(ids(OverwriteMarks.marks(second)).equals(List.of(cows.get(3).getUUID(),
+                            cows.get(4).getUUID(), fresh.getUUID())),
+                    "The scheduled trim did not keep the three newest, got " + ids(OverwriteMarks.marks(second)));
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = "empty", batch = "twoh_us_d08_offline")
+    public static void usD08DeathInvalidatesOfflineAndUnboundMarks(GameTestHelper helper) {
+        var fixture = new Fixture(helper, "TwohOfflineDeath", TwohConfig.UNLIMITED);
+        FakePlayer first = fixture.join(null);
+        var cows = fixture.markCows(first, 3);
+        NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(first));
+        var data = first.saveWithoutId(new CompoundTag());
+        first.discard();
+
+        // Simulate a last-known location no longer loaded when the author returns.
+        var cold = new Vec3(21_000_000, 80, 21_000_000);
+        helper.assertFalse(helper.getLevel().areEntitiesLoaded(ChunkPos.asLong(BlockPos.containing(cold))),
+                "Expected the last-known chunk to be cold");
+        var rows = savedMarks(data);
+        rows.getCompound(0).put("position", Vec3.CODEC.encodeStart(NbtOps.INSTANCE, cold).getOrThrow());
+        var late = cows.get(1);
+        var lateData = late.saveWithoutId(new CompoundTag());
+        late.remove(Entity.RemovalReason.UNLOADED_TO_CHUNK);
+        reloadOffline(first.server);
+        var dead = cows.getFirst();
+        dead.kill();
+        dead.discard();
+        reloadOffline(first.server);
+
+        FakePlayer second = fixture.join(data);
+        NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(second));
+        helper.assertTrue(!OverwriteMarks.hasPositionHistoryMark(dead) && !OverwriteMarks.forget(second, dead.getUUID())
+                        && OverwriteMarks.hasPositionHistoryMark(late) && OverwriteMarks.hasMark(second, cows.get(2)),
+                "A dead target rebound from a cold chunk or another saved mark disappeared");
+
+        LivingEntity reloaded = EntityType.COW.create(helper.getLevel());
+        reloaded.load(lateData);
+        fixture.add(reloaded);
+        reloaded.kill(); // before the next five-tick binding pass
+        helper.assertTrue(!OverwriteMarks.hasPositionHistoryMark(reloaded) && !OverwriteMarks.forget(second, reloaded.getUUID())
+                        && ids(OverwriteMarks.marks(second)).equals(List.of(cows.get(2).getUUID())),
+                "Death during login binding left a hidden mark or removed the survivor");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_us_d08_return")
+    public static void usD08ReturnWhileAuthorOfflineKeepsOriginalDeadline(GameTestHelper helper) {
+        var fixture = new Fixture(helper, "TwohOfflineBack", TwohConfig.UNLIMITED);
+        FakePlayer first = fixture.join(null);
+        NetworkRegistry.configureMockConnection(first.connection.getConnection());
+        TwohSoulEnergy.grantAscension(first);
+        var survivor = fixture.markCows(first, 1).getFirst();
+        var target = new TwohMockPlayer(helper);
+        NetworkRegistry.configureMockConnection(target.connection.getConnection());
+        helper.getLevel().addNewPlayer(target);
+        helper.assertTrue(OverwriteMarks.contact(first, target) && DisplacedPlayers.erase(first, target, 0),
+                "Could not erase the marked player");
+        helper.assertFalse(OverwriteMarks.hasPositionHistoryMark(target), "Custody kept an ordinary mark");
+        // This level-only player is absent from PlayerList, so the restore waits for a login.
+        helper.assertTrue(DisplacedPlayers.restore(first, DisplacedPlayers.rows(first).getFirst().id())
+                        && target.isSpectator() && DisplacedPlayers.isErased(first.server, target.getUUID()),
+                "Expected a pending player return");
+        // The author gains a part after erasure. Their last published stage, not the one at erasure, applies.
+        first.getInventory().setItem(0, new ItemStack(BuiltInRegistries.ITEM.get(CorpsePower.LEFT_EYE)));
+        first.tickCount = 20;
+        NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(first));
+        helper.assertValueEqual(CorpsePower.partIds(first).size(), 1, "Held stage before logout");
+        NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(first));
+        var data = first.saveWithoutId(new CompoundTag());
+        first.discard();
+        var clock = first.server.getWorldData().overworldData();
+        long start = clock.getGameTime();
+        try {
+            clock.setGameTime(start + 40);
+            reloadOffline(first.server);
+            DisplacedPlayers.onLogin(new PlayerEvent.PlayerLoggedInEvent(target));
+            helper.assertFalse(target.isSpectator(), "The queued return did not complete");
+            reloadOffline(first.server);
+            clock.setGameTime(start + 700);
+            FakePlayer second = fixture.join(data);
+            NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(second));
+            var marks = OverwriteMarks.marks(second);
+            helper.assertTrue(ids(marks).equals(List.of(survivor.getUUID(), target.getUUID()))
+                            && marks.getLast().contactGameTime() == start + 40 && marks.getLast().expiresAt() == start + 1240
+                            && OverwriteMarks.hasMark(second, target),
+                    "The return lost the author's held stage or restarted its timer at login");
+        } finally {
+            clock.setGameTime(start);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twoh_us_d08_legacy")
+    public static void markSavedWithoutDurationWaitsForTheFirstPartScan(GameTestHelper helper) {
+        var fixture = new Fixture(helper, "TwohLegacyMark", TwohConfig.UNLIMITED);
+        FakePlayer first = fixture.join(null);
+        first.getInventory().setItem(0, new ItemStack(BuiltInRegistries.ITEM.get(CorpsePower.LEFT_EYE)));
+        first.tickCount = 20;
+        NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(first));
+        helper.assertValueEqual(CorpsePower.partIds(first).size(), 1, "Held stage before logout");
+        var clock = first.server.getWorldData().overworldData();
+        long start = clock.getGameTime();
+        try {
+            var cow = fixture.markCows(first, 1).getFirst();
+            NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(first));
+            var data = first.saveWithoutId(new CompoundTag());
+            first.discard();
+            // as a build before stored durations saved it: one held part earns 60 s, none 30 s
+            savedMarks(data).getCompound(0).remove("duration");
+            clock.setGameTime(start + 700);
+            FakePlayer second = fixture.join(data);
+            NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(second));
+            helper.assertTrue(OverwriteMarks.hasMark(second, cow),
+                    "A mark saved without its duration was read with no parts held and dropped at login");
+            second.tickCount = 20;
+            NeoForge.EVENT_BUS.post(new PlayerTickEvent.Post(second));
+            var marks = OverwriteMarks.marks(second);
+            helper.assertTrue(CorpsePower.partIds(second).size() == 1 && ids(marks).equals(List.of(cow.getUUID()))
+                            && marks.getFirst().expiresAt() == start + 1200,
+                    "The first part scan did not give the old mark the duration its parts earn: " + marks);
+        } finally {
+            clock.setGameTime(start);
+        }
+        helper.succeed();
+    }
+
+    private static void reloadOffline(MinecraftServer server) {
+        var registries = server.registryAccess();
+        var tag = OverwriteMarks.OfflineMarks.get(server).save(new CompoundTag(), registries);
+        server.overworld().getDataStorage().set(OverwriteMarks.OfflineMarks.FILE,
+                OverwriteMarks.OfflineMarks.load(tag, registries));
     }
 
     private static ListTag savedMarks(CompoundTag player) {

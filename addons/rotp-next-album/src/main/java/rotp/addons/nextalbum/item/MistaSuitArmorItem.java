@@ -107,9 +107,6 @@ public final class MistaSuitArmorItem
             Item.TooltipContext context,
             List<Component> tooltip,
             TooltipFlag flag) {
-        tooltip.add(Component.translatable(
-                        "item.nextalbum.mista_suit.tooltips")
-                .withStyle(ChatFormatting.GRAY));
         // 0.1.13 CharacterSuitTooltips.effectLine: Narrow Escape (n/4).
         Player viewer = net.neoforged.fml.loading.FMLEnvironment.dist.isClient()
                 ? ClientViewer.player()

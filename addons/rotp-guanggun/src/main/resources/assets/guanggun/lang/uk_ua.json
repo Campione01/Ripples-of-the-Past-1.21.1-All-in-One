@@ -1,0 +1,13 @@
+{
+  "entity.guanggun.guanggun": "Light Rod",
+  "entity.guanggun.guanggun_bullet": "Снаряд Light Rod",
+  "stand.guanggun.guanggun": "Light Rod",
+  "guanggun.ability.guanggun_punch": "Легка атака",
+  "guanggun.ability.guanggun_barrage": "Серія ударів",
+  "guanggun.ability.guanggun_heavy_punch": "Важкий Удар",
+  "guanggun.ability.guanggun_gun": "Постріл",
+  "guanggun.ability.guanggun_block": "Блокувати",
+  "stand.guanggun.guanggun_summon": "Light Rod: Summon",
+  "stand.guanggun.guanggun_ost": "Light Rod: OST",
+  "guanggun.ability.manual_control": "Ручне керування"
+}

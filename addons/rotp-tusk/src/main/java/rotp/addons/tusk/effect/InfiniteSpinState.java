@@ -1,5 +1,6 @@
 package rotp.addons.tusk.effect;
 
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -13,6 +14,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.phys.Vec3;
+import rotp.addons.tusk.overwrite.TuskOverwriteProvider;
+import rotp.core.api.overwrite.OverwriteLifecycle;
+import rotp.core.api.overwrite.RestoreOutcome;
 import rotp.core.api.simulation.EntitySimulations;
 
 public final class InfiniteSpinState extends SavedData {
@@ -23,6 +28,8 @@ public final class InfiniteSpinState extends SavedData {
 
     private static final String DATA_KEY = "rotp_t:infinite_spin";
     private static final String FILE_NAME = "rotp_t_infinite_spin";
+    private static final String NAIL_ANCHOR = "NailAnchor";
+    private static final String PULL_PAUSE = "PullPause";
     private static final Factory<InfiniteSpinState> FACTORY = new Factory<>(InfiniteSpinState::new,
             InfiniteSpinState::load);
 
@@ -91,6 +98,94 @@ public final class InfiniteSpinState extends SavedData {
         return store(level, target, state);
     }
 
+    static void anchorNail(CompoundTag state, ServerLevel level, Vec3 feet) {
+        CompoundTag anchor = new CompoundTag();
+        // Even a second hit on the same tick at exactly the same point is a new anchor.
+        anchor.putUUID("Identity", UUID.randomUUID());
+        anchor.putString("Dimension", level.dimension().location().toString());
+        anchor.putDouble("X", feet.x);
+        anchor.putDouble("Y", feet.y);
+        anchor.putDouble("Z", feet.z);
+        state.put(NAIL_ANCHOR, anchor);
+    }
+
+    @Nullable
+    static Vec3 nailAnchor(CompoundTag state, ServerLevel level) {
+        if (!(state.get(NAIL_ANCHOR) instanceof CompoundTag anchor)
+                || !level.dimension().location().toString().equals(anchor.getString("Dimension"))
+                || !anchor.contains("X", Tag.TAG_DOUBLE) || !anchor.contains("Y", Tag.TAG_DOUBLE)
+                || !anchor.contains("Z", Tag.TAG_DOUBLE)) {
+            return null;
+        }
+        return new Vec3(anchor.getDouble("X"), anchor.getDouble("Y"), anchor.getDouble("Z"));
+    }
+
+    // Unlike find(), a preview must not adopt, attach or create any saved state.
+    @Nullable
+    private static CompoundTag view(ServerLevel level, LivingEntity body) {
+        if (!EntitySimulations.isSimulated(body)) {
+            InfiniteSpinState saved = level.getServer().overworld().getDataStorage().get(FACTORY, FILE_NAME);
+            if (saved != null && saved.victims.containsKey(body.getUUID())) {
+                return saved.victims.get(body.getUUID());
+            }
+        }
+        return body.getPersistentData().get(DATA_KEY) instanceof CompoundTag state ? state : null;
+    }
+
+    @Nullable
+    public static String pullGeneration(ServerLevel level, LivingEntity body) {
+        CompoundTag state = view(level, body);
+        if (state == null || !state.getBoolean(GOLDEN) || nailAnchor(state, level) == null) {
+            return null;
+        }
+        // Older anchors have no Identity. Their owner, start, dimension and exact feet still identify the hit.
+        String identity = body.getUUID() + "/" + state.get(OWNER) + "/" + state.getLong(STARTED_AT)
+                + "/" + state.getCompound(NAIL_ANCHOR);
+        return UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    public static boolean hasPause(ServerLevel level, LivingEntity body, long now) {
+        CompoundTag state = view(level, body);
+        return state != null && state.get(PULL_PAUSE) instanceof CompoundTag pause && now < pause.getLong("Until");
+    }
+
+    public static void pausePull(ServerLevel level, LivingEntity body, UUID record, long until) {
+        CompoundTag state = find(body);
+        CompoundTag pause = new CompoundTag();
+        pause.putUUID("Record", record);
+        pause.putUUID("Body", body.getUUID());
+        pause.putLong("Until", until);
+        state.put(PULL_PAUSE, pause);
+        dirty(level, body);
+    }
+
+    static boolean pullPaused(ServerLevel level, LivingEntity body, CompoundTag state) {
+        if (!(state.get(PULL_PAUSE) instanceof CompoundTag pause) || !body.getUUID().equals(pause.getUUID("Body"))) {
+            return false;
+        }
+        if (level.getServer().overworld().getGameTime() < pause.getLong("Until")) {
+            return true;
+        }
+        state.remove(PULL_PAUSE);
+        dirty(level, body);
+        OverwriteLifecycle.complete(level.getServer(), TuskOverwriteProvider.HANDLER, pause.getUUID("Record"));
+        return false;
+    }
+
+    public static RestoreOutcome resolvePause(ServerLevel level, LivingEntity body, UUID record, String generation,
+                                              long now, boolean undo) {
+        CompoundTag state = view(level, body);
+        if (state == null) return RestoreOutcome.FINISHED;
+        if (!generation.equals(pullGeneration(level, body))) return RestoreOutcome.SUPERSEDED;
+        if (!(state.get(PULL_PAUSE) instanceof CompoundTag pause)) return RestoreOutcome.FINISHED;
+        if (!pause.getUUID("Record").equals(record)) return RestoreOutcome.SUPERSEDED;
+        boolean expired = now >= pause.getLong("Until");
+        if (!undo && !expired) return RestoreOutcome.ACTIVE;
+        state.remove(PULL_PAUSE);
+        dirty(level, body);
+        return expired ? RestoreOutcome.FINISHED : RestoreOutcome.RESTORED;
+    }
+
     static CompoundTag adopt(ServerLevel level, LivingEntity target, CompoundTag moved) {
         return store(level, target, moved.copy());
     }
@@ -113,7 +208,11 @@ public final class InfiniteSpinState extends SavedData {
 
     static void clear(ServerLevel level, LivingEntity target) {
         InfiniteSpinState saved = get(level.getServer());
-        if (saved.victims.remove(target.getUUID()) != null) {
+        CompoundTag previous = saved.victims.remove(target.getUUID());
+        if (previous != null && previous.get(PULL_PAUSE) instanceof CompoundTag pause) {
+            OverwriteLifecycle.complete(level.getServer(), TuskOverwriteProvider.HANDLER, pause.getUUID("Record"));
+        }
+        if (previous != null) {
             saved.setDirty();
         }
         target.getPersistentData().remove(DATA_KEY);

@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.overwrite.OverwriteProviders;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.MovesetBuilder;
@@ -30,12 +31,15 @@ import rotp.addons.frosttraveler.item.DisguiseData;
 import rotp.addons.frosttraveler.item.MeatMaskItem;
 import rotp.addons.frosttraveler.item.SprayerData;
 import rotp.addons.frosttraveler.network.AttackStrengthResetPayload;
+import rotp.addons.frosttraveler.overwrite.CreamStarterOverwriteProvider;
+import rotp.addons.frosttraveler.overwrite.SprayDoseOverwriteProvider;
 import rotp.addons.frosttraveler.particle.MeatParticleType;
 import rotp.addons.frosttraveler.stand.CreamStarterStandType;
 import rotp.addons.frosttraveler.state.CreamStarterState;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
@@ -45,6 +49,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -59,6 +64,7 @@ public final class FrostTravelerAddon {
     public static final String GIVE_CS_NAME = "give_cs";
     public static final String CS_HEAL_NAME = "cs_heal";
     public static final String CS_SWITCH_NAME = "cs_switch";
+    public static final String CS_PUT_EFFECT_NAME = "cs_put_effect";
     public static final String CS_ITEM_FILL_NAME = "cs_item_fill";
     public static final String CS_ENTITY_FILL_NAME = "cs_entity_fill";
     public static final String CS_DEFORM_NAME = "cs_deform";
@@ -97,6 +103,13 @@ public final class FrostTravelerAddon {
                             .networkSynchronized(
                                     SprayerData.STREAM_CODEC)
                             .cacheEncoding());
+    public static final Supplier<DataComponentType<CreamStarterState.Infusion>>
+            SPRAY_INFUSION = DATA_COMPONENT_TYPES.registerComponentType(
+                    "spray_infusion",
+                    builder -> builder
+                            .persistent(CreamStarterState.Infusion.CODEC)
+                            .networkSynchronized(ByteBufCodecs.fromCodecWithRegistries(
+                                    CreamStarterState.Infusion.CODEC)));
     public static final Supplier<DataComponentType<DisguiseData>>
             DISGUISE_DATA = DATA_COMPONENT_TYPES.registerComponentType(
                     "disguise_data",
@@ -123,6 +136,9 @@ public final class FrostTravelerAddon {
     public static final DeferredHolder<
             AbilityType<?>, AbilityType<CreamStandActionAbility>> CS_SWITCH =
             standAction(CS_SWITCH_NAME, Operation.SWITCH);
+    public static final DeferredHolder<
+            AbilityType<?>, AbilityType<CreamStandActionAbility>> CS_PUT_EFFECT =
+            standAction(CS_PUT_EFFECT_NAME, Operation.PUT_EFFECT);
     public static final DeferredHolder<
             AbilityType<?>, AbilityType<CreamStandActionAbility>> CS_ITEM_FILL =
             standAction(CS_ITEM_FILL_NAME, Operation.ITEM_FILL);
@@ -224,11 +240,13 @@ public final class FrostTravelerAddon {
                         RotpAddonApi
                                 .FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)
                 || !RotpAddonApi.supportsFeature(
-                        RotpAddonApi.FEATURE_STAND_VISUAL_CONTEXT_V1)) {
+                        RotpAddonApi.FEATURE_STAND_VISUAL_CONTEXT_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi.FEATURE_OVERWRITE_PROVIDERS_V1)) {
             throw new IllegalStateException(
                     "RotP Frost Traveler requires addon ABI 1 with "
-                            + "namespaced ability resources and Stand "
-                            + "visual contexts.");
+                            + "namespaced ability resources, Stand visual "
+                            + "contexts and overwrite providers.");
         }
 
         ABILITY_TYPES.register(modEventBus);
@@ -242,7 +260,17 @@ public final class FrostTravelerAddon {
         modEventBus.addListener(
                 FrostTravelerEvents::registerAttributes);
         modEventBus.addListener(AttackStrengthResetPayload::register);
+        modEventBus.addListener(FrostTravelerAddon::commonSetup);
         modEventBus.addListener(FrostTravelerAddon::addCreativeTabItems);
+    }
+
+    private static void commonSetup(FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> {
+            OverwriteProviders.register(MOD_ID, CreamStarterOverwriteProvider.HANDLER_ID,
+                    new CreamStarterOverwriteProvider());
+            OverwriteProviders.register(MOD_ID, SprayDoseOverwriteProvider.HANDLER_ID,
+                    new SprayDoseOverwriteProvider());
+        });
     }
 
     /** The mask is a power item (it holds the disguise), so it goes in the main tab's items section, not the clothes one. */
@@ -302,6 +330,7 @@ public final class FrostTravelerAddon {
                 .addAbility(GIVE_CS_NAME, GIVE_CS)
                 .addAbility(CS_HEAL_NAME, CS_HEAL)
                 .addAbility(CS_SWITCH_NAME, CS_SWITCH)
+                .addAbility(CS_PUT_EFFECT_NAME, CS_PUT_EFFECT)
                 .addAbility(CS_ITEM_FILL_NAME, CS_ITEM_FILL)
                 .addAbility(CS_ENTITY_FILL_NAME, CS_ENTITY_FILL)
                 .addAbility(CS_DEFORM_NAME, CS_DEFORM)
@@ -330,6 +359,8 @@ public final class FrostTravelerAddon {
                             CS_ITEM_NAME, 0, InputMethod.HOLD)
                     .addToHotbar(
                             CS_DEF_NAME, 0, InputMethod.HOLD)
+                    .addToHotbar(
+                            CS_PUT_EFFECT_NAME, 0, InputMethod.CLICK)
                 .finalizeControlScheme()
                 .addSkill(StandUnlockableSkill.startingAbility(
                         GIVE_CS_NAME))
@@ -337,6 +368,8 @@ public final class FrostTravelerAddon {
                         CS_HEAL_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
                         CS_SWITCH_NAME))
+                .addSkill(StandUnlockableSkill.startingAbility(
+                        CS_PUT_EFFECT_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(
                         CS_ITEM_FILL_NAME))
                 .addSkill(StandUnlockableSkill.startingAbility(

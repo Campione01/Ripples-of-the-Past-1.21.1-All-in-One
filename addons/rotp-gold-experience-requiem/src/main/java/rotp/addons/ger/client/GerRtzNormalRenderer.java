@@ -5,6 +5,7 @@ import java.util.Random;
 import java.util.Set;
 
 import rotp.core.api.client.render.StandAuraFx;
+import rotp.core.client.rendertype.ModRenderTypes;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
@@ -20,6 +21,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.WorldRenderBuffers;
 
 @OnlyIn(Dist.CLIENT)
 public final class GerRtzNormalRenderer {
@@ -75,6 +77,8 @@ public final class GerRtzNormalRenderer {
             {1, 2}, {2, 3}, {3, 1}
     };
 
+    private static int stormPrimitives;
+
     private GerRtzNormalRenderer() {}
 
     public static void render(RenderLevelStageEvent event) {
@@ -83,20 +87,25 @@ public final class GerRtzNormalRenderer {
         }
         if (event.getStage()
                 == RenderLevelStageEvent.Stage.AFTER_SKY) {
-            queueAura();
+            queueAura(event.getPartialTick()
+                    .getGameTimeDeltaPartialTick(true));
         }
-        else if (event.getStage()
-                == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+        else if (WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
             renderStorm(event);
+        }
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES && stormPrimitives > 0) {
+            GerRtzDiagnostics.recordStormPrimitives(stormPrimitives);
+            stormPrimitives = 0;
         }
     }
 
-    private static void queueAura() {
+    private static void queueAura(float partialTick) {
         Minecraft minecraft = Minecraft.getInstance();
         StartPayload active = GerRtzClientState.active();
         if (minecraft.level == null || active == null) {
             return;
         }
+        float strength = GerRtzGoldenFog.left(active, partialTick);
         Set<Integer> targetIds = new LinkedHashSet<>();
         targetIds.add(active.sourceEntityId());
         for (GhostTrail trail : active.trails()) {
@@ -108,7 +117,8 @@ public final class GerRtzNormalRenderer {
             if (entity == null || !entity.isAlive()) {
                 continue;
             }
-            StandAuraFx.renderAura(entity, RTZ_AURA_COLOR);
+            StandAuraFx.renderAura(entity, RTZ_AURA_COLOR,
+                    StandAuraFx.Style.NORMAL, strength);
             queued++;
         }
         GerRtzDiagnostics.recordAuraDraw(queued);
@@ -116,6 +126,7 @@ public final class GerRtzNormalRenderer {
 
     private static void renderStorm(
             RenderLevelStageEvent event) {
+        stormPrimitives = 0;
         Minecraft minecraft = Minecraft.getInstance();
         StartPayload active = GerRtzClientState.active();
         Entity source = GerRtzClientState.sourceEntity();
@@ -139,12 +150,11 @@ public final class GerRtzNormalRenderer {
         MultiBufferSource.BufferSource buffers =
                 minecraft.renderBuffers().bufferSource();
         RenderType renderType =
-                GerRtzRenderTypes.particleStorm();
+                ModRenderTypes.standGlow(GerRtzRenderTypes.particleStorm(), false, false);
         VertexConsumer vertices = buffers.getBuffer(renderType);
         float time =
                 GerRtzClientState.elapsedTicks() + partialTick;
-        long sequence = GerRtzDiagnostics.snapshot()
-                .presentationSequence();
+        long sequence = GerRtzDiagnostics.presentationSequence();
         long baseSeed = active.owner().getMostSignificantBits()
                 ^ active.owner().getLeastSignificantBits()
                 ^ ((long) active.sourceEntityId() << 32)
@@ -186,7 +196,7 @@ public final class GerRtzNormalRenderer {
                     alpha);
         }
         buffers.endBatch(renderType);
-        GerRtzDiagnostics.recordStormPrimitives(primitives);
+        stormPrimitives = primitives;
     }
 
     private static int drawParticleBand(

@@ -1,6 +1,8 @@
 package rotp.addons.whitesnake.ability;
 
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientProxy;
 import rotp.core.client.input.ClientsideAim;
 import rotp.core.mechanics.standdisc.StandDiscItem;
@@ -36,6 +38,7 @@ import rotp.addons.whitesnake.WhitesnakeAddon;
 import rotp.addons.whitesnake.disc.DiscPayload;
 import rotp.addons.whitesnake.standdisc.StandDiscService;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -167,6 +170,9 @@ public final class WhitesnakeRemoveStandDiscAbility
         if (!isInStandRange(user, aimed)) {
             return ConditionCheck.createNegative("target_too_far");
         }
+        if (occupiedDiscTarget(user, target)) {
+            return ConditionCheck.createNegative("whitesnake_stand_already_present");
+        }
         if (!isInsertion(user, target) && !mayExtract(user, target, aimed.getEntity())) {
             return ConditionCheck.createNegative("whitesnake_protected_disc");
         }
@@ -178,12 +184,16 @@ public final class WhitesnakeRemoveStandDiscAbility
 
     private static boolean mayExtract(LivingEntity user, LivingEntity target, Entity aimed) {
         if (target instanceof Mob && target instanceof OwnableEntity pet && pet.getOwnerUUID() != null) {
-            if (user.getUUID().equals(pet.getOwnerUUID())
-                    || "touhou_little_maid:maid".equals(EntityType.getKey(target.getType()).toString())) {
+            if ("touhou_little_maid:maid".equals(EntityType.getKey(target.getType()).toString())) {
+                return user.getUUID().equals(pet.getOwnerUUID());
+            }
+            if (user.getUUID().equals(pet.getOwnerUUID())) {
                 return false;
             }
         }
-        return WhitesnakeRemoveMemoryDiscAbility.standMayTarget(user, aimed)
+        // the owner, R775: nobody takes the Stand of whoever has the whole Saint's Corpse
+        return !SaintCorpseHolders.isStandUserWithAll(target)
+                && WhitesnakeRemoveMemoryDiscAbility.standMayTarget(user, aimed)
                 && (target == aimed || WhitesnakeRemoveMemoryDiscAbility.standMayTarget(user, target));
     }
 
@@ -211,6 +221,12 @@ public final class WhitesnakeRemoveStandDiscAbility
         LivingEntity target = normalizeTarget(
                 findCurrentTarget(user, user.level()), user);
         return target != null && isInsertion(user, target);
+    }
+
+    private static boolean occupiedDiscTarget(LivingEntity user, LivingEntity target) {
+        StandPower power = StandPower.get(target);
+        return "touhou_little_maid:maid".equals(EntityType.getKey(target.getType()).toString())
+                && power != null && power.hasPower() && DiscPayload.captureStandDisc(user).isPresent();
     }
 
     private static boolean isInsertion(LivingEntity user, LivingEntity target) {
@@ -270,8 +286,8 @@ public final class WhitesnakeRemoveStandDiscAbility
         target = HitResultUtil.clip(
                 user.getEyePosition(),
                 user.getLookAngle(),
-                TARGET_RANGE,
-                TARGET_RANGE,
+                targetRange(user),
+                targetRange(user),
                 level,
                 entity -> canUseAsTarget(entity, user),
                 user,
@@ -297,7 +313,11 @@ public final class WhitesnakeRemoveStandDiscAbility
             return false;
         }
         return living.getBoundingBox().distanceToSqr(
-                user.getEyePosition()) <= TARGET_RANGE * TARGET_RANGE;
+                user.getEyePosition()) <= Mth.square(targetRange(user));
+    }
+
+    private static double targetRange(LivingEntity user) {
+        return TARGET_RANGE * StandUserSize.stand(user).rangeScale();
     }
 
     // 1.16 Action.checkRangeAndTarget: 8 blocks from the performer (the
@@ -310,7 +330,8 @@ public final class WhitesnakeRemoveStandDiscAbility
                 && ActionTargetRange.isEntityWithinRange(
                         ActionTargetRange.standPerformer(user),
                         target.getEntity(),
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ);
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(user).reachScale()));
     }
 
     private static LivingEntity normalizeTarget(
@@ -383,6 +404,10 @@ public final class WhitesnakeRemoveStandDiscAbility
         // before the released charge fired.
         @Override
         public void onButtonStopHold() {
+            if (!level().isClientSide() && getPhase() == ActionPhase.WINDUP && getPhaseTick() < getCurPhaseLength()
+                    && getPowerUser() != null && DiscPayload.captureStandDisc(getPowerUser()).isPresent()) {
+                fail(getPowerUser(), "whitesnake_disc_charge");
+            }
             if (getPhase() == ActionPhase.WINDUP) {
                 if (getPhaseTick() >= getCurPhaseLength()
                         && ability instanceof WhitesnakeRemoveStandDiscAbility held
@@ -430,6 +455,10 @@ public final class WhitesnakeRemoveStandDiscAbility
 
             StandPower targetPower = StandPower.get(targetUser);
             if (targetPower != null && targetPower.hasPower()) {
+                if (occupiedDiscTarget(user, targetUser)) {
+                    fail(user, "whitesnake_stand_already_present");
+                    return;
+                }
                 if (!mayExtract(user, targetUser, currentTarget.getEntity())) {
                     fail(user, "whitesnake_protected_disc");
                     return;
@@ -487,46 +516,35 @@ public final class WhitesnakeRemoveStandDiscAbility
                 return false;
             }
 
-            boolean carrierConsumed = false;
-            if (StandDiscService.isAuthoritative(held.carrier())) {
-                if (!held.consumeFrom(user)) {
-                    fail(user, "whitesnake_stand_disc");
-                    return false;
-                }
-                carrierConsumed = true;
-                StandDiscService.Result result =
-                        StandDiscService.restore(
-                                held.carrier(), targetUser);
-                if (!result.applied()) {
-                    ItemUtil.giveItemTo(
-                            user, held.carrier(), true);
-                    fail(user, standDiscReason(result.status()));
-                    return false;
-                }
-                targetPower = StandPower.get(targetUser);
-            } else {
-                if (targetPower == null) {
-                    targetPower =
-                            PowerClass.STAND.attachGet(targetUser);
-                }
-                StandPowerTransitions.Result result =
-                        StandPowerTransitions.insert(
-                                targetPower, replacement);
-                if (!result.applied()) {
-                    fail(user, StandDiscService.heldByAnotherPlayer(
-                                    result.status(), targetUser,
-                                    replacement.getStandId())
-                            ? "whitesnake_stand_held"
-                            : transitionReason(result.status()));
-                    return false;
-                }
-                // 1.16 giveStandFromInstance(standExistedInWorld): not counted twice
-                StandDiscItem.takePutOut(targetUser, held.carrier());
-            }
-            if (!carrierConsumed && !held.consumeFrom(user)) {
+            // The disc leaves the hand first and comes back when the Stand is refused.
+            boolean usedUp = held.isUsedUpBy(user);
+            if (!held.consumeFrom(user)) {
                 fail(user, "whitesnake_stand_disc");
                 return false;
             }
+            if (targetPower == null) {
+                targetPower =
+                        PowerClass.STAND.attachGet(targetUser);
+            }
+            StandDiscService.releaseOldReserve(
+                    targetUser.getServer(), held.carrier());
+            StandPowerTransitions.Result result =
+                    StandPowerTransitions.insert(
+                            targetPower, replacement);
+            if (!result.applied()) {
+                if (usedUp) {
+                    ItemUtil.giveItemTo(
+                            user, held.carrier(), true);
+                }
+                fail(user, StandDiscService.heldByAnotherPlayer(
+                                result.status(), targetUser,
+                                replacement.getStandId())
+                        ? "whitesnake_stand_held"
+                        : transitionReason(result.status()));
+                return false;
+            }
+            // 1.16 giveStandFromInstance(standExistedInWorld): not counted twice
+            StandDiscItem.takePutOut(targetUser, held.carrier());
 
             if (targetPower.getPowerType()
                     instanceof EntityStandType entityStandType
@@ -540,19 +558,8 @@ public final class WhitesnakeRemoveStandDiscAbility
                 StandDiscService.Status status) {
             return switch (status) {
                 case NO_STAND -> "whitesnake_no_stand";
-                case ALREADY_EXTRACTED ->
-                    "whitesnake_stand_disc_already_extracted";
-                case OWNER_MISMATCH ->
-                    "whitesnake_stand_disc_target";
-                case TOKEN_MISMATCH, NO_EXTRACTION ->
-                    "whitesnake_stand_disc_stale";
-                case STAND_ALREADY_PRESENT ->
-                    "whitesnake_stand_already_present";
                 case STAND_MISMATCH ->
                     "whitesnake_stand_changed";
-                case STAND_HELD -> "whitesnake_stand_held";
-                case INVALID_DISC, INVALID_STAND_STATE ->
-                    "whitesnake_stand_disc";
                 default -> "whitesnake_transition_failed";
             };
         }

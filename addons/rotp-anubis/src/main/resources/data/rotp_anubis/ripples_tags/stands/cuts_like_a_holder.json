@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "rotp_rhcp:rhcp", "required": false },
+    { "id": "rotp_tomboftheboom:tomb_of_the_boom", "required": false }
+  ]
+}

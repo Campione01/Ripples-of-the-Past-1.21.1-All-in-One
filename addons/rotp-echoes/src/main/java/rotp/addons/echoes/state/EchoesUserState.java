@@ -38,7 +38,9 @@ public final class EchoesUserState
     private int ignoreCount;
     private long act0Since = Long.MIN_VALUE;
     private int act0FailCount;
+    // the author's EchoesAct0Config and EchoDevCommand.INFINITE_MARKS: what the two commands switch lasts until the logout
     private boolean act0AwakeningDisabled;
+    private boolean infiniteSoundMarks;
     // R772 F11, ACT2 (master EchoesOnomatopoeiaSelection and EchoesOnomatopoeiaNeedleState): the chosen word is
     // kept; whether the tail is out on a target and a player's Youhuo immunity are not, as in the master
     @Nullable
@@ -142,6 +144,14 @@ public final class EchoesUserState
         act0AwakeningDisabled = disabled;
     }
 
+    public boolean infiniteSoundMarks() {
+        return infiniteSoundMarks;
+    }
+
+    public void setInfiniteSoundMarks(boolean infinite) {
+        infiniteSoundMarks = infinite;
+    }
+
     public int ignoreCount() {
         return ignoreCount;
     }
@@ -205,6 +215,8 @@ public final class EchoesUserState
         soundFavorites.addAll(other.soundFavorites);
         soundNames.clear();
         soundNames.putAll(other.soundNames);
+        act0AwakeningDisabled = other.act0AwakeningDisabled;
+        infiniteSoundMarks = other.infiniteSoundMarks;
     }
 
     public boolean selfSound() {
@@ -233,7 +245,6 @@ public final class EchoesUserState
         tag.putInt("IgnoreCount", ignoreCount);
         tag.putLong("Act0Since", act0Since);
         tag.putInt("Act0FailCount", act0FailCount);
-        tag.putBoolean("Act0AwakeningDisabled", act0AwakeningDisabled);
         if (onomatopoeia != null) {
             tag.putString("Onomatopoeia", onomatopoeia.id());
         }
@@ -263,6 +274,7 @@ public final class EchoesUserState
         act0Since = Long.MIN_VALUE;
         act0FailCount = 0;
         act0AwakeningDisabled = false;
+        infiniteSoundMarks = false;
         onomatopoeia = null;
         tailOut = false;
         entityForm = false;
@@ -295,7 +307,6 @@ public final class EchoesUserState
             act0Since = tag.getLong("Act0Since");
         }
         setAct0FailCount(tag.getInt("Act0FailCount"));
-        act0AwakeningDisabled = tag.getBoolean("Act0AwakeningDisabled");
         onomatopoeia = EchoesOnomatopoeia.byId(tag.getString("Onomatopoeia"));
         entityForm = tag.getBoolean("OnomatopoeiaEntityForm");
         sound = tag.contains("Sound") ? ResourceLocation.tryParse(tag.getString("Sound")) : null;

@@ -68,7 +68,7 @@ final class DinosaurToolTracking {
         int kills = mark.kills() == Integer.MAX_VALUE ? mark.kills() : mark.kills() + 1;
         stack.set(rotp.addons.scarymonsters.ScaryMonstersAddon.DINOSAURIZED_TOOL.get(),
                 new DinosaurizedTool(mark.id(), mark.owner(), mark.since(), kills, mark.ownMaxDamage()));
-        stack.setDamageValue(Math.max(0, stack.getDamageValue() - repair));
+        if (!DinosaurToolRules.hostsAnubis(stack)) stack.setDamageValue(Math.max(0, stack.getDamageValue() - repair));
         data.observe(mark.id(), mark.owner(), stack, level.getGameTime(), onWearer(player, slot, mark.owner()));
     }
 

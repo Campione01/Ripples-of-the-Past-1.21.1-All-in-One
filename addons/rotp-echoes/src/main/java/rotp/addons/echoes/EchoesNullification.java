@@ -14,6 +14,7 @@ import rotp.addons.echoes.init.EchoesDataComponents;
 import rotp.addons.echoes.init.EchoesMobEffects;
 import rotp.addons.echoes.state.EchoesFreezeState;
 import rotp.addons.echoes.state.EchoesGravityService;
+import rotp.addons.echoes.state.EchoesOnomatopoeia;
 import rotp.addons.echoes.state.EchoesOnomatopoeiaMark;
 import rotp.addons.echoes.state.EchoesOnomatopoeiaService;
 import rotp.addons.echoes.state.EchoesSoundService;
@@ -82,9 +83,10 @@ public final class EchoesNullification {
         event.protectLanding(creature);
     }
 
-    private static void endWord(StandNullificationEvent event, LivingEntity creature) {
+    private static void endWord(StandNullificationEvent.Others event, LivingEntity creature) {
         EchoesOnomatopoeiaMark mark = EchoesOnomatopoeiaService.markOf(creature);
-        if (mark != null && !event.isCaster(mark.owner())) {
+        if (mark != null && !event.isCaster(mark.owner()) && (!event.sparesHelp()
+                || mark.word() != EchoesOnomatopoeia.RUANMIANMIAN && mark.word() != EchoesOnomatopoeia.NUANNUAN)) {
             EchoesOnomatopoeiaService.removeMark(creature);
         }
     }

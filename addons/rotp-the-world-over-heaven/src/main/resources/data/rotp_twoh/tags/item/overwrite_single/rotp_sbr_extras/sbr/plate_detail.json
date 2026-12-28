@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "rotp_sbr_extras:number_plate",
+      "required": false
+    }
+  ]
+}

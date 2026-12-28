@@ -7,6 +7,8 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -27,6 +29,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModList;
@@ -52,6 +55,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
  */
 @EventBusSubscriber(modid = TuskAddon.MOD_ID)
 public final class InfiniteSpinEffect extends MobEffect {
+    private static final Logger LOGGER = LogUtils.getLogger();
     public static final ResourceKey<DamageType> DAMAGE =
             ResourceKey.create(Registries.DAMAGE_TYPE, TuskAddon.id("infinite_spin"));
 
@@ -61,6 +65,9 @@ public final class InfiniteSpinEffect extends MobEffect {
     private static final int MAX_STEP = 256;
     private static final int SLOW_AMPLIFIER = 9;
     private static final int SLOW_DURATION = 20;
+    private static final double NAIL_SLACK = 2.0;
+    private static final double NAIL_PULL = 0.4;
+    private static final double NAIL_SPEED_LIMIT = 1.5;
     private static final String OWN_SLOW = "OwnSlow";
     private static final String MIRROR = "rotp_t:infinite_spin_mirror";
     private static final Map<LivingEntity, LivingDeathEvent> PENDING_DEATHS = new IdentityHashMap<>();
@@ -84,9 +91,14 @@ public final class InfiniteSpinEffect extends MobEffect {
     }
 
     public static boolean appliedBy(LivingEntity target, UUID owner) {
+        return owner.equals(owner(target));
+    }
+
+    /** Who put the rotation on this body; null when nobody is kept. */
+    @Nullable
+    public static UUID owner(LivingEntity target) {
         CompoundTag data = InfiniteSpinState.find(body(target));
-        return data != null && data.hasUUID(InfiniteSpinState.OWNER)
-                && data.getUUID(InfiniteSpinState.OWNER).equals(owner);
+        return data != null && data.hasUUID(InfiniteSpinState.OWNER) ? data.getUUID(InfiniteSpinState.OWNER) : null;
     }
 
     public static void clearExternal(LivingEntity target, Predicate<UUID> protectedOwner) {
@@ -150,14 +162,20 @@ public final class InfiniteSpinEffect extends MobEffect {
     }
 
     public static void apply(LivingEntity target, @Nullable LivingEntity owner, boolean golden) {
-        apply(target, owner, golden, 0);
+        apply(target, owner, golden, 0, false);
+    }
+
+    /** The nail or its hole carries the launch-time Perfect Golden Spin even after the gauge is spent. */
+    public static void applyNail(LivingEntity target, @Nullable LivingEntity owner, boolean carrierGolden) {
+        apply(target, owner, carrierGolden, 0, true);
     }
 
     public static void applyAtMaximum(LivingEntity target, LivingEntity owner) {
-        apply(target, owner, true, MAX_STEP);
+        apply(target, owner, true, MAX_STEP, false);
     }
 
-    private static void apply(LivingEntity target, @Nullable LivingEntity owner, boolean golden, int step) {
+    private static void apply(LivingEntity target, @Nullable LivingEntity owner, boolean golden, int step,
+                              boolean nail) {
         if (!(target.level() instanceof ServerLevel level) || !target.isAlive()) {
             return;
         }
@@ -186,6 +204,9 @@ public final class InfiniteSpinEffect extends MobEffect {
         MobEffectInstance effect = installEffect(user, golden);
         if (effect != null) {
             CompoundTag state = InfiniteSpinState.start(level, user, owner, golden, step);
+            if (nail && golden) {
+                InfiniteSpinState.anchorNail(state, level, user.position());
+            }
             syncSpin(level, user, effect);
             refreshSlow(level, user, state);
             mirror(level, user, stand, golden);
@@ -293,7 +314,7 @@ public final class InfiniteSpinEffect extends MobEffect {
             if (target instanceof EnderDragon dragon) {
                 dragon.hurt(dragon.head, source, (float) amount);
             } else {
-                TuskMultipartTargets.bodyPart(target).hurt(source, (float) amount);
+                TuskMultipartTargets.firstBodyPart(target).hurt(source, (float) amount);
             }
         }
         if (amount < cap) {
@@ -448,12 +469,37 @@ public final class InfiniteSpinEffect extends MobEffect {
         }
         MobEffectInstance effect = restoreEffect(level, target, golden);
         if (effect != null) {
+            if (golden && !InfiniteSpinState.pullPaused(level, target, data)) {
+                pullToNail(level, target, data);
+            }
             refreshSlow(level, target, data);
             mirror(level, target, manifestation(target), golden);
             if (target.tickCount % PULSE_INTERVAL == 0) {
                 pulse(level, target, data);
             }
         }
+    }
+
+    // Only the body's server post-tick applies motion. The damage pulse also runs in the mob effect tick.
+    private static void pullToNail(ServerLevel level, LivingEntity target, CompoundTag data) {
+        Vec3 anchor = InfiniteSpinState.nailAnchor(data, level);
+        if (anchor == null) {
+            return;
+        }
+        Vec3 offset = anchor.subtract(target.position().add(0, target.getBbHeight() * 0.4F, 0));
+        double distanceSqr = offset.lengthSqr();
+        if (!Double.isFinite(distanceSqr) || distanceSqr <= NAIL_SLACK * NAIL_SLACK) {
+            return;
+        }
+        Vec3 motion = target.getDeltaMovement();
+        Vec3 next = motion.add(offset.normalize().scale(NAIL_PULL));
+        // An already faster target can turn or slow down, but the pull cannot raise its speed further.
+        double limit = Math.max(NAIL_SPEED_LIMIT, motion.length());
+        if (next.lengthSqr() > limit * limit) {
+            next = next.normalize().scale(limit);
+        }
+        target.setDeltaMovement(next);
+        target.hurtMarked = true;
     }
 
     @Nullable
@@ -619,7 +665,8 @@ public final class InfiniteSpinEffect extends MobEffect {
             try {
                 return Class.forName("rotp.addons.spin.compat.SpinLoveTrain")
                         .getMethod(name, parameters);
-            } catch (ClassNotFoundException | NoSuchMethodException ignored) {
+            } catch (ClassNotFoundException | NoSuchMethodException missing) {
+                LOGGER.warn("Spin is loaded but SpinLoveTrain.{} is missing; Tusk applies Infinite Rotation without it", name, missing);
                 return null;
             }
         }

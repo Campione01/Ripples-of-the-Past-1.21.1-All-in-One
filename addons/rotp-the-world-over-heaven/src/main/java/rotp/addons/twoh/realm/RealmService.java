@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import javax.annotation.Nullable;
 
@@ -23,19 +24,33 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Clearable;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.HangingEntity;
+import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.decoration.Painting;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BeehiveBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.entity.EntitySection;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.portal.DimensionTransition;
@@ -54,7 +69,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.network.PacketDistributor;
+import net.neoforged.neoforge.items.wrapper.InvWrapper;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
 import rotp.addons.twoh.TwohCorpsePower;
@@ -67,12 +82,28 @@ import rotp.addons.twoh.net.RealmFxPayload;
 import rotp.addons.twoh.net.RealmFxPayload.CopyFrame;
 import rotp.addons.twoh.net.RealmFxPayload.CopyPhase;
 import rotp.addons.twoh.net.RealmFxPayload.EndKind;
-import rotp.addons.twoh.net.TwohOvertimePayload;
+import rotp.addons.twoh.overwrite.HungThings;
+import rotp.addons.twoh.overwrite.PositionRestrictions;
+import rotp.addons.twoh.overwrite.ReturnPlaces;
+import rotp.addons.twoh.overwrite.block.BlockOverwrites;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
+import rotp.addons.twoh.overwrite.conversion.VesselContents;
 import rotp.addons.twoh.overwrite.conversion.VesselLocations.Kind;
+import rotp.addons.twoh.overwrite.conversion.body.Walkers;
+import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
+import rotp.addons.twoh.overwrite.slots.Cells;
+import rotp.addons.twoh.overwrite.undo.WriteLog;
+import rotp.addons.twoh.overwrite.undo.WriteUndo;
 import rotp.addons.twoh.realm.RealmRecovery.Arena;
 import rotp.addons.twoh.realm.RealmRecovery.ReturnPoint;
 import rotp.addons.twoh.realm.mixin.RealmEntitySectionsMixin;
+import rotp.addons.twoh.time.ZeroingContest;
+import rotp.core.api.history.HistorySession;
+import rotp.core.api.history.WorldHistory;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
+import rotp.core.api.timestop.TimeStopLifecycleEvent;
+import rotp.core.api.timestop.TimeStopRestrictions;
+import rotp.core.customobjects.entity_projectile.ClackersEntity;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
@@ -88,11 +119,15 @@ public final class RealmService {
     /** The maximum duration of a ticketed return attempt. */
     static final int RETURN_LOAD_LIMIT_TICKS = 100;
     private static final int OPERATOR_PREP_TICKS = 200;
-    public static final int FORM_TICKS = 20;
     private static final int COPY_PREP_TICKS = 100;
     private static final int FLOOR_Y = 65;
     private static final int SECOND = 20;
-    private static final int CELL_SIZE = 1024;
+    /**
+     * From the centre of one place to the next, in blocks. Neither this nor {@link #CELLS_PER_ROW} may ever change: where the arenas of
+     * an existing save lie is worked out from them.
+     */
+    static final int CELL_SIZE = 1024;
+    static final int CELLS_PER_ROW = 28_000;
     private static final TicketType<UUID> ARENA_TICKET = TicketType.create("rotp_twoh_realm", UUID::compareTo);
     private static final Map<MinecraftServer, State> STATES = new IdentityHashMap<>();
 
@@ -102,6 +137,7 @@ public final class RealmService {
         var bus = NeoForge.EVENT_BUS;
         bus.addListener(RealmService::registerCommands);
         bus.addListener(RealmService::tick);
+        bus.addListener(RealmService::onStopAdded);
         bus.addListener(RealmService::holdInside);
         bus.addListener(RealmService::onTravel);
         bus.addListener(RealmService::onJoin);
@@ -121,6 +157,7 @@ public final class RealmService {
         bus.addListener(EventPriority.LOWEST, LivingDamageEvent.Post.class, RealmService::onDamage);
         bus.addListener(EventPriority.LOWEST, LivingDeathEvent.class, RealmService::onDeath);
         RealmCopyProtection.register(bus);
+        RealmRewind.register();
     }
 
     public static boolean toggle(ServerPlayer caster) {
@@ -128,6 +165,7 @@ public final class RealmService {
     }
 
     static boolean toggle(ServerPlayer caster, RealmAbility ability, boolean copyReality) {
+        if (TimeStopRestrictions.isHeldByAbsoluteStop(caster)) return false;
         State state = state(caster.server);
         Session active = state.casters.get(caster.getUUID());
         if (active != null) {
@@ -159,7 +197,7 @@ public final class RealmService {
                 realm, Mth.floor(settings.arenaRadius()), copyId.getLeastSignificantBits()) : null;
         if (copyReality && copyShape == null) {
             caster.sendSystemMessage(Component.translatableWithFallback("rotp_twoh.realm.copy_protection_missing",
-                    "Heaven could not open because its copy protection is unavailable."));
+                    "The Dark Dimension couldn't open: reality cannot be copied right now."));
             LOGGER.warn("Reality Copy preparation rejected: protection_missing source={} at={} destination={}",
                     caster.level().dimension().location(), sourceCenter, realm.dimension().location());
             return false;
@@ -377,7 +415,7 @@ public final class RealmService {
 
     private static void operatorSendFailed(ServerPlayer player) {
         player.sendSystemMessage(Component.translatableWithFallback("rotp_twoh.realm.send_unavailable",
-                "Heaven's arrival area could not be prepared."));
+                "The Dark Dimension is not ready yet."));
     }
 
     public static boolean back(ServerPlayer target) {
@@ -481,6 +519,12 @@ public final class RealmService {
                 && inside(session.arena, target.position());
     }
 
+    /** From the call for its end until everybody is home, {@link #END_TICKS} later. */
+    public static boolean isOwnRealmClosing(ServerPlayer caster) {
+        Session session = ownSession(caster);
+        return session != null && session.ending != null;
+    }
+
     public static boolean isInSession(Entity entity, UUID id) {
         if (!(entity.level() instanceof ServerLevel level) || !inRealm(entity) || !entity.isAlive()) return false;
         State state = STATES.get(level.getServer());
@@ -518,6 +562,102 @@ public final class RealmService {
         return state == null ? null : state.sessions.get(id);
     }
 
+    /** True while a live session holds this place of the realm. */
+    public static boolean isOpen(ServerLevel level, Vec3 at) {
+        return arenaOwnerAt(level, at) != null;
+    }
+
+    /** Whether this block is of an arena that is open, or of one whose ground is just being copied. Server side. */
+    static boolean isGroundInUse(ServerLevel realm, BlockPos pos) {
+        State state = STATES.get(realm.getServer());
+        if (state == null) return false;
+        Vec3 at = Vec3.atCenterOf(pos);
+        for (Session session : state.sessions.values()) {
+            if (containsColumn(session.arena, at)) return true;
+        }
+        for (Cast cast : state.casts.values()) {
+            if (cast.copyJob != null && !cast.preparingCopy && containsColumn(cast.reservedArena, at)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether this being or thing is alive in an arena that is open, or was in there at this moment and is gone since, so that a rewind
+     * to it would bring it back in. Server side.
+     *
+     * @param level      where it is or was, which may be its home while it is in there
+     * @param momentTick game time in ticks
+     */
+    static boolean isKeptByArena(ServerLevel level, UUID id, long momentTick) {
+        State state = STATES.get(level.getServer());
+        ServerLevel realm = state == null || state.sessions.isEmpty() ? null : state.server.getLevel(TwohRealm.DIMENSION);
+        if (realm == null) return false;
+        Entity inside = realm.getEntity(id);
+        if (inside != null && inside.isAlive()) return isOpen(realm, inside.position());
+        return level == realm && state.sessions.values().stream().anyMatch(session -> session.opened <= momentTick);
+    }
+
+    /** The arena here has ended and given everybody back: nothing left in it is ever reached again. */
+    public static boolean isSpent(ServerLevel level, Vec3 at) {
+        return level.dimension().equals(TwohRealm.DIMENSION) && arenaAt(level, at) == null;
+    }
+
+    /** Whether this goes home as it is when its arena closes. Of all else that does not end with the arena only items do. Server side. */
+    public static boolean isEvacuated(Entity entity) {
+        return !(entity instanceof StandEntity) && (entity instanceof ItemEntity || entity instanceof ExperienceOrb
+                || entity instanceof LivingEntity || WriteLog.madeToLast(entity.getServer(), entity.getUUID()));
+    }
+
+    /** Where whoever stands here goes once the arena closes: to his own entrance, else to its caster's. */
+    @Nullable
+    public static ReturnPoint wayOut(ServerLevel level, Vec3 at, @Nullable Entity entity) {
+        Arena arena = level.dimension().equals(TwohRealm.DIMENSION) ? arenaAt(level, at) : null;
+        if (arena == null) return null;
+        return Optional.ofNullable(entity).flatMap(guest -> state(level.getServer()).recovery.returnFor(guest, arena.id()))
+                .orElse(arena.casterReturn());
+    }
+
+    /**
+     * The same for a being that is a thing by now. A player's own entrance is known only while he is online. The entrance of any other
+     * being is still known when its arena is gone. Server side.
+     */
+    @Nullable
+    public static ReturnPoint wayOut(ServerLevel level, Vec3 at, UUID being) {
+        ServerPlayer player = level.getServer().getPlayerList().getPlayer(being);
+        if (player != null) return wayOut(level, at, player);
+        if (!level.dimension().equals(TwohRealm.DIMENSION)) return null;
+        RealmRecovery recovery = state(level.getServer()).recovery;
+        Arena arena = arenaAt(level, at);
+        if (arena == null) return recovery.returnFor(being).map(RealmRecovery.ParticipantReturn::point).orElse(null);
+        return recovery.returnFor(being, arena.id()).orElse(arena.casterReturn());
+    }
+
+    /** The place a way out leads to now; without one, or into a world that is gone, it is the world spawn. */
+    public static ArrivalSite home(MinecraftServer server, @Nullable ReturnPoint wayOut) {
+        return returnSite(state(server), wayOut);
+    }
+
+    /** Loads a home that nobody is near to, without waiting for it. */
+    public static void warm(ArrivalSite home) {
+        RealmArrivalChunks.hold(home.level, home.position);
+    }
+
+    /** An undo has brought him home, so the way out he had is used up. */
+    public static void cameHome(Entity entity) {
+        if (!(entity.level() instanceof ServerLevel level) || inRealm(entity)) return;
+        RealmRecovery recovery = state(level.getServer()).recovery;
+        recovery.returnFor(entity).ifPresent(old -> recovery.clearReturn(entity, old.sessionId()));
+    }
+
+    /** The arena that has this place, open or not yet given back; null when there is none. */
+    @Nullable
+    static Arena arenaAt(ServerLevel level, Vec3 at) {
+        for (Arena arena : state(level.getServer()).recovery.arenas()) {
+            if (containsColumn(arena, at)) return arena;
+        }
+        return null;
+    }
+
     static UUID arenaOwnerAt(ServerLevel level, Vec3 at) {
         State state = STATES.get(level.getServer());
         if (state == null || !level.dimension().equals(TwohRealm.DIMENSION)) return null;
@@ -547,9 +687,8 @@ public final class RealmService {
 
     public static boolean onReturnToZero(ServerPlayer requiem) {
         var power = StandPower.get(requiem);
-        return power != null && power.getPowerType() != null
-                && net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(
-                        "geraddon", "ger_stand").equals(power.getPowerType().getId())
+        return power != null && power.getPowerType() != null && power.getMoveset().abilities.values().stream()
+                .anyMatch(ability -> ZeroingSpectatorAccess.isZeroingAbility(power, ability))
                 && escapeOnSuccessfulZeroing(requiem);
     }
 
@@ -560,19 +699,14 @@ public final class RealmService {
 
     public static Optional<UUID> escapeFormingRealm(ServerPlayer requiem) {
         State state = STATES.get(requiem.server);
-        if (state == null) return Optional.empty();
-        Seat seat = state.guests.get(requiem.getUUID());
-        if (seat != null && seat.session.ending == null && inRealm(requiem)
-                && clock(state) - seat.session.opened <= FORM_TICKS
-                && returnWhenLoaded(state, requiem, seat.session.arena.id(), seat.point, seat)) {
-            ServerPlayer caster = seat.session.cast.caster;
-            countered(caster);
-            return Optional.of(caster.getUUID());
-        }
+        if (state == null || inRealm(requiem)) return Optional.empty();
         UUID firstCaster = null;
+        long now = clock(state);
         for (Cast cast : state.casts.values()) {
-            if (cast.origin == requiem.level() && (cast.preparingCopy || clock(state) - cast.started < CAST_TICKS
-                    || cast.copyJob != null || cast.arrivalWait >= 0)
+            // Copy preparation precedes the cast cue. Loading the landing site cannot extend the cue.
+            long elapsed = now - cast.started;
+            if (cast.origin == requiem.level() && cast.castCue != null && elapsed >= 0 && elapsed < CAST_TICKS
+                    && ZeroingContest.mayStop(requiem, cast.caster.getUUID(), () -> true)
                     && cast.preview.remove(requiem.getUUID())) {
                 cast.excluded.add(requiem.getUUID());
                 countered(cast.caster);
@@ -586,6 +720,17 @@ public final class RealmService {
         return TwohOvertimePricing.rate(base, stepSeconds, second);
     }
 
+
+    private static void onStopAdded(TimeStopLifecycleEvent.Added event) {
+        if (!event.getInstance().absolute()) return;
+        State state = STATES.get(event.getLevel().getServer());
+        if (state == null) return;
+        for (Cast cast : List.copyOf(state.casts.values())) {
+            if (cast.origin == event.getLevel() && TimeStopRestrictions.isHeldByAbsoluteStop(cast.caster)) {
+                cancel(state, cast);
+            }
+        }
+    }
 
     private static void tick(ServerTickEvent.Post event) {
         State state = state(event.getServer());
@@ -609,6 +754,7 @@ public final class RealmService {
             StandPower power = StandPower.get(cast.caster);
             boolean lostPose = cast.pose != null && LivingComponentAction.getComponent(cast.stand).getAction() != cast.pose;
             if (!cast.caster.isAlive() || cast.caster.level() != cast.origin
+                    || TimeStopRestrictions.isHeldByAbsoluteStop(cast.caster)
                     || power == null || power.getSummonedStandEntity() != cast.stand || !cast.stand.isAlive()
                     || lostPose && now - cast.started < CAST_TICKS) {
                 cancel(state, cast);
@@ -670,6 +816,7 @@ public final class RealmService {
             }
         }
         recoverArenas(state, realm, copyBudget);
+        forgetEnded(state);
     }
 
     private static int stepCopy(State state, Cast cast, RealmCopyBudget.Slice slice) {
@@ -801,7 +948,6 @@ public final class RealmService {
             publishCopy(session);
         }
         syncRift(session);
-        publishOvertime(session, false, 0, cast.paid);
         return true;
     }
 
@@ -838,11 +984,12 @@ public final class RealmService {
         return centreForSlot(state.recovery.allocateArenaSlot());
     }
 
-    private static Vec3 centreForSlot(long slot) {
-        // The sequence survives restarts so a new session never reuses a modified cell.
-        final int cellsPerRow = 28_000;
-        long row = slot / cellsPerRow;
-        return row >= cellsPerRow ? null : new Vec3((slot % cellsPerRow) * CELL_SIZE + 8.5, FLOOR_Y,
+    /** Null beyond the last place. */
+    @Nullable
+    static Vec3 centreForSlot(long slot) {
+        // The sequence survives restarts so a new session never reuses a modified cell. RealmGround goes by the same grid.
+        long row = slot / CELLS_PER_ROW;
+        return row >= CELLS_PER_ROW ? null : new Vec3((slot % CELLS_PER_ROW) * CELL_SIZE + 8.5, FLOOR_Y,
                 row * CELL_SIZE + 8.5);
     }
 
@@ -878,11 +1025,7 @@ public final class RealmService {
         if (elapsed == 10) {
             RealmCues.voice(caster, "realm", false, 0, audience(session), List.of(), null);
         }
-        if (elapsed < session.freeTicks) {
-            long refund = prorate(session.cast.paid, session.freeTicks - elapsed, session.freeTicks);
-            if (refund != session.lastRefund) publishOvertime(session, false, 0, refund);
-            return;
-        }
+        if (elapsed < session.freeTicks) return;
         Settings settings = session.cast.settings;
         if (!TwohOvertimePreferences.get(caster).autoRealmOvertime()
                 || elapsed - session.freeTicks >= settings.overtimeMaxSeconds() * (long) SECOND) {
@@ -899,7 +1042,6 @@ public final class RealmService {
         if (session.paidSeconds++ == 0) {
             RealmFx.participants(audience(session), RealmFxPayload.overtime(session.realm.getGameTime()));
         }
-        publishOvertime(session, true, cost, 0);
     }
 
     private static long prorate(long payment, long ticks, int total) {
@@ -913,16 +1055,30 @@ public final class RealmService {
                 if (cast.preparingCopy) {
                     cast.copyJob.releaseDestination();
                     state.recovery.removeArena(cast.reservedArena.id());
-                } else {
+                } else if (cast.copyJob != null || !giveUpUnused(state, cast.reservedArena)) {
                     state.stale.put(cast.reservedArena.id(), cast.reservedArena);
                 }
                 if (cast.copyJob != null) publishCopy(cast, CopyPhase.CANCEL);
             }
             clearPose(cast);
             TwohSoulEnergy.add(cast.caster, cast.paid);
-            cooldown(state, cast.caster, 60);
+            if (!TimeStopRestrictions.isHeldByAbsoluteStop(cast.caster)) cooldown(state, cast.caster, 60);
             RealmFx.trackingCaster(cast.caster, RealmFxPayload.cancel(cast.caster.getId()));
         }
+    }
+
+    /**
+     * The arena of a cast that never opened, in a place where nothing has ever been: there is nothing to recover, and its chunks are not
+     * to be loaded for that.
+     *
+     * @return false when somebody or something has got in there all the same
+     */
+    private static boolean giveUpUnused(State state, Arena arena) {
+        ServerLevel realm = state.server.getLevel(TwohRealm.DIMENSION);
+        if (realm == null || !arenaEntities(realm, arena).isEmpty()) return false;
+        ticket(realm, arena, false);
+        state.recovery.removeArena(arena.id());
+        return true;
     }
 
     private static void releaseCopySource(Cast cast) {
@@ -934,7 +1090,7 @@ public final class RealmService {
         var source = job.missingSourceChunks();
         var destination = job.missingDestinationChunks();
         cast.caster.sendSystemMessage(Component.translatableWithFallback("rotp_twoh.realm.copy_preparation_timeout",
-                "Heaven could not open: the surrounding area is still loading."));
+                "The terrain around you wasn't ready; the Dark Dimension did not open."));
         LOGGER.warn("Reality Copy prep_timeout session={} elapsed={} radius={} ticket=rotp_twoh_copy_preparation level=33 "
                         + "source={} at={} {} destination={} at={} {}",
                 cast.reservedArena.id(), elapsed, job.shape.radius(), job.sourceLevel.dimension().location(), job.sourceCenter,
@@ -973,7 +1129,6 @@ public final class RealmService {
         }
         List<ServerPlayer> players = audience(session);
         RealmFx.participants(players, RealmFxPayload.end(kind, session.realm.getGameTime(), delay));
-        publishOvertime(session, false, 0, 0);
         if (kind == EndKind.ABRUPT) {
             if (immediate || homesLoaded(state, session)) finish(state, session);
         } else {
@@ -1115,6 +1270,13 @@ public final class RealmService {
         releaseCopySource(session.cast);
         TwohRealm.worldRuleHooks().closed(state.server, session.arena.id());
         restoreRealmConversions(state, session.arena.id());
+        boolean undone = WriteUndo.endRealm(state.server, session.arena.id());
+        TwohRealm.integration().closing(state.server, session.arena.id());
+        // One could still be hidden under what is not undone yet. The recovery gives them back then.
+        if (undone) RealmSetBlocks.comeHome(session.realm, session.arena);
+        // Whoever is home has no entrance any more.
+        Map<UUID, ReturnPoint> entrances = new LinkedHashMap<>();
+        session.members.forEach((guest, seat) -> entrances.put(guest, seat.point));
         for (Seat seat : List.copyOf(session.members.values())) {
             if (seat.entity.isAlive() && inRealm(seat.entity)) {
                 returnWhenLoaded(state, seat.entity, session.arena.id(), seat.point, seat);
@@ -1128,10 +1290,16 @@ public final class RealmService {
         session.returnChunks.clear();
         closeRift(session);
         cooldown(state, session.cast.caster, 600);
-        TwohRealm.integration().closed(state.server, session.arena.id());
+        groundGone(state, session.arena, entrances);
         forget(state, session);
         // Retain the recovery entry until pending entity sections have loaded.
         state.stale.put(session.arena.id(), session.arena);
+        state.ended.put(session.arena.id(), new Ended(session.arena, session.opened, Ended.NOT_YET));
+    }
+
+    private static void groundGone(State state, Arena arena, Map<UUID, ReturnPoint> entrances) {
+        TwohRealm.integration().closed(state.server, arena.id(), pos -> containsColumn(arena, Vec3.atCenterOf(pos)),
+                author -> returnSite(state, entrances.getOrDefault(author, arena.casterReturn())).cell());
     }
 
     private static void forget(State state, Session session) {
@@ -1162,18 +1330,28 @@ public final class RealmService {
         }
     }
 
+    /**
+     * Nothing that is bound to the arena leaves it: every being he carries as a thing is itself again before he goes, and then he.
+     *
+     * @return what he is now; null while he cannot be made himself again
+     */
     @Nullable
     private static Entity restoreConversionForExit(State state, Entity entity, UUID realm) {
         ServerPlayer player = entity instanceof ServerPlayer candidate ? candidate : null;
+        UUID leaving = entity.getUUID();
+        UUID own = null;
         for (var record : ConversionService.recordsInRealm(state.server, realm)) {
             var site = record.site();
-            if (player != null ? record.player() && entity.getUUID().equals(record.subject())
-                    : site.kind() == Kind.ENTITY && entity.getUUID().equals(site.entity())) {
-                var restored = ConversionService.restoreRealm(state.server, record.id(), realm, player);
-                return restored.success() ? restored.representation() : null;
+            if (player != null ? record.player() && leaving.equals(record.subject())
+                    : site.kind() == Kind.ENTITY && leaving.equals(site.entity())) {
+                own = record.id();
+            } else if (leaving.equals(site.entity())) {
+                ConversionService.restoreRealm(state.server, record.id(), realm);
             }
         }
-        return entity;
+        if (own == null) return entity;
+        var restored = ConversionService.restoreRealm(state.server, own, realm, player);
+        return restored.success() ? restored.representation() : null;
     }
 
     private static void cooldown(State state, ServerPlayer player, int ticks) {
@@ -1190,8 +1368,14 @@ public final class RealmService {
             ticket(realm, arena, true);
             var copying = arena.realityCopy().orElse(null);
             if (copying != null) {
-                var cursor = state.copyCleanup.computeIfAbsent(arena.id(),
-                        ignored -> new RealmRealityCopy.Cursor(copying));
+                var cursor = state.copyCleanup.get(arena.id());
+                if (cursor == null) {
+                    // After a crash nothing has left yet, and what lies in a chest would go with the ground.
+                    if (!loaded(realm, arena)) continue;
+                    clearOut(state, realm, arena);
+                    cursor = new RealmRealityCopy.Cursor(copying);
+                    state.copyCleanup.put(arena.id(), cursor);
+                }
                 var slice = copyBudget.slice(1);
                 if (!cursor.finished() && slice != null) {
                     int completed = RealmRealityCopy.restoreFloor(realm, BlockPos.containing(arena.centre()),
@@ -1201,13 +1385,57 @@ public final class RealmService {
                 if (!cursor.finished()) continue;
             }
             if (!loaded(realm, arena)) continue;
-            restoreRealmConversions(state, arena.id());
-            if (evacuateArea(state, realm, arena)) {
+            if (clearOut(state, realm, arena)) {
+                groundGone(state, arena, Map.of());
                 state.copyCleanup.remove(arena.id());
                 ticket(realm, arena, false);
                 state.stale.remove(arena.id());
+                state.ended.computeIfPresent(arena.id(), (id, last) -> last.emptiedAt(clock(state)));
                 state.recovery.removeArena(arena.id());
             }
+        }
+    }
+
+    /**
+     * The world is about to go back to this game time in ticks, and whatever was in an arena then goes back into it. One that has ended
+     * since is recovered once more, so that nobody and nothing stays behind in there. Server thread.
+     */
+    static void beforeRewind(MinecraftServer server, long markTick) {
+        State state = STATES.get(server);
+        if (state == null) return;
+        for (Ended last : List.copyOf(state.ended.values())) {
+            // In one that opened later there was nobody yet.
+            if (last.openedTick() > markTick || last.emptiedTick() < markTick) continue;
+            Arena arena = last.arena();
+            state.ended.put(arena.id(), last.emptiedAt(Ended.NOT_YET));
+            // What was cleaned of a copied place comes back as well.
+            state.copyCleanup.remove(arena.id());
+            state.recovery.saveArena(arena);
+            state.stale.put(arena.id(), arena);
+        }
+    }
+
+    /** Only a rewind brings anything back into an arena that is empty, and none goes further back than the oldest mark there is. */
+    private static void forgetEnded(State state) {
+        if (state.ended.isEmpty()) return;
+        long oldestMark = WorldHistory.sessions(state.server).stream().mapToLong(HistorySession::markGameTime).filter(mark -> mark >= 0)
+                .min().orElse(Long.MAX_VALUE);
+        state.ended.values().removeIf(last -> last.emptiedTick() < oldestMark);
+    }
+
+    /** @return whether nothing is left in there that ends with the arena or goes home */
+    private static boolean clearOut(State state, ServerLevel realm, Arena arena) {
+        // While all of its ground counts as the copy of a place, a lectern or another mod's box in it does not find what it holds.
+        state.stale.remove(arena.id());
+        try {
+            restoreRealmConversions(state, arena.id());
+            boolean undone = WriteUndo.endRealm(state.server, arena.id());
+            TwohRealm.integration().closing(state.server, arena.id());
+            ConversionService.emptyThings(realm, at -> containsColumn(arena, at));
+            RealmSetBlocks.comeHome(realm, arena);
+            return evacuateArea(state, realm, arena) && undone;
+        } finally {
+            state.stale.put(arena.id(), arena);
         }
     }
 
@@ -1224,21 +1452,89 @@ public final class RealmService {
 
     private static boolean evacuateArea(State state, ServerLevel realm, Arena arena) {
         for (Entity entity : arenaEntities(realm, arena)) {
-            if (boundTo(entity, arena.id())) disposeBound(entity, arena.id());
+            letOut(realm, entity, entity.blockPosition(), () -> {
+                if (boundTo(entity, arena.id())) disposeBound(entity, arena.id());
+                else if (!isEvacuated(entity)) empty(realm, entity);
+            });
         }
+        emptyBlocks(realm, arena);
         boolean complete = true;
-        // A protected item released by a bound creature is included in this second query.
-        for (Entity entity : arenaEntities(realm, arena)) {
-            if (!(entity instanceof ItemEntity || entity instanceof ExperienceOrb || entity instanceof LivingEntity)
-                    || entity instanceof StandEntity) continue;
+        // A protected item released by a bound creature is included in this second query, and so is what came out of a container.
+        List<Entity> left = arenaEntities(realm, arena);
+        // A boat that arrived after a painting could knock it off its wall.
+        left.sort(Comparator.comparing(HangingEntity.class::isInstance));
+        for (Entity entity : left) {
+            if (!isEvacuated(entity)) continue;
             ReturnPoint point = state.recovery.returnFor(entity, arena.id()).orElse(arena.casterReturn());
+            WriteLog.goesHome(realm, entity.getUUID(), returnSite(state, point).cell());
             returnWhenLoaded(state, entity, arena.id(), point, null);
             complete &= entity.isRemoved() || !inRealm(entity);
         }
         return complete;
     }
 
-    private static List<Entity> arenaEntities(ServerLevel realm, Arena arena) {
+    /**
+     * What somebody has put into a thing that goes with the ground lies down. So does the thing itself, as its item, if it is a frame or
+     * a painting, which no copy of a place brings along, or if it was shot or thrown and may be picked up again.
+     */
+    private static void empty(ServerLevel realm, Entity thing) {
+        // The map in it would go on showing where it hung.
+        if (thing instanceof ItemFrame frame) frame.removeFramedMap(frame.getItem());
+        if (thing instanceof ItemFrame || thing instanceof Container || Cells.handler(thing) != null) VesselContents.leave(thing);
+        // A being that is this thing has its own way home.
+        if (ConversionService.holds(realm, thing)) return;
+        // Killed, they lie down by themselves if they may be picked up again.
+        if (thing instanceof ClackersEntity) thing.kill();
+        ItemStack own = thing instanceof ItemFrame || thing instanceof Painting ? thing.getPickResult()
+                : thing instanceof AbstractArrow arrow && arrow.pickup == AbstractArrow.Pickup.ALLOWED ? arrow.getPickupItem() : ItemStack.EMPTY;
+        if (own.isEmpty()) return;
+        thing.discard();
+        thing.spawnAtLocation(own);
+    }
+
+    /**
+     * What somebody has put into the blocks of the arena comes out as if they were broken; the blocks themselves stay. The copy of a
+     * place has brought nothing in its own, and a being that is a block for now takes along what it holds.
+     */
+    private static void emptyBlocks(ServerLevel realm, Arena arena) {
+        var area = bounds(realm, arena);
+        for (int x = Mth.floor(area.minX) >> 4; x <= Mth.floor(area.maxX) >> 4; x++) {
+            for (int z = Mth.floor(area.minZ) >> 4; z <= Mth.floor(area.maxZ) >> 4; z++) {
+                var chunk = realm.getChunkSource().getChunkNow(x, z);
+                if (chunk == null) continue;
+                for (BlockEntity holder : List.copyOf(chunk.getBlockEntities().values())) {
+                    BlockPos pos = holder.getBlockPos();
+                    if (containsColumn(arena, Vec3.atCenterOf(pos)) && RealmRealityCopy.marked(realm, pos) == null
+                            && Walkers.settledAt(realm, pos) == null) empty(realm, pos, chunk.getBlockState(pos), holder);
+                }
+            }
+        }
+    }
+
+    private static void empty(ServerLevel realm, BlockPos pos, BlockState block, BlockEntity holder) {
+        if (!(holder instanceof Clearable || holder instanceof BeehiveBlockEntity) && !BlockOverwrites.holds(realm, pos, block)) return;
+        letOut(realm, block, pos, () -> {
+            VesselContents.leave(realm, pos, block, Blocks.AIR.defaultBlockState(), holder);
+            // The handler of a large chest also has what is in its other half, which comes out by itself.
+            var items = holder instanceof Container inventory ? new InvWrapper(inventory)
+                    : BlockOverwrites.itemHandler(realm, pos, block, holder, null);
+            if (items != null && IntStream.range(0, items.getSlots()).anyMatch(slot -> !items.getStackInSlot(slot).isEmpty())) {
+                RealmRecovery.get(realm.getServer()).keepGround();
+            }
+        });
+    }
+
+    /** Whatever a mod's block or cart does, everybody else is still to leave the arena, and what stays in it is not deleted. */
+    private static void letOut(ServerLevel realm, Object holder, BlockPos pos, Runnable contents) {
+        try {
+            contents.run();
+        } catch (RuntimeException failure) {
+            LOGGER.error("What lies in {} at {} could not leave its arena", holder, pos, failure);
+            RealmRecovery.get(realm.getServer()).keepGround();
+        }
+    }
+
+    static List<Entity> arenaEntities(ServerLevel realm, Arena arena) {
         Map<UUID, Entity> entities = new LinkedHashMap<>();
         var area = bounds(realm, arena);
         // Accepted entities can already be in a section while both the UUID and spatial lookup skip it.
@@ -1276,12 +1572,25 @@ public final class RealmService {
         return returnWhenLoaded(state, player, null, null, null);
     }
 
-    record ArrivalSite(ServerLevel level, Vec3 position) {}
+    public record ArrivalSite(ServerLevel level, Vec3 position) {
+        private GlobalPos cell() {
+            return GlobalPos.of(level.dimension(), BlockPos.containing(position));
+        }
+    }
+
     private record TraceArrival(LivingEntity target, Level source, RealmArrivalChunks chunks) {}
     /** An entity waiting in the realm until its home is loaded; {@code seat} for a member of a live session. */
     private record PendingReturn(Entity entity, @Nullable UUID session, @Nullable ReturnPoint point, @Nullable Seat seat,
                                  @Nullable RealmArrivalChunks home, long since) {}
     private record ReturnChunk(ServerLevel level, ChunkPos center) {}
+    /** An arena that is over. Ticks are game time of the Overworld; {@code emptiedTick} is when nothing was left in it any more. */
+    private record Ended(Arena arena, long openedTick, long emptiedTick) {
+        static final long NOT_YET = Long.MAX_VALUE;
+
+        Ended emptiedAt(long tick) {
+            return new Ended(arena, openedTick, tick);
+        }
+    }
 
     private static ArrivalSite returnSite(State state, @Nullable ReturnPoint point) {
         if (point != null) {
@@ -1313,16 +1622,87 @@ public final class RealmService {
         ServerLevel target = site.level;
         Vec3 at = site.position;
         if (!RealmArrivalChunks.loaded(target, at, entity)) return false;
-        if (session == null) return move(state, entity, target, at, entity.getYRot(), entity.getXRot()) != null;
+        var realm = (ServerLevel) entity.level();
+        if (session == null) {
+            PositionRestrictions.endRealmHold(entity);
+            Entity moved = move(state, entity, target, at, entity.getYRot(), entity.getXRot());
+            if (moved != null) noteAtHome(state, realm, moved, null);
+            return moved != null;
+        }
         Entity restored = restoreConversionForExit(state, entity, session);
         if (restored == null) return false;
         Entity leaving = TwohRealm.integration().beforeReturn(restored, session);
-        Entity moved = move(state, leaving, target, at, leaving.getYRot(), leaving.getXRot());
+        // An item that was made in there does not leave.
+        if (leaving.isRemoved()) return true;
+        Vec3 place = roomFor(leaving, target, at);
+        Entity moved = leaving instanceof HangingEntity thing ? hangAtHome(thing, target, place)
+                : move(state, leaving, target, place, leaving.getYRot(), leaving.getXRot());
         if (moved == null) return false;
+        noteAtHome(state, realm, moved, session);
         state.recovery.clearReturn(moved, session);
         if (!moved.getUUID().equals(entity.getUUID())) state.recovery.clearReturn(entity, session);
-        RealmFx.trackingOrigin(target, at, RealmFxPayload.returned(moved.getId(), at));
+        RealmFx.trackingOrigin(target, place, RealmFxPayload.returned(moved.getId(), place));
         return true;
+    }
+
+    /**
+     * No rewind at home takes back what was written in the arena on whoever comes out of it, nor what a write made there. The journal
+     * knows that for the level {@code realm} alone.
+     */
+    private static void noteAtHome(State state, ServerLevel realm, Entity home, @Nullable UUID session) {
+        Session open = state.sessions.get(session);
+        Ended over = state.ended.get(session);
+        // Of one that a crash has ended, or that is long over, the opening is not known. Whatever was written on him in that level
+        // counts then.
+        long since = open != null ? open.opened : over != null ? over.openedTick() : 0;
+        TwohRewindJournal.recordHome(realm, home, since, TwohConfig.value(TwohConfig.REWIND_JOURNAL_MAX_ENTRIES));
+    }
+
+    /**
+     * Whoever has his entrance walled up by now comes to the nearest free place. A low one is free for him if he can crawl there. What
+     * hangs looks for a wall itself, and what lies about is pushed out of one.
+     */
+    private static Vec3 roomFor(Entity entity, ServerLevel level, Vec3 at) {
+        if (entity instanceof HangingEntity || entity instanceof ItemEntity || entity instanceof ExperienceOrb) return at;
+        var type = entity.getType();
+        if (entity instanceof LivingEntity being && being.getDismountPoses().stream().anyMatch(pose ->
+                at.equals(ReturnPlaces.near(level, at, being.getDimensions(pose).makeBoundingBox(Vec3.ZERO), type, being)))) return at;
+        var body = entity.getDimensions(Pose.STANDING).makeBoundingBox(Vec3.ZERO);
+        BlockPos entrance = BlockPos.containing(at);
+        // Where several come up in the same column, the first one is in the way of the next.
+        for (BlockPos column : BlockPos.spiralAround(entrance, 2, Direction.EAST, Direction.SOUTH)) {
+            Vec3 place = ReturnPlaces.landing(level, at.add(column.getX() - entrance.getX(), 0, column.getZ() - entrance.getZ()), body, type, entity);
+            if (place != null && RealmArrivalChunks.loaded(level, place, entity)) return place;
+        }
+        return at;
+    }
+
+    /**
+     * A painting or a frame looks for a wall at home, and falls off at once as its item where there is none. Which way it hangs is
+     * only told to a client as it joins, so it joins with that.
+     *
+     * @return what came home, whether or not it hangs; null when it is still in the arena
+     */
+    @Nullable
+    private static Entity hangAtHome(HangingEntity thing, ServerLevel level, Vec3 at) {
+        if (!(thing.getType().create(level) instanceof HangingEntity there)) return null;
+        there.restoreFrom(thing);
+        boolean hangs = HungThings.hangAgain(level, there, BlockPos.containing(at));
+        // A being that is this painting would die as it falls off. Left behind, it is made again at home as a painting.
+        if (!hangs && ConversionService.holds((ServerLevel) thing.level(), thing)) return null;
+        if (!hangs) there.setPos(at);
+        boolean joined = level.addFreshEntity(there);
+        // After a crash it can be at home already.
+        Entity home = joined ? there : level.getEntity(thing.getUUID());
+        if (home == null) return null;
+        // The map in it would go on showing where it hung.
+        if (thing instanceof ItemFrame frame) frame.removeFramedMap(frame.getItem());
+        thing.setRemoved(Entity.RemovalReason.CHANGED_DIMENSION);
+        if (joined && !hangs) {
+            there.discard();
+            there.dropItem(null);
+        }
+        return home;
     }
 
     private static Entity move(State state, Entity entity, ServerLevel level, Vec3 at, float yaw, float pitch) {
@@ -1385,6 +1765,9 @@ public final class RealmService {
         if (state == null || state.moving.contains(entity.getUUID()) || !entity.isAlive()) return;
         Seat seat = state.guests.get(entity.getUUID());
         if (seat != null) {
+            UUID arena = seat.session.arena.id();
+            // Who puts him alone back to a moment before he came takes his way home along, and after a restart nothing else tells it.
+            if (state.recovery.returnFor(entity, arena).isEmpty()) state.recovery.setReturn(entity, arena, seat.point);
             if (!inRealm(entity)) {
                 // An external teleport can bypass the travel event.
                 Entity moved = move(state, entity, seat.session.realm, seat.lastInside, entity.getYRot(), entity.getXRot());
@@ -1491,6 +1874,8 @@ public final class RealmService {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         State state = state(player.server);
         if (inRealm(player)) {
+            // The connection gets its new player only after this event, and it is the connection that sets him down at home.
+            player.connection.player = player;
             recoverPlayer(state, player);
         } else {
             state.recovery.returnFor(player).ifPresent(old -> {
@@ -1680,18 +2065,6 @@ public final class RealmService {
                 | (config.soulCostFactor() < 1 ? RealmFxPayload.SOUL_PRICE : 0);
     }
 
-    private static void publishOvertime(Session session, boolean active, long paid, long refund) {
-        session.lastRefund = refund;
-        ServerPlayer caster = session.cast.caster;
-        if (caster.connection != null && caster.connection.hasChannel(TwohOvertimePayload.TYPE)) {
-            int stepSeconds = session.cast.settings.overtimeDoublingSeconds();
-            PacketDistributor.sendToPlayer(caster, new TwohOvertimePayload(TwohOvertimePayload.Kind.REALM,
-                    active, active ? session.paidSeconds : 0, paid, stepSeconds,
-                    active ? stepSeconds - (session.paidSeconds - 1) % stepSeconds : 0,
-                    false, TwohSoulEnergy.get(caster), refund));
-        }
-    }
-
     private static void countered(ServerPlayer caster) {
         RealmCues.voice(caster, "countered", false, 600, null, List.of(), null);
     }
@@ -1701,6 +2074,8 @@ public final class RealmService {
         final RealmRecovery recovery;
         final RealmSeamlessTransfer transfers = new RealmSeamlessTransfer();
         final Map<UUID, Arena> stale = new LinkedHashMap<>();
+        /** Arenas that are over, as long as a rewind can bring back what was in them. */
+        final Map<UUID, Ended> ended = new LinkedHashMap<>();
         final Map<UUID, RealmRealityCopy.Cursor> copyCleanup = new LinkedHashMap<>();
         int copyTurn;
         final Map<UUID, Cast> casts = new LinkedHashMap<>();
@@ -1719,7 +2094,10 @@ public final class RealmService {
         State(MinecraftServer server) {
             this.server = server;
             recovery = RealmRecovery.get(server);
-            recovery.arenas().forEach(arena -> stale.put(arena.id(), arena));
+            recovery.arenas().forEach(arena -> {
+                stale.put(arena.id(), arena);
+                ended.put(arena.id(), new Ended(arena, 0, Ended.NOT_YET));
+            });
         }
     }
 
@@ -1780,7 +2158,6 @@ public final class RealmService {
         EndKind ending;
         long returnsAt;
         int paidSeconds;
-        long lastRefund = -1;
         boolean abort;
 
         Session(Cast cast, Arena arena, ServerLevel realm, long opened, int freeTicks) {

@@ -2,6 +2,7 @@ package rotp.addons.frosttraveler.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 
@@ -11,6 +12,7 @@ import rotp.addons.frosttraveler.item.SprayerData;
 import rotp.addons.frosttraveler.particle.MeatParticleOptions;
 import rotp.addons.frosttraveler.state.CreamStarterService;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -22,6 +24,7 @@ import net.minecraft.world.entity.monster.Stray;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.Level;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.HitResult;
@@ -33,20 +36,27 @@ public final class HealSprayEntity
     public static final float HEAL_AMOUNT = 0.5F;
     public static final int SKELETON_CONVERSION_TICKS = 10;
     public static final int HORSE_CONVERSION_TICKS = 30;
+    final SprayDose dose;
 
     public HealSprayEntity(
             EntityType<? extends HealSprayEntity> type,
             Level level) {
         super(type, level);
+        dose = new SprayDose(PotionContents.EMPTY, true);
         setNoGravity(true);
     }
 
     public HealSprayEntity(
             LivingEntity shooter, Level level) {
+        this(shooter, level, PotionContents.EMPTY);
+    }
+
+    public HealSprayEntity(LivingEntity shooter, Level level, PotionContents dose) {
         super(
                 FrostTravelerAddon.HEAL_SPRAY_ENTITY.get(),
                 shooter,
                 level);
+        this.dose = new SprayDose(dose, true);
         setNoGravity(true);
     }
 
@@ -58,8 +68,8 @@ public final class HealSprayEntity
         if (!level().isClientSide()
                 && (owner == null
                         || distanceToSqr(owner)
-                                > MAX_OWNER_DISTANCE
-                                        * MAX_OWNER_DISTANCE)) {
+                                > Mth.square(MAX_OWNER_DISTANCE
+                                        * StandUserSize.stand(owner).rangeScale()))) {
             discard();
         }
     }
@@ -102,6 +112,7 @@ public final class HealSprayEntity
             return false;
         }
         living.heal(HEAL_AMOUNT);
+        dose.apply(getUUID(), owner, living);
         return false;
     }
 

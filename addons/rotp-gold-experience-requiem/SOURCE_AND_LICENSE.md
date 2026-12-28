@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-gold-experience-requiem`, mod id `geraddon`, version `1.0.0-port.5-candidate.35`.
+- Module: `rotp-gold-experience-requiem`, mod id `geraddon`, version `1.0.0-port.5-candidate.36`.
 - Original 1.16.5 add-on: see the record below (original authors: Inza).
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-12); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -53,17 +53,20 @@ stamina, and an eight-chunk mark radius; there is no additional donor resolve
 gate.
 
 The server stores one transient, owner-scoped mark with day time, player
-inventories and selected slots, player and Stand transforms, full non-player
-and non-Stand entity NBT, relationships, periodic pose frames, and first block
-preimages. The history is bounded to 200,000 block operations, 1,200 entity
-frames sampled every ten ticks, 256 transported ghost entities, and 120 ghost
-points per entity.
+inventories (the ender chest and what lies on the cursor or in a menu
+included), what each player's Stand holds, selected slots, player and Stand
+transforms, the core's copy (`WorldCopies`) of every other being and thing,
+relationships, and periodic pose frames; the core's journal of the marked
+chunks holds the blocks. The history is bounded to 200,000 block operations,
+1,200 entity frames sampled every ten ticks, 256 transported ghost entities,
+and 120 ghost points per entity.
 
-Execution first stages and validates the entire plan, including dimension,
-loaded-target, block-state, block-entity, entity-type, and recreation checks.
-Only then does one guarded commit apply blocks, entities, players, Stands,
-relationships, and day time. An inverse snapshot is captured before mutation
-and applied if any commit step fails. Preflight failure consumes no mark,
+Execution first stages the entire plan, including dimension and loaded-target
+checks. A block or being that cannot come back is left as it is and the rest
+goes on. Only then does one guarded commit apply blocks, entities, players,
+Stands, relationships, and day time. What everything was right before is
+captured before mutation and put back if any commit step fails. Preflight
+failure consumes no mark,
 stamina, or cooldown. Commit failure restores the exact previous stamina and
 does not set cooldown or consume the mark. Successful completion alone
 consumes the mark, sets cooldown, applies the scoped time-stop interaction
@@ -129,9 +132,14 @@ its marked place and loads the marked NBT, but keeps its present health and
 absorption, its harmful effects and its fire; one that died since the mark
 stays dead, and a living one has its AI paused for 10 ticks through the core's
 `MobAiPause`. Another player goes back to his marked place with his marked
-inventory and keeps his health and effects. A living entity whose end nobody
-saw (it left or despawned) is not recreated; missing non-living entities are
-recreated. Entities absent from the mark are removed inside the marked area.
+inventory and keeps his health and effects; what a player who lies dead inside
+the area carried at the mark lies at his marked place, as a respawn would empty
+the bag. A living entity that vanished or turned into another one since comes
+back as it was, unless it vanished as an enemy; one that only left with its
+chunk or on a player's shoulder is not recreated; missing non-living entities
+are. An entity of the mark that is in another dimension is brought back, one of
+his side restored where it is. Entities that came into the world since the mark
+are removed inside the marked area; one that was elsewhere at the mark stays.
 The day time goes back to the mark's when the level's time runs at its normal
 rate or slower, or when a player who is ahead of the initiator in his own time
 (Made in Heaven's user) stands inside the marked area.
@@ -176,7 +184,7 @@ These are the project's own rules, not donor behaviour.
 ### King Crimson's hooks and the fatigue (R772.1)
 
 When King Crimson is loaded the module registers one rule with it at
-setup, through `GerRtzRewindService.KingCrimsonBridge` behind
+setup, through `GerRtzKingCrimson.KingCrimsonBridge` behind
 `ModList.isLoaded`: Epitaph's exemption (`EpitaphPredictions.registerExemption`,
 a Requiem holder is told of a prediction aimed at him and never walked). It
 registers no answer to a creature's erase (`KingCrimsonCreatureErase.registerAnswer`):
@@ -190,23 +198,24 @@ kept). In the core's mode without cooldowns Return to Zero counts in the
 fatigue as an ordinary skill: a press reaches `setCooldownOnUse`, which records
 the use.
 
-Block recording is deliberately restricted to public NeoForge events: break,
-entity place and multi-place, fluid placement, tool modification, farmland
-trample, explosion detonation, piston pre, crop grow pre, neighbor notify, and
-player right-click block. A mod that performs an arbitrary direct
-`level.setBlock` call without any of these events is outside the recorder.
-This limitation is explicit because the module does not add a global block
-mixin.
+The core's journal of the marked chunks (`WorldHistory.openRangedMark`) knows
+every block that changed, whatever changed it. The module's own records, taken
+at the public NeoForge events (break, entity place and multi-place, fluid
+placement, tool modification, farmland trample, explosion detonation, piston
+pre, crop grow pre, neighbor notify, and player right-click block), stand in
+only where the core opened no journal.
 
 ### Visual provenance
 
 #### New GER model (anime and manga builds)
 
-The design source of the new GER model (the `ger_stand` default and the
-`ger_manga` skin) is the original work, JoJo's Bizarre Adventure Part 5 (manga
+The design source of the new GER model (the `ger_stand` default, the manga build, and the
+`ger_anime` skin) is the original work, JoJo's Bizarre Adventure Part 5 (manga
 and anime). JCraft's GER model served only as a reference for how the crest is
 laid out in blocks (structure and proportions); no JCraft file, value or
 texture is used.
+
+The default GER model and its two textures (R775) were made for this port. On 2026-12-16 the manga build became the default `ger_stand` skin and the anime build the selectable skin `ger_anime`. The model they replaced stays as the selectable skins `ger_stand_previous` and `ger_manga_previous`, byte for byte.
 
 #### Visual donor credit: dikiytechies
 
@@ -242,9 +251,15 @@ to Day_GeE covers them. Its icons that show the Stand itself (`stand_icon.png`,
 `manual_control.png` and the punch, heavy punch, barrage, Undie punch, grab and
 release icons in `textures/ability/`) were redrawn on 2026-11-14 after the new
 model, keeping the pack's poses and framing; the effect and item icons are still
-the pack's copies, credited as above. `ger_manga` carries its own `stand_icon.png`
-and `manual_control.png` with the manga head; its other icons fall back to the
-default's.
+the pack's copies, credited as above. Since 2026-12-16 the default skin is the manga build (its portrait and the 15 Stand-showing
+icons were redrawn after the R775 model, with the manga head) and `ger_anime` carries the anime build's
+own `stand_icon.png` and 15 icons; the other 20 icons of `ger_anime` fall back to the default's.
+
+Since 2026-12-17 the default skin's `skin.json` holds `"head_chest_limit": 60` (a core field): the pack's idle turns
+the chest 52.5 degrees and the head back 57.5, so the whole look range swung the head up to 117.5 degrees against the
+chest. The core now keeps the head within 60 degrees of the chest on both sides and turns the body for the rest; the
+head still points where the look puts it. The other skins state none and take the default's; the pack's clips are
+unchanged.
 
 `migration/pack-model-optimization/install_pack_skin.py` fits the pack to this
 core and records every input and output in `pack-model-optimization.json` beside
@@ -336,3 +351,14 @@ fall lines; the zombie is the one of the grab icon, which comes from the grab ic
 Echoes add-on by Day_GeE; the parts of it that the gripping hand hides there (its collar and hanging
 arm) are taken from the release icon of the same add-on. It replaces an earlier release icon made
 for this port that was not pixel art.
+
+### Eject the Arrow icons (R775)
+
+`assets/geraddon/textures/action/ger_eject_arrow.png` and the two skin copies
+`assets/geraddon/stand_skins/ger_stand/assets/geraddon/textures/ability/ger_eject_arrow.png` and
+`assets/geraddon/stand_skins/ger_pack/assets/geraddon/textures/ability/ger_eject_arrow.png` are pixel
+art drawn for this port: the beetle arrow alone, tilted up and out, redrawn at 32x32 after the core's
+`stand_arrow_beetle` item sprite (its palette; its pixels are not copied). Each copy takes the outline,
+metal and gold tones of the icons beside it; the `ger_pack` one uses the yellows of Day_GeE's icons but is
+not taken from his pack. `ger_anime` keeps only its own 15 Stand-showing icons, so it falls back to the
+default's icon.

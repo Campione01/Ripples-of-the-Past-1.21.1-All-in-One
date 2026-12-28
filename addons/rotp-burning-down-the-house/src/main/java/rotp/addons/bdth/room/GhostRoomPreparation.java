@@ -1,5 +1,6 @@
 package rotp.addons.bdth.room;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +11,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
@@ -23,6 +25,7 @@ public final class GhostRoomPreparation {
     private static final int TICKET_DISTANCE = 0;
     private static final TicketType<UUID> TICKET = TicketType.create("bdth_room_preparation", UUID::compareTo);
     private static final Map<UUID, Pending> PENDING = new LinkedHashMap<>();
+    private static final List<Arrival> ARRIVALS = new ArrayList<>();
 
     private GhostRoomPreparation() {}
 
@@ -36,10 +39,12 @@ public final class GhostRoomPreparation {
             return false;
         }
         BlockPos origin = room.getOrigin();
-        List<ChunkPos> chunks = room.isBuilt()
+        boolean playerEntry = actor instanceof ServerPlayer;
+        List<ChunkPos> chunks = room.isBuilt() && !playerEntry
                 ? List.of(new ChunkPos(BlockPos.containing(GhostRoomBuilder.getEntryPos(origin))))
                 : floorChunks(origin);
-        if (ready(destination, chunks)) {
+        boolean alreadyReady = ready(destination, chunks);
+        if (alreadyReady && !playerEntry) {
             return complete.getAsBoolean();
         }
         var pending = new Pending(actor, source, destination, UUID.randomUUID(), chunks, roomOwner,
@@ -48,10 +53,11 @@ public final class GhostRoomPreparation {
             destination.getChunkSource().addRegionTicket(TICKET, chunk, TICKET_DISTANCE, pending.ticket());
         }
         PENDING.put(actor.getUUID(), pending);
-        return true;
+        return !alreadyReady || finish(pending, true);
     }
 
     public static void tick(MinecraftServer server) {
+        releaseArrivals(server, false);
         for (Pending pending : List.copyOf(PENDING.values())) {
             if (pending.source().getServer() != server) {
                 continue;
@@ -82,35 +88,53 @@ public final class GhostRoomPreparation {
     }
 
     public static void stop(MinecraftServer server) {
+        releaseArrivals(server, true);
         PENDING.values().removeIf(pending -> {
             if (pending.source().getServer() != server) {
                 return false;
             }
-            release(pending);
+            release(pending.destination(), pending.chunks(), pending.ticket());
             return true;
         });
     }
 
-    private static void finish(Pending pending, boolean complete) {
+    private static void releaseArrivals(MinecraftServer server, boolean stopping) {
+        ARRIVALS.removeIf(arrival -> {
+            if (arrival.level().getServer() != server || (!stopping && arrival.needsTickets())) {
+                return false;
+            }
+            release(arrival.level(), arrival.chunks(), arrival.ticket());
+            return true;
+        });
+    }
+
+    private static boolean finish(Pending pending, boolean complete) {
         if (!PENDING.remove(pending.actor().getUUID(), pending)) {
-            return;
+            return false;
         }
+        boolean handedOff = false;
         try {
             if (complete) {
-                pending.complete().getAsBoolean();
+                boolean entered = pending.complete().getAsBoolean();
+                if (entered && pending.actor() instanceof ServerPlayer player) {
+                    ARRIVALS.add(new Arrival(player, pending.destination(), pending.chunks(), pending.ticket()));
+                    handedOff = true;
+                }
+                return entered;
             }
-            else {
-                pending.canceled().run();
-            }
+            pending.canceled().run();
+            return false;
         }
         finally {
-            release(pending);
+            if (!handedOff) {
+                release(pending.destination(), pending.chunks(), pending.ticket());
+            }
         }
     }
 
-    private static void release(Pending pending) {
-        for (ChunkPos chunk : pending.chunks()) {
-            pending.destination().getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, pending.ticket());
+    private static void release(ServerLevel level, List<ChunkPos> chunks, UUID ticket) {
+        for (ChunkPos chunk : chunks) {
+            level.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_DISTANCE, ticket);
         }
     }
 
@@ -130,6 +154,19 @@ public final class GhostRoomPreparation {
             }
         }
         return true;
+    }
+
+    // Player tickets arrive asynchronously. An entity-ticking ticket at the player covers
+    // the whole 2x2 floor, whereas our distance-zero tickets only keep each chunk FULL.
+    private record Arrival(ServerPlayer player, ServerLevel level, List<ChunkPos> chunks, UUID ticket) {
+        boolean needsTickets() {
+            if (!available(level) || player.level() != level || !GhostTransitions.isLive(player)
+                    || !chunks.contains(player.chunkPosition())) {
+                return false;
+            }
+            var holder = level.getChunkSource().chunkMap.getVisibleChunkIfPresent(player.chunkPosition().toLong());
+            return holder == null || !ChunkLevel.isEntityTicking(holder.getTicketLevel());
+        }
     }
 
     private record Pending(LivingEntity actor, ServerLevel source, ServerLevel destination, UUID ticket,

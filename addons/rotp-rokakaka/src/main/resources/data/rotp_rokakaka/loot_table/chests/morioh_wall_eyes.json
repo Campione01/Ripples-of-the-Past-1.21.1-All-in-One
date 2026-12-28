@@ -1,0 +1,62 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "rotp_rokakaka:appraiser_loupe"
+        }
+      ]
+    },
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "rotp_rokakaka:cultivation_pot"
+        }
+      ]
+    },
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "rotp_rokakaka:grafting_tape",
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "count": 2
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "rolls": 1,
+      "conditions": [
+        {
+          "condition": "rotp_rokakaka:site_loot",
+          "roll": "shedThirdTapeChance"
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "rotp_rokakaka:grafting_tape"
+        }
+      ]
+    },
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "rotp_rokakaka:rokakaka_branch"
+        }
+      ]
+    }
+  ]
+}

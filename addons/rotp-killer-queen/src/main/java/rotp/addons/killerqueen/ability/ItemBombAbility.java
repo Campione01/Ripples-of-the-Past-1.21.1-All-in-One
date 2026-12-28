@@ -62,11 +62,19 @@ public final class ItemBombAbility extends StandEntityAbility {
         if (!check.isPositive()) {
             return check;
         }
-        return context.getUser() instanceof Player player
-                && ItemBombService.canMark(player)
-                        ? check
-                        : ConditionCheck.createNegative(
-                                "killer_queen_item_bomb_hands");
+        if (!(context.getUser() instanceof Player player)) {
+            return ConditionCheck.NEGATIVE;
+        }
+        if (!player.getMainHandItem().isEmpty()) {
+            return ConditionCheck.createNegative("hand");
+        }
+        if (player.getOffhandItem().isEmpty()) {
+            return ConditionCheck.createNegative("item_offhand");
+        }
+        return ItemBombService.canMark(player)
+                ? check
+                : ConditionCheck.createNegative(
+                        "killer_queen_item_bomb_proof");
     }
 
     // 1.16 ItemFBomb (kq_itembomb): a StandEntityLightAttack (KillerQueenLightAttack)

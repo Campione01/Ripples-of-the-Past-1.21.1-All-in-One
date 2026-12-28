@@ -48,6 +48,12 @@ public final class MistaSuitArmorRenderer
                 headPitch);
     }
 
+    // Each piece has its own geometry. The pants include the belt on armorBody.
+    @Override
+    protected void applyBoneVisibilityBySlot(EquipmentSlot currentSlot) {
+        setAllVisible(true);
+    }
+
     @Override
     public GeoBone getRightBootBone(
             GeoModel<MistaSuitArmorItem> model) {

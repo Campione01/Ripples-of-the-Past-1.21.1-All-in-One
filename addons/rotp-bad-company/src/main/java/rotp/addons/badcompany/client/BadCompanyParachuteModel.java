@@ -34,6 +34,8 @@ public final class BadCompanyParachuteModel
                 CubeListBuilder.create()
                         .texOffs(24, 46)
                         .addBox(-5.0F, 7.0F, 2.0F, 10, 5, 5)
+                        .texOffs(-3, -1)
+                        .addBox(-3.0F, 8.0F, -5.0F, 6, 4, 3)
                         .texOffs(54, 46)
                         .addBox(
                                 -4.5F,

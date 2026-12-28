@@ -1,18 +1,24 @@
 package rotp.addons.twoh;
 
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+import com.mojang.serialization.Codec;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.npc.InventoryCarrier;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.attachment.AttachmentType;
@@ -22,12 +28,20 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.net.CorpsePowerPayload;
+import rotp.addons.twoh.net.MayAbsorbPayload;
 import rotp.addons.twoh.net.StandFullPowerPayload;
+import rotp.addons.twoh.overwrite.CorpseCustody;
+import rotp.addons.twoh.time.ZeroingContest;
+import rotp.core.api.stand.SaintCorpseHolders;
+import rotp.core.api.temporal.TemporalSuspensionInvalidationEvent;
+import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 public final class CorpsePower {
     private static final ResourceLocation HELD = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "held_saint_corpse");
     private static final ResourceLocation ABSORBED = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "absorbed_saint_corpse");
     private static final ResourceLocation COMPLETE = ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse");
+    private static final ResourceLocation EYE_BUNDLE = d4cPart("eye_bundle");
     private static final TagKey<Item> PARTS = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_parts"));
     public static final ResourceLocation LEFT_EYE = d4cPart("left_eye");
@@ -43,6 +57,12 @@ public final class CorpsePower {
             DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, TheWorldOverHeavenAddon.MOD_ID);
     private static final Supplier<AttachmentType<Snapshot>> POWER =
             ATTACHMENTS.register("corpse_power", () -> AttachmentType.builder(() -> EMPTY).build());
+    private static final Supplier<AttachmentType<Boolean>> RITE_PLAYED = ATTACHMENTS.register("corpse_rite_played",
+            () -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).copyOnDeath().build());
+    private static final Supplier<AttachmentType<Boolean>> MAY_ABSORB = ATTACHMENTS.register("may_absorb",
+            () -> AttachmentType.builder(() -> false).build());
+    /** D4C's own. */
+    private static final int COUNT_INTERVAL_TICKS = 20;
 
     private CorpsePower() {}
 
@@ -51,9 +71,59 @@ public final class CorpsePower {
         // D4C publishes its held set at normal priority on this same tick.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOW, CorpsePower::tick);
         NeoForge.EVENT_BUS.addListener(CorpsePower::startTracking);
+        NeoForge.EVENT_BUS.addListener(CorpsePower::standChanging);
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedInEvent.class, CorpsePower::syncOwner);
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerRespawnEvent.class, CorpsePower::syncOwner);
+        NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerChangedDimensionEvent.class, CorpsePower::syncOwner);
     }
 
-    private static ResourceLocation d4cPart(String name) {
+    private static void standChanging(TemporalSuspensionInvalidationEvent event) {
+        if (event.reason() == TemporalSuspensionInvalidationEvent.Reason.STAND_CHANGE
+                && TheWorldOverHeavenAddon.isTwoh(event.player())) {
+            event.player().removeData(RITE_PLAYED);
+        }
+    }
+
+    /** The client displays the owner's last answer. A press always asks the live server state. */
+    static boolean mayAbsorb(LivingEntity user) {
+        if (user.level().isClientSide()) {
+            return user.getExistingData(MAY_ABSORB).orElse(false);
+        }
+        if (!(user instanceof ServerPlayer player) || !TheWorldOverHeavenAddon.isTwoh(player)
+                || player.getExistingData(RITE_PLAYED).orElse(false) || !TwohRealm.isInsideOwnRealm(player, player)
+                || TwohRealm.isOwnRealmClosing(player)) {
+            return false;
+        }
+        StandEntity stand = StandPower.get(player).getSummonedStandEntity();
+        // the rite is played by both of them, side by side
+        return stand != null && stand.isAlive() && stand.level() == player.level()
+                && !stand.isManuallyControlled() && stand.followingUserIsEnabled()
+                && CorpseCustody.supportsWholeCorpse() && SaintCorpseHolders.isStandUserWithAll(player);
+    }
+
+    static void markRitePlayed(ServerPlayer player) {
+        player.setData(RITE_PLAYED, true);
+    }
+
+    static void acceptAvailability(Player player, boolean available) {
+        player.setData(MAY_ABSORB, available);
+    }
+
+    private static void syncOwner(PlayerEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) syncAvailability(player, true);
+    }
+
+    static void syncAvailability(ServerPlayer player, boolean initial) {
+        boolean available = mayAbsorb(player);
+        if (!initial && available == player.getExistingData(MAY_ABSORB).orElse(false)) return;
+        if (hasLiveChannel(player) && player.connection.hasChannel(MayAbsorbPayload.TYPE)) {
+            player.setData(MAY_ABSORB, available);
+            TwohPayloads.send(player, new MayAbsorbPayload(available));
+        }
+    }
+
+    /** The id of a part's item, named as in {@link #PART_IDS}; the item is there only with rotp-d4c. */
+    public static ResourceLocation d4cPart(String name) {
         return ResourceLocation.fromNamespaceAndPath("rotp_d4c", "saint_corpse_" + name);
     }
 
@@ -70,7 +140,7 @@ public final class CorpsePower {
         return partIds(holder).containsAll(ALL_PARTS);
     }
 
-    /** Absorbed originals only. Carried and worn parts use the separate held snapshot. */
+    /** Absorbed originals only. The held snapshot also includes carried parts. */
     public static int absorbedParts(LivingEntity holder) {
         var attachment = NeoForgeRegistries.ATTACHMENT_TYPES.get(ABSORBED);
         var ids = attachmentParts(attachment == null ? null : holder.getExistingDataOrNull(attachment));
@@ -102,9 +172,27 @@ public final class CorpsePower {
     }
 
     private static void tick(PlayerTickEvent.Post event) {
-        if (event.getEntity() instanceof ServerPlayer holder && holder.tickCount % 20 == 0) {
-            refresh(holder);
+        if (event.getEntity() instanceof ServerPlayer holder) {
+            if (holder.tickCount % COUNT_INTERVAL_TICKS == 0) {
+                refresh(holder);
+                ZeroingContest.remember(holder);
+            }
+            syncAvailability(holder, false);
         }
+    }
+
+    /**
+     * How many parts anybody carries or has absorbed, whatever his Stand and the settings. A being that is no player: what it
+     * wears, holds and has in its bag.
+     */
+    public static int heldParts(LivingEntity body) {
+        return readHeldParts(body).size();
+    }
+
+    /** Whether D4C has looked at this body since it came into the world. */
+    public static boolean isCounted(LivingEntity body) {
+        var publication = NeoForgeRegistries.ATTACHMENT_TYPES.get(HELD);
+        return publication == null || body.hasData(publication) || body.tickCount >= COUNT_INTERVAL_TICKS;
     }
 
     static void refresh(ServerPlayer holder) {
@@ -117,8 +205,8 @@ public final class CorpsePower {
         boolean linked = hasLiveChannel(holder);
         if (next.equals(previous)) {
             if (told.isEmpty()) {
-                // The client keeps quiet about the first value after login (the parts he came in with). Coming in
-                // with none, he hears that too, or the first part he gains would pass for one he came in with.
+                // The body he wakes up in after a death has no snapshot, and the client still shows the parts the
+                // last one held: it has to hear of none too.
                 holder.setData(POWER, next);
                 if (linked && holder.connection.hasChannel(CorpsePowerPayload.TYPE)) {
                     TwohPayloads.send(holder, new CorpsePowerPayload(0, false, 0));
@@ -127,6 +215,9 @@ public final class CorpsePower {
             return;
         }
         holder.setData(POWER, next);
+        if (ids.size() > previous.partIds().size()) {
+            rotp.addons.twoh.overwrite.OverwriteMarks.extendForParts(holder);
+        }
         if (!linked) {
             return;
         }
@@ -146,36 +237,50 @@ public final class CorpsePower {
     }
 
     private static void startTracking(PlayerEvent.StartTracking event) {
+        if (event.getEntity() instanceof ServerPlayer player && (event.getTarget() == player
+                || event.getTarget() instanceof StandEntity stand && stand.getUser() == player)) {
+            syncAvailability(player, true);
+        }
         if (event.getEntity() instanceof ServerPlayer tracker && event.getTarget() instanceof ServerPlayer holder
                 && TheWorldOverHeavenAddon.isTwoh(holder)) {
             TwohPayloads.send(tracker, new StandFullPowerPayload(holder.getId(), fullPower(holder)));
         }
     }
 
-    private static Set<ResourceLocation> readHeldParts(ServerPlayer holder) {
+    private static Set<ResourceLocation> readHeldParts(LivingEntity holder) {
         var publication = NeoForgeRegistries.ATTACHMENT_TYPES.get(HELD);
-        if (publication != null) {
+        if (publication != null && holder instanceof ServerPlayer) {
             // D4C omits the attachment when the published set is empty.
             return normalize(attachmentParts(holder.getExistingDataOrNull(publication)));
         }
 
         var absorbed = NeoForgeRegistries.ATTACHMENT_TYPES.get(ABSORBED);
         var ids = new HashSet<>(attachmentParts(absorbed == null ? null : holder.getExistingDataOrNull(absorbed)));
-        var inventory = holder.getInventory();
-        for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
-            var stack = inventory.getItem(slot);
-            if (stack.isEmpty()) {
+        for (ItemStack stack : carried(holder)) {
+            if (stack.isEmpty() || !stack.is(PARTS)) {
                 continue;
             }
             ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-            if (COMPLETE.equals(id)) {
-                return ALL_PARTS;
-            }
-            if (stack.is(PARTS)) {
+            if (EYE_BUNDLE.equals(id)) {
+                ids.addAll(Set.of(LEFT_EYE, RIGHT_EYE));
+            } else {
                 ids.add(id);
             }
         }
         return normalize(ids);
+    }
+
+    private static List<ItemStack> carried(LivingEntity holder) {
+        var stacks = new ArrayList<ItemStack>();
+        if (!(holder instanceof ServerPlayer)) {
+            holder.getAllSlots().forEach(stacks::add);
+        }
+        Container bag = holder instanceof ServerPlayer player ? player.getInventory()
+                : holder instanceof InventoryCarrier carrier ? carrier.getInventory() : null;
+        for (int slot = 0; bag != null && slot < bag.getContainerSize(); slot++) {
+            stacks.add(bag.getItem(slot));
+        }
+        return stacks;
     }
 
     private static Set<ResourceLocation> normalize(Set<ResourceLocation> ids) {

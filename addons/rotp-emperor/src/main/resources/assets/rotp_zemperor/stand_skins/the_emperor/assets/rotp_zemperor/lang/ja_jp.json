@@ -1,0 +1,18 @@
+{
+  "entity.rotp_zemperor.the_emperor": "エンペラー",
+  "stand.rotp_zemperor.the_emperor": "エンペラー",
+  "item.rotp_zemperor.emperor": "エンペラー",
+  "rotp_zemperor.ability.target.gun": "ただの銃だ、満足しろよ",
+  "rotp_zemperor.ability.emp_d_target": "前の標的（%s）",
+  "rotp_zemperor.ability.guide_emp": "誘導射撃",
+  "rotp_zemperor.ability.guide_barrage_emp": "誘導連射",
+  "rotp_zemperor.ability.emp_mode": "誘導射撃に切替",
+  "rotp_zemperor.ability.emp_mode.normal": "通常射撃に切替",
+  "rotp_zemperor.ability.target.none": "標的：なし",
+  "rotp_zemperor.ability.target.hostile": "標的：敵対Mob",
+  "rotp_zemperor.ability.target.players_and_stands": "標的：プレイヤーとスタンド",
+  "rotp_zemperor.ability.target.any_living": "標的：ランダム",
+  "rotp_zemperor.ability.stand_target": "標的指定",
+  "rotp_zemperor.ability.no_stand_target": "特定標的を解除",
+  "rotp_zemperor.ability.give_emp": "エンペラー召喚"
+}

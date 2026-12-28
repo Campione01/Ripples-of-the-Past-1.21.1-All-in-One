@@ -11,6 +11,8 @@ import java.util.OptionalInt;
 
 import rotp.core.api.client.render.AbilitySelectionSurface;
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Interplay;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
@@ -50,6 +52,14 @@ import rotp.core.util.functions.DamageUtil;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 
+import rotp.addons.anubis.api.AnubisServices;
+import rotp.addons.anubis.api.EndReason;
+import rotp.addons.anubis.dwelling.Dwellings;
+import rotp.addons.anubis.grip.Grips;
+import rotp.addons.anubis.grip.Wielders;
+import rotp.addons.anubis.ledger.Arrival;
+import rotp.addons.anubis.ledger.SpiritLedger;
+import rotp.addons.anubis.strike.Stroke;
 import rotp.addons.rhcp.ability.RhcpAbility;
 import rotp.addons.rhcp.ability.RhcpPunchAbility;
 import rotp.core.subsystems.target.ActionTarget;
@@ -82,6 +92,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.Entity;
@@ -90,6 +102,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.boss.EnderDragonPart;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
@@ -627,6 +641,116 @@ public final class RhcpGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", batch = "rhcp_electrocute_dragon_part", timeoutTicks = 80)
+    public static void electrocuteFollowsTheDamagedDragonPartToItsOwner(GameTestHelper helper) {
+        electrocuteDragonHead(helper, true);
+        electrocuteDragonHead(helper, false);
+        helper.succeed();
+    }
+
+    private static void electrocuteDragonHead(GameTestHelper helper, boolean refuse) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer user = mockPlayer(helper, refuse ? "rhcp-refuse" : "rhcp-head", new BlockPos(1, 12, 1));
+        StandPower power = summonRhcp(helper, user);
+        RhcpStandEntity stand = RhcpService.activeStand(user);
+        LivingComponentAction slot = LivingComponentAction.getComponent(stand);
+        ElectrocuteDragon dragon = new ElectrocuteDragon(level, refuse);
+        FriendlyByteBuf wire = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            stand.gradualSummonWeaknessTicks = 0;
+            stand.setAttackAlternate(false);
+            stand.setPos(user.position().add(0, 0, 1));
+            dragon.setPos(user.position().add(0, 12, 0));
+            helper.assertTrue(level.addFreshEntity(dragon), "Could not spawn the dragon.");
+            for (EnderDragonPart part : dragon.getSubEntities()) {
+                part.setPos(dragon.position());
+            }
+            dragon.head.setPos(user.getEyePosition().add(0, -0.5, 2.5));
+            var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
+            codec.encode(wire, new ActionTarget(dragon.head));
+            var aim = LivingComponentAction.getComponent(user).entityAim;
+            aim.setTargetFromClient(codec.decode(wire), level);
+            helper.assertTrue(aim.isClientEntityMissing() && aim.standAttackTarget(user).getEntity() == dragon.head,
+                    "Only the Stand attack should resolve the synced head id.");
+
+            Ability key = power.getAbility("rhcp_heavy_punch");
+            EntityActionInstance heavy = ((EntityActionType) key).initActionOnAbilityUse(level, user, stand, null);
+            slot.setAction(heavy, user, SyncType.NO_SYNC);
+            helper.assertTrue(heavy.getTaskTarget(level).getEntity() == dragon.head,
+                    "The registered heavy lost the pressed dragon head.");
+            aim.setTarget(ActionTarget.EMPTY);
+            float health = dragon.getHealth();
+            for (int i = 0; i < 80 && heavy.getPhase() != ActionPhase.RECOVERY && !heavy.isOver(); i++) {
+                heavy._tickAction();
+            }
+            helper.assertTrue(heavy.getPhase() == ActionPhase.RECOVERY && heavy.punchedTarget != null
+                            && heavy.punchedTarget.getEntity() == dragon.head && dragon.headHits == 1
+                            && (stand.lastHeavyDamage() > 0) != refuse && (dragon.getHealth() < health) != refuse,
+                    "Heavy must strike the head once and record actual damage. Refused=" + refuse
+                            + ", hits=" + dragon.headHits + ", damage=" + stand.lastHeavyDamage());
+
+            Ability followUp = power.getAbility("rhcp_electrocute_target");
+            BufferingState pressed = BufferingState.clickCanBuffer();
+            AbilityInput.keyPress(FOLLOW_UP_KEY, followUp, user, wire, InputMethod.CLICK, 0.0F, pressed, key.abilityId);
+            helper.assertTrue(pressed.isActionSuccess && activeAction(user) == heavy,
+                    "Electrocute did not join the heavy's recovery.");
+            RhcpState state = RhcpAddon.state(user);
+            float energy = state.energy();
+            float beforeZap = dragon.getHealth();
+            int direct = dragon.directHits;
+            heavy._tickAction();
+            float paid = energy - state.energy();
+            helper.assertTrue(dragon.headHits == (refuse ? 1 : 2) && dragon.directHits == direct
+                            && (dragon.getHealth() < beforeZap) != refuse && dragon.immobilizeAttempts == (refuse ? 0 : 1)
+                            && Math.abs(paid - (refuse ? 0.0F : 1.2F)) < 0.001F,
+                    "Electrocute must damage the struck head, immobilize its owner and pay only after a damaging heavy."
+                            + " Refused=" + refuse + ", head hits=" + dragon.headHits + ", direct hits="
+                            + (dragon.directHits - direct) + ", immobilize=" + dragon.immobilizeAttempts + ", paid=" + paid);
+        }
+        finally {
+            wire.release();
+            AbilityInput.keyRelease(FOLLOW_UP_KEY, user);
+            slot.setAction(null, user, SyncType.NO_SYNC);
+            dragon.discard();
+            cleanup(user, power, "RHCP dragon electrocute GameTest complete");
+        }
+    }
+
+    private static final class ElectrocuteDragon extends EnderDragon {
+        private final boolean refuse;
+        private int headHits;
+        private int directHits;
+        private int immobilizeAttempts;
+
+        ElectrocuteDragon(Level level, boolean refuse) {
+            super(EntityType.ENDER_DRAGON, level);
+            this.refuse = refuse;
+        }
+
+        @Override
+        public boolean hurt(EnderDragonPart part, DamageSource source, float damage) {
+            if (part == head) {
+                headHits++;
+            }
+            return !refuse && super.hurt(part, source, damage);
+        }
+
+        @Override
+        public boolean hurt(DamageSource source, float damage) {
+            directHits++;
+            return super.hurt(source, damage);
+        }
+
+        // Observe delivery without bypassing the dragon's own effect immunity.
+        @Override
+        public boolean addEffect(MobEffectInstance effect, Entity source) {
+            if (effect.is(ModStatusEffects.IMMOBILIZE) && effect.getDuration() == 2) {
+                immobilizeAttempts++;
+            }
+            return super.addEffect(effect, source);
+        }
+    }
+
     private static final short FOLLOW_UP_KEY = 78;
 
     // 1.16 StandAction.replaceActionKostyl gave the heavy key the electrocute
@@ -1111,6 +1235,87 @@ public final class RhcpGameTests {
             cleanup(user, power, "RHCP electrocute cost GameTest complete");
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "rhcp_anubis", timeoutTicks = 80)
+    public static void theBorrowedSwordConductsOnlyWhilePowered(GameTestHelper helper) {
+        BorrowedSword.check(helper);
+    }
+
+    private static final class BorrowedSword {
+        static void check(GameTestHelper helper) {
+            ServerPlayer user = mockPlayer(helper, "rhcp-blade", new BlockPos(2, 2, 1));
+            StandPower power = summonRhcp(helper, user);
+            RhcpStandEntity stand = RhcpService.activeStand(user);
+            var server = helper.getLevel().getServer();
+            var storage = server.overworld().getDataStorage();
+            SpiritLedger previous = SpiritLedger.get(server);
+            try {
+                storage.set(SpiritLedger.FILE, null);
+                ItemStack sword = Dwellings.bring(helper.getLevel(), user.blockPosition(), Arrival.Way.HAND);
+                user.setItemInHand(InteractionHand.MAIN_HAND, sword);
+                var spirit = SpiritLedger.get(server).spirit();
+                spirit.setHolder(user.getUUID(), spirit.holder(user.getUUID()).withTamed(true));
+                stand.moveTo(user.getX(), user.getY(), user.getZ(), 0, 0);
+                turnStand(stand, 0);
+                helper.assertTrue(Grips.lend(user, sword).done(), "RHCP could not borrow the sword.");
+                var wielder = Wielders.of(stand);
+                helper.assertTrue(wielder != null && wielder.lent(), "The loan did not reach RHCP.");
+
+                class Target extends Cow {
+                    float shock;
+
+                    Target() {
+                        super(EntityType.COW, helper.getLevel());
+                        getAttribute(Attributes.MAX_HEALTH).setBaseValue(100);
+                        setHealth(getMaxHealth());
+                        setPos(stand.position().add(0, 0, 2));
+                    }
+
+                    @Override
+                    public boolean hurt(DamageSource source, float amount) {
+                        float before = getHealth();
+                        boolean hurt = super.hurt(source, amount);
+                        if (source.is(ModDamageTypes.STAND_ELECTRIC)) {
+                            shock += before - getHealth();
+                            helper.assertTrue(source.getEntity() == user && source.getDirectEntity() == stand,
+                                    "The shock lost its user or its Stand.");
+                        }
+                        return hurt;
+                    }
+                }
+
+                RhcpState battery = RhcpAddon.state(user);
+                float[] shock = {0, 3, 3.2F, 3.43F, 4, 4};
+                float[] cost = {0, 10, 11, 12, 13, 13};
+                for (int potency = 0; potency < shock.length; potency++) {
+                    battery.setEnergy(potency == 0 ? 0 : 1000);
+                    battery.setPotency(potency);
+                    float energy = battery.energy();
+                    float stamina = power.getStamina();
+                    Target target = new Target();
+                    helper.getLevel().addFreshEntity(target);
+                    try {
+                        var hit = AnubisServices.strikes().slash(wielder, Stroke.SLASHES.getFirst().shape(),
+                                (by, candidate) -> candidate == target);
+                        helper.assertTrue(hit.cut().contains(target) && target.getHealth() < target.getMaxHealth() - target.shock,
+                                "The blade itself missed at potency " + potency);
+                        helper.assertTrue(Math.abs(target.shock - shock[potency]) < 0.001F
+                                        && Math.abs(energy - battery.energy() - cost[potency]) < 0.001F
+                                        && power.getStamina() == stamina && !target.hasEffect(ModStatusEffects.IMMOBILIZE),
+                                "Potency " + potency + " dealt " + target.shock + " and spent " + (energy - battery.energy()));
+                    } finally {
+                        target.discard();
+                    }
+                }
+            } finally {
+                Grips.release(user, EndReason.SHEATHED);
+                user.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                storage.set(SpiritLedger.FILE, previous);
+                cleanup(user, power, "RHCP sword GameTest complete");
+            }
+            helper.succeed();
+        }
     }
 
     // 1.16 RHCPElectrocuteTarget.standTickRecovery :91-104: on the heavy's
@@ -2311,6 +2516,70 @@ public final class RhcpGameTests {
                 .thenSucceed();
     }
 
+    @GameTest(template = "empty", batch = "rhcp_electric_intake", timeoutTicks = 60)
+    public static void electricityUsesTagsAndKeepsBeta2Awards(GameTestHelper helper) {
+        ServerPlayer user = mockPlayer(helper, "rhcp-electric", new BlockPos(1, 2, 1));
+        StandPower power = summonRhcp(helper, user);
+        try {
+            RhcpStandEntity stand = RhcpService.activeStand(user);
+            RhcpState state = RhcpAddon.state(user);
+            var sources = helper.getLevel().damageSources();
+            DamageSource tagged = sources.source(ModDamageTypes.STAND_ELECTRIC);
+            DamageSource legacy = new DamageSource(net.minecraft.core.Holder.direct(
+                    new DamageType("thunder", 0.1F)));
+            helper.assertTrue(tagged.is(DamageTypeTags.IS_LIGHTNING) && tagged.getMsgId().equals("player")
+                            && !legacy.is(DamageTypeTags.IS_LIGHTNING)
+                            && !legacy.is(rotp.core.api.interplay.ElementTags.damage(Element.ELECTRIC)),
+                    "Expected a keyword-free tagged source and an untagged legacy source");
+            for (DamageSource hit : new DamageSource[] {tagged, legacy, sources.lightningBolt()}) {
+                float before = state.energy();
+                int potency = state.potency();
+                helper.assertTrue(!stand.hurt(hit, 1.0F) && state.energy() - before == 100.0F + 65.0F * potency,
+                        "Wrong electric award for " + hit.getMsgId());
+            }
+            var named = EntityType.COW.create(helper.getLevel());
+            named.setCustomName(Component.literal("Rayo"));
+            float before = state.energy();
+            int potency = state.potency();
+            helper.assertTrue(!stand.hurt(new DamageSource(tagged.typeHolder(), named), 1.0F)
+                            && state.energy() - before == 80.0F + 60.0F * potency,
+                    "Direct-name award must still override the electric damage award");
+        }
+        finally {
+            cleanup(user, power, "RHCP electricity GameTest complete");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "rhcp_local_rain", timeoutTicks = 60)
+    public static void localWaterDrainsRhcpAtTheRainRate(GameTestHelper helper) {
+        ServerPlayer user = mockPlayer(helper, "rhcp-local-rain", new BlockPos(1, 2, 1));
+        StandPower power = summonRhcp(helper, user);
+        float rain = helper.getLevel().getRainLevel(1.0F);
+        try {
+            helper.getLevel().setRainLevel(0.0F);
+            power.setResolveLevel(1); // No passive charging.
+            RhcpStandEntity stand = RhcpService.activeStand(user);
+            RhcpState state = RhcpAddon.state(user);
+            stand.tick();
+            helper.assertTrue(!stand.isInWaterOrRain(), "The drain fixture must be dry");
+            float before = state.energy();
+            Interplay.field(user, stand.position(), 5.0D, Element.WATER, 5);
+            stand.tick();
+            helper.assertTrue(!stand.isInWaterOrRain() && state.energy() == before - 5.0F,
+                    "Local rain must charge exactly the normal rain cost of 5, not the immersion cost");
+            Interplay.clearField(user, Element.WATER);
+            stand.tick();
+            helper.assertTrue(state.energy() == before - 5.0F, "The field drain continued after removal");
+        }
+        finally {
+            Interplay.clearField(user, Element.WATER);
+            helper.getLevel().setRainLevel(rain);
+            cleanup(user, power, "RHCP local rain GameTest complete");
+        }
+        helper.succeed();
+    }
+
     private static final ResourceLocation DISABLER = ResourceLocation.fromNamespaceAndPath("geraddon", "disabler");
 
     // R773 RH1: the creature another user carries through the conductor, when it is in range, is let go: its state and
@@ -2751,6 +3020,30 @@ public final class RhcpGameTests {
                 "1.16 RHCPGettingIntoTheMechanism.EnterTheBlock put RHCP on the conductor's bottom"
                         + " centre, 0.01 up (:270-271), " + when + ": it is "
                         + stand.position().subtract(spot) + " from there.");
+    }
+
+    // The melee reach of 5 blocks is that of a user of size 1; the user's body size scales it.
+    @GameTest(template = "empty", batch = "rhcp_melee_size", timeoutTicks = 40)
+    public static void theMeleeReachFollowsTheUsersBodySize(GameTestHelper helper) {
+        ServerPlayer user = mockPlayer(helper, "rhcp-melee-size", new BlockPos(1, 2, 1));
+        StandPower power = summonRhcp(helper, user);
+        RhcpStandEntity stand = RhcpService.activeStand(user);
+        Cow near = standingCow(helper, stand.position().add(0.0D, 4.0D, 0.0D));
+        Cow far = standingCow(helper, stand.position().add(0.0D, 6.5D, 0.0D));
+        try {
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                user.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean nearIn = RhcpService.inMeleeReach(stand, near);
+                boolean farIn = RhcpService.inMeleeReach(stand, far);
+                helper.assertTrue(nearIn == (size >= 1.0D) && farIn == (size > 1.0D), "At size " + size
+                        + " a cow 4 blocks away was in reach: " + nearIn + ", 6.5 blocks away: " + farIn);
+            }
+        } finally {
+            near.discard();
+            far.discard();
+            cleanup(user, power, "RHCP melee size GameTest complete");
+        }
+        helper.succeed();
     }
 
     // 1.16 RHCPElectrocuteTarget.standTickRecovery :82-90 zapped the heavy's

@@ -553,60 +553,16 @@ public final class UltimateLifeformAddon {
                         new InputUseVanillaMapping(
                                 "jojo_ripples.key.hamon_breath"))
                 .bind(
-                        UltimateLifeformSpec.STONE_FORM.id,
-                        InputMethod.HOLD,
-                        skillKey(UltimateLifeformSpec.STONE_FORM))
-                .bind(
-                        UltimateLifeformSpec.ENHANCED_SENSES.id,
-                        InputMethod.HOLD,
-                        skillKey(UltimateLifeformSpec.ENHANCED_SENSES))
-                .bind(
-                        UltimateLifeformSpec.EVASION.id,
-                        InputMethod.HOLD,
-                        skillKey(UltimateLifeformSpec.EVASION))
-                .bind(
-                        UltimateLifeformSpec.ULTIMATE_AGILITY.id,
-                        InputMethod.HOLD,
-                        skillKey(UltimateLifeformSpec.ULTIMATE_AGILITY))
-                .bind(
                         UltimateLifeformSpec.HORN_ATTACK.id,
                         InputMethod.CLICK,
                         InputKey.MMB.withModifier(
                                 InputKey.Modifier.SHIFT))
-                .bind(
-                        UltimateLifeformSpec.ULTIMATE_FLIGHT_DASH.id,
-                        InputMethod.CLICK,
-                        skillKey(UltimateLifeformSpec.ULTIMATE_FLIGHT_DASH))
-                .bind(
-                        UltimateLifeformSpec.ENDERMAN_TELEPORT.id,
-                        InputMethod.CLICK,
-                        skillKey(UltimateLifeformSpec.ENDERMAN_TELEPORT))
-                .bind(
-                        UltimateLifeformSpec.BUNNY_SUMMON.id,
-                        InputMethod.HOLD,
-                        skillKey(UltimateLifeformSpec.BUNNY_SUMMON))
-                .bind(
-                        UltimateLifeformSpec.PHANTOM_SUMMON.id,
-                        InputMethod.HOLD,
-                        skillKey(UltimateLifeformSpec.PHANTOM_SUMMON))
-                .bind(
-                        UltimateLifeformSpec.NIGHT_VISION.id,
-                        InputMethod.CLICK,
-                        skillKey(UltimateLifeformSpec.NIGHT_VISION))
                 .makeHotbar(0, useSpecial, switchSpecial);
         addHotbar(
                 controls,
                 0,
                 UltimateLifeformSpec.values());
         return controls.finalizeControlScheme();
-    }
-
-    public static String skillKeyName(UltimateLifeformSpec spec) {
-        return "key." + MOD_ID + "." + spec.id;
-    }
-
-    private static InputUseVanillaMapping skillKey(UltimateLifeformSpec spec) {
-        return new InputUseVanillaMapping(skillKeyName(spec));
     }
 
     private static void addHotbar(

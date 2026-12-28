@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import rotp.addons.jumpingjackflash.JumpingJackFlashAddon;
 import rotp.addons.jumpingjackflash.state.GravityLeaseService;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.simulation.EntitySimulations;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -85,15 +86,16 @@ public final class TrackingSnowballEntity
     @Override
     protected void onHitEntity(EntityHitResult hit) {
         super.onHitEntity(hit);
+        Entity contact = hit.getEntity();
         if (!(level() instanceof ServerLevel serverLevel)
-                || !(hit.getEntity() instanceof LivingEntity target)
+                || !(TargetContacts.owner(contact) instanceof LivingEntity target)
                 || !(getOwner() instanceof LivingEntity owner)
                 || !JumpingJackFlashAddon.isUser(owner)
                 || target == owner) {
             return;
         }
         GravityLeaseService.applySnowball(target, owner.getUUID());
-        target.hurt(
+        contact.hurt(
                 serverLevel.damageSources().thrown(this, owner),
                 DAMAGE);
         // 1.16 SnowballHitHandler: 50 still INSTANT_EFFECT sparkles
@@ -102,13 +104,13 @@ public final class TrackingSnowballEntity
         for (int index = 0; index < HIT_SPARKLES; index++) {
             serverLevel.sendParticles(
                     ParticleTypes.INSTANT_EFFECT,
-                    target.getX()
+                    contact.getX()
                             + (serverLevel.random.nextDouble() - 0.5D)
                                     * 3.0D,
-                    target.getY()
+                    contact.getY()
                             + (serverLevel.random.nextDouble() - 0.5D)
                                     * 3.0D,
-                    target.getZ()
+                    contact.getZ()
                             + (serverLevel.random.nextDouble() - 0.5D)
                                     * 3.0D,
                     0,
@@ -119,7 +121,7 @@ public final class TrackingSnowballEntity
         }
         serverLevel.playSound(
                 null,
-                target.blockPosition(),
+                contact.blockPosition(),
                 SoundEvents.ENDERMAN_TELEPORT,
                 SoundSource.PLAYERS,
                 1.0F,

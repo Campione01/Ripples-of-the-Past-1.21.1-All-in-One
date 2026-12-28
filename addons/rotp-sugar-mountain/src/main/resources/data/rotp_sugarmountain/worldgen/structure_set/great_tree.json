@@ -1,0 +1,12 @@
+{
+  "structures": [
+    {
+      "structure": "rotp_sugarmountain:great_tree",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "rotp_sugarmountain:great_tree",
+    "salt": 775045047
+  }
+}

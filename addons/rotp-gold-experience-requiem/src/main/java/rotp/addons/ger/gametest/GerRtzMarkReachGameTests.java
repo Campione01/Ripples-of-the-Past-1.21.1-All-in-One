@@ -1,12 +1,12 @@
 package rotp.addons.ger.gametest;
 
 import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
@@ -15,22 +15,23 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
-import rotp.addons.ger.ability.GerReturnToZeroMarkAbility;
+import rotp.addons.ger.ability.GerReturnToZeroAbility;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
+import rotp.addons.ger.network.GerRtzPayloads.RunningPayload;
 import rotp.addons.ger.state.GerRtzRewindService;
 import rotp.core.gametest.NoGameTestChunkMargin;
 import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 
 /**
- * Why a test's mark keeps to the scene's own chunks (GerMeleeGameTestScene.MARK_CHUNK_RADIUS). A mark holds every
- * thing of its chunks, and Return to Zero refuses while one of them stands in a chunk that is no longer loaded. Over
- * the ability's 8 chunks that is whatever lies around a test cell, in chunks that other players' tickets hold and
- * let go: a test with such a mark passed or failed by what happened to be loaded in the tick of its mark.
+ * Where the first use of Return to Zero is taken, what its user is told of it, and that the second reaches what lies in a
+ * chunk nobody holds loaded any more.
  */
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -38,35 +39,57 @@ public final class GerRtzMarkReachGameTests {
     /** Stands for another player's ticket: it holds a chunk far from the scene, and is taken away. */
     private static final TicketType<ChunkPos> OTHERS =
             TicketType.create("rotp_ger_gametest_others", Comparator.comparingLong(ChunkPos::toLong));
-    /** Past the scene's tickets and its player's, inside the ability's mark. */
-    private static final int FAR_CHUNKS = 6;
     private static final int STEP_LIMIT_TICKS = 6000;
 
     private GerRtzMarkReachGameTests() {}
 
+    private static void blockedFirstUse(GameTestHelper helper, Actor owner) {
+        var skill = owner.power().getAbility(GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME);
+        helper.assertTrue(skill.checkConditions(owner.power()).isPositive(), "The skill must be usable before entry");
+        try (var ignored = GerBlockedDimension.block(helper.getLevel())) {
+            helper.assertTrue(!skill.checkConditions(owner.power()).isPositive(),
+                    "A blocked dimension offered the key");
+            BufferingState input = BufferingState.clickOnly();
+            skill.onKeyPress(helper.getLevel(), owner.user(), null, InputMethod.CLICK, 0, input);
+            helper.assertTrue(!input.isActionSuccess && owner.stand().getCurStandAction() == null,
+                    "A cached press started an action after entry");
+            GerRtzRewindService.begin(helper.getLevel(), owner.user());
+            helper.assertTrue(!GerRtzRewindService.isRunning(owner.user()),
+                    "A first use on its way was taken after entry");
+        }
+    }
+
     @GameTest(template = "empty", batch = "ger_rtz_mark_feedback", timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS)
-    public static void settingTheMarkAcknowledgesSuccessInTheActionBar(GameTestHelper helper) {
-        new Sequence(helper, "rtz/mark-feedback", 50) {
+    public static void theFirstUseIsRefusedInABlockedLevelAndTellsItsUserOnlyThatItRuns(GameTestHelper helper) {
+        new Sequence(helper, "rtz/first-use", 50) {
             private Actor owner;
+            private GerRtzUses uses;
+            private int receivedBefore;
 
             @Override
             boolean step() {
                 if (owner == null) {
                     owner = scene.actor();
-                    String name = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_MARK_NAME;
-                    scene.press(owner, null, name, name, InputMethod.CLICK, GerMeleeGameTestScene.SPECIAL);
+                    uses = new GerRtzUses(scene, owner);
+                    blockedFirstUse(helper, owner);
+                    receivedBefore = owner.received().size();
+                }
+                if (!uses.begun()) {
                     return false;
                 }
-                if (!GerRtzRewindService.hasMark(owner.user())) {
-                    return false;
-                }
-                long acknowledgments = owner.received().stream()
-                        .filter(packet -> packet instanceof ClientboundSystemChatPacket chat && chat.overlay()
-                                && chat.content().getContents() instanceof TranslatableContents message
-                                && message.getKey().equals("geraddon.return_to_zero.marked"))
-                        .count();
-                helper.assertTrue(acknowledgments == 1,
-                        "Setting the Return to Zero mark sent " + acknowledgments + " action-bar confirmations");
+                List<Object> since = owner.received().subList(receivedBefore, owner.received().size());
+                long messages = since.stream().filter(ClientboundSystemChatPacket.class::isInstance).count();
+                helper.assertTrue(messages == 0, "The first use sent " + messages + " messages");
+                List<RunningPayload> told = since.stream()
+                        .filter(RunningPayload.class::isInstance).map(RunningPayload.class::cast).toList();
+                helper.assertTrue(told.size() == 1
+                                && told.get(0).owner().equals(owner.user().getUUID())
+                                && told.get(0).endsAt() > scene.level.getGameTime()
+                                && told.get(0).endsAt() <= scene.level.getGameTime()
+                                        + GerReturnToZeroAbility.DURATION_TICKS
+                                && owner.user().chunkPosition().equals(told.get(0).center())
+                                && scene.level.dimension().equals(told.get(0).level()),
+                        "The user's client learned of the first use: " + told);
                 return true;
             }
         }.start();
@@ -77,10 +100,11 @@ public final class GerRtzMarkReachGameTests {
     @NoGameTestChunkMargin
     @GameTest(template = "empty", timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + STEP_LIMIT_TICKS + 100,
             batch = "ger_rtz_mark_reach")
-    public static void aThingWhoseChunkUnloadsStopsAMarkOfEightChunksAndNotAMarkOfTheScenesOwn(GameTestHelper helper) {
+    public static void aThingWhoseChunkHasUnloadedGoesBackAllTheSame(GameTestHelper helper) {
         new Sequence(helper, "rtz/mark-reach", STEP_LIMIT_TICKS) {
-            private Actor owner;
+            private GerRtzUses uses;
             private ChunkPos far;
+            private Vec3 at;
             private UUID thing;
             private int stage;
 
@@ -97,10 +121,10 @@ public final class GerRtzMarkReachGameTests {
                 ServerLevel level = scene.level;
                 switch (stage) {
                     case 0 -> {
-                        GerRtzRewindService.clear(level.getServer());
-                        owner = scene.actor();
+                        Actor owner = scene.actor();
+                        uses = new GerRtzUses(scene, owner);
                         ChunkPos own = owner.user().chunkPosition();
-                        far = new ChunkPos(own.x + FAR_CHUNKS, own.z);
+                        far = new ChunkPos(own.x + GerReturnToZeroAbility.CHUNK_RADIUS, own.z);
                         hold(level);
                         stage = 1;
                     }
@@ -110,7 +134,7 @@ public final class GerRtzMarkReachGameTests {
                                 || !level.areEntitiesLoaded(far.toLong())) {
                             return false;
                         }
-                        Vec3 at = Vec3.atCenterOf(far.getBlockAt(8, BlockPos.containing(scene.origin).getY(), 8));
+                        at = Vec3.atCenterOf(far.getBlockAt(8, BlockPos.containing(scene.origin).getY(), 8));
                         ItemEntity dropped = new ItemEntity(level, at.x, at.y, at.z, new ItemStack(Items.DIAMOND));
                         dropped.setNoGravity(true);
                         dropped.setDeltaMovement(Vec3.ZERO);
@@ -119,64 +143,36 @@ public final class GerRtzMarkReachGameTests {
                         stage = 2;
                     }
                     case 2 -> {
-                        if (level.getEntity(thing) == null) {
+                        Entity lying = level.getEntity(thing);
+                        if (lying == null || !uses.begun()) {
                             return false;
                         }
-                        scene.premise(GerRtzRewindService.setMark(level, owner.user(), GerMeleeGameTestScene.MARK_CHUNK_RADIUS)
-                                        == GerRtzRewindService.Result.SUCCESS,
-                                "the mark of the scene's own chunks is set");
+                        lying.setPos(at.add(3, 0, 0));
                         letGo(level);
                         stage = 3;
                     }
                     case 3 -> {
-                        if (level.isLoaded(far.getWorldPosition())) {
+                        if (level.isLoaded(far.getWorldPosition()) || level.getEntity(thing) != null
+                                || !uses.zeroed()) {
                             return false;
                         }
-                        String refusal = GerRtzRewindService.stagingRefusalForTests(level, owner.user(), owner.stand());
-                        helper.assertTrue(refusal.isEmpty(), scene.id
-                                + ": a mark of the scene's own chunks is refused for what unloaded outside them: " + refusal);
                         hold(level);
                         stage = 4;
                     }
-                    case 4 -> {
+                    default -> {
                         // The thing comes back into the level with its chunk.
                         if (level.getEntity(thing) == null) {
                             return false;
                         }
-                        scene.premise(GerRtzRewindService.setMark(level, owner.user(),
-                                        GerReturnToZeroMarkAbility.MARK_CHUNK_RADIUS)
-                                        == GerRtzRewindService.Result.SUCCESS,
-                                "the mark of the ability's 8 chunks is set");
+                        List<ItemEntity> there = level.getEntitiesOfClass(ItemEntity.class, new AABB(at, at).inflate(6.0D),
+                                item -> item.getItem().is(Items.DIAMOND));
+                        List<Vec3> places = there.stream().map(Entity::position).toList();
+                        // Nothing of this test stays in the world for a later batch.
+                        there.forEach(Entity::discard);
                         letGo(level);
-                        stage = 5;
-                    }
-                    case 5 -> {
-                        if (level.isLoaded(far.getWorldPosition())) {
-                            return false;
-                        }
-                        String refusal = GerRtzRewindService.stagingRefusalForTests(level, owner.user(), owner.stand());
-                        helper.assertTrue(refusal.startsWith(GerRtzRewindService.Result.UNLOADED_TARGET + ": ")
-                                        && refusal.contains("is no longer in the level"),
-                                scene.id + ": a mark of 8 chunks whose thing unloaded with its chunk is not refused"
-                                        + " for it: " + refusal);
-                        GerRtzRewindService.Result result = GerRtzRewindService.rewind(
-                                level, owner.user(), owner.stand(), owner.power(), 0);
-                        helper.assertTrue(result == GerRtzRewindService.Result.UNLOADED_TARGET
-                                        && GerRtzRewindService.hasMark(owner.user()),
-                                scene.id + ": the press was not refused with its mark kept: " + result + " "
-                                        + GerRtzRewindService.lastRefusalForTests());
-                        hold(level);
-                        stage = 6;
-                    }
-                    default -> {
-                        // Nothing of this test stays in the world for a later batch's mark.
-                        Entity back = level.getEntity(thing);
-                        if (back == null) {
-                            return false;
-                        }
-                        back.discard();
-                        letGo(level);
-                        GerRtzRewindService.clear(level.getServer());
+                        helper.assertTrue(places.size() == 1 && places.get(0).distanceTo(at) < 1.0D,
+                                scene.id + ": a thing whose chunk had unloaded lies once where it lay at the first use, "
+                                        + at + ": " + places);
                         return true;
                     }
                 }

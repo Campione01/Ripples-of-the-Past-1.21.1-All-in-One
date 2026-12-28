@@ -1,0 +1,22 @@
+{
+  "rotp_zhp.ability.hp_vine_attack": "Attaque de liane",
+  "rotp_zhp.ability.hp_vine_shift": "Attaque liante de liane",
+  "rotp_zhp.ability.hp_grab": "Saisir une entité",
+  "rotp_zhp.ability.hp_grab_od": "Overdrive sur cible saisie",
+  "rotp_zhp.ability.hp_grab_sc": "Scarlet Overdrive sur cible saisie",
+  "rotp_zhp.ability.hp_grab_heal": "Liane guérisseuse",
+  "rotp_zhp.ability.hp_block": "Épines d'ermite",
+  "rotp_zhp.ability.hp_vine": "Liane",
+  "rotp_zhp.ability.hp_vine_entity": "Grappin de liane",
+  "rotp_zhp.ability.hp_barrier": "Fils d'Hermit Purple (%s/%s)",
+  "rotp_zhp.ability.hp_unbarrier": "Retirer les barrières",
+  "rotp_zhp.ability.hp_breath": "Respiration de l'Onde",
+  "rotp_zhp.ability.hp_doxx": "Divination de position",
+  "rotp_zhp.ability.hp_camera": "Divination photo",
+  "rotp_zhp.ability.hp_target": "Choix de la cible",
+  "rotp_zhp.ability.hp_beat": "Onde Beat",
+  "rotp_zhp.ability.hp_doxx.s": "Divination de position : %s",
+  "rotp_zhp.ability.hp_doxx.stand": "Divination de position : manieur de %s",
+  "rotp_zhp.ability.hp_camera.s": "Divination photo : %s",
+  "rotp_zhp.ability.hp_camera.stand": "Divination photo (manieur de %s)"
+}

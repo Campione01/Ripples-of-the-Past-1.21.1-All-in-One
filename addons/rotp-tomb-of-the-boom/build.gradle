@@ -1,0 +1,13 @@
+// Public build of RotP Tomb of the Boom (rotp_tomboftheboom). The module identity is in gradle.properties;
+// the shared logic is in ../gradle/addon-module.gradle.
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+apply from: rootProject.file('gradle/addon-module.gradle')
+
+dependencies {
+    compileOnly project(':rotp-anubis')
+    compileOnly project(':rotp-stand-bearing-creatures')
+}

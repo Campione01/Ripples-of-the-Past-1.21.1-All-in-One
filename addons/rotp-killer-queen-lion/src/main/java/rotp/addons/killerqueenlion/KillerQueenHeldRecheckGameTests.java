@@ -39,6 +39,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -48,6 +49,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -56,6 +58,7 @@ import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
+import net.neoforged.neoforge.event.entity.ProjectileImpactEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -1564,6 +1567,66 @@ public final class KillerQueenHeldRecheckGameTests {
             helper.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "kqlBubbleDragonHead", timeoutTicks = 20)
+    public static void bubbleMarkMovesTheBombFromACowToTheDragonHitThroughItsHead(GameTestHelper helper) {
+        hitDragonHeadWithBubble(helper, false);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "kqlBubbleDragonDies", timeoutTicks = 20)
+    public static void bubbleMarkKeepsTheBombWhenTheDragonDiesAtImpact(GameTestHelper helper) {
+        hitDragonHeadWithBubble(helper, true);
+        helper.succeed();
+    }
+
+    private static void hitDragonHeadWithBubble(GameTestHelper helper, boolean diesAtImpact) {
+        try (Scene scene = new Scene(helper, "kql-bubble-head")) {
+            ServerLevel level = helper.getLevel();
+            EnderDragon dragon = EntityType.ENDER_DRAGON.create(level);
+            helper.assertTrue(dragon != null, "fixture: no dragon");
+            BubbleMarkEntity mark = new BubbleMarkEntity(scene.owner, scene.stand, level);
+            List<Entity> contacts = new ArrayList<>();
+            Consumer<ProjectileImpactEvent> impact = event -> {
+                if (event.getProjectile() == mark && event.getRayTraceResult() instanceof EntityHitResult hit) {
+                    contacts.add(hit.getEntity());
+                    // Eligibility can change between the ray trace and the mark's hit callback.
+                    if (diesAtImpact && hit.getEntity() == dragon.head) {
+                        dragon.setHealth(0.0F);
+                    }
+                }
+            };
+            NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, ProjectileImpactEvent.class, impact);
+            try {
+                helper.assertTrue(KillerQueenStateService.primaryBombTarget(scene.owner) == scene.cow,
+                        "fixture: the cow does not carry the original bomb");
+                dragon.setNoAi(true);
+                dragon.setPos(scene.owner.position().add(6.0D, 5.0D, 7.0D));
+                helper.assertTrue(level.addFreshEntity(dragon), "fixture: the dragon was rejected");
+                for (var part : dragon.getSubEntities()) {
+                    part.setPos(dragon.position());
+                }
+                Vec3 start = scene.owner.position().add(1.0D, 5.5D, 1.0D);
+                dragon.head.setPos(start.add(3.0D, -0.5D, 0.0D));
+                mark.setPos(start);
+                mark.setDeltaMovement(4.0D, 0.0D, 0.0D);
+                helper.assertTrue(!mark.isRemoved() && level.addFreshEntity(mark), "fixture: the bubble was rejected");
+                mark.tick();
+                helper.assertTrue(contacts.equals(List.of(dragon.head)) && mark.isRemoved(),
+                        "The bubble must hit only the dragon's head and be consumed, got " + contacts);
+                helper.assertTrue(dragon.isAlive() != diesAtImpact, "fixture: wrong dragon life state at impact");
+                LivingEntity expected = diesAtImpact ? scene.cow : dragon;
+                helper.assertTrue(expected.getUUID().equals(scene.state.primaryTargetUuid())
+                                && KillerQueenStateService.primaryBombTarget(scene.owner) == expected,
+                        diesAtImpact ? "The unmarkable dragon's head cleared the cow's bomb"
+                                : "The bubble hit the head but failed to move the bomb to the dragon");
+            } finally {
+                NeoForge.EVENT_BUS.unregister(impact);
+                mark.discard();
+                dragon.discard();
+            }
+        }
     }
 
     // The owner's rule of 2026-11-05 (13.png): a Snow Bomb and a Bubble Mark launched with the Stand out go on through a

@@ -1,18 +1,19 @@
 {
   "entity.cmoon_rm.cmoon": "新月（重制版）",
   "stand.cmoon_rm.cmoon": "『新月（重制版）』",
-  "cmoon_rm.ability.punch": "拳击",
+  "cmoon_rm.ability.punch": "反转拳击",
   "cmoon_rm.ability.barrage": "反转连打",
   "cmoon_rm.ability.heavy_punch": "重拳",
   "cmoon_rm.ability.heavy_charged": "蓄力重拳",
   "cmoon_rm.ability.finisher_punch": "终结拳",
   "cmoon_rm.ability.guard": "防御",
-  "cmoon_rm.ability.gravity_change": "重力偏转",
+  "cmoon_rm.ability.gravity_change": "改变重力方向",
   "effect.cmoon_rm.arms_inversion": "手臂反转",
   "cmoon_rm.subtitle.summon": "新月显现",
-  "cmoon_rm.subtitle.unsummon": "新月解除",
+  "cmoon_rm.subtitle.unsummon": "新月收回",
   "cmoon_rm.subtitle.barrage": "新月发动攻击",
   "cmoon_rm.subtitle.gravity_shift": "重力方向改变",
-  "jojo_ripples.skill.cmoon.gravity_change.desc": "按下后重力转向你面对的方向。按住 %s 再按下可恢复正常重力。",
+  "jojo_ripples.skill.cmoon.gravity_change.desc": "『新月』将重力转向你面对的方向，或恢复正常重力。",
+  "jojo_ripples.skill.cmoon.gravity_change.controls": "特殊能力；%s：恢复正常重力",
   "cmoon_rm.ability.manual_control": "手动控制"
 }

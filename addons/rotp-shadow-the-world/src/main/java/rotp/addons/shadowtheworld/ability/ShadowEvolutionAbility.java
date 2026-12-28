@@ -180,11 +180,6 @@ public final class ShadowEvolutionAbility
         ShadowTheWorldGameEvents.scheduleStandPanel(player);
         ShadowAbilitySupport.burst(
                 player.serverLevel(), player);
-        player.displayClientMessage(
-                Component.translatable(
-                        "action.rotp_shadowtheworld"
-                                + ".quick_evolution.success"),
-                true);
         return true;
     }
 
@@ -292,7 +287,7 @@ public final class ShadowEvolutionAbility
         }
 
         // 1.16 QuickEvolution.standPerform: the lightning ring and thunder
-        // of the night evolution's end
+        // of the night evolution's end, and the one line of the two
         private static boolean quickEvolve(
                 ServerLevel level, ServerPlayer player) {
             if (!completeEvolution(player)) {
@@ -300,6 +295,11 @@ public final class ShadowEvolutionAbility
             }
             ShadowTheWorldGameEvents.spawnFinalLightningCircle(
                     level, player);
+            player.displayClientMessage(
+                    Component.translatable(
+                            "action.rotp_shadowtheworld"
+                                    + ".quick_evolution.success"),
+                    true);
             return true;
         }
 
@@ -337,7 +337,7 @@ public final class ShadowEvolutionAbility
                     player.getY(),
                     player.getZ(),
                     ShadowTheWorldAddon.SDDIO_EVOLUTION.get(),
-                    player.getSoundSource(),
+                    SoundSource.VOICE,
                     1.0F,
                     1.0F);
             ShadowAbilitySupport.burst(level, player);

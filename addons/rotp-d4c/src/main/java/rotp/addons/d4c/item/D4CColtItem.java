@@ -5,16 +5,21 @@ import java.util.List;
 import rotp.addons.d4c.D4CAddon;
 import rotp.addons.d4c.D4CPhase2BSpec;
 import rotp.addons.d4c.entity.D4CColtBulletEntity;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -43,11 +48,14 @@ public final class D4CColtItem extends Item {
         }
         int ammo = ammo(stack);
         if (StandManualInput.isShiftHeld(player) || ammo <= 0) {
+            if (ammo >= D4CPhase2BSpec.COLT_AMMO) {
+                return InteractionResultHolder.fail(stack);
+            }
             int needed = D4CPhase2BSpec.COLT_AMMO - ammo;
             if (ammo <= 0) {
                 needed = D4CPhase2BSpec.COLT_AMMO;
             }
-            if (!hasPaper(player, needed)) {
+            if (!hasNuggets(player, needed)) {
                 if (!level.isClientSide()) {
                     player.displayClientMessage(Component.translatable(
                             "message.rotp_d4c.colt_reload_failed"), true);
@@ -55,7 +63,7 @@ public final class D4CColtItem extends Item {
                 return InteractionResultHolder.fail(stack);
             }
             if (!level.isClientSide()) {
-                consumePaper(player, needed);
+                consumeNuggets(player, needed);
                 setReloading(stack, D4CPhase2BSpec.COLT_RELOAD_TICKS);
                 level.playSound(
                         null,
@@ -73,14 +81,31 @@ public final class D4CColtItem extends Item {
     }
 
     @Override
+    public void onUseTick(
+            Level level,
+            LivingEntity entity,
+            ItemStack stack,
+            int remainingTicks) {
+        // Stopped, not released: the Colt fires as it is let go.
+        if (!level.isClientSide()
+                && !LivingHandUseBlockers.canUseHand(
+                        entity, entity.getUsedItemHand())) {
+            entity.stopUsingItem();
+        }
+    }
+
+    @Override
     public void releaseUsing(
             ItemStack stack,
             Level level,
             LivingEntity entity,
             int timeLeft) {
+        // A player stopped in time gets no use tick that would lower it.
         if (!(entity instanceof Player player)
                 || isReloading(stack)
-                || ammo(stack) <= 0) {
+                || ammo(stack) <= 0
+                || !LivingHandUseBlockers.canUseHand(
+                        player, player.getUsedItemHand())) {
             return;
         }
         if (!level.isClientSide()) {
@@ -122,7 +147,8 @@ public final class D4CColtItem extends Item {
             return;
         }
         int reload = reloadingTicks(stack);
-        if (reload > 0) {
+        if (reload > 0 && !(entity instanceof Player player
+                && holdReload(stack, player))) {
             reload--;
             if (reload == 0) {
                 setAmmo(stack, D4CPhase2BSpec.COLT_AMMO);
@@ -144,6 +170,37 @@ public final class D4CColtItem extends Item {
                 clearInt(stack, SHOOTING);
             } else {
                 setInt(stack, SHOOTING, shooting);
+            }
+        }
+    }
+
+    /**
+     * Puts a reload back to its start while its hand cannot act, so that it
+     * begins anew afterwards. Its nuggets are paid already.
+     */
+    private static boolean holdReload(ItemStack stack, Player player) {
+        InteractionHand hand = player.getOffhandItem() == stack
+                ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+        if (player.getItemInHand(hand) != stack
+                || LivingHandUseBlockers.canUseHand(player, hand)) {
+            return false;
+        }
+        setReloading(stack, D4CPhase2BSpec.COLT_RELOAD_TICKS);
+        return true;
+    }
+
+    // The inventory of a player stopped in time, or whose own clock
+    // stands, does not tick.
+    public static void holdReloads(MinecraftServer server) {
+        for (ServerLevel level : server.getAllLevels()) {
+            for (ServerPlayer player : level.players()) {
+                for (InteractionHand hand : InteractionHand.values()) {
+                    ItemStack stack = player.getItemInHand(hand);
+                    if (stack.getItem() instanceof D4CColtItem
+                            && isReloading(stack)) {
+                        holdReload(stack, player);
+                    }
+                }
             }
         }
     }
@@ -191,11 +248,13 @@ public final class D4CColtItem extends Item {
             Item.TooltipContext context,
             List<Component> tooltip,
             TooltipFlag flag) {
-        tooltip.add(Component.translatable(
+        SaintCorpsePartItem.addRows(
+                tooltip,
+                Component.translatable(
                         "item.rotp_d4c.colt_custom.tooltip",
                         VariationKeyName.get(),
-                        Component.keybind("key.use"))
-                .withStyle(ChatFormatting.GRAY));
+                        Component.keybind("key.use")),
+                ChatFormatting.GRAY);
     }
 
     public static int ammo(ItemStack stack) {
@@ -266,29 +325,23 @@ public final class D4CColtItem extends Item {
                 tag -> tag.remove(key));
     }
 
-    private static boolean hasPaper(Player player, int count) {
-        if (player.getAbilities().instabuild) {
-            return true;
-        }
-        int found = 0;
-        for (ItemStack stack : player.getInventory().items) {
-            if (stack.is(Items.PAPER)) {
-                found += stack.getCount();
-            }
-        }
-        return found >= count;
+    // 1.16 aj.aa: one iron nugget for each missing round, from the whole
+    // inventory
+    private static boolean hasNuggets(Player player, int count) {
+        return player.getAbilities().instabuild
+                || player.getInventory().countItem(Items.IRON_NUGGET) >= count;
     }
 
-    private static void consumePaper(Player player, int count) {
+    private static void consumeNuggets(Player player, int count) {
         if (player.getAbilities().instabuild) {
             return;
         }
+        Inventory inventory = player.getInventory();
         int remaining = count;
-        for (ItemStack stack : player.getInventory().items) {
-            if (remaining <= 0) {
-                break;
-            }
-            if (stack.is(Items.PAPER)) {
+        for (int slot = 0; slot < inventory.getContainerSize()
+                && remaining > 0; slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (stack.is(Items.IRON_NUGGET)) {
                 int consumed = Math.min(stack.getCount(), remaining);
                 stack.shrink(consumed);
                 remaining -= consumed;

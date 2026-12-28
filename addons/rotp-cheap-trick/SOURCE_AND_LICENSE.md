@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-cheap-trick`, mod id `cheaptrickaddon`, version `1.0.0-port.1`.
+- Module: `rotp-cheap-trick`, mod id `cheaptrickaddon`, version `1.0.0-port.2`.
 - Original 1.16.5 add-on: `Rotp-廉价把戏-1.16.5-1.0.0.jar` (Cheap Trick Addon (Ripples of the Past), mod id `cheaptrickaddon`), by Gocimenya; declared license: GNU GPL v3.0; SHA-256 `744862A88BAD3399E5A8006B15B2FE510B69242FCC54558AB33611C962F3721A`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-21 to 2026-12-05); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-21 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -25,7 +25,7 @@ The donor JAR was inspected as data and decompiled with the installed Vineflower
 content. The donor hard-coded its Russian phrase, whisper, chat and command text
 in Java; that text now lives unchanged in `ru_ru.json` under `cheaptrickaddon.*`
 keys. The port adds English, Simplified Chinese and Taiwan Traditional Chinese
-translations of all of it, with the Stand name 『廉价把戏』 / 『廉價把戲』.
+translations of all of it, with the Stand name 『廉价把戏』 / 『便宜把戲』.
 
 ### Changes for 1.21.1
 
@@ -83,3 +83,14 @@ translations of all of it, with the Stand name 『廉价把戏』 / 『廉價把
   the visual toggle, visibility and spectator gates, torso attachment,
   chest-armor offset and scale. The port adds a logout hook that clears
   the cached carrier.
+
+### The EchoesTeam 1.21.1 model (R775 PFB-8)
+
+The default skin is the Cheap Trick of `RipplesofthePast-EchoesACT-1.21.1-1.0.0.jar`
+by the EchoesTeam (the skin's own credit: "Eces - model, texture & code"):
+its model, texture, idle clip and Stand icon, read as data and installed by
+`migration/author-1211-skin/install_author_skin.py`, which records every input
+and output. The posing dummy the author hid in his renderer is left out, and
+the skin credits Eces. `CheapTrickLayer` draws the skin's model where the
+author placed it, on the carrier's back, and plays its idle; a skin without a
+model falls back to the 1.16 donor's model above. The mechanics are unchanged.

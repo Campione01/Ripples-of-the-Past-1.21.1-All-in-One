@@ -42,15 +42,32 @@ public final class D4CCorpseUniquenessGameTests {
     static void enforced(GameTestHelper helper, Consumer<D4CCorpseRegistry> test) {
         D4CCorpseRegistry registry = D4CCorpseRegistry.get(helper.getLevel().getServer());
         registry.resetForTest();
-        D4CCorpseRegistry.setTestEnforcement(true);
-        try {
+        try (var ignored = D4CCorpseRegistry.enforceForGameTest()) {
             test.accept(registry);
         }
         finally {
-            D4CCorpseRegistry.setTestEnforcement(false);
             registry.resetForTest();
             D4CCorpseTestPlayers.discardCreated();
         }
+    }
+
+    @GameTest(template = "empty", batch = "d4c_corpse_test_scope")
+    public static void registryScopeOnlyAffectsGameTestServers(GameTestHelper helper) {
+        var server = helper.getLevel().getServer();
+        var production = net.minecraft.server.dedicated.DedicatedServer.class;
+        helper.assertTrue(!D4CCorpseRegistry.enforced(server) && D4CCorpseRegistry.enforcedFor(production, true),
+                "Only GameTestServer bypasses the configured registry by default");
+        try (var outer = D4CCorpseRegistry.enforceForGameTest()) {
+            try (var inner = D4CCorpseRegistry.enforceForGameTest()) {
+                helper.assertTrue(D4CCorpseRegistry.enforced(server)
+                                && D4CCorpseRegistry.enforcedFor(production, true)
+                                && !D4CCorpseRegistry.enforcedFor(production, false),
+                        "The test scope must leave both production settings unchanged");
+            }
+            helper.assertTrue(D4CCorpseRegistry.enforced(server), "Closing the inner scope disabled its caller");
+        }
+        helper.assertFalse(D4CCorpseRegistry.enforced(server), "The test scope leaked into the next GameTest");
+        helper.succeed();
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_unique_copies")
@@ -337,7 +354,7 @@ public final class D4CCorpseUniquenessGameTests {
         int[] free = new int[1];
         // an issued nothing is an empty stack in the list, which a chest skips
         for (int roll = 0; roll < 2000; roll++) {
-            free[0] += (int) table.getRandomItems(params).stream().filter(stack -> !stack.isEmpty()).count();
+            free[0] += (int) table.getRandomItems(params).stream().filter(D4CCorpseUniquenessGameTests::isD4cLoot).count();
         }
         helper.assertTrue(free[0] > 20, "Setup: uniqueness off, 2000 rolls gave only " + free[0] + " parts");
         enforced(helper, registry -> {
@@ -345,7 +362,7 @@ public final class D4CCorpseUniquenessGameTests {
             int count = 0;
             for (int roll = 0; roll < 4000; roll++) {
                 for (ItemStack stack : table.getRandomItems(params)) {
-                    if (stack.isEmpty()) {
+                    if (!isD4cLoot(stack)) {
                         continue;
                     }
                     count++;
@@ -359,6 +376,11 @@ public final class D4CCorpseUniquenessGameTests {
                     "D4C_EYES_LOOT_ISSUES_TEN_SIDES " + count);
         });
         helper.succeed();
+    }
+
+    // Global loot modifiers can add unrelated items. Keep every D4C result, including any unexpected replicas.
+    static boolean isD4cLoot(ItemStack stack) {
+        return !stack.isEmpty() && D4CSaintCorpse.id(stack.getItem()).getNamespace().equals(D4CAddon.MOD_ID);
     }
 
     static ItemStack issueComplete(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {

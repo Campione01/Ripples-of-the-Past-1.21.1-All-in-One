@@ -1,0 +1,15 @@
+{
+  "entity.rotp_wou.wonder_of_you": "원더 오브 U",
+  "entity.rotp_wou.car_projectile": "자동차",
+  "stand.rotp_wou.wonder_of_you": "원더 오브 U",
+  "rotp_wou.ability.punch": "펀치",
+  "rotp_wou.ability.heavy_punch": "강펀치",
+  "rotp_wou.ability.heavy_charged": "차지 강펀치",
+  "rotp_wou.ability.finisher_punch": "피니셔",
+  "rotp_wou.ability.guard": "방어",
+  "rotp_wou.ability.calamity_passive": "재액: 수동",
+  "rotp_wou.ability.calamity_active": "재액: 능동",
+  "rotp_wou.ability.calamity_car_attack": "자동차 습격?!",
+  "rotp_wou.ability.lightning_strike": "낙뢰",
+  "rotp_wou.ability.explosion": "폭발"
+}

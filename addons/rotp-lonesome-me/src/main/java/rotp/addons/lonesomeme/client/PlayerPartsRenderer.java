@@ -18,13 +18,14 @@ import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.PlayerModelPart;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.lonesomeme.travel.BodyTravelEffect;
+import rotp.core.api.client.render.BodyPartLayers;
 
-/** Donor PlayerPartsRenderer: the player's own skinned parts, with every touched part state put back after drawing. */
+/** Donor PlayerPartsRenderer: the player's own skinned parts and what is worn on them, with both part states put back after drawing. */
 public final class PlayerPartsRenderer {
     private PlayerPartsRenderer() {}
 
@@ -61,14 +62,14 @@ public final class PlayerPartsRenderer {
         };
     }
 
-    private static PlayerModelPart overlayModelPart(int piece) {
+    private static BodyPartLayers.Part wornPart(int piece) {
         return switch (piece) {
-            case 0 -> PlayerModelPart.HAT;
-            case 1 -> PlayerModelPart.JACKET;
-            case 2 -> PlayerModelPart.RIGHT_SLEEVE;
-            case 3 -> PlayerModelPart.LEFT_SLEEVE;
-            case 4 -> PlayerModelPart.RIGHT_PANTS_LEG;
-            default -> PlayerModelPart.LEFT_PANTS_LEG;
+            case 0 -> BodyPartLayers.Part.HEAD;
+            case 1 -> BodyPartLayers.Part.BODY;
+            case 2 -> BodyPartLayers.Part.RIGHT_ARM;
+            case 3 -> BodyPartLayers.Part.LEFT_ARM;
+            case 4 -> BodyPartLayers.Part.RIGHT_LEG;
+            default -> BodyPartLayers.Part.LEFT_LEG;
         };
     }
 
@@ -90,7 +91,8 @@ public final class PlayerPartsRenderer {
     }
 
     private static void drawPart(PlayerModel<AbstractClientPlayer> model, AbstractClientPlayer player, ModelPart main,
-            ModelPart overlay, PlayerModelPart overlayPart, PoseStack poseStack, MultiBufferSource buffers, int light) {
+            ModelPart overlay, BodyPartLayers.Part worn, PoseStack poseStack, MultiBufferSource buffers, int light,
+            float partialTick) {
         PartState mainState = PartState.of(main);
         PartState overlayState = PartState.of(overlay);
         try {
@@ -99,10 +101,11 @@ public final class PlayerPartsRenderer {
             main.xScale = main.yScale = main.zScale = 1.0F;
             overlay.copyFrom(main);
             main.visible = true;
-            overlay.visible = player.isModelPartShown(overlayPart);
+            overlay.visible = BodyPartLayers.showsOuterLayer(player, worn);
             VertexConsumer vertices = buffers.getBuffer(model.renderType(player.getSkin().texture()));
             main.render(poseStack, vertices, light, OverlayTexture.NO_OVERLAY);
             overlay.render(poseStack, vertices, light, OverlayTexture.NO_OVERLAY);
+            BodyPartLayers.render(player, worn, poseStack, buffers, light, OverlayTexture.NO_OVERLAY, 0xFFFFFFFF, partialTick);
         }
         finally {
             mainState.restore();
@@ -122,7 +125,8 @@ public final class PlayerPartsRenderer {
             poseStack.pushPose();
             try {
                 poseStack.mulPose(piecePose);
-                drawPart(model, player, mainPart(model, i), overlayPart(model, i), overlayModelPart(i), poseStack, buffers, light);
+                drawPart(model, player, mainPart(model, i), overlayPart(model, i), wornPart(i), poseStack, buffers, light,
+                        partialTick);
             }
             finally {
                 poseStack.popPose();
@@ -143,7 +147,7 @@ public final class PlayerPartsRenderer {
     }
 
     public static void renderArm(AbstractClientPlayer player, float yawDeg, float pitchDeg, PoseStack poseStack,
-            MultiBufferSource buffers, int light) {
+            MultiBufferSource buffers, int light, float partialTick) {
         PlayerModel<AbstractClientPlayer> model = getModel(player);
         if (model == null) return;
         poseStack.pushPose();
@@ -151,17 +155,20 @@ public final class PlayerPartsRenderer {
         poseStack.mulPose(Axis.XP.rotationDegrees(pitchDeg - 90.0F));
         poseStack.translate(0.0, 0.0, -0.65);
         poseStack.scale(-1.0F, -1.0F, 1.0F);
-        drawPart(model, player, model.rightArm, model.rightSleeve, PlayerModelPart.RIGHT_SLEEVE, poseStack, buffers, light);
+        boolean left = player.getMainArm() == HumanoidArm.LEFT;
+        drawPart(model, player, left ? model.leftArm : model.rightArm, left ? model.leftSleeve : model.rightSleeve,
+                left ? BodyPartLayers.Part.LEFT_ARM : BodyPartLayers.Part.RIGHT_ARM, poseStack, buffers, light, partialTick);
         ItemStack held = player.getMainHandItem();
         if (!held.isEmpty()) {
             // The arm part was drawn at the origin with no rotation, so its own transform is the identity here.
             poseStack.pushPose();
             poseStack.mulPose(Axis.XP.rotationDegrees(-90.0F));
             poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
-            poseStack.translate(0.0625, 0.125, -0.625);
-            Minecraft.getInstance().getItemRenderer().renderStatic(player, held, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
-                    false, poseStack, buffers, player.level(), light, OverlayTexture.NO_OVERLAY,
-                    player.getId() + ItemDisplayContext.THIRD_PERSON_RIGHT_HAND.ordinal());
+            poseStack.translate((left ? -1 : 1) / 16.0F, 0.125F, -0.625F);
+            ItemDisplayContext context = left ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                    : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+            Minecraft.getInstance().getItemRenderer().renderStatic(player, held, context, left, poseStack, buffers,
+                    player.level(), light, OverlayTexture.NO_OVERLAY, player.getId() + context.ordinal());
             poseStack.popPose();
         }
         poseStack.popPose();

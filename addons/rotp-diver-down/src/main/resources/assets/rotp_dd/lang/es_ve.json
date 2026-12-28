@@ -42,6 +42,5 @@
     "rotp_dd.ability.spring_legs":  "Piernas Resorte",
     "rotp_dd.ability.bone_shard_bomb":  "Mina de Fragmentos Óseos",
     "rotp_dd.ability.steal_item":  "Steal Item",
-    "jojo.message.action_condition.diver_down_wall":  "Diver Down must be close to a wall to glide.",
     "jojo.message.action_condition.dd_target_no_inv":  "The target has no inventory to steal from."
 }

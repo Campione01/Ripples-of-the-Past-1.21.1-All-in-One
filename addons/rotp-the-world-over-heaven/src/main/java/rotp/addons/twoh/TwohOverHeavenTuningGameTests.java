@@ -59,14 +59,14 @@ public final class TwohOverHeavenTuningGameTests {
         var power = PowerClass.STAND.attachGet(player);
         helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(stand)).applied()
                         && stand.summon(player, power), "C11 fixture could not summon TWOH");
-        var wolf = helper.spawn(EntityType.WOLF, new BlockPos(2, 1, 2));
+        var wolf = TwohCreatureTestFixtures.spawnWithoutChanceStand(() -> helper.spawn(EntityType.WOLF, new BlockPos(2, 1, 2)));
         try {
             reloadTuning(resources, tuningJson);
             helper.assertTrue(new TwohOverwriteRuntime().startOverHeaven(player), "C11 Over Heaven did not start");
             helper.assertTrue(starts.size() == 1 && starts.getFirst().entries().stream()
                             .anyMatch(entry -> entry.target().entityId() == wolf.getId()),
                     "C11 Over Heaven did not send the charge start for the fixture target");
-            helper.assertValueEqual(starts.getFirst().requiredTicks(), TwohOverwriteRuntime.scaledChargeTicks(player, baseTicks),
+            helper.assertValueEqual(starts.getFirst().requiredTicks(), TwohOverwriteCharges.scaledChargeTicks(player, baseTicks),
                     "C11_OVER_HEAVEN_REQUIRED_TICKS");
         } finally {
             reloadTuning(resources, original.tuning().toJson());
@@ -78,6 +78,13 @@ public final class TwohOverHeavenTuningGameTests {
     }
 
     private static void reloadTuning(ResourceManager base, JsonObject tuning) {
+        readTuning(base, tuning);
+        // This isolated loader has no OnDatapackSyncEvent to publish its completed catalogue.
+        OverwriteDefinitions.commitReload();
+    }
+
+    /** The part of a /reload before its OnDatapackSyncEvent. */
+    static void readTuning(ResourceManager base, JsonObject tuning) {
         ResourceLocation file = TheWorldOverHeavenAddon.id("rotp_twoh/overwrite_tuning.json");
         byte[] contents = tuning.toString().getBytes(StandardCharsets.UTF_8);
         var source = base.getResource(file).orElseThrow().source();

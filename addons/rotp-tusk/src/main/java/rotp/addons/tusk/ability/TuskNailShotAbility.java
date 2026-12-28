@@ -5,9 +5,11 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.addons.tusk.TuskAddon;
+import rotp.addons.tusk.TuskConfig;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.time.TuskTimeStop;
+import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -25,12 +27,15 @@ public final class TuskNailShotAbility extends EntityActionAbility {
     private static final ActionAnimIdentifier SHOT_LEFT = ActionAnimIdentifier.getOrCreate("tusk_nail_shot_left", false);
     private static final ActionAnimIdentifier SHOT_RIGHT = ActionAnimIdentifier.getOrCreate("tusk_nail_shot_right", false);
 
+    private final boolean quick;
+
     public TuskNailShotAbility(AbilityType<?> type, AbilityId id) {
         this(type, id, false);
     }
 
     public TuskNailShotAbility(AbilityType<?> type, AbilityId id, boolean quick) {
         super(type, id, quick ? QuickShot::new : NailShotAction::new);
+        this.quick = quick;
         if (!quick) {
             setButtonHoldPhase(ActionPhase.PERFORM);
         }
@@ -53,16 +58,26 @@ public final class TuskNailShotAbility extends EntityActionAbility {
     public ConditionCheck checkSpecificConditions(Power<?> power) {
         LivingEntity user = power.getUser();
         TuskState state = TuskAddon.state(user);
-        return ConditionCheck.noMessage(state != null && power instanceof StandPower stand && stand.isSummoned()
+        boolean ready = state != null && power instanceof StandPower stand && stand.isSummoned()
                 && !TuskTimeStop.blocked(user) && !state.isChangingAct() && !state.isShockwaving()
-                && !user.isUsingItem() && (state.getAct() == TuskAddon.ACT_1 || state.canFireAct2()));
+                && !user.isUsingItem() && (quick ? state.canFireAct2() : state.canCharge());
+        return ready ? StandAbilityStamina.check(power, getStaminaCost(power)) : ConditionCheck.NEGATIVE;
     }
 
     @Override
+    public float getStaminaCost(Power<?> power) {
+        return TuskConfig.nailStamina(TuskAddon.act(power.getUser()));
+    }
+
+    // ACT1's toenails only leave with a charged burst.
+    @Override
     public Component getName(Power<?> power) {
         TuskState state = power != null ? TuskAddon.state(power.getUser()) : null;
-        return Component.translatable(getTranslationKey(), state != null ? state.getNailCount() : 0,
-                state == null || state.getAct() == TuskAddon.ACT_1 ? 20 : state.holes().nailCapacity());
+        if (state == null) {
+            return Component.translatable(getTranslationKey(), 0, Act1Nails.MAX_NAILS);
+        }
+        return Component.translatable(getTranslationKey(), quick ? state.getFingernailCount() : state.getNailCount(),
+                state.getAct() == TuskAddon.ACT_1 && !quick ? Act1Nails.MAX_NAILS : state.holes().nailCapacity());
     }
 
     @Override

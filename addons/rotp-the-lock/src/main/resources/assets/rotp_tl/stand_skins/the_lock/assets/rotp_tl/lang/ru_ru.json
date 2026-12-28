@@ -1,0 +1,5 @@
+{
+  "rotp_tl.ability.the_lock_set_lock": "Повесить замок",
+  "rotp_tl.ability.the_lock_remove_lock": "Снять замок",
+  "rotp_tl.ability.the_lock_check_target": "Проверить цель"
+}

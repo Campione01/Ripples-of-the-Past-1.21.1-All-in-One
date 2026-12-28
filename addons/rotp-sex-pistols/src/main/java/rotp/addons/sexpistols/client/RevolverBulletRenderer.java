@@ -11,6 +11,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import rotp.addons.sexpistols.SexPistolsIds;
 import rotp.addons.sexpistols.client.RevolverBulletTrailTracker.TrailSnapshot;
 import rotp.addons.sexpistols.content.revolver.entity.RevolverBulletEntity;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -89,8 +90,8 @@ public final class RevolverBulletRenderer
                 : RenderType.entityTranslucent(
                         snapshot.texture());
         VertexConsumer vertices = trailBuffer.getBuffer(renderType);
-        Vec3 camera = Minecraft.getInstance()
-                .gameRenderer.getMainCamera().getPosition();
+        Camera camera = Minecraft.getInstance()
+                .gameRenderer.getMainCamera();
         Vec3 origin = entity.getPosition(partialTick);
         RevolverBulletTrailTracker.renderRibbon(
                 poseStack,

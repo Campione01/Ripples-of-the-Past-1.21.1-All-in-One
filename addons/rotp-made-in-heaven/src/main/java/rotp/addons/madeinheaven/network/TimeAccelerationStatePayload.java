@@ -22,7 +22,8 @@ public record TimeAccelerationStatePayload(
         TimeAccelerationKind kind,
         boolean allLevels,
         int multiplierLimit,
-        @Nullable ClimbSnapshot climb) implements CustomPacketPayload {
+        @Nullable ClimbSnapshot climb,
+        long dayTicksPerTick) implements CustomPacketPayload {
     public static final Type<TimeAccelerationStatePayload> TYPE =
             new Type<>(MadeInHeavenAddon.id(
                     "time_acceleration_state"));
@@ -48,7 +49,8 @@ public record TimeAccelerationStatePayload(
                             buffer.readVarInt(),
                             buffer.readBoolean() ? new ClimbSnapshot(buffer.readUUID(), buffer.readFloat(),
                                     buffer.readFloat(), buffer.readFloat(), buffer.readBoolean(), buffer.readFloat())
-                                    : null);
+                                    : null,
+                            buffer.readVarLong());
                 }
 
                 @Override
@@ -76,6 +78,7 @@ public record TimeAccelerationStatePayload(
                         buffer.writeBoolean(climb.thinkingActive());
                         buffer.writeFloat(climb.thoughtRate());
                     }
+                    buffer.writeVarLong(payload.dayTicksPerTick());
                 }
             };
 
@@ -89,7 +92,8 @@ public record TimeAccelerationStatePayload(
                 state.kind(),
                 state.allLevels(),
                 state.multiplierLimit(),
-                state.climbSnapshot());
+                state.climbSnapshot(),
+                state.dayTicksPerTick());
     }
 
     public static void handle(
@@ -105,6 +109,7 @@ public record TimeAccelerationStatePayload(
                         payload.allLevels(),
                         payload.multiplierLimit());
         state.applyClimbSnapshot(payload.climb());
+        state.setClockRate(payload.dayTicksPerTick());
     }
 
     @Override

@@ -1,0 +1,38 @@
+{
+  "variants": {
+    "blessed=false": [
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_soil"
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_soil",
+        "y": 90
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_soil",
+        "y": 180
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_soil",
+        "y": 270
+      }
+    ],
+    "blessed=true": [
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_soil"
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_soil",
+        "y": 90
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_soil",
+        "y": 180
+      },
+      {
+        "model": "rotp_rokakaka:block/wall_eyes_soil",
+        "y": 270
+      }
+    ]
+  }
+}

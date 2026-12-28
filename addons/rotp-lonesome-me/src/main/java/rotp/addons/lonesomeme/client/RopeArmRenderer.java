@@ -11,7 +11,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import rotp.addons.lonesomeme.arm.RopeArmEntity;
 
-/** Donor RopeArmRenderer: the owner's own right arm and held item, aimed where the owner looks. */
+/** The owner's main arm and held item, aimed where the owner looks. */
 public final class RopeArmRenderer extends EntityRenderer<RopeArmEntity> {
     public RopeArmRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -25,7 +25,7 @@ public final class RopeArmRenderer extends EntityRenderer<RopeArmEntity> {
         if (!seenThrough && arm.getOwner() instanceof AbstractClientPlayer owner) {
             float yRot = Mth.rotLerp(partialTick, owner.yRotO, owner.getYRot());
             float xRot = Mth.lerp(partialTick, owner.xRotO, owner.getXRot());
-            PlayerPartsRenderer.renderArm(owner, yRot, xRot, poseStack, buffers, light);
+            PlayerPartsRenderer.renderArm(owner, yRot, xRot, poseStack, buffers, light, partialTick);
         }
         super.render(arm, yaw, partialTick, poseStack, buffers, light);
     }

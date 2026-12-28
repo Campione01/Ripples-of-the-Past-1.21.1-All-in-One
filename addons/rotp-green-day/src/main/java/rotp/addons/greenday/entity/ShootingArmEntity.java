@@ -1,5 +1,6 @@
 package rotp.addons.greenday.entity;
 
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -181,7 +182,8 @@ public final class ShootingArmEntity
         // 1.16: an arm that carries somebody still hurts what it flies
         // into; only an empty arm picks its target up, with the plain
         // startRiding that a sneaking target refuses
-        if (getPassengers().isEmpty()) {
+        // A limb shares its owner's entity type. Saving it as a passenger would recreate the owner.
+        if (getPassengers().isEmpty() && TargetContacts.owner(target) == target) {
             target.startRiding(this);
         }
     }

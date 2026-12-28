@@ -1,0 +1,9 @@
+{
+  "entity.bastet.bastet": "Bastet",
+  "stand.bastet.bastet": "Bastet",
+  "action.bastet.bastet_place_outlet": "Встановити розетку",
+  "action.bastet.bastet_remove_outlet": "Прибрати розетку",
+  "block.bastet.bastet_outlet": "Розетка Bastet",
+  "bastet.ability.bastet_place_outlet": "Встановити розетку",
+  "bastet.ability.bastet_remove_outlet": "Прибрати розетку"
+}

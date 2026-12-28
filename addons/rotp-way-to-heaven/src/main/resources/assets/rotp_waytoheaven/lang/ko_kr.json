@@ -1,0 +1,18 @@
+{
+  "rotp_waytoheaven.ability.whitesnake_frases": "14개의 문구",
+  "rotp_waytoheaven.ability.cmoon_heaven": "천국 퀘스트",
+  "rotp_waytoheaven.ability.cmoon_heaven.param": "특이점 위치 | %s %s %s",
+  "item.rotp_waytoheaven.bone": "DIO의 뼈",
+  "item.rotp_waytoheaven.bone.sinners": "죄인: %s/%s",
+  "item.rotp_waytoheaven.bone.whitesnake_only": "스탠드가 화이트스네이크일 때만 죄인의 영혼을 기록합니다.",
+  "jojo.message.action_condition.no_c_moon": "천국으로 가는 길의 세부 내용을 알지 못합니다",
+  "jojo.message.action_condition.no_madeinheaven": "메이드 인 헤븐에 대해 알지 못합니다",
+  "jojo.message.action_condition.no_bone": "DIO의 뼈로 사악한 자 %s명의 영혼을 모아야 합니다",
+  "jojo.message.action_condition.cm_heaven": "아직 특이점에 도달하지 않았습니다",
+  "jojo.message.action_condition.evolution_failed": "스탠드 진화를 완료하지 못했습니다",
+  "heaven.chat.command.lib.info": "메이드 인 헤븐 획득 방법:\n1. 화이트스네이크인 상태로 DIO의 뼈를 인벤토리에 지닌 채 범죄자 %s명을 처치하세요.\n2. 영혼을 가득 채운 뼈를 보조 손에 들고 각오 레벨 4에서 14개의 문구를 길게 사용해 C-MOON으로 진화하세요.\n3. 각오 레벨 4에서 천국 퀘스트를 길게 누르고 표시된 좌표에 도달해 메이드 인 헤븐으로 진화하세요.",
+  "heaven.chat.quest": "특이점 위치: %s %s %s",
+  "commands.rotp_waytoheaven.bone.success": "플레이어 %s명에게 죄인의 영혼 %s개가 담긴 뼈를 지급했습니다",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance": "사막 피라미드의 DIO의 뼈 (%)",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance.tooltip": "상자당 확률입니다."
+}

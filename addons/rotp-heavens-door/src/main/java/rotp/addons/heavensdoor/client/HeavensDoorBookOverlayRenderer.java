@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import rotp.core.api.client.render.FirstPersonPostArmLayers;
+import rotp.core.api.client.render.SkinOverlays;
 import rotp.core.client.entityrender.stand.StandVisualContext;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -17,7 +18,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -63,7 +63,7 @@ public final class HeavensDoorBookOverlayRenderer {
                 "textures/layer/book_effect_layer/t64x64/"
                         + stage + ".png");
         VertexConsumer vertices = arm.buffer().getBuffer(
-                RenderType.entityTranslucent(texture));
+                SkinOverlays.translucent(texture));
         arm.renderArm(vertices);
     }
 
@@ -145,7 +145,7 @@ public final class HeavensDoorBookOverlayRenderer {
                             + stage
                             + ".png");
             VertexConsumer vertices = buffer.getBuffer(
-                    RenderType.entityTranslucent(texture));
+                    SkinOverlays.translucent(texture));
             float poseScale = 1.002F;
             int packedOverlay =
                     LivingEntityRenderer.getOverlayCoords(
@@ -197,7 +197,8 @@ public final class HeavensDoorBookOverlayRenderer {
                     : width / 2;
             return new TextureSize(width, height);
         }
-        catch (IOException | RuntimeException ignored) {
+        // The second one is what a file shorter than a PNG header ends in.
+        catch (IOException | IndexOutOfBoundsException unreadable) {
             return TextureSize.DEFAULT;
         }
     }

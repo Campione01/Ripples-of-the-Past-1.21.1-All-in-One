@@ -71,7 +71,7 @@ public final class SexPistolsDebugCommand {
                         "commands.rotp_sex_pistols.spdebug.hungry",
                         onOff(hungry),
                         members,
-                        coordinator.hungerTicks()),
+                        seconds(coordinator.hungerTicks())),
                 true);
         return members;
     }
@@ -129,7 +129,7 @@ public final class SexPistolsDebugCommand {
                 () -> Component.translatable(
                         "commands.rotp_sex_pistols.spdebug.status",
                         onOff(coordinator.isHungry()),
-                        coordinator.hungerTicks(),
+                        seconds(coordinator.hungerTicks()),
                         members.size(),
                         eating,
                         coordinator.selectedNumber()),
@@ -155,6 +155,10 @@ public final class SexPistolsDebugCommand {
         source.sendFailure(Component.translatable(
                 "commands.rotp_sex_pistols.spdebug.no_stand"));
         return 0;
+    }
+
+    private static String seconds(int ticks) {
+        return String.format(java.util.Locale.ROOT, "%.1f", ticks / 20.0);
     }
 
     private static Component onOff(boolean value) {

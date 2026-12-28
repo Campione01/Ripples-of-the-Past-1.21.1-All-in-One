@@ -2,6 +2,7 @@ package rotp.addons.hermitpurple.entity;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
@@ -238,7 +239,8 @@ public final class HermitVineProjectileEntity
         // Advance through the donor's turn tick, then spend any remaining time retracting.
         double forward = retracting ? 0.0D
                 : Math.min(step, Math.max(0.0D, turnAge - (ownerTicks() - step)));
-        ordinaryDistance += speed * (2.0D * forward - step) * getSpeedFactor();
+        ordinaryDistance += speed * (2.0D * forward - step) * getSpeedFactor()
+                * StandUserSize.stand(physicalUser()).reachScale();
         if (!retracting && ownerTicks() >= turnAge) {
             setRetracting(true);
             retracting = true;

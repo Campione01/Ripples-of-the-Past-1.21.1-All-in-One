@@ -31,7 +31,7 @@
       "craft": 33,
       "jump": 25,
       "move": 50,
-      "stand": 33
+      "stand": 50
     }
   },
   "voice": "release",

@@ -14,6 +14,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javax.annotation.Nullable;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -23,25 +24,39 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohConfig;
+import rotp.addons.twoh.TwohOperatorOverwrites;
+import rotp.addons.twoh.TwohOperatorOverwrites.Outcome;
 import rotp.addons.twoh.TwohRealm;
+import rotp.addons.twoh.overwrite.CorpseMiracles;
+import rotp.addons.twoh.overwrite.HostileWrites;
+import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.overwrite.OverwriteCost;
 import rotp.addons.twoh.overwrite.OverwriteCost.LivingKind;
 import rotp.addons.twoh.overwrite.OverwriteCost.Price;
+import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 import rotp.addons.twoh.overwrite.OverwriteStates;
 import rotp.addons.twoh.overwrite.OverwriteStates.StateRecord;
 import rotp.addons.twoh.overwrite.StandNegation;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits.Limits;
+import rotp.addons.twoh.overwrite.rewind.OverwriteRewind.Left;
+import rotp.addons.twoh.overwrite.rewind.TwohRewindJournal;
 import rotp.addons.twoh.overwrite.stand.StandOverwriteMarks.Key;
 import rotp.addons.twoh.overwrite.stand.StandOverwriteRecords.Stored;
 import rotp.addons.twoh.overwrite.stand.StandOverwriteRecords.Write;
+import rotp.addons.twoh.time.ZeroingContest;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandProgression;
@@ -79,8 +94,9 @@ public final class StandOverwrites {
 
     public record Target(Key key, LivingEntity user, StandPower power) {}
 
+    /** {@code dimension} and {@code position}: where the user stood at the write. */
     public record Row(UUID id, UUID author, String authorName, Key key, Operation operation,
-            ResourceLocation dimension, Component targetName, long created, long paidSouls, long expires,
+            ResourceLocation dimension, BlockPos position, Component targetName, long created, long paidSouls, long expires,
             Optional<UUID> realmBinding) {}
 
     public static void configure(BooleanSupplier allowStandOverwrite, Consumer<ServerPlayer> publishRows) {
@@ -90,6 +106,56 @@ public final class StandOverwrites {
 
     public static void registerEvents(IEventBus bus) {
         bus.addListener(StandOverwrites::onTick);
+        bus.addListener(EntityLeaveLevelEvent.class, event -> {
+            var reason = event.getEntity().getRemovalReason();
+            if (reason != null && reason.shouldDestroy()) setGone(event.getEntity(), true);
+        });
+        bus.addListener(EventPriority.LOWEST, EntityJoinLevelEvent.class, event -> {
+            setGone(event.getEntity(), false);
+            if (event.loadedFromDisk() && event.getEntity() instanceof LivingEntity user) settle(user);
+        });
+        bus.addListener(EventPriority.LOWEST, PlayerEvent.PlayerLoggedInEvent.class, event -> settle(event.getEntity()));
+    }
+
+    /** The server died, and the user is one from before the erasure, or from after its undo: he has his Stand. */
+    private static void settle(LivingEntity user) {
+        if (!(user.level() instanceof ServerLevel level)) return;
+        var server = level.getServer();
+        var data = StandOverwriteRecords.get(server);
+        for (Stored stored : data.takeUnsure(user.getUUID())) {
+            Row row = stored.row();
+            StandPower power = StandSlots.power(user, stored.write().slot());
+            if (power != null && standsFor(power, row.key().standId())) {
+                data.drop(stored);
+                StandUniquenessApi.release(server, user.getUUID(), reservationKey(row));
+                notifyAuthor(server, row, null);
+            } else if (user instanceof ServerPlayer player) {
+                StandUniquenessApi.reserve(player, row.key().standId(), reservationKey(row));
+            }
+        }
+    }
+
+    /** Whether anything is written on a Stand of this user. */
+    public static boolean knows(MinecraftServer server, UUID user) {
+        return StandOverwriteRecords.get(server).userCount(user) > 0;
+    }
+
+    /** Ends the rows of a user who will not come back; there is no Stand left to give anything to. */
+    public static void forget(MinecraftServer server, UUID user) {
+        var data = StandOverwriteRecords.get(server);
+        data.forUser(user).forEach(data::drop);
+    }
+
+    /** What he wrote on a creature that died is no longer on his list; a player comes back by himself. */
+    private static void setGone(Entity user, boolean gone) {
+        if (!(user instanceof LivingEntity) || user instanceof ServerPlayer
+                || !(user.level() instanceof ServerLevel level) || !level.getServer().isSameThread()) {
+            return;
+        }
+        var data = StandOverwriteRecords.get(level.getServer());
+        if (data.setGone(user.getUUID(), gone)) {
+            data.forUser(user.getUUID()).forEach(stored -> notifyAuthor(level.getServer(), stored.row(), null));
+        }
     }
 
     @Nullable
@@ -115,6 +181,9 @@ public final class StandOverwrites {
                 || target.power() != StandSlots.power(target.user(), StandSlots.slotOf(target.power()))
                 || !standsFor(target.power(), target.key().standId())) {
             return Code.TARGET_LOST;
+        }
+        if (HostileWrites.hasWholeCorpse(author, target.user())) {
+            return Code.PROTECTED;
         }
         var gate = limits.gates().get("");
         if (gate != null && !gate.available()) {
@@ -153,35 +222,67 @@ public final class StandOverwrites {
         if (previous != null && previous.row().author().equals(author.getUUID())) {
             return true;
         }
-        long targetCount = (long) data.userCount(target.user().getUUID()) + OverwriteStates.records(target.user()).size();
+        long targetCount = (long) data.userCount(target.user().getUUID()) + OverwriteStates.visibleRecords(target.user()).size();
         if (previous == null && TwohConfig.limitReached(targetCount, OverwriteStates.perTargetLimit(author))) {
             return false;
         }
         return !OverwriteStates.authorLimitReached(author, data.forAuthor(author.getUUID()).size());
     }
 
+    /** How many ticks a seal of all abilities lasts on this Stand, by his parts, his choice and its resistance; 0 until restored. */
+    public static long sealTicks(ServerPlayer author, Target target, int chosenSeconds) {
+        return sealTicks(author, target, chosenSeconds, TwohCorpseLimits.limitsFor(author, Operation.SEAL_ALL.id()));
+    }
+
+    private static long sealTicks(ServerPlayer author, Target target, int chosenSeconds, Limits limits) {
+        long ticks = LivingOverwriteHandlers.chosenTicks(
+                limits.enabled("permanent") ? 0 : (long) limits.number("max_ticks", 0), chosenSeconds);
+        return CorpseMiracles.resists(author, target.user()) ? CorpseMiracles.resistedDuration(ticks) : ticks;
+    }
+
+    /**
+     * Whether his own write already says this on the Stand for as long as the new one would, so that writing it again would
+     * change nothing. {@code ticks} as for {@link #price}; {@code realm}: the session of his Heaven that would end it.
+     */
+    public static boolean stands(ServerPlayer author, Target target, Operation operation, int level, long ticks,
+            @Nullable UUID realm) {
+        var stored = StandOverwriteRecords.get(author.server).current(target.key(), operation);
+        if (stored == null || ticks != 0) return false;
+        Row row = stored.row();
+        return row.author().equals(author.getUUID()) && row.expires() == 0 && stored.write().writtenLevel() == level
+                && (row.realmBinding().isEmpty() || row.realmBinding().get().equals(realm))
+                && !(target.user() instanceof ServerPlayer && target.user() != author && TwohConfig.playerStateAutoEndSeconds() > 0);
+    }
+
+    /** {@code ticks} is what {@link #sealTicks} says for a seal of all abilities; nothing else here ends by itself. */
     public static Price price(OverwriteCost cost, double base, ServerPlayer author, Target target, Operation operation,
-            int level, double realmFactor, double multiplier) {
+            int level, long ticks, double realmFactor, double multiplier) {
         int current = target.power().getResolveLevel();
         boolean beneficial = operation == Operation.STAND_AWAKENING && author == target.user();
         double factor = cost.livingFactor(LivingKind.STAND_USER, target.user().getMaxHealth(), beneficial);
         return switch (operation) {
             case STAND_ERASE -> cost.price(base, 1 + 0.25 * current, factor, 1, false, 1, multiplier);
-            case STAND_AWAKENING -> level == current ? Price.FREE
+            // The level it has already, written, is held there: that costs what holding a Stand's abilities does.
+            case STAND_AWAKENING -> level == current ? cost.price(holdBase(base), 1, factor, 1, false, realmFactor, multiplier)
                     : cost.price(base, Math.abs(level - current), factor, 1, false, realmFactor, multiplier);
-            case SEAL_ALL -> cost.price(base, 1, factor, 1, false, realmFactor, multiplier);
+            case SEAL_ALL -> cost.price(base, OverwriteCost.timeFactor(ticks, true), factor, 1, false, realmFactor, multiplier);
         };
     }
 
+    private static double holdBase(double fallback) {
+        var seal = OverwriteDefinitions.current().operation(Operation.SEAL_ALL.id());
+        return seal == null ? fallback : seal.baseCost();
+    }
+
     /** Apply only after the normal runtime has validated the target and checked payment. */
-    public static boolean apply(ServerPlayer author, Target target, Operation operation, double value, long paid,
-            Optional<UUID> realmBinding) {
-        return apply(author, target, operation, value, paid, realmBinding,
+    public static boolean apply(ServerPlayer author, Target target, Operation operation, double value, int chosenSeconds,
+            long paid, Optional<UUID> realmBinding) {
+        return apply(author, target, operation, value, chosenSeconds, paid, realmBinding,
                 TwohCorpseLimits.limitsFor(author, operation.id()));
     }
 
-    static boolean apply(ServerPlayer author, Target target, Operation operation, double value, long paid,
-            Optional<UUID> realmBinding, Limits limits) {
+    static boolean apply(ServerPlayer author, Target target, Operation operation, double value, int chosenSeconds,
+            long paid, Optional<UUID> realmBinding, Limits limits) {
         if (paid < 0 || check(author, target, operation, value, limits) != Code.OK) {
             return false;
         }
@@ -192,31 +293,31 @@ public final class StandOverwrites {
         } else if (realmBinding.isPresent() && !TwohRealm.isInSession(target.user(), realmBinding.get())) {
             return false;
         }
-        long duration = operation == Operation.SEAL_ALL && !limits.enabled("permanent")
-                ? (long) limits.number("max_ticks", 0) : 0;
-        boolean resisted = operation == Operation.SEAL_ALL
-                && rotp.addons.twoh.overwrite.CorpseMiracles.resists(author, target.user());
-        if (resisted) duration = rotp.addons.twoh.overwrite.CorpseMiracles.resistedDuration(duration);
+        boolean resisted = operation == Operation.SEAL_ALL && CorpseMiracles.resists(author, target.user());
+        long duration = operation == Operation.SEAL_ALL ? sealTicks(author, target, chosenSeconds, limits) : 0;
         long expires = duration > 0 ? now + duration : 0;
         Row row = new Row(UUID.randomUUID(), author.getUUID(), author.getGameProfile().getName(), target.key(), operation,
-                target.user().level().dimension().location(), target.user().getDisplayName(), now, paid,
-                expires, realmBinding);
+                target.user().level().dimension().location(), target.user().blockPosition(), target.user().getDisplayName(),
+                now, paid, expires, realmBinding);
         var previous = data.current(row.key(), operation);
         int current = target.power().getResolveLevel();
         int prior = previous == null ? current : previous.write().previousLevel();
         Optional<Write> covered = coverPermanent(previous, realmBinding);
         int slot = StandSlots.slotOf(target.power());
         if (operation == Operation.STAND_ERASE) {
-            return erase(author, target, data, row, slot, current);
+            boolean erased = erase(author, target, data, row, slot, current);
+            if (erased) TwohRewindJournal.recordTouched(author.server, target.user().getUUID());
+            return erased;
         }
         if (operation == Operation.STAND_AWAKENING) {
             target.power().setResolveLevel((int) value);
         }
         data.put(new Stored(new Write(row, slot, prior, (int) value, Optional.empty(), Optional.empty()), covered));
+        TwohRewindJournal.recordTouched(author.server, target.user().getUUID());
         if (previous != null && covered.isEmpty()) {
             notifyAuthor(author.server, previous.row(), row.author());
         }
-        if (resisted) rotp.addons.twoh.overwrite.CorpseMiracles.showResistance(author, target.user());
+        if (resisted) CorpseMiracles.showResistance(author, target.user());
         return true;
     }
 
@@ -231,9 +332,12 @@ public final class StandOverwrites {
             Row row, int slot, int resolve) {
         StandPower power = target.power();
         var stand = encodeStand(power.getStandInstance().orElseThrow());
-        if (stand.isEmpty()) {
+        // A Stand on loan cannot be taken: ask that before anything of its user's ends for it.
+        if (stand.isEmpty() || power.temporaryLoanId() != null) {
             return false;
         }
+        // While it runs, D4C refuses every loss of the Stand.
+        CorpseMiracles.endLoveTrain(target.user());
         var progression = StandProgression.peek(power, row.key().standId());
         var snapshot = new Write(row, slot, resolve, 0, stand, progression);
         StandPower authorPower = StandSlots.basePower(author);
@@ -295,15 +399,15 @@ public final class StandOverwrites {
         if (stored == null) {
             return Code.TARGET_LOST;
         }
-        Row row = stored.row();
-        if (!row.author().equals(author.getUUID()) || !TheWorldOverHeavenAddon.isTwoh(author)) {
+        if (!stored.row().author().equals(author.getUUID()) || !TheWorldOverHeavenAddon.isTwoh(author)) {
             return Code.NO_PERMISSION;
         }
-        LivingEntity user = loadedUser(author.server, row);
-        if (user == null || !user.isAlive()) {
-            return Code.OFFLINE;
-        }
-        if (row.operation() == Operation.STAND_ERASE) {
+        LivingEntity user = loadedUser(author.server, stored.row());
+        return user == null || !user.isAlive() ? Code.OFFLINE : checkReturn(user, stored);
+    }
+
+    private static Code checkReturn(LivingEntity user, Stored stored) {
+        if (stored.row().operation() == Operation.STAND_ERASE) {
             if (StandSlots.powers(user).stream().anyMatch(power -> power.getStandInstance().isPresent())) {
                 return Code.LIMIT_REACHED;
             }
@@ -322,10 +426,84 @@ public final class StandOverwrites {
             return false;
         }
         LivingEntity user = loadedUser(author.server, stored.row());
-        return user != null && restore(data, stored, user);
+        if (user == null || !restore(data, stored, user)) return false;
+        TwohRewindJournal.recordTouched(author.server, user.getUUID());
+        return true;
     }
 
-    private static boolean restore(StandOverwriteRecords data, Stored stored, LivingEntity user) {
+    @Nullable
+    public static Row row(MinecraftServer server, UUID id) {
+        var stored = StandOverwriteRecords.get(server).find(id);
+        return stored == null ? null : stored.row();
+    }
+
+    /**
+     * By the record alone: no mark and no reach, and its author may be offline. A seal is only a record, so it ends without
+     * its Stand user.
+     */
+    public static Code restoreListed(MinecraftServer server, UUID id) {
+        var data = StandOverwriteRecords.get(server);
+        var stored = data.find(id);
+        if (stored == null) return Code.TARGET_LOST;
+        LivingEntity user = loadedUser(server, stored.row());
+        if (stored.row().operation() != Operation.SEAL_ALL) {
+            if (user == null || !user.isAlive()) return Code.OFFLINE;
+            Code status = checkReturn(user, stored);
+            if (status != Code.OK) return status;
+        }
+        if (!restore(data, stored, user)) return Code.NO_PERMISSION;
+        TwohRewindJournal.recordTouched(server, stored.row().key().userId());
+        return Code.OK;
+    }
+
+    public static List<TwohOperatorOverwrites.Row> operatorRows(TwohOperatorOverwrites.Query query) {
+        var data = StandOverwriteRecords.get(query.server());
+        return data.writes().stream().map(Stored::row)
+                .filter(row -> !data.isGone(row.key().userId()) && query.asks(row.author(), loadedUser(query.server(), row)))
+                .map(row -> new TwohOperatorOverwrites.Row(row.id(), row.operation().id(), row.targetName(), row.author(), row.created(),
+                        Set.of(row.key().userId()))).toList();
+    }
+
+    /** An operator's undo, whoever wrote it. */
+    public static Outcome revoke(MinecraftServer server, UUID id) {
+        if (row(server, id) == null) return Outcome.MISSING;
+        return switch (restoreListed(server, id)) {
+            case OK -> Outcome.DONE;
+            case OFFLINE -> Outcome.AWAY;
+            default -> Outcome.REFUSED;
+        };
+    }
+
+    /** Whoever the rewind left alone keeps his Stand as it is, and an erased one stays kept here and reserved for him. */
+    public static Consumer<Left> beforeRewind(MinecraftServer server) {
+        var before = StandOverwriteRecords.get(server);
+        return left -> {
+            var now = StandOverwriteRecords.get(server);
+            if (now == before) return;
+            for (Stored marked : now.writes()) {
+                Row row = marked.row();
+                if (!left.being(row.key().userId())) continue;
+                now.drop(marked);
+                if (row.operation() == Operation.STAND_ERASE && before.find(row.id()) == null) {
+                    StandUniquenessApi.release(server, row.key().userId(), reservationKey(row));
+                }
+            }
+            for (Stored present : before.writes()) {
+                Row row = present.row();
+                if (!left.being(row.key().userId())) continue;
+                now.put(present);
+                now.setGone(row.key().userId(), before.isGone(row.key().userId()));
+                ServerPlayer user = server.getPlayerList().getPlayer(row.key().userId());
+                if (row.operation() == Operation.STAND_ERASE && user != null) {
+                    StandUniquenessApi.reserve(user, row.key().standId(), reservationKey(row));
+                }
+            }
+            now.follow(before);
+        };
+    }
+
+    /** @param user may be null for a seal */
+    private static boolean restore(StandOverwriteRecords data, Stored stored, @Nullable LivingEntity user) {
         Row row = stored.row();
         Write write = stored.write();
         switch (row.operation()) {
@@ -376,13 +554,14 @@ public final class StandOverwrites {
         return true;
     }
 
-    /** Called for the zeroing user only. Blocking rows stay in force. */
+    /** Called for the zeroing user only. Blocking rows stay in force, and so do those he may not undo. */
     public static Map<UUID, Integer> restoreSelfRecords(ServerPlayer user) {
         var restored = new HashMap<>(StandOverwriteMarks.zeroOwnMarks(user));
         var data = StandOverwriteRecords.get(user.server);
         for (var stored : data.forUser(user.getUUID())) {
             var current = stored;
-            while (current != null && reversibleByZeroing(current.row(), user) && restore(data, current, user)) {
+            while (current != null && ZeroingContest.mayTakeBack(user, current.row().author())
+                    && reversibleByZeroing(current.row(), user) && restore(data, current, user)) {
                 Row row = current.row();
                 restored.merge(row.author(), 1, Integer::sum);
                 current = data.current(row.key(), row.operation());
@@ -417,7 +596,7 @@ public final class StandOverwrites {
         }
         var data = StandOverwriteRecords.get(level.getServer());
         if (data.forUser(user.getUUID()).stream().anyMatch(stored -> stored.row().operation() == Operation.STAND_ERASE
-                && active(stored.row(), user, level.getServer())
+                && active(stored.row(), user, level.getServer()) && !HostileWrites.liftsSeal(stored.row().author(), user)
                 && hasRegisteredZeroing(user, stored.row().key().standId()))) {
             return true;
         }
@@ -439,9 +618,10 @@ public final class StandOverwrites {
         }
         var server = level.getServer();
         var erased = StandOverwriteRecords.get(server).current(new Key(user.getUUID(), id.powerTypeId()), Operation.STAND_ERASE);
-        return erased != null && active(erased.row(), user, server)
+        return erased != null && active(erased.row(), user, server) && !HostileWrites.liftsSeal(erased.row().author(), user)
                 || power.hasPower() && (sealedBy(user, power, ability) || OverwriteStates.records(user).stream()
-                        .anyMatch(record -> live(record, server) && existingRefuses(record, ability)));
+                        .anyMatch(record -> live(record, server) && existingRefuses(record, ability)
+                                && !HostileWrites.liftsSeal(record.author(), user)));
     }
 
     /** Lets the living self-restore path keep only the records that block the actual registered zeroing. */
@@ -482,7 +662,8 @@ public final class StandOverwrites {
         var data = StandOverwriteRecords.get(level.getServer());
         Key key = new Key(user.getUUID(), id.powerTypeId());
         var seal = data.current(key, Operation.SEAL_ALL);
-        return seal != null && active(seal.row(), user, level.getServer()) && !isBasicBind(name)
+        return seal != null && active(seal.row(), user, level.getServer())
+                && !HostileWrites.liftsSeal(seal.row().author(), user) && !isBasicBind(name)
                 && (registeredZeroing(ability) || isHotbarSkill(power, ability));
     }
 
@@ -569,7 +750,7 @@ public final class StandOverwrites {
     }
 
     @Nullable
-    private static LivingEntity loadedUser(MinecraftServer server, Row row) {
+    public static LivingEntity loadedUser(MinecraftServer server, Row row) {
         ServerPlayer player = server.getPlayerList().getPlayer(row.key().userId());
         if (player != null) {
             return player;

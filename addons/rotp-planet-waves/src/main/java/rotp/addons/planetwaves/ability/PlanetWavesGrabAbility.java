@@ -2,6 +2,8 @@ package rotp.addons.planetwaves.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -28,12 +30,14 @@ import rotp.core.util.functions.DamageUtil;
 import rotp.addons.planetwaves.PlanetWavesAddon;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -61,7 +65,7 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
     public static final String SPRITE = "grab";
 
     private static final ActionAnimIdentifier GRAB_POSE =
-            ActionAnimIdentifier.getOrCreate("grab", false);
+            ActionAnimIdentifier.getOrCreate("planet_waves_grab", false);
 
     public PlanetWavesGrabAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
@@ -96,7 +100,8 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
                 && ActionTargetRange.isEntityTargetOutOfRange(
                         ActionTargetRange.standPerformer(user),
                         aimedTarget(user, user.level()),
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)) {
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(user).reachScale()))) {
             return ConditionCheck.createNegative(TARGET_TOO_FAR);
         }
         // then the grab's own checkTarget (no_target below) and
@@ -106,7 +111,7 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
                 ? aimedTarget(user, user.level()) : ActionTarget.EMPTY;
         if (aimed.getType() == TargetType.ENTITY
                 && canGrab(user, aimed.getEntity())
-                && !standMayAttack(user, (LivingEntity) aimed.getEntity())) {
+                && !standMayAttack(user, (LivingEntity) aimed.getMainEntity())) {
             return ConditionCheck.NEGATIVE;
         }
         if (user == null || findTarget(user, user.level()) == null) {
@@ -138,9 +143,9 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
             LivingEntity performer) {
         super.initActionFromConfig(action, level, powerUser, performer);
         if (action instanceof GrabAction && powerUser != null) {
-            LivingEntity target = findTarget(powerUser, level);
+            Entity target = findTarget(powerUser, level);
             if (target != null) {
-                action.standRotationTarget = new ActionTarget(target);
+                action.standRotationTarget = new ActionTarget(target).forStandAttack();
                 action.aimAs = AimingEntity.STAND;
             }
         }
@@ -189,7 +194,7 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
         return user != null
                 && keepsTaskTargetType(standEntity, kept)
                 && canGrab(user, kept.getEntity())
-                && standEntity.canAttack((LivingEntity) kept.getEntity());
+                && standEntity.canAttack((LivingEntity) kept.getMainEntity());
     }
 
     // 1.16 standTickPerform: Stand.lookAt(FEET, the target's position), on
@@ -209,12 +214,19 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
     // 1.16 checkTarget: a living, alive entity within 7 blocks.
     public static boolean canGrab(
             LivingEntity user, @Nullable Entity entity) {
-        return entity instanceof LivingEntity living
+        return entity != null && entity.isAlive() && entity.level() == user.level()
+                && TargetContacts.owner(entity) instanceof LivingEntity living
                 && living.isAlive()
                 && living != user
+                && living.level() == user.level()
+                && (entity == living || entity.isPickable() && TargetContacts.byId(user.level(), entity.getId()) == entity)
                 && !(living instanceof StandEntity stand
                         && stand.getUser() == user)
-                && living.distanceTo(user) <= GRAB_RANGE;
+                && entity.distanceTo(user) <= grabRange(user);
+    }
+
+    private static double grabRange(LivingEntity user) {
+        return GRAB_RANGE * StandUserSize.stand(user).reachScale();
     }
 
     // 1.16 StandEntityAction.checkStandTarget -> canStandTargetEntity (no
@@ -254,7 +266,11 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
     // user, only the Stand's comes back; there it reads the aim it sends,
     // as 1.16's client checks read the mouse target
     private static ActionTarget aimOf(LivingEntity aiming) {
-        return LivingComponentAction.getAimTarget(aiming);
+        if (aiming instanceof Player player && player.isLocalPlayer()) {
+            return LivingComponentAction.getAimTarget(aiming);
+        }
+        var aim = LivingComponentAction.getAim(aiming);
+        return aim != null ? aim.standAttackTarget(aiming) : ActionTarget.EMPTY;
     }
 
     // 1.16 PowerBaseImpl.checkTarget ran StandEntityAction
@@ -266,13 +282,13 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
     }
 
     @Nullable
-    private LivingEntity findTarget(LivingEntity user, Level level) {
+    private Entity findTarget(LivingEntity user, Level level) {
         ActionTarget target = aimedTarget(user, level);
         // 1.16 took only the entity pressed at: PlanetWavesGrab.checkTarget
         // and checkStandTarget refused any other, with no look for another
         if (target.getType() == TargetType.ENTITY) {
             return grabbable(user, target.getEntity())
-                    ? (LivingEntity) target.getEntity() : null;
+                    ? target.getEntity() : null;
         }
         // 1.16 refused a press at a block (TargetRequirement.ENTITY), also
         // when the Stand's ray met nothing grabbable past one without a
@@ -282,11 +298,12 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
         }
         // Pressed at nothing: the port's 7-block look line, which the owner
         // kept (2026-10-16), for an entity the grab may take
+        double range = grabRange(user);
         target = HitResultUtil.clip(
                 user.getEyePosition(),
                 user.getLookAngle(),
-                GRAB_RANGE,
-                GRAB_RANGE,
+                range,
+                range,
                 level,
                 entity -> grabbable(user, entity),
                 user,
@@ -294,13 +311,13 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
                 ClipContext.Block.OUTLINE);
         return target.getType() == TargetType.ENTITY
                         && grabbable(user, target.getEntity())
-                ? (LivingEntity) target.getEntity()
+                ? target.getEntity()
                 : null;
     }
 
     private static boolean grabbable(LivingEntity user, @Nullable Entity entity) {
         return canGrab(user, entity)
-                && standMayAttack(user, (LivingEntity) entity);
+                && standMayAttack(user, (LivingEntity) TargetContacts.owner(entity));
     }
 
     public static final class GrabAction extends EntityActionInstance {
@@ -311,6 +328,11 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
 
         public GrabAction(EntityActionType ability) {
             super(ability);
+        }
+
+        @Override
+        protected boolean usesStandAttackContacts() {
+            return true;
         }
 
         // 1.16 holdType(140) with no recovery: another Stand action pressed
@@ -329,7 +351,8 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
             }
             LivingEntity user = getPowerUser();
             StandPower power = user != null ? StandPower.get(user) : null;
-            if (user == null || power == null) {
+            // A target can disappear between the press and the first perform tick.
+            if (user == null || power == null || !grabbable(user, grabbedEntity())) {
                 startRecovery();
                 return;
             }
@@ -369,7 +392,7 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
                 LivingEntity user = getPowerUser();
                 Entity grabbed = grabbedEntity();
                 if (user != null && canGrab(user, grabbed)) {
-                    pinStand(stand, (LivingEntity) grabbed);
+                    pinStand(stand, grabbed);
                 }
             }
         }
@@ -380,7 +403,8 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
                 startRecovery();
                 return;
             }
-            LivingEntity grabbed = (LivingEntity) grabbedEntity();
+            Entity contact = grabbedEntity();
+            LivingEntity grabbed = (LivingEntity) TargetContacts.owner(contact);
             slowed = grabbed;
             grabbed.addEffect(new MobEffectInstance(
                     MobEffects.MOVEMENT_SLOWDOWN,
@@ -388,7 +412,7 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
                     SLOWNESS_AMPLIFIER,
                     false,
                     false));
-            pinStand(stand, grabbed);
+            pinStand(stand, contact);
             StandPower targetPower = StandPower.get(grabbed);
             if (targetPower != null) {
                 targetPower.setLeapCooldown(LEAP_LOCK_TICKS);
@@ -397,10 +421,10 @@ public final class PlanetWavesGrabAbility extends StandEntityAbility {
 
         // 1.16 standTickPerform: the Stand in front of the target, turned
         // to its feet.
-        private static void pinStand(StandEntity stand, LivingEntity grabbed) {
+        private static void pinStand(StandEntity stand, Entity grabbed) {
             Vec3 targetPos = grabbed.position();
             Vec3 standPos = targetPos.add(
-                    grabbed.getLookAngle().scale(STAND_OFFSET));
+                    TargetContacts.owner(grabbed).getLookAngle().scale(STAND_OFFSET));
             stand.setPos(standPos.x, standPos.y, standPos.z);
             // 1.16 standTickPerform turned the Stand whether or not it was manually controlled; the core's
             // task-target turn (rotateStandTowardsTarget) is skipped under manual control

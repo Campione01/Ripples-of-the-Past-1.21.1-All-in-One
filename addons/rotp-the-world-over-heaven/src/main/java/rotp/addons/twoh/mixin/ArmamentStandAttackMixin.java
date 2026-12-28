@@ -12,7 +12,6 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 abstract class ArmamentStandAttackMixin {
     @WrapMethod(method = "hurtWithStandAttack")
     private boolean twoh$standHit(Entity target, DamageSource source, float amount, Operation<Boolean> original) {
-        DamageSource routed = TwohTrueDamage.forDirectAttack(target, source);
-        return routed != null && original.call(target, routed, amount);
+        return TwohTrueDamage.directHit(target, source, amount, original);
     }
 }

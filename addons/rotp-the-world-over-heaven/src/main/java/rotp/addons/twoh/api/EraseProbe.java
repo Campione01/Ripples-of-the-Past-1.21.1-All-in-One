@@ -14,6 +14,7 @@ public final class EraseProbe {
     public enum Mode { BREAK_EVENT, PERMISSION_ONLY }
 
     private static final ThreadLocal<Boolean> ACTIVE = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> WRITING = new ThreadLocal<>();
 
     private EraseProbe() {}
 
@@ -21,14 +22,28 @@ public final class EraseProbe {
         return Boolean.TRUE.equals(ACTIVE.get());
     }
 
-    public static boolean allows(ServerLevel level, BlockPos pos, BlockState state, ServerPlayer actor) {
-        if (!canDestroy(level, pos, state, actor)) {
-            return false;
-        }
-        return TwohConfig.value(TwohConfig.ERASE_PROTECTION_PROBE) == Mode.PERMISSION_ONLY
-                || postBreakEvent(level, pos, state, actor);
+    /** Whether the block is asked about for an overwrite: the author's own hardness does not stop his writes. */
+    public static boolean isWriting() {
+        return Boolean.TRUE.equals(WRITING.get());
     }
 
+    /** For an overwrite of the actor. */
+    public static boolean allows(ServerLevel level, BlockPos pos, BlockState state, ServerPlayer actor) {
+        boolean alreadyWriting = isWriting();
+        WRITING.set(true);
+        try {
+            return canDestroy(level, pos, state, actor)
+                    && (TwohConfig.value(TwohConfig.ERASE_PROTECTION_PROBE) == Mode.PERMISSION_ONLY
+                    || postBreakEvent(level, pos, state, actor));
+        }
+        finally {
+            if (!alreadyWriting) {
+                WRITING.remove();
+            }
+        }
+    }
+
+    /** For anything else that takes a block away in silence. */
     public static boolean allowsWithBreakEvent(ServerLevel level, BlockPos pos, BlockState state, ServerPlayer actor) {
         return canDestroy(level, pos, state, actor) && postBreakEvent(level, pos, state, actor);
     }

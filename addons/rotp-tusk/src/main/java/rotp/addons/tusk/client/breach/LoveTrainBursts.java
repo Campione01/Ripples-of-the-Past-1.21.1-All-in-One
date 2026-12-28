@@ -7,6 +7,8 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import javax.annotation.Nullable;
+import org.slf4j.Logger;
+import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
@@ -31,6 +33,7 @@ import rotp.addons.tusk.util.LoveTrainBreachTiming;
  */
 @EventBusSubscriber(modid = TuskAddon.MOD_ID, value = Dist.CLIENT)
 public final class LoveTrainBursts {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final int GOLD_LIGHTS = 140;
     private static final int BALLS = 42;
     private static final int BALL_TICKS = 18;
@@ -120,6 +123,7 @@ public final class LoveTrainBursts {
             try {
                 step = Class.forName("rotp.addons.d4c.client.D4CParticle").getMethod("stepGoldLight", Particle.class);
             } catch (ReflectiveOperationException | LinkageError missing) {
+                LOGGER.warn("D4CParticle.stepGoldLight is missing; the gold light does not move", missing);
                 step = null;
             }
         }
@@ -127,6 +131,7 @@ public final class LoveTrainBursts {
             try {
                 step.invoke(null, particle);
             } catch (ReflectiveOperationException error) {
+                LOGGER.warn("D4CParticle.stepGoldLight failed; the gold light does not move", error);
                 step = null;
             }
         }
@@ -139,6 +144,7 @@ public final class LoveTrainBursts {
                 reverse = Class.forName("rotp.addons.d4c.client.D4CParticle")
                         .getMethod("reverseLightBall", Particle.class, Vec3.class, Vec3.class, int.class);
             } catch (ReflectiveOperationException | LinkageError missing) {
+                LOGGER.warn("D4CParticle.reverseLightBall is missing; the light balls are not shown", missing);
                 reverse = null;
             }
         }
@@ -148,6 +154,7 @@ public final class LoveTrainBursts {
         try {
             return Boolean.TRUE.equals(reverse.invoke(null, particle, from, to, BALL_TICKS));
         } catch (ReflectiveOperationException error) {
+            LOGGER.warn("D4CParticle.reverseLightBall failed; the light balls are not shown", error);
             reverse = null;
             return false;
         }

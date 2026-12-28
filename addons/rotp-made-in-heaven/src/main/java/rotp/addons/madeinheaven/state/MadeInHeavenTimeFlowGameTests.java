@@ -260,12 +260,16 @@ public final class MadeInHeavenTimeFlowGameTests {
         ServerPlayer anchor = scene.player("flow-anchor", new Vec3(4.5, 3.0, 3.5), true);
         ServerPlayer fallback = scene.player("flow-fallback", new Vec3(6.5, 3.0, 3.5), true);
         ServerPlayer offline = scene.player("flow-offline", new Vec3(7.5, 3.0, 4.5), true);
-        fallback.addTag(EXEMPT);
+        ServerPlayer spared = scene.player("flow-spared", new Vec3(5.5, 3.0, 6.5), true);
+        spared.addTag(EXEMPT);
+        Vec3 sparedPlace = spared.position();
         owner.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
         owner.setAirSupply(100);
         anchor.setAirSupply(300);
         prepareRespawns(scope, owner, anchor, fallback);
-        offline.setRespawnPosition(owner.getRespawnDimension(), owner.getRespawnPosition(), 0.0F, false, false);
+        for (ServerPlayer player : List.of(offline, spared)) {
+            player.setRespawnPosition(owner.getRespawnDimension(), owner.getRespawnPosition(), 0.0F, false, false);
+        }
         DimensionTransition ownerTarget = target(owner);
         DimensionTransition anchorTarget = target(anchor);
         helper.assertTrue(!ownerTarget.missingRespawnBlock() && anchorTarget.newLevel().dimension() == Level.NETHER
@@ -360,6 +364,9 @@ public final class MadeInHeavenTimeFlowGameTests {
                     "The crossing used a charge from the Nether anchor");
             helper.assertTrue(at(fallback, world),
                     "An invalid personal spawn did not fall back to the Overworld spawn: " + fallback.position() + " / " + world.pos());
+            helper.assertTrue(spared.serverLevel() == scene.level && spared.position().equals(sparedPlace)
+                            && !scene.data.awaitsCriticalArrival(spared.getUUID()),
+                    "The crossing moved one whom a rule leaves out: " + spared.position() + " / " + sparedPlace);
             helper.assertTrue(cow.isAlive() && cow.position().equals(cowStart) && cow.tickCount - cowAge == 201,
                     "White changed the cow's natural position or tick count: " + (cow.tickCount - cowAge));
             CompoundTag saved = scene.data.save(new CompoundTag(), scene.server.registryAccess());

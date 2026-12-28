@@ -28,6 +28,8 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundChunkBatchStartPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +37,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.DamageSource;
@@ -102,14 +105,6 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
     static final int TICKET_RADIUS = 2;
     static final TicketType<UUID> TICKET =
             TicketType.create("rotp_ger_gametest", Comparator.<UUID>naturalOrder());
-    /**
-     * The chunk radius of a test's Return to Zero mark: the user's chunk and its neighbours, which the scene's own
-     * tickets hold for as long as the test runs. A mark holds every thing of its chunks, and a rewind is refused
-     * while one of them stands in a chunk that is no longer loaded. The ability's own 8 chunks reach far past a test
-     * cell, to what earlier batches dropped in the world, in chunks that load and unload with other players' tickets
-     * (GerRtzMarkReachGameTests).
-     */
-    static final int MARK_CHUNK_RADIUS = 1;
 
     final GameTestHelper helper;
     final String id;
@@ -191,8 +186,12 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
 
     private ServerPlayer connectedPlayer(Vec3 position, float yaw, String name,
             List<Holder<SoundEvent>> standSounds, AtomicInteger chunkBatches, List<Object> received) {
+        return connectedPlayer(position, yaw, new GameProfile(UUID.randomUUID(), name), standSounds, chunkBatches, received);
+    }
+
+    private ServerPlayer connectedPlayer(Vec3 position, float yaw, GameProfile profile,
+            List<Holder<SoundEvent>> standSounds, AtomicInteger chunkBatches, List<Object> received) {
         force(position);
-        GameProfile profile = new GameProfile(UUID.randomUUID(), name);
         ServerPlayer user = new ScenePlayer(level, profile);
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         EmbeddedChannel channel = new EmbeddedChannel(connection);
@@ -230,13 +229,90 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
         return client;
     }
 
+    /** A client whose player is in the server's player list. */
+    Client listedClient(Vec3 position) {
+        Client client = client(position);
+        Client back = new Client(logIn(client.player(), position, 180), client.received());
+        clients.set(clients.indexOf(client), back);
+        return back;
+    }
+
+    void logOut(Client client) {
+        clients.remove(client);
+        level.getServer().getPlayerList().remove(client.player());
+    }
+
+    void returnToServer(Client client) {
+        ServerPlayer seed = connectedPlayer(origin, 180, client.player().getGameProfile(),
+                new ArrayList<>(), new AtomicInteger(), client.received());
+        level.getServer().getPlayerList().load(seed);
+        ServerPlayer player = logIn(seed, seed.position(), seed.getYRot());
+        EventHooks.firePlayerLoggedIn(player);
+        clients.add(client);
+    }
+
+    /** Into the server's player list, as whoever has logged in: a rewind knows only those. */
+    private ServerPlayer logIn(ServerPlayer player, Vec3 position, float yaw) {
+        PlayerList players = level.getServer().getPlayerList();
+        ServerPlayer listed = players.respawn(player, true, Entity.RemovalReason.CHANGED_DIMENSION);
+        listed.connection.player = listed;
+        UUID uuid = listed.getUUID();
+        onClose(() -> {
+            ServerPlayer present = players.getPlayer(uuid);
+            if (present != null) {
+                players.remove(present);
+            }
+        });
+        listed.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        listed.setNoGravity(true);
+        listed.noPhysics = true;
+        listed.teleportTo(level, position.x, position.y, position.z, yaw, 0);
+        listed.setYHeadRot(yaw);
+        return listed;
+    }
+
+    /** The client's player as the server has it now: a rewind gives whoever goes back a new body. */
+    ServerPlayer bodyOf(Client client) {
+        ServerPlayer listed = level.getServer().getPlayerList().getPlayer(client.player().getUUID());
+        return listed != null ? listed : client.player();
+    }
+
+    /** What is in the level with the id of that one now, null if nothing: a rewind puts another object in its place. */
+    @Nullable
+    Entity bodyOf(Entity before) {
+        return level.getEntity(before.getUUID());
+    }
+
+    private void remove(Entity entity) {
+        entity.discard();
+        Entity inItsPlace = bodyOf(entity);
+        if (inItsPlace != null) {
+            inItsPlace.discard();
+        }
+    }
+
+    /** The holder at the origin, in the server's player list. */
+    Actor listedActor() {
+        return listedActor(origin);
+    }
+
+    Actor listedActor(Vec3 position) {
+        return actor(position, 0, null, true, true);
+    }
+
     Actor actor(Vec3 position, float yaw, @Nullable Consumer<ServerPlayer> beforeSummon,
             boolean skipProgression) {
+        return actor(position, yaw, beforeSummon, skipProgression, false);
+    }
+
+    private Actor actor(Vec3 position, float yaw, @Nullable Consumer<ServerPlayer> beforeSummon,
+            boolean skipProgression, boolean listed) {
         List<Holder<SoundEvent>> standSounds = new ArrayList<>();
         AtomicInteger chunkBatches = new AtomicInteger();
         List<Object> received = new ArrayList<>();
-        ServerPlayer user = connectedPlayer(position, yaw, "ger-melee",
+        ServerPlayer connected = connectedPlayer(position, yaw, "ger-melee",
                 standSounds, chunkBatches, received);
+        ServerPlayer user = listed ? logIn(connected, position, yaw) : connected;
         user.getAttribute(Attributes.MAX_HEALTH).setBaseValue(200);
         user.setHealth(200);
         user.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);
@@ -279,11 +355,21 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
 
     /** A connected user of another Stand, its progression skipped, summoned or not (then without a body). */
     Actor standUser(Vec3 position, float yaw, StandType type, boolean summon) {
+        return standUser(position, yaw, type, summon, false);
+    }
+
+    /** One of them in the server's player list, its Stand out. */
+    Actor listedStandUser(Vec3 position, StandType type) {
+        return standUser(position, 0, type, true, true);
+    }
+
+    private Actor standUser(Vec3 position, float yaw, StandType type, boolean summon, boolean listed) {
         List<Holder<SoundEvent>> standSounds = new ArrayList<>();
         AtomicInteger chunkBatches = new AtomicInteger();
         List<Object> received = new ArrayList<>();
-        ServerPlayer user = connectedPlayer(position, yaw, "ger-other-stand",
+        ServerPlayer connected = connectedPlayer(position, yaw, "ger-other-stand",
                 standSounds, chunkBatches, received);
+        ServerPlayer user = listed ? logIn(connected, position, yaw) : connected;
         StandPower power = PowerClass.STAND.attachGet(user);
         premise(StandPowerTransitions.insert(power, new StandInstance(type)).status()
                         == StandPowerTransitions.Status.APPLIED,
@@ -365,7 +451,9 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
             chunkBatches.incrementAndGet();
         }
         else if (packet instanceof ClientboundPlayerCombatKillPacket
-                || packet instanceof ClientboundSystemChatPacket) {
+                || packet instanceof ClientboundSystemChatPacket
+                || packet instanceof ClientboundSetHealthPacket
+                || packet instanceof ClientboundSetEntityDataPacket) {
             received.add(packet);
         }
     }
@@ -386,7 +474,7 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
         }
         // A connected player's living tick (and its dying) runs in its connection tick.
         for (Client client : clients) {
-            client.player().doTick();
+            bodyOf(client).doTick();
         }
     }
 
@@ -551,7 +639,7 @@ final class GerMeleeGameTestScene implements GameTestListener, AutoCloseable {
                 }
             });
         }
-        owned.forEach(entity -> cleanup.add(entity::discard));
+        owned.forEach(entity -> cleanup.add(() -> remove(entity)));
         channels.forEach(channel -> cleanup.add(channel::finishAndReleaseAll));
         chunks.forEach(chunk -> cleanup.add(
                 () -> level.getChunkSource().removeRegionTicket(TICKET, chunk, TICKET_RADIUS, ticketId)));

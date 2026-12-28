@@ -1,6 +1,8 @@
 package rotp.addons.tusk.client.fx;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.FastColor;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -162,8 +164,10 @@ public final class PixelFx {
 
     private static void corner(Matrix4f pose, VertexConsumer consumer, Vector3f origin, Vector3f u, Vector3f v,
             float x, float y, int argb) {
+        // the whole entity vertex the flat type takes; a position-colour glow skips what it lacks
         consumer.addVertex(pose, origin.x + u.x * x + v.x * y, origin.y + u.y * x + v.y * y,
-                origin.z + u.z * x + v.z * y).setColor(argb);
+                origin.z + u.z * x + v.z * y).setColor(argb).setUv(0.0F, 0.0F).setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightTexture.FULL_BRIGHT).setNormal(0.0F, 1.0F, 0.0F);
     }
 
     private static double normalise(double angle) {

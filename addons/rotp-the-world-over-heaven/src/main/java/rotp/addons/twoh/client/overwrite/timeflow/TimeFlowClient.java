@@ -48,7 +48,7 @@ public final class TimeFlowClient {
         return heard;
     }
 
-    /** Publish the session, quote, armed edit and fields only after the complete snapshot arrives. */
+    /** Publish the session, quote, aimed area and fields only after the complete snapshot arrives. */
     public static void accept(TimeFlowPayloads.StatePart part) {
         TimeFlowPayloads.State state = INCOMING.accept(part);
         if (state == null) return;
@@ -56,9 +56,12 @@ public final class TimeFlowClient {
         SESSION.draft().setDefaultRate(defaultRate());
         SESSION.owner(owner());
         UUID nonce = state.nonce() != null ? state.nonce().value() : null;
-        if (SESSION.accept(nonce, state.limits(), state.armed(), state.reply(), state.fields(), now())) {
+        if (SESSION.accept(nonce, state.limits(), state.aimed(), state.reply(), state.fields(), now())) {
             clearUpload();
             TimeFlowBeings.newSession();
+        }
+        if (state.reply() != null && state.reply().taken() && SESSION.mayAim()) {
+            TimeFlowAim.start(SESSION.aimed());
         }
     }
 
@@ -92,7 +95,7 @@ public final class TimeFlowClient {
         if (!channel()) return;
         uploading = request;
         outgoing = TimeFlowPayloads.editParts(new TimeFlowPayloads.Edit(SessionNonce.from(request.nonce()),
-                request.revision(), request.arm(), request.spec()));
+                request.revision(), request.purpose(), request.spec(), request.shownSouls()));
         SESSION.beginTransfer(request);
         sendPart();
     }

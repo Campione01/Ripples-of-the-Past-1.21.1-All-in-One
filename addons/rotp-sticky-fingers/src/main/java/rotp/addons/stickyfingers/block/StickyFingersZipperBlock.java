@@ -13,6 +13,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -24,6 +25,8 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
@@ -39,6 +42,10 @@ public final class StickyFingersZipperBlock
     // sits in the free cell behind this block.
     public static final BooleanProperty THROUGH =
             BooleanProperty.create("through");
+    // 1.16 left the block standing with the water in it. That water goes
+    // back with the block, so no bucket may take it from the zipper.
+    public static final BooleanProperty WATERLOGGED =
+            BlockStateProperties.WATERLOGGED;
     public static final MapCodec<StickyFingersZipperBlock> CODEC =
             simpleCodec(StickyFingersZipperBlock::new);
 
@@ -56,7 +63,13 @@ public final class StickyFingersZipperBlock
                 stateDefinition.any()
                         .setValue(FACING, Direction.NORTH)
                         .setValue(OPEN, false)
-                        .setValue(THROUGH, false));
+                        .setValue(THROUGH, false)
+                        .setValue(WATERLOGGED, false));
+    }
+
+    /** Whether a block has still water in it, the one liquid that stays there under a zipper. */
+    public static boolean holdsWater(BlockState state) {
+        return state.getFluidState().isSourceOfType(Fluids.WATER);
     }
 
     // The sides of the block that carry a zipper.
@@ -81,7 +94,33 @@ public final class StickyFingersZipperBlock
                             net.minecraft.world.level.block.Block,
                             BlockState>
                     builder) {
-        builder.add(FACING, OPEN, THROUGH);
+        builder.add(FACING, OPEN, THROUGH, WATERLOGGED);
+    }
+
+    @Override
+    protected FluidState getFluidState(BlockState state) {
+        return state.getValue(WATERLOGGED)
+                ? Fluids.WATER.getSource(false)
+                : super.getFluidState(state);
+    }
+
+    @Override
+    protected BlockState updateShape(
+            BlockState state,
+            Direction side,
+            BlockState neighbour,
+            LevelAccessor level,
+            BlockPos position,
+            BlockPos neighbourPosition) {
+        if (state.getValue(WATERLOGGED)) {
+            level.scheduleTick(
+                    position,
+                    Fluids.WATER,
+                    Fluids.WATER.getTickDelay(level));
+        }
+        return super.updateShape(
+                state, side, neighbour,
+                level, position, neighbourPosition);
     }
 
     @Override
@@ -130,9 +169,41 @@ public final class StickyFingersZipperBlock
             BlockGetter level,
             BlockPos position,
             CollisionContext context) {
-        return state.getValue(OPEN)
-                ? ZipperPhasing.hollowShape(state, level, position)
-                : Shapes.block();
+        // Water asks for the shape without an entity. In 1.16 it met the
+        // block itself: it ran on beside an open zipper, never out of it.
+        boolean askedByWater = state.getValue(WATERLOGGED)
+                && context == CollisionContext.empty();
+        if (state.getValue(OPEN) && !askedByWater) {
+            return ZipperPhasing.hollowShape(state, level, position);
+        }
+        // 1.16 left the block standing: whoever is on the step of a stair
+        // stays there as it is zipped.
+        BlockState replaced = shapedBlock(level, position);
+        return replaced == null
+                ? Shapes.block()
+                : replaced.getCollisionShape(level, position);
+    }
+
+    // A torch on soul sand, whose collision shape is lower, keeps its hold.
+    @Override
+    protected VoxelShape getBlockSupportShape(
+            BlockState state, BlockGetter level, BlockPos position) {
+        BlockState replaced = state.getValue(OPEN)
+                ? null
+                : shapedBlock(level, position);
+        return replaced == null
+                ? super.getBlockSupportShape(state, level, position)
+                : replaced.getBlockSupportShape(level, position);
+    }
+
+    /** The block a zipper there took the place of, to ask for its shape; null where it counts as a cube. Both sides. */
+    @Nullable
+    public static BlockState shapedBlock(
+            BlockGetter level, BlockPos position) {
+        return level.getBlockEntity(position)
+                        instanceof StickyFingersZipperBlockEntity zipper
+                ? zipper.getShapedBlock()
+                : null;
     }
 
     // 1.16: the block behind a zipper stays the wall block for mob

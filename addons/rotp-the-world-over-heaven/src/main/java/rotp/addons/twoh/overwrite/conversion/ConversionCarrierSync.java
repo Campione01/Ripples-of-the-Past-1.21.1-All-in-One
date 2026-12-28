@@ -70,7 +70,7 @@ public final class ConversionCarrierSync {
         UUID subjectId = subject.getUUID();
         var conversion = ConversionLedger.get(server).subject(subjectId);
         if (conversion == null || conversion.phase != ConversionLedger.Phase.ACTIVE
-                || conversion.result.kind() != ConversionResult.Kind.ITEM
+                || conversion.thing.kind() != ConversionResult.Kind.ITEM
                 || conversion.site.kind() != VesselLocations.Kind.INVENTORY) return null;
         if (PlayerVessels.binding(server, subjectId).filter(binding -> ConversionService.SOURCE.equals(binding.source())
                 && conversion.bindingToken.equals(binding.token())).isEmpty()) return null;

@@ -1,7 +1,7 @@
 package rotp.addons.thehand.ability;
 
+import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandSkillWalls;
-import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -186,13 +186,12 @@ public final class TheHandEraseAbility extends StandEntityAbility {
         return super.getEntityAnim(action);
     }
 
-    // The pull runs while the variation key is held; the name says which key
-    // that is, as it is bound now.
+    // The pull runs while the variation key is held.
     @Override
     public Component getName(Power<?> context) {
         if (context instanceof StandPower standPower
                 && showsPull(standPower)) {
-            return abilityName(context, ".pull", VariationKeyName.get());
+            return abilityName(context, ".pull");
         }
         return super.getName(context);
     }
@@ -360,7 +359,7 @@ public final class TheHandEraseAbility extends StandEntityAbility {
                     stand, preparation, 0);
             switch (target.getType()) {
                 case ENTITY -> eraseEntity(
-                        target.getMainEntity(), stand);
+                        target, stand);
                 case BLOCK -> eraseBlock(
                         target.getBlockPos(), stand);
                 default -> {
@@ -377,7 +376,8 @@ public final class TheHandEraseAbility extends StandEntityAbility {
                     false);
         }
 
-        private void eraseEntity(Entity target, StandEntity stand) {
+        private void eraseEntity(ActionTarget strike, StandEntity stand) {
+            Entity target = strike.getMainEntity();
             if (target == null
                     || target.isRemoved()
                     || target == stand
@@ -387,7 +387,7 @@ public final class TheHandEraseAbility extends StandEntityAbility {
             float damage = TheHandCombat.eraseDamage(
                     target, stand, preparation);
             TheHandCombat.attack(
-                    stand, target, damage, preparation, false);
+                    stand, strike.getEntity(), damage, preparation, false);
         }
 
         private void eraseBlock(BlockPos pos, StandEntity stand) {
@@ -400,7 +400,9 @@ public final class TheHandEraseAbility extends StandEntityAbility {
             float hardness = stand.getBlockHardnessForStandBreak(
                     level.getBlockState(pos), level, pos);
             if (hardness >= 0.0F
-                    && hardness <= BLOCK_STRENGTH_THRESHOLD) {
+                    && hardness <= BLOCK_STRENGTH_THRESHOLD
+                    && StandBlockBreaking.handsMayBreak(stand, pos)
+                    && StandBlockBreaking.hit(level, pos, stand)) {
                 level.removeBlock(pos, false);
             }
         }

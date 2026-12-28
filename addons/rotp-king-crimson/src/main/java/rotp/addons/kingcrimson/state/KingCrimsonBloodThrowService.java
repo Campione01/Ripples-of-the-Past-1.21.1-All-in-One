@@ -7,6 +7,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.stand.BlinkLanding;
 import rotp.core.api.stand.StandStaminaCostFactors;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
@@ -224,7 +225,8 @@ public final class KingCrimsonBloodThrowService {
     private static LivingEntity aimedAt(ServerPlayer eraser) {
         Vec3 from = eraser.getEyePosition();
         Vec3 look = eraser.getLookAngle();
-        Vec3 reach = look.scale(KingCrimsonPhase5Spec.BLOOD_THROW_RANGE);
+        Vec3 reach = look.scale(KingCrimsonPhase5Spec.BLOOD_THROW_RANGE
+                * StandUserSize.stand(eraser).rangeScale());
         Vec3 to = from.add(reach);
         ServerLevel level = eraser.serverLevel();
         LivingEntity nearest = null;

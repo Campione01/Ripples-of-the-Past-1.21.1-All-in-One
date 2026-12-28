@@ -45,7 +45,7 @@ public final class TwohCorpsePowerGameTests {
         helper.assertValueEqual(biggest.cooldownTicks(400), 100, "Cooldown floor in ticks");
 
         for (int parts = 6; parts <= 10; parts++) {
-            helper.assertValueEqual(new TwohCorpsePower(parts, 2.0, 5).passiveSoulIntervalTicks(), 600,
+            helper.assertValueEqual(new TwohCorpsePower(parts, 2.0, 5).passiveSoulIntervalTicks(2400), 600L,
                     "Passive soul interval floor at " + parts + " parts");
         }
 
@@ -81,7 +81,8 @@ public final class TwohCorpsePowerGameTests {
         assertNear(helper, power.darkFogRadius(), expected.fogRadius(), "Dark fog radius for " + column);
         helper.assertValueEqual(power.erosionTicks(), expected.erosionTicks(), "Erosion for " + column);
         helper.assertValueEqual(power.hazeTicks(), expected.hazeTicks(), "Haze for " + column);
-        helper.assertValueEqual(power.passiveSoulIntervalTicks(), expected.passiveTicks(), "Passive soul interval for " + column);
+        helper.assertValueEqual(power.passiveSoulIntervalTicks(2400), (long) expected.passiveTicks(),
+                "Passive soul interval for " + column);
         helper.assertValueEqual(power.traceTicks(), expected.traceTicks(), "Trace length for " + column);
         assertNear(helper, power.whirlwindLift(), expected.whirlwindLift(), "Whirlwind lift for " + column);
     }

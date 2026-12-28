@@ -27,7 +27,7 @@ import rotp.addons.sexpistols.config.SexPistolsConfig;
 
 /**
  * NeoForge's ConfigurationScreen names the screen, the config file's section, every config level and every value
- * by translation key, and takes a value's tooltip from its ".tooltip" key; a missing key shows raw or in English.
+ * by translation key; a missing key shows raw.
  */
 @GameTestHolder(SexPistolsIds.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -90,18 +90,11 @@ public final class SexPistolsConfigScreenGameTests {
                 String key = value.getTranslationKey() != null ? value.getTranslationKey()
                         : modId + ".configuration." + entry.getKey();
                 keys.add(key);
-                if (value.getComment() != null && !value.getComment().isBlank()) {
-                    keys.add(key + ".tooltip");
-                }
             }
             else if (entry.getValue() instanceof UnmodifiableConfig child) {
                 String levelKey = spec.getLevelTranslationKey(entryPath);
                 String key = levelKey != null ? levelKey : modId + ".configuration." + entry.getKey();
                 keys.add(key);
-                String comment = spec.getLevelComment(entryPath);
-                if (comment != null && !comment.isBlank()) {
-                    keys.add(key + ".tooltip");
-                }
                 collect(modId, spec, child, entryPath, keys);
             }
         }

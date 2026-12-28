@@ -51,13 +51,4 @@ final class SwHudArt {
             }
         }
     }
-
-    static int lerpColour(int from, int to, float t) {
-        t = Math.max(0, Math.min(1, t));
-        int a = (int) (((from >>> 24) & 255) + (((to >>> 24) & 255) - ((from >>> 24) & 255)) * t);
-        int r = (int) (((from >> 16) & 255) + (((to >> 16) & 255) - ((from >> 16) & 255)) * t);
-        int gg = (int) (((from >> 8) & 255) + (((to >> 8) & 255) - ((from >> 8) & 255)) * t);
-        int b = (int) ((from & 255) + ((to & 255) - (from & 255)) * t);
-        return a << 24 | r << 16 | gg << 8 | b;
-    }
 }

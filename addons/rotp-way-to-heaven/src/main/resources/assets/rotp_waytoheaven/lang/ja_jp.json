@@ -1,0 +1,18 @@
+{
+  "rotp_waytoheaven.ability.whitesnake_frases": "14の言葉",
+  "rotp_waytoheaven.ability.cmoon_heaven": "天国クエスト",
+  "rotp_waytoheaven.ability.cmoon_heaven.param": "特異点 | %s %s %s",
+  "item.rotp_waytoheaven.bone": "DIOの骨",
+  "item.rotp_waytoheaven.bone.sinners": "罪人：%s/%s",
+  "item.rotp_waytoheaven.bone.whitesnake_only": "ホワイトスネイクが自分のスタンドの時のみ罪人の魂を記録する。",
+  "jojo.message.action_condition.no_c_moon": "天国へ行く方法の詳細を知らない",
+  "jojo.message.action_condition.no_madeinheaven": "メイド・イン・ヘブンを知らない",
+  "jojo.message.action_condition.no_bone": "DIOの骨で極悪人の魂を %s 人分集める必要がある",
+  "jojo.message.action_condition.cm_heaven": "まだ特異点に到達していない",
+  "jojo.message.action_condition.evolution_failed": "スタンド進化を完了できなかった",
+  "heaven.chat.command.lib.info": "メイド・イン・ヘブンの獲得方法：\n1. ホワイトスネイクの状態でDIOの骨をインベントリに入れ、罪人を %s 人倒す。\n2. 魂で満たされた骨をオフハンドに持ち、覚悟レベル4で「14の言葉」を長押ししてC-MOONへ進化する。\n3. 覚悟レベル4で「天国クエスト」を長押しし、表示された座標へ到達するとメイド・イン・ヘブンへ進化する。",
+  "heaven.chat.quest": "特異点は %s %s %s にある",
+  "commands.rotp_waytoheaven.bone.success": "%s 人のプレイヤーに %s 個の罪人の魂が入った骨を与えました",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance": "砂漠の寺院のDIOの骨（%）",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance.tooltip": "チェスト1つごとの確率です。"
+}

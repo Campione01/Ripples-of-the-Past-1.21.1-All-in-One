@@ -18,6 +18,8 @@ import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.ability.Act1PointShot;
 import rotp.addons.tusk.entity.HoleBodyEntity;
 import rotp.addons.tusk.util.Act4AutoTargets;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandUserSize;
 
 public final class HoleTargetMark {
     public static final double RANGE = 64.0;
@@ -81,7 +83,8 @@ public final class HoleTargetMark {
         if (level.isClientSide() && pickTick == level.getGameTime() && pickContext == context) {
             return picked != null && !picked.isRemoved() ? picked : null;
         }
-        Vec3 end = start.add(look.scale(RANGE));
+        double reach = RANGE * StandUserSize.stand(owner).rangeScale();
+        Vec3 end = start.add(look.scale(reach));
         BlockHitResult wall = level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, view));
         if (wall.getType() == HitResult.Type.BLOCK) {
             end = wall.getLocation();
@@ -92,8 +95,13 @@ public final class HoleTargetMark {
         double nearest = start.distanceToSqr(end);
         double bestAngle = Double.POSITIVE_INFINITY;
         double bestDistance = Double.POSITIVE_INFINITY;
-        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, new AABB(start, end).inflate(MAX_AIM_PADDING), this::valid)) {
-            AABB box = entity.getBoundingBox().inflate(entity.getPickRadius());
+        AABB search = new AABB(start, end).inflate(MAX_AIM_PADDING);
+        for (Entity contact : TargetContacts.candidates(level, owner, search, null)) {
+            if (!(TargetContacts.owner(contact) instanceof LivingEntity entity) || !valid(entity)
+                    || (contact != entity || entity.isMultipartEntity()) && !contact.isPickable()) {
+                continue;
+            }
+            AABB box = contact.getBoundingBox().inflate(contact.getPickRadius());
             double distance = box.contains(start) ? 0.0 : box.clip(start, end).map(start::distanceToSqr).orElse(Double.POSITIVE_INFINITY);
             if (distance < nearest) {
                 nearest = distance;
@@ -108,11 +116,11 @@ public final class HoleTargetMark {
             if (!expanded.contains(start) && expanded.clip(start, end).isEmpty()) {
                 continue;
             }
-            Vec3 ray = start.add(look.scale(Math.min(RANGE, forward)));
+            Vec3 ray = start.add(look.scale(Math.min(reach, forward)));
             Vec3 point = new Vec3(Mth.clamp(ray.x, box.minX, box.maxX), Mth.clamp(ray.y, box.minY, box.maxY),
                     Mth.clamp(ray.z, box.minZ, box.maxZ));
             double range = start.distanceToSqr(point);
-            if (range > RANGE * RANGE) {
+            if (range > reach * reach) {
                 continue;
             }
             BlockHitResult cover = level.clip(new ClipContext(start, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, view));

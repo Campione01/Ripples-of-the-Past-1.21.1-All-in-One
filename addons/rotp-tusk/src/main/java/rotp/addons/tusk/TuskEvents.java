@@ -1,5 +1,6 @@
 package rotp.addons.tusk;
 
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
@@ -14,7 +15,9 @@ import rotp.addons.tusk.compat.TuskGoldenSpin;
 import rotp.addons.tusk.stand.TuskActStats;
 import rotp.addons.tusk.stand.TuskLegacyMigration;
 import rotp.addons.tusk.state.TuskEvolutionLedger;
+import rotp.addons.tusk.state.TuskOpenSpaceLeaseData;
 import rotp.addons.tusk.state.TuskStateSync;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 @EventBusSubscriber(modid = TuskAddon.MOD_ID)
@@ -57,14 +60,28 @@ public final class TuskEvents {
     }
 
     @SubscribeEvent
+    public static void restoreOpenSpace(ServerTickEvent.Post event) {
+        for (ServerLevel level : event.getServer().getAllLevels()) {
+            TuskOpenSpaceLeaseData.get(level).tick(level);
+        }
+    }
+
+    @SubscribeEvent
+    public static void rewindOpenSpace(RewindAppliedEvent event) {
+        TuskOpenSpaceLeaseData.get(event.getLevel())
+                .rewound(event.getLevel(), event.getRewindPoint(), event.getRegion());
+    }
+
+    @SubscribeEvent
     public static void login(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             TuskLegacyMigration.migrate(player);
             TuskActStats.apply(player);
             if (TuskAddon.isTuskUser(player)) {
-                var evolution = TuskAddon.state(player).evolution();
-                evolution.markLegacyOnLogin();
-                evolution.refresh();
+                var state = TuskAddon.state(player);
+                state.evolution().markLegacyOnLogin();
+                state.evolution().refresh();
+                state.capNailCooldowns();
             }
             TuskStateSync.send(player);
         }

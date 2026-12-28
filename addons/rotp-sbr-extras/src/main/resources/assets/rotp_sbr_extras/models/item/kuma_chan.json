@@ -1,0 +1,18 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "rotp_sbr_extras:item/kuma_chan"
+  },
+  "base": {
+    "parent": "rotp_sbr_extras:item/kuma_chan_3d"
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_sbr_extras:item/kuma_chan"
+      }
+    }
+  }
+}

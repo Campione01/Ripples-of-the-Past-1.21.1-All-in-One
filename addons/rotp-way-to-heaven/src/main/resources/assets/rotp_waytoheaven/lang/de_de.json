@@ -1,0 +1,18 @@
+{
+  "rotp_waytoheaven.ability.whitesnake_frases": "14 Phrasen",
+  "rotp_waytoheaven.ability.cmoon_heaven": "Himmelsquest",
+  "rotp_waytoheaven.ability.cmoon_heaven.param": "Singularität bei | %s %s %s",
+  "item.rotp_waytoheaven.bone": "DIOs Knochen",
+  "item.rotp_waytoheaven.bone.sinners": "Sünder: %s/%s",
+  "item.rotp_waytoheaven.bone.whitesnake_only": "Zeichnet Sünderseelen nur auf, solange Whitesnake dein Stand ist.",
+  "jojo.message.action_condition.no_c_moon": "Du kennst die Einzelheiten des Weges zum Himmel nicht",
+  "jojo.message.action_condition.no_madeinheaven": "Du kennst Made in Heaven nicht",
+  "jojo.message.action_condition.no_bone": "Du musst mit DIOs Knochen die Seelen von %s frevelhaften Menschen sammeln",
+  "jojo.message.action_condition.cm_heaven": "Du hast die Singularität noch nicht erreicht",
+  "jojo.message.action_condition.evolution_failed": "Die Stand-Entwicklung konnte nicht abgeschlossen werden",
+  "heaven.chat.command.lib.info": "So erhältst du Made in Heaven:\n1. Trage als Whitesnake DIOs Knochen im Inventar und töte %s Verbrecher.\n2. Lege den vollen Knochen in deine Zweithand und halte bei Entschlossenheitsstufe 4 \"14 Phrasen\", um dich zu C-Moon zu entwickeln.\n3. Halte bei Entschlossenheitsstufe 4 \"Himmelsquest\" und erreiche die angezeigten Koordinaten, um dich zu Made in Heaven zu entwickeln.",
+  "heaven.chat.quest": "Die Singularität liegt bei %s %s %s",
+  "commands.rotp_waytoheaven.bone.success": "%s Spieler(n) einen Knochen mit %s Sünderseele(n) gegeben",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance": "DIOs Knochen in Wüstenpyramiden (%)",
+  "rotp_waytoheaven.configuration.desertPyramidBoneChance.tooltip": "Chance je Truhe."
+}

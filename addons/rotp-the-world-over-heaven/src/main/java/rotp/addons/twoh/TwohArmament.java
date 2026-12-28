@@ -1,8 +1,11 @@
 package rotp.addons.twoh;
 
 import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -20,6 +23,7 @@ import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -33,6 +37,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.net.ArmamentPayload;
 import rotp.addons.twoh.net.CorpsePowerPayload;
 import rotp.addons.twoh.net.TrueHitPayload;
+import rotp.addons.twoh.time.ZeroingContest;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
@@ -198,6 +203,21 @@ public final class TwohArmament {
         if (state != null && state.tornado != null && !state.tornado.tick(user, now)) {
             state.tornado = null;
         }
+    }
+
+    /** Ends the small tornadoes in the region that this Return to Zero may stop, see {@link ZeroingContest}, and says whose. */
+    static Set<UUID> stopTornadoesIn(ServerLevel level, AABB region, LivingEntity requiem) {
+        var casters = new HashSet<UUID>();
+        for (ServerPlayer user : level.players()) {
+            State state = user.getExistingData(STATUS).orElse(null);
+            var tornado = state == null ? null : state.tornado;
+            if (tornado != null && !tornado.expired(user, level.getGameTime()) && tornado.holds(region)
+                    && ZeroingContest.mayStop(requiem, user.getUUID(), () -> ZeroingContest.reaches(requiem, tornado::holds))) {
+                state.tornado = null;
+                casters.add(user.getUUID());
+            }
+        }
+        return casters;
     }
 
     @Nullable

@@ -41,6 +41,7 @@ import rotp.addons.stand_bearing_creatures.entity.goal.MobCreatureAIGameTests;
 import rotp.addons.stand_bearing_creatures.entity.goal.StandPowerMobGoal;
 import rotp.addons.stand_bearing_creatures.entity.tactic.FriendlyStandSupport.Kind;
 import rotp.addons.stand_bearing_creatures.gametest.TemplateChunkLayout;
+import rotp.addons.stand_bearing_creatures.gametest.MobStandPoolGameTests;
 import rotp.addons.stand_bearing_creatures.util.MobPowerUtil;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.MobStandAI;
@@ -225,7 +226,7 @@ public final class FriendlySupportPatrolGameTests {
             wolf.setHealth(wolf.getMaxHealth());
             addWolf(wolf);
             require(CreatureBonds.isBondedTo(ally, owner.getUUID()), "FIXTURE", "Ally does not share the owner's bond");
-            require(MobPowerUtil.grantStand(wolf, JojoRegistries.DEFAULT_STANDS_REG.get(types[0]), true),
+            require(MobStandPoolGameTests.grantForTest(wolf, JojoRegistries.DEFAULT_STANDS_REG.get(types[0])),
                     "FIXTURE", "Primary Stand grant failed");
             if (types.length == 2) {
                 require(StandSlots.enable(wolf, POLICY, 1), "FIXTURE", "Extra Stand slot could not be enabled");

@@ -1,0 +1,18 @@
+{
+  "stand.rotp_hd.heavens_door": "ヘブンズ・ドアー",
+  "ability.rotp_hd.heavens_door_turn_into_a_book": "本にする",
+  "ability.rotp_hd.heavens_door_barrage": "ヘブンズ・ドアー ラッシュ",
+  "ability.rotp_hd.heavens_door_finisher_punch": "ヘブンズ・ドアー フィニッシュ",
+  "ability.rotp_hd.heavens_door_block": "防御",
+  "ability.rotp_hd.heavens_door_open_book": "本を読む",
+  "ability.rotp_hd.heavens_door_remove_book": "本を解除",
+  "ability.rotp_hd.heavens_door_tear_out_a_page": "ページを破り取る",
+  "ability.rotp_hd.heavens_door_return_pages": "ページを1枚戻す",
+  "rotp_hd.message.no_owned_book": "本にした相手が範囲内にいない",
+  "rotp_hd.message.no_page_to_return": "破ったページを持って元の主人に近づく必要がある",
+  "rotp_hd.message.cannot_tear_page": "その相手からはページを破れない",
+  "jojo.message.action_condition.no_page": "手にページを持っている必要がある。",
+  "rotp_hd.message.book_snapshot": "%1$s | 体力 %2$s/%3$s | 経過 %4$s秒 | サイズ %5$s x %6$s | スタンド %7$s | ページ %8$s | 残り %9$s秒",
+  "subtitles.rotp_hd.rohan_summon": "ヘブンズ・ドアー",
+  "subtitles.rotp_hd.heavens_door_write_command": "ヘブンズ・ドアーが何かを書き込んだ"
+}

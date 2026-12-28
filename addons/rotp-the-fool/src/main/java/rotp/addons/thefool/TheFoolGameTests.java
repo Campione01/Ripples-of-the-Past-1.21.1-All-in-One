@@ -16,11 +16,19 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -34,6 +42,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityMobGriefingEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -50,6 +59,8 @@ import rotp.addons.thefool.sand.SandPrisons;
 import rotp.core.api.power.PowerSkillUnlocks;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.init.ModSoundEvents;
+import rotp.core.network.s2c.StandEntitySoundPacket;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
@@ -75,8 +86,9 @@ public final class TheFoolGameTests {
         // rows are covered
         for (int width = 320; width <= 960; width += 3) {
             for (int height = 240; height <= 540; height += 3) {
-                SandHudLayout layout = SandHudLayout.of(width, height);
+                SandHudLayout layout = SandHudLayout.of(width, height, 0);
                 String at = "At scaled " + width + "x" + height + " ";
+                helper.assertTrue(!layout.twoRows(), at + "a line that fits is parted");
                 helper.assertTrue(layout.top() >= height - SandHudLayout.CHAT_BOTTOM && layout.bottom() <= height,
                         at + "the sand HUD spans " + layout.top() + " to " + layout.bottom() + ", into the chat");
                 helper.assertTrue(layout.x() + layout.width() <= width / 2 - 91 - 29,
@@ -85,8 +97,49 @@ public final class TheFoolGameTests {
                                 && layout.sandY() + SandHudLayout.LINE_HEIGHT <= layout.barTop()
                                 && layout.barTop() + SandHudLayout.BAR_HEIGHT <= layout.sourcesY(),
                         at + "the sand HUD's lines overlap each other: " + layout);
+                helper.assertTrue(layout.statusY() + SandHudLayout.LINE_HEIGHT <= height - 23
+                                && layout.x() + layout.aboveWidth() < width / 2 - 91,
+                        at + "the active states reach the off-hand slot or the hearts: " + layout);
+                SandHudLayout rows = SandHudLayout.of(width, height, layout.width() + 1);
+                helper.assertTrue(rows.twoRows() && rows.top() >= height - SandHudLayout.CHAT_BOTTOM
+                                && rows.bottom() <= height && rows.statusY() + SandHudLayout.LINE_HEIGHT <= height - 23
+                                && rows.sourcesY() + SandHudLayout.LINE_HEIGHT - 1 <= height - 23,
+                        at + "the rows above the off-hand slot reach into the chat or the slot: " + rows);
+                helper.assertTrue(rows.x() + rows.aboveWidth() < width / 2 - 91
+                                && rows.x() + rows.width() < width / 2 - 91 - 29,
+                        at + "a row's room reaches the hearts or the off-hand slot: " + rows);
+                // digits and capitals leave the ninth pixel of the row of the sand held free
+                helper.assertTrue(rows.statusY() + SandHudLayout.LINE_HEIGHT <= rows.sourcesY()
+                                && rows.sourcesY() + SandHudLayout.LINE_HEIGHT - 1 <= rows.nearbyY()
+                                && rows.nearbyY() + SandHudLayout.LINE_HEIGHT <= rows.sandY()
+                                && rows.sandY() + SandHudLayout.LINE_HEIGHT <= rows.barTop(),
+                        at + "the lines under the two rows overlap each other: " + rows);
             }
         }
+        // "Held 9999, nearby 9999" is 119 wide: 3840x2400 at GUI scale 9 and 10 has no room for it, 640 units have
+        helper.assertTrue(SandHudLayout.of(427, 267, 119).twoRows() && SandHudLayout.of(384, 240, 119).twoRows()
+                && !SandHudLayout.of(640, 400, 119).twoRows(), "the sand within reach stands in the wrong place");
+        for (int guiScale = 1; guiScale <= 10; guiScale++) {
+            for (int room = 32; room <= 221; room++) {
+                for (int widest = 30; widest <= 240; widest += 3) {
+                    float scale = SandHudLayout.rowScale(widest, room, guiScale);
+                    helper.assertTrue(widest <= room ? scale == 1.0F : scale > 0.0F && scale < 1.0F
+                                    && widest * scale <= room + 0.001F,
+                            "A row " + widest + " wide is drawn at " + scale + " in a room of " + room);
+                }
+            }
+        }
+        // vanilla's font: "Sand Armor: 20s" is 82 wide, with "Sand Gliding" 147, both states in Chinese 112, "nearby 9999" 64
+        SandHudLayout narrow = SandHudLayout.of(384, 240, 119);
+        SandHudLayout middle = SandHudLayout.of(427, 267, 119);
+        helper.assertTrue(SandHudLayout.rowScale(82, narrow.aboveWidth(), 10) == 1.0F
+                        && SandHudLayout.rowScale(64, narrow.width(), 10) == 1.0F
+                        && SandHudLayout.rowScale(147, narrow.aboveWidth(), 10) == 0.6F
+                        && SandHudLayout.rowScale(112, narrow.aboveWidth(), 10) == 0.8F
+                        && SandHudLayout.rowScale(147, middle.aboveWidth(), 9) == 6 / 9.0F
+                        && SandHudLayout.rowScale(112, middle.aboveWidth(), 9) == 1.0F
+                        && SandHudLayout.rowScale(147, SandHudLayout.of(640, 400, 119).aboveWidth(), 6) == 1.0F,
+                "a row of the sand HUD has the wrong size: " + narrow + ", " + middle);
         helper.succeed();
     }
 
@@ -178,6 +231,85 @@ public final class TheFoolGameTests {
                     "The barrage must admit a partial volley and charge each of its two shots");
             helper.succeed();
         });
+    }
+
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 50)
+    public static void sandBulletPlaysPunchLightOnce(GameTestHelper helper) {
+        FakePlayer user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "FoolSound"));
+        SoundRecorder recorder = new SoundRecorder(user);
+        Scene scene = new Scene(helper, 136, true, user);
+        int standId = scene.power.getSummonedStandEntity().getId();
+        scene.check(recorder.spawned.contains(standId), "Fixture: the owner must track The Fool");
+        scene.listen(EntityJoinLevelEvent.class, event -> {
+            if (event.getEntity() instanceof SandBulletEntity bullet && bullet.getOwner() == user) {
+                scene.spawned.add(bullet);
+            }
+        });
+        SandData.setReservoir(user, 100);
+        scene.check(recorder.punches.isEmpty(), "Summon must not play the bullet sound");
+        scene.press(Move.SAND_BULLET.id);
+        helper.runAfterDelay(2, () -> {
+            scene.check(scene.spawned.size() == 1, "Single shot did not fire");
+            scene.check(recorder.punches.size() == 1, "Expected one light punch for Sand Bullet, got " + recorder.punches.size());
+            StandEntitySoundPacket punch = recorder.punches.get(0);
+            scene.check(punch.entityId() == standId && punch.volume() == 1.0F && punch.pitch() == 1.0F,
+                    "The bullet sound must come from The Fool at normal volume and pitch");
+            scene.spawned.get(0).discard();
+        });
+        helper.runAfterDelay(10, () -> {
+            SandData.setReservoir(user, 100);
+            user.getInventory().setItem(0, new ItemStack(Items.SAND, 3));
+            scene.press(Move.SAND_WALL.id);
+        });
+        helper.runAfterDelay(12, () -> {
+            BlockPos base = user.blockPosition().relative(user.getDirection(), 3);
+            for (BlockPos pos : BlockPos.betweenClosed(base.west(2), base.east(2).above(2))) {
+                if (scene.level.getBlockState(pos).is(TheFoolAddon.SAND_CONSTRUCT.get())) {
+                    scene.placed.add(pos.immutable());
+                }
+            }
+            scene.check(!scene.placed.isEmpty(), "Sand Wall did not perform");
+            scene.check(recorder.punches.size() == 1, "Sand Wall repeated the bullet sound");
+        });
+        helper.runAfterDelay(24, () -> {
+            SandData.setReservoir(user, 100);
+            scene.press(Move.SAND_BULLET_BARRAGE.id);
+        });
+        helper.runAfterDelay(38, () -> {
+            scene.check(scene.spawned.size() > 1, "Sand Bullet Barrage did not fire");
+            scene.check(recorder.punches.size() == 1, "Sand Bullet Barrage repeated the single shot sound");
+            helper.succeed();
+        });
+    }
+
+    private static final class SoundRecorder extends ServerGamePacketListenerImpl {
+        final List<Integer> spawned = new ArrayList<>();
+        final List<StandEntitySoundPacket> punches = new ArrayList<>();
+
+        SoundRecorder(FakePlayer user) {
+            super(user.getServer(), user.connection.getConnection(), user,
+                    CommonListenerCookie.createInitial(user.getGameProfile(), false));
+        }
+
+        @Override
+        public void send(Packet<?> packet) {
+            if (packet instanceof ClientboundBundlePacket bundle) {
+                bundle.subPackets().forEach(this::send);
+            }
+            else if (packet instanceof ClientboundAddEntityPacket add) {
+                spawned.add(add.getId());
+            }
+            else if (packet instanceof ClientboundCustomPayloadPacket custom
+                    && custom.payload() instanceof StandEntitySoundPacket sound
+                    && sound.sound().value() == ModSoundEvents.STAND_PUNCH_LIGHT.get()) {
+                punches.add(sound);
+            }
+        }
+
+        @Override
+        public void send(Packet<?> packet, PacketSendListener listener) {
+            send(packet);
+        }
     }
 
     @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
@@ -430,6 +562,40 @@ public final class TheFoolGameTests {
         helper.succeed();
     }
 
+    // The wall is 5 blocks wide and 3 high at size 1; the user's body size scales both and its distance.
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    public static void sandWallIsAsLargeAsTheUsersBodySize(GameTestHelper helper) {
+        double[] sizes = {0.5, 1, 2};
+        int[] blocks = {3 * 2, 5 * 3, 8 * 5};
+        List<Scene> scenes = new ArrayList<>();
+        for (int i = 0; i < sizes.length; i++) {
+            Scene scene = new Scene(helper, 208 + 12 * i, true);
+            scene.user.getAttribute(Attributes.SCALE).setBaseValue(sizes[i]);
+            SandData.setReservoir(scene.user, 100);
+            scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 3));
+            scene.press(Move.SAND_WALL.id);
+            scenes.add(scene);
+        }
+        helper.runAfterDelay(2, () -> {
+            List<Integer> walls = new ArrayList<>();
+            for (Scene scene : scenes) {
+                BlockPos feet = scene.user.blockPosition();
+                int before = scene.placed.size();
+                for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-6, -1, 0), feet.offset(6, 7, 7))) {
+                    if (scene.level.getBlockState(pos).is(TheFoolAddon.SAND_CONSTRUCT.get())) {
+                        scene.placed.add(pos.immutable());
+                    }
+                }
+                walls.add(scene.placed.size() - before);
+            }
+            for (int i = 0; i < sizes.length; i++) {
+                scenes.get(i).check(walls.get(i) == blocks[i],
+                        "At size " + sizes[i] + " the wall has " + walls.get(i) + " blocks instead of " + blocks[i]);
+            }
+            helper.succeed();
+        });
+    }
+
     private static final class Scene implements GameTestListener {
         final GameTestHelper helper;
         final ServerLevel level;
@@ -445,12 +611,16 @@ public final class TheFoolGameTests {
         boolean closed;
 
         Scene(GameTestHelper helper, int height, boolean summon) {
+            this(helper, height, summon, null);
+        }
+
+        Scene(GameTestHelper helper, int height, boolean summon, FakePlayer recorded) {
             this.helper = helper;
             level = helper.getLevel();
             BlockPos base = helper.absolutePos(BlockPos.ZERO);
             ChunkPos chunk = new ChunkPos(base);
             origin = new Vec3(chunk.getMiddleBlockX() + 0.5, base.getY() + height, chunk.getMiddleBlockZ() + 0.5);
-            user = new Player(level, BlockPos.ZERO, 0, new GameProfile(UUID.randomUUID(), "FoolTest")) {
+            user = recorded != null ? recorded : new Player(level, BlockPos.ZERO, 0, new GameProfile(UUID.randomUUID(), "FoolTest")) {
                 @Override public boolean isCreative() { return false; }
                 @Override public boolean isSpectator() { return false; }
                 @Override public boolean isInLava() { return inLava || super.isInLava(); }
@@ -459,6 +629,10 @@ public final class TheFoolGameTests {
             user.moveTo(origin.x, origin.y, origin.z, 0, 0);
             helper.testInfo.addListener(this);
             check(level.addFreshEntity(user), "Could not add survival owner");
+            if (recorded != null) {
+                // The mock client has received the owner's chunk, including the Stand's summon position.
+                recorded.connection.chunkSender.dropChunk(recorded, chunk);
+            }
             power = PowerClass.STAND.attachGet(user);
             var type = TheFoolAddon.STAND.get();
             check(StandPowerTransitions.insert(power, new StandInstance(type)).applied(), "Could not grant registered Stand");

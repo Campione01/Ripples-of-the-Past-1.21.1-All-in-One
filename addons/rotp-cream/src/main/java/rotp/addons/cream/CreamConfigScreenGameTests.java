@@ -26,9 +26,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 /**
  * NeoForge's ConfigurationScreen names each row by the value's translation
  * key, else {@code <modid>.configuration.<key>}, and each section by its level
- * key, else the same fallback; a missing key shows raw on the screen. A row
- * with a range or a comment shows its {@code .tooltip} key, else the spec
- * comment in English.
+ * key, else the same fallback; a missing key shows raw on the screen.
  */
 @GameTestHolder(CreamAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -119,9 +117,9 @@ public final class CreamConfigScreenGameTests {
             collect(spec, spec.getValues(), spec.getSpec(),
                     List.of(), keys);
         }
-        helper.assertTrue(keys.size() == 75,
-                "the Cream config screen shows 75 texts (47 names, "
-                        + "28 tooltips), found " + keys);
+        helper.assertTrue(keys.size() == 47,
+                "the Cream config screen shows 47 named texts, found "
+                        + keys);
         return keys;
     }
 
@@ -143,10 +141,6 @@ public final class CreamConfigScreenGameTests {
                         ? value.getTranslationKey()
                         : NAMESPACE + ".configuration." + key;
                 keys.add(name);
-                if (value.getRange() != null
-                        || hasComment(value.getComment())) {
-                    keys.add(name + ".tooltip");
-                }
             }
             else if (raw instanceof UnmodifiableConfig section
                     && node instanceof UnmodifiableConfig sectionSpec) {
@@ -157,12 +151,6 @@ public final class CreamConfigScreenGameTests {
                 collect(spec, section, sectionSpec, at, keys);
             }
         }
-    }
-
-    // The builder's own "Default:" and "Range:" lines count: untranslated,
-    // they show in English in every language.
-    private static boolean hasComment(String comment) {
-        return comment != null && !comment.isBlank();
     }
 
     private static JsonObject language(String language) {

@@ -50,18 +50,31 @@ float sdfSample(ivec2 q, ivec2 size) {
     return texelFetch(RiftSdf, ivec2(vCell.xy * 2.0) + q, 0).r;
 }
 
-// the field at the sprite's uv, bilinear between its samples with everything off the sprite far outside (-1000), as
-// realfx_items.sdf_at: near the sprite's border the field falls away, so its box never shows
-float sdfAt(vec2 uv) {
-    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return -1000.0;
-    ivec2 size = ivec2(vCell.zw * 2.0 + 0.5);
-    vec2 x = uv * vec2(size) - 0.5;
+// bilinear between the samples; x counts them from the first one's centre
+float sdfBetween(vec2 x, ivec2 size) {
     vec2 f0 = floor(x);
     vec2 f = x - f0;
     ivec2 i0 = ivec2(f0);
     float a = mix(sdfSample(i0, size), sdfSample(i0 + ivec2(1, 0), size), f.x);
     float b = mix(sdfSample(i0 + ivec2(0, 1), size), sdfSample(i0 + ivec2(1, 1), size), f.x);
     return mix(a, b, f.y);
+}
+
+// the field at the sprite's uv, bilinear between its samples with everything off the sprite far outside (-1000), as
+// realfx_items.sdf_at: near the sprite's border the field falls away, so its box never shows
+float sdfAt(vec2 uv) {
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return -1000.0;
+    ivec2 size = ivec2(vCell.zw * 2.0 + 0.5);
+    return sdfBetween(uv * vec2(size) - 0.5, size);
+}
+
+// the same field going on past the sprite's outermost samples, for what a crack casts round it: the value at the nearest
+// of them less the way from there in texels (two samples each), so its light runs out instead of ending at the box
+float sdfAround(vec2 uv) {
+    ivec2 size = ivec2(vCell.zw * 2.0 + 0.5);
+    vec2 x = uv * vec2(size) - 0.5;
+    vec2 nearest = clamp(x, vec2(0.0), vec2(size) - 1.0);
+    return sdfBetween(nearest, size) - length(x - nearest) * 0.5;
 }
 
 // nothing in depth copy B within one render pixel nearer than the opening (the classic overlay's rule)
@@ -91,7 +104,7 @@ void main() {
         vec3 fromMid = surf.xyz - mid;
         if (abs(fromMid.y) >= 0.06 || abs(fromMid.x) >= sx * 0.5 + 0.8 || abs(fromMid.z) >= sx * 0.5 + 0.8) discard;
         vec2 uv = vec2(dot(rel, vU) / (sx * sx), dot(rel, vV) / (sz * sz));
-        float s = sdfAt(uv);
+        float s = sdfAround(uv);
         float outside = max(thr - s, 0.0) / tpb;
         float win = 1.0 - smoothstep(0.16, 0.26, outside);
         float beyond = s < thr ? 1.0 : 0.0;

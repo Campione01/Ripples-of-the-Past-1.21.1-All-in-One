@@ -1,5 +1,8 @@
 package rotp.addons.metallica.state;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.standpower.StandPower;
@@ -44,8 +47,11 @@ public final class MetallicaInvisibilityState {
 
     private boolean active;
     private boolean addedSunResistance;
+    // the first burn turns it on until the invisibility ends, whatever other source's resistance comes and goes
+    private boolean sunProtection;
     private long activatedAt;
-    private MobEffectInstance displacedInvisibility;
+    // the invisibility it took off, shown one first, then the ones vanilla hid under it
+    private List<MobEffectInstance> displacedInvisibility = List.of();
     private ClearReason lastClearReason = ClearReason.NEVER_ACTIVE;
 
     public boolean active() {
@@ -77,12 +83,10 @@ public final class MetallicaInvisibilityState {
             sync(user);
             return false;
         }
-        displacedInvisibility = current != null
-                ? new MobEffectInstance(current)
-                : null;
+        displacedInvisibility = chainOf(current);
         if (current != null
                 && !user.removeEffect(MobEffects.INVISIBILITY)) {
-            displacedInvisibility = null;
+            displacedInvisibility = List.of();
             lastClearReason = ClearReason.EXTERNAL_EFFECT_WON;
             sync(user);
             return false;
@@ -169,7 +173,8 @@ public final class MetallicaInvisibilityState {
 
         active = false;
         addedSunResistance = false;
-        displacedInvisibility = null;
+        sunProtection = false;
+        displacedInvisibility = List.of();
         activatedAt = 0L;
         lastClearReason = reason;
         sync(user);
@@ -185,30 +190,34 @@ public final class MetallicaInvisibilityState {
                 false));
     }
 
+    private static List<MobEffectInstance> chainOf(MobEffectInstance shown) {
+        List<MobEffectInstance> chain = new ArrayList<>();
+        for (MobEffectInstance entry = shown; entry != null; entry = entry.hiddenEffect) {
+            chain.add(new MobEffectInstance(entry));
+        }
+        return List.copyOf(chain);
+    }
+
+    // Deepest first: vanilla hides each longer, weaker one again under the next, and their time ran on together.
     private void restoreDisplacedEffect(LivingEntity user) {
-        if (displacedInvisibility == null) {
-            return;
+        long elapsed = Math.max(0L, user.level().getGameTime() - activatedAt);
+        for (int index = displacedInvisibility.size() - 1; index >= 0; index--) {
+            MobEffectInstance displaced = displacedInvisibility.get(index);
+            int originalDuration = displaced.getDuration();
+            int remaining = originalDuration < 0
+                    ? originalDuration
+                    : (int) Math.max(0L, originalDuration - elapsed);
+            if (remaining != 0) {
+                user.addEffect(new MobEffectInstance(
+                        displaced.getEffect(),
+                        remaining,
+                        displaced.getAmplifier(),
+                        displaced.isAmbient(),
+                        displaced.isVisible(),
+                        displaced.showIcon()));
+            }
         }
-        int originalDuration = displacedInvisibility.getDuration();
-        int remaining = originalDuration < 0
-                ? originalDuration
-                : Math.max(
-                        0,
-                        originalDuration
-                                - (int) Math.max(
-                                        0L,
-                                        user.level().getGameTime()
-                                                - activatedAt));
-        if (remaining != 0) {
-            user.addEffect(new MobEffectInstance(
-                    displacedInvisibility.getEffect(),
-                    remaining,
-                    displacedInvisibility.getAmplifier(),
-                    displacedInvisibility.isAmbient(),
-                    displacedInvisibility.isVisible(),
-                    displacedInvisibility.showIcon()));
-        }
-        displacedInvisibility = null;
+        displacedInvisibility = List.of();
     }
 
     private boolean ownsCurrentEffect(LivingEntity user) {
@@ -229,12 +238,17 @@ public final class MetallicaInvisibilityState {
     }
 
     private void protectVampireFromSun(LivingEntity user) {
-        if (!user.hasEffect(
-                ModStatusEffects.VAMPIRE_SUN_BURN)) {
+        boolean burning = user.hasEffect(ModStatusEffects.VAMPIRE_SUN_BURN);
+        sunProtection |= burning;
+        if (!sunProtection) {
             return;
         }
-        if (!user.hasEffect(
-                ModStatusEffects.SUN_RESISTANCE)) {
+        // The first burn grants protection. Keep it up without waiting for another hit.
+        MobEffectInstance resistance = user.getEffect(ModStatusEffects.SUN_RESISTANCE);
+        if (resistance != null && !hasOwnedSignature(resistance)) {
+            addedSunResistance = false;
+        }
+        if (resistance == null || (addedSunResistance && resistance.getDuration() <= REFRESH_THRESHOLD_TICKS)) {
             user.addEffect(new MobEffectInstance(
                     ModStatusEffects.SUN_RESISTANCE,
                     REFRESH_DURATION_TICKS,
@@ -242,9 +256,11 @@ public final class MetallicaInvisibilityState {
                     false,
                     false,
                     false));
-            addedSunResistance = true;
+            addedSunResistance = hasOwnedSignature(user.getEffect(ModStatusEffects.SUN_RESISTANCE));
         }
-        user.removeEffect(ModStatusEffects.VAMPIRE_SUN_BURN);
+        if (burning) {
+            user.removeEffect(ModStatusEffects.VAMPIRE_SUN_BURN);
+        }
     }
 
     private static void sync(LivingEntity user) {

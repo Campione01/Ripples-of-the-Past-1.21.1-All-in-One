@@ -1,0 +1,21 @@
+{
+  "parent": "rotp_maid_in_heaven:whitesnake",
+  "display": {
+    "icon": {
+      "id": "jojo_ripples:stand_disc"
+    },
+    "title": {
+      "translate": "advancements.rotp_maid_in_heaven.first_extract.title"
+    },
+    "description": {
+      "translate": "advancements.rotp_maid_in_heaven.first_extract.description"
+    },
+    "frame": "task",
+    "hidden": false
+  },
+  "criteria": {
+    "earned": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

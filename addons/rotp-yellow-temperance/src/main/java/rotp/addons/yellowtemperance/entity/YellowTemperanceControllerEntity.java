@@ -1,7 +1,9 @@
 package rotp.addons.yellowtemperance.entity;
 
+import com.mojang.authlib.GameProfile;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
 import rotp.core.powersystem.standpower.StandPower;
@@ -50,6 +52,7 @@ public final class YellowTemperanceControllerEntity
                     EntityDataSerializers.BOOLEAN);
 
     private DisguiseMode pendingMode = DisguiseMode.NONE;
+    private long selectionGeneration;
     private long selectionExpiresAt = Long.MIN_VALUE;
     private long lastRequestAt = Long.MIN_VALUE;
     private boolean dollPreferenceApplied;
@@ -61,6 +64,11 @@ public final class YellowTemperanceControllerEntity
         noPhysics = true;
         setNoGravity(true);
         setInvisible(true);
+    }
+
+    @Override
+    public boolean canHoldItems() {
+        return false;
     }
 
     @Override
@@ -152,6 +160,7 @@ public final class YellowTemperanceControllerEntity
         if (mode != DisguiseMode.STAND) {
             clearDisguise();
         }
+        selectionGeneration++;
         pendingMode = mode;
         selectionExpiresAt =
                 level().getGameTime() + SELECTION_WINDOW_TICKS;
@@ -207,20 +216,31 @@ public final class YellowTemperanceControllerEntity
     }
 
     public void applyPlayerDisguise(Player target) {
+        if (target != null) {
+            applyPlayerProfile(target.getGameProfile(), target.getGameProfile().getName());
+        }
+    }
+
+    // A later picker can be waiting for the same mode on this very controller.
+    public Consumer<GameProfile> profileReceiver(String typedName) {
+        long generation = selectionGeneration;
+        return profile -> {
+            if (generation == selectionGeneration && !isRemoved()) {
+                applyPlayerProfile(profile, typedName);
+            }
+        };
+    }
+
+    public void applyPlayerProfile(GameProfile profile, String typedName) {
         if (level().isClientSide()
-                || target == null
                 || !canAcceptSelection(
                         DisguiseMode.PLAYER,
                         level().getGameTime())) {
             return;
         }
-        putState(state().withUserDisguise(
-                DisguiseMode.PLAYER,
-                Optional.empty(),
-                Optional.of(target.getUUID()),
-                target.getGameProfile().getName()));
+        putState(state().withPlayer(profile, typedName, getUser().getData(YellowTemperanceAddon.SEARCH_HELPER)));
         refreshUserDisplayName(); // chat shows the disguise name
-        applyScale(target.getType().getDimensions());
+        applyScale(EntityType.PLAYER.getDimensions());
         cancelSelection();
     }
 

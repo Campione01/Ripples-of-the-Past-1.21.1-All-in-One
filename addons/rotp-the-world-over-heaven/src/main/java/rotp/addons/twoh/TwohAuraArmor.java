@@ -1,5 +1,7 @@
 package rotp.addons.twoh;
 
+import static rotp.core.api.entity.LivingRevivalKind.LETHAL_DAMAGE_RESCUE;
+
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -16,6 +18,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.addons.twoh.net.AuraArmorPayload;
 import rotp.addons.twoh.realm.RealmHomeField;
 import rotp.core.api.damage.DefencePiercing;
+import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -31,6 +34,9 @@ final class TwohAuraArmor {
     }
 
     static void protect(LivingIncomingDamageEvent event) {
+        if (LivingRevivalBlockers.isBlocked(event.getEntity(), LETHAL_DAMAGE_RESCUE)) {
+            return;
+        }
         if (TwohInviolability.protect(event)) {
             return;
         }
@@ -38,6 +44,8 @@ final class TwohAuraArmor {
         var source = event.getSource();
         if (!(target.level() instanceof ServerLevel level) || source instanceof StandLinkDamageSource
                 || source.is(DamageTypes.FELL_OUT_OF_WORLD) || source.is(DamageTypes.GENERIC_KILL)
+                // SunWeakness applies the burn only if its environmental UV damage lands.
+                || source.is(ModDamageTypes.ULTRAVIOLET) && source.getDirectEntity() == null
                 || TwohCommandDamage.during()
                 || source.is(TwohSoulEnergy.OVERWRITE_DAMAGE) || source.is(TwohSoulEnergy.ERASE_DAMAGE)
                 || source.is(rotp.addons.twoh.overwrite.ValueOverwrites.HARM_DAMAGE)
@@ -53,14 +61,14 @@ final class TwohAuraArmor {
         if (stand == null || !stand.isAlive() || target != user && stand != target) {
             return;
         }
-        if (user instanceof net.minecraft.server.level.ServerPlayer player && BlackHoleAbility.charging(player)) {
+        if (user instanceof net.minecraft.server.level.ServerPlayer player
+                && (BlackHoleAbility.charging(player) || TwohOverwriteCharges.changingWorld(player))) {
             return;
         }
         var action = stand.getCurStandAction();
         if (action != null && action.ability instanceof rotp.core.powersystem.ability.Ability current) {
             String ability = current.getAbilityId().nameInMoveset();
-            if (ability.equals("reality_overwrite") || ability.equals("over_heaven")
-                    || ability.equals("lightning_strike")) {
+            if (ability.equals("over_heaven") || ability.equals("lightning_strike")) {
                 return;
             }
         }

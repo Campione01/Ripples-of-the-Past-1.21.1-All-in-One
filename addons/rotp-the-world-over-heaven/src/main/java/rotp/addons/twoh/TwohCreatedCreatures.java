@@ -18,6 +18,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import rotp.core.api.history.HistoryPreservation;
 
 /** Counts creatures created by each author, including creatures in unloaded chunks. */
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID)
@@ -29,6 +30,11 @@ public final class TwohCreatedCreatures extends SavedData {
     private final Map<UUID, UUID> authorsByCreature = new HashMap<>();
 
     private TwohCreatedCreatures() {}
+
+    /** A creature stands as created when others take the world back, so it goes on counting. */
+    static void registerForHistory() {
+        HistoryPreservation.keepWorldData(NAME);
+    }
 
     static boolean atLimit(ServerPlayer author) {
         int limit = TwohConfig.value(TwohConfig.MAX_CREATED_ENTITIES_PER_AUTHOR);

@@ -10,10 +10,20 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
+import org.slf4j.Logger;
+
+import com.mojang.logging.LogUtils;
+
+import rotp.core.api.history.BlockCopy;
+import rotp.core.api.history.CopyWay;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.util.functions.JojoModUtil;
+import rotp.core.util.mod.LogOnce;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 import rotp.addons.stickyfingers.StickyFingersAddon;
@@ -34,16 +44,17 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 public final class ZipperLeaseData extends SavedData {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final String FILE_NAME =
             "rotp_stfn-zipper-leases";
     private static final String ACTIVE_TAG = "Active";
@@ -60,6 +71,10 @@ public final class ZipperLeaseData extends SavedData {
                             "crazy_d_cannot_restore"));
     private static final int BLOCK_UPDATE_FLAGS =
             Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS;
+    // 1.16 left the block standing, so nothing beside it looked again: a
+    // flower or the other part of something stays until the block is back.
+    private static final int ZIPPER_UPDATE_FLAGS =
+            BLOCK_UPDATE_FLAGS | Block.UPDATE_KNOWN_SHAPE;
     private static final SavedData.Factory<ZipperLeaseData> FACTORY =
             new SavedData.Factory<>(
                     ZipperLeaseData::new,
@@ -72,6 +87,13 @@ public final class ZipperLeaseData extends SavedData {
             new ArrayDeque<>();
     private final Set<Long> chunksQueuedForReconciliation =
             new HashSet<>();
+    // Active leases this version cannot read, written back as they were: each holds a block that is not back yet.
+    private final List<CompoundTag> unreadable = new ArrayList<>();
+    // Blocks that hold more than their saved data says, with the block entity itself. A restart leaves the saved data.
+    private final Map<UUID, BlockCopy> taken = new HashMap<>();
+    // The zipper that gives way to its own block just now.
+    @Nullable
+    private BlockPos returning;
     private boolean recoverySweepRequired;
 
     public enum UseResult {
@@ -100,10 +122,20 @@ public final class ZipperLeaseData extends SavedData {
     public static ZipperLeaseData load(
             CompoundTag tag, HolderLookup.Provider registries) {
         ZipperLeaseData data = new ZipperLeaseData();
-        readRecords(tag.getList(ACTIVE_TAG, Tag.TAG_COMPOUND))
-                .forEach(data::loadActive);
-        readRecords(tag.getList(HISTORY_TAG, Tag.TAG_COMPOUND))
-                .forEach(data::appendHistory);
+        readRecords(tag.getList(ACTIVE_TAG, Tag.TAG_COMPOUND),
+                data::loadActive,
+                (record, cause) -> {
+                    data.unreadable.add(record.copy());
+                    LogOnce.error(LOGGER, record,
+                            "A saved zipper cannot be read, so the block it covers does not come back. "
+                                    + "The record is kept as it is: {}",
+                            record, cause);
+                });
+        readRecords(tag.getList(HISTORY_TAG, Tag.TAG_COMPOUND),
+                data::appendHistory,
+                (record, cause) -> LogOnce.warn(LOGGER, null,
+                        "Closed zippers that cannot be read leave the history, first {}",
+                        record, cause));
         data.recoverySweepRequired = !data.activeById.isEmpty();
         return data;
     }
@@ -117,6 +149,7 @@ public final class ZipperLeaseData extends SavedData {
                         record -> record.leaseId().toString()))
                 .map(ZipperLeaseRecord::toNbt)
                 .forEach(active::add);
+        unreadable.forEach(record -> active.add(record.copy()));
         tag.put(ACTIVE_TAG, active);
 
         ListTag audit = new ListTag();
@@ -283,21 +316,36 @@ public final class ZipperLeaseData extends SavedData {
         }
     }
 
+    /**
+     * A zipper gave way to something that is not its own block: that block is given up, and what was in it lies there.
+     *
+     * @param blockEntity null if somebody took it out before the block: then what was in it is with them
+     */
     public void onZipperRemoved(
             ServerLevel level,
             BlockPos position,
             @Nullable StickyFingersZipperBlockEntity blockEntity) {
+        if (position.equals(returning)) {
+            return;
+        }
         ZipperLeaseRecord record = getAt(position);
-        if (record == null || record.isPendingRestore()) {
+        if (record != null) {
+            finalizeWithoutOverwrite(requestClose(
+                    record,
+                    ZipperCloseReason.BLOCK_REPLACED,
+                    level.getGameTime()));
+        }
+        if (blockEntity == null) {
             return;
         }
-        if (blockEntity != null && !blockEntity.matches(record)) {
-            return;
+        ZipperLeaseRecord held = blockEntity.toRecoveryRecord(
+                level.dimension().location(), level.getGameTime());
+        if (held == null) {
+            held = record;
         }
-        finalizeWithoutOverwrite(requestClose(
-                record,
-                ZipperCloseReason.BLOCK_REPLACED,
-                level.getGameTime()));
+        if (held != null) {
+            ZippedBlock.layContents(level, copyOf(level, held));
+        }
     }
 
     public int activeCount() {
@@ -361,7 +409,7 @@ public final class ZipperLeaseData extends SavedData {
                 position,
                 state.setValue(
                         StickyFingersZipperBlock.OPEN, opening),
-                BLOCK_UPDATE_FLAGS);
+                ZIPPER_UPDATE_FLAGS);
         if (!changed) {
             putActive(record);
             return UseResult.REJECTED;
@@ -383,21 +431,16 @@ public final class ZipperLeaseData extends SavedData {
             BlockHitResult hitResult,
             BlockState originalState) {
         ServerLevel level = owner.serverLevel();
-        if (!canCreate(owner, position, originalState)
+        Direction facing = hitResult.getDirection();
+        if (!canCreate(owner, position, originalState, facing)
                 || leasesOwnedBy(owner.getUUID())
-                        >= StickyFingersPhase1Spec.MAX_ZIPPER_LEASES) {
-            return UseResult.REJECTED;
-        }
-
-        CompoundTag blockEntityTag =
-                snapshotBlockEntity(level, position, originalState);
-        if (blockEntityTag == null) {
+                        >= StickyFingersPhase1Spec.MAX_ZIPPER_LEASES
+                || ZippedBlock.copy(level, position) == null) {
             return UseResult.REJECTED;
         }
 
         // 1.16 holdTick/placeZippers: a wall one or two blocks thick with
         // a free cell behind it is zipped on both of its faces.
-        Direction facing = hitResult.getDirection();
         Direction away = facing.getOpposite();
         BlockPos behind = position.relative(away);
         boolean through = false;
@@ -406,18 +449,13 @@ public final class ZipperLeaseData extends SavedData {
             through = originalState.isFaceSturdy(level, position, away);
         } else if (isOpenSpace(level, behind.relative(away))) {
             BlockState backState = level.getBlockState(behind);
-            CompoundTag backTag =
-                    backState.isFaceSturdy(level, behind, away)
-                            && leasesOwnedBy(owner.getUUID()) + 2
-                                    <= StickyFingersPhase1Spec
-                                            .MAX_ZIPPER_LEASES
-                            && canCreate(owner, behind, backState)
-                            ? snapshotBlockEntity(
-                                    level, behind, backState)
-                            : null;
-            if (backTag != null) {
+            if (backState.isFaceSturdy(level, behind, away)
+                    && leasesOwnedBy(owner.getUUID()) + 2
+                            <= StickyFingersPhase1Spec
+                                    .MAX_ZIPPER_LEASES
+                    && canCreate(owner, behind, backState, away)) {
                 linked = placeZipper(
-                        level, owner, behind, backState, backTag,
+                        level, owner, behind, backState,
                         away, false, position);
             }
         }
@@ -430,7 +468,7 @@ public final class ZipperLeaseData extends SavedData {
                 && !isDonorPair(level, position, originalState, facing);
 
         ZipperLeaseRecord record = placeZipper(
-                level, owner, position, originalState, blockEntityTag,
+                level, owner, position, originalState,
                 facing, through,
                 linked != null ? linked.position() : null);
         if (record == null) {
@@ -486,16 +524,10 @@ public final class ZipperLeaseData extends SavedData {
         BlockState state = level.getBlockState(second);
         if (leasesOwnedBy(owner.getUUID())
                         >= StickyFingersPhase1Spec.MAX_ZIPPER_LEASES
-                || !canCreate(owner, second, state)) {
+                || !canCreate(owner, second, state, exit)) {
             return;
         }
-        CompoundTag blockEntityTag =
-                snapshotBlockEntity(level, second, state);
-        if (blockEntityTag != null) {
-            placeZipper(
-                    level, owner, second, state, blockEntityTag,
-                    exit, false, null);
-        }
+        placeZipper(level, owner, second, state, exit, false, null);
     }
 
     @Nullable
@@ -504,10 +536,19 @@ public final class ZipperLeaseData extends SavedData {
             ServerPlayer owner,
             BlockPos position,
             BlockState originalState,
-            CompoundTag blockEntityTag,
             Direction facing,
             boolean through,
             @Nullable BlockPos linkedPosition) {
+        if (originalState.hasBlockEntity()) {
+            ZippedBlock.closeMenusNear(level, position);
+        }
+        BlockCopy copy = ZippedBlock.copy(level, position);
+        // The zipper on the block behind it may have changed it.
+        if (copy == null
+                || originalState.hasBlockEntity()
+                        && copy.state() != originalState) {
+            return null;
+        }
         long createdAt = level.getGameTime();
         ZipperLeaseRecord record = new ZipperLeaseRecord(
                 UUID.randomUUID(),
@@ -518,12 +559,19 @@ public final class ZipperLeaseData extends SavedData {
                 StickyFingersPhase1Spec.ZIPPER_NO_EXPIRY,
                 false,
                 NbtUtils.writeBlockState(originalState),
-                blockEntityTag.isEmpty() ? null : blockEntityTag,
+                copy.data(),
                 null,
                 0L,
                 linkedPosition);
         putActive(record);
+        if (copy.way() != CopyWay.WHOLE) {
+            taken.put(record.leaseId(), copy);
+        }
         setDirty();
+        if (copy.data() != null) {
+            // Else the block spills what the lease holds.
+            level.removeBlockEntity(position);
+        }
 
         BlockState zipperState =
                 StickyFingersAddon.STICKY_FINGERS_ZIPPER
@@ -537,9 +585,14 @@ public final class ZipperLeaseData extends SavedData {
                                 false)
                         .setValue(
                                 StickyFingersZipperBlock.THROUGH,
-                                through);
+                                through)
+                        .setValue(
+                                StickyFingersZipperBlock.WATERLOGGED,
+                                StickyFingersZipperBlock.holdsWater(
+                                        originalState));
         if (!level.setBlock(
-                position, zipperState, BLOCK_UPDATE_FLAGS)) {
+                position, zipperState, ZIPPER_UPDATE_FLAGS)) {
+            ZippedBlock.giveContentsBack(level, copy);
             removeActive(record);
             setDirty();
             return null;
@@ -555,33 +608,8 @@ public final class ZipperLeaseData extends SavedData {
         return record;
     }
 
-    // The full NBT of a safe block entity, an empty tag for a block
-    // without one, null when the block cannot be leased.
-    @Nullable
-    private static CompoundTag snapshotBlockEntity(
-            ServerLevel level, BlockPos position, BlockState state) {
-        BlockEntity blockEntity = level.getBlockEntity(position);
-        if (blockEntity == null) {
-            return state.hasBlockEntity() ? null : new CompoundTag();
-        }
-        if (!isSafeBlockEntity(blockEntity)) {
-            return null;
-        }
-        CompoundTag tag = blockEntity.saveWithFullMetadata(
-                level.registryAccess());
-        BlockEntity decoded = BlockEntity.loadStatic(
-                position,
-                state,
-                tag.copy(),
-                level.registryAccess());
-        return decoded != null
-                && decoded.getType() == blockEntity.getType()
-                ? tag
-                : null;
-    }
-
     // 1.16 ZipperUtil.isBlockFree: free space that holds no zipper.
-    private static boolean isOpenSpace(
+    static boolean isOpenSpace(
             ServerLevel level, BlockPos cell) {
         return ZipperInGround.isBlockFree(level, cell)
                 && !ZipperInGround.isZipperFront(level, cell);
@@ -647,7 +675,7 @@ public final class ZipperLeaseData extends SavedData {
             level.setBlock(
                     position,
                     state.setValue(StickyFingersZipperBlock.OPEN, open),
-                    BLOCK_UPDATE_FLAGS);
+                    ZIPPER_UPDATE_FLAGS);
         }
         ZipperLeaseRecord record = getAt(position);
         if (record != null
@@ -689,19 +717,19 @@ public final class ZipperLeaseData extends SavedData {
     private boolean canCreate(
             ServerPlayer owner,
             BlockPos position,
-            BlockState state) {
+            BlockState state,
+            Direction side) {
         ServerLevel level = owner.serverLevel();
         return StickyFingersAddon.isStickyFingersActive(owner)
                 && level.getWorldBorder().isWithinBounds(position)
                 && getAt(position) == null
                 && !state.isAir()
-                && state.getFluidState().isEmpty()
+                && (state.getFluidState().isEmpty()
+                        || StickyFingersZipperBlock.holdsWater(state))
                 && state.getDestroySpeed(level, position) >= 0.0F
                 && !state.is(CANNOT_RESTORE)
-                && (state.isCollisionShapeFullBlock(
-                                level, position)
-                        || isSafeBlockEntity(
-                                level.getBlockEntity(position)))
+                && ZippedBlock.carriesZipper(
+                        level, position, state, side)
                 && JojoModUtil.breakingBlocksEnabled(level)
                 && JojoModUtil.canEntityDestroy(
                         level, position, state, owner);
@@ -738,6 +766,7 @@ public final class ZipperLeaseData extends SavedData {
                     gameTime);
         }
         if (owner.distanceToSqr(Vec3.atCenterOf(record.position()))
+                / Mth.square(StandUserSize.stand(owner).rangeScale())
                 > StickyFingersPhase1Spec.MAX_ZIPPER_OWNER_DISTANCE_SQR) {
             return requestClose(
                     record,
@@ -749,19 +778,6 @@ public final class ZipperLeaseData extends SavedData {
         }
 
         BlockState current = level.getBlockState(record.position());
-        BlockState original = readOriginalState(level, record);
-        if (current.equals(original)) {
-            ZipperLeaseRecord closing = requestClose(
-                    record,
-                    ZipperCloseReason.BLOCK_REPLACED,
-                    gameTime);
-            if (restoreOriginalBlockEntity(
-                    level, closing, original)) {
-                finalizeRestored(closing, false, level);
-                return null;
-            }
-            return closing;
-        }
         if (!current.is(
                 StickyFingersAddon.STICKY_FINGERS_ZIPPER.get())) {
             finalizeWithoutOverwrite(requestClose(
@@ -788,7 +804,7 @@ public final class ZipperLeaseData extends SavedData {
                     current.setValue(
                             StickyFingersZipperBlock.OPEN,
                             record.open()),
-                    BLOCK_UPDATE_FLAGS);
+                    ZIPPER_UPDATE_FLAGS);
         }
         return record;
     }
@@ -817,6 +833,7 @@ public final class ZipperLeaseData extends SavedData {
                                 StickyFingersAddon
                                         .STICKY_FINGERS_ZIPPER
                                         .get())
+                                && !holdsAnotherLease(level, record)
                                 ? ZipperRestorationPolicy.ObservedState
                                         .OWNED_ZIPPER
                                 : ZipperRestorationPolicy.ObservedState
@@ -824,25 +841,12 @@ public final class ZipperLeaseData extends SavedData {
         return switch (
                 ZipperRestorationPolicy.decideLoaded(
                         observedState)) {
-            case RESTORE_BLOCK_ENTITY -> {
-                if (!restoreOriginalBlockEntity(
-                        level, record, original)) {
-                    yield false;
-                }
-                finalizeRestored(record, playSound, level);
-                yield true;
-            }
             case FINALIZE_WITHOUT_OVERWRITE -> {
                 finalizeWithoutOverwrite(record);
                 yield false;
             }
             case RESTORE_SNAPSHOT -> {
-                if (!level.setBlock(
-                                record.position(),
-                                original,
-                                BLOCK_UPDATE_FLAGS)
-                        || !restoreOriginalBlockEntity(
-                                level, record, original)) {
+                if (!putBack(level, record, original)) {
                     yield false;
                 }
                 finalizeRestored(record, playSound, level);
@@ -851,41 +855,45 @@ public final class ZipperLeaseData extends SavedData {
         };
     }
 
-    private boolean restoreOriginalBlockEntity(
+    // A rewind can bring back an older zipper, with the block that one took. What this lease holds is no more then.
+    private static boolean holdsAnotherLease(
+            ServerLevel level, ZipperLeaseRecord record) {
+        if (!(level.getBlockEntity(record.position())
+                instanceof StickyFingersZipperBlockEntity zipper)) {
+            return false;
+        }
+        ZipperLeaseRecord held = zipper.toRecoveryRecord(
+                level.dimension().location(), level.getGameTime());
+        return held != null
+                && !held.leaseId().equals(record.leaseId());
+    }
+
+    private boolean putBack(
             ServerLevel level,
             ZipperLeaseRecord record,
-            BlockState originalState) {
-        CompoundTag blockEntityTag = record.originalBlockEntity();
-        BlockEntity restored =
-                level.getBlockEntity(record.position());
-        if (blockEntityTag == null) {
-            return restored == null;
-        }
-        if (restored == null) {
-            return false;
-        }
-        BlockEntity decoded = BlockEntity.loadStatic(
-                record.position(),
-                originalState,
-                blockEntityTag.copy(),
-                level.registryAccess());
-        if (decoded == null
-                || decoded.getType() != restored.getType()) {
-            return false;
-        }
+            BlockState original) {
+        returning = record.position();
         try {
-            restored.loadWithComponents(
-                    blockEntityTag, level.registryAccess());
-            restored.setChanged();
-            level.sendBlockUpdated(
-                    record.position(),
-                    originalState,
-                    originalState,
-                    Block.UPDATE_CLIENTS);
-            return true;
-        } catch (RuntimeException exception) {
-            return false;
+            if (!level.setBlock(
+                    record.position(), original, BLOCK_UPDATE_FLAGS)) {
+                return false;
+            }
         }
+        finally {
+            returning = null;
+        }
+        BlockCopy copy = taken.get(record.leaseId());
+        ZippedBlock.giveContentsBack(level,
+                copy != null ? copy : copyOf(level, record));
+        return true;
+    }
+
+    private static BlockCopy copyOf(
+            ServerLevel level, ZipperLeaseRecord record) {
+        return BlockCopy.of(
+                record.position(),
+                readOriginalState(level, record),
+                record.originalBlockEntity());
     }
 
     private void rollbackCreation(
@@ -968,6 +976,7 @@ public final class ZipperLeaseData extends SavedData {
         activeById.remove(record.leaseId());
         activeByPosition.remove(
                 record.position().asLong(), record.leaseId());
+        taken.remove(record.leaseId());
     }
 
     private void loadActive(ZipperLeaseRecord record) {
@@ -990,7 +999,7 @@ public final class ZipperLeaseData extends SavedData {
         if (!record.isPendingRestore()) {
             return;
         }
-        history.addLast(record);
+        history.addLast(record.withoutContents());
         while (history.size() > MAX_HISTORY) {
             history.removeFirst();
         }
@@ -1010,20 +1019,22 @@ public final class ZipperLeaseData extends SavedData {
         return count;
     }
 
-    private static List<ZipperLeaseRecord> readRecords(
-            ListTag records) {
-        List<ZipperLeaseRecord> decoded = new ArrayList<>();
-        for (Tag element : records) {
-            if (!(element instanceof CompoundTag recordTag)) {
+    private static void readRecords(
+            ListTag records,
+            Consumer<ZipperLeaseRecord> read,
+            BiConsumer<CompoundTag, IllegalArgumentException> failed) {
+        for (int i = 0; i < records.size(); i++) {
+            CompoundTag recordTag = records.getCompound(i);
+            ZipperLeaseRecord record;
+            try {
+                record = ZipperLeaseRecord.fromNbt(recordTag);
+            }
+            catch (IllegalArgumentException cause) {
+                failed.accept(recordTag, cause);
                 continue;
             }
-            ZipperLeaseRecord record =
-                    ZipperLeaseRecord.fromNbt(recordTag);
-            if (record != null) {
-                decoded.add(record);
-            }
+            read.accept(record);
         }
-        return decoded;
     }
 
     private static BlockState readOriginalState(
@@ -1032,18 +1043,6 @@ public final class ZipperLeaseData extends SavedData {
                 level.registryAccess()
                         .lookupOrThrow(Registries.BLOCK),
                 record.originalState());
-    }
-
-    private static boolean isSafeBlockEntity(
-            @Nullable BlockEntity blockEntity) {
-        if (blockEntity == null) {
-            return false;
-        }
-        BlockEntityType<?> type = blockEntity.getType();
-        return type == BlockEntityType.SIGN
-                || type == BlockEntityType.HANGING_SIGN
-                || type == BlockEntityType.BANNER
-                || type == BlockEntityType.SKULL;
     }
 
     private static boolean isLoaded(

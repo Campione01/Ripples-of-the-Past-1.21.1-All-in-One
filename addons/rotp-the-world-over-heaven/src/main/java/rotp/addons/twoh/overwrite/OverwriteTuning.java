@@ -1,36 +1,43 @@
 package rotp.addons.twoh.overwrite;
 
+import java.util.Set;
+
+import org.slf4j.Logger;
+
 import com.google.gson.FieldNamingPolicy;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.mojang.logging.LogUtils;
 
 /** Numbers shared by the server and the price preview. Config multipliers are supplied by the caller. */
 public record OverwriteTuning(
         Living living, Block block, Erase erase, Form form, Item item, Vital vital, Restore restore,
-        Negation negation, Charge charge, Charge worldCharge, World world, Scarcity scarcity, Income income,
-        Revive revive, BlackHole blackHole, int overHeavenChargeTicks
+        Negation negation, World world, Scarcity scarcity, Income income, Revive revive, BlackHole blackHole,
+        int overHeavenChargeTicks
 ) {
     private static final Gson GSON = new GsonBuilder()
             .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
             .create();
+    private static final Logger LOGGER = LogUtils.getLogger();
+    /** Fields of earlier versions, which a data pack may still carry. */
+    private static final Set<String> RETIRED = Set.of("charge", "world_charge", "world.realm_charge_ticks",
+            "income.reduced_factor", "vital.revive_base");
 
     public static final OverwriteTuning DEFAULT = new OverwriteTuning(
             new Living(8, 6, 4, 2, 1.5, 1, 1, 20, 0.5, 2),
             new Block(0.5, 4, 0.5, 13, 1.25),
-            new Erase(60, 8, 0.25, 0.75, 4, 10, 5),
+            new Erase(90, 30, 0.25, 0.75, 4, 10, 5),
             new Form(4, 1, 1.5, 2, 2, 3, 1),
-            new Item(1, 1.5, 2.5, 4, 5, 0.05, 100, 20, 8, 20, 2),
-            new Vital(5, 50),
+            new Item(1, 1.5, 2.5, 4, 5, 0.02, 250, 20, 8, 20, 2),
+            new Vital(5),
             new Restore(0, 0),
             new Negation(10, 50, 8, 2, 5, 1, 10, 2, 1.5),
-            new Charge(20, 3, 20, 160),
-            new Charge(60, 3, 60, 400),
-            new World(0.25, 1, 4, 16, 40, 2, 10, 0.2, 600, 60),
+            new World(0.25, 1, 4, 16, 40, 2, 10, 0.2, 600),
             new Scarcity(1, 1000, 12, 2, 300, 4, 4, 500, 1, 2, 4, 8, 5, 11, 200, 100, 3, 5, 20, 4, 25, 10, 3, 0.5, 32),
-            new Income(1, 16, 24, 0, 20, 40, 40, 100, 0.25, 1.5, 0.25),
+            new Income(1, 16, 24, 0, 20, 40, 40, 100, 0.25, 1.5),
             new Revive(0.5, 262144, 6000),
             new BlackHole(0.02, 0.16, 2, 0.5, 0.25, 1, 1, 2, Integer.MAX_VALUE, 6, 6, 5, 30, 1.2),
             60);
@@ -52,6 +59,10 @@ public record OverwriteTuning(
             String field = path + entry.getKey();
             JsonElement value = entry.getValue();
             JsonElement expected = values.get(entry.getKey());
+            if (expected == null && RETIRED.contains(field)) {
+                LOGGER.warn("Overwrite tuning field {} is not used any more and was ignored", field);
+                continue;
+            }
             if (expected == null) {
                 throw new IllegalArgumentException("Unknown tuning field " + field);
             }
@@ -89,11 +100,8 @@ public record OverwriteTuning(
         positive("block.hardness_divisor", block.hardnessDivisor);
         range("block.hardness", block.hardnessMin, block.hardnessMax);
         positive("negation.field_radius_reference", negation.fieldRadiusReference);
-        range("charge.ticks", charge.minTicks, charge.maxTicks);
-        range("world_charge.ticks", worldCharge.minTicks, worldCharge.maxTicks);
         positive("world.universe_divisor", world.universeDivisor);
         positive("world.seconds_divisor", world.secondsDivisor);
-        positive("world.realm_charge_ticks", world.realmChargeTicks);
         range("scarcity", scarcity.minimum, scarcity.maximum);
         range("scarcity.ore", scarcity.oreMin, scarcity.oreMax);
         range("scarcity.loot", scarcity.lootMin, scarcity.lootMax);
@@ -151,7 +159,7 @@ public record OverwriteTuning(
     ) {}
 
     public record Vital(
-            double restoreFullExtra, double reviveBase
+            double restoreFullExtra
     ) {}
 
     public record Restore(
@@ -164,14 +172,9 @@ public record OverwriteTuning(
             double standAttackerFactor
     ) {}
 
-    public record Charge(
-            int baseTicks, double sqrtFactor, int minTicks, int maxTicks
-    ) {}
-
     public record World(
             double radius16, double radius32, double radius64, double radius128, double dimension,
-            double universeDivisor, double inscribed, double opening, double secondsDivisor,
-            int realmChargeTicks
+            double universeDivisor, double inscribed, double opening, double secondsDivisor
     ) {}
 
     public record Scarcity(
@@ -187,7 +190,7 @@ public record OverwriteTuning(
     public record Income(
             long otherFloor, long humanoidFloor, long sinnerFloor, long constructFloor,
             double healthReference, double armorDivisor, double attackDivisor, double standPowerDivisor,
-            double resolvePerLevel, double overwriteFactor, double reducedFactor
+            double resolvePerLevel, double overwriteFactor
     ) {}
 
     public record Revive(

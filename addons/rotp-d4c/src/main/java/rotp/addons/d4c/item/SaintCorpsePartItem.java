@@ -5,9 +5,12 @@ import java.util.List;
 import rotp.addons.d4c.D4CConfig;
 import rotp.addons.d4c.D4CCorpseEvents;
 import rotp.addons.d4c.D4CSaintCorpse;
+import rotp.addons.d4c.D4CNpcCustody;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
@@ -20,8 +23,8 @@ import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 
 public final class SaintCorpsePartItem extends SaintCorpseItem {
-    private static final String CURIOS_HINT =
-            "item.rotp_d4c.saint_corpse.curios_hint";
+    private static final String ABSORB_HINT =
+            "item.rotp_d4c.saint_corpse.absorb_hint";
     private static final String GENERAL =
             "item.rotp_d4c.saint_corpse.tooltip.general";
 
@@ -49,18 +52,22 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
         }
     }
 
-    // 1.16 ab.addInformation: curios hint, flavour lines, effect, general
     public static void appendCorpseTooltip(
             String itemKey, List<Component> tooltip) {
         boolean complete = itemKey.endsWith(".complete_saint_corpse");
         String prefix = itemKey + ".tooltip.";
         tooltip.add(Component.empty());
-        addRows(tooltip, CURIOS_HINT, ChatFormatting.AQUA);
+        addRows(tooltip, ABSORB_HINT, ChatFormatting.AQUA);
+        if (complete) {
+            tooltip.add(Component.translatable("item.rotp_d4c.complete_saint_corpse.tooltip.love_train",
+                    Component.translatable("rotp_d4c.ability.love_train")).withStyle(ChatFormatting.GOLD));
+        }
         tooltip.add(Component.empty());
         addRows(tooltip, prefix + "line1", ChatFormatting.GOLD);
         addRows(tooltip, prefix + "line2", ChatFormatting.YELLOW);
         addRows(tooltip, prefix + "line3", complete
                 ? ChatFormatting.LIGHT_PURPLE : ChatFormatting.GRAY);
+        addRows(tooltip, prefix + "separate", ChatFormatting.GRAY);
         if (complete) {
             addRows(tooltip, prefix + "line4", ChatFormatting.AQUA);
         }
@@ -70,7 +77,6 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
                 ChatFormatting.DARK_PURPLE, ChatFormatting.ITALIC);
     }
 
-    // R773 absorption: sneak and hold use; a plain use stays Curios's equip-from-use
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         return startAbsorbing(player, hand);
@@ -93,23 +99,30 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
 
     public static InteractionResultHolder<ItemStack> startAbsorbing(Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
-        if (!player.isShiftKeyDown()) {
-            return InteractionResultHolder.pass(stack);
-        }
         player.startUsingItem(hand);
         return InteractionResultHolder.consume(stack);
     }
 
     public static ItemStack finishAbsorbing(ItemStack stack, LivingEntity entity) {
-        return entity instanceof ServerPlayer player ? D4CCorpseEvents.absorb(player, stack) : stack;
+        if (entity instanceof ServerPlayer player) return D4CCorpseEvents.absorb(player, stack);
+        return D4CNpcCustody.absorb(entity, stack) ? ItemStack.EMPTY : stack;
     }
 
-    // one tooltip row per '\n'; effect texts keep the stamina row after one
+    // one tooltip row per '\n'; effect texts keep the stamina row after one; a row without a text is left out
     private static void addRows(
             List<Component> tooltip, String key, ChatFormatting... style) {
-        String text = Component.translatable(key).getString();
+        if (Language.getInstance().has(key)) {
+            addRows(tooltip, Component.translatable(key), style);
+        }
+    }
+
+    static void addRows(
+            List<Component> tooltip,
+            MutableComponent line,
+            ChatFormatting... style) {
+        String text = line.getString();
         if (text.indexOf('\n') < 0) {
-            tooltip.add(Component.translatable(key).withStyle(style));
+            tooltip.add(line.withStyle(style));
             return;
         }
         for (String row : text.split("\n")) {

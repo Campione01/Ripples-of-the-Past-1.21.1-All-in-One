@@ -24,6 +24,7 @@ import rotp.addons.ger.damage.GerDamageTypes;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Sequence;
 import rotp.addons.ger.state.GerInvasion;
+import rotp.addons.ger.state.GerRtzKingCrimson;
 import rotp.addons.ger.state.GerRtzRewindService;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
@@ -38,11 +39,6 @@ import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
-import rotp.core.powersystem.ability.condition.AvailableAbilities;
-import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
-import rotp.core.powersystem.ability.controls.InputMethod;
-import rotp.core.powersystem.ability.input.AbilityInput;
-import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -53,12 +49,11 @@ import rotp.core.subsystems.timestop.TimeStopState;
  * break by the press of Return to Zero (EPITAPH-ARCH 3.7, ruling 36); a creature's erase against a holder, which Requiem
  * does not return to zero (the owner, 2026-12-06: it takes Requiem to him within four chunks, as a player's does); and
  * what King Crimson's passive and Epitaph make of the death loop, which is nothing (the owner, 2026-12-06). Each test
- * has its own batch: a mark and an erase reach other scenes.
+ * has its own batch: a zero and an erase reach other scenes.
  */
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerKingCrimsonHookGameTests {
-    private static final int MARK_CHUNK_RADIUS = GerMeleeGameTestScene.MARK_CHUNK_RADIUS;
     private static final int SETTLE_TICKS = 5;
     private static final int HOLD_TICKS = 8;
     private static final int PATIENCE_TICKS = 12;
@@ -92,7 +87,6 @@ public final class GerKingCrimsonHookGameTests {
         return husk;
     }
 
-    private static final short RTZ_KEY = 409;
     private static final int STOP_ID = 77_301;
 
     /** Epitaph runs no simulation budget here and King Crimson's reflex stays out; every prediction ends with the scene. */
@@ -118,15 +112,7 @@ public final class GerKingCrimsonHookGameTests {
     private static final class Predictions {
         private Predictions() {}
 
-        /** The mark, then a prediction of the other aimed at the holder, which tells him and does not walk him. */
-        static EpitaphSession markAndPredict(GerMeleeGameTestScene scene, Actor holder, Actor foreseer) {
-            ServerPlayer user = holder.user();
-            scene.premise(GerRtzRewindService.setMark(scene.level, user, MARK_CHUNK_RADIUS)
-                            == GerRtzRewindService.Result.SUCCESS,
-                    "the mark is set");
-            return predict(scene, holder, foreseer);
-        }
-
+        /** A prediction of the other aimed at the holder, which tells him and does not walk him. */
         static EpitaphSession predict(GerMeleeGameTestScene scene, Actor holder, Actor foreseer) {
             ServerPlayer user = holder.user();
             EpitaphSession session = EpitaphSessions.predict(foreseer.user(), List.of(user), user);
@@ -179,17 +165,10 @@ public final class GerKingCrimsonHookGameTests {
         }
     }
 
-    // as the server takes a press: the slot's check, then the press
     private static void pressReturnToZero(GerMeleeGameTestScene scene, Actor actor) {
-        Ability base = actor.power().getAbility(GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME);
-        AvailableAbilities moves = actor.power().updateAvailableMoves();
-        moves.update(actor.power(), actor.power().getMoveset());
-        AbilityConditionCheck key = moves.getContextVariationContainer(base);
-        scene.premise(key != null && key.ability == base
-                        && AbilityInput.withConditionCheck(key, actor.user(), InputMethod.CLICK),
+        GerRtzTimeStatesGameTests.releaseReturnToZero(actor);
+        scene.premise(GerRtzTimeStatesGameTests.pressReturnToZero(scene, actor),
                 "the holder's key of Return to Zero takes the press");
-        AbilityInput.keyPress(RTZ_KEY, key.ability, actor.user(), null, InputMethod.CLICK, 0,
-                BufferingState.clickCanBuffer(), key.ability.getAbilityId());
     }
 
     private static boolean pressOver(Actor actor) {
@@ -197,10 +176,20 @@ public final class GerKingCrimsonHookGameTests {
                 && LivingComponentAction.getCurEntityAction(actor.user()) == null;
     }
 
+    private static void blockedPredictionBreak(GameTestHelper helper, Actor holder, String name) {
+        try (var ignored = GerBlockedDimension.block(helper.getLevel())) {
+            helper.assertTrue(!holder.power().getAbility(name).checkConditions(holder.power()).isPositive()
+                            && !GerRtzKingCrimson.canBreakEpitaphPrediction(holder.user())
+                            && !GerRtzKingCrimson.breaksEpitaphPrediction(holder.user())
+                            && EpitaphPredictions.isPredictedPlayer(holder.user()),
+                    "Return to Zero offered or broke Epitaph where zeroing is blocked");
+        }
+    }
+
     /**
      * Ruling 36: a holder under a prediction aimed at him is told of it and not walked; his key press of Return to Zero
-     * breaks it and does nothing else (no rewind, no stamina, no cooldown, the mark kept); the prediction of the other
-     * goes on, and his next press rewinds as always.
+     * breaks it and does nothing else (no zero, no stamina, no cooldown, the skill stays lit); the prediction of the other
+     * goes on, and his next press zeroes as always.
      */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_kc_epitaph_break")
@@ -208,6 +197,7 @@ public final class GerKingCrimsonHookGameTests {
         new Sequence(helper, "kc/epitaph-break", 200) {
             private Actor holder;
             private Actor foreseer;
+            private GerRtzUses uses;
             private EpitaphSession session;
             private float stamina;
             private int pressedAt;
@@ -220,13 +210,16 @@ public final class GerKingCrimsonHookGameTests {
                     case 0 -> {
                         quietEpitaph(scene);
                         holder = scene.actor();
+                        uses = new GerRtzUses(scene, holder);
                         foreseer = scene.standUser(scene.origin.add(0, 0, -3), 0,
                                 KingCrimsonAddon.KING_CRIMSON.get(), true);
-                        scene.onClose(() -> AbilityInput.keyRelease(RTZ_KEY, holder.user()));
                         stage = 1;
                     }
                     case 1 -> {
-                        session = Predictions.markAndPredict(scene, holder, foreseer);
+                        if (!uses.begun() || !uses.mayZero()) {
+                            break;
+                        }
+                        session = Predictions.predict(scene, holder, foreseer);
                         stamina = holder.power().getStamina();
                         pressReturnToZero(scene, holder);
                         pressedAt = tick;
@@ -235,12 +228,12 @@ public final class GerKingCrimsonHookGameTests {
                     case 2 -> {
                         if (tick - pressedAt >= 3 && pressOver(holder) || tick - pressedAt > 40) {
                             String rtz = GoldExperienceRequiemAddon.GER_RETURN_TO_ZERO_NAME;
-                            helper.assertTrue(GerRtzRewindService.hasMark(user)
+                            helper.assertTrue(GerRtzRewindService.isRunning(user)
                                             && !GerRtzRewindService.hasActivePresentation(user)
                                             && holder.power().getStamina() >= stamina
                                             && holder.power().getAbilityCooldown(rtz) == 0,
-                                    scene.id + ": the press that broke the prediction kept the mark "
-                                            + GerRtzRewindService.hasMark(user) + ", rewound "
+                                    scene.id + ": the press that broke the prediction left the skill lit "
+                                            + GerRtzRewindService.isRunning(user) + ", zeroed "
                                             + GerRtzRewindService.hasActivePresentation(user) + ", took "
                                             + (stamina - holder.power().getStamina())
                                             + " stamina and set a cooldown of " + holder.power().getAbilityCooldown(rtz));
@@ -249,22 +242,11 @@ public final class GerKingCrimsonHookGameTests {
                                     scene.id + ": after the press the holder is told "
                                             + EpitaphPredictions.isPredictedPlayer(user)
                                             + "; the prediction of the other ended " + session.ended());
-                            AbilityInput.keyRelease(RTZ_KEY, user);
                             stage = 3;
                         }
                     }
                     case 3 -> {
-                        pressReturnToZero(scene, holder);
-                        pressedAt = tick;
-                        stage = 4;
-                    }
-                    case 4 -> {
-                        if (!GerRtzRewindService.hasMark(user)) {
-                            helper.assertTrue(GerRtzRewindService.hasActivePresentation(user),
-                                    scene.id + ": the next press spent the mark without a rewind");
-                            return true;
-                        }
-                        helper.assertTrue(tick - pressedAt < 40, scene.id + ": the next press did not rewind");
+                        return uses.zeroed();
                     }
                     default -> throw new IllegalStateException();
                 }
@@ -287,7 +269,7 @@ public final class GerKingCrimsonHookGameTests {
                     holder = scene.actor();
                     foreseer = scene.standUser(scene.origin.add(0, 0, -3), 0,
                             KingCrimsonAddon.KING_CRIMSON.get(), true);
-                    scene.onClose(() -> AbilityInput.keyRelease(RTZ_KEY, holder.user()));
+                    scene.onClose(() -> GerRtzTimeStatesGameTests.releaseReturnToZero(holder));
                     return false;
                 }
                 EpitaphSession session = Predictions.predict(scene, holder, foreseer);
@@ -295,17 +277,19 @@ public final class GerKingCrimsonHookGameTests {
                 holder.power().setStamina(0);
                 holder.power().setAbilityCooldown(name, GerReturnToZeroAbility.COOLDOWN_TICKS);
                 int cooldown = holder.power().getAbilityCooldown(name);
-                scene.premise(cooldown > 0 && !GerRtzRewindService.hasMark(holder.user()),
-                        "the holder is on cooldown and has no rewind mark");
+                scene.premise(cooldown > 0 && !GerRtzRewindService.isRunning(holder.user()),
+                        "the holder is on cooldown and has not lit it");
 
+                blockedPredictionBreak(helper, holder, name);
                 pressReturnToZero(scene, holder);
 
                 helper.assertTrue(!EpitaphPredictions.isPredictedPlayer(holder.user())
                                 && !session.ended() && EpitaphSessions.of(foreseer.user()) == session,
-                        "Return to Zero should free the unmarked holder without ending the foreseer's prediction");
+                        "Return to Zero should free the holder who has not lit it without ending the foreseer's prediction");
                 helper.assertTrue(holder.power().getStamina() == 0 && holder.power().getAbilityCooldown(name) == cooldown
+                                && !GerRtzRewindService.isRunning(holder.user())
                                 && !GerRtzRewindService.hasActivePresentation(holder.user()) && pressOver(holder),
-                        "Breaking Epitaph should leave stamina and the existing cooldown as they were");
+                        "Breaking Epitaph should leave stamina and the existing cooldown as they were, and be no first use");
                 return true;
             }
         }.start();
@@ -313,7 +297,7 @@ public final class GerKingCrimsonHookGameTests {
 
     /**
      * The coordinator, R772.1: only a key press breaks a prediction. The owner, R773: a stop of time that holds a holder
-     * under a prediction is not answered by Return to Zero any more, by itself, so his mark stays and the stop runs, and
+     * under a prediction is not answered by Return to Zero any more, by itself, so it stays lit and the stop runs, and
      * the prediction aimed at him is not broken. The holder is in the server's player list, as the answer would have
      * found him there.
      */
@@ -326,6 +310,7 @@ public final class GerKingCrimsonHookGameTests {
             private Actor holder;
             private Actor foreseer;
             private Actor stopper;
+            private GerRtzUses uses;
             private EpitaphSession session;
             private int stoppedAt;
             private int stage;
@@ -348,28 +333,32 @@ public final class GerKingCrimsonHookGameTests {
                         // a stop ends once no user with a time stop holds it
                         stopper = scene.standUser(scene.origin.add(-2, 0, 0), 0, ModStands.THE_WORLD.get(), false);
                         scene.onClose(() -> stops().removeInstance(STOP_ID));
+                        uses = new GerRtzUses(scene, holder);
                         stage = 1;
                     }
                     case 1 -> {
-                        session = Predictions.markAndPredict(scene, holder, foreseer);
+                        if (!uses.begun()) {
+                            break;
+                        }
+                        session = Predictions.predict(scene, holder, foreseer);
                         stage = 2;
                     }
                     case 2 -> {
                         scene.premise(stops().tryPutInstance(new TimeStopState.Instance(STOP_ID, 300, 300,
                                         new ChunkPos(holder.user().blockPosition()), 8, stopper.user().getId(),
                                         "ger_kc_epitaph_stop")) && stops().shouldFreeze(holder.user()),
-                                "a stop after the mark holds the holder");
+                                "a stop after the first use holds the holder");
                         stoppedAt = tick;
                         stage = 3;
                     }
                     case 3 -> {
                         ServerPlayer user = holder.user();
-                        helper.assertTrue(GerRtzRewindService.hasMark(user)
+                        helper.assertTrue(GerRtzRewindService.isRunning(user)
                                         && !GerRtzRewindService.hasActivePresentation(user)
                                         && stops().getInstance(STOP_ID).isPresent()
                                         && stops().shouldFreeze(user),
-                                scene.id + ": the stop was answered; the mark kept " + GerRtzRewindService.hasMark(user)
-                                        + ", a rewind began " + GerRtzRewindService.hasActivePresentation(user)
+                                scene.id + ": the stop was answered; it is still lit " + GerRtzRewindService.isRunning(user)
+                                        + ", a zero began " + GerRtzRewindService.hasActivePresentation(user)
                                         + ", the stop runs " + stops().getInstance(STOP_ID).isPresent()
                                         + ", the holder held " + stops().shouldFreeze(user));
                         helper.assertTrue(EpitaphPredictions.isPredictedPlayer(user) && !session.ended(),
@@ -566,9 +555,9 @@ public final class GerKingCrimsonHookGameTests {
     }
 
     /**
-     * The owner, 2026-12-06 (King Crimson's lane keeps his words in its DECISIONS.md): Requiem's death loop is no fate that
-     * King Crimson's Epitaph foretells and no hit that his passive erase avoids, "黃鎮優先級更高" (and the owner, 2026-11-08:
-     * nothing saves a loop victim). A King Crimson user whose passive is ready takes a hit of the loop's own type whole,
+     * Requiem goes before King Crimson (decided 2026-12-06, DECISIONS.md of King Crimson's lane): its death loop is no fate
+     * that his Epitaph foretells and no hit that his passive erase avoids, for nothing saves a victim of the loop. A King
+     * Crimson user whose passive is ready takes a hit of the loop's own type whole,
      * small or killing, as the loop's rekill deals it, with Requiem out: no erase, no wait, no stamina spent, no
      * prediction. A plain hit of the same size is answered by the reflex, which shows the passive armed, with Requiem out as
      * well: Requiem returns no erase to zero.
@@ -667,8 +656,8 @@ public final class GerKingCrimsonHookGameTests {
 
     /**
      * A fated death that comes while a King Crimson user erases time is avoided by his erase (the coordinator, 2026-12-07),
-     * but Requiem's death loop is no fate: the owner's rule for it is "應該能破除包括不死圖騰，紅王時刪在內的所有規避手段". In his erase a
-     * hit of the loop's own type lands on him, small or killing, as the loop's rekill deals it, and spends nothing of his
+     * but Requiem's death loop is no fate: it breaks every way out, a totem and King Crimson's erase among them. In his erase
+     * a hit of the loop's own type lands on him, small or killing, as the loop's rekill deals it, and spends nothing of his
      * passive; a plain hit of the same size, the control, does not reach him in it.
      */
     @GameTest(template = "empty",

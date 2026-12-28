@@ -1,7 +1,5 @@
 package rotp.addons.yellowtemperance.client;
 
-import rotp.core.client.entityrender.stand.StandOpacityPolicy;
-
 import rotp.addons.yellowtemperance.disguise.YellowTemperanceDisguiseState;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -21,11 +19,9 @@ final class YellowTemperanceVisuals {
         if (disguise.isEmpty()) {
             return null;
         }
-        // The look outlives the Stand, so it takes nothing from the Stand's fade.
-        float alpha = StandOpacityPolicy.apply(1.0F, user);
-        return alpha > 0.0F ? new RenderState(disguise, alpha) : null;
+        return new RenderState(disguise);
     }
 
     record RenderState(
-            YellowTemperanceDisguiseState disguise, float alpha) {}
+            YellowTemperanceDisguiseState disguise) {}
 }

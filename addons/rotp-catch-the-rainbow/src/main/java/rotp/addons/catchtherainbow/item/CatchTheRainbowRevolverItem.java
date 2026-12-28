@@ -4,6 +4,7 @@ import java.util.List;
 
 import rotp.addons.catchtherainbow.CatchTheRainbowAddon;
 import rotp.addons.catchtherainbow.entity.CatchTheRainbowRevolverBulletEntity;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.client.input.controlscheme.VariationKeyName;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import net.minecraft.ChatFormatting;
@@ -68,6 +69,14 @@ public final class CatchTheRainbowRevolverItem extends Item {
             int remainingTicks) {
         if (remainingTicks <= 1) {
             entity.releaseUsingItem();
+            return;
+        }
+        // Vanilla asks this only as the use begins.
+        if (!LivingHandUseBlockers.canUseHand(
+                entity, entity.getUsedItemHand())) {
+            if (!level.isClientSide()) {
+                entity.releaseUsingItem();
+            }
             return;
         }
         int modulo = remainingTicks % 43;
@@ -186,11 +195,14 @@ public final class CatchTheRainbowRevolverItem extends Item {
                         VariationKeyName.get(),
                         Component.keybind("key.use"))
                 .withStyle(ChatFormatting.GRAY));
-        tooltip.add(Component.translatable(
+        // one tooltip row per '\n': the quote, then who made it
+        for (String row : Component.translatable(
                         "item.rotp_ctr.revolver.reference_quote")
-                .withStyle(
-                        ChatFormatting.GRAY,
-                        ChatFormatting.ITALIC));
+                .getString().split("\n")) {
+            tooltip.add(Component.literal(row).withStyle(
+                    ChatFormatting.GRAY,
+                    ChatFormatting.ITALIC));
+        }
     }
 
     public static int getAmmo(ItemStack stack) {

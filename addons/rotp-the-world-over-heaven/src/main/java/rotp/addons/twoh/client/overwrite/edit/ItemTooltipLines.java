@@ -5,8 +5,10 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.twoh.OptionalText;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.overwrite.OwItems;
+import rotp.addons.twoh.client.overwrite.OwText;
 import rotp.addons.twoh.overwrite.ItemProperties;
 
 import net.minecraft.ChatFormatting;
@@ -57,7 +59,8 @@ public final class ItemTooltipLines {
 
     private static Component effectLine(ResourceLocation id, int level) {
         Holder<MobEffect> h = effect(id);
-        MutableComponent name = h != null ? h.value().getDisplayName().copy() : Component.literal(id.toString());
+        MutableComponent name = h != null ? h.value().getDisplayName().copy()
+                : Component.literal(OwText.words(id.toString()));
         if (level > 1) {
             name.append(" ").append(Component.translatableWithFallback("enchantment.level." + level,
                     Integer.toString(level)));
@@ -67,7 +70,7 @@ public final class ItemTooltipLines {
     }
 
     private static void grant(List<Component> out, Component heading, List<OwItems.Effect> effects) {
-        out.add(heading.copy().withStyle(ChatFormatting.GRAY));
+        OptionalText.add(out, heading.copy().withStyle(ChatFormatting.GRAY));
         for (OwItems.Effect e : effects) {
             out.add(effectLine(e.effect(), e.level()));
         }
@@ -85,11 +88,11 @@ public final class ItemTooltipLines {
                     p.meal().effects());
         }
         if (extra && p.extraDurability() > 0) {
-            out.add(Component.translatable("tooltip.rotp_twoh.extra_durability", p.extraDurability())
+            OptionalText.add(out, Component.translatable("tooltip.rotp_twoh.extra_durability", p.extraDurability())
                     .withStyle(ChatFormatting.GRAY));
         }
         if (p.neverConsumed()) {
-            out.add(Component.translatable("tooltip.rotp_twoh.never_consumed").withStyle(ChatFormatting.GOLD));
+            OptionalText.add(out, Component.translatable("tooltip.rotp_twoh.never_consumed").withStyle(ChatFormatting.GOLD));
         }
         return out;
     }
@@ -103,10 +106,11 @@ public final class ItemTooltipLines {
         List<Component> out = new ArrayList<>();
         int extra = extraDurability(stack.getMaxDamage(), stack.getItem().getDefaultInstance().getMaxDamage());
         if (extra > 0) {
-            out.add(Component.translatable("tooltip.rotp_twoh.extra_durability", extra).withStyle(ChatFormatting.GRAY));
+            OptionalText.add(out, Component.translatable("tooltip.rotp_twoh.extra_durability", extra)
+                    .withStyle(ChatFormatting.GRAY));
         }
         if (ItemProperties.neverConsumed(stack)) {
-            out.add(Component.translatable("tooltip.rotp_twoh.never_consumed").withStyle(ChatFormatting.GOLD));
+            OptionalText.add(out, Component.translatable("tooltip.rotp_twoh.never_consumed").withStyle(ChatFormatting.GOLD));
         }
         return out;
     }

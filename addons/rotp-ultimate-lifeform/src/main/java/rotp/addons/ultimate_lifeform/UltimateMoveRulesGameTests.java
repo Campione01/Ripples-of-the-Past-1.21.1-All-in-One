@@ -33,7 +33,6 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
@@ -816,7 +815,7 @@ public final class UltimateMoveRulesGameTests {
                 long swings = holder.notified.stream()
                         .filter(line -> line.equals(ModSoundEvents
                                 .STAND_PUNCH_BARRAGE_SWING.get().getLocation()
-                                + " master 1.0 1.0"))
+                                + " player 1.0 1.0"))
                         .count();
                 helper.assertTrue(swings == 10,
                         "1.16 played the barrage swing for the user on each of"
@@ -893,7 +892,7 @@ public final class UltimateMoveRulesGameTests {
                     UltimateLifeformSpec.SCALE_SHOT, 5);
             helper.assertTrue(player.swinging
                             && holder.notified.contains(
-                                    shot.getLocation() + " master 1.0 1.0")
+                                    shot.getLocation() + " player 1.0 1.0")
                             && !sounds.anyOf(shot),
                     "1.16 swung the main hand and played the shot sound for"
                             + " the user with each scale; swinging="
@@ -928,9 +927,9 @@ public final class UltimateMoveRulesGameTests {
                     UltimateLifeformSpec.ENDERMAN_TELEPORT, 0);
             helper.assertTrue(
                     holder.notified.contains(
-                                    armor.getLocation() + " master 1.0 1.0")
+                                    armor.getLocation() + " player 1.0 1.0")
                             && holder.notified.contains(
-                                    shot.getLocation() + " master 1.0 1.0")
+                                    shot.getLocation() + " player 1.0 1.0")
                             && holder.notified.contains(
                                     SoundEvents.ENDERMAN_TELEPORT.getLocation()
                                             + " player 2.0 1.0"),

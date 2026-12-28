@@ -1,5 +1,7 @@
 package rotp.addons.kingcrimson.state;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import javax.annotation.Nullable;
 
 import rotp.core.core.JojoMod;
@@ -79,25 +81,24 @@ public final class KingCrimsonEraseOutsideRules {
                 && !(entity instanceof rotp.core.customobjects.AfterimageEntity);
     }
 
-    /** One tick's allowance of particles. */
+    /**
+     * One tick's allowance of particles. AsyncParticles' workers take from it beside the client thread, so a take is
+     * one atomic step.
+     */
     public static final class Budget {
-        private int left = PARTICLES_PER_TICK;
+        private final AtomicInteger left = new AtomicInteger(PARTICLES_PER_TICK);
 
         public void refill() {
-            left = PARTICLES_PER_TICK;
+            left.set(PARTICLES_PER_TICK);
         }
 
         public boolean hasLeft() {
-            return left > 0;
+            return left.get() > 0;
         }
 
         /** Takes one; false when the tick's allowance is spent. */
         public boolean take() {
-            if (left <= 0) {
-                return false;
-            }
-            left--;
-            return true;
+            return left.getAndUpdate(n -> n > 0 ? n - 1 : n) > 0;
         }
     }
 }

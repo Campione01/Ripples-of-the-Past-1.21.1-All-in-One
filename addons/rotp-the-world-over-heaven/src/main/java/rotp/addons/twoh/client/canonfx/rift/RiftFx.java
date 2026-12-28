@@ -22,6 +22,7 @@ import rotp.addons.twoh.client.canonfx.FxClock;
 import rotp.addons.twoh.client.canonfx.CanonFxConfig;
 import rotp.addons.twoh.client.canonfx.CanonRandom;
 import rotp.addons.twoh.client.canonfx.FxDraw;
+import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
 import rotp.addons.twoh.client.realm.HeavenRealm;
 
 /**
@@ -214,7 +215,8 @@ public final class RiftFx {
             Vec3 at = holder.position();
             float since = f.lastSpawn == Long.MIN_VALUE ? Float.MAX_VALUE : now - f.lastSpawn;
             double moved = f.last == null ? Double.MAX_VALUE : f.last.distanceTo(at);
-            if (holder.onGround() && RiftLayout.feetDue(since, moved)) {
+            // a block has no feet: the cracks would tell him from the real ones
+            if (holder.onGround() && RiftLayout.feetDue(since, moved) && !LookRenderer.isSeenAsThing(holder)) {
                 double dx = f.last == null ? 1.0 : at.x - f.last.x;
                 double dz = f.last == null ? 0.0 : at.z - f.last.z;
                 int rot = Math.abs(dx) >= Math.abs(dz) ? 0 : 1;

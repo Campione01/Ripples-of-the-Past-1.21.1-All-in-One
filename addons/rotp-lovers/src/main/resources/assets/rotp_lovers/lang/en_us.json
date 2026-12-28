@@ -3,12 +3,10 @@
   "stand.rotp_lovers.lovers": "Lovers",
   "rotp_lovers.ability.into_entity": "Into Entity",
   "rotp_lovers.ability.retract": "Retract From Entity",
-  "rotp_lovers.message.attached": "Lovers entered %1$s.",
-  "rotp_lovers.message.retracted": "Lovers retracted from its target.",
-  "rotp_lovers.message.target_occupied": "That target already contains Lovers.",
-  "rotp_lovers.message.invalid_target": "Lovers cannot enter that target.",
-  "rotp_lovers.message.no_link": "Lovers has no linked target.",
-  "rotp_lovers.config.multiple_damage": "Lovers Damage Multiplier",
+  "rotp_lovers.message.target_occupied": "Lovers is already inside that target",
+  "rotp_lovers.message.invalid_target": "Lovers can't enter that target",
+  "rotp_lovers.message.no_link": "Lovers isn't linked to anyone",
+  "rotp_lovers.config.multiple_damage": "Damage Multiplier",
   "rotp_lovers.subtitle.void": "Lovers manifests",
   "death.attack.rotp_lovers.lovers_feedback": "%1$s was overwhelmed by Lovers",
   "death.attack.rotp_lovers.lovers_feedback.player": "%1$s was overwhelmed by %2$s's Lovers",
@@ -16,6 +14,5 @@
   "rotp_lovers.configuration.section.rotp.lovers.common.toml": "Common Settings",
   "rotp_lovers.configuration.section.rotp.lovers.common.toml.title": "Lovers Common Configuration",
   "rotp_lovers.configuration.Lovers Settings": "Lovers Settings",
-  "rotp_lovers.configuration.Lovers Settings.tooltip": "Damage settings for Lovers.",
-  "rotp_lovers.config.multiple_damage.tooltip": "Multiple damage for all attacks sent to the entity containing Lovers. Defaults to 1."
+  "rotp_lovers.config.multiple_damage.tooltip": "Damage multiplier for attacks transferred to the creature hosting Lovers."
 }

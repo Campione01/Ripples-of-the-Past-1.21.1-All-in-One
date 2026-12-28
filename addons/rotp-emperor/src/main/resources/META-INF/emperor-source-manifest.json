@@ -30,7 +30,7 @@
   },
   "current_registrations": {
     "abilities": 6,
-    "special_actions": 1,
+    "special_actions": 3,
     "stand_types": 1,
     "entity_types": 2,
     "items": 1,
@@ -64,29 +64,39 @@
   },
   "transformed": [
     {
-      "source": "assets/rotp_zemperor/models/item/emperor.json",
-      "source_bytes": 5463,
-      "source_sha256": "3C19CE2F72571A99E23C960761E2A3E58B8E320F108BBE4EDDFA3B4419EE7061",
-      "destination": "assets/rotp_zemperor/models/item/emperor.json",
-      "destination_bytes": 5448,
-      "destination_sha256": "FFDF0F9F47E5CE69626E6119BD05A86372431FA05FFA02A7DE845E3CDC24A818",
-      "changes": [
-        "remove invalid legacy parent",
-        "route stand-invisible override to module-owned transparent model"
-      ]
-    },
-    {
       "source": "assets/rotp_zemperor/player_animation/emperor/summon_emp.json",
       "source_bytes": 5247,
       "source_sha256": "47C789700BB69A3012C0ED64723B37B4D58AE2B229F6DA228B0BF2222D75F2A5",
       "destination": "assets/jojo_ripples/animations/emperor_summon.animation.json",
-      "destination_bytes": 5828,
-      "destination_sha256": "A68301E1F67B252FB42F4CF5862B05A0AA76C7077CB26EE34BC47927F34611EF",
+      "destination_bytes": 5836,
+      "destination_sha256": "11A74CCE94DA9458CDA89F2B642575C441AA1DE09BF824E0508D9E2BFC546170",
       "changes": [
         "convert KosmX radians and absolute arm pivots to core Gecko-style offsets",
-        "preserve right-arm motion, arm bend, and 20-tick motion while normalizing the modulo-equivalent item angle to its shortest path",
+        "preserve right-arm motion, arm bend, 20-tick motion and the four-turn item twirl",
         "add explicit left-handed mirror",
         "encode the legacy 10-tick fade as the final recovery segment"
+      ]
+    },
+    {
+      "source": "assets/rotp_zemperor/sounds/stand/shot_1.ogg",
+      "source_bytes": 55389,
+      "source_sha256": "674556D208CFA850CC20FA16C7442E9DB1726EB69E17FD960B1028AB9D5D0B0E",
+      "destination": "assets/rotp_zemperor/sounds/stand/shot_1.ogg",
+      "destination_bytes": 15993,
+      "destination_sha256": "E2E8154B7FD11018217D6F8CD5031E505BE3B32180D54FC0CA4120726574BFCE",
+      "changes": [
+        "Mix positional shot to mono"
+      ]
+    },
+    {
+      "source": "assets/rotp_zemperor/sounds/stand/shot_2.ogg",
+      "source_bytes": 50482,
+      "source_sha256": "2D3559A25B9494BEB7CE84A30DB48E8E4C96FA7CA029B7AD3345632128907CF0",
+      "destination": "assets/rotp_zemperor/sounds/stand/shot_2.ogg",
+      "destination_bytes": 14174,
+      "destination_sha256": "74229B22216EB80A6BF4F7FFEBC8EFA21405399DFFB0705486F6B9D95E47CC65",
+      "changes": [
+        "Mix positional shot to mono"
       ]
     }
   ],
@@ -96,18 +106,6 @@
       "destination": "logo.png",
       "bytes": 683521,
       "sha256": "4C7D6DF80740C5DF3BA2D323F1C08E6537ECDF02BDC6C4C06861E4C502DE4661"
-    },
-    {
-      "source": "assets/rotp_zemperor/sounds/stand/shot_1.ogg",
-      "destination": "assets/rotp_zemperor/sounds/stand/shot_1.ogg",
-      "bytes": 55389,
-      "sha256": "674556D208CFA850CC20FA16C7442E9DB1726EB69E17FD960B1028AB9D5D0B0E"
-    },
-    {
-      "source": "assets/rotp_zemperor/sounds/stand/shot_2.ogg",
-      "destination": "assets/rotp_zemperor/sounds/stand/shot_2.ogg",
-      "bytes": 50482,
-      "sha256": "2D3559A25B9494BEB7CE84A30DB48E8E4C96FA7CA029B7AD3345632128907CF0"
     },
     {
       "source": "assets/rotp_zemperor/sounds/stand/summon.ogg",
@@ -140,12 +138,6 @@
       "sha256": "F9F9B508D44AA952D65718BD7E67002824C123567BB5B8BC983A1D55F8D97800"
     },
     {
-      "source": "assets/rotp_zemperor/textures/action/no_stand_target.png",
-      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/no_stand_target.png",
-      "bytes": 1714,
-      "sha256": "2A9122579198682769A3EC2B36729A92236E0BAE5196EA6C69D70A82E1A1A79B"
-    },
-    {
       "source": "assets/rotp_zemperor/textures/action/stand_target.png",
       "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/stand_target.png",
       "bytes": 2726,
@@ -158,41 +150,11 @@
       "sha256": "9B76BBC38848F5552768637FF75A68A54EA6DD6247C53F7D9DA5E40AF2A90DFF"
     },
     {
-      "source": "assets/rotp_zemperor/textures/action/target_hostile.png",
-      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_hostile.png",
-      "bytes": 700,
-      "sha256": "00EC3D5FC4DF06E65AB1F2876C9F79D078583C908C0D407E225B1A231E2CE59F"
-    },
-    {
-      "source": "assets/rotp_zemperor/textures/action/target_none.png",
-      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_none.png",
-      "bytes": 2440,
-      "sha256": "755F623FC40389738EED3CF522CEFDD4A8D69E153FA28F8429BE682ACD1DD86C"
-    },
-    {
-      "source": "assets/rotp_zemperor/textures/action/target_player.png",
-      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_player.png",
-      "bytes": 2812,
-      "sha256": "0604AFACAAF35F521654EF65E09202DA113CB047EF2275FD7F1FCC4142CBC217"
-    },
-    {
-      "source": "assets/rotp_zemperor/textures/power/the_emperor.png",
-      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/stand_icon.png",
-      "bytes": 2716,
-      "sha256": "EEC000EC3626BE4D7960387768EE08BAD257A8650F2EB9A3FED719B2130F066C"
-    },
-    {
       "source": "assets/rotp_zemperor/textures/entity/projectiles/bullet_trace.png",
       "source_artifact": "RotP-Emperor-1.3.jar",
       "destination": "assets/rotp_zemperor/textures/entity/projectiles/bullet_trace.png",
       "bytes": 1166,
       "sha256": "DF5ABEDF064E01EEA509E6D7863EA2FDDDCDBB3581200C4EE0B97F63D73AF01C"
-    },
-    {
-      "source": "assets/rotp_zemperor/textures/item/emperor.png",
-      "destination": "assets/rotp_zemperor/textures/item/emperor.png",
-      "bytes": 8938,
-      "sha256": "E51AA46A953A2CE8AB372BC21324EE4AAF4F12D0A8AB072254596E4C065B4C87"
     },
     {
       "source": "assets/rotp_zemperor/textures/entity/stand/void.png",
@@ -394,11 +356,11 @@
     },
     {
       "path": "assets/rotp_zemperor/sounds/stand/shot_1.ogg",
-      "disposition": "copied_reachable"
+      "disposition": "transformed_positional_mono"
     },
     {
       "path": "assets/rotp_zemperor/sounds/stand/shot_2.ogg",
-      "disposition": "copied_reachable"
+      "disposition": "transformed_positional_mono"
     },
     {
       "path": "assets/rotp_zemperor/sounds/stand/summon.ogg",
@@ -586,5 +548,154 @@
     "Stand visibility and viewer Stand opacity on the trail",
     "Iris compatibility",
     "Shoulder Surfing compatibility"
+  ],
+  "replaced_by_author_1211": [
+    {
+      "destination": "assets/rotp_zemperor/models/item/emperor.json",
+      "donor": {
+        "source": "assets/rotp_zemperor/models/item/emperor.json",
+        "source_bytes": 5463,
+        "source_sha256": "3C19CE2F72571A99E23C960761E2A3E58B8E320F108BBE4EDDFA3B4419EE7061",
+        "destination": "assets/rotp_zemperor/models/item/emperor.json",
+        "destination_bytes": 5448,
+        "destination_sha256": "FFDF0F9F47E5CE69626E6119BD05A86372431FA05FFA02A7DE845E3CDC24A818",
+        "changes": [
+          "remove invalid legacy parent",
+          "route stand-invisible override to module-owned transparent model"
+        ],
+        "section": "transformed"
+      },
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/models/item/emperor.json",
+        "bytes": 16811,
+        "sha256": "AAA38E1ED7348161F6DA5436055D32EA49BB7C817A20059634F281C321E79C53"
+      }
+    },
+    {
+      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/barrage_shoot_entity.png",
+      "donor": null,
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/stand_skins/emperor/assets/ripplez_hp/textures/ability/emp_shot_barrage.png",
+        "bytes": 3998,
+        "sha256": "8775097A6018850F10BFBE25EB0A7C33B88A40CEB2B050FB0899EC24BF07681A"
+      }
+    },
+    {
+      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/no_stand_target.png",
+      "donor": {
+        "source": "assets/rotp_zemperor/textures/action/no_stand_target.png",
+        "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/no_stand_target.png",
+        "bytes": 1714,
+        "sha256": "2A9122579198682769A3EC2B36729A92236E0BAE5196EA6C69D70A82E1A1A79B",
+        "section": "copied"
+      },
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/stand_skins/emperor/assets/ripplez_hp/textures/ability/emp_delete_target.png",
+        "bytes": 3152,
+        "sha256": "01A4595608B3B7DFB626F8308935B3BA4AA99CE7A9EE0EAF3D0DD1656CC990FB"
+      }
+    },
+    {
+      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/shoot_entity.png",
+      "donor": null,
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/stand_skins/emperor/assets/ripplez_hp/textures/ability/emp_shot.png",
+        "bytes": 2658,
+        "sha256": "4DE8ABDA8AF24C1825D0296144F49A94327873CD601B3E560C1640E015E5A988"
+      }
+    },
+    {
+      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_hostile.png",
+      "donor": {
+        "source": "assets/rotp_zemperor/textures/action/target_hostile.png",
+        "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_hostile.png",
+        "bytes": 700,
+        "sha256": "00EC3D5FC4DF06E65AB1F2876C9F79D078583C908C0D407E225B1A231E2CE59F",
+        "section": "copied"
+      },
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/stand_skins/emperor/assets/ripplez_hp/textures/ability/emp_target_hostile.png",
+        "bytes": 3733,
+        "sha256": "CE5F2C99A641436C9E9BD46ECBC4C05539AA6AEE8F3891A5F86240DEAC0E6329"
+      }
+    },
+    {
+      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_none.png",
+      "donor": {
+        "source": "assets/rotp_zemperor/textures/action/target_none.png",
+        "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_none.png",
+        "bytes": 2440,
+        "sha256": "755F623FC40389738EED3CF522CEFDD4A8D69E153FA28F8429BE682ACD1DD86C",
+        "section": "copied"
+      },
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/stand_skins/emperor/assets/ripplez_hp/textures/ability/emp_target_gun.png",
+        "bytes": 3204,
+        "sha256": "598EB42684A63963AF6381FB71F6D6AD82F3703E7A193807DF7355CCFCD6D1EF"
+      }
+    },
+    {
+      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_player.png",
+      "donor": {
+        "source": "assets/rotp_zemperor/textures/action/target_player.png",
+        "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/ability/target_player.png",
+        "bytes": 2812,
+        "sha256": "0604AFACAAF35F521654EF65E09202DA113CB047EF2275FD7F1FCC4142CBC217",
+        "section": "copied"
+      },
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/stand_skins/emperor/assets/ripplez_hp/textures/ability/emp_target_player.png",
+        "bytes": 3900,
+        "sha256": "F368DA52372C257B91EBA2591B1F5E7568F6B2AEC1B73A37EEE89EFF07CCFC35"
+      }
+    },
+    {
+      "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/stand_icon.png",
+      "donor": {
+        "source": "assets/rotp_zemperor/textures/power/the_emperor.png",
+        "destination": "assets/rotp_zemperor/stand_skins/the_emperor/assets/rotp_zemperor/textures/stand_icon.png",
+        "bytes": 2716,
+        "sha256": "EEC000EC3626BE4D7960387768EE08BAD257A8650F2EB9A3FED719B2130F066C",
+        "section": "copied"
+      },
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/stand_skins/emperor/assets/ripplez_hp/textures/stand_icon.png",
+        "bytes": 1541,
+        "sha256": "4C1837895D7AF0F35C88ADCC579991034205BA6695849D0AF4D2770292FED88E"
+      }
+    },
+    {
+      "destination": "assets/rotp_zemperor/textures/item/emperor.png",
+      "donor": {
+        "source": "assets/rotp_zemperor/textures/item/emperor.png",
+        "destination": "assets/rotp_zemperor/textures/item/emperor.png",
+        "bytes": 8938,
+        "sha256": "E51AA46A953A2CE8AB372BC21324EE4AAF4F12D0A8AB072254596E4C065B4C87",
+        "section": "copied"
+      },
+      "author_1211": {
+        "author": "Makuta Zeml",
+        "artifact": "ROTP Hermit Purple Addon-1.21.1-0.1.0.jar",
+        "source": "assets/ripplez_hp/textures/item/emperor.png",
+        "bytes": 2336,
+        "sha256": "F6050604F99D5BADE3892D25C4C05CB77E0F082DCD256BACB4E450D04A1EBD9C"
+      }
+    }
   ]
 }

@@ -3,6 +3,9 @@ package rotp.addons.twoh.overwrite;
 import java.util.List;
 import java.util.UUID;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+
+import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.NbtOps;
@@ -13,6 +16,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohMockPlayer;
+import rotp.addons.twoh.TwohOnlinePlayer;
+import rotp.addons.twoh.net.OverwriteWire;
+import rotp.addons.twoh.net.OverwritesPayload;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
@@ -58,6 +64,56 @@ public final class RealmBoundOverwriteGameTests {
             target.discard();
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohRealmBound")
+    public static void clearingTakesTheRealmWriteAndTheOneUnderIt(GameTestHelper helper) throws CommandSyntaxException {
+        var target = helper.spawn(EntityType.COW, 0, 1, 0);
+        var author = new TwohMockPlayer(helper);
+        var id = TheWorldOverHeavenAddon.id("attr/movement_speed");
+        try {
+            double base = target.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            helper.assertTrue(write(author, target, id, 0.1, null) && write(author, target, id, 0.2, UUID.randomUUID()),
+                    "The permanent write and the realm write over it could not be applied");
+            int cleared = helper.getLevel().getServer().getCommands().getDispatcher().execute("twoh overwrites clear @s",
+                    author.createCommandSourceStack().withPermission(2).withSuppressedOutput());
+            helper.assertValueEqual(cleared, 2, "Overwrites taken back, the covered one included");
+            helper.assertTrue(OverwriteStates.records(target).isEmpty() && target.getAttributeValue(Attributes.MOVEMENT_SPEED) == base,
+                    "The creature must have its own speed again");
+        } finally {
+            target.discard();
+        }
+        helper.succeed();
+    }
+
+    /** The icons at the upper right are what he has been sent last. */
+    @GameTest(template = "empty", batch = "twohRealmBound")
+    public static void whatIsWrittenOnHimIsSentAsItEndsAndAsHeComesBack(GameTestHelper helper) {
+        var online = new TwohOnlinePlayer(helper, new BlockPos(1, 1, 1));
+        var author = new TwohMockPlayer(helper);
+        var id = TheWorldOverHeavenAddon.id("attr/movement_speed");
+        helper.assertTrue(write(author, online.player(), id, 0.1, null), "The write on him could not be applied");
+        helper.runAfterDelay(2, () -> {
+            helper.assertValueEqual(sentLast(helper, online), List.of(id), "What he was sent after the write");
+            online.logout();
+            online.login();
+        });
+        helper.runAfterDelay(4, () -> {
+            helper.assertValueEqual(sentLast(helper, online), List.of(id), "What he was sent as he came back");
+            helper.getLevel().getServer().getCommands().performPrefixedCommand(
+                    author.createCommandSourceStack().withPermission(2).withSuppressedOutput(), "twoh overwrites clear @s");
+            helper.assertTrue(OverwriteStates.records(online.player()).isEmpty(), "The command left the write on him");
+        });
+        helper.runAfterDelay(6, () -> {
+            helper.assertValueEqual(sentLast(helper, online), List.of(), "What he was sent after the command");
+            helper.succeed();
+        });
+    }
+
+    private static List<ResourceLocation> sentLast(GameTestHelper helper, TwohOnlinePlayer online) {
+        var sent = online.drain(OverwritesPayload.class);
+        helper.assertTrue(!sent.isEmpty(), "He was sent nothing");
+        return sent.getLast().onSelf().stream().map(OverwriteWire.StateOnSelf::operation).toList();
     }
 
     private static boolean write(TwohMockPlayer author, net.minecraft.world.entity.LivingEntity target,

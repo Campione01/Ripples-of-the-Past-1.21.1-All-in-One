@@ -30,7 +30,9 @@ public final class SurvivorNullification {
         for (LivingEntity creature : candidates) {
             UUID owner = MobAggroHandler.huntOwner(creature);
             if (creature.isAlive() && event.isInRange(creature)
-                    && StandNullificationEvent.standUserOf(creature) != event.getCaster()
+                    && (StandNullificationEvent.standUserOf(creature) != event.getCaster()
+                            // Anger keeps no owner and grows on Survivor's own user too.
+                            || creature == event.getTarget() && !SurvivorAddon.isSurvivorUser(creature))
                     && !event.isCaster(owner) && (owner != null || hasAnger(creature))) {
                 AngerHelper.resetAnger(creature);
                 MobAggroHandler.forget(creature);

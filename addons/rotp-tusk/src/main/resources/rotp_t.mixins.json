@@ -13,11 +13,15 @@
     "client.CavalryParticlesMixin",
     "client.SlowBarrageSwingsMixin",
     "client.IrisTuskHandsMixin",
+    "client.AgeableListModelParts",
     "client.ExactExecutionSkinMixin",
+    "client.ExactExecutionAddonLayersMixin",
     "client.ExactExecutionArmorMixin",
     "client.ExactExecutionBendsMixin",
     "client.ExactExecutionBodyMixin",
+    "client.ExactExecutionClothesMixin",
     "client.ExactExecutionHandMixin",
+    "client.ExactExecutionHolsterMixin",
     "client.ExecutionCameraMixin"
   ],
   "injectors": {"defaultRequire": 1}

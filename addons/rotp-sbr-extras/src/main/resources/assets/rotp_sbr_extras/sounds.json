@@ -1,0 +1,62 @@
+{
+  "gun_shot": {
+    "subtitle": "rotp_sbr_extras.subtitle.gun_shot",
+    "sounds": [ "jojo_ripples:bearing_shot_1", "jojo_ripples:bearing_shot_2", "jojo_ripples:bearing_shot_3", "jojo_ripples:bearing_shot_4" ]
+  },
+  "gun_no_ammo": {
+    "subtitle": "rotp_sbr_extras.subtitle.gun_no_ammo",
+    "sounds": [ "jojo_ripples:tommy_gun_trigger" ]
+  },
+  "gun_reload": {
+    "subtitle": "rotp_sbr_extras.subtitle.gun_reload",
+    "sounds": [ "minecraft:item/crossbow/loading_end" ]
+  },
+  "revolver_shot": {
+    "subtitle": "rotp_sbr_extras.subtitle.revolver_shot",
+    "sounds": [ "rotp_sbr_extras:gun/revolver_shot1", "rotp_sbr_extras:gun/revolver_shot2", "rotp_sbr_extras:gun/revolver_shot3", "rotp_sbr_extras:gun/revolver_shot4", "rotp_sbr_extras:gun/revolver_shot5", "rotp_sbr_extras:gun/revolver_shot6" ]
+  },
+  "revolver_no_ammo": {
+    "subtitle": "rotp_sbr_extras.subtitle.revolver_no_ammo",
+    "sounds": [ "rotp_sbr_extras:gun/revolver_no_ammo" ]
+  },
+  "revolver_reload": {
+    "subtitle": "rotp_sbr_extras.subtitle.revolver_reload",
+    "sounds": [ "rotp_sbr_extras:gun/revolver_reload_open" ]
+  },
+  "revolver_round_load": {
+    "subtitle": "rotp_sbr_extras.subtitle.revolver_reload",
+    "sounds": [ "rotp_sbr_extras:gun/revolver_round1", "rotp_sbr_extras:gun/revolver_round2", "rotp_sbr_extras:gun/revolver_round3" ]
+  },
+  "revolver_reload_close": {
+    "subtitle": "rotp_sbr_extras.subtitle.revolver_reload",
+    "sounds": [ "rotp_sbr_extras:gun/revolver_reload_close" ]
+  },
+  "shotgun_shot": {
+    "subtitle": "rotp_sbr_extras.subtitle.shotgun_shot",
+    "sounds": [ "rotp_sbr_extras:gun/shotgun_shot" ]
+  },
+  "shotgun_no_ammo": {
+    "subtitle": "rotp_sbr_extras.subtitle.shotgun_no_ammo",
+    "sounds": [ "rotp_sbr_extras:gun/shotgun_no_ammo" ]
+  },
+  "shotgun_reload": {
+    "subtitle": "rotp_sbr_extras.subtitle.shotgun_reload",
+    "sounds": [ "rotp_sbr_extras:gun/shell_load" ]
+  },
+  "winchester_shot": {
+    "subtitle": "rotp_sbr_extras.subtitle.winchester_shot",
+    "sounds": [ "rotp_sbr_extras:gun/winchester_shot1", "rotp_sbr_extras:gun/winchester_shot2" ]
+  },
+  "winchester_no_ammo": {
+    "subtitle": "rotp_sbr_extras.subtitle.winchester_no_ammo",
+    "sounds": [ "rotp_sbr_extras:gun/winchester_no_ammo" ]
+  },
+  "winchester_reload": {
+    "subtitle": "rotp_sbr_extras.subtitle.winchester_reload",
+    "sounds": [ "rotp_sbr_extras:gun/winchester_lever" ]
+  },
+  "winchester_round_load": {
+    "subtitle": "rotp_sbr_extras.subtitle.winchester_reload",
+    "sounds": [ "rotp_sbr_extras:gun/shell_load" ]
+  }
+}

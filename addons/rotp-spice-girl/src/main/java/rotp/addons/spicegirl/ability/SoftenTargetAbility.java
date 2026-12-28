@@ -2,6 +2,7 @@ package rotp.addons.spicegirl.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.init.ModSoundEvents;
@@ -143,6 +144,11 @@ public final class SoftenTargetAbility
         private boolean playedSwingSound;
 
         @Override
+        protected boolean usesStandAttackContacts() {
+            return true;
+        }
+
+        @Override
         public void onActionSet(
                 @Nullable EntityActionInstance previousAction) {
             super.onActionSet(previousAction);
@@ -168,12 +174,9 @@ public final class SoftenTargetAbility
                             && stand.getPunchingHand() == InteractionHand.OFF_HAND) {
                         stand.setArmsOnlyMode(true, false);
                     }
-                    LivingEntity target = SpiceGirlTargeting.findLookTarget(
+                    ActionTarget target = SpiceGirlTargeting.findLookTarget(
                             ability, user, stand, level());
-                    ActionTarget pressed = setActionTargetSnapshot(
-                            target != null
-                                    ? new ActionTarget(target)
-                                    : ActionTarget.EMPTY);
+                    ActionTarget pressed = setActionTargetSnapshot(target);
                     if (target != null) {
                         keepStandAimedAtTarget(pressed);
                     }
@@ -237,13 +240,14 @@ public final class SoftenTargetAbility
             // no look of its own: 1.16 struck only the target its task kept,
             // which StandEntityTask.keepTarget dropped for good on any windup
             // tick it left the Stand's 8 blocks
-            LivingEntity target = SpiceGirlTargeting.takenTarget(
+            ActionTarget target = SpiceGirlTargeting.takenTarget(
                     owner, stand, getTaskTarget(level()), level());
             StandPower power = StandPower.get(owner);
-            if (target != null) {
+            if (target != null && target.getMainEntity() instanceof LivingEntity living) {
+                Entity contact = target.getEntity();
                 // 1.16 standPerform: the Stand stands where its target is
                 if (!stand.isArmsOnlyMode()) {
-                    stand.setPos(target.position());
+                    stand.setPos(contact.position());
                 }
                 // 1.16 StandEntity.punch: aimWithThisOrUser struck the task's
                 // target while the Stand could reach it, else what the user's
@@ -252,7 +256,7 @@ public final class SoftenTargetAbility
                 ActionTarget struck = StandEntityPunchAbility
                         .getFreshPunchTarget(
                                 stand,
-                                new ActionTarget(target),
+                                target,
                                 true,
                                 CrosshairRule.BLOCK_OR_ENTITY);
                 stand.turnTowardsStrike(StandEntityPunchAbility.strikeAim(
@@ -263,20 +267,18 @@ public final class SoftenTargetAbility
                 // Stand only within 3 blocks of it (EntityRange(user, 16)
                 // always found the user itself, so it never stopped this)
                 if (!stand.isArmsOnlyMode()
-                        || target.distanceTo(stand) <= 3.0F) {
+                        || contact.distanceTo(stand) <= 3.0F * StandUserSize.of(stand).reachScale()) {
                     SpiceGirlElasticService.apply(
                             owner,
                             stand,
-                            target,
+                            living,
                             DURATION_TICKS,
                             0);
                 }
+                // Pay once for a retained target, even if the punch was blocked.
+                StandAbilityStamina.consume(
+                        ability, power, STAMINA_COST, false);
             }
-            // 1.16 StandEntityTask paid after every perform, with a target or
-            // without (standCanPerform), the result ignored; a short bar just
-            // drops to 0.
-            StandAbilityStamina.consume(
-                    ability, power, STAMINA_COST, false);
             if (performSound) {
                 StandUtil.playStandEntitySound(
                         stand,
@@ -319,7 +321,7 @@ public final class SoftenTargetAbility
             }
             boolean hurt = standEntityAttack(
                     stand,
-                    entity,
+                    struck.getEntity(),
                     source,
                     StandStatFormulas.getLightAttackDamage(
                             stand.getAttackDamage()));

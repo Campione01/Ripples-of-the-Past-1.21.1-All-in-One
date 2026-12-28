@@ -21,6 +21,8 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.neoforged.neoforge.client.event.sound.PlaySoundEvent;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
@@ -148,34 +150,43 @@ public final class NextAlbumClientGameEvents {
         }
     }
 
-    // Next Album 0.1.13 SoundEventHandler: a footstep sound heard by a
-    // Stand user shows one of the GO / DO / BA words where it plays.
+    // Next Album 0.1.13 SoundEventHandler: footsteps show GO / DO / BA,
+    // explosions show a single Resolve aura at the sound position.
     // This event can come on a thread other than the client's (the sound
     // thread, in a pack with C2ME): no world random and no world access here.
     @SubscribeEvent
     public static void onPlaySound(PlaySoundEvent event) {
         SoundInstance sound = event.getSound();
         Minecraft minecraft = Minecraft.getInstance();
-        if (sound == null
-                || minecraft.level == null
-                || !sound.getLocation().getPath().endsWith(".step")
+        if (sound == null || minecraft.level == null) {
+            return;
+        }
+        boolean explosion = sound.getLocation().equals(
+                SoundEvents.GENERIC_EXPLODE.value().getLocation());
+        if ((!explosion && !sound.getLocation().getPath().endsWith(".step"))
                 || !NextAlbumClientConfig.onomatopoeiaParticles()
                 || !ClientGlobals.canSeeStands) {
             return;
         }
         ThreadLocalRandom random = ThreadLocalRandom.current();
-        var words = List.of(
-                NextAlbumAddon.SOUND_GO_ORANGE.get(),
-                NextAlbumAddon.SOUND_DO_ORANGE.get(),
-                NextAlbumAddon.SOUND_BA_ORANGE.get());
-        var word = words.get(random.nextInt(words.size()));
+        SimpleParticleType particle;
+        if (explosion) {
+            particle = NextAlbumAddon.STAND_RESOLVE_AURA.get();
+        }
+        else {
+            var words = List.of(
+                    NextAlbumAddon.SOUND_GO_ORANGE.get(),
+                    NextAlbumAddon.SOUND_DO_ORANGE.get(),
+                    NextAlbumAddon.SOUND_BA_ORANGE.get());
+            particle = words.get(random.nextInt(words.size()));
+        }
         double x = sound.getX() + (random.nextDouble() - 0.5D) * 0.3D;
         double y = sound.getY() + (random.nextDouble() - 0.5D) * 0.3D;
         double z = sound.getZ() + (random.nextDouble() - 0.5D) * 0.3D;
         minecraft.execute(() -> {
             ClientLevel level = minecraft.level;
             if (level != null) {
-                level.addParticle(word, true, x, y, z, 0.0D, 0.0D, 0.0D);
+                level.addParticle(particle, true, x, y, z, 0.0D, 0.0D, 0.0D);
             }
         });
     }

@@ -1,0 +1,19 @@
+{
+  "item.rotp_mds.memory_disc": "Диск памяти: %1$s",
+  "item.rotp_mds.memory_remover": "Убрать память",
+  "item.rotp_mds.memory_remover_one_time": "Убрать память (одноразовый)",
+  "item.rotp_mds.memory_eject": "Извлечь память",
+  "item.rotp_mds.memory_eject_one_time": "Извлечь память (одноразовый)",
+  "item.rotp_mds.empty_memory_disc": "Пустой диск памяти",
+  "item.rotp_mds.empty_memory_disc.tooltip": "Пусто",
+  "item.rotp_mds.invalid_memory_disc": "Недействительный диск памяти",
+  "item.rotp_mds.invalid_memory_disc.tooltip": "Силы на этом диске больше не существует",
+  "item.rotp_mds.transition.not_server": "Сейчас нельзя сменить силу",
+  "item.rotp_mds.transition.invalid_target": "Не на ком применить",
+  "item.rotp_mds.transition.power_unavailable": "Это существо не может владеть этой силой",
+  "item.rotp_mds.transition.invalid_disc": "Это недействительный диск памяти",
+  "item.rotp_mds.transition.invalid_power_id": "Силы на этом диске больше не существует",
+  "item.rotp_mds.transition.no_active_power": "Нет силы для удаления",
+  "item.rotp_mds.transition.rejected": "Не удалось сменить силу",
+  "item.jojo.creative_only_tooltip": "Только для творческого режима"
+}

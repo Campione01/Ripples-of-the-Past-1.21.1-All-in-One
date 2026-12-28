@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-shadow-the-world`, mod id `rotp_shadowtheworld`, version `1.2.1-mc1.21.1-phase25`.
+- Module: `rotp-shadow-the-world`, mod id `rotp_shadowtheworld`, version `1.2.1-mc1.21.1-phase26`.
 - Original 1.16.5 add-on: `RotP-影世界-1.2.0.jar` (RotP 影世界, mod id `rotp_shadowtheworld`), by LL,浪浪; declared license: GNU GPL v3.0; SHA-256 `F0ED011CB4D69010DE3FC33BA92A7ACD2C0CD9818B7175343448ED4385088886`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-03); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -34,7 +34,8 @@ public addon ABI, Stand transition API, time-stop lifecycle, renderer,
 visual-context, alpha, glow-layer, input, and attachment contracts. It
 does not depend on a sibling The World addon.
 
-All 59 source OGG files are copied byte-for-byte. Active source PNGs are
+Of the 59 source OGG files, 58 retain their original bytes and
+`sddio_evolution.ogg` is downmixed to mono. Active source PNGs are
 copied byte-for-byte under current resource paths. The eight primary
 Stand textures and eight shade textures remain 256x256 and are not
 rescaled. Geometry changes are structural only: the source cubes and UV

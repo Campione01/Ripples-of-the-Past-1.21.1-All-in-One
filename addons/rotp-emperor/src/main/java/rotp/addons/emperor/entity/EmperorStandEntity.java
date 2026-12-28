@@ -46,6 +46,11 @@ public final class EmperorStandEntity extends StandEntity {
         setInvisible(true);
     }
 
+    @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
     public boolean hasTarget() {
         return entityData.get(TARGET_UUID).isPresent();
     }

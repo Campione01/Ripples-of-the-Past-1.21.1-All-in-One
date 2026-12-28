@@ -95,6 +95,58 @@ public final class GerLifeShotGameTests {
         }.start();
     }
 
+    /** The beam is 150 blocks long at size 1; the user's body size scales it. */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_life_shot_size")
+    public static void lifeShotFliesByTheUsersBodySize(GameTestHelper helper) {
+        new Sequence(helper, "life-shot/size", 250) {
+            private final double[] sizes = {0.5D, 1.0D, 2.0D};
+            private Actor actor;
+            private ObservedCow near;
+            private ObservedCow far;
+            private EntityActionInstance shot;
+            private int fired;
+
+            @Override
+            boolean step() {
+                if (actor == null) {
+                    actor = scene.actor();
+                    near = scene.cow(scene.origin.add(0, 125, 0));
+                    far = scene.cow(scene.origin.add(0, 180, 0));
+                    actor.user().setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.DIRT, 8));
+                    GoldExperienceLifeformState lifeforms = GoldExperienceLifeformState.get(actor.user());
+                    lifeforms.learnAllValidLifeforms(scene.level);
+                    lifeforms.setSelected(lifeforms.selectedOrFirstMetId(scene.level));
+                    scene.premise(GoldExperienceCreateLifeformAbility.hasSelectedLifeform(actor.user()),
+                            "a lifeform is chosen");
+                    return false;
+                }
+                if (shot == null) {
+                    actor.user().getAttribute(Attributes.SCALE).setBaseValue(sizes[fired]);
+                    actor.user().setXRot(-90.0F);
+                    actor.power().resetAbilityCooldowns();
+                    actor.power().setStamina(actor.power().getMaxStamina());
+                    shot = scene.pressAction(actor, null, "ger_life_shot", "ger_life_shot",
+                            InputMethod.CLICK, GerMeleeGameTestScene.SPECIAL);
+                    AbilityInput.keyRelease(GerMeleeGameTestScene.SPECIAL, actor.user());
+                    return false;
+                }
+                if (actor.stand().getCurStandAction() == shot) {
+                    return false;
+                }
+                double size = sizes[fired];
+                boolean nearHit = !near.hurts.isEmpty();
+                boolean farHit = !far.hurts.isEmpty();
+                helper.assertTrue(nearHit == (size >= 1.0D) && farHit == (size > 1.0D), scene.id + ": at size " + size
+                        + " the shot hit the cow 125 blocks up: " + nearHit + ", 180 blocks up: " + farHit);
+                near.hurts.clear();
+                far.hurts.clear();
+                shot = null;
+                return ++fired == sizes.length;
+            }
+        }.start();
+    }
+
     /**
      * 1.16 LifeShot.onHit hurt each target with
      * DamageSource.indirectMagic(stand, user): armour did not reduce it, the

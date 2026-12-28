@@ -3,6 +3,6 @@
   "minVersion": "0.8",
   "package": "rotp.addons.twoh.overwrite.race.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["MobDaylightWeaknessMixin", "PlayerPowerNativeRaceMixin"],
+  "mixins": ["MobDaylightWeaknessMixin", "PlayerPowerNativeRaceMixin", "ZombieSunInvoker"],
   "injectors": {"defaultRequire": 1}
 }

@@ -1,0 +1,37 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold_point",
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/blade"},
+  "children": {"point": {"parent": "rotp_anubis:item/antique_sword/point"}},
+  "overrides": [
+    {"predicate": {"rotp_anubis:dwelt": 1}, "model": "rotp_anubis:item/antique_sword_point_dwelt"},
+    {"predicate": {"rotp_anubis:rust": 0.3}, "model": "rotp_anubis:item/antique_sword_point_rust1"},
+    {
+      "predicate": {"rotp_anubis:dwelt": 1, "rotp_anubis:rust": 0.3},
+      "model": "rotp_anubis:item/antique_sword_point_rust1_dwelt"
+    },
+    {"predicate": {"rotp_anubis:rust": 0.64}, "model": "rotp_anubis:item/antique_sword_point_rust2"},
+    {"predicate": {"rotp_anubis:rust": 0.97}, "model": "rotp_anubis:item/antique_sword_point_rust3"},
+    {"predicate": {"rotp_anubis:look": 1}, "model": "rotp_anubis:item/antique_sword_anime_point"},
+    {
+      "predicate": {"rotp_anubis:dwelt": 1, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_point_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:rust": 0.3, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_point_rust1"
+    },
+    {
+      "predicate": {"rotp_anubis:dwelt": 1, "rotp_anubis:rust": 0.3, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_point_rust1_dwelt"
+    },
+    {
+      "predicate": {"rotp_anubis:rust": 0.64, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_point_rust2"
+    },
+    {
+      "predicate": {"rotp_anubis:rust": 0.97, "rotp_anubis:look": 1},
+      "model": "rotp_anubis:item/antique_sword_anime_point_rust3"
+    }
+  ]
+}

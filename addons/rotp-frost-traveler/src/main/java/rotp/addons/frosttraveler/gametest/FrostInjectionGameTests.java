@@ -46,6 +46,7 @@ import rotp.addons.frosttraveler.FrostTravelerAddon;
 import rotp.addons.frosttraveler.FrostTravelerTags;
 import rotp.addons.frosttraveler.ability.CreamOperations;
 import rotp.addons.frosttraveler.ability.CreamStandActionAbility;
+import rotp.addons.frosttraveler.state.CreamOngoingEffects;
 import rotp.addons.frosttraveler.state.CreamStarterService;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.ModEntityTypes;
@@ -430,6 +431,24 @@ public final class FrostInjectionGameTests {
                 bystander.discard();
                 caster.discard();
             }
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    public static void clearingStandHarmKeepsOnlyTheBeneficialSprayDose(GameTestHelper helper) {
+        try (Fixture owner = new Fixture(helper); Fixture caster = new Fixture(helper)) {
+            Cow target = owner.target;
+            CreamOngoingEffects.applySpray(target, owner.player, new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100),
+                    UUID.randomUUID(), true);
+            CreamOngoingEffects.applySpray(target, owner.player, new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 100),
+                    UUID.randomUUID(), false);
+            helper.assertTrue(target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN), "The harmful dose did not take effect");
+            StandNullificationEvent.postStandHarm(caster.player, target, NULLIFICATION);
+            helper.assertTrue(target.hasEffect(MobEffects.MOVEMENT_SPEED) && !target.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
+                    "Only the beneficial dose should survive");
+            StandNullificationEvent.postContact(caster.player, List.of(target), NULLIFICATION);
+            helper.assertTrue(!target.hasEffect(MobEffects.MOVEMENT_SPEED), "Contact should still end the retained dose");
+            helper.succeed();
         }
     }
 

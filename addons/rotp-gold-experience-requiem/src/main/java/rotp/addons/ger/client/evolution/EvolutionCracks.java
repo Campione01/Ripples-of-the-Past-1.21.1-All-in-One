@@ -1,14 +1,11 @@
 package rotp.addons.ger.client.evolution;
 
 import java.io.Reader;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 
 import javax.annotation.Nullable;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
@@ -23,8 +20,8 @@ import net.minecraft.util.Mth;
 
 /**
  * The cracks' timing and data (DESIGN-ger-evo.md 5.3), made offline by tools\gen_evo_textures.py from Gold
- * Experience's own model: stage textures over its UVs, the reach each stage shows, the wound and a spread of crack
- * points in bone space (model pixels) for the light that leaks out of new cracks.
+ * Experience's own model: stage textures over its UVs, the reach each stage shows, and the wound in its bone's space
+ * (model pixels).
  */
 final class EvolutionCracks {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -39,11 +36,8 @@ final class EvolutionCracks {
         }
     }
 
-    record Point(String bone, float x, float y, float z, float birth) {}
-
     @Nullable private static float[] stageReach;
     private static float[] wound = FALLBACK_WOUND;
-    private static List<Point> points = List.of();
     private static final ResourceLocation[] GLOW = new ResourceLocation[20];
     private static final ResourceLocation[] RIM = new ResourceLocation[20];
     private static final ResourceLocation[] GENERIC_GLOW = new ResourceLocation[20];
@@ -102,11 +96,6 @@ final class EvolutionCracks {
         return wound;
     }
 
-    static List<Point> points() {
-        stageReach();
-        return points;
-    }
-
     private static float[] stageReach() {
         if (stageReach == null) {
             load();
@@ -129,17 +118,8 @@ final class EvolutionCracks {
                     table[i] = reach.get(i).getAsFloat();
                 }
                 JsonArray w = json.getAsJsonObject("wound").getAsJsonArray("p");
-                float[] woundPoint = {w.get(0).getAsFloat(), w.get(1).getAsFloat(), w.get(2).getAsFloat()};
-                List<Point> loaded = new ArrayList<>();
-                for (JsonElement element : json.getAsJsonArray("points")) {
-                    JsonObject point = element.getAsJsonObject();
-                    JsonArray p = point.getAsJsonArray("p");
-                    loaded.add(new Point(point.get("bone").getAsString(), p.get(0).getAsFloat(),
-                            p.get(1).getAsFloat(), p.get(2).getAsFloat(), point.get("b").getAsFloat()));
-                }
+                wound = new float[] {w.get(0).getAsFloat(), w.get(1).getAsFloat(), w.get(2).getAsFloat()};
                 stageReach = table;
-                wound = woundPoint;
-                points = List.copyOf(loaded);
             }
         }
         catch (Exception exception) {

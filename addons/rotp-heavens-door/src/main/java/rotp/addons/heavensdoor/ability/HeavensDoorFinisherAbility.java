@@ -11,6 +11,7 @@ import rotp.addons.heavensdoor.HeavensDoorAddon;
 import rotp.addons.heavensdoor.state.BookState;
 import rotp.addons.heavensdoor.state.BookStateRules;
 import rotp.addons.heavensdoor.state.BookStateService;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 
 public final class HeavensDoorFinisherAbility
@@ -60,8 +61,7 @@ public final class HeavensDoorFinisherAbility
                 || !target.isAlive()
                 || HeavensDoorAddon.controller(owner) == null
                 || owner.distanceToSqr(target)
-                        > BookStateRules.ACTION_RANGE
-                                * BookStateRules.ACTION_RANGE
+                        > Mth.square(BookStateRules.actionRange(owner))
                 || !target.hasData(HeavensDoorAddon.BOOK_STATE)) {
             return null;
         }

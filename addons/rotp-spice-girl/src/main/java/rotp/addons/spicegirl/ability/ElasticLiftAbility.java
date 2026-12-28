@@ -3,6 +3,7 @@ package rotp.addons.spicegirl.ability;
 import java.util.Comparator;
 import java.util.List;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -105,16 +106,17 @@ public final class ElasticLiftAbility
             sayShoutOf(ability, getPowerUser(), SpiceGirlAddon.SG_ABILITY2_VOICE);
 
             Vec3 look = owner.getLookAngle().normalize();
+            double range = RANGE * StandUserSize.stand(owner).moveSizeScale();
             List<Entity> targets = level().getEntities(
                     stand,
-                    owner.getBoundingBox().inflate(RANGE),
+                    owner.getBoundingBox().inflate(range),
                     entity -> entity != owner
                             && entity != stand
                             && entity.isAlive()
                             && !entity.isRemoved()
                             && entity.onGround()
                             && owner.distanceToSqr(entity)
-                                    <= RANGE * RANGE
+                                    <= range * range
                             && frontDot(owner, look, entity)
                                     >= MIN_FRONT_DOT);
             targets.sort(

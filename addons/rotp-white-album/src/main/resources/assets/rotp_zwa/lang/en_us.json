@@ -19,13 +19,17 @@
   "rotp_zwa.subtitle.wa_user": "\"White Album\"",
   "rotp_zwa.subtitle.wa_unsummon": "White Album Unsummon",
   "rotp_zwa.subtitle.wa_shield": "Ice Shield",
-  "rotp_zwa.subtitle.wa_deflect": "Projectile Deflected",
+  "rotp_zwa.subtitle.wa_deflect": "Projectile deflected",
   "rotp_zwa.subtitle.wa_gw_su": "Gently Weeps Activated",
   "rotp_zwa.subtitle.user_gw_su": "\"Gently Weeps\"",
   "rotp_zwa.subtitle.wa_gw_usu": "Gently Weeps Deactivated",
+  "rotp_zwa.subtitle.user_gw_usu": "Gently Weeps off",
   "rotp_zwa.subtitle.wa_punch": "White Album Punch",
+  "rotp_zwa.subtitle.wa_ora": "\"Ora!\"",
   "rotp_zwa.subtitle.wa_heavy_punch": "White Album Heavy Punch",
   "rotp_zwa.subtitle.wa_unfreze": "Unfreeze",
+  "rotp_zwa.subtitle.user_unfreeze": "\"Unfreeze\"",
   "rotp_zwa.subtitle.wa_freeze": "Freeze",
+  "rotp_zwa.subtitle.user_freeze": "\"Freeze\"",
   "rotp_zwa.subtitle.wa_walker": "Frost Walker Activated"
 }

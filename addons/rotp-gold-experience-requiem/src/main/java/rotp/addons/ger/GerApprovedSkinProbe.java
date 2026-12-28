@@ -29,17 +29,21 @@ import net.minecraft.client.model.geom.ModelPart;
 // Run by hand (verifyGerApprovedSkin); it is not part of check. Uses the same mapped
 // Minecraft runtime as the existing model bake probe.
 //
-// The selectable GER skins since 2026-11-14:
-//   ger_stand  the default, the anime build of the new model (rig 2), with the clips and icons
-//   ger_manga  the manga build of the same model (rig 2)
-//   ger_pack   Day_GeE's "Model Optimization" pack on the core rig (the pack rig), default
-//              from 2026-11-05 to 2026-11-14
+// The selectable GER skins since 2026-12-16:
+//   ger_stand           the default, the manga build of the R775 model (rig 2), with the clips and icons
+//   ger_anime           the anime build of the same model (same geometry), named, with its own 15 icons
+//   ger_stand_previous  the default of 2026-11-14 to 2026-12-16 (71 cubes), with its icons
+//   ger_manga_previous  the manga build of that model (72 cubes), with its icons
+//   ger_pack            Day_GeE's "Model Optimization" pack on the core rig (the pack rig), default
+//                       from 2026-11-05 to 2026-11-14
 // The four skins before them (ger_original, ger_classic, ger_custom, ger_refined) were
 // removed; their backup is in SOURCE_AND_LICENSE.md.
 public final class GerApprovedSkinProbe {
     private static final String SKIN_ROOT = "assets/geraddon/stand_skins/";
     private static final String DEFAULT_ROOT = SKIN_ROOT + "ger_stand/";
-    private static final String MANGA_ROOT = SKIN_ROOT + "ger_manga/";
+    private static final String ANIME_ROOT = SKIN_ROOT + "ger_anime/";
+    private static final String PREVIOUS_ROOT = SKIN_ROOT + "ger_stand_previous/";
+    private static final String PREVIOUS_MANGA_ROOT = SKIN_ROOT + "ger_manga_previous/";
     private static final String PACK_ROOT = SKIN_ROOT + "ger_pack/";
     private static final String MODEL = "assets/geraddon/geo/ger_stand.geo.json";
     private static final String TEXTURE = "assets/geraddon/textures/entity/stand/ger_stand.png";
@@ -56,7 +60,7 @@ public final class GerApprovedSkinProbe {
                 .resolve("src/main/resources");
         Path jarPath = Path.of(args[1]).toAbsolutePath().normalize();
 
-        for (String root : List.of(DEFAULT_ROOT, MANGA_ROOT, PACK_ROOT)) {
+        for (String root : List.of(DEFAULT_ROOT, ANIME_ROOT, PREVIOUS_ROOT, PREVIOUS_MANGA_ROOT, PACK_ROOT)) {
             check("geraddon:ger_stand".equals(json(resources.resolve(root + "skin.json"))
                             .get("stand_type").getAsString()),
                     "A GER skin is not bound to the geraddon:ger_stand Stand type: " + root);
@@ -66,34 +70,53 @@ public final class GerApprovedSkinProbe {
                 "ger_pack lost its credit to Day_GeE.");
         try (var skins = Files.list(resources.resolve(SKIN_ROOT))) {
             check(skins.map(path -> path.getFileName().toString()).sorted().toList()
-                            .equals(List.of("ger_manga", "ger_pack", "ger_stand")),
+                            .equals(List.of("ger_anime", "ger_manga_previous", "ger_pack",
+                                    "ger_stand", "ger_stand_previous")),
                     "The set of selectable GER skins changed.");
         }
 
         JsonObject defaultModel = json(resources.resolve(DEFAULT_ROOT + MODEL));
-        JsonObject mangaModel = json(resources.resolve(MANGA_ROOT + MODEL));
+        JsonObject animeModel = json(resources.resolve(ANIME_ROOT + MODEL));
+        JsonObject previousModel = json(resources.resolve(PREVIOUS_ROOT + MODEL));
+        JsonObject previousMangaModel = json(resources.resolve(PREVIOUS_MANGA_ROOT + MODEL));
         JsonObject packModel = json(resources.resolve(PACK_ROOT + MODEL));
+        check(defaultModel.equals(animeModel), "ger_anime no longer shares the default's geometry.");
         validateInventory(defaultModel, GerStandModelValidator.DEFAULT_SKIN_BONE_COUNT,
-                GerStandModelValidator.DEFAULT_SKIN_CUBE_COUNT, 256, "ger_stand");
-        validateInventory(mangaModel, GerStandModelValidator.DEFAULT_SKIN_BONE_COUNT,
-                72, 256, "ger_manga");
+                GerStandModelValidator.DEFAULT_SKIN_CUBE_COUNT, 128, "ger_stand");
+        validateInventory(animeModel, GerStandModelValidator.DEFAULT_SKIN_BONE_COUNT,
+                GerStandModelValidator.DEFAULT_SKIN_CUBE_COUNT, 128, "ger_anime");
+        validateInventory(previousModel, GerStandModelValidator.DEFAULT_SKIN_BONE_COUNT,
+                GerStandModelValidator.PREVIOUS_SKIN_CUBE_COUNT, 256, "ger_stand_previous");
+        validateInventory(previousMangaModel, GerStandModelValidator.DEFAULT_SKIN_BONE_COUNT,
+                GerStandModelValidator.PREVIOUS_MANGA_SKIN_CUBE_COUNT, 256, "ger_manga_previous");
         validateInventory(packModel, GerStandModelValidator.DEFAULT_SKIN_BONE_COUNT,
                 75, 128, "ger_pack");
         allCubesDrawn(bake(defaultModel), "ger_stand");
-        allCubesDrawn(bake(mangaModel), "ger_manga");
+        allCubesDrawn(bake(animeModel), "ger_anime");
+        allCubesDrawn(bake(previousModel), "ger_stand_previous");
+        allCubesDrawn(bake(previousMangaModel), "ger_manga_previous");
         allCubesDrawn(bake(packModel), "ger_pack");
-        validateTextureSize(resources.resolve(DEFAULT_ROOT + TEXTURE), 512, 1024);
-        validateTextureSize(resources.resolve(MANGA_ROOT + TEXTURE), 512, 1024);
+        validateTextureSize(resources.resolve(DEFAULT_ROOT + TEXTURE), 256, 256);
+        validateTextureSize(resources.resolve(ANIME_ROOT + TEXTURE), 256, 256);
+        validateTextureSize(resources.resolve(PREVIOUS_ROOT + TEXTURE), 512, 1024);
+        validateTextureSize(resources.resolve(PREVIOUS_MANGA_ROOT + TEXTURE), 512, 1024);
         validateTextureSize(resources.resolve(PACK_ROOT + TEXTURE), 512, 512);
         List<String> names = new ArrayList<>();
-        names.addAll(validateNames(resources, MANGA_ROOT, "ger_manga"));
+        names.addAll(validateNames(resources, ANIME_ROOT, "ger_anime"));
         names.addAll(validateNames(resources, PACK_ROOT, "ger_pack"));
-        validateRejections(defaultModel, packModel);
+        validateItemAnchors(defaultModel, "ger_stand", -2.0D);
+        validateItemAnchors(animeModel, "ger_anime", -2.0D);
+        validateItemAnchors(previousModel, "ger_stand_previous", -1.25D);
+        validateItemAnchors(previousMangaModel, "ger_manga_previous", -1.25D);
+        validateRejections(defaultModel, previousModel, packModel);
 
         List<String> compared = new ArrayList<>(List.of(
                 DEFAULT_ROOT + "skin.json", DEFAULT_ROOT + MODEL, DEFAULT_ROOT + TEXTURE,
                 DEFAULT_ROOT + ANIMATION,
-                MANGA_ROOT + "skin.json", MANGA_ROOT + MODEL, MANGA_ROOT + TEXTURE,
+                ANIME_ROOT + "skin.json", ANIME_ROOT + MODEL, ANIME_ROOT + TEXTURE,
+                PREVIOUS_ROOT + "skin.json", PREVIOUS_ROOT + MODEL, PREVIOUS_ROOT + TEXTURE,
+                PREVIOUS_MANGA_ROOT + "skin.json", PREVIOUS_MANGA_ROOT + MODEL,
+                PREVIOUS_MANGA_ROOT + TEXTURE,
                 PACK_ROOT + "skin.json", PACK_ROOT + MODEL, PACK_ROOT + TEXTURE,
                 PACK_ROOT + ANIMATION));
         compared.addAll(names);
@@ -114,7 +137,7 @@ public final class GerApprovedSkinProbe {
             allCubesDrawn(bake(packaged), "packaged ger_stand");
         }
         System.out.println("GER skin probe passed: assertions=" + assertions
-                + ", skins=ger_stand,ger_manga,ger_pack"
+                + ", skins=ger_stand,ger_anime,ger_stand_previous,ger_manga_previous,ger_pack"
                 + ", matchedJarResources=" + compared.size());
     }
 
@@ -171,7 +194,22 @@ public final class GerApprovedSkinProbe {
         return files;
     }
 
-    private static void validateRejections(JsonObject defaultModel, JsonObject packModel) {
+    /** The R775 model holds items at its fists' front face, z -2; the model before it at z -1.25. */
+    private static void validateItemAnchors(JsonObject model, String skin, double expectedZ) {
+        int found = 0;
+        for (JsonElement bone : model.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject()
+                .getAsJsonArray("bones")) {
+            String name = bone.getAsJsonObject().get("name").getAsString();
+            if (name.equals("left_item") || name.equals("right_item")) {
+                found++;
+                check(bone.getAsJsonObject().getAsJsonArray("pivot").get(2).getAsDouble() == expectedZ,
+                        skin + " " + name + " is not at z " + expectedZ);
+            }
+        }
+        check(found == 2, skin + " has no item points.");
+    }
+
+    private static void validateRejections(JsonObject defaultModel, JsonObject previousModel, JsonObject packModel) {
         // rig 2 (the default) against pieces of the pack rig and the reverse
         ModelPart root = bake(defaultModel);
         part(root, "right_leg_xrot").x = -2;
@@ -180,8 +218,20 @@ public final class GerApprovedSkinProbe {
         part(root, "left_leg_bend").y = 6;
         expectRejected(root, "rig 2 with the pack's knee");
         root = bake(defaultModel);
+        part(root, "left_item").z = -1.25F;
+        expectRejected(root, "the R775 rig with the earlier item anchor on one hand");
+        root = bake(defaultModel);
+        part(root, "right_item").z = -1.25F;
+        part(root, "left_item").z = -1.25F;
+        // both hands on the earlier anchor is the earlier model's rig, not a drift
+        GerStandModelValidator.validate(root);
+        assertions++;
+        root = bake(previousModel);
         part(root, "left_item").z = -2;
-        expectRejected(root, "rig 2 with the pack's item anchor");
+        expectRejected(root, "the earlier rig with the R775 item anchor on one hand");
+        root = bake(previousModel);
+        part(root, "left_item").z = -1.5F;
+        expectRejected(root, "the earlier rig with a moved item anchor");
         root = bake(defaultModel);
         part(root, "torso_bend").y = -3;
         expectRejected(root, "rig 2 with a moved torso_bend");

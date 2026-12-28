@@ -1,0 +1,20 @@
+{
+  "vertex": "rotp_mih:universe_sky",
+  "fragment": "rotp_mih:sun_look",
+  "attributes": ["Position"],
+  "samplers": [
+    {"name": "Sampler0"},
+    {"name": "Sampler1"}
+  ],
+  "uniforms": [
+    {"name": "ViewProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "InvViewProj", "type": "matrix4x4", "count": 16, "values": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]},
+    {"name": "Looks", "type": "int", "count": 1, "values": [0]},
+    {"name": "MaskSize", "type": "float", "count": 2, "values": [1.0, 1.0]},
+    {"name": "MarkerA", "type": "int", "count": 1, "values": [0]},
+    {"name": "MarkerB", "type": "int", "count": 1, "values": [0]},
+    {"name": "SunAt", "type": "float", "count": 3, "values": [0.0, 1.0, 0.0]},
+    {"name": "Height", "type": "float", "count": 1, "values": [0.0]},
+    {"name": "Rows", "type": "float", "count": 1, "values": [32.0]}
+  ]
+}

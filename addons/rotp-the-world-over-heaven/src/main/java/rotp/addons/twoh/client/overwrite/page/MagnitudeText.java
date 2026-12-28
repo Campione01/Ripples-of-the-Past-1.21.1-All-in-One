@@ -31,18 +31,29 @@ public final class MagnitudeText {
         };
     }
 
-    /** As the slider shows it: an amount kept in ticks reads in seconds (the unit's name says seconds). */
+    /**
+     * As the slider shows it: an amount kept in ticks reads in seconds (the unit's name says seconds), to two decimals
+     * so that one tick (0.05 s) apart never reads the same.
+     */
     public static String slider(Magnitude magnitude, double value) {
-        return "ticks".equals(magnitude.unit()) ? whole(value / 20.0) : format(magnitude, value);
+        return "ticks".equals(magnitude.unit()) ? whole(value / 20.0, 2) : format(magnitude, value);
     }
 
     static String whole(double value) {
+        return whole(value, 1);
+    }
+
+    private static String whole(double value, int decimals) {
         if (!Double.isFinite(value)) {
             return Double.isNaN(value) ? "?" : value > 0 ? "∞" : "-∞";
         }
         if (Math.abs(value) >= 1.0E15) {
             return String.format(Locale.ROOT, "%.3g", value);
         }
-        return value == Math.rint(value) ? Long.toString((long) value) : String.format(Locale.ROOT, "%.1f", value);
+        if (value == Math.rint(value)) {
+            return Long.toString((long) value);
+        }
+        String text = String.format(Locale.ROOT, "%." + decimals + "f", value);
+        return decimals == 1 ? text : text.replaceAll("0+$", "").replaceAll("\\.$", "");
     }
 }

@@ -15,6 +15,8 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.core.api.client.render.ClientRenderCompatibility;
+import rotp.core.api.client.render.WorldRenderBuffers;
 import org.joml.Vector3f;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.client.fx.PixelFx;
@@ -47,7 +49,7 @@ public final class GoldenSpinEffects {
      */
     public static void armRings(PoseStack stack, MultiBufferSource buffers, float time, float nailX, float nailZ,
             float armX) {
-        VertexConsumer consumer = buffers.getBuffer(TuskRenderTypes.GLOW);
+        VertexConsumer consumer = buffers.getBuffer(TuskRenderTypes.glow());
         var pose = stack.last().pose();
         for (int ring = 0; ring < 4; ring++) {
             float blend = ring / 3.0F;
@@ -68,7 +70,7 @@ public final class GoldenSpinEffects {
 
     @SubscribeEvent
     public static void worldAura(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || ClientRenderCompatibility.isIrisShadowPass()) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -77,8 +79,9 @@ public final class GoldenSpinEffects {
         }
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         Vec3 camera = event.getCamera().getPosition();
-        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        MultiBufferSource.BufferSource buffers = WorldRenderBuffers.ordered(mc.renderBuffers().bufferSource());
         PoseStack stack = event.getPoseStack();
+        RenderType glow = TuskRenderTypes.glow();
         boolean drawn = false;
         boolean rings = false;
         for (AbstractClientPlayer player : mc.level.players()) {
@@ -90,7 +93,7 @@ public final class GoldenSpinEffects {
             ExecutionVisuals.AuraAnchor anchor = ExecutionVisuals.auraAnchor(player, partial);
             if (anchor != null) {
                 at = anchor.position();
-                rings |= ExecutionVisuals.poseRings(stack, buffers, player.getPosition(partial).subtract(camera),
+                rings |= ExecutionVisuals.poseRings(stack, buffers, glow, player.getPosition(partial).subtract(camera),
                         anchor.yaw(), anchor.age(), player.tickCount + partial, player.getId());
             }
             if (hasCavalryAura(player)) {
@@ -111,7 +114,7 @@ public final class GoldenSpinEffects {
             }
         }
         if (rings) {
-            buffers.endBatch(TuskRenderTypes.GLOW);
+            buffers.endBatch(glow);
         }
     }
 

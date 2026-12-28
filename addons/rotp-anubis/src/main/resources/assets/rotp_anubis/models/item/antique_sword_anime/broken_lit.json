@@ -1,0 +1,9 @@
+{
+  "parent": "rotp_anubis:item/antique_sword_anime/hold",
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword_anime/halves_dwelt"},
+  "children": {
+    "hilt_dwelt": {"parent": "rotp_anubis:item/antique_sword_anime/hilt_dwelt"},
+    "stub_dwelt": {"parent": "rotp_anubis:item/antique_sword_anime/stub_dwelt"}
+  }
+}

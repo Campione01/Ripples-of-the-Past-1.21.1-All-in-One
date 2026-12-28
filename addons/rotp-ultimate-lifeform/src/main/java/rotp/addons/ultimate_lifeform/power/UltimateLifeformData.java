@@ -11,6 +11,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.customobjects.AfterimageEntity;
@@ -29,6 +30,7 @@ import rotp.core.util.functions.UtilFunctions;
 import rotp.addons.ultimate_lifeform.UltimateLifeformAddon;
 import rotp.addons.ultimate_lifeform.action.UltimateLifeformCombat;
 import rotp.addons.ultimate_lifeform.client.UltimateHamonAuraClient;
+import rotp.addons.ultimate_lifeform.config.UltimateLifeformConfig;
 import rotp.addons.ultimate_lifeform.entity.UltimateProjectileEntity;
 
 import net.minecraft.core.BlockPos;
@@ -62,6 +64,8 @@ public final class UltimateLifeformData extends PlayerPowerData {
     public static final float MAX_ENERGY = 12000.0F;
     public static final int MAX_HAMON_CHARGE = 6000;
     public static final int ARMOR_EFFECT_TICKS = 1_000_000;
+    private static final int SIZE_RECOVERY_INTERVAL = 4;
+    private static final double SIZE_RECOVERY_SECONDS = SIZE_RECOVERY_INTERVAL / 20.0D;
     public static final ResourceLocation MOVEMENT_MODIFIER_ID =
             UltimateLifeformAddon.id("movement_speed");
     public static final ResourceLocation ATTACK_MODIFIER_ID =
@@ -84,6 +88,7 @@ public final class UltimateLifeformData extends PlayerPowerData {
     }
 
     private float energy;
+    private int sizeRecoveryTicks;
     private int hamonCharge;
     private int hamonCooldown;
     private PillarmanMode previousMode = PillarmanMode.NONE;
@@ -371,6 +376,7 @@ public final class UltimateLifeformData extends PlayerPowerData {
         }
         applyMovementModifier(user);
         tickEnergy(user);
+        tickSizeRecovery(user);
         tickPassives(user);
         tickHeld(user);
         tickWallClimbing(user);
@@ -468,6 +474,23 @@ public final class UltimateLifeformData extends PlayerPowerData {
         else if (armorType == ArmorType.NONE
                 && user.level().canSeeSky(user.blockPosition())) {
             addEnergy(user, 12.0F);
+        }
+    }
+
+    private void tickSizeRecovery(LivingEntity user) {
+        if (!user.isAlive() || ++sizeRecoveryTicks < SIZE_RECOVERY_INTERVAL) {
+            return;
+        }
+        sizeRecoveryTicks = 0;
+        boolean creative = user instanceof Player player && player.getAbilities().instabuild;
+        float cost = (float) (UltimateLifeformConfig.SIZE_RECOVERY_ENERGY_PER_SECOND.get() * SIZE_RECOVERY_SECONDS);
+        if (!creative && !hasEnergy(cost)) {
+            return;
+        }
+        float maxStep = (float) (UltimateLifeformConfig.SIZE_RECOVERY_RATE_PER_SECOND.get() * SIZE_RECOVERY_SECONDS);
+        boolean moved = StandUserSize.stepTowardNaturalSize(user, maxStep);
+        if (moved && !creative) {
+            consumeEnergy(user, cost);
         }
     }
 

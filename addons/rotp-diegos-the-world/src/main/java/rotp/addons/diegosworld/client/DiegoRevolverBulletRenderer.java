@@ -119,7 +119,7 @@ public final class DiegoRevolverBulletRenderer
         poseStack.translate(
                 0.0D, entity.getBbHeight() / 2.0D, 0.0D);
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucentCull(
+                ModRenderTypes.standEmissiveCull(
                         getTextureLocation(entity)));
         double traceLength = MAX_TRAIL_LENGTH;
         boolean first = true;

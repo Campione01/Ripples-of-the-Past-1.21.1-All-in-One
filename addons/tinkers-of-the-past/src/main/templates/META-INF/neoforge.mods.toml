@@ -7,8 +7,8 @@ modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
 logoFile="tjojo.png"
-authors="Zeml; NeoForge migration by Campione01"
-credits="StandoByte and SlimeKnights"
+authors="Makuta Zeml"
+credits="StandoByte and SlimeKnights; NeoForge migration by Campione01"
 description='''${mod_description}'''
 
 [[dependencies.${mod_id}]]

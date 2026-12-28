@@ -8,6 +8,9 @@ import java.util.stream.Stream;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.MapCodec;
 
+import rotp.core.api.stand.StandAwakeningRolls;
+import rotp.core.init.ModItems;
+import rotp.addons.d4c.world.D4CPalmLocator;
 import rotp.addons.d4c.world.DevilPalmPiece;
 import rotp.addons.d4c.world.DevilPalmPlacement;
 import rotp.addons.d4c.world.DevilPalmStructure;
@@ -18,30 +21,47 @@ import net.minecraft.core.QuartPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.RandomizableContainer;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.Climate;
+import net.minecraft.world.level.biome.FixedBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -147,6 +167,162 @@ public final class D4CDevilPalmGameTests {
             }
         }
         return candidates;
+    }
+
+    private static ItemStack rumor(GameTestHelper helper) {
+        ItemStack stack = new ItemStack(BuiltInRegistries.ITEM.get(D4CAddon.id("desert_rumor_map")));
+        helper.assertTrue(!stack.isEmpty(), "missing desert rumor map");
+        return stack;
+    }
+
+    private static ChunkPos locate(ChunkGenerator generator, RandomState random,
+            ChunkGeneratorStructureState structures, WorldOptions options, ChunkPos origin, D4CCorpseRegistry registry) {
+        return D4CPalmLocator.find(generator, random, structures, options, origin, registry::palmLooted,
+                D4CPalmLocator.PREDICTED);
+    }
+
+    @GameTest(template = "empty", batch = "d4c_map_placement")
+    public static void rumorMatchesPalmSweepAndSkipsLootedStarts(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        World world = World.palms(level, SEED);
+        DevilPalmPlacement spread = placement(level);
+        var palm = (DevilPalmStructure) palm(level);
+        int spacing = spread.spacing();
+        List<ChunkPos> starts = candidates(spread).stream().filter(chunk -> DevilPalmStructure.isPalm(
+                world.biomes(), world.random().sampler(), world.generator().getSeaLevel(), palm.biomes()::contains,
+                spread, SEED, chunk, D4CConfig.palmFootprintRadius())).toList();
+        helper.assertTrue(!starts.isEmpty(), "no desert start in the synthetic world");
+        // Keep the entire eight-ring search inside the independent sweep.
+        int x = Math.clamp(Math.floorDiv(starts.getFirst().x, spacing) + 1, -8, 7);
+        int z = Math.clamp(Math.floorDiv(starts.getFirst().z, spacing) + 1, -8, 7);
+        ChunkPos origin = new ChunkPos(x * spacing + 1, z * spacing + 1);
+        var nearby = starts.stream().filter(c -> ring(c, spacing, x, z) <= 8)
+                .sorted(java.util.Comparator.comparingInt(c -> ring(c, spacing, x, z))).toList();
+        ChunkPos first = nearby.getFirst();
+        var options = new WorldOptions(SEED, true, false);
+        var registry = D4CCorpseRegistry.get(level.getServer());
+        helper.assertTrue(locate(world.generator(), world.random(), world.structures(), options.withStructures(false),
+                origin, registry) == null, "a disabled structure world returned a Palm");
+        helper.assertTrue(locate(world.generator(), world.random(), World.of(level, SEED, Stream.empty()).structures(),
+                options, origin, registry) == null, "a generator without the Palm set returned a Palm");
+        ChunkPos hit = locate(world.generator(), world.random(), world.structures(), options, origin, registry);
+        helper.assertTrue(first.equals(hit), "expected first-ring Palm " + first + ", got " + hit);
+        // The level never generated this desert, so its own structure record overrules the prediction.
+        helper.assertTrue(!first.equals(D4CPalmLocator.find(world.generator(), world.random(), world.structures(),
+                options, origin, registry::palmLooted, D4CPalmLocator.recorded(level))),
+                "a chunk whose structure record holds no Palm was still a destination");
+        ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-map", new Vec3(1.5, 2, 1.5));
+        try {
+            ItemStack map = DesertRumorMapItem.fill(player, rumor(helper), hit);
+            helper.assertTrue(map.is(Items.FILLED_MAP), "rumor did not become a vanilla map");
+            var marker = map.get(DataComponents.MAP_DECORATIONS).decorations().get("+");
+            var data = MapItem.getSavedData(map, level);
+            helper.assertTrue(marker != null && Math.hypot(marker.x() - hit.getMiddleBlockX(),
+                    marker.z() - hit.getMiddleBlockZ()) <= 100 && Math.abs(marker.x() - data.centerX) <= (63 << data.scale)
+                    && Math.abs(marker.z() - data.centerZ) <= (63 << data.scale), "missing or misplaced area marker");
+        }
+        finally {
+            player.discard();
+        }
+        helper.assertTrue(level.getChunkSource().getChunkNow(first.x, first.z) == null, "map loaded the Palm");
+        BlockPos chest = new DevilPalmPiece(level.getStructureManager(), first.getMiddleBlockPosition(64)).lootChest();
+        var loot = level.getServer().reloadableRegistries().getLootTable(DevilPalmPiece.LOOT);
+        var params = new LootParams.Builder(level).withParameter(LootContextParams.ORIGIN, chest.getCenter())
+                .create(LootContextParamSets.CHEST);
+        helper.assertTrue(loot.getRandomItems(params).stream().anyMatch(D4CSaintCorpse::isCorpse),
+                "natural Palm did not issue its part");
+        var access = level.registryAccess();
+        var restored = D4CCorpseRegistry.load(registry.save(new CompoundTag(), access), access);
+        ChunkPos next = locate(world.generator(), world.random(), world.structures(), options, origin, restored);
+        helper.assertTrue(java.util.Objects.equals(next, nearby.size() > 1 ? nearby.get(1) : null),
+                "the saved looted Palm was not skipped");
+        helper.assertTrue(next == null || level.getChunkSource().getChunkNow(next.x, next.z) == null,
+                "the locator loaded the next Palm");
+        helper.succeed();
+    }
+
+    private static int ring(ChunkPos chunk, int spacing, int x, int z) {
+        return Math.max(Math.abs(Math.floorDiv(chunk.x, spacing) - x), Math.abs(Math.floorDiv(chunk.z, spacing) - z));
+    }
+
+    @GameTest(template = "empty", batch = "d4c_map_cap")
+    public static void rumorAtRingCapKeepsItemAndExplains(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        World world = World.palms(level, SEED);
+        var plains = level.registryAccess().registryOrThrow(Registries.BIOME).getHolderOrThrow(Biomes.PLAINS);
+        var counting = new CountingBiomeSource(new FixedBiomeSource(plains));
+        var generator = new NoiseBasedChunkGenerator(counting,
+                level.registryAccess().registryOrThrow(Registries.NOISE_SETTINGS).getHolderOrThrow(NoiseGeneratorSettings.OVERWORLD));
+        try (var recording = new D4CRecordingServerPlayer(helper, "d4c-map-cap",
+                helper.absoluteVec(new Vec3(1.5, 2, 1.5)))) {
+            ItemStack stack = rumor(helper);
+            ChunkPos target = locate(generator, world.random(), world.structures(), new WorldOptions(SEED, true, false),
+                    recording.player.chunkPosition(), D4CCorpseRegistry.get(level.getServer()));
+            helper.assertTrue(target == null && counting.samples.get() == 17 * 17, "search exceeded or missed the cap");
+            helper.assertTrue(DesertRumorMapItem.fill(recording.player, stack, target) == stack && stack.getCount() == 1
+                    && recording.actionBarMessages().equals(List.of(Component.translatable(
+                            "message.rotp_d4c.desert_rumor_map.not_found"))), "the failed search spent the map or gave no hint");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "d4c_map_tab")
+    public static void theCreativeTabListsTheRumorBesideTheCorpse(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var tab = ModItems.MAIN_TAB.get();
+        tab.buildContents(new CreativeModeTab.ItemDisplayParameters(level.enabledFeatures(), true, level.registryAccess()));
+        var items = tab.getDisplayItems().stream().map(ItemStack::getItem).toList();
+        int corpse = items.indexOf(D4CAddon.COMPLETE_SAINT_CORPSE.get());
+        helper.assertTrue(corpse >= 0 && items.indexOf(rumor(helper).getItem()) == corpse + 1,
+                "the rumor map is not right after the complete corpse in the creative tab");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "d4c_map_loot")
+    public static void pyramidRollsAnUnfilledRumorAtFourPercent(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var loot = level.getServer().reloadableRegistries().getLootTable(BuiltInLootTables.DESERT_PYRAMID);
+        var params = new LootParams.Builder(level).withParameter(LootContextParams.ORIGIN, Vec3.ZERO)
+                .create(LootContextParamSets.CHEST);
+        var item = rumor(helper).getItem();
+        for (float roll : new float[] {Math.nextDown(0.04F), 0.04F}) {
+            var drops = loot.getRandomItems(params, new LegacyRandomSource(1L) {
+                @Override public float nextFloat() { return roll; }
+            });
+            helper.assertTrue(drops.stream().filter(stack -> stack.is(item) && !stack.has(DataComponents.MAP_ID))
+                    .count() == (roll < 0.04F ? 1 : 0), "wrong pyramid map roll at " + roll);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "d4c_map_loot")
+    public static void theRumorMapChanceIsASetting(GameTestHelper helper) {
+        var setting = D4CCorpseAttractionGameTests.chanceSetting(helper, "devilPalm.rumorMapChance", 0.04);
+        try {
+            for (float chance : new float[] {0.01F, 0.3F}) {
+                setting.set((double) chance);
+                helper.assertTrue(pyramidMaps(helper, chance * 0.999F) == 1 && pyramidMaps(helper, chance * 1.001F) == 0,
+                        "the pyramid's map does not follow a chance of " + chance);
+            }
+            setting.set(0.0);
+            helper.assertTrue(pyramidMaps(helper, 0) == 0, "a pyramid held a map at chance 0");
+            setting.set(1.0);
+            helper.assertTrue(pyramidMaps(helper, Math.nextDown(1.0F)) == 1, "a pyramid held no map at chance 1");
+        }
+        finally {
+            setting.set(0.04);
+        }
+        helper.succeed();
+    }
+
+    private static long pyramidMaps(GameTestHelper helper, float roll) {
+        var params = new LootParams.Builder(helper.getLevel()).withParameter(LootContextParams.ORIGIN, Vec3.ZERO)
+                .create(LootContextParamSets.CHEST);
+        var item = rumor(helper).getItem();
+        return helper.getLevel().getServer().reloadableRegistries().getLootTable(BuiltInLootTables.DESERT_PYRAMID)
+                .getRandomItems(params, new LegacyRandomSource(1L) {
+                    @Override public float nextFloat() { return roll; }
+                }).stream().filter(stack -> stack.is(item)).count();
     }
 
     @GameTest(template = "empty", timeoutTicks = 1200, batch = "d4c_palm_samples")
@@ -360,7 +536,22 @@ public final class D4CDevilPalmGameTests {
                 QuartPos.fromBlock(z), world.random().sampler()));
     }
 
-    // the first entry rolls once (chance set to 1 here), a second entry into the same Palm rolls nothing
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_finder_bounds")
+    public static void finderEntryUsesTheWholeTemplate(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos corner = helper.absolutePos(new BlockPos(0, 60, 0));
+        Vec3i size = level.getStructureManager().getOrCreate(DevilPalmPiece.TEMPLATE).getSize();
+        D4CCorpseRegistry.get(level.getServer()).recordFinderPalm(level, corner);
+        String key = level.dimension().location() + "@" + corner.asLong();
+        BlockPos middle = corner.offset(size.getX() / 2, 1, size.getZ() / 2);
+        BlockPos far = corner.offset(size.getX() - 1, 1, size.getZ() - 1);
+        helper.assertTrue(key.equals(D4CDevilPalms.palmAt(level, middle)), "missed the middle");
+        helper.assertTrue(key.equals(D4CDevilPalms.palmAt(level, far)), "missed the far corner");
+        helper.assertTrue(D4CDevilPalms.palmAt(level, corner.offset(-10, 1, -10)) == null,
+                "outside the template counted as entry");
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_palm_entry")
     public static void theFirstEntryIntoAPalmRollsOnce(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -375,7 +566,7 @@ public final class D4CDevilPalmGameTests {
             D4CDevilPalms.checkEntry(player);
             var power = rotp.core.powersystem.PowerClass.STAND.get(player);
             helper.assertTrue(power != null && power.hasPower(), "the first entry did not awaken a Stand at chance 1");
-            helper.assertTrue(!D4CDevilPalms.enter(player, key), "the first entry was not recorded");
+            helper.assertTrue(StandAwakeningRolls.hasRolled(player, D4CDevilPalms.AWAKENING), "the first entry was not recorded");
         }
         finally {
             D4CConfig.PALM_AWAKEN_CHANCE.set(chance);

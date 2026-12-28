@@ -11,6 +11,8 @@ import javax.annotation.Nullable;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.overwrite.OwCodes.StateCode;
+import rotp.addons.twoh.net.OverwriteWire.HoldDomain;
+import rotp.addons.twoh.net.OverwriteWire.HoldKey;
 import rotp.addons.twoh.net.OverwriteWire.InputKind;
 import rotp.addons.twoh.net.OverwriteWire.IntegerBounds;
 import rotp.addons.twoh.net.OverwriteWire.SessionNonce;
@@ -30,7 +32,7 @@ import net.minecraft.resources.ResourceLocation;
  */
 public final class WorldModel {
     /** The radii an area rule offers (server brief 10.1). */
-    public static final int[] RADII = {16, 32, 64, 128};
+    public static final int[] RADII = {16, 32, 64};
 
     /**
      * The design's section-6 groups, ADDENDUM-52's environment, and the game rule categories of the automatic rules
@@ -110,8 +112,9 @@ public final class WorldModel {
             return Component.translatable("gui.rotp_twoh.world.form." + OwCodes.lower(this));
         }
 
-        public Component desc() {
-            return Component.translatable("gui.rotp_twoh.world.form." + OwCodes.lower(this) + ".desc");
+        /** Of a rule that is already in force. */
+        public Component state() {
+            return this == INSCRIBED ? Component.translatable("gui.rotp_twoh.world.form.inscribed.state") : label();
         }
     }
 
@@ -161,6 +164,15 @@ public final class WorldModel {
             return WorldRulePreview.oneShotChange(handler, scope.server(), form.server());
         }
 
+        /** Whether he may choose the full price for it in his own Dark Dimension (WorldRulePreview.hasRealmSwitch). */
+        public boolean hasRealmSwitch(Scope scope, Form form) {
+            return WorldRulePreview.hasRealmSwitch(handler, scope.server(), form.server(), true);
+        }
+
+        int preferredHoldSeconds() {
+            return forms.contains(Form.HELD) ? OwPrefs.holdSeconds(new HoldKey(HoldDomain.RULE, id)) : 0;
+        }
+
         public RuleGroup groupKind() {
             return RuleGroup.of(group);
         }
@@ -189,7 +201,7 @@ public final class WorldModel {
         }
 
         public Component name() {
-            return Component.translatableWithFallback(nameKey, rawKey != null ? rawKey : id.toString());
+            return Component.translatableWithFallback(nameKey, rawKey != null ? rawKey : OwText.words(id.toString()));
         }
 
         public Component desc() {
@@ -198,7 +210,7 @@ public final class WorldModel {
 
         public Component option(int i) {
             String o = i >= 0 && i < options.size() ? options.get(i) : "";
-            return Component.translatableWithFallback("overwrite.rotp_twoh.option." + o, o);
+            return Component.translatableWithFallback("overwrite.rotp_twoh.option." + o, OwText.words(o));
         }
 
         /** "Local Weather: Snow", or the name alone for a rule without options. */
@@ -230,19 +242,28 @@ public final class WorldModel {
     }
 
     /**
-     * A rule in force in this dimension; {@code index} is its row, which a restore names. {@code integerValue} is the
-     * number a typed rule was written with.
+     * A rule in force in this dimension, or one of his own inscriptions elsewhere ({@link Restore#active()});
+     * {@code index} is its row, which a restore names. {@code integerValue} is the number a typed rule was written with.
      */
     public record Zone(int index, long id, int ruleIndex, int optionIndex, Scope scope, @Nullable BlockPos center,
-            int radius, String owner, Form form, @Nullable Integer integerValue) {
+            int radius, String owner, Form form, @Nullable Integer integerValue, long holdEndsAt, boolean owned) {
+        public Zone(int index, long id, int ruleIndex, int optionIndex, Scope scope, @Nullable BlockPos center,
+                int radius, String owner, Form form, @Nullable Integer integerValue) {
+            this(index, id, ruleIndex, optionIndex, scope, center, radius, owner, form, integerValue, 0, false);
+        }
+
         public Zone(int index, long id, int ruleIndex, int optionIndex, Scope scope, @Nullable BlockPos center,
                 int radius, String owner, Form form) {
             this(index, id, ruleIndex, optionIndex, scope, center, radius, owner, form, null);
         }
+
+        public long ticksLeft(long now) {
+            return holdEndsAt == 0 ? -1 : Math.max(0, holdEndsAt - now);
+        }
     }
 
-    /** Restoring an inscribed zone with the page's crosshair block: the price, and whether that block qualifies. */
-    public record Restore(long price, StateCode status) {}
+    /** Undoing an inscribed zone; {@code dimension} names the place of one bound to a dimension. */
+    public record Restore(long price, StateCode status, boolean active, @Nullable ResourceLocation dimension) {}
 
     /**
      * What the server says one rule, scope and form allows this user now; {@code currentValue} is the game rule's value
@@ -311,6 +332,14 @@ public final class WorldModel {
             return restores.get(zoneId);
         }
 
+        /** The rows in force here, or his own inscriptions that do not act here. */
+        public List<Zone> zones(boolean here) {
+            return zones.stream().filter(zone -> {
+                Restore restore = restore(zone.id());
+                return here == (restore == null || restore.active());
+            }).toList();
+        }
+
         /** The game rule's value in the world now, as the server last said it; null when it said none. */
         @Nullable
         public Integer currentValue(int ruleIndex) {
@@ -325,12 +354,24 @@ public final class WorldModel {
 
     /**
      * A world rule as the page writes it: the rule, its option, scope, radius (for RADIUS only) and form. A rule that
-     * takes a typed whole number carries it in {@code integerValue} and no option (-1).
+     * takes a typed whole number carries it in {@code integerValue} and no option (-1). {@code permanent}: he pays the full
+     * price in his own Dark Dimension ({@link RealmAnswer}).
      */
     public record Order(int ruleIndex, int optionIndex, Scope scope, Form form, int radius,
-            @Nullable Integer integerValue) {
+            @Nullable Integer integerValue, int holdSeconds, boolean permanent) {
         public Order {
             radius = scope == Scope.RADIUS ? radius : 0;
+            if (holdSeconds < 0) throw new IllegalArgumentException("Negative hold duration");
+            if (form != Form.HELD) holdSeconds = 0;
+        }
+
+        public Order(int ruleIndex, int optionIndex, Scope scope, Form form, int radius, @Nullable Integer integerValue,
+                int holdSeconds) {
+            this(ruleIndex, optionIndex, scope, form, radius, integerValue, holdSeconds, false);
+        }
+
+        public Order(int ruleIndex, int optionIndex, Scope scope, Form form, int radius, @Nullable Integer integerValue) {
+            this(ruleIndex, optionIndex, scope, form, radius, integerValue, 0);
         }
 
         public Order(int ruleIndex, int optionIndex, Scope scope, Form form, int radius) {
@@ -338,19 +379,30 @@ public final class WorldModel {
         }
 
         public Order withOption(int option) {
-            return new Order(ruleIndex, option, scope, form, radius, integerValue);
+            return new Order(ruleIndex, option, scope, form, radius, integerValue, holdSeconds, permanent);
         }
 
         public Order withScope(Scope next, int nextRadius) {
-            return new Order(ruleIndex, optionIndex, next, form, nextRadius, integerValue);
+            return new Order(ruleIndex, optionIndex, next, form, nextRadius, integerValue, holdSeconds, permanent);
         }
 
         public Order withForm(Form next) {
-            return new Order(ruleIndex, optionIndex, scope, next, radius, integerValue);
+            if (next == form) return this;
+            RuleDef rule = def(ruleIndex);
+            int seconds = next == Form.HELD && rule != null ? rule.preferredHoldSeconds() : 0;
+            return new Order(ruleIndex, optionIndex, scope, next, radius, integerValue, seconds, permanent);
         }
 
         public Order withInteger(@Nullable Integer value) {
-            return new Order(ruleIndex, optionIndex, scope, form, radius, value);
+            return new Order(ruleIndex, optionIndex, scope, form, radius, value, holdSeconds, permanent);
+        }
+
+        public Order withHoldSeconds(int seconds) {
+            return new Order(ruleIndex, optionIndex, scope, form, radius, integerValue, seconds, permanent);
+        }
+
+        public Order withPermanent(boolean whole) {
+            return new Order(ruleIndex, optionIndex, scope, form, radius, integerValue, holdSeconds, whole);
         }
     }
 
@@ -385,9 +437,9 @@ public final class WorldModel {
         view = View.EMPTY;
     }
 
-    /** Whether a zone is the user's own: its owner's name is his (names are unique on a server). */
+    /** The server compares UUIDs. The displayed owner can be stale or ambiguous. */
     public static boolean own(Zone zone, @Nullable String playerName) {
-        return playerName != null && playerName.equals(zone.owner());
+        return zone.owned();
     }
 
     /** The scope's words on a zone row: "Radius 64", "My Heaven", "Steve's Heaven", "Whole dimension", "Universe". */

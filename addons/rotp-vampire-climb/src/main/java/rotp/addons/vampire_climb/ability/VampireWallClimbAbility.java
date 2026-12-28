@@ -64,11 +64,9 @@ public final class VampireWallClimbAbility
     }
 
     private static boolean hasWallContact(LivingEntity user) {
-        if (user.level().isClientSide()) {
-            return user.horizontalCollision;
-        }
         // Movement packets contain already-clipped positions, not the client's
-        // collision flag. Exclude floor/ceiling contact from the server probe.
+        // collision flag, and a straight climb up never sets it. Both sides probe
+        // the blocks beside the box, without floor/ceiling contact.
         AABB sides = user.getBoundingBox()
                 .deflate(0.0D, 1.0E-4D, 0.0D)
                 .inflate(1.0E-3D, 0.0D, 1.0E-3D);

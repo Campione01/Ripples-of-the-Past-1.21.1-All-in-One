@@ -13,12 +13,19 @@ import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.StandStats;
+import rotp.core.util.functions.JojoModUtil;
 
 import rotp.addons.emperor.EmperorAddon;
+import rotp.addons.emperor.action.EmperorShotAction;
+import rotp.addons.emperor.action.EmperorSummonAction;
 import rotp.addons.emperor.entity.EmperorBulletEntity;
 import rotp.addons.emperor.entity.EmperorStandEntity;
+import rotp.addons.emperor.state.EmperorFireRules;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 
 /**
@@ -81,9 +88,15 @@ public final class EmperorMobShotAbility extends EntityActionAbility {
                 : SHOT_STAMINA;
     }
 
+    // R775: Makuta Zeml's 1.21.1 shot and burst poses, as the player's gun shows them (EmperorShotAction)
     @Override
     public ActionAnimIdentifier getEntityAnim(EntityActionInstance action) {
-        return null;
+        return (barrage ? EmperorShotAction.BURST : EmperorShotAction.SHOT).get(EmperorSummonAction.gunArm(action.getPerformer()));
+    }
+
+    @Override
+    public ResourceLocation getEntityAnimSet(LivingEntity user) {
+        return EmperorShotAction.ANIMATION_SET;
     }
 
     public static boolean holdsGun(LivingEntity user) {
@@ -103,19 +116,28 @@ public final class EmperorMobShotAbility extends EntityActionAbility {
         float speed;
         float damage;
         if (burstShot) {
-            speed = (float) (EmperorAddon.SPEED / 6.0D);
-            damage = (float) (resolve
-                    ? EmperorAddon.POWER
-                    : EmperorAddon.POWER / 2.0D);
+            StandStats stats = power.getPowerType().getStandStats();
+            speed = EmperorFireRules.shotSpeed(stats.getBaseAttackSpeed());
+            damage = EmperorFireRules.shotDamage(true, resolve, stats.getBasePower());
         }
         else {
             speed = (float) (controller.getAttackSpeed() / 6.0D);
             damage = (float) controller.getAttackDamage();
         }
+        LivingEntity lock = controller.getTargetEntity();
+        if (lock == null && user instanceof Mob mob) {
+            LivingEntity target = mob.getTarget();
+            if (target != null && target.isAlive() && target.level() == user.level()
+                    && JojoModUtil.canHarm(user, target)
+                    && user.distanceTo(target) <= controller.getMaxRange()) {
+                // what the mob fights now, shot by shot: a lock kept from it would outlast a change of aggro
+                lock = target;
+            }
+        }
         EmperorBulletEntity bullet =
                 new EmperorBulletEntity(user, user.level());
         bullet.setBaseDamage(damage);
-        bullet.setTargetEntity(controller.getTargetEntity());
+        bullet.setTargetEntity(lock);
         bullet.shootFromRotation(user, speed, 0.0F);
         user.level().addFreshEntity(bullet);
         user.level().playSound(

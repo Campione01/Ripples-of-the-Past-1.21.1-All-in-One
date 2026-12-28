@@ -9,26 +9,15 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
-import com.mojang.authlib.GameProfile;
-import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestInfo;
-import net.minecraft.gametest.framework.GameTestListener;
-import net.minecraft.gametest.framework.GameTestRunner;
-import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
-import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundTeleportToEntityPacket;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
@@ -56,7 +45,6 @@ import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
-import net.neoforged.neoforge.network.connection.ConnectionType;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
@@ -73,6 +61,7 @@ import rotp.addons.twoh.overwrite.OverwriteTuning;
 import rotp.addons.twoh.overwrite.conversion.ConversionPrices;
 import rotp.addons.twoh.overwrite.conversion.ConversionResult;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
+import rotp.addons.twoh.overwrite.conversion.FormAnswers;
 import rotp.addons.twoh.overwrite.conversion.VesselLocations;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
 import rotp.addons.twoh.overwrite.revive.ReviveRecords;
@@ -118,6 +107,8 @@ public final class TwohConversionGameTests {
         helper.assertTrue(outcome.success() && outcome.representation() instanceof Cow && zombie.isRemoved(), "The cow did not replace the zombie");
         var cow = (Cow) outcome.representation();
         helper.assertTrue(OverwriteMarks.hasMark(caster, cow), "The source mark did not follow the cow");
+        helper.assertValueEqual(ReviveService.registerRevive(caster, cow), ReviveService.Check.OK,
+                "Could not register the converted cow for revival");
         var death = new AtomicInteger();
         var drops = new AtomicInteger();
         Consumer<LivingDeathEvent> watchDeath = event -> {
@@ -159,6 +150,44 @@ public final class TwohConversionGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = BATCH + "_dead", timeoutTicks = 300)
+    public static void aDeadCreaturesFormStaysOnRecordOnlyWhileItCanBeRevived(GameTestHelper helper) {
+        var caster = new TwohMockPlayer(helper);
+        var server = caster.server;
+        PowerClass.STAND.attachGet(caster).setStand(StandType.fromId(TheWorldOverHeavenAddon.STAND_ID));
+        publishPeak(helper, caster);
+        var known = helper.spawn(EntityType.PIG, START);
+        var stranger = helper.spawn(EntityType.PIG, START.offset(2, 0, 2));
+        helper.assertTrue(OverwriteMarks.contact(caster, known)
+                && ReviveService.registerRevive(caster, known) == ReviveService.Check.OK, "Could not register the pig for revival");
+        var forms = new ArrayList<UUID>();
+        for (var pig : List.of(known, stranger)) {
+            var cell = pig.blockPosition();
+            forms.add(ConversionService.convert(caster, pig, block(Blocks.OAK_PLANKS), 200, null, () -> true).recordId());
+            helper.assertTrue(helper.getLevel().getBlockState(cell).is(Blocks.OAK_PLANKS)
+                    && helper.getLevel().destroyBlock(cell, false), "Could not break the pig's block");
+        }
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    var records = forms.stream().map(form -> ConversionService.record(server, form)).toList();
+                    helper.assertTrue(records.stream().allMatch(record -> record.isPresent() && !record.get().active()),
+                            "Both pigs must be dead and on record: " + records);
+                    server.saveEverything(true, true, true);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(ConversionService.record(server, forms.getLast()).isEmpty(),
+                        "The form of a dead creature that nobody can revive stays on record"))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    helper.assertTrue(ConversionService.record(server, forms.getFirst()).isPresent(),
+                            "The form of a creature that can be revived is forgotten");
+                    ReviveRecords.get(server).dropDeadForIdentity(known.getUUID());
+                })
+                .thenWaitUntil(() -> helper.assertTrue(ConversionService.record(server, forms.getFirst()).isEmpty(),
+                        "The form stays on record although nobody can revive the creature any more"))
+                .thenSucceed();
+    }
+
     @GameTest(template = "empty", batch = BATCH)
     public static void o69BreakingVesselBlockUsesOriginalDeathAndCredit(GameTestHelper helper) {
         var caster = new TwohMockPlayer(helper);
@@ -169,6 +198,8 @@ public final class TwohConversionGameTests {
         PowerClass.STAND.attachGet(caster).setStand(StandType.fromId(TheWorldOverHeavenAddon.STAND_ID));
         publishPeak(helper, caster);
         helper.assertTrue(OverwriteMarks.contact(caster, zombie), "Could not mark the future block vessel");
+        helper.assertValueEqual(ReviveService.registerRevive(caster, zombie), ReviveService.Check.OK,
+                "Could not register the zombie before its conversion to a block");
         var outcome = ConversionService.convert(caster, zombie, block(Blocks.OAK_PLANKS), 200, null, () -> true);
         helper.assertTrue(outcome.success() && helper.getLevel().getBlockState(pos).is(Blocks.OAK_PLANKS), "Could not create the vessel block");
         var deaths = new AtomicInteger();
@@ -210,9 +241,9 @@ public final class TwohConversionGameTests {
 
     @GameTest(template = "empty", batch = BATCH)
     public static void tntCreditsItsIgniterAfterVesselRemoval(GameTestHelper helper) {
-        var victim = new Online(helper, START).player();
-        var author = new Online(helper, START.offset(-3, 0, 0)).player();
-        var igniter = new Online(helper, START.offset(3, 0, 0)).player();
+        var victim = new TwohOnlinePlayer(helper, START).player();
+        var author = new TwohOnlinePlayer(helper, START.offset(-3, 0, 0)).player();
+        var igniter = new TwohOnlinePlayer(helper, START.offset(3, 0, 0)).player();
         author.setInvulnerable(true);
         igniter.setInvulnerable(true);
         igniter.setItemInHand(InteractionHand.MAIN_HAND, Items.FLINT_AND_STEEL.getDefaultInstance());
@@ -322,7 +353,7 @@ public final class TwohConversionGameTests {
 
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 140)
     public static void o69MorphKeepsStandAndInventoryAcrossNativeRespawn(GameTestHelper helper) {
-        var online = new Online(helper, START);
+        var online = new TwohOnlinePlayer(helper, START);
         var player = online.player();
         var power = PowerClass.STAND.attachGet(player);
         var standType = StandType.fromId(TheWorldOverHeavenAddon.STAND_ID);
@@ -332,8 +363,8 @@ public final class TwohConversionGameTests {
         var calf = helper.spawn(EntityType.COW, START.offset(2, 0, 0));
         calf.setAge(0);
 
-        var denied = ConversionService.refusal(player, player, creature(EntityType.ENDER_DRAGON), () -> true);
-        helper.assertTrue(denied == ResultCode.FORM_FORBIDDEN, "Dragon morph ignored morph_forbidden");
+        var dragon = ConversionService.refusal(player, player, creature(EntityType.ENDER_DRAGON), FormAnswers.NONE, () -> true);
+        helper.assertTrue(dragon == ResultCode.SUCCESS, "He cannot become a dragon: " + dragon);
         var morph = ConversionService.convert(player, player, creature(EntityType.COW), 580, null, () -> true);
         helper.assertTrue(morph.success() && morph.representation() == player, "Morph replaced or rejected the player");
         helper.assertTrue(player.getMaxHealth() == calf.getMaxHealth() && player.getHealth() == calf.getMaxHealth() / 2,
@@ -357,6 +388,27 @@ public final class TwohConversionGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = BATCH)
+    public static void twoDeathsInOneTickLeaveHimWhatHeIs(GameTestHelper helper) {
+        var online = new TwohOnlinePlayer(helper, START);
+        var morph = ConversionService.convert(online.player(), online.player(), creature(EntityType.COW), 580, null, () -> true);
+        helper.assertTrue(morph.success(), "The player did not become a cow");
+        for (int deaths = 0; deaths < 2; deaths++) {
+            online.player().setHealth(0);
+            online.player().die(helper.getLevel().damageSources().genericKill());
+            online.respawn();
+        }
+        helper.runAfterDelay(2, () -> {
+            var player = online.player();
+            helper.assertTrue(PlayerForms.form(player).orElseThrow().entityType() == EntityType.COW
+                            && ConversionService.record(player.server, morph.recordId()).orElseThrow().active(),
+                    "After his second death in a tick he is no cow any more");
+            helper.assertTrue(ConversionService.restore(player, morph.recordId(), () -> true).success() && PlayerForms.form(player).isEmpty(),
+                    "His form could not be undone");
+            helper.succeed();
+        });
+    }
+
     private static final Set<UUID> MANUAL_FORM_ZEROERS = new java.util.HashSet<>();
 
     static {
@@ -366,9 +418,9 @@ public final class TwohConversionGameTests {
 
     @GameTest(template = "empty", batch = "twoh_conversion_zeroing")
     public static void manualZeroingRestoresOnlyThePlayersOwnConversion(GameTestHelper helper) {
-        var caster = new Online(helper, START).player();
-        ServerPlayer zeroer = new Online(helper, START.offset(1, 0, 0)).player();
-        ServerPlayer other = new Online(helper, START.offset(2, 0, 0)).player();
+        var caster = new TwohOnlinePlayer(helper, START).player();
+        ServerPlayer zeroer = new TwohOnlinePlayer(helper, START.offset(1, 0, 0)).player();
+        ServerPlayer other = new TwohOnlinePlayer(helper, START.offset(2, 0, 0)).player();
         PowerClass.STAND.attachGet(zeroer).setStand(TheWorldOverHeavenAddon.TWOH.get());
         var level = helper.getLevel();
         var area = new net.minecraft.world.phys.AABB(helper.absolutePos(START)).inflate(8);
@@ -378,6 +430,7 @@ public final class TwohConversionGameTests {
             helper.assertTrue(own.success() && bystander.success() && PlayerVessels.isBound(zeroer),
                     "Conversion zeroing fixture did not bind both targets");
             MANUAL_FORM_ZEROERS.add(zeroer.getUUID());
+            TwohMockPlayer.holdParts(zeroer, 1);
             rotp.core.api.stand.ZeroingEvent.post(zeroer, level, area, true);
             helper.assertTrue(PlayerVessels.isBound(zeroer) && ConversionService.record(caster.server, own.recordId()).isPresent(),
                     "Automatic zeroing restored the player's conversion");
@@ -406,8 +459,8 @@ public final class TwohConversionGameTests {
 
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 160)
     public static void o69ItemPickupContainerBreakAndGeneration(GameTestHelper helper) {
-        var subject = new Online(helper, START);
-        var carrier = new Online(helper, START.offset(1, 0, 0));
+        var subject = new TwohOnlinePlayer(helper, START);
+        var carrier = new TwohOnlinePlayer(helper, START.offset(1, 0, 0));
         var bound = subject.player();
         var holder = carrier.player();
         bound.setGameMode(GameType.ADVENTURE);
@@ -463,9 +516,9 @@ public final class TwohConversionGameTests {
 
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 245)
     public static void cre3VInventoryCarrierIsSyncedOnlyToTheVesselSubject(GameTestHelper helper) {
-        var subject = new Online(helper, START);
-        var carrier = new Online(helper, START.offset(1, 0, 0));
-        var bystander = new Online(helper, START.offset(2, 0, 0));
+        var subject = new TwohOnlinePlayer(helper, START);
+        var carrier = new TwohOnlinePlayer(helper, START.offset(1, 0, 0));
+        var bystander = new TwohOnlinePlayer(helper, START.offset(2, 0, 0));
         for (var online : List.of(subject, carrier, bystander)) {
             var connection = online.player().connection;
             NetworkRegistry.onMinecraftRegister(connection.getConnection(), Set.of(ConversionCarrierPayload.TYPE.id()));
@@ -528,8 +581,8 @@ public final class TwohConversionGameTests {
 
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 245)
     public static void o69ThreeMissesAndSightingReset(GameTestHelper helper) {
-        var subject = new Online(helper, START);
-        var carrier = new Online(helper, START.offset(1, 0, 0));
+        var subject = new TwohOnlinePlayer(helper, START);
+        var carrier = new TwohOnlinePlayer(helper, START.offset(1, 0, 0));
         var bound = subject.player();
         var holder = carrier.player();
         var cast = ConversionService.convert(holder, bound, item(Items.STICK), 100, null, () -> true);
@@ -541,25 +594,30 @@ public final class TwohConversionGameTests {
         var inventory = holder.getInventory();
         int slot = inventory.findSlotMatchingItem(stamp);
         var hidden = inventory.removeItemNoUpdate(slot);
-        int untilCheck = 40 - (int) (holder.server.overworld().getGameTime() % 40);
+        int untilCheck = 40 - Math.floorMod(holder.server.getTickCount() + cast.recordId().hashCode(), 40);
         helper.runAfterDelay(untilCheck + 2, () -> {
             helper.assertTrue(bound.isAlive() && PlayerVessels.isBound(bound), "The first miss destroyed an otherwise intact binding");
             inventory.setItem(slot, hidden);
             NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerContainerEvent.Close(holder, holder.inventoryMenu));
             inventory.removeItemNoUpdate(slot);
         });
-        helper.runAfterDelay(untilCheck + 82, () ->
-                helper.assertTrue(bound.isAlive() && PlayerVessels.isBound(bound), "Two misses after the sighting reset killed the player"));
+        helper.runAfterDelay(untilCheck + 82, () -> {
+            var record = ConversionService.record(holder.server, cast.recordId()).orElseThrow();
+            helper.assertTrue(record.active() && record.generation() == 0, "Two misses after the sighting reset already gave the thing up");
+        });
         helper.runAfterDelay(untilCheck + 122, () -> {
-            helper.assertTrue(bound.isDeadOrDying() && !PlayerVessels.isBound(bound), "The third consecutive miss did not kill the player");
+            var record = ConversionService.record(holder.server, cast.recordId()).orElseThrow();
+            helper.assertTrue(bound.isAlive() && PlayerVessels.isBound(bound) && record.active() && record.generation() == 1
+                            && record.site().kind() == VesselLocations.Kind.ENTITY,
+                    "The third consecutive miss did not make the thing again: " + record);
             helper.succeed();
         });
     }
 
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 165)
     public static void o69UnavailablePlaceDoesNotCountAsMissing(GameTestHelper helper) {
-        var subject = new Online(helper, START);
-        var carrier = new Online(helper, START.offset(1, 0, 0));
+        var subject = new TwohOnlinePlayer(helper, START);
+        var carrier = new TwohOnlinePlayer(helper, START.offset(1, 0, 0));
         var holder = carrier.player();
         var cast = ConversionService.convert(holder, subject.player(), item(Items.STICK), 100, null, () -> true);
         helper.assertTrue(cast.success(), "Could not bind the unavailable-place fixture");
@@ -582,7 +640,7 @@ public final class TwohConversionGameTests {
 
     @GameTest(template = "empty", batch = BATCH, timeoutTicks = 100)
     public static void o69SelfBindingKeepsOverwriteAndRestoresAfterRespawn(GameTestHelper helper) {
-        var online = new Online(helper, START);
+        var online = new TwohOnlinePlayer(helper, START);
         var self = online.player();
         var power = PowerClass.STAND.attachGet(self);
         power.setStand(StandType.fromId(TheWorldOverHeavenAddon.STAND_ID));
@@ -633,8 +691,8 @@ public final class TwohConversionGameTests {
 
     @GameTest(template = "empty", batch = "twohConversionZeroingDuplication")
     public static void o69ZeroingAndCreativeDuplication(GameTestHelper helper) {
-        var target = new Online(helper, START);
-        var cutter = new Online(helper, START.offset(1, 0, 0));
+        var target = new TwohOnlinePlayer(helper, START);
+        var cutter = new TwohOnlinePlayer(helper, START.offset(1, 0, 0));
         var player = target.player();
         var other = cutter.player();
         var cast = ConversionService.convert(other, player, item(Items.STICK), 60, null, () -> true);
@@ -664,10 +722,12 @@ public final class TwohConversionGameTests {
 
     private static void postFixtureZeroing(ServerPlayer player, StandType stand) {
         PowerClass.STAND.attachGet(player).setStand(stand);
+        TwohMockPlayer.holdParts(player, 1);
         MANUAL_FORM_ZEROERS.add(player.getUUID());
         try {
             ZeroingEvent.post(player, player.serverLevel(), player.getBoundingBox().inflate(12), false);
         } finally {
+            TwohMockPlayer.holdParts(player, 0);
             MANUAL_FORM_ZEROERS.remove(player.getUUID());
         }
     }
@@ -708,18 +768,23 @@ public final class TwohConversionGameTests {
         var cost = new OverwriteCost(OverwriteTuning.DEFAULT);
         var cow = creature(EntityType.COW);
         var normal = ConversionPrices.vesselOrCreature(cost, LivingKind.MONSTER, 10, 20, cow, 5, 1, 1, 1, null);
-        var realm = ConversionPrices.vesselOrCreature(cost, LivingKind.MONSTER, 10, 20, cow, 5, 1, 0.1, 1, null);
-        double erase = cost.eraseLiving(LivingKind.MONSTER, 10, 20, 1).rawSouls();
-        helper.assertTrue(Math.abs(realm.rawSouls() - (erase + 0.1 * (normal.rawSouls() - erase))) < 1E-6,
-                "Realm pricing discounted the erase term");
-        var vessel = ConversionPrices.vesselOrCreature(cost, LivingKind.MONSTER, 10, 20, item(Items.STICK), 5, 1, 0.1, 1, new Price(7, true));
-        helper.assertTrue(vessel.rawSouls() == erase + 7, "Item vessel pricing ignored the marginal item quote");
-        helper.assertValueEqual(ConversionPrices.morph(cost, LivingKind.PLAYER, 20, true, EntityType.COW, 1.25, 1).souls(),
-                580L, "Self cow morph");
+        double life = 28.125; // The unrounded life of a half-dead zombie; half as much again for the body.
+        helper.assertTrue(Math.abs(normal.rawSouls() - (1.5 * life + 20)) < 1E-6, "Life, body and cow cost " + normal.rawSouls());
+        var vessel = ConversionPrices.vesselOrCreature(cost, LivingKind.MONSTER, 10, 20, item(Items.STICK), 5, 1, 1, 1,
+                new Price(7, true));
+        helper.assertTrue(Math.abs(vessel.rawSouls() - (1.5 * life + 7)) < 1E-6, "Item vessel pricing ignored the marginal item quote");
+        helper.assertValueEqual(ConversionPrices.vesselOrCreature(cost, LivingKind.PLAYER, 20, 20, block(Blocks.DIRT), 1, 1,
+                OverwriteCost.timeFactor(5 * 60 * 20, true), 1, new Price(1, true)).souls(), 451L, "A player as dirt for five minutes");
+        helper.assertValueEqual(ConversionPrices.morph(cost, LivingKind.SELF, 20, 20, EntityType.COW, false, 1.25, 1, 1).souls(),
+                200L, "Self cow morph");
+        helper.assertValueEqual(ConversionPrices.morph(cost, LivingKind.SELF, 20, 20, EntityType.COW, true, 1.25, 1, 1).souls(),
+                500L, "The same form with wings");
+        helper.assertValueEqual(ConversionPrices.morph(cost, LivingKind.PLAYER, 20, 20, EntityType.COW, false, 1.25, 1, 1).souls(),
+                695L, "Another player in it");
         var caster = new TwohMockPlayer(helper);
         var zombie = helper.spawn(EntityType.ZOMBIE, START);
         var session = UUID.randomUUID();
-        var cast = ConversionService.convert(caster, zombie, cow, realm.souls(), session, () -> true);
+        var cast = ConversionService.convert(caster, zombie, cow, normal.times(0.1).souls(), session, () -> true);
         helper.assertTrue(cast.success() && ConversionService.recordsInRealm(caster.server, session).size() == 1,
                 "The realm-priced conversion did not retain its session");
         helper.assertTrue(!ConversionService.restoreRealm(caster.server, cast.recordId(), UUID.randomUUID()).success(),
@@ -747,11 +812,11 @@ public final class TwohConversionGameTests {
         var page = state.session.open(caster, state);
         var target = new TargetRef(TargetKind.MARK, page.marks().getFirst().row());
         var form = formOperation(EntityType.COW, TargetMode.CROSSHAIR);
-        var quote = TwohOverwriteRuntime.check(caster, new TwohOverwriteRuntime.Bound(TargetKind.MARK, original, false),
+        var quote = TwohOverwriteChecks.check(caster, new TwohOverwriteRuntime.Bound(TargetKind.MARK, original, false),
                 TwohOverwriteOrder.fromWire(form, null));
         helper.assertTrue(CorpsePower.partIds(caster).isEmpty() && quote.code() == Code.OK && quote.cost() > 0,
                 "A marked common creature must have a positive form quote with zero parts: " + quote);
-        TwohOverwriteRuntime.arm(caster, new OverwriteClientPayloads.Arm(page.nonce(), target, form, -1));
+        TwohOverwriteWrites.arm(caster, new OverwriteClientPayloads.Arm(page.nonce(), target, form, -1));
         var record = ConversionService.recordsFor(caster).stream().findFirst().orElseThrow();
         var cow = helper.getLevel().getEntity(record.site().entity());
         helper.assertTrue(zombie.isRemoved() && cow instanceof Cow creature && OverwriteMarks.hasMark(caster, creature)
@@ -765,7 +830,7 @@ public final class TwohConversionGameTests {
         var operation = new Operation(OverwriteDefinitions.current().indexOf(TheWorldOverHeavenAddon.id("restore_truth")),
                 TargetMode.CROSSHAIR, 0, -1, -1, false, null, restore.index());
         long restoreBefore = TwohSoulEnergy.get(caster);
-        TwohOverwriteRuntime.arm(caster, new OverwriteClientPayloads.Arm(marked.nonce(),
+        TwohOverwriteWrites.arm(caster, new OverwriteClientPayloads.Arm(marked.nonce(),
                 new TargetRef(TargetKind.MARK, result.row()), operation, -1));
         helper.assertTrue(cow.isRemoved() && helper.getLevel().getEntity(original) instanceof Zombie
                         && ConversionService.record(caster.server, record.id()).isEmpty()
@@ -791,7 +856,7 @@ public final class TwohConversionGameTests {
             var bossSource = new TwohOverwriteRuntime.Bound(TargetKind.MARK, boss.getUUID(), false);
             var bossResult = TwohOverwriteOrder.fromWire(formOperation(EntityType.WITHER, TargetMode.CROSSHAIR), null);
             var commonResult = TwohOverwriteOrder.fromWire(formOperation(EntityType.COW, TargetMode.CROSSHAIR), null);
-            helper.assertValueEqual(TwohOverwriteRuntime.check(caster, bossSource, commonResult).code(),
+            helper.assertValueEqual(TwohOverwriteChecks.check(caster, bossSource, commonResult).code(),
                     Code.CORPSE_SPINE_AND_THREE_REQUIRED, "A boss source must be locked at the starter tier");
 
             var spine = TwohCorpseLimits.part("spine");
@@ -800,17 +865,17 @@ public final class TwohConversionGameTests {
             var head = TwohCorpseLimits.part("head");
             for (Set<ResourceLocation> parts : List.of(Set.<ResourceLocation>of(), Set.of(spine, heart), Set.of(heart, ears, head))) {
                 publishParts(helper, caster, parts);
-                helper.assertValueEqual(TwohOverwriteRuntime.check(caster, commonSource, bossResult).code(),
+                helper.assertValueEqual(TwohOverwriteChecks.check(caster, commonSource, bossResult).code(),
                         Code.CORPSE_SPINE_AND_THREE_REQUIRED, "Incomplete parts must not quote a boss result: " + parts);
             }
 
             publishParts(helper, caster, Set.of(spine, heart, ears));
-            var quote = TwohOverwriteRuntime.check(caster, commonSource, bossResult);
+            var quote = TwohOverwriteChecks.check(caster, commonSource, bossResult);
             helper.assertTrue(quote.code() == Code.OK && quote.cost() > 0
-                            && TwohOverwriteRuntime.check(caster, bossSource, commonResult).code() == Code.OK,
+                            && TwohOverwriteChecks.check(caster, bossSource, commonResult).code() == Code.OK,
                     "Spine and exactly three parts must allow both boss forms");
             TwohSoulEnergy.set(caster, quote.cost());
-            var written = TwohOverwriteRuntime.write(caster, commonSource, new TargetRef(TargetKind.MARK, 0), bossResult);
+            var written = TwohOverwriteWrites.write(caster, commonSource, new TargetRef(TargetKind.MARK, 0), bossResult);
             helper.assertValueEqual(written.code(), ResultCode.SUCCESS, "The approved boss form must execute");
             var record = ConversionService.recordsFor(caster).getFirst();
             try {
@@ -838,18 +903,18 @@ public final class TwohConversionGameTests {
         var order = new TwohOverwriteOrder(TheWorldOverHeavenAddon.id("form"), TargetMode.CROSSHAIR, 0, "", "",
                 false, null, new TwohOverwriteOrder.ResultSelection(FormKind.ITEM, ResourceLocation.withDefaultNamespace("stick"), 1));
         if (TwohCorpseLimits.restrictionsEnabled()) {
-            helper.assertValueEqual(TwohOverwriteRuntime.check(caster, bound, order).code(),
+            helper.assertValueEqual(TwohOverwriteChecks.check(caster, bound, order).code(),
                     Code.CORPSE_SPINE_AND_THREE_REQUIRED, "A starter cannot convert a creature into an item");
             publishParts(helper, caster, Set.of(TwohCorpseLimits.part("spine"), TwohCorpseLimits.part("heart"),
                     TwohCorpseLimits.part("ears")));
         }
-        helper.assertValueEqual(TwohOverwriteRuntime.check(caster, bound, order).code(), Code.NOT_OWNED,
+        helper.assertValueEqual(TwohOverwriteChecks.check(caster, bound, order).code(), Code.NOT_OWNED,
                 "The unlocked cross-kind form must still require material ownership");
         TwohOwnedItems.add(caster, Items.STICK);
-        var quote = TwohOverwriteRuntime.check(caster, bound, order);
+        var quote = TwohOverwriteChecks.check(caster, bound, order);
         helper.assertTrue(quote.code() == Code.OK && quote.cost() > 0, "The owned item form should quote a positive cost: " + quote);
         TwohSoulEnergy.set(caster, quote.cost());
-        var write = TwohOverwriteRuntime.write(caster, bound, target, order);
+        var write = TwohOverwriteWrites.write(caster, bound, target, order);
         helper.assertValueEqual(write.code(), ResultCode.SUCCESS, "The unlocked living-to-item form must execute");
         var record = ConversionService.recordsFor(caster).getFirst();
         try {
@@ -871,7 +936,7 @@ public final class TwohConversionGameTests {
         if (TwohCorpseLimits.restrictionsEnabled()) {
             var self = new TwohOverwriteRuntime.Bound(TargetKind.SELF, null, false);
             var order = TwohOverwriteOrder.fromWire(formOperation(EntityType.COW, TargetMode.SELF), null);
-            helper.assertTrue(TwohOverwriteRuntime.check(caster, self, order).code() == Code.CORPSE_ALL_NINE_REQUIRED
+            helper.assertTrue(TwohOverwriteChecks.check(caster, self, order).code() == Code.CORPSE_ALL_NINE_REQUIRED
                             && TwohSoulEnergy.get(caster) == 25_000 && ConversionService.recordsFor(caster).isEmpty(),
                     "The real corpse gate did not refuse a peak SELF form before writing");
         }
@@ -882,7 +947,7 @@ public final class TwohConversionGameTests {
         helper.assertTrue(OverwriteMarks.contact(caster, zombie), "Could not mark the spawn-veto fixture");
         var bound = new TwohOverwriteRuntime.Bound(TargetKind.MARK, zombie.getUUID(), false);
         var order = TwohOverwriteOrder.fromWire(formOperation(EntityType.COW, TargetMode.CROSSHAIR), null);
-        var check = TwohOverwriteRuntime.check(caster, bound, order);
+        var check = TwohOverwriteChecks.check(caster, bound, order);
         helper.assertTrue(check.code() == Code.OK && check.cost() > 0, "Could not quote the spawn-veto fixture");
         zombie.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
         long before = TwohSoulEnergy.get(caster);
@@ -908,7 +973,7 @@ public final class TwohConversionGameTests {
         NeoForge.EVENT_BUS.addListener(post);
         NeoForge.EVENT_BUS.addListener(stop);
         try {
-            var result = TwohOverwriteRuntime.write(caster, bound, new TargetRef(TargetKind.MARK, 0), order);
+            var result = TwohOverwriteWrites.write(caster, bound, new TargetRef(TargetKind.MARK, 0), order);
             helper.assertTrue(result.code() == ResultCode.REFUSED_PROTECTED && effects.equals(List.of("Pre", "spent"))
                             && TwohSoulEnergy.get(caster) == before && zombie.isAlive() && ConversionService.recordsFor(caster).isEmpty(),
                     "Failed conversion did not preserve Pre, debit, refund and no Post: " + result + " " + effects);
@@ -958,79 +1023,5 @@ public final class TwohConversionGameTests {
 
     private static ConversionResult block(net.minecraft.world.level.block.Block block) {
         return new ConversionResult(BLOCK, BuiltInRegistries.BLOCK.getKey(block));
-    }
-
-    private static final class Online implements GameTestListener {
-        private final net.minecraft.server.players.PlayerList players;
-        private final UUID identity = UUID.randomUUID();
-        private final EmbeddedChannel channel;
-        private boolean closed;
-
-        Online(GameTestHelper helper, BlockPos local) {
-            var level = helper.getLevel();
-            var server = level.getServer();
-            var profile = new GameProfile(identity, "form" + identity.toString().substring(0, 8));
-            var info = ClientInformation.createDefault();
-            var player = new ServerPlayer(server, level, profile, info);
-            var transport = new Connection(PacketFlow.SERVERBOUND);
-            channel = new EmbeddedChannel(transport);
-            players = server.getPlayerList();
-            helper.testInfo.addListener(this);
-            NetworkRegistry.configureMockConnection(transport);
-            players.placeNewPlayer(transport, player, new CommonListenerCookie(profile, 0, info, false, ConnectionType.NEOFORGE));
-            player.setGameMode(GameType.SURVIVAL);
-            helper.setBlock(local.below(), Blocks.STONE);
-            player.setPos(helper.absoluteVec(Vec3.atBottomCenterOf(local)));
-            player.setRespawnPosition(level.dimension(), helper.absolutePos(local), 0, true, false);
-        }
-
-        ServerPlayer player() {
-            return players.getPlayer(identity);
-        }
-
-        List<Optional<UUID>> drainCarrierUpdates() {
-            channel.runPendingTasks();
-            List<Optional<UUID>> updates = new ArrayList<>();
-            for (Object message; (message = channel.readOutbound()) != null;) {
-                if (message instanceof ClientboundCustomPayloadPacket custom
-                        && custom.payload() instanceof ConversionCarrierPayload update) {
-                    updates.add(update.holder());
-                }
-            }
-            return updates;
-        }
-
-        ServerPlayer respawn() {
-            var dead = player();
-            dead.connection.handleClientCommand(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
-            var active = player();
-            if (active == dead || active.connection.player != active) throw new IllegalStateException("Native respawn did not replace the player");
-            return active;
-        }
-
-        void close() {
-            if (closed) return;
-            closed = true;
-            var current = player();
-            try {
-                if (current != null) {
-                    PlayerVessels.binding(current.server, identity)
-                            .ifPresent(binding -> PlayerVessels.release(current, binding.token(), null));
-                    var power = StandPower.get(current);
-                    if (power != null && power.hasPower()) {
-                        power.setStand(null);
-                    }
-                    players.remove(current);
-                }
-            }
-            finally {
-                channel.finishAndReleaseAll();
-            }
-        }
-
-        @Override public void testStructureLoaded(GameTestInfo test) {}
-        @Override public void testPassed(GameTestInfo test, GameTestRunner runner) { close(); }
-        @Override public void testFailed(GameTestInfo test, GameTestRunner runner) { close(); }
-        @Override public void testAddedForRerun(GameTestInfo test, GameTestInfo rerun, GameTestRunner runner) {}
     }
 }

@@ -51,7 +51,9 @@ import rotp.addons.softandwet.plunder.PlunderDirectEffects;
 import rotp.addons.softandwet.plunder.PlunderEvents;
 import rotp.addons.softandwet.plunder.PlunderKind;
 import rotp.addons.softandwet.plunder.PlunderedState;
+import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.perception.PerceptionBlockers;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.EntityStandVisibility;
 import rotp.core.powersystem.standpower.StandUtil;
 
@@ -314,7 +316,9 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
     }
 
     private void tickFlight(ServerLevel level, LivingEntity owner, @Nullable Vec3 redirected) {
-        if (flightTicks >= PLUNDER_FLIGHT_TICKS || distanceToSqr(owner) > PLUNDER_RANGE * PLUNDER_RANGE) {
+        double range = PLUNDER_RANGE * StandUserSize.stand(owner).rangeScale();
+        double rangeSq = range * range;
+        if (flightTicks >= PLUNDER_FLIGHT_TICKS || distanceToSqr(owner) > rangeSq) {
             pop();
             return;
         }
@@ -340,7 +344,6 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
             return;
         }
 
-        double rangeSq = PLUNDER_RANGE * PLUNDER_RANGE;
         Vec3 fromOwner = position().subtract(owner.position());
         boolean reachedRange = fromOwner.add(motion).lengthSqr() > rangeSq;
         if (reachedRange) {
@@ -399,7 +402,7 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
             if (contact != null && transfersOnContact() && !EventHooks.onProjectileImpact(this, contact)) {
                 moveBubble(contact.getLocation().subtract(0, getBbHeight() / 2.0, 0), Vec3.ZERO);
                 release(contact instanceof BlockHitResult block ? block : null,
-                        contact instanceof EntityHitResult hit ? (LivingEntity) hit.getEntity() : null);
+                        contact instanceof EntityHitResult hit ? (LivingEntity) TargetContacts.owner(hit.getEntity()) : null);
             } else if (contact instanceof BlockHitResult) {
                 setDeltaMovement(Vec3.ZERO);
             } else {
@@ -437,7 +440,8 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
         }
     }
 
-    private boolean takeFromEntity(ServerLevel level, LivingEntity owner, Entity target) {
+    private boolean takeFromEntity(ServerLevel level, LivingEntity owner, Entity contact) {
+        Entity target = TargetContacts.owner(contact);
         if (!mayAffect(owner, target)) {
             return false;
         }
@@ -465,7 +469,7 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
         }
         int duration = Math.clamp(SoftAndWetConfig.duration(getPlunderKind(), living instanceof Player),
                 1, PLUNDER_CARRY_TICKS);
-        if (!PlunderDirectEffects.start(living, this, duration)) {
+        if (!PlunderDirectEffects.start(contact, this, duration)) {
             return false;
         }
         targetId = living.getUUID();
@@ -484,11 +488,11 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
                 if (hit.getDirection() != Direction.UP) {
                     yield false;
                 }
-                startZone(pos, PLUNDER_FRICTION_RADIUS, PLUNDER_FRICTION_ZONE_TICKS);
+                startZone(pos, zoneRadius(owner, PLUNDER_FRICTION_RADIUS), PLUNDER_FRICTION_ZONE_TICKS);
                 yield true;
             }
             case SOUND -> {
-                startZone(pos, PLUNDER_SOUND_RADIUS, PLUNDER_SOUND_ZONE_TICKS);
+                startZone(pos, zoneRadius(owner, PLUNDER_SOUND_RADIUS), PLUNDER_SOUND_ZONE_TICKS);
                 yield true;
             }
             case MOISTURE -> contents.takeLiquid(level, pos, state, owner);
@@ -496,6 +500,10 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
             case HEAT -> contents.takeHeat(level, pos, state, owner);
             default -> false;
         };
+    }
+
+    private static int zoneRadius(LivingEntity owner, int radius) {
+        return Math.round(radius * StandUserSize.stand(owner).moveSizeScale());
     }
 
     private void startZone(BlockPos pos, int radius, int duration) {
@@ -600,8 +608,10 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
                 block = touchingBlock();
             }
             if (block == null && entity == null) {
-                entity = level.getEntitiesOfClass(LivingEntity.class, getBoundingBox(),
-                        target -> mayAffect(owner, target)).stream().findFirst().orElse(null);
+                entity = TargetContacts.partContacts(level, getBoundingBox(), center(),
+                        (contact, body) -> body instanceof LivingEntity && (body == contact || contact.isPickable())
+                                && mayAffect(owner, body))
+                        .stream().findFirst().map(hit -> (LivingEntity) hit.owner()).orElse(null);
             }
         }
         switch (getPlunderKind()) {
@@ -642,7 +652,11 @@ public final class PlunderBubbleEntity extends Projectile implements EntityStand
         double distance = nearest != null ? start.distanceToSqr(nearest.getLocation()) : Double.POSITIVE_INFINITY;
         double halfWidth = getBbWidth() / 2.0;
         AABB sweep = getBoundingBox().expandTowards(motion).inflate(halfWidth);
-        for (Entity entity : level().getEntities(this, sweep, entities)) {
+        // Keep the raw impact for event listeners, including non-pickable drops, clouds and projectiles.
+        for (Entity entity : TargetContacts.candidates(level(), this, sweep, contact -> {
+            Entity body = TargetContacts.owner(contact);
+            return (body == contact && !contact.isMultipartEntity() || contact.isPickable()) && entities.test(body);
+        })) {
             AABB box = entity.getBoundingBox().inflate(halfWidth);
             Vec3 hit = box.contains(start) ? start : box.clip(start, end).orElse(null);
             if (hit != null && start.distanceToSqr(hit) < distance) {

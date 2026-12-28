@@ -17,9 +17,9 @@ import rotp.addons.scarymonsters.ScaryMonstersConfig;
 import rotp.addons.scarymonsters.ScaryMonstersService;
 import rotp.addons.scarymonsters.ScaryMonstersService.Made;
 import rotp.addons.scarymonsters.entity.ScaryDinosaurType;
-import rotp.addons.scarymonsters.kind.DinosaurKind.KindList;
 import rotp.addons.scarymonsters.network.ChannelPayload;
 import rotp.addons.scarymonsters.skill.ChannelRules.Form;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.standpower.StandPower;
 
@@ -39,9 +39,15 @@ public final class MakeDinosaurChannel {
     public enum Broken {
         RELEASED, MOVED, LOST_SIGHT, TOO_FAR, LEFT_HAND, TARGET_GONE, RECOVERED, STAND, STAMINA;
 
+        /** Null where the user ended it or saw what did: let go, the item or the Stand put away, the target gone. */
+        @Nullable
         public String translationKey() {
-            if (this == STAMINA) return NOT_ENOUGH_STAMINA;
-            return "scary_monsters.make_dinosaur.broken." + name().toLowerCase(Locale.ROOT);
+            return switch (this) {
+                case RELEASED, LEFT_HAND, TARGET_GONE, STAND -> null;
+                case STAMINA -> NOT_ENOUGH_STAMINA;
+                case MOVED, LOST_SIGHT, TOO_FAR, RECOVERED ->
+                        "scary_monsters.make_dinosaur.broken." + name().toLowerCase(Locale.ROOT);
+            };
         }
     }
 
@@ -67,7 +73,7 @@ public final class MakeDinosaurChannel {
 
     /** Starts a channel on what the user aims at; a refusal goes to him as its reason. */
     public static boolean start(ServerPlayer user) {
-        MakeTarget target = ScaryMonstersService.aim(user, ScaryMonstersConfig.CHANNEL_REACH.get());
+        MakeTarget target = ScaryMonstersService.aim(user, reach(user));
         if (ScaryMonstersService.refusal(user, target) != null) return false;
         Form form = target instanceof MakeTarget.Creature ? Form.CREATURE
                 : target instanceof MakeTarget.Carried ? Form.CARRIED : Form.PLACED;
@@ -125,28 +131,21 @@ public final class MakeDinosaurChannel {
                 || ResolveModeEffect.getResolveEffectLvl(user) >= 0);
     }
 
-    /** Ends the user's channel for this reason, with its message and the short cooldown; nothing is paid. */
+    /** Ends the user's channel for this reason, with its message if it has one and the short cooldown; nothing is paid. */
     public static void stop(ServerPlayer user, Broken reason) {
         if (ACTIVE.remove(user.getUUID()) == null) return;
         ChannelPayload.send(user, ChannelPayload.ENDED);
-        user.displayClientMessage(Component.translatable(reason.translationKey()), true);
+        String key = reason.translationKey();
+        if (key != null) user.displayClientMessage(Component.translatable(key), true);
         int ticks = ScaryMonstersConfig.CHANNEL_BREAK_COOLDOWN_TICKS.get();
         StandPower power = StandPower.get(user);
         if (power != null && ticks > 0) power.restoreAbilityCooldown(ABILITY, ticks, ticks);
     }
 
-    /**
-     * What the user's screen shows of his channel: its length, and for the action bar the target's class, the cost and
-     * the class's count against its cap.
-     */
+    /** What the user's screen shows of his channel: its length. */
     public static ChannelPayload status(ServerPlayer user) {
         Channel channel = ACTIVE.get(user.getUUID());
-        if (channel == null) return ChannelPayload.ENDED;
-        CostClass base = CostClass.base(channel.form() == Form.CREATURE ? KindList.LIVING : KindList.OBJECT,
-                channel.size());
-        return new ChannelPayload(channel.total(), Component.translatable("scary_monsters.make_dinosaur.channel_line",
-                Component.translatable(base.translationKey()), Math.round(channel.cost()),
-                MakeDinosaurCosts.used(user, base), MakeDinosaurCosts.cap(base, MakeDinosaurCosts.resolve(user))));
+        return channel == null ? ChannelPayload.ENDED : new ChannelPayload(channel.total());
     }
 
     /** Why the user's channel would break now; null when it runs on or there is none. */
@@ -183,9 +182,13 @@ public final class MakeDinosaurChannel {
             return Broken.MOVED;
         }
         if (channel.form() == Form.CARRIED) return null;
-        double reach = ScaryMonstersConfig.CHANNEL_REACH.get();
+        double reach = reach(user);
         if (Math.sqrt(box(target).distanceToSqr(user.getEyePosition())) > reach) return Broken.TOO_FAR;
         return MakeTarget.same(ScaryMonstersService.aim(user, reach), target) ? null : Broken.LOST_SIGHT;
+    }
+
+    private static double reach(ServerPlayer user) {
+        return ScaryMonstersConfig.CHANNEL_REACH.get() * StandUserSize.stand(user).reachScale();
     }
 
     private static AABB box(MakeTarget target) {

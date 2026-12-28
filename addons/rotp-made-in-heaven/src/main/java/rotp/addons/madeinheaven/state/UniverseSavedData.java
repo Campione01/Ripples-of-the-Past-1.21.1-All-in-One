@@ -47,6 +47,9 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
     @Nullable UUID criticalSession;
     int criticalElapsed = -1;
     int criticalLastTick;
+    @Nullable private UUID criticalOwner;
+    private long criticalPoint = -1L;
+    final ResetOrbit resetOrbit = new ResetOrbit();
     private final Set<UUID> criticalParticipants = new LinkedHashSet<>();
     private final Set<UUID> criticalPendingArrival = new LinkedHashSet<>();
     private int inventoryResetGeneration;
@@ -100,12 +103,24 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
         return criticalElapsed >= 0;
     }
 
-    void beginCritical(UUID session, int serverTick) {
+    /** @param point the Overworld's game time now; the rules about who is left out are asked with it, later ones too */
+    void beginCritical(UUID session, UUID owner, long point, int serverTick) {
         criticalSession = session;
+        criticalOwner = owner;
+        criticalPoint = point;
         criticalElapsed = 0;
         criticalLastTick = serverTick;
         criticalParticipants.clear();
         setDirty();
+    }
+
+    long criticalPoint() {
+        return criticalPoint;
+    }
+
+    @Nullable
+    UUID criticalOwner() {
+        return criticalOwner;
     }
 
     void trackCriticalParticipant(UUID player) {
@@ -299,14 +314,25 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
         return lastResetWallClock;
     }
 
+    /** The universe reset of this user, as the rules of the core about who is exempt from it are told. */
+    static TimeImmunities.Rewinder rewinder(@Nullable UUID owner) {
+        return new TimeImmunities.Rewinder(MadeInHeavenAddon.id(MadeInHeavenAddon.UNIVERSE_RESET_NAME), owner);
+    }
+
     /** The cut's actual game time stays authoritative for actions performed after it, including a later login. */
     public boolean exemptFromCut(Entity entity) {
-        return lastResetGameTime >= 0L && TimeImmunities.exemptFromRewind(entity, lastResetGameTime);
+        return lastResetGameTime >= 0L
+                && TimeImmunities.exemptFromRewind(entity, lastResetGameTime, rewinder(ownerUuid));
+    }
+
+    /** Whether a rule leaves this being out of the merged climb's crossing; asked about the absent when they return. */
+    boolean exemptFromCrossing(Entity entity) {
+        return criticalPoint >= 0L && TimeImmunities.exemptFromRewind(entity, criticalPoint, rewinder(criticalOwner));
     }
 
     /** Before the cut, the player-facing effects use the cinematic's scheduled crossing. */
     boolean exemptFromPendingCut(Entity entity) {
-        return TimeImmunities.exemptFromRewind(entity, cinematicStart + UniverseTimeline.CUT_TICK);
+        return TimeImmunities.exemptFromRewind(entity, cinematicStart + UniverseTimeline.CUT_TICK, rewinder(ownerUuid));
     }
 
     boolean exemptFromCinematic(Entity entity) {
@@ -550,6 +576,7 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
 
     /** Back to no universe reset at all; for tests and administrators. */
     public void wipe() {
+        resetOrbit.clear();
         epoch = 0;
         skySeed = 0L;
         stage = UniverseStage.NONE;
@@ -574,6 +601,8 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
         heldItems.clear();
         resetCount = 0;
         criticalSession = null;
+        criticalOwner = null;
+        criticalPoint = -1L;
         criticalElapsed = -1;
         criticalParticipants.clear();
         criticalPendingArrival.clear();
@@ -592,6 +621,7 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+        resetOrbit.save(tag);
         tag.putInt("Epoch", epoch);
         tag.putLong("SkySeed", skySeed);
         tag.putString("Stage", stage.name());
@@ -628,6 +658,10 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
         tag.put("PendingInventoryResets", inventoryResets);
         if (criticalSession != null) {
             tag.putUUID("CriticalSession", criticalSession);
+            if (criticalOwner != null) {
+                tag.putUUID("CriticalOwner", criticalOwner);
+            }
+            tag.putLong("CriticalPoint", criticalPoint);
             tag.putInt("CriticalElapsed", criticalElapsed);
             tag.put("CriticalParticipants", uuids(criticalParticipants));
             tag.put("CriticalPendingArrival", uuids(criticalPendingArrival));
@@ -649,6 +683,7 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
 
     public static UniverseSavedData load(CompoundTag tag, HolderLookup.Provider registries) {
         UniverseSavedData data = new UniverseSavedData();
+        data.resetOrbit.load(tag);
         data.epoch = tag.getInt("Epoch");
         data.skySeed = tag.getLong("SkySeed");
         data.stage = enumOf(UniverseStage.class, tag.getString("Stage"), UniverseStage.NONE);
@@ -694,6 +729,8 @@ public final class UniverseSavedData extends SavedData implements UniverseView {
         }
         if (tag.hasUUID("CriticalSession")) {
             data.criticalSession = tag.getUUID("CriticalSession");
+            data.criticalOwner = tag.hasUUID("CriticalOwner") ? tag.getUUID("CriticalOwner") : null;
+            data.criticalPoint = tag.contains("CriticalPoint") ? tag.getLong("CriticalPoint") : -1L;
             data.criticalElapsed = Math.clamp(tag.getInt("CriticalElapsed"), -1, CriticalPointService.END_TICK - 1);
             readUuids(tag.getList("CriticalParticipants", Tag.TAG_INT_ARRAY), data.criticalParticipants);
             readUuids(tag.getList("CriticalPendingArrival", Tag.TAG_INT_ARRAY), data.criticalPendingArrival);

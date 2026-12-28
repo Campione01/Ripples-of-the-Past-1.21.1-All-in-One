@@ -1,4 +1,11 @@
 {
+  "kiss.subtitle.kiss_summon": "亲吻显现",
+  "kiss.subtitle.kiss_summon_voiceline": "亲吻说话",
+  "kiss.subtitle.kiss_lianda": "亲吻连打",
+  "kiss.subtitle.kiss_teshuzhongji": "亲吻终结拳",
+  "kiss.subtitle.kiss_zhongji": "亲吻重拳",
+  "kiss.subtitle.kiss_tiezhi": "亲吻贴上贴纸",
+  "kiss.subtitle.kiss_tiezhi2": "亲吻贴纸拉动",
   "entity.kiss.kiss": "亲吻",
   "stand.kiss.kiss": "『亲吻』",
   "action.kiss.kiss_punch": "拳击",

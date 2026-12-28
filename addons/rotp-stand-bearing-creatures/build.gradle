@@ -16,4 +16,7 @@ dependencies {
     compileOnly project(':rotp-killer-queen-lion')
     compileOnly project(':rotp-king-crimson')
     compileOnly project(':rotp-pearl-jam')
+    compileOnly('maven.modrinth:jade:15.11.0+neoforge') {
+        transitive = false
+    }
 }

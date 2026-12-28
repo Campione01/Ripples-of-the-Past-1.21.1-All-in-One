@@ -34,6 +34,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.monster.Spider;
@@ -48,6 +49,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
@@ -77,6 +79,61 @@ public final class JusticeGameTests {
     private static final List<String> MOVES = List.of("fog", "puppet", "illusion", "disguise");
 
     private JusticeGameTests() {}
+
+    @GameTest(template = "empty", templateNamespace = JusticeAddon.MOD_ID, timeoutTicks = 30)
+    public static void justiceCullingBoxCoversTheModel(GameTestHelper helper) {
+        JusticeEntity stand = JusticeAddon.ENTITY.get().create(helper.getLevel());
+        helper.assertTrue(stand != null, "Could not create Justice");
+        Vec3 origin = Vec3.atBottomCenterOf(helper.absolutePos(BlockPos.ZERO));
+        stand.moveTo(origin.x, origin.y, origin.z, 0, 0);
+        AABB hitbox = stand.getBoundingBox();
+        AABB visible = stand.getBoundingBoxForCulling();
+        helper.assertTrue(visible.contains(origin.add(0, 7.1, 0)), "Culling box misses the skull");
+        helper.assertTrue(visible.contains(origin.add(2.4, 2.9, -1.9))
+                && visible.contains(origin.add(-2.2, 2.9, -1.9)), "Culling box misses a hand");
+        helper.assertTrue(stand.getBoundingBox().equals(hitbox) && !hitbox.contains(origin.add(0, 7.1, 0)),
+                "The render bounds must leave Justice's hitbox alone");
+        stand.getAttribute(Attributes.SCALE).setBaseValue(2.0);
+        stand.refreshDimensions();
+        helper.assertTrue(stand.getBoundingBoxForCulling().contains(stand.position().add(0, 14.2, 0)),
+                "The skull left the culling box after scaling");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = JusticeAddon.MOD_ID, timeoutTicks = 30)
+    public static void disguisePoseFollowsVanillaInterpolation(GameTestHelper helper) {
+        Zombie actor = helper.spawn(EntityType.ZOMBIE, BlockPos.ZERO);
+        try {
+            actor.setNoAi(true);
+            actor.yBodyRotO = 0;
+            actor.yBodyRot = 90;
+            actor.yHeadRotO = -170;
+            actor.yHeadRot = 170;
+            actor.xRotO = -30;
+            actor.setXRot(10);
+            helper.assertTrue(Math.abs(JusticeDisguisePose.bodyYaw(actor, 0.5F) - 45) < 1.0E-4,
+                    "Disguise body snapped to the current tick");
+            helper.assertTrue(Math.abs(JusticeDisguisePose.headYaw(actor, 0.5F) - 135) < 1.0E-4,
+                    "Disguise head did not turn across the yaw seam relative to the body");
+            helper.assertTrue(Math.abs(JusticeDisguisePose.pitch(actor, 0.5F) + 10) < 1.0E-4,
+                    "Disguise pitch was not interpolated");
+            actor.walkDistO = 0;
+            actor.walkDist = 0.13F;
+            actor.walkAnimation.setSpeed(0.8F);
+            helper.assertTrue(Math.abs(JusticeDisguisePose.limbSpeed(actor, 1) - 0.8F) < 1.0E-4,
+                    "Disguise limb speed used distance travelled");
+            actor.walkAnimation.update(0.4F, 1);
+            helper.assertTrue(Math.abs(JusticeDisguisePose.limbSpeed(actor, 0.5F) - 0.6F) < 1.0E-4
+                    && Math.abs(JusticeDisguisePose.limbPosition(actor, 0.5F) - 0.2F) < 1.0E-4,
+                    "Disguise legs did not follow the interpolated walk cycle");
+            actor.walkAnimation.setSpeed(1.5F);
+            helper.assertTrue(JusticeDisguisePose.limbSpeed(actor, 1) == 1, "Disguise limb speed exceeded one");
+        }
+        finally {
+            actor.discard();
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", templateNamespace = JusticeAddon.MOD_ID, timeoutTicks = 30)
     public static void fogClickDoesNotSummonAndRecallDoesNotClear(GameTestHelper helper) {
@@ -123,6 +180,29 @@ public final class JusticeGameTests {
         scene.press("fog");
         scene.check(!inside.isAlive() && edge.isAlive() && outside.isAlive() && unwounded.isAlive(),
                 "Dismissal did not kill just the retained, strictly below-five-percent mob");
+        helper.succeed();
+    }
+
+    // The 150 blocks above are the fog of a caster of size 1; the caster's body size scales them.
+    @GameTest(template = "empty", templateNamespace = JusticeAddon.MOD_ID, timeoutTicks = 30)
+    public static void puppetReachesByTheCastersBodySize(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 35);
+        Cow near = scene.spawn(EntityType.COW, 0, 130, 0);
+        Cow far = scene.spawn(EntityType.COW, 0, 180, 0);
+        near.setHealth(near.getMaxHealth() * 0.04F);
+        far.setHealth(far.getMaxHealth() * 0.04F);
+        Vec3 before = new Vec3(0.5, 0.1, -0.5);
+        scene.press("fog");
+        for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+            scene.player.getAttribute(Attributes.SCALE).setBaseValue(size);
+            near.setDeltaMovement(before);
+            far.setDeltaMovement(before);
+            scene.press("puppet");
+            boolean nearThrown = !near.getDeltaMovement().equals(before);
+            boolean farThrown = !far.getDeltaMovement().equals(before);
+            scene.check(nearThrown == (size >= 1.0D) && farThrown == (size > 1.0D), "At size " + size
+                    + " Puppet threw the wounded cow 130 blocks away: " + nearThrown + ", 180 blocks away: " + farThrown);
+        }
         helper.succeed();
     }
 

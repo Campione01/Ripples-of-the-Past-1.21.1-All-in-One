@@ -2,7 +2,6 @@ package rotp.addons.d4c.entity;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
-import rotp.addons.d4c.client.MinionAiSelectorLayout;
 
 /** 1.16 minion AI modes (ag.bh/bk), stored per owner. */
 public final class D4CMinionAiMode {
@@ -20,6 +19,14 @@ public final class D4CMinionAiMode {
 
     public static final int TACTIC_RANGED = 0;
     public static final int TACTIC_MELEE = 1;
+    /** The blow back of a minion that was hurt, with empty hands. */
+    public static final int TACTIC_BARE = 2;
+
+    // 1.16 ag.ad (:1049, :1090, :1143): how long a hurt is remembered, how near the target must be, and the waits after it
+    public static final int HURT_MEMORY_TICKS = 60;
+    public static final double STRIKE_BACK_RANGE = 3.0D;
+    public static final int STRIKE_BACK_WAIT_TICKS = 40;
+    public static final int STRIKE_BACK_ATTACK_WAIT_TICKS = 20;
 
     public enum Weapon { KEEP, COLT, SWORD, EMPTY }
 
@@ -43,11 +50,6 @@ public final class D4CMinionAiMode {
         ownerData.putInt(OWNER_KEY, sanitize(mode));
     }
 
-    // the name the mode screen shows, so the action-bar line cannot name it differently
-    public static String langKey(int mode) {
-        return MinionAiSelectorLayout.MODE_KEYS[sanitize(mode)];
-    }
-
     // wait and follow never pick a target
     public static boolean fights(int mode) {
         int m = sanitize(mode);
@@ -68,20 +70,23 @@ public final class D4CMinionAiMode {
         };
     }
 
-    // 1.16 ag.ad.aa(double): Colt from 8 blocks, sword within 2.5
-    public static int smartTactic(int current, double distance) {
+    /**
+     * 1.16 ag.ad.aa(double): Colt from 8 blocks, sword within 2.5, empty hands within 3 for a minion that strikes back.
+     * 1.16 emptied the hands of a hurt minion up to 8 blocks away as well, where it then struck nobody.
+     */
+    public static int smartTactic(int current, double distance, boolean strikesBack) {
+        if (strikesBack && distance <= STRIKE_BACK_RANGE) {
+            return TACTIC_BARE;
+        }
         if (distance <= 2.5D) {
             return TACTIC_MELEE;
         }
         if (distance >= 8.0D) {
             return TACTIC_RANGED;
         }
-        if (current == TACTIC_MELEE && distance > 3.5D) {
-            return TACTIC_RANGED;
+        if (current != TACTIC_RANGED) {
+            return distance > 3.5D ? TACTIC_RANGED : TACTIC_MELEE;
         }
-        if (current == TACTIC_RANGED && distance < 7.0D) {
-            return TACTIC_MELEE;
-        }
-        return current;
+        return distance < 7.0D ? TACTIC_MELEE : TACTIC_RANGED;
     }
 }

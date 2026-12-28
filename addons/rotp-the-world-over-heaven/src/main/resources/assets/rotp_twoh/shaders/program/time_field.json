@@ -1,0 +1,115 @@
+{
+  "blend": {
+    "func": "add",
+    "srcrgb": "one",
+    "dstrgb": "zero"
+  },
+  "vertex": "sobel",
+  "fragment": "rotp_twoh:time_field",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "DiffuseSampler"
+    },
+    {
+      "name": "DepthSampler"
+    },
+    {
+      "name": "ChunkSampler"
+    }
+  ],
+  "uniforms": [
+    {
+      "name": "ProjMat",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ]
+    },
+    {
+      "name": "OutSize",
+      "type": "float",
+      "count": 2,
+      "values": [ 1.0, 1.0 ]
+    },
+    {
+      "name": "InvViewProj",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ]
+    },
+    {
+      "name": "CamInChunk",
+      "type": "float",
+      "count": 3,
+      "values": [ 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "Frame",
+      "type": "float",
+      "count": 4,
+      "values": [ 0.001, 1.0, 2.0, 0.0 ]
+    },
+    {
+      "name": "Grid",
+      "type": "float",
+      "count": 4,
+      "values": [ 0.0, 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "ChunkSeed",
+      "type": "float",
+      "count": 2,
+      "values": [ 0.0, 0.0 ]
+    },
+    {
+      "name": "Field0",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "Field1",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "Field2",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "Field3",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "Field4",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "Field5",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "Field6",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ]
+    },
+    {
+      "name": "Field7",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [ 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 ]
+    }
+  ]
+}

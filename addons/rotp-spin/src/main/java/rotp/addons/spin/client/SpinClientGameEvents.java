@@ -16,6 +16,9 @@ public final class SpinClientGameEvents {
 
     @SubscribeEvent
     public static void tick(ClientTickEvent.Post event) {
+        if (!Minecraft.getInstance().isPaused()) {
+            SpinClient.tickEnergyNumber();
+        }
         var player = Minecraft.getInstance().player;
         if (player != null && player.hasEffect(SpinAddon.NEGLECT) && player.getVehicle() instanceof AbstractHorse horse
                 && horse.getControllingPassenger() == player) {

@@ -23,9 +23,7 @@ public record TwohCorpsePower(int parts, double scale, int fullPowerParts) {
     private static final int HEAVY_POISON_TICKS_PER_PART = TICKS_PER_SECOND / 2;
     private static final int BASE_HAZE_TICKS = 4 * TICKS_PER_SECOND;
     private static final int HAZE_TICKS_PER_EXTRA_PART = TICKS_PER_SECOND / 2;
-    private static final int BASE_PASSIVE_SOUL_INTERVAL_TICKS = 120 * TICKS_PER_SECOND;
-    private static final int MIN_PASSIVE_SOUL_INTERVAL_TICKS = BASE_PASSIVE_SOUL_INTERVAL_TICKS / 4;
-    private static final int PASSIVE_SOUL_TICK_REDUCTION_PER_PART = 8 * TICKS_PER_SECOND;
+    private static final double PASSIVE_SOUL_REDUCTION_PER_PART = 1 / 15.0;
     private static final int BASE_TRACE_TICKS = 60 * TICKS_PER_SECOND;
     private static final int TRACE_TICKS_PER_PART = 10 * TICKS_PER_SECOND;
     private static final double BASE_WHIRLWIND_LIFT = 0.9;
@@ -97,9 +95,8 @@ public record TwohCorpsePower(int parts, double scale, int fullPowerParts) {
         return fullPower() ? BASE_HAZE_TICKS + extraParts() * HAZE_TICKS_PER_EXTRA_PART : 0;
     }
 
-    public int passiveSoulIntervalTicks() {
-        return Math.max(MIN_PASSIVE_SOUL_INTERVAL_TICKS,
-                scaledWhole(BASE_PASSIVE_SOUL_INTERVAL_TICKS, -PASSIVE_SOUL_TICK_REDUCTION_PER_PART));
+    public long passiveSoulIntervalTicks(long base) {
+        return Math.max(base / 4, Math.round(scaled(base, -base * PASSIVE_SOUL_REDUCTION_PER_PART)));
     }
 
     public int traceTicks() {

@@ -8,6 +8,10 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
+/**
+ * What versions before R775 kept on somebody whose Stand Whitesnake had on a disc. Only read from old saves now:
+ * {@link StandDiscService#settleOldLoss}.
+ */
 public final class StandDiscLossState
         implements INBTSerializable<CompoundTag> {
     private static final String EXTRACTION_ID_TAG = "ExtractionId";
@@ -24,21 +28,12 @@ public final class StandDiscLossState
         return extraction.isActive();
     }
 
-    public boolean beginExtraction(
-            UUID extractionId,
-            ResourceLocation standId,
-            CompoundTag progressionSnapshot,
-            CompoundTag awakeningSnapshot) {
-        if (standId == null
-                || progressionSnapshot == null
-                || awakeningSnapshot == null
-                || !extraction.begin(
-                        extractionId, standId.toString())) {
-            return false;
-        }
-        progression = progressionSnapshot.copy();
-        awakening = awakeningSnapshot.copy();
-        return true;
+    public Optional<UUID> extractionId() {
+        return extraction.extractionId();
+    }
+
+    public Optional<ResourceLocation> standId() {
+        return extraction.standId().map(ResourceLocation::parse);
     }
 
     public boolean matches(

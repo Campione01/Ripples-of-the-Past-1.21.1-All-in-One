@@ -6,6 +6,12 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementBlocks;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.Elements;
+import rotp.core.api.stand.StandHeldItemLocks;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -53,6 +59,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class SpeedKingService {
     private static final TagKey<Item> STAND_PROOF = TagKey.create(Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
+    private static final ResourceLocation SHOWN_PICKAXE = SpeedKingAddon.id("shown_pickaxe");
+    static final float INITIAL_INJECTION_DAMAGE = 2.0F;
+    static final int INJECTION_FIRE_SECONDS = 5;
     private static final int HEAT_VISION_DURATION = 200;
     private static final int HEAT_VISION_EFFECT_GRACE_TICKS = 2;
 
@@ -71,13 +80,22 @@ public final class SpeedKingService {
                 ? stand : null;
     }
 
+    // Only a show, in an empty hand: what the user has given the Stand to hold stays there, and the pickaxe is not
+    // theirs to take.
     public static void holdPickaxe(ServerPlayer player, boolean held) {
         SpeedKingEntity stand = activeStand(player);
-        if (stand != null) {
-            stand.setItemInHand(
-                    InteractionHand.MAIN_HAND,
-                    held ? new ItemStack(Items.DIAMOND_PICKAXE)
-                            : ItemStack.EMPTY);
+        if (stand == null) {
+            return;
+        }
+        InteractionHand hand = InteractionHand.MAIN_HAND;
+        if (!held) {
+            if (StandHeldItemLocks.set(stand, hand, SHOWN_PICKAXE, ItemStack.EMPTY)) {
+                StandHeldItemLocks.unlock(stand, hand, SHOWN_PICKAXE);
+            }
+        }
+        else if (stand.getItemInHand(hand).isEmpty()
+                && StandHeldItemLocks.lock(stand, hand, SHOWN_PICKAXE)) {
+            StandHeldItemLocks.set(stand, hand, SHOWN_PICKAXE, new ItemStack(Items.DIAMOND_PICKAXE));
         }
     }
 
@@ -113,37 +131,40 @@ public final class SpeedKingService {
         }
         ServerLevel level = player.serverLevel();
         float progress = Math.min(tick / 80.0F, 1.0F);
-        double radius = 2.0D + 4.0D * progress;
-        float damage = 2.0F + 8.0F * progress;
+        float size = StandUserSize.of(stand).moveSizeScale();
+        double radius = (2.0D + 4.0D * progress) * size;
+        float damage = INITIAL_INJECTION_DAMAGE + 8.0F * progress;
         AABB area = new AABB(
                 stand.getX() - radius,
-                stand.getY() - 1.0D,
+                stand.getY() - 1.0D * size,
                 stand.getZ() - radius,
                 stand.getX() + radius,
-                stand.getY() + 3.0D,
+                stand.getY() + 3.0D * size,
                 stand.getZ() + radius);
         if (tick % 5 == 0) {
+            // Match the ignition pulse's actual height and reach, including its expansion while held.
+            for (BlockPos pos : BlockPos.betweenClosed(
+                    BlockPos.containing(area.minX, area.minY, area.minZ),
+                    BlockPos.containing(Math.nextDown(area.maxX), Math.nextDown(area.maxY), Math.nextDown(area.maxZ)))) {
+                if (level.hasChunkAt(pos) && ElementBlocks.isFireTarget(level.getBlockState(pos))) {
+                    ElementBlocks.apply(level, pos, Element.FIRE, stand, 0);
+                }
+            }
             for (LivingEntity target : level.getEntitiesOfClass(
                     LivingEntity.class,
                     area,
                     entity -> entity != player && entity != stand)) {
-                target.hurt(
-                        DamageUtil.make(
-                                level,
-                                ModDamageTypes.STAND_EXPLOSION_FIRE,
-                                stand,
-                                player),
-                        damage);
-                target.igniteForSeconds(5);
+                Elements.hurt(target, Element.FIRE, damage, player, stand);
+                target.igniteForSeconds(INJECTION_FIRE_SECONDS);
             }
         }
         boolean soul = progress > 0.7F;
         int count = (int) (25.0F + progress * 50.0F);
         level.sendParticles(
                 soul ? ParticleTypes.SOUL_FIRE_FLAME : ParticleTypes.FLAME,
-                stand.getX(), stand.getY() + 0.5D, stand.getZ(),
+                stand.getX(), stand.getY() + 0.5D * size, stand.getZ(),
                 count,
-                radius * 0.75D, 1.25D, radius * 0.75D,
+                radius * 0.75D, 1.25D * size, radius * 0.75D,
                 0.02D);
         if (tick == 0) {
             level.playSound(
@@ -169,13 +190,16 @@ public final class SpeedKingService {
                 leaseId,
                 expiresAt,
                 level.dimension().location().toString());
+        float rangeScale = StandUserSize.of(stand).rangeScale();
+        double range = 20.0D * rangeScale;
+        double height = 5.0D * rangeScale;
         AABB area = new AABB(
-                stand.getX() - 20.0D,
-                stand.getY() - 5.0D,
-                stand.getZ() - 20.0D,
-                stand.getX() + 20.0D,
-                stand.getY() + 5.0D,
-                stand.getZ() + 20.0D);
+                stand.getX() - range,
+                stand.getY() - height,
+                stand.getZ() - range,
+                stand.getX() + range,
+                stand.getY() + height,
+                stand.getZ() + range);
         for (LivingEntity target : level.getEntitiesOfClass(
                 LivingEntity.class,
                 area,
@@ -246,22 +270,26 @@ public final class SpeedKingService {
         Vec3 userPos = player.position();
         Vec3 look = player.getLookAngle();
         Vec3 standPos = stand.position();
+        StandUserSize.Snapshot size = StandUserSize.of(stand);
 
         if (tick < 8) {
             moveStandTowards(
                     stand,
-                    userPos.add(look.scale(3.5D)).add(0.0D, 1.0D, 0.0D),
+                    userPos.add(look.scale(3.5D * size.reachScale()))
+                            .add(0.0D, 1.0D * size.reachScale(), 0.0D),
                     1.2D);
             if (tick == 7 && state.grabbedTargetId() < 0) {
+                double width = 2.0D * size.moveSizeScale();
+                double height = 5.0D * size.moveSizeScale();
                 List<Entity> targets = level.getEntities(
                         stand,
                         new AABB(
-                                standPos.x - 2.0D,
-                                standPos.y - 5.0D,
-                                standPos.z - 2.0D,
-                                standPos.x + 2.0D,
-                                standPos.y + 5.0D,
-                                standPos.z + 2.0D),
+                                standPos.x - width,
+                                standPos.y - height,
+                                standPos.z - width,
+                                standPos.x + width,
+                                standPos.y + height,
+                                standPos.z + width),
                         entity -> entity instanceof LivingEntity living
                                 && living.isAlive()
                                 && living != player
@@ -281,7 +309,8 @@ public final class SpeedKingService {
         if (tick < 59) {
             moveStandTowards(
                     stand,
-                    userPos.add(look.scale(1.2D)).add(0.0D, 0.5D, 0.0D),
+                    userPos.add(look.scale(1.2D * size.reachScale()))
+                            .add(0.0D, 0.5D * size.reachScale(), 0.0D),
                     0.6D);
             if (target == null) {
                 emitGrabParticles(level, stand.position(), null, tick, 4);
@@ -351,12 +380,13 @@ public final class SpeedKingService {
             return;
         }
         LivingEntity source = stand.isManuallyControlled() ? stand : player;
+        double range = SpeedKingAddon.MAX_RANGE * StandUserSize.of(stand).rangeScale();
         // 1.16 standPerform's JojoModUtil.rayTrace took an entity on the ray
         // first, through blocks, and then set no trap
         if (!HitResultUtil.clipMultipleEntities(
                 source.getEyePosition(),
                 source.getLookAngle(),
-                SpeedKingAddon.MAX_RANGE,
+                range,
                 source.level(),
                 source,
                 entity -> entity != stand && entity != player,
@@ -370,8 +400,7 @@ public final class SpeedKingService {
         BlockHitResult hit = HitResultUtil.clipBlocks(
                 new ClipContext(
                         eyes,
-                        eyes.add(source.getLookAngle()
-                                .scale(SpeedKingAddon.MAX_RANGE)),
+                        eyes.add(source.getLookAngle().scale(range)),
                         ClipContext.Block.OUTLINE,
                         ClipContext.Fluid.NONE,
                         source),
@@ -425,7 +454,8 @@ public final class SpeedKingService {
         }
         BlockPos pos = state.heatTrapPos();
         ServerLevel level = player.serverLevel();
-        AABB area = trapArea(pos);
+        float size = StandUserSize.stand(player).moveSizeScale();
+        AABB area = trapArea(pos, size);
         for (LivingEntity target : level.getEntitiesOfClass(
                 LivingEntity.class,
                 area,
@@ -446,13 +476,13 @@ public final class SpeedKingService {
                 ParticleTypes.FLAME,
                 center.x, center.y, center.z,
                 40,
-                1.5D, 1.0D, 1.5D,
+                1.5D * size, 1.0D * size, 1.5D * size,
                 0.02D);
         level.sendParticles(
                 ParticleTypes.SOUL_FIRE_FLAME,
                 center.x, center.y, center.z,
                 20,
-                1.0D, 1.25D, 1.0D,
+                1.0D * size, 1.25D * size, 1.0D * size,
                 0.01D);
         level.playSound(
                 null,
@@ -486,7 +516,7 @@ public final class SpeedKingService {
         }
         boolean occupied = !player.serverLevel().getEntitiesOfClass(
                 LivingEntity.class,
-                trapArea(pos),
+                trapArea(pos, StandUserSize.stand(player).moveSizeScale()),
                 entity -> entity.isAlive()
                         && entity != player
                         && entity != stand).isEmpty();
@@ -893,14 +923,14 @@ public final class SpeedKingService {
                 .replace("-", "").substring(0, 13);
     }
 
-    private static AABB trapArea(BlockPos pos) {
+    private static AABB trapArea(BlockPos pos, float size) {
         return new AABB(
-                pos.getX() - 2.0D,
-                pos.getY() - 1.0D,
-                pos.getZ() - 2.0D,
-                pos.getX() + 2.0D,
-                pos.getY() + 3.0D,
-                pos.getZ() + 2.0D);
+                pos.getX() - 2.0D * size,
+                pos.getY() - 1.0D * size,
+                pos.getZ() - 2.0D * size,
+                pos.getX() + 2.0D * size,
+                pos.getY() + 3.0D * size,
+                pos.getZ() + 2.0D * size);
     }
 
     private static void moveStandTowards(

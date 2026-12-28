@@ -14,6 +14,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
 
 /**
  * The marks on the realm's glass that come from the world: contact shades under bodies, ripples of footsteps, arrivals and
@@ -87,6 +88,11 @@ public final class HeavenFloorMarks {
             double dz = e.getZ() - w.z;
             w.x = e.getX();
             w.z = e.getZ();
+            // a block takes no steps; what he goes as one is not made up for when he is himself again
+            if (LookRenderer.isSeenAsThing(e)) {
+                w.distance = 0;
+                continue;
+            }
             boolean grounded = e.getY() - HeavenRealm.FLOOR_TOP < 0.1;
             if (!grounded) continue;
             w.distance += (float) Math.sqrt(dx * dx + dz * dz);
@@ -151,7 +157,9 @@ public final class HeavenFloorMarks {
         }
         AABB box = new AABB(camera, camera).inflate(24.0);
         List<LivingEntity> bodies = level.getEntitiesOfClass(LivingEntity.class, box,
-                e -> !e.isSpectator() && !e.isInvisible() && e.getY() - HeavenRealm.FLOOR_TOP < 2.5);
+                e -> !e.isSpectator() && !e.isInvisible() && e.getY() - HeavenRealm.FLOOR_TOP < 2.5
+                        // real blocks have no shade
+                        && !LookRenderer.isSeenAsThing(e));
         bodies.sort(Comparator.comparingDouble(e -> e.distanceToSqr(camera)));
         int nb = Math.min(MAX_BODIES, bodies.size());
         for (int i = 0; i < nb; i++) {

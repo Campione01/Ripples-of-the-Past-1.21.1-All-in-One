@@ -40,15 +40,13 @@ public final class D4CHeldPressGameTests {
 
     private static void checkCorpseFinderDuringHeldBarrage(GameTestHelper helper) {
         List<String> wrong = new ArrayList<>();
-        try (D4CGameTestScene scene = new D4CGameTestScene(helper, "d4c-corpse-keys")) {
+        try (D4CGameTestScene scene = new D4CGameTestScene(helper, "d4c-corpse-keys", true)) {
             Cow cow = scene.cow(new Vec3(0.0D, 0.0D, 6.0D));
             lookAt(scene, cow);
             scene.owner.getInventory().setItem(0, new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
             EntityActionInstance barrage = scene.pressAndHold("d4c_barrage", (short) 231);
             helper.assertTrue(barrage != null, "fixture: " + scene.fixtureFailure);
-            if (!press(scene, D4CAddon.CORPSE_FINDER_NAME, (short) 232)) {
-                wrong.add("Corpse Finder was refused during the held barrage");
-            }
+            D4CCorpseFinderGameTests.request(scene.owner);
             scene.tick();
             if (!scene.held(barrage)) {
                 wrong.add("Corpse Finder ended the held barrage (phase " + barrage.getPhase() + ")");

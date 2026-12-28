@@ -60,6 +60,8 @@ public final class D4CMinionEntity extends PathfinderMob {
     private int coltReload;
     private int smartTactic = D4CMinionAiMode.TACTIC_RANGED;
     private int tacticCooldown;
+    private int hurtMemory;
+    private int strikeBackCooldown;
     private int selfHurtStamp;
     private int ownerHurtByStamp;
     private int ownerHurtStamp;
@@ -134,6 +136,8 @@ public final class D4CMinionEntity extends PathfinderMob {
         setTarget(null);
         smartTactic = D4CMinionAiMode.TACTIC_RANGED;
         tacticCooldown = 0;
+        hurtMemory = 0;
+        strikeBackCooldown = 0;
         coltShots = 0;
         equip(D4CMinionAiMode.weapon(applied));
     }
@@ -156,6 +160,9 @@ public final class D4CMinionEntity extends PathfinderMob {
         }
         if (tacticCooldown > 0) {
             tacticCooldown--;
+        }
+        if (strikeBackCooldown > 0) {
+            strikeBackCooldown--;
         }
         LivingEntity owner = resolveOwner(level);
         if (owner == null || !owner.isAlive()) {
@@ -252,20 +259,50 @@ public final class D4CMinionEntity extends PathfinderMob {
                                 * D4CPhase2BSpec.MINION_RADIUS;
     }
 
-    // 1.16 ag.ad: Colt at range, sword up close
+    // 1.16 ag.ad: Colt at range, sword up close, a blow with empty hands after a hurt
     private void smartAttack(LivingEntity target) {
+        if (getLastHurtByMob() != null
+                && tickCount - getLastHurtByMobTimestamp()
+                        < D4CMinionAiMode.HURT_MEMORY_TICKS) {
+            hurtMemory = D4CMinionAiMode.HURT_MEMORY_TICKS;
+        }
+        if (hurtMemory > 0) {
+            hurtMemory--;
+        }
         int tactic = D4CMinionAiMode.smartTactic(
-                smartTactic, distanceTo(target));
+                smartTactic,
+                distanceTo(target),
+                hurtMemory > 0 && strikeBackCooldown <= 0);
         if (tactic != smartTactic && tacticCooldown <= 0) {
             smartTactic = tactic;
             tacticCooldown = 20;
         }
-        if (smartTactic == D4CMinionAiMode.TACTIC_MELEE) {
+        if (smartTactic == D4CMinionAiMode.TACTIC_BARE) {
+            strikeBack(target);
+        } else if (smartTactic == D4CMinionAiMode.TACTIC_MELEE) {
             equip(D4CMinionAiMode.Weapon.SWORD);
             attack(target);
         } else {
             equip(D4CMinionAiMode.Weapon.COLT);
             rangedAttack(target, SMART_RANGED_INTERVAL);
+        }
+    }
+
+    // 1.16 ag.ad.bm: one blow at the target, then the waits
+    private void strikeBack(LivingEntity target) {
+        getNavigation().stop();
+        // the weapon's own damage leaves the minion only in the tick after it is put away
+        boolean emptyHanded = getMainHandItem().isEmpty();
+        equip(D4CMinionAiMode.Weapon.EMPTY);
+        if (emptyHanded
+                && attackCooldown <= 0
+                && strikeBackCooldown <= 0
+                && distanceTo(target) <= D4CMinionAiMode.STRIKE_BACK_RANGE
+                && hasLineOfSight(target)) {
+            doHurtTarget(target);
+            strikeBackCooldown = D4CMinionAiMode.STRIKE_BACK_WAIT_TICKS;
+            attackCooldown = D4CMinionAiMode.STRIKE_BACK_ATTACK_WAIT_TICKS;
+            hurtMemory = 0;
         }
     }
 
@@ -309,7 +346,7 @@ public final class D4CMinionEntity extends PathfinderMob {
                 getY(),
                 getZ(),
                 D4CAddon.COLT_SHOOT.get(),
-                SoundSource.HOSTILE,
+                SoundSource.PLAYERS,
                 0.4F,
                 0.6F + random.nextFloat() * 0.4F);
         if (++coltShots >= D4CPhase2BSpec.COLT_AMMO) {

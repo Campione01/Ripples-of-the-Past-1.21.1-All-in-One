@@ -10,7 +10,6 @@ import rotp.addons.twoh.net.AscensionFxPayload;
 import rotp.addons.twoh.net.OverwriteChargePayload;
 import rotp.addons.twoh.net.SoulEnergyPayload;
 import rotp.addons.twoh.net.TouchMarksPayload;
-import rotp.addons.twoh.net.TwohOvertimePayload;
 import rotp.core.api.timestop.TimeStopAudioContext;
 import rotp.core.api.timestop.TimeStopAudioCue;
 import rotp.core.api.timestop.TimeStopAudioDecision;
@@ -97,10 +96,10 @@ public final class TwohBackendGameTests {
 
     @GameTest(template = "empty")
     public static void b21PayloadCodecs(GameTestHelper helper) {
-        var souls = new SoulEnergyPayload(Long.MAX_VALUE, -2, 5_000_000_000L, 97);
-        helper.assertTrue(souls.equals(roundTrip(SoulEnergyPayload.STREAM_CODEC, souls)), "Active soul packet fields");
-        var idle = new SoulEnergyPayload(0, 0, 0, -1);
-        helper.assertTrue(idle.equals(roundTrip(SoulEnergyPayload.STREAM_CODEC, idle)), "Idle soul packet fields");
+        for (var souls : new SoulEnergyPayload[] {new SoulEnergyPayload(Long.MAX_VALUE, -5_000_000_000L),
+                new SoulEnergyPayload(0, 0)}) {
+            helper.assertValueEqual(roundTrip(SoulEnergyPayload.STREAM_CODEC, souls), souls, "Soul packet fields");
+        }
 
         var marks = roundTrip(TouchMarksPayload.STREAM_CODEC, new TouchMarksPayload(new int[]{2, 5}, new long[]{500, 800}));
         helper.assertTrue(Arrays.equals(marks.entityIds(), new int[]{2, 5})
@@ -112,14 +111,10 @@ public final class TwohBackendGameTests {
                 && charge.heldTicks() == 26 && charge.affordable() && charge.end()
                 && Arrays.equals(charge.targetIds(), new int[]{7, 23}), "Provisional charge packet fields");
 
-        var fx = new AscensionFxPayload(1, 8, 2000L, 60);
-        helper.assertTrue(fx.equals(roundTrip(AscensionFxPayload.STREAM_CODEC, fx)), "Ascension packet fields");
-        var overtime = new TwohOvertimePayload(TwohOvertimePayload.Kind.TIME_STOP, true, 3, 0, 5, 3, true, 12, 0);
-        helper.assertValueEqual(roundTrip(TwohOvertimePayload.STREAM_CODEC, overtime), overtime, "Active overtime payload");
-        var overtimeEnd = new TwohOvertimePayload(TwohOvertimePayload.Kind.REALM, false, 0, 0, 10, 0, false,
-                Long.MAX_VALUE, 66);
-        helper.assertValueEqual(roundTrip(TwohOvertimePayload.STREAM_CODEC, overtimeEnd), overtimeEnd,
-                "Overtime end payload with a refund");
+        for (boolean rite : new boolean[] {false, true}) {
+            var fx = new AscensionFxPayload(1, 8, 2000L, 60, rite);
+            helper.assertTrue(fx.equals(roundTrip(AscensionFxPayload.STREAM_CODEC, fx)), "Ascension packet fields");
+        }
         helper.succeed();
     }
 

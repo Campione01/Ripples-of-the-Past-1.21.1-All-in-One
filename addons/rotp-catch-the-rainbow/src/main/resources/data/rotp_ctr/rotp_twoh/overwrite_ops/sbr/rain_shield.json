@@ -1,0 +1,23 @@
+{
+  "enabled": true,
+  "group": "projectile",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": [
+    "self",
+    "player",
+    "mob"
+  ],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 5,
+  "options": ["raise", "lower"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_ctr:rain",
+    "option_intents": {"raise": "beneficial", "lower": "hostile"}
+  },
+  "voice": "release",
+  "category": "living"
+}

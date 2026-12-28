@@ -163,7 +163,7 @@ public final class TuskAdvanceBarrageAbility extends StandEntityBarrageAbility {
             modified.jojo_ripples$setStandInvulTicks(0);
             float damage = StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision())
                     * hitsThisTick;
-            boolean hurt = standEntityAttack(stand, TuskMultipartTargets.bodyPart(victim), source, damage);
+            boolean hurt = standEntityAttack(stand, TuskMultipartTargets.firstBodyPart(victim), source, damage);
             stand.addFinisherMeter(0.005F);
             impactSoundDue = hurt;
             if (!hurt) {

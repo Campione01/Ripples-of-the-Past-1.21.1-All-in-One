@@ -13,6 +13,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
@@ -276,6 +277,33 @@ public final class TearPageHoldRecheckGameTests {
                     "1.16 refused the press with target_too_far; the port answered "
                             + (press.isPositive() ? "a positive check" : press.getWarning()));
             helper.assertTrue(scene.pages(scene.held) == 0, "nothing was torn");
+            helper.succeed();
+        }
+    }
+
+    // What Heaven's Door does with a book reaches 4.5 blocks at size 1; the user's body size scales it.
+    @GameTest(template = "empty", timeoutTicks = HeavensDoorGameTestArea.WAIT_TEST_TICKS + 80)
+    public static void bookActionsReachByTheUsersBodySize(GameTestHelper helper) {
+        HeavensDoorGameTestArea.whenLoaded(helper, () -> bookActionsReachByTheUsersBodySizeInLoadedArea(helper));
+    }
+
+    private static void bookActionsReachByTheUsersBodySizeInLoadedArea(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "HdBookSize")) {
+            scene.plain.discard();
+            Vec3 feet = scene.owner.position();
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                scene.owner.getAttribute(Attributes.SCALE).setBaseValue(size);
+                scene.held.setPos(feet.add(0.0D, 0.0D, 6.0D));
+                boolean far = BookStateService.authorizedTarget(scene.owner, scene.held) == scene.held;
+                scene.held.setPos(feet.add(0.0D, 0.0D, 3.4D));
+                boolean near = BookStateService.authorizedTarget(scene.owner, scene.held) == scene.held;
+                helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D), "At size " + size
+                        + " the book 3.4 blocks away could be used: " + near + ", 6 blocks away: " + far);
+                HeavensDoorGameTestAims.lookAt(scene.owner, scene.held);
+                boolean torn = scene.tear.checkConditions(scene.power).isPositive();
+                helper.assertTrue(torn == near, "At size " + size
+                        + " the press of Tear Out a Page at the book 3.4 blocks away was accepted: " + torn);
+            }
             helper.succeed();
         }
     }

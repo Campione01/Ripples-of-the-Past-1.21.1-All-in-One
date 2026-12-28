@@ -28,10 +28,11 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
 /**
- * A copy of the picture the climb's ring is about to be added onto, under a shader pack: the pack's clouds lie in the
- * sky's pixels, so the sky's depth cannot hide the ring behind them, and the ring's program looks at the picture
- * instead (climb_ring.fsh, behindCloud). The picture is the main render target's colour, which holds the pack's final
- * image when the ring is drawn; when it is not a plain 2D texture there is no copy and the ring is drawn as before.
+ * A copy of the picture the sun's smear is about to be added onto, under a shader pack: the pack's clouds lie in the
+ * sky's pixels, so the sky's depth cannot hide the smear behind them, and the smear's program looks at the picture
+ * instead (celestial_smear.fsh, behindCloud). The picture is the main render target's colour, which holds the pack's
+ * final image when the smear is drawn; when it is not a plain 2D texture there is no copy and the smear is drawn as
+ * before.
  */
 @OnlyIn(Dist.CLIENT)
 final class SkyBackdrop {
@@ -40,7 +41,7 @@ final class SkyBackdrop {
     private int height;
     private int format;
 
-    /** The copy of the picture now, or 0 when it cannot be taken. Needs OpenGL 4.5, as the ring's sky mask does. */
+    /** The copy of the picture now, or 0 when it cannot be taken. Needs OpenGL 4.5, as the smear's sky mask does. */
     int capture() {
         RenderSystem.assertOnRenderThread();
         int color = Minecraft.getInstance().getMainRenderTarget().getColorTextureId();

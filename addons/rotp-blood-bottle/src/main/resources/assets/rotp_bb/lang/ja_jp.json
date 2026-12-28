@@ -1,0 +1,16 @@
+{
+  "item.rotp_bb.blood_bottle": "血の瓶",
+  "rotp_bb.ability.vampirism_blood_refill": "血液補充",
+  "jojo_ripples.ability.vampirism_blood_refill": "血液補充",
+  "action.jojo.vampirism_blood_refill": "血液補充",
+  "jojo.message.action_condition.no_volume": "血を入れる容器を持っていない",
+  "jojo.config.bottleDrinkPenalty": "血の瓶のリソースペナルティ",
+  "jojo.config.fillBottleMultiplier": "血の瓶の容量倍率",
+  "jojo.config.maxBottleHungerValue": "飲用時のリソース上限（％）",
+  "rotp_bb.configuration.title": "血の瓶 設定",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml": "共通設定",
+  "rotp_bb.configuration.section.jojo.bb.a.common.toml.title": "血の瓶 共通設定",
+  "rotp_bb.configuration.Blood Bottle Configuration": "血の瓶",
+  "jojo.config.bottleDrinkPenalty.tooltip": "補充時の消費量と血の瓶に蓄えられる量の割合差。",
+  "jojo.config.fillBottleMultiplier.tooltip": "血の瓶に蓄えられる血液量の割合（％）。"
+}

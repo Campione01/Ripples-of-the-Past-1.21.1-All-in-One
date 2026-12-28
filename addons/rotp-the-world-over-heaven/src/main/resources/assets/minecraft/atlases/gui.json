@@ -1,0 +1,14 @@
+{
+  "sources": [
+    {
+      "type": "single",
+      "resource": "minecraft:block/fire_0",
+      "sprite": "rotp_twoh:form/fire"
+    },
+    {
+      "type": "single",
+      "resource": "minecraft:block/soul_fire_0",
+      "sprite": "rotp_twoh:form/soul_fire"
+    }
+  ]
+}

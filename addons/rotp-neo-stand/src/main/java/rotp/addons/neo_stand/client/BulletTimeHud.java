@@ -12,8 +12,14 @@ import rotp.core.api.client.time.ClientRegionalTimeDilationSurface;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.client.ClientTimeStopHandler;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.Placement;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.addons.neo_stand.NeoStandAddon;
 import rotp.addons.neo_stand.ability.BulletTimeService;
 import rotp.addons.neo_stand.network.BulletTimeSyncPayload;
 
@@ -31,6 +37,9 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 
 public final class BulletTimeHud implements LayeredDraw.Layer {
+    public static final String ID = "neojojostand:bullet_time";
+    static final Component LABEL = Component.translatable("hud.neojojostand.bullet_time");
+    static final String SAMPLE_TIME = "2.5s";
     // dilation() also answers for sounds, whose PlaySoundEvent can come off the client thread.
     private static final Map<UUID, ClientField> FIELDS =
             new ConcurrentHashMap<>();
@@ -62,16 +71,16 @@ public final class BulletTimeHud implements LayeredDraw.Layer {
 
     public static float dilationAt(Vec3 position) {
         Minecraft minecraft = Minecraft.getInstance();
-        resetForLevel(minecraft.level);
-        if (minecraft.level == null) {
+        refresh(minecraft);
+        ClientLevel level = minecraft.level;
+        if (level == null) {
             return 1.0F;
         }
-        advanceFields(minecraft.level.getGameTime());
         float factor = 1.0F;
         for (ClientField field : FIELDS.values()) {
             if (isCentreTimeStopped(field)
                     || !field.dimension().equals(
-                            minecraft.level.dimension().location())
+                            level.dimension().location())
                     || horizontalDistanceSqr(
                                     field.center(), position)
                             > (double) field.radiusBlocks()
@@ -85,11 +94,7 @@ public final class BulletTimeHud implements LayeredDraw.Layer {
 
     public static float dilation(
             ClientRegionalTimeDilationQuery query) {
-        Minecraft minecraft = Minecraft.getInstance();
-        resetForLevel(minecraft.level);
-        if (minecraft.level != null) {
-            advanceFields(minecraft.level.getGameTime());
-        }
+        refresh(Minecraft.getInstance());
         if (ClientTimeStopHandler.isTimeStoppedStatic()
                 || !isFinite(query.position())) {
             return 1.0F;
@@ -127,14 +132,13 @@ public final class BulletTimeHud implements LayeredDraw.Layer {
      */
     public static double fieldDilationFor(Entity entity) {
         Minecraft minecraft = Minecraft.getInstance();
-        resetForLevel(minecraft.level);
+        refresh(minecraft);
         ClientLevel level = minecraft.level;
         if (level == null
                 || FIELDS.isEmpty()
                 || entity.level() != level) {
             return 1.0D;
         }
-        advanceFields(level.getGameTime());
         LivingEntity standUser = entity instanceof StandEntity stand
                 ? stand.getUser()
                 : null;
@@ -165,11 +169,10 @@ public final class BulletTimeHud implements LayeredDraw.Layer {
 
     public static boolean isOwnerActive(UUID owner) {
         Minecraft minecraft = Minecraft.getInstance();
-        resetForLevel(minecraft.level);
+        refresh(minecraft);
         if (minecraft.level == null) {
             return false;
         }
-        advanceFields(minecraft.level.getGameTime());
         return FIELDS.containsKey(owner);
     }
 
@@ -197,10 +200,24 @@ public final class BulletTimeHud implements LayeredDraw.Layer {
                 ticks / 20L,
                 ticks % 20L / 2L);
         int y = graphics.guiHeight() - 30;
+        try (Placement p = HudLayout.place(graphics, ID,
+                box(y, minecraft.font.width(LABEL), minecraft.font.width(time)))) {
+            if (p.shown()) {
+                draw(graphics, time, y);
+            }
+        }
+    }
+
+    /** The label and, 15 under it, the countdown. */
+    public static HudBox box(int y, int labelWidth, int timeWidth) {
+        return new HudBox(10, y, Math.max(labelWidth, timeWidth), 24);
+    }
+
+    static void draw(GuiGraphics graphics, String time, int y) {
+        Minecraft minecraft = Minecraft.getInstance();
         graphics.drawString(
                 minecraft.font,
-                Component.translatable(
-                        "hud.neojojostand.bullet_time"),
+                LABEL,
                 10,
                 y,
                 0xFFFFFF,
@@ -213,6 +230,33 @@ public final class BulletTimeHud implements LayeredDraw.Layer {
                 y + 15,
                 0xFFFFFF,
                 true);
+    }
+
+    static boolean shown() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return !minecraft.options.hideGui
+                && minecraft.player != null
+                && minecraft.level != null
+                && isOwnerActive(minecraft.player.getUUID());
+    }
+
+    static boolean starPlatinumUser() {
+        Minecraft minecraft = Minecraft.getInstance();
+        StandPower power = minecraft.player != null ? StandPower.get(minecraft.player) : null;
+        StandInstance stand = power != null ? power.getStandInstance().orElse(null) : null;
+        return stand != null && NeoStandAddon.STAR_PLATINUM.equals(stand.getStandId());
+    }
+
+    // Only the client thread moves the fields on and drops the spent ones. The other askers (AsyncParticles' workers,
+    // once per particle, and the sound thread) read the fields as they stand, taking no field's lock.
+    private static void refresh(Minecraft minecraft) {
+        if (minecraft.isSameThread()) {
+            ClientLevel level = minecraft.level;
+            resetForLevel(level);
+            if (level != null) {
+                advanceFields(level.getGameTime());
+            }
+        }
     }
 
     private static void resetForLevel(ClientLevel level) {

@@ -10,6 +10,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.addons.nutkingcall.block.NutKingCallNailBlock;
 import rotp.addons.nutkingcall.entity.NutKingCallAttachedNailEntity;
@@ -283,7 +285,8 @@ public final class NutKingCallService {
 
     public static void dismantle(Level level, LivingEntity user) {
         Vec3 center = user.position();
-        AABB area = new AABB(center, center).inflate(DISMANTLE_RADIUS);
+        AABB area = new AABB(center, center).inflate(
+                DISMANTLE_RADIUS * StandUserSize.stand(user).moveSizeScale());
         removeAttachedNails(level, user, area);
         removePinnedBlocks(level, user, area);
         removeNailBlocks(level, user, area);
@@ -310,7 +313,8 @@ public final class NutKingCallService {
             if (nail.isPinned()) {
                 BlockPos pinnedBlockPos = nail.getPinnedBlockPos();
                 if (pinnedBlockPos != null) {
-                    if (!canBreakBlock(level, pinnedBlockPos, user)) {
+                    if (!canBreakBlock(level, pinnedBlockPos, user)
+                            || !StandBlockBreaking.hit(level, pinnedBlockPos, user)) {
                         continue;
                     }
                     level.destroyBlock(pinnedBlockPos, true);
@@ -336,7 +340,8 @@ public final class NutKingCallService {
     @Nullable
     public static LivingEntity findNearestPinnedTarget(LivingEntity user) {
         UUID ownerUUID = user.getUUID();
-        AABB area = user.getBoundingBox().inflate(UNPIN_SEARCH_RANGE);
+        AABB area = user.getBoundingBox().inflate(
+                UNPIN_SEARCH_RANGE * StandUserSize.stand(user).rangeScale());
         List<LivingEntity> candidates = user.level().getEntitiesOfClass(LivingEntity.class, area,
                 entity -> entity != user && entity.isAlive() && entity != user.getVehicle());
         LivingEntity nearest = null;

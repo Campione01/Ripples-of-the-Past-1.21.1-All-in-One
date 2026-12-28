@@ -16,6 +16,7 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
@@ -32,6 +33,7 @@ import rotp.addons.achtungbaby.network.AchtungBabyStatePayload;
 import rotp.addons.achtungbaby.stand.AchtungBabyStandType;
 import rotp.addons.achtungbaby.state.AchtungBabyState;
 import rotp.addons.achtungbaby.ability.AchtungBabyAbilities;
+import rotp.addons.anubis.api.BladeBonds;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -57,6 +59,76 @@ public final class AchtungBabyPerfectInvisibilityGameTests {
     public static final String NAMESPACE = "rotp_ab_perfect";
 
     private AchtungBabyPerfectInvisibilityGameTests() {}
+
+    @GameTestHolder(NAMESPACE)
+    @PrefixGameTestTemplate(false)
+    public static final class SummonedInvisibility {
+        @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40)
+        public static void perfectEndsWithoutExposingTheUserOrSword(GameTestHelper helper) {
+            ServerPlayer player = user(helper, "ABOverlap", GameType.SURVIVAL, 1.5D);
+            StandPower power = StandPower.get(player);
+            AchtungBabyStandType type = AchtungBabyAddon.ACHTUNG_BABY.get();
+            try {
+                helper.assertTrue(type.summon(player, power), "Achtung Baby did not appear");
+                StandEntity stand = power.getSummonedStandEntity();
+                stand.tick();
+                player.doTick();
+                helper.assertTrue(player.isInvisible() && BladeBonds.isUnseen(player)
+                        && !state(player).perfectInvisible(), "The summoned Stand left the blade visible");
+
+                AchtungBabyService.togglePerfect(player);
+                tick(player);
+                MobEffectInstance shared = player.getEffect(MobEffects.INVISIBILITY);
+                AchtungBabyService.togglePerfect(player);
+                var snapshot = AchtungBabyStatePayload.from(player);
+                helper.assertTrue(!snapshot.perfectInvisible() && snapshot.standInvisible()
+                        && shared != null && player.getEffect(MobEffects.INVISIBILITY) == shared,
+                        "Perfect removed the summoned Stand's invisibility");
+                // The body ticks before the Stand has had another chance to apply its effect.
+                player.doTick();
+                helper.assertTrue(player.isInvisible() && BladeBonds.isUnseen(player),
+                        "The body or blade appeared between top-ups");
+
+                type.forceUnsummon(player, power);
+                player.doTick();
+                tick(player);
+                helper.assertTrue(player.isInvisible() && BladeBonds.isUnseen(player),
+                        "The blade appeared during the remaining invisibility");
+                int remaining = shared.getDuration();
+                for (int i = 0; i <= remaining && player.hasEffect(MobEffects.INVISIBILITY); i++) player.doTick();
+                helper.assertTrue(!player.hasEffect(MobEffects.INVISIBILITY)
+                        && AchtungBabyStatePayload.from(player).standInvisible(), "The blade was told to appear before its body");
+                player.doTick();
+                helper.assertTrue(!player.isInvisible() && !BladeBonds.isUnseen(player)
+                        && !AchtungBabyStatePayload.from(player).standInvisible(), "The Stand's invisibility did not end");
+                player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 240, 0, false, false, true));
+                player.doTick();
+                helper.assertTrue(player.isInvisible() && !BladeBonds.isUnseen(player),
+                        "An ordinary grant hid the blade");
+            } finally {
+                if (power.isSummoned()) type.forceUnsummon(player, power);
+                remove(helper, player);
+            }
+            helper.succeed();
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40)
+    public static void onlyPerfectInvisibilityHidesTheBlade(GameTestHelper helper) {
+        ServerPlayer player = user(helper, "ABBlade", GameType.SURVIVAL);
+        try {
+            player.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 240));
+            helper.assertFalse(BladeBonds.isUnseen(player), "Ordinary invisibility hid the blade");
+            AchtungBabyService.togglePerfect(player);
+            helper.assertTrue(BladeBonds.isUnseen(player), "Perfect Invisibility left the blade visible");
+            AchtungBabyService.togglePerfect(player);
+            helper.assertTrue(player.hasEffect(MobEffects.INVISIBILITY) && !BladeBonds.isUnseen(player),
+                    "The blade did not reappear when Perfect Invisibility ended");
+        } finally {
+            remove(helper, player);
+        }
+        helper.succeed();
+    }
 
     // Owner rule of 2026-10-15: only a Stand's guard slows its user. The action runs on the summoned Stand's
     // component, so the core's own walk-speed path (_onActionStarted and setPhase) sets the field in each phase.
@@ -387,6 +459,64 @@ public final class AchtungBabyPerfectInvisibilityGameTests {
             }
         }
         helper.succeed();
+    }
+
+    // Hiding another reaches 6 blocks at size 1; the user's body size scales that reach.
+    @GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 40)
+    public static void hidingAnotherReachesByTheUsersBodySize(GameTestHelper helper) {
+        ServerPlayer player = user(helper, "ABSizeReach", GameType.SURVIVAL, 3.0D);
+        StandPower power = StandPower.get(player);
+        AchtungBabyStandType type = AchtungBabyAddon.ACHTUNG_BABY.get();
+        try {
+            helper.assertTrue(type.summon(player, power) && power.getSummonedStandEntity() != null,
+                    "Setup: the Stand was not summoned");
+            player.setPose(Pose.CROUCHING);
+            player.setShiftKeyDown(true);
+            for (double size : new double[] {0.5D, 1.0D, 2.0D}) {
+                player.getAttribute(Attributes.SCALE).setBaseValue(size);
+                boolean near = hidesWolfAt(helper, player, power, 5.0D);
+                boolean far = hidesWolfAt(helper, player, power, 8.5D);
+                helper.assertTrue(near == (size >= 1.0D) && far == (size > 1.0D),
+                        "At size " + size + " the wolf 5 blocks off was hidden: " + near
+                                + ", the one 8.5 blocks off: " + far);
+            }
+        } finally {
+            if (power.isSummoned()) {
+                type.forceUnsummon(player, power);
+            }
+            remove(helper, player);
+        }
+        helper.succeed();
+    }
+
+    private static boolean hidesWolfAt(GameTestHelper helper, ServerPlayer player, StandPower power, double height) {
+        StandEntity stand = power.getSummonedStandEntity();
+        LivingComponentAction component = LivingComponentAction.getComponent(stand);
+        Wolf wolf = EntityType.WOLF.create(helper.getLevel());
+        try {
+            wolf.moveTo(player.getX(), player.getY() + height, player.getZ(), 0.0F, 0.0F);
+            wolf.setNoAi(true);
+            wolf.setNoGravity(true);
+            helper.assertTrue(helper.getLevel().addFreshEntity(wolf), "Setup: the wolf was not added");
+            LivingComponentAction.getComponent(player);
+            LivingComponentAction.getAim(player).setTarget(new ActionTarget(wolf));
+            EntityActionType perfect =
+                    (EntityActionType) power.getAbility(AchtungBabyAddon.PERFECT_INVISIBILITY_NAME);
+            EntityActionInstance action = perfect.createActionObj();
+            perfect.initActionFromConfig(action, helper.getLevel(), player, stand);
+            action.setStartingPhase();
+            component.setAction(action, player, SyncType.NO_SYNC);
+            stand.summonLockTicks = 0;
+            for (int tick = 0; tick < 10 && action.getPhase() != ActionPhase.RECOVERY; tick++) {
+                component.tick();
+            }
+            helper.assertTrue(action.getPhase() == ActionPhase.RECOVERY,
+                    "Setup: Perfect Invisibility did not perform: " + action.getPhase());
+            return wolf.hasEffect(MobEffects.INVISIBILITY);
+        } finally {
+            component.setAction(null, SyncType.NO_SYNC);
+            wolf.discard();
+        }
     }
 
     private static AchtungBabyState state(ServerPlayer player) {

@@ -76,7 +76,10 @@ public final class WorldRuleAdapterGameTests {
         assertMissing(helper, clock, null, "class");
 
         Hook weatherData = hook(WorldRuleAdapters.WEATHER_HOOKS, "getOrCreateWeathers");
-        if (ModList.get().isLoaded(weatherData.mod())) {
+        boolean starlight = ModList.get().isLoaded(weatherData.mod());
+        helper.assertTrue(starlight || !Boolean.getBoolean("rotp.twoh.gametest.requireIntegrationHosts"),
+                "The weather signature test needs Eternal Starlight");
+        if (starlight) {
             byte[] real = WorldRuleAdapterHooks.classBytes(ModList.get(), weatherData);
             helper.assertTrue(real != null, "Loaded host weather lookup class must be readable");
             verify(weatherData, real);
@@ -101,6 +104,8 @@ public final class WorldRuleAdapterGameTests {
         List<Hook> hooks = WorldRuleAdapters.SEASON_HOOKS;
         Hook clock = hook(hooks, "isHeld");
         if (!ModList.get().isLoaded("eclipticseasons") || WorldRuleAdapterHooks.classBytes(ModList.get(), clock) == null) {
+            helper.assertFalse(Boolean.getBoolean("rotp.twoh.gametest.requireIntegrationHosts"),
+                    "The calendar test needs Ecliptic Seasons and the core daily clock");
             assertUnavailable(helper, level, handler, "ecliptic_spring");
             helper.succeed();
             return;
@@ -143,6 +148,8 @@ public final class WorldRuleAdapterGameTests {
         Handler handler = Handler.STARLIGHT_WEATHER_SET;
         ServerLevel overworld = helper.getLevel().getServer().overworld();
         if (!ModList.get().isLoaded("eternal_starlight")) {
+            helper.assertFalse(Boolean.getBoolean("rotp.twoh.gametest.requireIntegrationHosts"),
+                    "The weather test needs Eternal Starlight");
             assertUnavailable(helper, overworld, handler, "starlight_aurora");
             helper.succeed();
             return;

@@ -1,0 +1,16 @@
+{
+  "block.tournament.spikes": "Шипи",
+  "block.tournament.tile": "Плитка",
+  "block.tournament.light_bulb": "Лампочка",
+  "block.tournament.fake_spikes": "Несправжні шипи",
+  "item.tournament.assgore_disc": "Музична платівка",
+  "item.tournament.assgore_disc.desc": "KennyTheLyr1c1st - truck anthem",
+  "weakness.tournament.spike_undead_drain": "Втрата крові чи енергії на шипах",
+  "weakness.tournament.grade.full": "Повністю пригнічено",
+  "tournament.configuration.title": "Налаштування Tournament",
+  "tournament.configuration.section.tournament.common.toml": "Загальні налаштування Tournament",
+  "tournament.configuration.section.tournament.common.toml.title": "Загальна конфігурація Tournament",
+  "tournament.configuration.Tournament compatibility": "Сумісність із Tournament",
+  "tournament.configuration.enableCorrectedRecordPlayerList": "Виправлений список платівок",
+  "tournament.configuration.enableCorrectedRecordPlayerList.tooltip": "Виправляє застарілий список випадіння музичних платівок."
+}

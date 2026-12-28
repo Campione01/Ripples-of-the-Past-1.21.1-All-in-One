@@ -37,6 +37,9 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -46,6 +49,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -130,13 +134,40 @@ public final class MadeInHeavenUniverseGameTests {
             ResourceLocation.fromNamespaceAndPath("jojo_ripples", "stand_proof"));
     private static final ResourceLocation STAND_PROOF_TEST_ITEM = MadeInHeavenAddon.id("stand_proof_test_item");
 
-    private static final String C5_ACCELERATION = "rotp_mih.c5.share_acceleration";
+    static final String C5_ACCELERATION = "rotp_mih.c5.share_acceleration";
     private static final String C5_CUT_POINT = "rotp_mih.c5.cut_point";
     private static final List<EntityTimeRates.Channel> C5_LIVING_CHANNELS = List.of(
             EntityTimeRates.Channel.BEING, EntityTimeRates.Channel.STAND_ACTIONS, EntityTimeRates.Channel.MOTION);
     private static boolean c5RuleRegistered;
 
     private MadeInHeavenUniverseGameTests() {}
+
+    @GameTest(template = "empty", templateNamespace = NS, batch = "mihClimbSound", timeoutTicks = 40)
+    public static void accelerationStartsAtBothSpeakersAndStopsBoth(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer owner = scene.madeInHeaven("MihSoundOwner");
+            Listener near = scene.listener(scene.player("MihSoundNear", new Vec3(4.5, 2, 1.5), true));
+            Listener far = scene.listener(scene.player("MihSoundFar", new Vec3(24.5, 2, 1.5), true));
+            StandPower power = StandPower.get(owner);
+            helper.assertTrue(MadeInHeavenAddon.MADE_IN_HEAVEN.get().summon(owner, power), "Need both speakers");
+            try {
+                Entity stand = power.getSummonedStandEntity();
+                helper.assertTrue(TimeAccelerationService.startByFate(owner, TimeAccelerationMode.OTHERS_FALL_BEHIND),
+                        "The climb did not start");
+                TimeAccelerationService.clear(scene.level, TimeAccelerationService.ClearReason.MANUAL);
+                for (Listener listener : List.of(scene.listener(owner), near, far)) {
+                    listener.checkCue(helper, stand, MadeInHeavenAddon.MIH_TIME_ACCELERATION.getId(),
+                            SoundSource.PLAYERS, listener != far);
+                    listener.checkCue(helper, owner, MadeInHeavenAddon.MIH_TIME_ACCELERATION_USER.getId(),
+                            SoundSource.VOICE, listener != far);
+                }
+            }
+            finally {
+                power.getPowerType().forceUnsummon(owner, power);
+            }
+        }
+        helper.succeed();
+    }
 
     @GameTest(template = "empty", templateNamespace = NS, batch = "mihInventoryResetOnline", timeoutTicks = 40)
     public static void cosmicEntryClearsOnlyAffectedInventories(GameTestHelper helper) {
@@ -164,8 +195,8 @@ public final class MadeInHeavenUniverseGameTests {
             target.containerMenu = chest;
             AABB dropArea = target.getBoundingBox().inflate(4);
             List<ItemEntity> existingDrops = scene.level.getEntitiesOfClass(ItemEntity.class, dropArea);
-            boolean d4c = ModList.get().isLoaded("rotp_d4c");
-            if (d4c) {
+            boolean curios = ModList.get().isLoaded("curios");
+            if (curios) {
                 putTestCurios(target);
             }
             List<UniverseResetExemptionEvent> notices = new ArrayList<>();
@@ -194,7 +225,7 @@ public final class MadeInHeavenUniverseGameTests {
                         "Ender chest, external container, XP, Stand and effects survive");
                 helper.assertTrue(existingDrops.containsAll(scene.level.getEntitiesOfClass(ItemEntity.class, dropArea)),
                         "Reset items do not drop into the world");
-                if (d4c) {
+                if (curios) {
                     helper.assertTrue(testCuriosEmpty(target), "Functional and cosmetic Curios slots are empty");
                 }
 
@@ -216,13 +247,19 @@ public final class MadeInHeavenUniverseGameTests {
             ServerPlayer owner = scene.madeInHeaven("reset-off-owner");
             ServerPlayer offline = scene.player("reset-offline", new Vec3(3.5, 2, 1.5), false);
             ServerPlayer exempt = scene.player("reset-off-exempt", new Vec3(5.5, 2, 1.5), false);
+            // a rule that needs the player themselves cannot answer before they are back
+            ServerPlayer known = scene.player("reset-off-known", new Vec3(5.5, 2, 3.5), false);
             giveResetItems(offline);
             giveResetItems(exempt);
+            giveResetItems(known);
+            protectFromCut(known, scene.server.overworld().getGameTime());
             Path file = writeOfflineFixture(scene, offline);
             Path exemptionFile = writeOfflineFixture(scene, exempt);
+            Path knownFile = writeOfflineFixture(scene, known);
             registerC5Rule();
             OFFLINE_CUT_POINTS.put(exempt.getUUID(), scene.server.overworld().getGameTime());
             exempt.discard();
+            known.discard();
             try {
                 startInventoryCrossing(scene, owner);
                 helper.assertTrue(hasResetItems(offline), "Offline inventory waits until login");
@@ -232,6 +269,21 @@ public final class MadeInHeavenUniverseGameTests {
                 helper.assertTrue(back.getInventory().isEmpty(), "The offline player's first login clears inventory");
                 helper.assertTrue(scene.relogin(exempt).getInventory().getItem(0).is(Items.COBBLESTONE),
                         "An offline player protected by the UUID immunity rule keeps inventory");
+                List<UniverseResetExemptionEvent> notices = new ArrayList<>();
+                Consumer<UniverseResetExemptionEvent> witness = notices::add;
+                NeoForge.EVENT_BUS.addListener(UniverseResetExemptionEvent.class, witness);
+                try {
+                    ServerPlayer knownBack = scene.relogin(known);
+                    helper.assertTrue(knownBack.getInventory().getItem(0).is(Items.COBBLESTONE)
+                                    && notices.size() == 1 && notices.getFirst().getPlayer() == knownBack
+                                    && notices.getFirst().getEpoch() == 1
+                                    && owner.getUUID().equals(notices.getFirst().getOwnerId())
+                                    && notices.getFirst().getRewindPoint() == scene.data.criticalPoint(),
+                            "A player whom a rule knows only when they are back lost the inventory at the login");
+                }
+                finally {
+                    NeoForge.EVENT_BUS.unregister(witness);
+                }
                 back.getInventory().setItem(0, new ItemStack(Items.APPLE));
                 back = scene.relogin(back);
                 helper.assertTrue(back.getInventory().getItem(0).is(Items.APPLE),
@@ -258,6 +310,7 @@ public final class MadeInHeavenUniverseGameTests {
             finally {
                 OFFLINE_CUT_POINTS.remove(exempt.getUUID());
                 Files.delete(exemptionFile);
+                Files.delete(knownFile);
                 Files.delete(file);
             }
         }
@@ -408,6 +461,15 @@ public final class MadeInHeavenUniverseGameTests {
     public static void criticalWhiteCompletionResetsDayAndWeather(GameTestHelper helper) {
         try (Scene scene = new Scene(helper)) {
             ServerPlayer owner = scene.madeInHeaven("dawn-owner");
+            ServerPlayer spared = scene.player("dawn-spared", new Vec3(3.5, 2, 1.5), true);
+            ServerPlayer moved = scene.player("dawn-moved", new Vec3(5.5, 2, 1.5), true);
+            Vec3 place = spared.position();
+            BlockPos bed = helper.absolutePos(new BlockPos(6, 2, 6));
+            for (ServerPlayer player : List.of(spared, moved)) {
+                player.setRespawnPosition(Level.OVERWORLD, bed, 0.0F, true, false);
+            }
+            registerC5Rule();
+            protectFromCut(spared, scene.server.overworld().getGameTime());
             startInventoryCrossing(scene, owner);
             long oldDay = 88_000L;
             scene.level.setDayTime(oldDay);
@@ -424,6 +486,9 @@ public final class MadeInHeavenUniverseGameTests {
                             && scene.level.getDayTime() == 0 && !weather.isRaining() && !weather.isThundering()
                             && weather.getClearWeatherTime() > 0,
                     "The merged reset did not set Overworld time to dawn and clear the storm");
+            helper.assertTrue(moved.blockPosition().equals(bed) && spared.position().equals(place)
+                            && !scene.data.awaitsCriticalArrival(spared.getUUID()),
+                    "The new universe moved one a rule leaves out, or left the others where they were");
         }
         helper.succeed();
     }
@@ -455,13 +520,13 @@ public final class MadeInHeavenUniverseGameTests {
     }
 
     private static void putTestCurios(ServerPlayer player) {
-        var slots = CuriosApi.getCuriosInventory(player).orElseThrow().getCurios().get("saint_corpse");
+        var slots = CuriosApi.getCuriosInventory(player).orElseThrow().getStacksHandler("belt").orElseThrow();
         slots.getStacks().setStackInSlot(0, new ItemStack(Items.GOLD_INGOT));
         slots.getCosmeticStacks().setStackInSlot(0, new ItemStack(Items.AMETHYST_SHARD));
     }
 
     private static boolean testCuriosEmpty(ServerPlayer player) {
-        var slots = CuriosApi.getCuriosInventory(player).orElseThrow().getCurios().get("saint_corpse");
+        var slots = CuriosApi.getCuriosInventory(player).orElseThrow().getStacksHandler("belt").orElseThrow();
         return slots.getStacks().getStackInSlot(0).isEmpty() && slots.getCosmeticStacks().getStackInSlot(0).isEmpty();
     }
 
@@ -962,16 +1027,24 @@ public final class MadeInHeavenUniverseGameTests {
 
     private static final Map<UUID, Long> OFFLINE_CUT_POINTS = new HashMap<>();
 
-    private static void registerC5Rule() {
+    private static boolean isReset(TimeImmunities.Rewinder rewinder) {
+        return rewinder.source().equals(MadeInHeavenAddon.id(MadeInHeavenAddon.UNIVERSE_RESET_NAME))
+                && rewinder.user() != null;
+    }
+
+    static void registerC5Rule() {
         if (!c5RuleRegistered) {
-            TimeImmunities.register(MadeInHeavenAddon.id("c5_game_test"), (entity, question, point) -> switch (question) {
-                case SHARES_ACCELERATION -> entity.getTags().contains(C5_ACCELERATION);
-                case EXEMPT_FROM_REWIND -> entity.getPersistentData().contains(C5_CUT_POINT)
-                        && entity.getPersistentData().getLong(C5_CUT_POINT) == point;
-                case EXEMPT_FROM_SLOW -> false;
-            });
+            TimeImmunities.register(MadeInHeavenAddon.id("c5_game_test"),
+                    (entity, question, point, rewinder) -> switch (question) {
+                        case SHARES_ACCELERATION -> entity.getTags().contains(C5_ACCELERATION);
+                        case EXEMPT_FROM_REWIND -> isReset(rewinder)
+                                && entity.getPersistentData().contains(C5_CUT_POINT)
+                                && entity.getPersistentData().getLong(C5_CUT_POINT) == point;
+                        case EXEMPT_FROM_SLOW -> false;
+                    });
             TimeImmunities.registerRewindEntities(MadeInHeavenAddon.id("c5_game_test_offline"),
-                    (level, id, point) -> OFFLINE_CUT_POINTS.getOrDefault(id, Long.MIN_VALUE) == point);
+                    (level, id, point, rewinder) -> isReset(rewinder)
+                            && OFFLINE_CUT_POINTS.getOrDefault(id, Long.MIN_VALUE) == point);
             c5RuleRegistered = true;
         }
     }
@@ -2070,6 +2143,19 @@ public final class MadeInHeavenUniverseGameTests {
 
     static final class Listener extends ServerGamePacketListenerImpl {
         final List<String> messages = new ArrayList<>();
+        final List<ClientboundSoundPacket> sounds = new ArrayList<>();
+        private final List<ClientboundSoundEntityPacket> voices = new ArrayList<>();
+        private final List<ClientboundStopSoundPacket> stops = new ArrayList<>();
+
+        private void checkCue(GameTestHelper helper, Entity speaker, ResourceLocation id, SoundSource source, boolean hears) {
+            var starts = voices.stream().filter(p -> id.equals(p.getSound().value().getLocation())).toList();
+            helper.assertTrue(starts.size() == (hears ? 1 : 0)
+                    && starts.stream().allMatch(p -> p.getId() == speaker.getId() && p.getSource() == source
+                            && p.getVolume() == 1 && p.getPitch() == 1)
+                    && sounds.stream().noneMatch(p -> id.equals(p.getSound().value().getLocation()))
+                    && stops.stream().anyMatch(p -> id.equals(p.getName()) && p.getSource() == source),
+                    "Wrong acceleration sound delivery or stop for " + id);
+        }
         final List<TimeAccelerationStatePayload> accelerationSnapshots = new ArrayList<>();
         final List<CriticalPointPayload> criticalSnapshots = new ArrayList<>();
 
@@ -2093,6 +2179,15 @@ public final class MadeInHeavenUniverseGameTests {
                 if (content.getContents() instanceof TranslatableContents translatable) {
                     messages.add(translatable.getKey());
                 }
+            }
+            else if (packet instanceof ClientboundSoundPacket sound) {
+                sounds.add(sound);
+            }
+            else if (packet instanceof ClientboundSoundEntityPacket voice) {
+                voices.add(voice);
+            }
+            else if (packet instanceof ClientboundStopSoundPacket stop) {
+                stops.add(stop);
             }
             else if (packet instanceof ClientboundCustomPayloadPacket custom) {
                 if (custom.payload() instanceof TimeAccelerationStatePayload snapshot) {

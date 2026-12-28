@@ -8,11 +8,11 @@
   "ability.rotp_hd.heavens_door_remove_book": "Remove Book",
   "ability.rotp_hd.heavens_door_tear_out_a_page": "Tear Out a Page",
   "ability.rotp_hd.heavens_door_return_pages": "Return a Page",
-  "rotp_hd.message.no_owned_book": "No owned book target is in range.",
-  "rotp_hd.message.no_page_to_return": "No owned page can be returned.",
-  "rotp_hd.message.cannot_tear_page": "A page cannot be removed from that target.",
-  "jojo.message.action_condition.no_page": "You need a valid page in your main hand.",
-  "rotp_hd.message.book_snapshot": "%1$s | Health %2$s/%3$s | Age %4$ss | Size %5$s x %6$s | Stand %7$s | Pages %8$s | %9$s ticks remain",
+  "rotp_hd.message.no_owned_book": "No one you've opened as a book is in range",
+  "rotp_hd.message.no_page_to_return": "Hold a torn page near the one it came from",
+  "rotp_hd.message.cannot_tear_page": "Can't tear a page from that target",
+  "jojo.message.action_condition.no_page": "You need a page in your hand.",
+  "rotp_hd.message.book_snapshot": "%1$s | Health %2$s/%3$s | Age %4$ss | Size %5$s x %6$s | Stand %7$s | Pages %8$s | %9$s s remain",
   "subtitles.rotp_hd.rohan_summon": "Heaven's Door",
   "subtitles.rotp_hd.heavens_door_write_command": "Heaven's Door wrote something"
 }

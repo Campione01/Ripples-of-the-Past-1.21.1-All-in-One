@@ -95,6 +95,21 @@ public final class RealmArrivalFixtures {
         runDueTasks(level, TICK_NANOS);
     }
 
+    /**
+     * One tick of a wait for chunks that nothing but a cast's own tickets loads. The server thread takes in one chunk after
+     * the other, and those that an arena still loads after its end stand before them. The tick lasts as long as anything
+     * comes in, so the cast, which counts ticks, gives up only when nothing does any more.
+     */
+    public static void waitWhileChunksComeIn(ServerLevel... levels) {
+        long last = System.nanoTime();
+        while (System.nanoTime() - last < MAX_PACE_NANOS) {
+            boolean came = false;
+            for (ServerLevel level : levels) came |= level.getChunkSource().pollTask();
+            if (came) last = System.nanoTime();
+            else LockSupport.parkNanos(IDLE_NANOS);
+        }
+    }
+
     private static void runDueTasks(ServerLevel level, long nanos) {
         var chunks = level.getChunkSource();
         long end = System.nanoTime() + nanos;

@@ -1,0 +1,18 @@
+// Public build of RotP SBR Extras (rotp_sbr_extras). The module identity is in gradle.properties;
+// the shared logic is in ../gradle/addon-module.gradle.
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev'
+}
+
+apply from: rootProject.file('gradle/addon-module.gradle')
+
+dependencies {
+    compileOnly project(':rotp-stand-bearing-creatures')
+    compileOnly('top.theillusivec4.curios:curios-neoforge:9.5.1+1.21.1:api') {
+        transitive = false
+    }
+    runtimeOnly('top.theillusivec4.curios:curios-neoforge:9.5.1+1.21.1') {
+        transitive = false
+    }
+}

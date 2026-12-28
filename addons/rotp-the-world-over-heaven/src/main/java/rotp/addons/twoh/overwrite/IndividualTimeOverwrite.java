@@ -30,7 +30,6 @@ import rotp.addons.twoh.overwrite.OverwriteStates.StateRecord;
 import rotp.addons.twoh.overwrite.individualtime.IndividualTimePolicy;
 import rotp.addons.twoh.overwrite.individualtime.IndividualTimePolicy.Params;
 import rotp.addons.twoh.overwrite.individualtime.IndividualTimePolicy.Target;
-import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -93,6 +92,12 @@ public final class IndividualTimeOverwrite {
         return record == null ? 1 : record.magnitude();
     }
 
+    /** Whether the rate it has ends with an arena: the same can be written on it again to last. */
+    public static boolean endsWithArena(Entity target) {
+        StateRecord record = state(target);
+        return record != null && record.realm() != null;
+    }
+
     private static Params parameters(ServerPlayer author, Entity target, double rate) {
         Target kind = author == target ? Target.SELF : target instanceof Player ? Target.PLAYER : Target.ENTITY;
         return new Params(kind, rate);
@@ -107,14 +112,11 @@ public final class IndividualTimeOverwrite {
         if (rate > TwohConfig.value(TwohConfig.TIME_FLOW_MAX_ACCELERATION)) return Code.LIMIT_REACHED;
         if (target instanceof StandEntity || carriesProtectedCargo(target)) return Code.SPECIAL;
         if (target instanceof LivingEntity living && BossLikeEntities.is(living)
-                && !TwohConfig.value(TwohConfig.ALLOW_BOSS_WILL)) return Code.PROTECTED;
+                && !TwohConfig.allowBossCommands()) return Code.PROTECTED;
+        if (HostileWrites.hasWholeCorpse(author, target)) return Code.PROTECTED;
         double current = currentRate(target);
-        if (target instanceof Player player && player != author && rate < current) {
-            if (!TwohConfig.overwriteHostileOnPlayers() || !author.serverLevel().getServer().isPvpAllowed()
-                    || !author.canHarmPlayer(player)) return Code.PVP_OFF;
-            if (TwohWorldRules.deniesHostileOverwrite(author, player)) return Code.PROTECTED;
-        }
-        if (current == rate) return Code.ALREADY_EXISTS;
+        if (rate < current && !HostileWrites.allowed(author, target)) return Code.PVP_OFF;
+        if (current == rate && !endsWithArena(target)) return Code.ALREADY_EXISTS;
         return OverwriteStates.canWrite(author, target, IndividualTimePolicy.ID, Handler.INDIVIDUAL_TIME, "")
                 ? Code.OK : Code.LIMIT_REACHED;
     }
@@ -135,14 +137,20 @@ public final class IndividualTimeOverwrite {
 
     public static boolean write(ServerPlayer author, Entity target, double rate, long paid, @Nullable UUID realm) {
         if (check(author, target, rate) != Code.OK) return false;
-        long duration = IndividualTimePolicy.durationTicks(IndividualTimePolicy.limits(author),
-                parameters(author, target, rate));
-        boolean resisted = target instanceof LivingEntity living
-                && rate < currentRate(target) && CorpseMiracles.resists(author, living);
-        boolean written = writeState(author, target, rate, paid,
-                resisted ? CorpseMiracles.resistedDuration(duration) : duration, realm);
+        boolean resisted = resisted(author, target, rate);
+        boolean written = writeState(author, target, rate, paid, durationTicks(author, target, rate), realm);
         if (written && resisted) CorpseMiracles.showResistance(author, (LivingEntity) target);
         return written;
+    }
+
+    /** How many ticks a rate he may write here lasts on the target; 0 until restored. */
+    public static long durationTicks(ServerPlayer author, Entity target, double rate) {
+        long ticks = IndividualTimePolicy.durationTicks(IndividualTimePolicy.limits(author), parameters(author, target, rate));
+        return resisted(author, target, rate) ? CorpseMiracles.resistedDuration(ticks) : ticks;
+    }
+
+    private static boolean resisted(ServerPlayer author, Entity target, double rate) {
+        return target instanceof LivingEntity living && rate < currentRate(target) && CorpseMiracles.resists(author, living);
     }
 
     static boolean writeState(ServerPlayer author, Entity target, double rate, long paid, long duration, @Nullable UUID realm) {

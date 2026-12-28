@@ -1,0 +1,12 @@
+{
+  "rotp_ss.stand_granted_pog": "§6Таємнича сила пробудилася всередині вас!",
+  "rotp_sws.configuration.title": "Налаштування RotP Spawn With Stand",
+  "rotp_sws.configuration.section.rotp.sws.common.toml": "Загальні налаштування",
+  "rotp_sws.configuration.section.rotp.sws.common.toml.title": "Налаштування Spawn With Stand",
+  "rotp_sws.configuration.Stand Spawn Settings": "Поява зі Стандом",
+  "rotp_sws.configuration.standChance": "Шанс Станду",
+  "rotp_sws.configuration.standChance.tooltip": "Відсотковий шанс отримати Станд при першому вході у світ.",
+  "rotp_sws.configuration.useStandOrder": "Використовувати порядок Стандів",
+  "rotp_sws.configuration.standOrder": "Порядок Стандів",
+  "rotp_sws.configuration.standOrder.tooltip": "ID Стандів, що видаються по черзі при першому вході у світ."
+}

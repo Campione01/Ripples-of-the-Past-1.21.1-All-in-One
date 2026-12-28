@@ -12,10 +12,10 @@ import rotp.core.subsystems.target.ActionTarget;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -42,44 +42,69 @@ public final class MobStandTurnGameTests {
     private MobStandTurnGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 20)
-    public static void smallerOwnersHaveTheLargerStandPenalty(GameTestHelper helper) {
-        var level = helper.getLevel();
-        Mob smaller = EntityType.CHICKEN.create(level);
-        Mob larger = EntityType.PIG.create(level);
-        helper.assertTrue(smaller != null && larger != null, "Missing short mob fixtures");
+    public static void aShortAdultAndABabyUseOnlyCoreStandScaling(GameTestHelper helper) {
+        Mob chicken = EntityType.CHICKEN.create(helper.getLevel());
+        var husk = EntityType.HUSK.create(helper.getLevel());
+        helper.assertTrue(chicken != null && husk != null, "Missing short mob fixtures");
         try {
-            Vec3 pos = helper.absoluteVec(new Vec3(1.0D, 2.0D, 1.0D));
-            smaller.setPos(pos);
-            larger.setPos(pos.add(2.0D, 0, 0));
-            double smallerPenalty = standDamageModifier(helper, smaller);
-            double largerPenalty = standDamageModifier(helper, larger);
-            helper.assertTrue(smallerPenalty < largerPenalty && largerPenalty < 0.0D,
-                    "The smaller mob had a weaker Stand penalty: " + smallerPenalty + " vs " + largerPenalty);
+            Vec3 pos = TemplateChunkLayout.absolute(helper, new Vec3(2.5D, 2.0D, 2.5D), 0, 7, 0, 5);
+            chicken.setPos(pos);
+            husk.setPos(pos.add(3.0D, 0, 0));
+            husk.setBaby(true);
+            StandEntity small = summonWithLegacyModifiers(helper, chicken);
+            checkScale(helper, small, Math.sqrt(chicken.getBbWidth() * chicken.getBbHeight() / (0.6D * 1.8D)), 1.0D);
+            double walkingSpeed = husk.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            StandEntity growing = summonWithLegacyModifiers(helper, husk);
+            checkScale(helper, growing, 0.5D, 0.35D);
+            helper.assertTrue(husk.getAttributeValue(Attributes.MOVEMENT_SPEED) == walkingSpeed,
+                    "Summoning changed the baby husk's own walking speed");
+            husk.setBaby(false);
+            checkScale(helper, growing, 1.0D, 1.0D);
         }
         finally {
-            MobPowerUtil.cleanup(smaller);
-            MobPowerUtil.cleanup(larger);
-            smaller.discard();
-            larger.discard();
+            MobPowerUtil.cleanup(chicken);
+            MobPowerUtil.cleanup(husk);
+            chicken.discard();
+            husk.discard();
         }
         helper.succeed();
     }
 
-    private static double standDamageModifier(GameTestHelper helper, Mob owner) {
-        helper.getLevel().addFreshEntity(owner);
-        helper.assertTrue(MobPowerUtil.grantStand(owner, ModStands.CRAZY_DIAMOND.get(), true),
+    private static StandEntity summonWithLegacyModifiers(GameTestHelper helper, Mob owner) {
+        helper.assertTrue(helper.getLevel().addFreshEntity(owner)
+                        && MobStandPoolGameTests.grantForTest(owner, ModStands.CRAZY_DIAMOND.get()),
                 "The short-mob fixture could not receive Crazy Diamond");
         StandPower power = StandPower.get(owner);
-        helper.assertTrue(power.getPowerType().summon(owner, power), "The short-mob fixture could not summon");
+        helper.assertTrue(ModStands.CRAZY_DIAMOND.get().summon(owner, power, stand -> {
+            stand.getAttribute(Attributes.ATTACK_DAMAGE).addPermanentModifier(legacy("damage"));
+            stand.getAttribute(Attributes.ATTACK_SPEED).addPermanentModifier(legacy("speed"));
+            stand.getAttribute(Attributes.ENTITY_INTERACTION_RANGE).addPermanentModifier(legacy("reach"));
+        }, true), "The short-mob fixture could not summon");
         StandEntity stand = power.getSummonedStandEntity();
-        var damage = stand.getAttribute(Attributes.ATTACK_DAMAGE);
-        ResourceLocation id = MobsWithPowersAddon.id("baby_stand_damage");
+        helper.assertTrue(stand.isAddedToLevel()
+                        && !stand.getAttribute(Attributes.ATTACK_DAMAGE).hasModifier(legacy("damage").id())
+                        && !stand.getAttribute(Attributes.ATTACK_SPEED).hasModifier(legacy("speed").id())
+                        && !stand.getAttribute(Attributes.ENTITY_INTERACTION_RANGE).hasModifier(legacy("reach").id()),
+                "The Stand entered the level with a legacy height penalty");
+        return stand;
+    }
+
+    private static AttributeModifier legacy(String attribute) {
+        return new AttributeModifier(MobsWithPowersAddon.id("baby_stand_" + attribute), -1.0D,
+                AttributeModifier.Operation.ADD_VALUE);
+    }
+
+    private static void checkScale(GameTestHelper helper, StandEntity stand, double visual, double strength) {
+        stand.tick();
         MobPowerEvents.onEntityTickPost(new EntityTickEvent.Post(stand));
-        var modifier = damage.getModifier(id);
-        helper.assertTrue(modifier != null, "The short-mob fixture did not receive a Stand penalty");
-        MobPowerEvents.onEntityTickPost(new EntityTickEvent.Post(stand));
-        helper.assertTrue(modifier == damage.getModifier(id), "An unchanged Stand penalty was replaced");
-        return modifier.amount();
+        double damage = stand.getAttributeBaseValue(Attributes.ATTACK_DAMAGE);
+        double reach = stand.getAttributeBaseValue(Attributes.ENTITY_INTERACTION_RANGE);
+        helper.assertTrue(Math.abs(stand.getScale() - visual) < 1.0E-5D && damage > 0 && reach > 0
+                        && Math.abs(stand.getAttributeValue(Attributes.ATTACK_DAMAGE) - damage * strength) < 1.0E-5D
+                        && Math.abs(stand.getAttributeValue(Attributes.ENTITY_INTERACTION_RANGE)
+                                - reach * Math.pow(visual, 0.75D)) < 1.0E-5D
+                        && stand.getAttributeValue(Attributes.ATTACK_SPEED) == stand.getAttributeBaseValue(Attributes.ATTACK_SPEED),
+                "Expected core scaling only at visual scale " + visual + " and strength " + strength);
     }
 
     @GameTest(template = "empty", timeoutTicks = 20)
@@ -104,7 +129,7 @@ public final class MobStandTurnGameTests {
             level.addFreshEntity(struck);
             level.addFreshEntity(chased);
             helper.assertTrue(MobPowerUtil.isEligibleMob(mob)
-                            && MobPowerUtil.grantStand(mob, ModStands.STAR_PLATINUM.get(), true),
+                            && MobStandPoolGameTests.grantForTest(mob, ModStands.STAR_PLATINUM.get()),
                     "Could not give the husk Star Platinum.");
             power = StandPower.get(mob);
             power.setStamina(power.getMaxStamina());
@@ -166,7 +191,7 @@ public final class MobStandTurnGameTests {
             mob.setNoGravity(true);
             level.addFreshEntity(mob);
             helper.assertTrue(MobPowerUtil.isEligibleMob(mob)
-                            && MobPowerUtil.grantStand(mob, ModStands.STAR_PLATINUM.get(), true),
+                            && MobStandPoolGameTests.grantForTest(mob, ModStands.STAR_PLATINUM.get()),
                     "Could not give the husk Star Platinum.");
             power = StandPower.get(mob);
             power.setStamina(power.getMaxStamina());
@@ -218,7 +243,7 @@ public final class MobStandTurnGameTests {
             level.addFreshEntity(mob);
             level.addFreshEntity(dead);
             helper.assertTrue(MobPowerUtil.isEligibleMob(mob)
-                            && MobPowerUtil.grantStand(mob, ModStands.STAR_PLATINUM.get(), true),
+                            && MobStandPoolGameTests.grantForTest(mob, ModStands.STAR_PLATINUM.get()),
                     "Could not give the husk Star Platinum.");
             power = StandPower.get(mob);
             power.setStamina(power.getMaxStamina());
@@ -269,7 +294,7 @@ public final class MobStandTurnGameTests {
             standStill(target, pos.add(3.0D, 0.0D, 0.0D));
             level.addFreshEntity(mob);
             level.addFreshEntity(target);
-            helper.assertTrue(MobPowerUtil.grantStand(mob, ModStands.STAR_PLATINUM.get(), true),
+            helper.assertTrue(MobStandPoolGameTests.grantForTest(mob, ModStands.STAR_PLATINUM.get()),
                     "Could not give the husk Star Platinum.");
             power = StandPower.get(mob);
             power.setStamina(power.getMaxStamina());

@@ -2,10 +2,10 @@ package rotp.addons.echoes.client;
 
 import rotp.addons.echoes.RotpEchoes;
 import rotp.addons.echoes.init.EchoesMobEffects;
+import rotp.core.api.client.render.SkinOverlays;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -37,7 +37,7 @@ public final class EchoesSoundHauntLayer<T extends LivingEntity, M extends Entit
             return;
         }
         ResourceLocation texture = TEXTURES[Mth.clamp(haunt.getAmplifier(), 0, TEXTURES.length - 1)];
-        getParentModel().renderToBuffer(poseStack, buffer.getBuffer(RenderType.entityTranslucent(texture)),
+        getParentModel().renderToBuffer(poseStack, buffer.getBuffer(SkinOverlays.translucent(texture)),
                 packedLight, LivingEntityRenderer.getOverlayCoords(entity, 0.0F), -1);
     }
 }

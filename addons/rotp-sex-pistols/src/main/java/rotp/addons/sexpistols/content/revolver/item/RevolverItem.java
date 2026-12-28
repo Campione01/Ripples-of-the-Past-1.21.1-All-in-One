@@ -2,7 +2,9 @@ package rotp.addons.sexpistols.content.revolver.item;
 
 import java.util.List;
 
-import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.item.LivingHandUseBlockers;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -56,9 +58,6 @@ import net.minecraft.world.phys.Vec3;
 public final class RevolverItem extends Item {
     public static final String RELOAD_KEY_NAME =
             "key.rotp_sex_pistols.reload_revolver";
-    // the core's "disable hotbars" key, Left Alt unless rebound
-    public static final String OWN_HAND_KEY_NAME =
-            "jojo_ripples.key.disable_hotbars";
     public static final int RESOLVE_FIRE_COOLDOWN_TICKS = 3;
     public static final int USE_DURATION_TICKS = 72_000;
     public static final float ATTACHED_FIRE_STAMINA_PER_MEMBER =
@@ -545,6 +544,19 @@ public final class RevolverItem extends Item {
     }
 
     @Override
+    public void onUseTick(
+            Level level,
+            LivingEntity entity,
+            ItemStack stack,
+            int remainingTicks) {
+        if (!level.isClientSide()
+                && !LivingHandUseBlockers.canUseHand(
+                        entity, entity.getUsedItemHand())) {
+            entity.releaseUsingItem();
+        }
+    }
+
+    @Override
     public void releaseUsing(
             ItemStack stack,
             Level level,
@@ -563,7 +575,7 @@ public final class RevolverItem extends Item {
             Player player,
             ItemStack stack) {
         RevolverState state = state(stack);
-        if (state.reloadMode()
+        if (state.reloadMode() || TimeStopRestrictions.isHeldByAbsoluteStop(player)
                 || shotCooldown(stack) > 0
                 || !isMainHandStack(player, stack)) {
             return false;
@@ -748,17 +760,18 @@ public final class RevolverItem extends Item {
             ServerLevel level,
             Player player,
             ItemStack stack) {
-        if (state(stack).reloadMode()
+        if (state(stack).reloadMode() || TimeStopRestrictions.isHeldByAbsoluteStop(player)
                 || !isMainHandStack(player, stack)) {
             return false;
         }
-        LivingEntity target = findMeleeTarget(player);
-        if (target == null) {
+        Entity contact = findMeleeTarget(player);
+        if (contact == null) {
             return false;
         }
+        Entity target = TargetContacts.owner(contact);
         float damage = (float) (stats.meleeDamage()
                 * SexPistolsConfig.meleeDamageMultiplier());
-        if (!target.hurt(
+        if (!contact.hurt(
                 player.damageSources().playerAttack(player),
                 damage)) {
             return false;
@@ -774,7 +787,7 @@ public final class RevolverItem extends Item {
         player.swing(InteractionHand.MAIN_HAND, true);
         level.playSound(
                 null,
-                target.blockPosition(),
+                contact.blockPosition(),
                 SoundEvents.PLAYER_ATTACK_WEAK,
                 SoundSource.PLAYERS,
                 0.7F,
@@ -782,7 +795,7 @@ public final class RevolverItem extends Item {
         return true;
     }
 
-    private LivingEntity findMeleeTarget(Player player) {
+    private Entity findMeleeTarget(Player player) {
         double range = stats.meleeRange();
         double radius = stats.meleeTraceRadius();
         Vec3 eye = player.getEyePosition();
@@ -791,28 +804,36 @@ public final class RevolverItem extends Item {
         AABB area = player.getBoundingBox()
                 .expandTowards(look.scale(range))
                 .inflate(radius);
-        LivingEntity best = null;
-        double bestDistance = range * range;
-        for (LivingEntity candidate
-                : player.level().getEntitiesOfClass(
-                        LivingEntity.class,
-                        area,
-                        target -> target != player
-                                && !isOwnStand(player, target)
-                                && target.isAlive()
-                                && !target.isSpectator()
-                                && target.isPickable())) {
-            Vec3 center = candidate.getBoundingBox().getCenter();
-            double allowed = Math.max(
-                    radius, candidate.getBbWidth() * 0.5D + radius);
-            double forward = center.subtract(eye).dot(look);
-            double distance = player.distanceToSqr(candidate);
-            if (distanceToSegmentSqr(center, eye, reach)
-                            > allowed * allowed
-                    || forward < 0.0D
-                    || forward > range
-                    || distance >= bestDistance) {
+        Entity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Entity candidate : TargetContacts.candidates(player.level(), player, area, Entity::isPickable)) {
+            if (!(TargetContacts.owner(candidate) instanceof LivingEntity body)
+                    || isOwnStand(player, body) || !body.isAlive() || body.isSpectator()) {
                 continue;
+            }
+            // Rank all contacts by the same distance, even when a limb extends into reach.
+            double distance = player.distanceToSqr(candidate);
+            if (distance >= bestDistance) {
+                continue;
+            }
+            if (candidate != body || body.isMultipartEntity()) {
+                AABB bounds = candidate.getBoundingBox().inflate(radius);
+                if (!bounds.contains(eye) && bounds.clip(eye, reach).isEmpty()) {
+                    continue;
+                }
+            }
+            else {
+                Vec3 center = candidate.getBoundingBox().getCenter();
+                double allowed = Math.max(
+                        radius, candidate.getBbWidth() * 0.5D + radius);
+                double forward = center.subtract(eye).dot(look);
+                if (distanceToSegmentSqr(center, eye, reach)
+                                > allowed * allowed
+                        || forward < 0.0D
+                        || forward > range
+                        || distance >= range * range) {
+                    continue;
+                }
             }
             bestDistance = distance;
             best = candidate;
@@ -985,40 +1006,12 @@ public final class RevolverItem extends Item {
                     .withStyle(ChatFormatting.GOLD));
         }
         tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.control.fire",
-                        Component.keybind("key.attack"))
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.control.aim",
-                        Component.keybind("key.use"))
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.control.melee",
-                        VariationKeyName.get(),
-                        Component.keybind("key.attack"))
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.control.open",
-                        Component.keybind(RELOAD_KEY_NAME))
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.control.extract",
-                        VariationKeyName.get(),
-                        Component.keybind("key.use"))
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.control.load",
-                        Component.keybind("key.use"))
-                .withStyle(ChatFormatting.DARK_GRAY));
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.control.select")
-                .withStyle(ChatFormatting.DARK_GRAY));
-        // 1.16 (and the core) leave the use button to a Stand that is out;
-        // the core's hold key takes the Stand's buttons away.
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.control.own_hand",
-                        Component.keybind(OWN_HAND_KEY_NAME))
-                .withStyle(ChatFormatting.DARK_GRAY));
+                        "item.rotp_sex_pistols.revolver.tooltips",
+                        Component.keybind("key.attack"),
+                        Component.keybind("key.use"),
+                        Component.keybind(RELOAD_KEY_NAME),
+                        Component.translatable("key.mouse.middle"))
+                .withStyle(ChatFormatting.GRAY));
         if (stats.criticalBonus() > 0.0F) {
             tooltip.add(Component.translatable(
                     "item.rotp_sex_pistols.suit.effect.line.simple",
@@ -1048,11 +1041,14 @@ public final class RevolverItem extends Item {
                             format1(stats.recoilYaw()))
                     .withStyle(ChatFormatting.DARK_GRAY));
         }
-        tooltip.add(Component.translatable(
-                        "item.rotp_sex_pistols.revolver.reference_quote")
-                .withStyle(
-                        ChatFormatting.GRAY,
-                        ChatFormatting.ITALIC));
+        // Next Album 0.1.13 has the quote on Mista's own gun only; those of its other guns are empty.
+        if (stats.criticalBonus() > 0.0F) {
+            tooltip.add(Component.translatable(
+                            "item.rotp_sex_pistols.revolver.reference_quote")
+                    .withStyle(
+                            ChatFormatting.GRAY,
+                            ChatFormatting.ITALIC));
+        }
     }
 
     private static String format1(float value) {

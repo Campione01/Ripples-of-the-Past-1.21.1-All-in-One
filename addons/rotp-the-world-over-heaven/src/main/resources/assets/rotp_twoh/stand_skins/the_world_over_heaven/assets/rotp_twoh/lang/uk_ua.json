@@ -1,0 +1,7 @@
+{
+  "jojo_ripples.ability.time_resume": "Час знову тече",
+  "jojo_ripples.ability.time_stop": "\"Час, Зупинися!\" (%ss)",
+  "jojo_ripples.ability.time_stop_blink": "\"Пересунутися\" в зупиненому часі",
+  "jojo_ripples.skill.time_stop": "\"Час, зупинися!\"",
+  "jojo_ripples.skill.time_stop.desc": "The World Over Heaven на мить зупиняє плин часу, дозволяючи лише вам вільно діяти, поки час завмер."
+}

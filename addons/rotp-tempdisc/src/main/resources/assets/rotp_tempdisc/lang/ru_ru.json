@@ -1,0 +1,7 @@
+{
+  "rotp_tempdisc.configuration.title": "Настройки RotP Temporary Stand Disc",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml": "Общие настройки",
+  "rotp_tempdisc.configuration.section.rotp.tempdisc.common.toml.title": "Настройки временных дисков со Стендами",
+  "rotp_tempdisc.configuration.durationSeconds": "Длительность аренды (секунды)",
+  "rotp_tempdisc.configuration.cooldownSeconds": "Перезарядка после аренды (секунды)"
+}

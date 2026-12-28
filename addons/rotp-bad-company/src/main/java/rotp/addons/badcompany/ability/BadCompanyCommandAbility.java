@@ -1,8 +1,10 @@
 package rotp.addons.badcompany.ability;
 
 import rotp.core.powersystem.Power;
+import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
+import rotp.core.powersystem.ability.condition.AvailableAbilities;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
@@ -21,6 +23,7 @@ import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.badcompany.BadCompanyAddon;
 import rotp.addons.badcompany.entity.BadCompanyStandEntity;
 import rotp.addons.badcompany.entity.BadCompanyUnitType;
 import rotp.addons.badcompany.network.BadCompanySelectionPayloads;
@@ -28,6 +31,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
 
 public final class BadCompanyCommandAbility
@@ -49,6 +53,38 @@ public final class BadCompanyCommandAbility
 
     public Command command() {
         return command;
+    }
+
+    @Override
+    public Ability replaceWithSubAbility(Power<?> context, AvailableAbilities abilities) {
+        BadCompanyStandEntity coordinator = coordinator(context);
+        if (coordinator != null) {
+            BadCompanyUnitType selected = coordinator.selectedUnitType();
+            String replacement = switch (command) {
+                case PUT_MINES -> coordinator.hasLandedMines() ? "explode_mines" : null;
+                case ORDER_WAIT -> coordinator.isWaiting(selected) ? "order_no_wait" : null;
+                case STAY_CLOSE -> coordinator.isStayingClose(selected) ? "closent" : null;
+                default -> null;
+            };
+            if (replacement != null) {
+                Ability next = context.getMoveset().getAbility(replacement);
+                if (next != null && next.isAbilityAvailable(context)) {
+                    return next;
+                }
+            }
+        }
+        return super.replaceWithSubAbility(context, abilities);
+    }
+
+    @Override
+    public String getSpriteName(Power<?> context) {
+        if (command == Command.MISSILE_MODE) {
+            BadCompanyStandEntity coordinator = coordinator(context);
+            if (coordinator != null && coordinator.explosiveMissiles()) {
+                return "missile_de";
+            }
+        }
+        return super.getSpriteName(context);
     }
 
     /**
@@ -139,6 +175,9 @@ public final class BadCompanyCommandAbility
             Power<?> context) {
         ConditionCheck check =
                 super.checkSpecificConditions(context);
+        if (check.isPositive() && command == Command.MISSILE_MODE && !missileModeAllowed(context.getUser())) {
+            return ConditionCheck.createNegative(Component.translatable("rotp_zbc.mob_griefing_off"));
+        }
         if (!check.isPositive()
                 || !command.capturesTarget()) {
             return check;
@@ -159,6 +198,12 @@ public final class BadCompanyCommandAbility
         };
     }
 
+    private static boolean missileModeAllowed(@Nullable LivingEntity owner) {
+        return owner != null && (owner.level().isClientSide()
+                ? owner.getData(BadCompanyAddon.MISSILE_MODE_ALLOWED)
+                : owner.level().getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING));
+    }
+
     // 1.16 SetTarget needs a summoned Stand
     private static ConditionCheck checkSetTarget(
             @Nullable BadCompanyStandEntity coordinator,
@@ -167,12 +212,13 @@ public final class BadCompanyCommandAbility
         if (coordinator == null
                 || target.getType()
                         != ActionTarget.TargetType.ENTITY
-                || !(target.getEntity()
+                || target.isEmpty(owner.level())
+                || !(target.getMainEntity()
                         instanceof LivingEntity living)) {
             return ConditionCheck.NEGATIVE;
         }
         if (BadCompanyStandEntity.isSetTargetTooFar(
-                coordinator, living)) {
+                coordinator, target.getEntity())) {
             return ConditionCheck.createNegative(
                     "target_too_far");
         }
@@ -197,7 +243,7 @@ public final class BadCompanyCommandAbility
     }
 
     /** The Stand's aim, else the user's (a press that auto-summons the Stand). */
-    private static ActionTarget aimedTarget(
+    private ActionTarget aimedTarget(
             @Nullable LivingEntity stand,
             LivingEntity owner) {
         ActionTarget target = aimOf(stand);
@@ -210,7 +256,14 @@ public final class BadCompanyCommandAbility
     // The user's own client (HUD, its press check) holds no aim of its
     // user, only the Stand's comes back; there it reads the aim it sends,
     // as 1.16's client checks read the mouse target
-    private static ActionTarget aimOf(@Nullable LivingEntity entity) {
+    private ActionTarget aimOf(@Nullable LivingEntity entity) {
+        // Only Set Target may recover a part id that ordinary server aim could not resolve.
+        if (command == Command.SET_TARGET && entity != null && !entity.level().isClientSide()) {
+            var aim = LivingComponentAction.getAim(entity);
+            if (aim != null && aim.isClientEntityMissing()) {
+                return aim.standAttackTarget(entity);
+            }
+        }
         return entity != null
                 ? LivingComponentAction.getAimTarget(entity)
                 : ActionTarget.EMPTY;
@@ -238,8 +291,7 @@ public final class BadCompanyCommandAbility
      * the Stand Skills screen, the control-scheme tooltips and the new-skill notification would print a
      * literal "Order to %s units to stay close". The HUD hides it only because it drops the Stand element
      * while unsummoned, which is why a run that never opens a screen cannot see it. So the fallback uses the
-     * values {@code BadCompanyStandEntity.defineSynchedData} will give the entity on the next summon: ALL,
-     * every unit summoned, explosive missiles on.
+     * next summon's selection (ALL) and the owner's saved missile preference.
      */
     @Override
     public Component getName(Power<?> context) {
@@ -260,17 +312,17 @@ public final class BadCompanyCommandAbility
             case MISSILE_MODE -> abilityName(
                     context,
                     "",
-                    translated(explosiveMissiles(coordinator)
+                    translated(explosiveMissiles(coordinator, context.getUser())
                             ? "gui.rotp_zbc.deactivate"
                             : "gui.rotp_zbc.activate"));
             default -> super.getName(context);
         };
     }
 
-    /** EXPLOSIVE_MISSILES is defined true, so that is what an unsummoned Stand is about to have. */
     private static boolean explosiveMissiles(
-            @Nullable BadCompanyStandEntity coordinator) {
-        return coordinator == null || coordinator.explosiveMissiles();
+            @Nullable BadCompanyStandEntity coordinator, LivingEntity owner) {
+        return coordinator != null ? coordinator.explosiveMissiles()
+                : BadCompanyStandEntity.savedOrders(owner).explosiveMissiles() && missileModeAllowed(owner);
     }
 
     @Nullable

@@ -3,6 +3,7 @@ package rotp.addons.d4c;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -53,7 +54,6 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
-import top.theillusivec4.curios.api.CuriosApi;
 
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -133,6 +133,41 @@ public final class D4CCorpseAllocationGameTests {
             helper.assertTrue(loaded.ordinaryUsed(legs) == 64 && !loaded.mayIssue(legs, true, server),
                     "D4C_ALLOCATION_CAP_64_PERSISTS");
         });
+        helper.succeed();
+    }
+
+    // Each row stands for a save from another version or one that was damaged.
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_allocation_unreadable")
+    public static void aPartWithOneUnreadableFieldStaysIssuedAndReal(GameTestHelper helper) {
+        for (var field : List.of("State", "HolderKind", "SpringDimension")) {
+            D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+                var player = player(helper, "d4c-unreadable");
+                var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+                var heart = D4CAddon.SAINT_CORPSE_HEART.get();
+                var stack = issue(helper, registry, player, legs, false);
+                issue(helper, registry, player, heart, false);
+                var lookup = helper.getLevel().registryAccess();
+                var saved = registry.save(new CompoundTag(), lookup);
+                CompoundTag row = saved.getList("Instances", 10).stream().map(CompoundTag.class::cast)
+                        .filter(tag -> tag.getString("Item").equals(D4CSaintCorpse.id(legs).toString()))
+                        .findFirst().orElseThrow();
+                row.putString(field, "No Such Value");
+                if (field.equals("SpringDimension")) {
+                    row.putLong("SpringPos", player.blockPosition().asLong());
+                }
+                var loaded = D4CCorpseRegistry.load(saved, lookup);
+                helper.assertTrue(loaded.instances(heart).size() == 1, field + ": the other part was lost with it");
+                helper.assertTrue(seenOnly(loaded, legs, token(stack)) && !loaded.mayIssue(legs, false, player.server),
+                        field + ": the part lost its record, so a second original could be issued");
+                loaded = loaded.roundTrip(lookup);
+                var seen = seePlayer(loaded, stack, player);
+                helper.assertTrue(seen == Verdict.REAL && loaded.entry(legs).holderKind() == HolderKind.PLAYER
+                                && player.getUUID().equals(loaded.entry(legs).holder()),
+                        field + ": the player's own part turned into a replica: " + seen);
+                helper.assertTrue(loaded.release(legs) && loaded.mayIssue(legs, false, player.server),
+                        field + ": the part cannot be released");
+            });
+        }
         helper.succeed();
     }
 
@@ -389,6 +424,65 @@ public final class D4CCorpseAllocationGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_allocation_eye_bundle")
+    public static void aBundleIsIssuedOnlyWhileBothEyesAreFree(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            var player = player(helper, "d4c-bundle");
+            var inventory = player.getInventory();
+            var left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
+            var right = D4CAddon.SAINT_CORPSE_RIGHT_EYE.get();
+            var bundle = D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get();
+            var lookup = helper.getLevel().registryAccess();
+            player.setGameMode(GameType.CREATIVE);
+
+            registry.cancelIssue(issue(helper, registry, player, bundle, true), player);
+            helper.assertTrue(registry.instances(bundle).isEmpty() && registry.instances(left).isEmpty()
+                            && registry.instances(right).isEmpty(),
+                    "D4C_ALLOCATION_BUNDLE_CANCEL_FREES_BOTH_EYES");
+
+            creativeSlot(player, 36, new ItemStack(bundle));
+            ItemStack taken = inventory.getItem(0);
+            UUID wrapper = token(taken);
+            helper.assertTrue(taken.is(bundle) && wrapper != null && registry.activeStack(taken)
+                            && registry.ordinaryUsed(left) == 1 && registry.ordinaryUsed(right) == 1
+                            && registry.entry(left).state() == State.IN_EYE_BUNDLE
+                            && registry.entry(right).state() == State.IN_EYE_BUNDLE
+                            && wrapper.equals(registry.entry(left).group) && wrapper.equals(registry.entry(right).group),
+                    "D4C_ALLOCATION_CREATIVE_BUNDLE_HOLDS_BOTH_EYES");
+            UUID leftToken = registry.entry(left).token();
+            UUID rightToken = registry.entry(right).token();
+
+            player.setShiftKeyDown(true);
+            player.gameMode.useItem(player, player.serverLevel(), taken, InteractionHand.MAIN_HAND);
+            player.setShiftKeyDown(false);
+            ItemStack leftStack = inventory.getItem(0);
+            ItemStack rightStack = inventory.getItem(1);
+            helper.assertTrue(leftStack.is(left) && leftToken.equals(token(leftStack)) && registry.activeStack(leftStack)
+                            && rightStack.is(right) && rightToken.equals(token(rightStack))
+                            && registry.activeStack(rightStack) && registry.instances(bundle).isEmpty(),
+                    "D4C_ALLOCATION_CREATIVE_BUNDLE_SPLITS_INTO_GENUINE_EYES");
+
+            inventory.setItem(1, ItemStack.EMPTY);
+            helper.assertTrue(registry.release(right, rightToken) && registry.mayIssue(right, false, player.server),
+                    "D4C_ALLOCATION_BUNDLE_ONE_EYE_FREE_CONTROL");
+            var before = registry.save(new CompoundTag(), lookup);
+            creativeSlot(player, 38, new ItemStack(bundle));
+            helper.assertTrue(inventory.getItem(2).isEmpty()
+                            && before.equals(registry.save(new CompoundTag(), lookup)),
+                    "D4C_ALLOCATION_CREATIVE_BUNDLE_REFUSED_WITH_ONE_EYE_OUT");
+            helper.assertTrue(give(player, bundle, 1) == 0 && inventory.countItem(bundle) == 0
+                            && before.equals(registry.save(new CompoundTag(), lookup)),
+                    "D4C_ALLOCATION_GIVE_BUNDLE_REFUSED_WITH_ONE_EYE_OUT");
+
+            inventory.setItem(0, ItemStack.EMPTY);
+            helper.assertTrue(registry.release(left, leftToken), "D4C_ALLOCATION_BUNDLE_BOTH_EYES_FREE_CONTROL");
+            helper.assertTrue(give(player, bundle, 2) == 1 && inventory.countItem(bundle) == 1
+                            && registry.ordinaryUsed(left) == 1 && registry.ordinaryUsed(right) == 1,
+                    "D4C_ALLOCATION_GIVE_BUNDLE_ONCE");
+        });
+        helper.succeed();
+    }
+
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_allocation_natural")
     public static void naturalLootRequiresCurrentPlayerPlacedStorage(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
@@ -424,7 +518,7 @@ public final class D4CCorpseAllocationGameTests {
             List<ItemStack> denied = new ArrayList<>();
             for (long seed = 1; seed <= 128; seed++) {
                 table.getRandomItems(params, seed * 0x9e3779b97f4a7c15L).stream()
-                        .filter(stack -> !stack.isEmpty()).forEach(denied::add);
+                        .filter(D4CCorpseUniquenessGameTests::isD4cLoot).forEach(denied::add);
             }
             helper.assertTrue(denied.isEmpty(), "D4C_ALLOCATION_WITHDRAWAL_BLOCKS_IMMEDIATE_LOOT");
             chest.setItem(0, taken);
@@ -432,7 +526,7 @@ public final class D4CCorpseAllocationGameTests {
             List<ItemStack> loot = new ArrayList<>();
             for (long seed = 1; seed <= 128; seed++) {
                 table.getRandomItems(params, seed * 0x9e3779b97f4a7c15L).stream()
-                        .filter(stack -> !stack.isEmpty()).forEach(loot::add);
+                        .filter(D4CCorpseUniquenessGameTests::isD4cLoot).forEach(loot::add);
             }
             helper.assertTrue(loot.size() == 1 && loot.getFirst().is(legs)
                             && active(registry, legs, token(loot.getFirst())).provisional()
@@ -602,27 +696,28 @@ public final class D4CCorpseAllocationGameTests {
         @Override public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) { cleanUp(); }
     }
 
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_allocation_worn")
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_allocation_offhand")
     public static void playerMergeKeepsTheEquippedTemporaryPart(GameTestHelper helper) {
         D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
-            var player = player(helper, "d4c-merge-worn");
+            var player = player(helper, "d4c-merge-hand");
             var chest = placedChest(helper, player, 1);
             var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
             var original = issue(helper, registry, player, legs, false);
             player.getInventory().setItem(0, original);
             store(helper, player, chest, 0, original);
             var temporary = issue(helper, registry, player, legs, true);
-            var curios = CuriosApi.getCuriosInventory(player).orElseThrow();
-            curios.setEquippedCurio(D4CCuriosAdapter.SAINT_CORPSE_SLOT, 0, temporary);
+            UUID survivor = token(temporary);
+            player.setItemInHand(InteractionHand.OFF_HAND, temporary);
             D4CCorpseEvents.scan(player);
-            helper.assertTrue(curios.findFirstCurio(legs).isPresent() && registry.instances(legs).size() == 2,
-                    "D4C_ALLOCATION_WORN_TEMPORARY_CONTROL");
+            helper.assertTrue(player.getOffhandItem().is(legs) && registry.instances(legs).size() == 2,
+                    "D4C_ALLOCATION_OFFHAND_TEMPORARY_CONTROL");
             player.getInventory().setItem(0, chest.removeItem(0, 1));
             D4CCorpseEvents.scan(player);
-            var equipped = curios.findFirstCurio(legs).orElseThrow().stack();
-            helper.assertTrue(token(temporary).equals(token(equipped)) && !player.getInventory().getItem(0).is(legs)
-                            && seenOnly(registry, legs, token(temporary)) && D4CSaintCorpse.hasPart(player,
-                                    D4CSaintCorpse.id(legs)),
+            ItemStack equipped = player.getOffhandItem();
+            helper.assertTrue(equipped.is(legs) && survivor.equals(token(equipped)) && registry.activeStack(equipped)
+                            && !player.getInventory().getItem(0).is(legs) && seenOnly(registry, legs, survivor)
+                            && D4CSaintCorpse.hasPart(player, D4CSaintCorpse.id(legs))
+                            && Set.of(D4CSaintCorpse.id(legs)).equals(player.getExistingDataOrNull(D4CSaintCorpse.HELD)),
                     "D4C_ALLOCATION_EQUIPPED_PRIORITY_AND_PUBLICATION");
         });
         helper.succeed();

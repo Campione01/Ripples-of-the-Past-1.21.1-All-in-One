@@ -1,4 +1,11 @@
 {
+  "kiss.subtitle.kiss_summon": "Kiss appears",
+  "kiss.subtitle.kiss_summon_voiceline": "Kiss speaks",
+  "kiss.subtitle.kiss_lianda": "Kiss barrages",
+  "kiss.subtitle.kiss_teshuzhongji": "Kiss finisher punch",
+  "kiss.subtitle.kiss_zhongji": "Kiss heavy punch",
+  "kiss.subtitle.kiss_tiezhi": "Kiss sticker attaches",
+  "kiss.subtitle.kiss_tiezhi2": "Kiss sticker pulls",
   "entity.kiss.kiss": "Kiss",
   "stand.kiss.kiss": "Kiss",
   "action.kiss.kiss_punch": "Punch",

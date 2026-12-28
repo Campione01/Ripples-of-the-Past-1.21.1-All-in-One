@@ -1,0 +1,8 @@
+{
+  "stand_type": "rotp_tomboftheboom:tomb_of_the_boom",
+  "color": "#AF8CE7",
+  "story_part": "jojo_ripples:p7",
+  "scale": [0.5, 1.5],
+  "head_look_limit": [23, 32],
+  "authors": ["sbraddon team (original design)"]
+}

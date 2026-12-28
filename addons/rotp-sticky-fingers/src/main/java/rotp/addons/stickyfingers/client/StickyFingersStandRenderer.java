@@ -2,6 +2,7 @@ package rotp.addons.stickyfingers.client;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -9,6 +10,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.resources.ResourceLocation;
 import rotp.addons.stickyfingers.ability.StickyFingersExtendedPunchAbility.ExtendedPunchAction;
 import rotp.addons.stickyfingers.entity.StickyFingersStandEntity;
 import rotp.core.client.entityrender.ModelPartWithName;
@@ -24,15 +26,37 @@ public final class StickyFingersStandRenderer extends StandEntityRenderer<
         super(context);
     }
 
+    private boolean extendedPunchOut;
+
     @Override
     public void doRender(StickyFingersStandEntity entity, float entityYaw, float partialTicks,
             PoseStack poseStack, MultiBufferSource bufferSource, int light) {
         // The donor restores the forearm when the task stops, not when its projectile disappears.
         boolean detached = entity.getCurStandAction() instanceof ExtendedPunchAction;
-        withForearmHidden(detached,
-                detached ? modelPart(model, "right_arm_bend") : null,
-                detached ? modelPart(model, "right_arm_joint") : null,
-                () -> super.doRender(entity, entityYaw, partialTicks, poseStack, bufferSource, light));
+        boolean outer = extendedPunchOut;
+        extendedPunchOut = detached;
+        try {
+            withForearmHidden(detached,
+                    detached ? modelPart(model, "right_arm_bend") : null,
+                    detached ? modelPart(model, "right_arm_joint") : null,
+                    () -> super.doRender(entity, entityYaw, partialTicks, poseStack, bufferSource, light));
+        }
+        finally {
+            extendedPunchOut = outer;
+        }
+    }
+
+    @Override
+    public ResourceLocation getTextureLocation(StandEntityRenderState renderState) {
+        return textureWhile(extendedPunchOut,
+                () -> StickyFingersExtendedPunchRenderer.attackTexture(renderState.skin),
+                () -> super.getTextureLocation(renderState));
+    }
+
+    // 1.16 StickyFingersUpdatedRenderer: the ranged-attack atlas while the extended punch is out.
+    static ResourceLocation textureWhile(boolean extendedPunchOut,
+            Supplier<ResourceLocation> attack, Supplier<ResourceLocation> body) {
+        return extendedPunchOut ? attack.get() : body.get();
     }
 
     @Nullable

@@ -1,12 +1,14 @@
 package rotp.addons.sexpistols.client;
 
+import java.util.List;
+
 import rotp.addons.sexpistols.SexPistolsIds;
 import rotp.addons.sexpistols.content.accessory.MistaHatItem;
 import rotp.addons.sexpistols.network.MistaHatAmmoPayload;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
@@ -23,21 +25,23 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public final class MistaHatClientEvents {
     private MistaHatClientEvents() {}
 
-    // The rotp-next-album shoes do not know this mod's ammo; show their count here.
+    // The rotp-next-album shoes do not know this mod's ammo; their count goes in here, behind the suit's effects as in 0.1.13.
     @SubscribeEvent
     public static void onTooltip(ItemTooltipEvent event) {
         ItemStack stack = event.getItemStack();
         if (!MistaHatItem.isMistaShoes(stack)) {
             return;
         }
-        event.getToolTip().add(Component.translatable(
-                        "item.rotp_sex_pistols.mista_suit_hat.ammo",
-                        MistaHatItem.storedAmmo(stack),
-                        MistaHatItem.MAX_STORED_AMMO)
-                .withStyle(ChatFormatting.GRAY));
-        event.getToolTip().add(Component.translatable(
-                        "item.rotp_sex_pistols.mista_suit_hat.transfer")
-                .withStyle(ChatFormatting.DARK_GRAY));
+        List<Component> lines = event.getToolTip();
+        int at = lines.size();
+        for (int i = 0; i < lines.size(); i++) {
+            if (lines.get(i).getContents() instanceof TranslatableContents text
+                    && text.getKey().equals(
+                            "item.nextalbum.suit.effect.line.simple")) {
+                at = i + 1;
+            }
+        }
+        lines.add(at, MistaHatItem.ammoCount(stack));
     }
 
     @SubscribeEvent

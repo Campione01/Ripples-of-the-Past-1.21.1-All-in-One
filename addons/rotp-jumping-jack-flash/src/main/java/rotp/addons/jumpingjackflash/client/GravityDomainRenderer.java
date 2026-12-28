@@ -1,22 +1,24 @@
 package rotp.addons.jumpingjackflash.client;
 
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.blaze3d.vertex.VertexFormat;
 
 import rotp.addons.jumpingjackflash.JumpingJackFlashAddon;
 import rotp.addons.jumpingjackflash.entity.GravityDomainEntity;
+import rotp.core.client.rendertype.ModRenderTypes;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 
 // 1.16 DomainClientState/DomainRenderer: two white solid spheres drawn
 // blended, without culling and without depth writes, so the dome also
-// shows from inside, where the domain's owner always stands.
+// shows from inside, where the domain's owner always stands. A shader
+// pack drew a position-colour type of our own as an opaque white band
+// and whitened the terrain inside; the core's queued type keeps the look.
 public final class GravityDomainRenderer
         extends EntityRenderer<GravityDomainEntity> {
     private static final int LATITUDE_SEGMENTS = 48;
@@ -24,6 +26,8 @@ public final class GravityDomainRenderer
     private static final ResourceLocation TEXTURE =
             JumpingJackFlashAddon.id(
                     "textures/entity/stand/jumping_jack_flash.png");
+    private static final ResourceLocation WHITE =
+            ResourceLocation.withDefaultNamespace("textures/misc/white.png");
 
     public GravityDomainRenderer(
             EntityRendererProvider.Context context) {
@@ -45,23 +49,11 @@ public final class GravityDomainRenderer
             PoseStack poseStack,
             MultiBufferSource buffer,
             int packedLight) {
-        float radius = entity.currentRadius(partialTick);
-        float alphaFactor = entity.currentAlphaFactor(partialTick);
-        if (radius <= 0.001F || alphaFactor <= 0.001F) {
-            return;
-        }
-        VertexConsumer vertices =
-                buffer.getBuffer(DomainShell.DOMAIN_SHELL);
-        drawSphere(
+        drawDome(
                 poseStack.last(),
-                vertices,
-                radius - 0.1F,
-                alpha(180.0F * alphaFactor));
-        drawSphere(
-                poseStack.last(),
-                vertices,
-                radius,
-                alpha(220.0F * alphaFactor * 0.3F));
+                buffer,
+                entity.currentRadius(partialTick),
+                entity.currentAlphaFactor(partialTick));
         super.render(
                 entity,
                 yRotation,
@@ -69,6 +61,28 @@ public final class GravityDomainRenderer
                 poseStack,
                 buffer,
                 packedLight);
+    }
+
+    static void drawDome(
+            PoseStack.Pose pose,
+            MultiBufferSource buffer,
+            float radius,
+            float alphaFactor) {
+        if (radius <= 0.001F || alphaFactor <= 0.001F) {
+            return;
+        }
+        VertexConsumer vertices = buffer.getBuffer(
+                ModRenderTypes.standEmissiveNoDepthWrite(WHITE));
+        drawSphere(
+                pose,
+                vertices,
+                radius - 0.1F,
+                alpha(180.0F * alphaFactor));
+        drawSphere(
+                pose,
+                vertices,
+                radius,
+                alpha(220.0F * alphaFactor * 0.3F));
     }
 
     private static int alpha(float value) {
@@ -124,36 +138,12 @@ public final class GravityDomainRenderer
             float y,
             float z,
             int alpha) {
+        float length = Math.max(Mth.sqrt(x * x + y * y + z * z), 1.0E-4F);
         vertices.addVertex(pose.pose(), x, y, z)
-                .setColor(255, 255, 255, alpha);
-    }
-
-    private static final class DomainShell extends RenderType {
-        static final RenderType DOMAIN_SHELL = create(
-                JumpingJackFlashAddon.MOD_ID + ":gravity_domain_shell",
-                DefaultVertexFormat.POSITION_COLOR,
-                VertexFormat.Mode.QUADS,
-                1536,
-                false,
-                true,
-                CompositeState.builder()
-                        .setShaderState(POSITION_COLOR_SHADER)
-                        .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
-                        .setCullState(NO_CULL)
-                        .setWriteMaskState(COLOR_WRITE)
-                        .createCompositeState(false));
-
-        private DomainShell(
-                String name,
-                VertexFormat format,
-                VertexFormat.Mode mode,
-                int bufferSize,
-                boolean affectsCrumbling,
-                boolean sortOnUpload,
-                Runnable setupState,
-                Runnable clearState) {
-            super(name, format, mode, bufferSize, affectsCrumbling,
-                    sortOnUpload, setupState, clearState);
-        }
+                .setColor(255, 255, 255, alpha)
+                .setUv(0.0F, 0.0F)
+                .setOverlay(OverlayTexture.NO_OVERLAY)
+                .setLight(LightTexture.FULL_BRIGHT)
+                .setNormal(pose, x / length, y / length, z / length);
     }
 }

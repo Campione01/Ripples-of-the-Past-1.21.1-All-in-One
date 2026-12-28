@@ -1,12 +1,16 @@
 package rotp.addons.ger.gametest;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.SnowGolem;
 import net.minecraft.world.entity.monster.Blaze;
@@ -22,6 +26,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.ger.GoldExperienceRequiemAddon;
+import rotp.addons.ger.GoldExperienceRequiemGameEvents;
 import rotp.addons.ger.ability.GerDisablerAbility;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.Actor;
 import rotp.addons.ger.gametest.GerMeleeGameTestScene.ObservedCow;
@@ -30,7 +35,7 @@ import rotp.addons.ger.network.GerAnswerPayloads;
 import rotp.addons.ger.state.GerDisabledAttacks;
 import rotp.addons.ger.state.GerHitAnswerService;
 import rotp.addons.ger.state.GerLivingState;
-import rotp.addons.ger.state.GerRtzRewindService;
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -46,8 +51,6 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 @GameTestHolder(GoldExperienceRequiemAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class GerDisablerWindowGameTests {
-    private static final int MARK_CHUNK_RADIUS = GerMeleeGameTestScene.MARK_CHUNK_RADIUS;
-
     private GerDisablerWindowGameTests() {}
 
     private static GerLivingState state(net.minecraft.world.entity.LivingEntity entity) {
@@ -108,6 +111,7 @@ public final class GerDisablerWindowGameTests {
     public static void theDisablerAndTheLockdownSpareTheUsersOwnStand(GameTestHelper helper) {
         new Disabled(helper, "disabler/own-stand", 250) {
             private EntityActionInstance punch;
+            private GerRtzUses uses;
             private int since;
 
             @Override
@@ -131,13 +135,16 @@ public final class GerDisablerWindowGameTests {
                             scene.id + ": the user's own Stand was cut off inside his Disabler");
                     return false;
                 }
-                scene.premise(state(cow).disablerActive(), "the cow is still disabled");
-                scene.premise(GerRtzRewindService.setMark(scene.level, actor.user(), MARK_CHUNK_RADIUS)
-                                == GerRtzRewindService.Result.SUCCESS,
-                        "the mark is set");
-                scene.premise(GerRtzRewindService.rewind(scene.level, actor.user(), actor.stand(), actor.power(), 0)
-                                == GerRtzRewindService.Result.SUCCESS,
-                        "Return to Zero ran");
+                if (uses == null) {
+                    if (actor.stand().getCurStandAction() != null) {
+                        return false;
+                    }
+                    scene.premise(state(cow).disablerActive(), "the cow is still disabled");
+                    uses = new GerRtzUses(scene, actor);
+                }
+                if (!uses.begun() || !uses.hasRunFor(GerRtzUses.TICKS_TO_A_LASTING_LOCKDOWN) || !uses.zeroed()) {
+                    return false;
+                }
                 helper.assertTrue(state(cow).returnToZeroDisabled()
                                 && !state(actor.stand()).returnToZeroDisabled()
                                 && !state(actor.user()).returnToZeroDisabled(),
@@ -145,6 +152,23 @@ public final class GerDisablerWindowGameTests {
                 return true;
             }
         }.start();
+    }
+
+    private static void blockedFreeAnswer(GerMeleeGameTestScene scene, Actor actor, Husk husk) {
+        float health = actor.user().getHealth();
+        float stamina = actor.power().getStamina();
+        try (var ignored = GerBlockedDimension.block(scene.level)) {
+            actor.user().invulnerableTime = 0;
+            boolean hurt = actor.user().hurt(scene.level.damageSources().generic(), 3);
+            boolean poisoned = actor.user().addEffect(new MobEffectInstance(MobEffects.POISON, 200, 0), husk);
+            scene.helper.assertTrue(hurt && actor.user().getHealth() == health - 3
+                            && poisoned && actor.user().hasEffect(MobEffects.POISON)
+                            && actor.power().getStamina() == stamina && state(actor.user()).untouchable()
+                            && !state(actor.user()).answeredAt(scene.level.getGameTime()),
+                    scene.id + ": a blocked dimension allowed a free answer or ended the Disabler window");
+        }
+        actor.user().removeEffect(MobEffects.POISON);
+        actor.user().setHealth(health);
     }
 
     /** Every hit on the user is returned to zero for the 9 seconds, free, and he glows gold for them. */
@@ -170,6 +194,7 @@ public final class GerDisablerWindowGameTests {
                     scene.premise(untouchable, "the window began with the Disabler");
                     // away, so that only the window answers: with Requiem out the paid rule would take over
                     actor.type().forceUnsummon(actor.user(), actor.power());
+                    blockedFreeAnswer(scene, actor, husk);
                 }
                 if (untouchable) {
                     untouchableTicks++;
@@ -376,6 +401,70 @@ public final class GerDisablerWindowGameTests {
                 return true;
             }
         }.start();
+    }
+
+    /**
+     * The owner, R775: the Disabler holds neither a Stand user who has the whole Saint's Corpse nor their Stand, and lets go
+     * of one who gets the last part of it; nor does the Finisher Punch put them in the loop.
+     */
+    @GameTest(template = "empty",
+            timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 300, batch = "ger_disabler_whole_corpse")
+    public static void theDisablerSparesWhoeverHasTheWholeCorpse(GameTestHelper helper) {
+        new Disabled(helper, "disabler/whole-corpse", 250) {
+            private Actor whole;
+            private Actor other;
+            private int since;
+
+            @Override
+            void prepare() {
+                whole = scene.standUser(scene.origin.add(-3, 0, 4), 0, ModStands.STAR_PLATINUM.get(), true);
+                other = scene.standUser(scene.origin.add(3, 0, 4), 0, ModStands.THE_WORLD.get(), true);
+                answerForTheCorpse();
+                scene.onClose(WITH_THE_WHOLE_CORPSE::clear);
+                WITH_THE_WHOLE_CORPSE.add(whole.user().getUUID());
+            }
+
+            @Override
+            boolean disabled() {
+                if (since++ == 0) {
+                    scene.premise(state(other.user()).disablerActive() && state(other.stand()).disablerActive()
+                                    && GoldExperienceRequiemGameEvents.canEnterUndieLoop(other.user()),
+                            "the Disabler holds the one without the corpse, and the loop is open to them");
+                    helper.assertTrue(!state(whole.user()).disablerActive() && !state(whole.stand()).disablerActive(),
+                            scene.id + ": the Disabler holds the one with the whole corpse, or their Stand");
+                    helper.assertTrue(!GoldExperienceRequiemGameEvents.canEnterUndieLoop(whole.user()),
+                            scene.id + ": the one with the whole corpse can be put in the loop");
+                    WITH_THE_WHOLE_CORPSE.add(other.user().getUUID());
+                }
+                if (since < 5) {
+                    return false;
+                }
+                scene.premise(state(cow).disablerActive(), "the 9 seconds still run");
+                helper.assertTrue(!state(other.user()).disablerActive() && !state(other.stand()).disablerActive(),
+                        scene.id + ": the Disabler still holds one who has the whole corpse now, or their Stand");
+                return true;
+            }
+        }.start();
+    }
+
+    private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    private static boolean answersForTheCorpse;
+
+    // D4C, whose the corpse is, is not in this module's test server, and there can be only one to answer.
+    private static void answerForTheCorpse() {
+        if (answersForTheCorpse) return;
+        answersForTheCorpse = true;
+        SaintCorpseHolders.register(GoldExperienceRequiemAddon.id("gametest_corpse"), new SaintCorpseHolders.Corpse() {
+            @Override
+            public boolean isWholeWith(LivingEntity body) {
+                return WITH_THE_WHOLE_CORPSE.contains(body.getUUID());
+            }
+
+            @Override
+            public boolean dropOnePart(LivingEntity body) {
+                return false;
+            }
+        });
     }
 
     private static <T extends Mob> T mob(T mob) {

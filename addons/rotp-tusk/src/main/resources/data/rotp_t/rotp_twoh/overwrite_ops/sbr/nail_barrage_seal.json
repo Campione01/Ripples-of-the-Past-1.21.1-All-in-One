@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "projectile",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "batch": false,
+  "targets": ["projectile"],
+  "beneficial": false,
+  "base_cost": 3,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_t:nail_barrage"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

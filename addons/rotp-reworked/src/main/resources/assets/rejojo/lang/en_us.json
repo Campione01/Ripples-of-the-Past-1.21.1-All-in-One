@@ -6,11 +6,10 @@
   "rejojo.ability.rejojo_star_platinum_heavy_punch_ts": "Quick Punch",
   "rejojo.ability.rejojo_star_platinum_uppercut_ts": "Quick Uppercut",
   "effect.rejojo.slowburn": "Slow burn",
-  "rejojo.config.enableNewTSIcons": "Per-Stand time-stop icons",
-  "rejojo.config.enableTSResolve": "Time-stop resolve rewards",
+  "rejojo.config.enableNewTSIcons": "Per-Stand Time Stop icons",
+  "rejojo.config.enableTSResolve": "Time Stop Resolve rewards",
   "rejojo.configuration.title": "Ripples of the Past Reworked Configuration",
   "rejojo.configuration.Ripples of the Past Reworked": "Reworked",
-  "rejojo.configuration.Ripples of the Past Reworked.tooltip": "Settings of Ripples of the Past Reworked.",
-  "rejojo.config.enableTSResolve.tooltip": "Enables The World's per-tick and endpoint time-stop resolve rewards. Road-roller and multi-knife rewards are independent.",
-  "rejojo.config.enableNewTSIcons.tooltip": "Uses Reworked's own Stand-specific time-stop ability icons instead of the core's fallback icons."
+  "rejojo.config.enableTSResolve.tooltip": "Grants Resolve during and at the end of The World's Time Stop.",
+  "rejojo.config.enableNewTSIcons.tooltip": "Uses distinct Time Stop icons for Star Platinum and The World."
 }

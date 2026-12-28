@@ -1,10 +1,14 @@
 package rotp.addons.kingcrimson.epitaph.window;
 
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.util.TriState;
+import net.neoforged.neoforge.event.entity.EntityInvulnerabilityCheckEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
@@ -73,6 +77,20 @@ public final class WindowEvents {
         }
     }
 
+    // A frame, an armour stand, a cart or a boat hears of a hit here and nowhere else before it drops what it holds.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onHitOnThing(EntityInvulnerabilityCheckEvent event) {
+        Entity struck = event.getEntity();
+        if (!WindowJournal.active || struck.level().isClientSide() || event.isInvulnerable()
+                || struck instanceof LivingEntity && !(struck instanceof ArmorStand)) {
+            return;
+        }
+        Participant by = WindowJournal.actorOr(event.getSource().getEntity(), event.getSource().getDirectEntity());
+        if (by != null) {
+            WindowJournal.touch(by, struck);
+        }
+    }
+
     // Before the effect is on it: what a potion of his did to a creature is taken off with the rest.
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onEffect(MobEffectEvent.Added event) {
@@ -105,6 +123,23 @@ public final class WindowEvents {
         if (by != null) {
             WindowJournal.touch(by, event.getTarget());
         }
+    }
+
+    // A bookshelf and a jukebox take what they are given before they say so.
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onUseBlock(PlayerInteractEvent.RightClickBlock event) {
+        if (!WindowJournal.active || event.getLevel().isClientSide()) {
+            return;
+        }
+        WindowJournal.clicked(event.getEntity(), event.getPos());
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onHitBlock(PlayerInteractEvent.LeftClickBlock event) {
+        if (!WindowJournal.active || event.getLevel().isClientSide()) {
+            return;
+        }
+        WindowJournal.clicked(event.getEntity(), event.getPos());
     }
 
     // What lies on the ground and a participant takes is kept as it lies, before it is in his hands.

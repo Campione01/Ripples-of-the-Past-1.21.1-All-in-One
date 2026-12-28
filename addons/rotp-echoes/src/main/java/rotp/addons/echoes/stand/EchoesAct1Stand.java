@@ -98,7 +98,7 @@ public final class EchoesAct1Stand {
                 .addSkill(StandUnlockableSkill.startingAbility("sound_give_cancel_all"))
                 .addHumanoidStandSkills();
 
-        return new EntityStandType(
+        return new EchoesStandType(
                 new StandStats.Builder()
                         .power(5.0, 5.0)
                         .speed(5.0, 5.0)

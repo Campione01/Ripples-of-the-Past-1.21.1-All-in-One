@@ -1,7 +1,5 @@
 package rotp.addons.tusk.ability;
 
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.entity.player.Player;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.state.TuskState;
 import rotp.core.powersystem.Power;
@@ -59,12 +57,7 @@ public final class TuskNailModeAbility extends EntityActionAbility {
         @Override
         public void actionPerformStart() {
             if (!getPerformer().level().isClientSide()) {
-                TuskState state = TuskAddon.state(getPerformer());
-                state.toggleNailMode();
-                if (getPerformer() instanceof Player player) {
-                    player.displayClientMessage(state.isNailMode() ? Component.translatable("gui.rotp_t.nail_mode.on")
-                            : Component.translatable("gui.rotp_t.nail_mode.off"), true);
-                }
+                TuskAddon.state(getPerformer()).toggleNailMode();
             }
         }
     }

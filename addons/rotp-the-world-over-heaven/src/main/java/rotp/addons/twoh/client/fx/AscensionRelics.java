@@ -8,25 +8,38 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 
 /**
- * The ascension's relics (ADDENDUM-55 section 5, ruling 6; REALM-FX.md 11.5), the choreography both looks share, as a
- * function of the clip's tick: one relic offered on the right palm at tick 4 (growing in three steps over 3 ticks),
- * raised and glowing from tick 19; the other nine appearing every 2 ticks from 19 on a ring of 1.7 blocks around the
- * raised hand's height, leaning 18 degrees toward the Stand's front, turning from half a turn to a turn a second; from
- * 40 they spiral into the chest, gone at 47.5; at 48 the press with the flash; at 51 the burst. No D4C corpse model:
- * ten abstract glowing gold lumps, one per part of the Saint's Corpse with the eyes as two (a flat base, a narrower
- * top, a nub on one side, each a pixel different); the ring spaces the nine evenly. Positions come from the baked clip
- * (AscensionPalms). Reference: realm/tools/realm55_ascension.py (held_state, orbit_states, chest_world, relic_boxes,
- * spin_matrix, screen_flash), which still draws nine.
+ * The rite of the whole Saint's Corpse (ADDENDUM-55 section 5, ruling 6; REALM-FX.md 11.5), the choreography both looks
+ * share, as a function of the clip's tick: the heart offered on the right palm at tick 4 (growing in three steps over 3
+ * ticks), raised and glowing from tick 19; the other nine parts appearing every 2 ticks from 19 on a ring of 1.7 blocks
+ * around the raised hand's height, leaning 18 degrees toward the user's front, turning from half a turn to a turn a
+ * second; from 40 they spiral into the chest, gone at 47.5; at 48 the press with the flash; at 51 the burst. The parts are
+ * the corpse's own items ({@link CorpseRelicItems}, drawn by AscensionClassic); the light round them lies behind them.
+ * The awakening of the Stand has the flash alone, weaker. Positions come from the baked clip (AscensionPalms). Reference:
+ * realm/tools/realm55_ascension.py (held_state, orbit_states, chest_world, spin_matrix, screen_flash).
  */
 @OnlyIn(Dist.CLIENT)
 public final class AscensionRelics {
     public static final int T_OFFER = 4;
     public static final int T_RAISE = 19;
     public static final int T_HELD_END = 40;
-    public static final int T_HAND_CHEST = 45;
     public static final int T_PRESS = 48;
     public static final int T_BURST = 51;
+    /** The user's own aura breaks out with the burst, larger than usual, and is its usual self again at this tick. */
+    public static final int T_AURA_USUAL = 70;
+    private static final double AURA_OUT_TICKS = 2.0;
+    /** The flash of an awakening against the rite's. */
+    public static final float AWAKENING_FLASH = 0.4F;
     public static final int RELICS = 10;
+    /** The largest side of the heart, of the other parts, and of the eyes and ears, in blocks. */
+    private static final double HEART_BLOCKS = 0.5;
+    private static final double PART_BLOCKS = 0.45;
+    private static final double SMALL_PART_BLOCKS = 0.35;
+    /** Both eyes and the ears are the last of {@link CorpseRelicItems}. */
+    private static final int FIRST_SMALL_PART = 7;
+    /** So far behind the middle of a part, in its largest sides, nothing of its light lies on the part itself. */
+    private static final double LIGHT_BEHIND = 0.6;
+    /** A realistic glow is gone from what lies so many of its radii before it (GLOW_SOFT in sprite_glow.fsh). */
+    private static final double GLOW_FADES = 2.0;
     public static final double ORBIT_R = 1.7;
     public static final double ORBIT_UP = 28.0;
     public static final double ORBIT_TILT = 18.0;
@@ -41,8 +54,8 @@ public final class AscensionRelics {
 
     private AscensionRelics() {}
 
-    /** A Stand's feet and facing (Minecraft yaw, degrees): its model's axes in the world. */
-    public record Pose(Vec3 feet, float yaw) {
+    /** The user's feet, body yaw in degrees and model scales. Relic sizes and ring radii stay in blocks. */
+    public record Pose(Vec3 feet, float yaw, float widthScale, float heightScale) {
         Vec3 left() {
             double y = Math.toRadians(yaw);
             return new Vec3(Math.cos(y), 0.0, Math.sin(y));
@@ -54,7 +67,7 @@ public final class AscensionRelics {
         }
 
         Vec3 world(float[] modelPx) {
-            return AscensionPalms.world(feet, yaw, modelPx);
+            return AscensionPalms.world(feet, yaw, widthScale, heightScale, modelPx);
         }
     }
 
@@ -68,8 +81,10 @@ public final class AscensionRelics {
         if (tick < T_OFFER || tick >= T_PRESS) {
             return null;
         }
-        Vec3 p = pose.world(AscensionPalms.at(AscensionPalms.RIGHT, tick)).add(0.0, 0.16, 0.0).add(pose.front().scale(0.04));
         double grow = Math.min(1.0, (tick - T_OFFER) / 3.0);
+        double size = HEART_BLOCKS * grow;
+        // the heart is as high as it is large: its foot stands on the palm
+        Vec3 p = pose.world(AscensionPalms.at(AscensionPalms.RIGHT, tick)).add(0.0, size / 2.0, 0.0).add(pose.front().scale(0.04));
         double g;
         if (tick < T_RAISE) {
             g = 0.35;
@@ -80,7 +95,7 @@ public final class AscensionRelics {
         } else {
             g = 1.2;
         }
-        return new Held(p, 0.5 * grow, g, grow);
+        return new Held(p, size, g, grow);
     }
 
     public static List<Orbiting> orbit(double tick, Pose pose) {
@@ -89,7 +104,7 @@ public final class AscensionRelics {
             return out;
         }
         Vec3 cw = pose.world(AscensionPalms.at(AscensionPalms.CHEST, Math.min(tick, 50.0)));
-        Vec3 center0 = pose.feet().add(0.0, ORBIT_UP * PX, 0.0);
+        Vec3 center0 = pose.feet().add(0.0, ORBIT_UP * PX * pose.heightScale(), 0.0);
         double s = (Math.min(tick, 47.5) - T_RAISE) / 20.0;
         double turns = 0.5 * s + 0.25 * s * s / 1.05;
         Vec3 left = pose.left();
@@ -113,14 +128,45 @@ public final class AscensionRelics {
             double lz = Math.sin(ang) * r * Math.cos(tilt);
             Vec3 center = center0.scale(1.0 - ease).add(cw.scale(ease));
             Vec3 p = center.add(left.scale(lx)).add(0.0, ly, 0.0).add(front.scale(lz));
-            out.add(new Orbiting(k + 1, p, 0.45 * grow * (1.0 - 0.5 * ease), 0.6 + 0.6 * ease, ang, r));
+            double size = k + 1 >= FIRST_SMALL_PART ? SMALL_PART_BLOCKS : PART_BLOCKS;
+            out.add(new Orbiting(k + 1, p, size * grow * (1.0 - 0.5 * ease), 0.6 + 0.6 * ease, ang, r));
         }
         return out;
     }
 
+    /** How much of the user's own aura there is, 0 to 1: none until the burst. */
+    public static float aura(double tick) {
+        return smooth((tick - T_BURST) / AURA_OUT_TICKS);
+    }
+
+    /** What is still there of an aura that was up when the rite began: gone by the time the heart is offered. */
+    public static float auraLeft(double tick) {
+        return 1.0F - smooth(tick / T_OFFER);
+    }
+
+    /** How much larger than usual it is from the burst on, 1 at first and 0 from {@link #T_AURA_USUAL} on. */
+    public static float auraLarger(double tick) {
+        return 1.0F - smooth((tick - T_BURST) / (T_AURA_USUAL - T_BURST));
+    }
+
+    private static float smooth(double x) {
+        double k = Math.min(Math.max(x, 0.0), 1.0);
+        return (float) (k * k * (3.0 - 2.0 * k));
+    }
+
     /** Where the parts go in and the press lands: the chest's front, a little before it. */
     public static Vec3 chest(double tick, Pose pose) {
-        return pose.world(AscensionPalms.at(AscensionPalms.CHEST, Math.min(tick, 52.0))).add(pose.front().scale(0.05));
+        return pose.world(AscensionPalms.at(AscensionPalms.CHEST, tick)).add(pose.front().scale(0.05));
+    }
+
+    /** The chest from which the flash comes; at an awakening the user stands as they stood. */
+    private static Vec3 pressed(double tick, Pose pose, boolean rite) {
+        return chest(rite ? tick : 0.0, pose);
+    }
+
+    /** How strong the flash is, of which there is one in both. */
+    public static float flashOf(boolean rite) {
+        return rite ? 1.0F : AWAKENING_FLASH;
     }
 
     /** A point on relic k's ring at angle a, from the relic at its own angle (its trail). */
@@ -135,25 +181,31 @@ public final class AscensionRelics {
                 .add(front.scale(Math.sin(a) * r * Math.cos(tilt)));
     }
 
-    /** Relic k's boxes in its own pixels (x across, y up, z deep), centred on its middle: {x0, y0, z0, x1, y1, z1}. */
-    public static double[][] boxes(int k) {
-        int h0 = (int) Math.floorMod(k * 7919L + 13L, 3L);
-        int h1 = (int) Math.floorMod(k * 104729L + 7L, 3L);
-        int h2 = (int) Math.floorMod(k * 1299709L + 3L, 3L);
-        double w = 8 + h0 - 1;
-        double d = 6 + h1 - 1;
-        int side = h2 != 1 ? 1 : -1;
-        return new double[][] {
-                {-w / 2, -3, -d / 2, w / 2, 0, d / 2},
-                {-w / 2 + 1, 0, -d / 2 + 1, w / 2 - 1, 2, d / 2 - 1},
-                {side * (w / 2 - 2) - 1, 2, -1, side * (w / 2 - 2) + 1, 3, 1}};
+    /**
+     * A part of the corpse to be drawn: {@code index} as in {@link CorpseRelicItems}, the middle of its model, its largest
+     * side in blocks and how it is turned (row-major 3 x 3).
+     */
+    public record Relic(int index, Vec3 at, double size, double[] turned) {}
+
+    /** The parts there are at the clip's tick. {@code steps}: the heart grows in three steps, as the pixel look has it. */
+    public static List<Relic> relics(double tick, Pose pose, boolean steps) {
+        List<Relic> out = new ArrayList<>();
+        Held h = held(tick, pose);
+        if (h != null) {
+            double q = steps && h.grow() < 1.0 ? new double[] {0.33, 0.66, 1.0}[Math.min(2, (int) (h.grow() * 3.0 - 1e-6))] : 1.0;
+            out.add(new Relic(0, h.pos(), h.size() * q, spin(tick / 20.0, 1)));
+        }
+        for (Orbiting o : orbit(tick, pose)) {
+            out.add(new Relic(o.index(), o.pos(), o.size(), spin(tick / 20.0, o.index())));
+        }
+        return out;
     }
 
-    /** Relic k's largest side in its pixels (its size is given for this). */
-    public static double extent(int k) {
-        int h0 = (int) Math.floorMod(k * 7919L + 13L, 3L);
-        int h1 = (int) Math.floorMod(k * 104729L + 7L, 3L);
-        return Math.max(8 + h0 - 1, 6 + h1 - 1);
+    /** The same point of the picture, {@code blocks} further from the eye: light there stands round a part, not on it. */
+    private static Vec3 behind(Vec3 at, Vec3 eye, double blocks) {
+        Vec3 ray = at.subtract(eye);
+        double far = ray.length();
+        return far < 1e-3 ? at : at.add(ray.scale(blocks / far));
     }
 
     /** Its slow tumble at t seconds (row-major 3 x 3): turn about y, rock about x, a fixed lean about z. */
@@ -184,84 +236,75 @@ public final class AscensionRelics {
 
     // ---- what each look draws (lists, so the offline checks compare them with the prototype call for call) ----
 
-    public enum Kind { HALO, STAR, RELIC, MOTE, GLOW, LIGHT, PATH }
+    public enum Kind { HALO, STAR, MOTE, GLOW, LIGHT, PATH }
 
     /**
-     * One drawn thing. HALO, STAR: a camera-facing pixel sprite of {@code size} blocks, {@code amount} its strength
-     * (added light). RELIC: relic {@code index} with its largest side {@code size}, turned by {@code params} (3 x 3).
-     * MOTE: a camera-facing square of {@code size} blocks, colour {@code rgb}, opacity {@code amount}, added. GLOW: a
-     * realistic glowing point, radius {@code size}, colour {@code rgb} (sRGB, linear when emitted), intensity
-     * {@code amount}. LIGHT: a light thrown on the scene, colour, intensity, params {r0, radius}. PATH: a ribbon
+     * One drawn light. HALO, STAR: a camera-facing pixel sprite of {@code size} blocks, {@code amount} its strength
+     * (added light). MOTE: a camera-facing square of {@code size} blocks, colour {@code rgb}, opacity {@code amount},
+     * added. GLOW: a realistic glowing point, radius {@code size}, colour {@code rgb} (sRGB, linear when emitted),
+     * intensity {@code amount}. LIGHT: a light thrown on the scene, colour, intensity, params {r0, radius}. PATH: a ribbon
      * through {@code path} with {@code inten} at each point, core colour {@code rgb}, params {core intensity, core
      * width, glow colour, glow intensity, glow width}.
      */
-    public record Prim(Kind kind, Vec3 at, double size, int rgb, double amount, int index, double[] params,
-                       List<Vec3> path, double[] inten) {
+    public record Prim(Kind kind, Vec3 at, double size, int rgb, double amount, double[] params, List<Vec3> path,
+                       double[] inten) {
         static Prim sprite(Kind kind, Vec3 at, double size, double strength) {
-            return new Prim(kind, at, size, 0, strength, 0, null, null, null);
-        }
-
-        static Prim relic(int k, Vec3 at, double size, double[] spin) {
-            return new Prim(Kind.RELIC, at, size, 0, 1.0, k, spin, null, null);
+            return new Prim(kind, at, size, 0, strength, null, null, null);
         }
 
         static Prim mote(Vec3 at, double size, int rgb, double alpha) {
-            return new Prim(Kind.MOTE, at, size, rgb, alpha, 0, null, null, null);
+            return new Prim(Kind.MOTE, at, size, rgb, alpha, null, null, null);
         }
 
         static Prim glow(Vec3 at, double radius, int rgb, double intensity) {
-            return new Prim(Kind.GLOW, at, radius, rgb, intensity, 0, null, null, null);
+            return new Prim(Kind.GLOW, at, radius, rgb, intensity, null, null, null);
         }
 
         static Prim light(Vec3 at, int rgb, double intensity, double r0, double radius) {
-            return new Prim(Kind.LIGHT, at, 0, rgb, intensity, 0, new double[] {r0, radius}, null, null);
+            return new Prim(Kind.LIGHT, at, 0, rgb, intensity, new double[] {r0, radius}, null, null);
         }
 
         static Prim ribbon(List<Vec3> pts, double[] inten, int core, double coreI, double coreW, int glow, double glowI,
                            double glowW) {
-            return new Prim(Kind.PATH, pts.get(0), 0, core, 0, 0, new double[] {coreI, coreW, glow, glowI, glowW}, pts,
-                    inten);
+            return new Prim(Kind.PATH, pts.get(0), 0, core, 0, new double[] {coreI, coreW, glow, glowI, glowW}, pts, inten);
         }
     }
 
-    /** The classic look at the clip's tick (realm55_ascension.classic): sprites, relics and squares, all added light. */
-    public static List<Prim> classic(double tick, Pose pose) {
+    /**
+     * The classic look at the clip's tick (realm55_ascension.classic): sprites and squares, all added light.
+     *
+     * @param eye  the camera, as seen from which the light round a part lies behind it
+     * @param rite false: the awakening, of which the flash at the press is all there is
+     */
+    public static List<Prim> classic(double tick, Pose pose, Vec3 eye, boolean rite) {
         List<Prim> out = new ArrayList<>();
-        Held h = held(tick, pose);
+        Held h = rite ? held(tick, pose) : null;
         if (h != null) {
-            double q = h.grow() < 1.0 ? new double[] {0.33, 0.66, 1.0}[Math.min(2, (int) (h.grow() * 3.0 - 1e-6))] : 1.0;
             double g = Math.min(h.glow(), 1.2);
-            out.add(Prim.sprite(Kind.HALO, h.pos(), 0.55 + 0.6 * g, 0.55 * g));
-            out.add(Prim.relic(0, h.pos(), h.size() * q, spin(tick / 20.0, 1)));
+            double back = LIGHT_BEHIND * h.size();
+            out.add(Prim.sprite(Kind.HALO, behind(h.pos(), eye, back), 0.55 + 0.6 * g, 0.3 * g));
             for (int i = 0; i < 10; i++) {
                 double age = ((tick + i * 1.7) % 10.0) / 10.0;
                 Vec3 p = h.pos().add(-0.25 + 0.5 * hash2(i, 0, 301), age * 0.9, -0.25 + 0.5 * hash2(i, 1, 301));
-                out.add(Prim.mote(p, 1.5 * PX, i % 3 == 0 ? GOLD_HI : GOLD, 0.8 * Math.sin(age * Math.PI) * Math.min(h.glow(), 1.0)));
+                out.add(Prim.mote(behind(p, eye, back), 1.5 * PX, i % 3 == 0 ? GOLD_HI : GOLD,
+                        0.5 * Math.sin(age * Math.PI) * Math.min(h.glow(), 1.0)));
             }
         }
-        for (Orbiting o : orbit(tick, pose)) {
-            out.add(Prim.sprite(Kind.HALO, o.pos(), 0.45, 0.35 * o.glow()));
-            out.add(Prim.relic(o.index(), o.pos(), o.size(), spin(tick / 20.0, o.index())));
+        for (Orbiting o : rite ? orbit(tick, pose) : List.<Orbiting>of()) {
+            double back = LIGHT_BEHIND * o.size();
+            out.add(Prim.sprite(Kind.HALO, behind(o.pos(), eye, back), 0.45, 0.2 * o.glow()));
             for (int i = 1; i <= 3; i++) {
-                out.add(Prim.mote(onRing(o, o.angle() - 0.16 * i, pose), 2.0 * PX, GOLD, 0.7 - 0.2 * i));
+                out.add(Prim.mote(behind(onRing(o, o.angle() - 0.16 * i, pose), eye, back), 2.0 * PX, GOLD, 0.7 - 0.2 * i));
             }
         }
-        Vec3 cw = chest(tick, pose);
+        Vec3 cw = pressed(tick, pose, rite);
         int it = (int) Math.floor(tick);
         if (it >= T_PRESS && it < T_PRESS + 5) {
             double k = new double[] {1.0, 1.0, 0.66, 0.4, 0.2}[it - T_PRESS];
-            out.add(Prim.sprite(Kind.STAR, cw, 1.6 * k + 0.4, 1.0));
+            out.add(Prim.sprite(Kind.STAR, cw, 1.6 * k + 0.4, flashOf(rite)));
         }
-        if (tick >= T_BURST) {
+        if (rite && tick >= T_BURST) {
             double age = tick - T_BURST;
-            if (age < 9) {
-                double r = 0.5 + 0.55 * age;
-                int tone = age < 3 ? GOLD_HI : age < 6 ? GOLD : GOLD_DEEP;
-                for (int i = 0; i < 160; i++) {
-                    double a = 2.0 * Math.PI * i / 160.0;
-                    out.add(Prim.mote(cw.add(Math.cos(a) * r, 0.0, Math.sin(a) * r), 2.0 * PX, tone, 0.9));
-                }
-            }
             if (age < 14) {
                 for (int i = 0; i < 24; i++) {
                     double a = 2.0 * Math.PI * i / 24.0 + 0.13 * (i % 3);
@@ -275,54 +318,43 @@ public final class AscensionRelics {
     }
 
     /**
-     * The realistic look (realm55_ascension.real_geometry and real_layers): the relics as geometry, then glows, lights
-     * and ribbons through the shared pipeline.
+     * The realistic look (realm55_ascension.real_layers): glows, lights and ribbons through the shared pipeline.
+     *
+     * @param eye  the camera, as seen from which the light round a part lies behind it
+     * @param rite false: the awakening, of which the flash at the press is all there is
      */
-    public static List<Prim> realistic(double tick, Pose pose) {
+    public static List<Prim> realistic(double tick, Pose pose, Vec3 eye, boolean rite) {
         List<Prim> out = new ArrayList<>();
-        Held h = held(tick, pose);
-        List<Orbiting> orbiting = orbit(tick, pose);
+        Held h = rite ? held(tick, pose) : null;
         if (h != null) {
-            out.add(Prim.relic(0, h.pos(), h.size(), spin(tick / 20.0, 1)));
-        }
-        for (Orbiting o : orbiting) {
-            out.add(Prim.relic(o.index(), o.pos(), o.size(), spin(tick / 20.0, o.index())));
-        }
-        if (h != null) {
-            out.add(Prim.glow(h.pos(), 0.22 + 0.18 * h.glow(), GOLD_HI, 1.6 * h.glow() * h.grow()));
+            double radius = 0.22 + 0.18 * h.glow();
+            out.add(Prim.glow(behind(h.pos(), eye, GLOW_FADES * radius), radius, GOLD_HI, 0.8 * h.glow() * h.grow()));
             out.add(Prim.light(h.pos(), GOLD, 0.9 * h.glow() * h.grow(), 1.2, 6.0));
         }
-        for (Orbiting o : orbiting) {
-            out.add(Prim.glow(o.pos(), 0.14, GOLD_HI, 1.2 * o.glow()));
+        for (Orbiting o : rite ? orbit(tick, pose) : List.<Orbiting>of()) {
+            double radius = 0.14;
+            double back = GLOW_FADES * radius;
+            out.add(Prim.glow(behind(o.pos(), eye, back), radius, GOLD_HI, 0.6 * o.glow()));
             List<Vec3> pts = new ArrayList<>();
             double[] inten = new double[9];
             for (int i = 0; i < 9; i++) {
-                pts.add(onRing(o, o.angle() - 0.09 * i, pose));
-                inten[i] = 1.0 - i / 9.0;
+                pts.add(behind(onRing(o, o.angle() - 0.09 * i, pose), eye, back));
+                // it begins where the part ends
+                inten[i] = i < 2 ? 0.0 : 1.0 - i / 9.0;
             }
             out.add(Prim.ribbon(pts, inten, GOLD_HI, 1.4 * o.glow(), 0.012, GOLD, 0.35 * o.glow(), 0.06));
         }
-        Vec3 cw = chest(tick, pose);
+        Vec3 cw = pressed(tick, pose, rite);
         int it = (int) Math.floor(tick);
         if (it >= T_PRESS && it < T_PRESS + 8) {
-            double k = Math.exp(-(tick - T_PRESS) / 2.2);
+            double k = Math.exp(-(tick - T_PRESS) / 2.2) * flashOf(rite);
             out.add(Prim.glow(cw, 0.9, GOLD_HI, 9.0 * k));
             out.add(Prim.light(cw, GOLD, 4.0 * k, 2.0, 12.0));
         }
-        if (tick >= T_BURST) {
+        if (rite && tick >= T_BURST) {
             double age = tick - T_BURST;
             if (age < 10) {
-                double r = 0.5 + 0.55 * age;
-                double k = 1.0 - age / 10.0;
-                List<Vec3> pts = new ArrayList<>();
-                double[] inten = new double[49];
-                for (int i = 0; i < 49; i++) {
-                    double a = 2.0 * Math.PI * i / 48.0;
-                    pts.add(cw.add(Math.cos(a) * r, 0.0, Math.sin(a) * r));
-                    inten[i] = k;
-                }
-                out.add(Prim.ribbon(pts, inten, GOLD_HI, 1.6, 0.02, GOLD, 0.5, 0.12));
-                out.add(Prim.light(cw, GOLD, 2.0 * k, 2.5, 12.0));
+                out.add(Prim.light(cw, GOLD, 2.0 * (1.0 - age / 10.0), 2.5, 12.0));
             }
             if (age < 16) {
                 for (int i = 0; i < 40; i++) {

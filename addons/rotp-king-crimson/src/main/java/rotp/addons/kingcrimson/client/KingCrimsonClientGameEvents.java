@@ -51,6 +51,7 @@ public final class KingCrimsonClientGameEvents {
         EpitaphClipClient.tick();
         EpitaphFixedFutureHint.tick();
         KingCrimsonTemporalClientState.sync();
+        KingCrimsonTimeEraseBar.tick();
         KingCrimsonTemporalPostEffect.sync();
         KingCrimsonTemporalClientState.syncDecoyStandVisibility();
         KingCrimsonShiftedImagesClient.tick();
@@ -122,6 +123,7 @@ public final class KingCrimsonClientGameEvents {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         KingCrimsonTemporalState.resetEraseCount();
+        KingCrimsonTimeEraseBar.clear();
         KingCrimsonShiftedImagesClient.clear();
         EpitaphClipClient.clear();
         EpitaphClientSession.end();

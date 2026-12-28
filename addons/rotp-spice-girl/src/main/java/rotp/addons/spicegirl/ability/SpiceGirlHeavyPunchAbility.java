@@ -8,6 +8,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
 import rotp.core.impl.stands._entitybase.StandMeleeReach;
+import rotp.core.subsystems.target.ActionTarget;
 
 import rotp.addons.spicegirl.SpiceGirlAddon;
 import rotp.addons.spicegirl.entity.SpiceGirlStandEntity;
@@ -24,7 +25,7 @@ public final class SpiceGirlHeavyPunchAbility
     public static final float LEGACY_EXTRA_KNOCKBACK = 0.5F;
     public static final float LEGACY_UPPER_ANGLE_DEGREES = -10.0F;
     public static final int ELASTIC_DURATION_TICKS = 300;
-    public static final int LEVITATION_DURATION_TICKS = 50;
+    public static final int CONFUSION_DURATION_TICKS = 50;
 
     public SpiceGirlHeavyPunchAbility(
             AbilityType<?> abilityType, AbilityId abilityId) {
@@ -70,40 +71,37 @@ public final class SpiceGirlHeavyPunchAbility
         }
 
         @Override
-        protected void afterHeavyPunchHit(
+        protected void hitEntity(
+                ActionTarget target,
+                Level level,
                 StandEntity stand,
-                LivingEntity target,
                 DamageSource damageSource,
                 float damageAmount,
-                boolean hurt) {
-            super.afterHeavyPunchHit(
-                    stand,
-                    target,
-                    damageSource,
-                    damageAmount,
-                    hurt);
-            if (hurt
-                    && !stand.level().isClientSide()
+                float explosionRadius) {
+            // In 1.16 the strike itself already used the target's new elasticity.
+            if (!level.isClientSide()
+                    && target.getMainEntity() instanceof LivingEntity living
                     && stand instanceof SpiceGirlStandEntity spiceGirl
-                    && stand.getUser()
-                            instanceof ServerPlayer owner) {
+                    && stand.getUser() instanceof ServerPlayer owner
+                    && stand.canAttack(living)) {
                 // Owner T2: past the base reach the effects fall with the strike's damage.
-                float reach = StandMeleeReach.strikeFactor(stand, target);
-                target.addEffect(
+                float reach = StandMeleeReach.strikeFactor(stand, living);
+                SpiceGirlElasticService.apply(
+                        owner,
+                        spiceGirl,
+                        living,
+                        scaledTicks(elasticDurationTicks(), reach),
+                        elasticAmplifier());
+                living.addEffect(
                         new MobEffectInstance(
-                                MobEffects.LEVITATION,
-                                scaledTicks(LEVITATION_DURATION_TICKS, reach),
+                                MobEffects.CONFUSION,
+                                scaledTicks(CONFUSION_DURATION_TICKS, reach),
                                 0,
                                 false,
                                 false,
                                 false));
-                SpiceGirlElasticService.apply(
-                        owner,
-                        spiceGirl,
-                        target,
-                        scaledTicks(elasticDurationTicks(), reach),
-                        elasticAmplifier());
             }
+            super.hitEntity(target, level, stand, damageSource, damageAmount, explosionRadius);
         }
 
         static int scaledTicks(int ticks, float reachFactor) {

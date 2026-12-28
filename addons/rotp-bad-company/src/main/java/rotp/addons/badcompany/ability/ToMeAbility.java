@@ -9,6 +9,7 @@ import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
+import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 
 import rotp.addons.badcompany.entity.BadCompanyStandEntity;
 import net.minecraft.world.entity.LivingEntity;
@@ -47,11 +48,18 @@ public final class ToMeAbility extends StandEntityAbility {
         public void actionTick() {
             if (getPhase() != ActionPhase.PERFORM
                     || level().isClientSide()
-                    || (int) getPhaseTick()
-                            % VOLLEY_INTERVAL_TICKS != 0
                     || !(getPerformer()
                             instanceof BadCompanyStandEntity
                                     coordinator)) {
+                return;
+            }
+            // 1.16 SoldierFrontLineAction counted the hold from the press, including the summon lock.
+            if ((int) getPhaseTick() + getTicksHeldInSummonLock()
+                    >= StandEntityBarrageAbility.getBarrageHoldDurationMax(coordinator)) {
+                onButtonStopHold();
+                return;
+            }
+            if ((int) getPhaseTick() % VOLLEY_INTERVAL_TICKS != 0) {
                 return;
             }
 

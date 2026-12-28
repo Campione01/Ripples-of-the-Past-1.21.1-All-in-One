@@ -1,4 +1,18 @@
 {
+  "cells": {
+    "gates": {
+      "whole": {
+        "part": "left_arm"
+      },
+      "player": {
+        "part": "left_arm"
+      },
+      "boss": {
+        "part": "spine",
+        "minimum_parts": 3
+      }
+    }
+  },
   "item_repair": {
     "base": {}
   },

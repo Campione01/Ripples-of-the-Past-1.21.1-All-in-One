@@ -1,0 +1,19 @@
+{
+  "item.rotp_mds.memory_disc": "기억 디스크: %1$s",
+  "item.rotp_mds.memory_remover": "기억 제거",
+  "item.rotp_mds.memory_remover_one_time": "기억 제거 (1회용)",
+  "item.rotp_mds.memory_eject": "기억 추출",
+  "item.rotp_mds.memory_eject_one_time": "기억 추출 (1회용)",
+  "item.rotp_mds.empty_memory_disc": "빈 기억 디스크",
+  "item.rotp_mds.empty_memory_disc.tooltip": "비어있음",
+  "item.rotp_mds.invalid_memory_disc": "유효하지 않은 기억 디스크",
+  "item.rotp_mds.invalid_memory_disc.tooltip": "이 디스크에 담긴 능력은 더 이상 존재하지 않습니다",
+  "item.rotp_mds.transition.not_server": "지금은 능력을 변경할 수 없습니다",
+  "item.rotp_mds.transition.invalid_target": "사용할 대상이 없습니다",
+  "item.rotp_mds.transition.power_unavailable": "이 생물은 해당 능력을 지닐 수 없습니다",
+  "item.rotp_mds.transition.invalid_disc": "유효한 기억 디스크가 아닙니다",
+  "item.rotp_mds.transition.invalid_power_id": "이 디스크에 담긴 능력은 더 이상 존재하지 않습니다",
+  "item.rotp_mds.transition.no_active_power": "제거할 능력이 없습니다",
+  "item.rotp_mds.transition.rejected": "능력을 변경하지 못했습니다",
+  "item.jojo.creative_only_tooltip": "크리에이티브 모드 전용"
+}

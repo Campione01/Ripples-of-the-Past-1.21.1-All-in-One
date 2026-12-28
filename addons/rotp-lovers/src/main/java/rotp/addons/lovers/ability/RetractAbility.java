@@ -1,9 +1,7 @@
 package rotp.addons.lovers.ability;
 
-import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
-import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.entityaction.ActionPhase;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
@@ -29,17 +27,9 @@ public final class RetractAbility
     }
 
     @Override
-    public ConditionCheck checkSpecificConditions(
-            Power<?> context) {
-        ConditionCheck check =
-                super.checkSpecificConditions(context);
-        if (!check.isPositive()) {
-            return check;
-        }
-        LivingEntity user = context.getUser();
-        return LoversAddon.activeStand(user) != null
-                ? ConditionCheck.POSITIVE
-                : ConditionCheck.NEGATIVE;
+    public boolean cl_runsWithStandRecalled(LivingEntity user) {
+        return user.hasData(LoversAddon.LINK_STATE)
+                && LoversAddon.linkState(user).isActive();
     }
 
     public static final class RetractAction
@@ -53,14 +43,12 @@ public final class RetractAbility
             if (!level().isClientSide()
                     && getPowerUser()
                             instanceof ServerPlayer owner) {
-                boolean cleared =
-                        LoversLinkService.clearOwner(owner);
-                owner.displayClientMessage(
-                        Component.translatable(
-                                cleared
-                                        ? "rotp_lovers.message.retracted"
-                                        : "rotp_lovers.message.no_link"),
-                        false);
+                if (!LoversLinkService.clearOwner(owner)) {
+                    owner.displayClientMessage(
+                            Component.translatable(
+                                    "rotp_lovers.message.no_link"),
+                            true);
+                }
             }
         }
     }

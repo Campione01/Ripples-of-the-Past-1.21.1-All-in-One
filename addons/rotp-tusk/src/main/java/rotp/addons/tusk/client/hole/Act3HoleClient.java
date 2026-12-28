@@ -10,6 +10,8 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.animation.AnimationDefinition;
 import net.minecraft.client.animation.KeyframeAnimations;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
@@ -19,6 +21,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -35,19 +38,30 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.client.TuskClientState;
+import rotp.addons.tusk.client.TuskHudLayout;
 import rotp.addons.tusk.entity.NailHoleEntity;
 import rotp.addons.tusk.state.HoleControl;
 import rotp.addons.tusk.state.HoleRecall;
 import rotp.addons.tusk.state.TuskState;
 import rotp.addons.tusk.util.HoleSurfaceFrame;
 import rotp.core.client.input.controlscheme.VariationKeyName;
+import rotp.core.client.ui.UiLook;
+import rotp.core.client.ui.hud_layout.HudAnchor;
+import rotp.core.client.ui.hud_layout.HudBox;
+import rotp.core.client.ui.hud_layout.HudLayout;
+import rotp.core.client.ui.hud_layout.HudSpec;
+import rotp.core.client.ui.hud_layout.HudStack;
+import rotp.core.client.ui.hud_layout.HudTier;
+import rotp.core.client.ui.hud_layout.Placement;
 import rotp.core.client.ui.hud_power.PowerHud;
+import rotp.core.client.ui.utils.CjkText;
 
 /**
  * ACT3 hole control on the client: the camera at the piloted hole, the user's reach pose, the selection outline and
@@ -61,6 +75,7 @@ public final class Act3HoleClient {
     private static CameraType previousView;
     private static int frameHole = -1;
     private static Direction frameNormal = Direction.UP;
+    private static WrappedHint wrappedHint = new WrappedHint("", 0, 0, List.of());
     private static final Quaternionf SURFACE_FRAME = new Quaternionf();
     private static final Quaternionf TURN_FROM = new Quaternionf();
     private static double turnStarted;
@@ -408,6 +423,23 @@ public final class Act3HoleClient {
     }
 
     @SubscribeEvent
+    public static void hands(RenderHandEvent event) {
+        if (camera == null) {
+            return;
+        }
+        TuskState state = state();
+        hidePlayerHands(event, Minecraft.getInstance().getCameraEntity() == camera,
+                state != null && state.holes().armOnly());
+    }
+
+    private static void hidePlayerHands(RenderHandEvent event, boolean holeView, boolean armOnly) {
+        // HoleBodyRenderer already draws the right arm. Neither vanilla hand belongs to this projection.
+        if (holeView && armOnly) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void frame(RenderFrameEvent.Pre event) {
         if (Minecraft.getInstance().level == null || Minecraft.getInstance().player == null) {
             return;
@@ -445,25 +477,87 @@ public final class Act3HoleClient {
 
     @SubscribeEvent
     public static void hud(RenderGuiEvent.Post event) {
+        String key = hintKey();
+        if (key != null) {
+            TuskHudLayout.HintPlace place = TuskHudLayout.hintPlace(HudLayout.frame(), UiLook.classic());
+            List<FormattedCharSequence> lines = hintLines(key, place);
+            GuiGraphics g = event.getGuiGraphics();
+            HudBox box = hintBox(place, lines);
+            try (Placement p = HudLayout.place(g, TuskHudLayout.HOLE_HINT, box)) {
+                if (p.shown()) {
+                    drawHint(g, lines, box);
+                }
+            }
+        }
+    }
+
+    @Nullable
+    private static String hintKey() {
         Minecraft mc = Minecraft.getInstance();
         TuskState state = state();
         if (state == null || mc.options.hideGui) {
-            return;
+            return null;
         }
-        String key = null;
-        if (state.holes().active()) {
-            key = !state.holes().ready() ? "rotp_t.hole.preparing"
-                    : state.holes().stage() == 1 ? "rotp_t.hole.controls_arm" : "rotp_t.hole.controls_body";
-        } else if (state.getAct() == TuskAddon.ACT_3 && TuskClientState.enabled(mc.player)
-                && HoleControl.selected(mc.player) != null) {
-            key = "rotp_t.hole.selected";
+        if (!state.holes().active()) {
+            return null;
         }
-        if (key != null) {
-            Component hint = Component.translatable(key, VariationKeyName.get(),
-                    mc.options.keyJump.getTranslatedKeyMessage(), mc.options.keyTogglePerspective.getTranslatedKeyMessage(),
-                    MovementKeyNames.get());
-            event.getGuiGraphics().drawCenteredString(mc.font, hint, mc.getWindow().getGuiScaledWidth() / 2, 8, HINT_COLOR);
+        return !state.holes().ready() ? "rotp_t.hole.preparing"
+                : state.holes().stage() == 1 ? "rotp_t.hole.controls_arm" : "rotp_t.hole.controls_body";
+    }
+
+    private static Component hint(String key) {
+        Minecraft mc = Minecraft.getInstance();
+        Component hint = Component.translatable(key, VariationKeyName.get(),
+                mc.options.keyJump.getTranslatedKeyMessage(), mc.options.keyTogglePerspective.getTranslatedKeyMessage(),
+                MovementKeyNames.get());
+        return hint;
+    }
+
+    /** The hint as last wrapped: a frame asks for it twice, to place it and to draw it. The classic look's room is its own. */
+    private record WrappedHint(String text, int width, int room, List<FormattedCharSequence> lines) {}
+
+    private static List<FormattedCharSequence> hintLines(String key, TuskHudLayout.HintPlace place) {
+        Font font = Minecraft.getInstance().font;
+        Component hint = hint(key);
+        String text = hint.getString();
+        int width = font.width(hint);
+        if (wrappedHint.room() != place.room() || wrappedHint.width() != width || !wrappedHint.text().equals(text)) {
+            wrappedHint = new WrappedHint(text, width, place.room(), CjkText.split(font, hint, place.room()));
         }
+        return wrappedHint.lines();
+    }
+
+    // its default box: the core packs it under the boss bars instead of over them
+    private static HudBox hintBox(TuskHudLayout.HintPlace place, List<FormattedCharSequence> lines) {
+        Font font = Minecraft.getInstance().font;
+        int width = 0;
+        for (FormattedCharSequence line : lines) {
+            width = Math.max(width, font.width(line));
+        }
+        return TuskHudLayout.hintBox(place, width, lines.size(), font.lineHeight);
+    }
+
+    private static void drawHint(GuiGraphics g, List<FormattedCharSequence> lines, HudBox box) {
+        Font font = Minecraft.getInstance().font;
+        int y = box.y();
+        for (FormattedCharSequence line : lines) {
+            g.drawCenteredString(font, line, box.x() + box.w() / 2, y, HINT_COLOR);
+            y += font.lineHeight;
+        }
+    }
+
+    public static void registerLayout() {
+        HudLayout.register(HudSpec.builder(TuskHudLayout.HOLE_HINT, TuskAddon.MOD_ID)
+                .anchor(HudAnchor.TOP_CENTRE).stack(HudStack.TOP_CENTRE, HudTier.PERSISTENT).tags("stand:tusk")
+                .box(frame -> {
+                    String key = hintKey();
+                    TuskHudLayout.HintPlace place = TuskHudLayout.hintPlace(frame, UiLook.classic());
+                    return hintBox(place, hintLines(key != null ? key : "rotp_t.hole.controls_body", place));
+                })
+                .visible(() -> hintKey() != null).relevant(TuskHudLayout::tuskUser)
+                .preview((graphics, frame, box) -> drawHint(graphics, hintLines("rotp_t.hole.controls_body",
+                        TuskHudLayout.hintPlace(frame, UiLook.classic())), box))
+                .build());
     }
 
     private static final class Bones extends HierarchicalModel<LivingEntity> {

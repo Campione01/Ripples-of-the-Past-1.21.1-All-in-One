@@ -3,7 +3,7 @@
   "group": "sky",
   "handler": "weather_hold",
   "params": {},
-  "base_cost": 8,
+  "base_cost": 120,
   "scopes": ["dimension"],
   "forms": ["inscribed", "held"],
   "wave": 3

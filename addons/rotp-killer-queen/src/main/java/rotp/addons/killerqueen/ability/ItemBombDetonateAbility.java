@@ -48,7 +48,7 @@ public final class ItemBombDetonateAbility
         return super.isAbilityAvailable(context)
                 && context.getUser() instanceof Player player
                 && ItemBombService.hasBombsInRange(
-                        player, ItemBombService.LEGACY_RANGE);
+                        player, ItemBombService.range(player));
     }
 
     @Override
@@ -65,7 +65,7 @@ public final class ItemBombDetonateAbility
         }
         if (!(context.getUser() instanceof Player player)
                 || !ItemBombService.hasBombsInRange(
-                        player, ItemBombService.LEGACY_RANGE)) {
+                        player, ItemBombService.range(player))) {
             return ConditionCheck.createNegative(
                     "killer_queen_no_item_bomb");
         }
@@ -173,7 +173,7 @@ public final class ItemBombDetonateAbility
                             > KillerQueenPhase1Spec
                                     .ITEM_BOMB_DETONATE_STAMINA_FLOOR) {
                 ItemBombService.detonate(
-                        user, ItemBombService.LEGACY_RANGE);
+                        user, ItemBombService.range(user));
             }
             // 1.16 StandEntityTask pays the cost after standPerform,
             // whatever came of it

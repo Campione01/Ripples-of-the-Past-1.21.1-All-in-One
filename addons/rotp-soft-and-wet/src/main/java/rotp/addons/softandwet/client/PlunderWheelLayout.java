@@ -23,24 +23,7 @@ public final class PlunderWheelLayout {
     /** Vanilla's three-pixel tooltip padding plus its one-pixel edge, as the core's wheel keeps it. */
     public static final int TOOLTIP_MARGIN = 4;
 
-    /** Milliseconds a pointer stays on one sector before its details join the tooltip (the hover box spec: 1.5 s). */
-    public static final long DETAIL_DELAY_MILLIS = 1500L;
-
     private PlunderWheelLayout() {}
-
-    /** When the hovered sector's details are due: the count starts again on another sector and when the pointer leaves. */
-    public static final class DetailClock {
-        private int sector = -1;
-        private long since;
-
-        public boolean due(int hoveredSector, long now) {
-            if (hoveredSector != sector) {
-                sector = hoveredSector;
-                since = now;
-            }
-            return sector >= 0 && now - since >= DETAIL_DELAY_MILLIS;
-        }
-    }
 
     /**
      * Where the hovered sector's tooltip goes, as the core's wheel places its own (AbilitySelectionWheel#positionTooltip):

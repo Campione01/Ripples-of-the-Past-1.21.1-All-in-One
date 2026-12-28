@@ -1,0 +1,15 @@
+{
+  "parent": "jojo_ripples:jojo/get_stand",
+  "criteria": {
+    "done": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "display": {
+    "icon": { "id": "minecraft:iron_sword" },
+    "title": { "translate": "advancements.rotp_tomboftheboom.break_disguise.title" },
+    "description": { "translate": "advancements.rotp_tomboftheboom.break_disguise.description" },
+    "frame": "challenge",
+    "hidden": true
+  }
+}

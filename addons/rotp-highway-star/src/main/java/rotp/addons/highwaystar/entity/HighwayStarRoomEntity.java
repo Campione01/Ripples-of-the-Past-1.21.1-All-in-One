@@ -1,6 +1,7 @@
 package rotp.addons.highwaystar.entity;
 
 import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,7 +38,6 @@ import rotp.addons.highwaystar.network.HighwayStarRoomPayloads.ViewStartPayload;
 import rotp.addons.highwaystar.room.HighwayStarRoomLure;
 import rotp.addons.highwaystar.room.HighwayStarRoomService;
 import rotp.addons.highwaystar.room.HighwayStarRoomService.Placement;
-import rotp.addons.highwaystar.smell.SmellTargets;
 import rotp.core.api.simulation.EntitySimulations;
 
 public final class HighwayStarRoomEntity extends Entity {
@@ -149,7 +149,7 @@ public final class HighwayStarRoomEntity extends Entity {
                         candidate -> HighwayStarRoomService.canEnter(owner, candidate))
                 .stream().min(Comparator.comparingDouble((LivingEntity candidate) -> candidate.distanceToSqr(this))
                         .thenComparingInt(Entity::getId)).orElse(null);
-        if (entrant != null) {
+        if (entrant != null && !owner.getData(HighwayStarAddon.ROOM_STATE).isHunting(owner)) {
             takeScent(owner, entrant, gameTime);
             return;
         }
@@ -163,9 +163,7 @@ public final class HighwayStarRoomEntity extends Entity {
 
     private void takeScent(ServerPlayer owner, LivingEntity entrant, long gameTime) {
         UUID target = entrant.getUUID();
-        SmellTargets scents = owner.getData(HighwayStarAddon.SMELL_TARGETS);
-        scents.addTarget(target);
-        scents.setSelectedTrackingTarget(target);
+        owner.getData(HighwayStarAddon.SMELL_TARGETS).takeRoomScent(target);
         if (owner.connection != null) {
             owner.sendSystemMessage(Component.translatable("message.highwaystar.room_scent", entrant.getDisplayName()));
         }
@@ -214,6 +212,11 @@ public final class HighwayStarRoomEntity extends Entity {
         viewInterrupted = true;
     }
 
+    public void releaseOnReplacement(ServerLevel level, ServerPlayer owner) {
+        interruptView();
+        tickPendingAttack(level, owner, level.getGameTime());
+    }
+
     private void tickPendingAttack(ServerLevel level, ServerPlayer owner, long gameTime) {
         Entity target = victimId != null ? level.getEntity(victimId) : null;
         if (!(target instanceof LivingEntity victim) || !HighwayStarRoomService.canEnter(owner, victim)) {
@@ -227,6 +230,7 @@ public final class HighwayStarRoomEntity extends Entity {
         discard();
         collapse(level);
         Direction face = getFacing();
+        var hunters = new ArrayList<UUID>(SOLE_COUNT);
         for (int i = 0; i < SOLE_COUNT; i++) {
             HighwayStarSoleEntity sole = HighwayStarAddon.SOLE_ENTITY.get().create(level);
             if (sole == null) {
@@ -237,8 +241,11 @@ public final class HighwayStarRoomEntity extends Entity {
                     getZ() + face.getStepZ() * 0.28 - face.getStepX() * side, face.toYRot(), 0.0F);
             sole.setOwnerUUID(owner.getUUID());
             sole.attachTo(victim.getUUID(), i);
-            level.addFreshEntity(sole);
+            if (level.addFreshEntity(sole)) {
+                hunters.add(sole.getUUID());
+            }
         }
+        owner.getData(HighwayStarAddon.ROOM_STATE).startHunt(victim.getUUID(), hunters);
     }
 
     @Override
@@ -273,7 +280,7 @@ public final class HighwayStarRoomEntity extends Entity {
                 face.getAxis() == Direction.Axis.X ? 0.12 : 0.40, 0.65,
                 face.getAxis() == Direction.Axis.Z ? 0.12 : 0.40, 0.03);
         level.playSound(null, getX(), getY(), getZ(), HighwayStarAddon.DRAIN_VOICE.get(),
-                SoundSource.PLAYERS, 1.0F, 1.0F);
+                SoundSource.VOICE, 1.0F, 1.0F);
     }
 
     @Override

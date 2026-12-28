@@ -3,7 +3,7 @@
   "group": "physics",
   "handler": "gravity",
   "params": {},
-  "base_cost": 300,
+  "base_cost": 250,
   "scopes": ["area"],
   "forms": ["inscribed", "held"],
   "wave": 3

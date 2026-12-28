@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "": {
+      "model": "rotp_rokakaka:block/higashikata_shrine_stone",
+      "y": 90
+    }
+  }
+}

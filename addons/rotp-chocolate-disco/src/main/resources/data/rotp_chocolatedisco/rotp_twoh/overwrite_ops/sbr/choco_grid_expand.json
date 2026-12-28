@@ -1,0 +1,20 @@
+{
+  "enabled": true,
+  "group": "position",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["self", "player"],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 20,
+  "options": ["expand", "economy", "transfer"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_chocolatedisco:grid",
+    "option_costs": {"transfer": 5}
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

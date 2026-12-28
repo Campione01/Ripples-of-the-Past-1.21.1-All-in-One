@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ChunkHolder;
@@ -19,6 +21,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.phys.Vec3;
+import rotp.addons.twoh.realm.mixin.PlayerDigAccess;
 
 public final class RealmArrivalChunks implements AutoCloseable {
     private static final int SEND_RADIUS = 1;
@@ -49,6 +52,29 @@ public final class RealmArrivalChunks implements AutoCloseable {
 
     static boolean ready(ServerLevel level, Vec3 destination) {
         return ready(level, center(destination));
+    }
+
+    /**
+     * Goes the game's way into another level with a player who stands on nothing and digs no more. The game would keep the
+     * blocks he stood on and dug at, and load their places in the new level. Server side.
+     *
+     * @return what the way returns. When that leaves him in his level, he stands and digs as before
+     */
+    public static <T> T offHisBlock(ServerPlayer player, Supplier<T> way) {
+        var level = player.level();
+        var block = player.mainSupportingBlockPos;
+        player.mainSupportingBlockPos = Optional.empty();
+        try {
+            return way.get();
+        } finally {
+            if (player.level() == level) player.mainSupportingBlockPos = block;
+            else {
+                var dig = (PlayerDigAccess) player.gameMode;
+                level.destroyBlockProgress(player.getId(), dig.twoh$digPos(), -1);
+                dig.twoh$setDigging(false);
+                dig.twoh$setDiggingOn(false);
+            }
+        }
     }
 
     /** Completed FULL chunks are enough to move. Native chunk sending can become ready later. */

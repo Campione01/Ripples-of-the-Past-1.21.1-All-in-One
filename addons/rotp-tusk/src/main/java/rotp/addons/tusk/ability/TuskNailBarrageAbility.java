@@ -141,7 +141,7 @@ public final class TuskNailBarrageAbility extends StandEntityBarrageAbility {
             modified.jojo_ripples$setStandInvulTicks(0);
             modified.jojo_ripples$setBarrageHitsCount(hitsThisTick);
             float damage = StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision()) * hitsThisTick;
-            Entity hitEntity = TuskMultipartTargets.hitEntity(victim);
+            Entity hitEntity = TuskMultipartTargets.dragonHeadOrFirstBodyPart(victim);
             boolean hurt = standEntityAttack(stand, hitEntity, source, damage);
             impactSoundDue = hurt || modified.jojo_ripples$barrageHitsCount() < hitsThisTick;
             addBarrageFinisher(stand, source);

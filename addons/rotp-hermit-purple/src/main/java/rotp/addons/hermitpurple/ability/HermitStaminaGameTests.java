@@ -331,6 +331,31 @@ public final class HermitStaminaGameTests {
             Object targetLabel = HermitDivination.targetLabel(stand);
             helper.assertTrue(targetLabel instanceof Component component && isCowName(component),
                     "V-08: the shared divination label was not a translated cow component: " + targetLabel);
+            stand.setTargetSelection(HermitPurpleSpec.TARGET_MODE_STRUCTURE, "minecraft:fortress");
+            Component fortress = HermitDivination.targetLabel(stand);
+            helper.assertTrue(fortress.getContents() instanceof TranslatableContents named
+                            && named.getKey().equals("rotp_zhp.structure.minecraft.fortress")
+                            && !fortress.getString().contains("structure."),
+                    "The label of a structure is not Hermit Purple's name for it: " + fortress);
+            stand.setTargetSelection(HermitPurpleSpec.TARGET_MODE_STRUCTURE, "rotp_gone:sunken_tower");
+            helper.assertTrue(HermitDivination.targetLabel(stand).getString().equals("Rotp Gone Sunken Tower"),
+                    "The label of a structure without a name is not its words: " + HermitDivination.targetLabel(stand));
+            checkLabel(HermitPurpleSpec.TARGET_MODE_BIOME, "rotp_gone:glass_desert", "biome.rotp_gone.glass_desert",
+                    "Rotp Gone Glass Desert");
+            checkLabel(HermitPurpleSpec.TARGET_MODE_STAND, "rotp_gone:lost_stand", "stand.rotp_gone.lost_stand",
+                    "Rotp Gone Lost Stand");
+            checkLabel(HermitPurpleSpec.TARGET_MODE_BIOME, "minecraft:desert", "biome.minecraft.desert", "Desert");
+            checkLabel(HermitPurpleSpec.TARGET_MODE_STAND, "jojo_ripples:star_platinum",
+                    "stand.jojo_ripples.star_platinum", "Star Platinum");
+        }
+
+        // the server makes the label: the key stays in it for a reader whose game knows a name the server does not
+        private void checkLabel(int mode, String id, String key, String shown) {
+            stand.setTargetSelection(mode, id);
+            Component label = HermitDivination.targetLabel(stand);
+            helper.assertTrue(label.getContents() instanceof TranslatableContents contents && contents.getKey().equals(key)
+                            && label.getString().equals(shown),
+                    "The label of " + id + " is " + label + " (" + label.getString() + "), expected " + shown);
         }
 
         private static boolean isCowName(Component name) {

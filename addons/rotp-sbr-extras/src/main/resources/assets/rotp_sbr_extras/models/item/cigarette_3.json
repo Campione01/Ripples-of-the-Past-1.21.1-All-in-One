@@ -1,0 +1,99 @@
+{
+  "loader": "neoforge:separate_transforms",
+  "gui_light": "front",
+  "textures": {
+    "particle": "rotp_sbr_extras:item/cigarette"
+  },
+  "base": {
+    "textures": {
+      "cigarette": "rotp_sbr_extras:item/cigarette",
+      "particle": "rotp_sbr_extras:item/cigarette"
+    },
+    "display": {
+      "ground": {
+        "rotation": [0, 0, 0],
+        "translation": [0, 2, 0],
+        "scale": [1, 1, 1]
+      },
+      "fixed": {
+        "rotation": [0, 0, 45],
+        "translation": [0, 0, 0],
+        "scale": [2.06, 2.06, 2.06]
+      },
+      "firstperson_righthand": {
+        "rotation": [0, 90, 20],
+        "translation": [-1.8, 4.75, 0.4],
+        "scale": [0.94, 0.94, 0.94]
+      },
+      "firstperson_lefthand": {
+        "rotation": [0, -90, -20],
+        "translation": [-1.8, 4.75, 0.4],
+        "scale": [0.94, 0.94, 0.94]
+      }
+    },
+    "elements": [
+      {
+        "name": "cigarette",
+        "from": [5.356, 7.59, 6.402],
+        "to": [10.356, 8.41, 7.222],
+        "rotation": {
+          "origin": [7.856, 8, 6.812],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [5.5, 7.59, 7.59],
+        "to": [10.5, 8.41, 8.41],
+        "rotation": {
+          "origin": [8, 8, 8],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      },
+      {
+        "name": "cigarette",
+        "from": [5.644, 7.59, 8.778],
+        "to": [10.644, 8.41, 9.598],
+        "rotation": {
+          "origin": [8.144, 8, 9.188],
+          "axis": "x",
+          "angle": 45
+        },
+        "faces": {
+          "north": {"uv": [10, 6, 0, 8], "texture": "#cigarette"},
+          "south": {"uv": [0, 2, 10, 4], "texture": "#cigarette"},
+          "up": {"uv": [0, 0, 10, 2], "texture": "#cigarette"},
+          "down": {"uv": [0, 4, 10, 6], "texture": "#cigarette"},
+          "west": {"uv": [11, 0, 13, 2], "texture": "#cigarette"},
+          "east": {"uv": [11, 3, 13, 5], "texture": "#cigarette"}
+        }
+      }
+    ]
+  },
+  "perspectives": {
+    "gui": {
+      "parent": "minecraft:item/generated",
+      "textures": {
+        "layer0": "rotp_sbr_extras:item/cigarettes/cigarette_3"
+      }
+    }
+  }
+}

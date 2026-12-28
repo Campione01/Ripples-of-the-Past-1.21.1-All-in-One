@@ -12,7 +12,14 @@ import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
 
 public record WorldRuleZone(long id, ResourceLocation rule, String option, Scope scope, Form form,
         ResourceKey<Level> dimension, BlockPos center, int radius, UUID owner, String ownerName,
-        @Nullable UUID realm, long createdAt, long soulsPaid, long fixedTime) {
+        @Nullable UUID realm, long createdAt, long soulsPaid, long fixedTime, long holdEndsAt) {
+
+    public WorldRuleZone(long id, ResourceLocation rule, String option, Scope scope, Form form,
+            ResourceKey<Level> dimension, BlockPos center, int radius, UUID owner, String ownerName,
+            @Nullable UUID realm, long createdAt, long soulsPaid, long fixedTime) {
+        this(id, rule, option, scope, form, dimension, center, radius, owner, ownerName, realm, createdAt,
+                soulsPaid, fixedTime, 0);
+    }
 
     public WorldRuleZone {
         center = center.immutable();

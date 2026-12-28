@@ -99,7 +99,7 @@ public final class BadCompanyBulletRenderer
         poseStack.translate(
                 0.0D, entity.getBbHeight() / 2.0D, 0.0D);
         VertexConsumer vertices = alphaBuffer.getBuffer(
-                ModRenderTypes.standTranslucentCull(
+                ModRenderTypes.standEmissiveQuads(
                         getTextureLocation(entity)));
         double traceLength = MAX_TRAIL_LENGTH;
         boolean first = true;

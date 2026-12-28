@@ -1,0 +1,9 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold",
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/scabbard"},
+  "children": {
+    "hilt_old": {"parent": "rotp_anubis:item/antique_sword/hilt_old"},
+    "scabbard": {"parent": "rotp_anubis:item/antique_sword/scabbard"}
+  }
+}

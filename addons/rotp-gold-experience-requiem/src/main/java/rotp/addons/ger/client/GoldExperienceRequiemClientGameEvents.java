@@ -4,7 +4,8 @@ import rotp.addons.ger.GoldExperienceRequiemAddon;
 import rotp.addons.ger.client.evolution.GerEvolutionClient;
 import rotp.addons.ger.client.evolution.GerEvolutionPreviewCommand;
 import rotp.addons.ger.client.evolution.GerEvolutionScreenFx;
-import rotp.addons.ger.client.evolution.GerEvolutionWorldFx;
+import rotp.addons.ger.client.evolution.EvolutionOpacity;
+import rotp.addons.ger.client.evolution.EvolutionPicture;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -13,6 +14,7 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.client.event.sound.PlaySoundSourceEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
@@ -68,7 +70,24 @@ public final class GoldExperienceRequiemClientGameEvents {
         GerRtzNormalRenderer.render(event);
         GerRtzGhostTrailRenderer.render(event);
         GerAnswerClientState.render(event);
-        GerEvolutionWorldFx.render(event);
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) {
+            GerEvolutionClient.beforeEntities(event.getPartialTick().getGameTimeDeltaPartialTick(true));
+        }
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES && !GerRtzPackAccess.inShadowPass()) {
+            EvolutionPicture.renderPlain(event);
+        }
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES && !GerRtzPackAccess.inShadowPass()) {
+            EvolutionPicture.beforeTranslucents(event);
+        }
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            EvolutionPicture.render(event);
+        }
+    }
+
+    @SubscribeEvent
+    public static void beforeStandIsDrawn(
+            RenderLivingEvent.Pre<?, ?> event) {
+        EvolutionOpacity.beforeStand(event);
     }
 
     @SubscribeEvent
@@ -113,6 +132,9 @@ public final class GoldExperienceRequiemClientGameEvents {
     public static void registerClientCommands(
             RegisterClientCommandsEvent event) {
         GerRtzVfxClientCommand.register(event);
+        if (!Boolean.getBoolean("rotp.ger.previewCommands")) {
+            return;
+        }
         GerEvolutionPreviewCommand.register(event);
     }
 }

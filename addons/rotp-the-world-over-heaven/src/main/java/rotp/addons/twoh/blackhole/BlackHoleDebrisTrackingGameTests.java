@@ -31,6 +31,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohMockPlayer;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.net.BlackHoleDebrisPayload;
 import rotp.addons.twoh.net.BlackHoleDebrisPayload.Body;
 import rotp.addons.twoh.net.BlackHoleDebrisPayload.Detach;
@@ -88,6 +89,7 @@ public final class BlackHoleDebrisTrackingGameTests {
             helper.assertValueEqual(level.getBlockState(target), TERRAIN, "BH_TRACK_FIXTURE_STATE");
             level.addNewPlayer(viewer);
             level.addNewPlayer(legacyViewer);
+            TwohTestIsolation.of(helper).guard(viewer, legacyViewer);
             helper.assertTrue(level.players().containsAll(List.of(viewer, legacyViewer)), "BH_TRACK_FIXTURE_PLAYERS");
             helper.assertTrue(viewer.connection.hasChannel(BlackHoleDebrisPayload.TYPE)
                     && !legacyViewer.connection.hasChannel(BlackHoleDebrisPayload.TYPE), "BH_TRACK_FIXTURE_CHANNELS");

@@ -17,7 +17,7 @@ import net.minecraft.resources.ResourceLocation;
 
 /** 1.16 BastetOutletRenderer: the outlet texture on a full-block quad flat against the wall it hangs on. */
 public final class BastetOutletRenderer implements BlockEntityRenderer<BastetOutletBlockEntity> {
-    private static final ResourceLocation TEXTURE = BastetAddon.id("textures/block/bastet_outlet.png");
+    private static final ResourceLocation TEXTURE = BastetAddon.id("textures/outlet/bastet_outlet.png");
 
     public BastetOutletRenderer(BlockEntityRendererProvider.Context context) {}
 

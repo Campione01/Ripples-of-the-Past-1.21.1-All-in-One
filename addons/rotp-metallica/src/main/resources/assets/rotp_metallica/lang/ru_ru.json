@@ -16,10 +16,13 @@
   "item.rotp_metallica.scalpel": "Скальпель",
   "rotp_metallica.subtitle.risotto_nero_metallica": "\"Metallica\"",
   "rotp_metallica.subtitle.risotto_nero_invisibility": "\"Как тебе такое?\"",
+  "rotp_metallica.subtitle.risotto_nero_knife_throw": "Ризотто бросает скальпель",
+  "rotp_metallica.subtitle.risotto_nero_knives_throw": "Ризотто бросает скальпели",
   "rotp_metallica.subtitle.risotto_nero_create_blades_in_victim": "\"Получай! Metallica!\"",
   "rotp_metallica.subtitle.heal": "Исцеление железом",
   "rotp_metallica.subtitle.metallica_summon_stand": "Стенд Metallica призван",
   "rotp_metallica.subtitle.metallica_unsummon_stand": "Стенд Metallica отозван",
   "rotp_metallica.subtitle.metallica_invisibility_on": "Невидимость включена",
-  "rotp_metallica.subtitle.metallica_invisibility_off": "Невидимость отключена"
+  "rotp_metallica.subtitle.metallica_invisibility_off": "Невидимость отключена",
+  "entity.rotp_metallica.metallica": "Metallica"
 }

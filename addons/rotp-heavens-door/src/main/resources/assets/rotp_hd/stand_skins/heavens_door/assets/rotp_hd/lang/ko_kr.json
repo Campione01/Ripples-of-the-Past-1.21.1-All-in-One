@@ -1,0 +1,18 @@
+{
+  "stand.rotp_hd.heavens_door": "헤븐즈 도어",
+  "ability.rotp_hd.heavens_door_turn_into_a_book": "책으로 변하기",
+  "ability.rotp_hd.heavens_door_barrage": "헤븐즈 도어 연타",
+  "ability.rotp_hd.heavens_door_finisher_punch": "헤븐즈 도어 피니셔",
+  "ability.rotp_hd.heavens_door_block": "방어",
+  "ability.rotp_hd.heavens_door_open_book": "책 읽기",
+  "ability.rotp_hd.heavens_door_remove_book": "책 해제",
+  "ability.rotp_hd.heavens_door_tear_out_a_page": "페이지 찢기",
+  "ability.rotp_hd.heavens_door_return_pages": "페이지 돌려주기",
+  "rotp_hd.message.no_owned_book": "범위 내에 책으로 만든 대상이 없습니다",
+  "rotp_hd.message.no_page_to_return": "찢어낸 페이지의 주인 가까이에서 들고 있으세요",
+  "rotp_hd.message.cannot_tear_page": "그 대상에게서는 페이지를 찢을 수 없습니다",
+  "jojo.message.action_condition.no_page": "손에 페이지가 필요합니다.",
+  "rotp_hd.message.book_snapshot": "%1$s | 생명력 %2$s/%3$s | 경과 %4$s초 | 크기 %5$s x %6$s | 스탠드 %7$s | 페이지 %8$s | %9$s초 남음",
+  "subtitles.rotp_hd.rohan_summon": "헤븐즈 도어",
+  "subtitles.rotp_hd.heavens_door_write_command": "헤븐즈 도어가 무언가를 적음"
+}

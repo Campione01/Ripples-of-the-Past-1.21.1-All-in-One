@@ -2,6 +2,7 @@ package rotp.addons.shadowtheworld.ability;
 
 import java.util.Comparator;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.init.ModItems;
 import rotp.core.powersystem.ability.Ability;
@@ -253,11 +254,14 @@ public final class ShadowKnivesAbility
                 ServerLevel level,
                 LivingEntity user,
                 Pattern pattern) {
+            StandUserSize.Snapshot size = StandUserSize.stand(user);
+            double radius = 6.0D * size.moveSizeScale();
             LivingEntity target = findTarget(user);
             Vec3 center = target != null
                     ? ShadowAbilitySupport.targetCenter(target)
                     : user.position().add(
-                            user.getLookAngle().scale(10.0D));
+                            user.getLookAngle().scale(
+                                    10.0D * size.rangeScale()));
             for (int index = 0;
                     index < pattern.count;
                     index++) {
@@ -268,11 +272,11 @@ public final class ShadowKnivesAbility
                         2.0D * user.getRandom()
                                 .nextDouble() - 1.0D);
                 Vec3 offset = new Vec3(
-                        6.0D * Math.sin(phi)
+                        radius * Math.sin(phi)
                                 * Math.cos(theta),
-                        6.0D * Math.sin(phi)
+                        radius * Math.sin(phi)
                                 * Math.sin(theta),
-                        6.0D * Math.cos(phi));
+                        radius * Math.cos(phi));
                 KnifeEntity knife = new KnifeEntity(
                         level,
                         user,
@@ -298,7 +302,8 @@ public final class ShadowKnivesAbility
                     Math.cos(Math.toRadians(12.5D));
             return user.level().getEntitiesOfClass(
                             LivingEntity.class,
-                            new AABB(eye, eye).inflate(15.0D),
+                            new AABB(eye, eye).inflate(15.0D
+                                    * StandUserSize.stand(user).rangeScale()),
                             target -> target != user
                                     && target.isAlive()
                                     && !target.isAlliedTo(user))

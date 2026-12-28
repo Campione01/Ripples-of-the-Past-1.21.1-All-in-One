@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {"id": "rotp_d4c:summoned_player", "required": false},
+    {"id": "rotp_d4c:summon_kick", "required": false},
+    {"id": "rotp_d4c:annihilation_clone", "required": false},
+    {"id": "rotp_d4c:annihilation_player_clone", "required": false}
+  ]
+}

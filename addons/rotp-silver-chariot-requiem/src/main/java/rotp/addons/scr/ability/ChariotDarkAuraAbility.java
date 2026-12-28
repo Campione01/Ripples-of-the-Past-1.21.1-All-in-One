@@ -2,6 +2,7 @@ package rotp.addons.scr.ability;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -162,11 +163,12 @@ public final class ChariotDarkAuraAbility
 
             int amplifier =
                     (serverLevel.getDifficulty().getId() - 1) * 3;
-            double rangeSqr = RANGE * RANGE;
+            double range = RANGE * StandUserSize.stand(user).rangeScale();
+            double rangeSqr = range * range;
             for (LivingEntity target :
                     serverLevel.getEntitiesOfClass(
                             LivingEntity.class,
-                            user.getBoundingBox().inflate(RANGE),
+                            user.getBoundingBox().inflate(range),
                             target -> target.isAlive()
                                     && target != user
                                     && user.distanceToSqr(target)

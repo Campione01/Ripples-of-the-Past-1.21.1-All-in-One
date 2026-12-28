@@ -197,8 +197,6 @@ public final class DiegosTheWorldAddon {
     public static final DeferredHolder<SoundEvent, SoundEvent>
             THE_WORLD_SUMMON = sound("the_world_summon");
     public static final DeferredHolder<SoundEvent, SoundEvent>
-            THE_WORLD_MUDA = sound("the_world_muda");
-    public static final DeferredHolder<SoundEvent, SoundEvent>
             THE_WORLD_MUDA_LONG = sound("the_world_muda_long");
     public static final DeferredHolder<SoundEvent, SoundEvent>
             THE_WORLD_MUDA_MUDA_MUDA =

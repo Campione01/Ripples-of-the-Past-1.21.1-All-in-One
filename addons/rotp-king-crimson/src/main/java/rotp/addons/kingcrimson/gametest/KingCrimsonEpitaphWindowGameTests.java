@@ -2,10 +2,15 @@ package rotp.addons.kingcrimson.gametest;
 
 import java.lang.invoke.MethodType;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
+
+import javax.annotation.Nullable;
 
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.core.BlockPos;
@@ -46,6 +51,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
@@ -76,6 +82,7 @@ import rotp.addons.kingcrimson.mixin.epitaph.LivingStateAccessor;
 import rotp.core.api.control.PlayerOperation;
 import rotp.core.api.control.PlayerOperationPolicies;
 import rotp.core.api.stand.StandPowerTransitions;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -99,14 +106,14 @@ import rotp.core.powersystem.standpower.type.StandType;
 @GameTestHolder(KingCrimsonAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class KingCrimsonEpitaphWindowGameTests {
-    private static final int PRESS_AT = 5;
+    static final int PRESS_AT = 5;
     private static final short STAND_KEY = 33;
 
     private KingCrimsonEpitaphWindowGameTests() {}
 
     // The pull-back is on in this test and the phantoms run for the whole phase of the table, so that a window is long
     // enough to act in; the passive erase is off and nobody heals by himself.
-    private static void window(KingCrimsonEpitaphFixture fixture) {
+    static void window(KingCrimsonEpitaphFixture fixture) {
         boolean pullBack = KingCrimsonConfig.EPITAPH_PULL_BACK.get();
         double scale = KingCrimsonConfig.EPITAPH_MULTIPLAYER_PHASE_SCALE.get();
         boolean reflex = KingCrimsonConfig.REFLEX_ERASE.get();
@@ -128,7 +135,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
     }
 
     // A second player, ticked as a connection ticks one: he stays where the server last put him.
-    private static ServerPlayer player(KingCrimsonEpitaphFixture fixture, String name, double x, double z) {
+    static ServerPlayer player(KingCrimsonEpitaphFixture fixture, String name, double x, double z) {
         ServerPlayer other = fixture.other(name, x, z);
         fixture.base.tickAsConnection(other);
         return other;
@@ -136,7 +143,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
 
     // The press at this player. A window opens; the room is lived to its end at once, so that the window can close when
     // the test asks for it.
-    private static EpitaphSession open(KingCrimsonEpitaphFixture fixture, ServerPlayer enemy) {
+    static EpitaphSession open(KingCrimsonEpitaphFixture fixture, ServerPlayer enemy) {
         EpitaphSession session = fixture.press(enemy);
         fixture.helper.assertTrue(session.mode() == EpitaphMode.MULTI_WINDOW && session.window() != null && WindowJournal.active,
                 "Setup: the press at a player with the pull-back on opened no window: the prediction is " + session.mode());
@@ -145,7 +152,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
     }
 
     // The window closes now; the teleports of the pull-back and of the walks are answered as clients answer them.
-    private static void close(KingCrimsonEpitaphFixture fixture, EpitaphSession session, ServerPlayer... players) {
+    static void close(KingCrimsonEpitaphFixture fixture, EpitaphSession session, ServerPlayer... players) {
         session.closeWindowNow();
         KingCrimsonEpitaphFixture.acceptTeleport(fixture.user);
         for (ServerPlayer player : players) {
@@ -159,12 +166,12 @@ public final class KingCrimsonEpitaphWindowGameTests {
         return AABB.encapsulatingFullBlocks(fixture.absolute(-2, 0, -2), fixture.absolute(30, 10, 16));
     }
 
-    private static int has(ServerPlayer player, Item item) {
+    static int has(ServerPlayer player, Item item) {
         return player.getInventory().countItem(item) + (player.inventoryMenu.getCarried().is(item)
                 ? player.inventoryMenu.getCarried().getCount() : 0);
     }
 
-    private static int lying(KingCrimsonEpitaphFixture fixture, Item item) {
+    static int lying(KingCrimsonEpitaphFixture fixture, Item item) {
         int count = 0;
         for (ItemEntity entity : fixture.level.getEntitiesOfClass(ItemEntity.class, arena(fixture), Entity::isAlive)) {
             if (entity.getItem().is(item)) {
@@ -175,7 +182,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
     }
 
     // What his client sends when he throws away one of what he holds.
-    private static ItemEntity drop(KingCrimsonEpitaphFixture fixture, ServerPlayer player, Item item) {
+    static ItemEntity drop(KingCrimsonEpitaphFixture fixture, ServerPlayer player, Item item) {
         player.connection.handlePlayerAction(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.DROP_ITEM,
                 BlockPos.ZERO, Direction.DOWN));
         ItemEntity found = null;
@@ -308,7 +315,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
     }
 
     // A player is given The World and has it out.
-    private static StandEntity theWorld(KingCrimsonEpitaphFixture fixture, LivingEntity bearer) {
+    static StandEntity theWorld(KingCrimsonEpitaphFixture fixture, LivingEntity bearer) {
         StandPower power = PowerClass.STAND.attachGet(bearer);
         StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("the_world"));
         fixture.helper.assertTrue(type != null && StandPowerTransitions.insert(power, new StandInstance(type)).status()
@@ -759,6 +766,77 @@ public final class KingCrimsonEpitaphWindowGameTests {
         }));
     }
 
+    // E2 and E5 for a sword that is no item on the ground, but a thing of its own
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_sword")
+    public static void aSwordThatIsNoItemOnTheGroundGoesBackToItsPlaceOnce(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-sword", 4, 24, 8);
+        window(fixture);
+        ServerPlayer enemy = player(fixture, "kc-ep-sword-him", 12.5D, 2.5D);
+        enemy.setItemInHand(InteractionHand.MAIN_HAND, fixture.antiqueSword("thrown away"));
+        Entity lay = fixture.layDown(fixture.antiqueSword("taken up"), 13.5D, 2.5D);
+        EpitaphSession[] running = new EpitaphSession[1];
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> running[0] = open(fixture, enemy)));
+        helper.runAfterDelay(PRESS_AT + 2, () -> fixture.guarded(() -> fixture.throwAwayAndTakeUp(enemy, lay)));
+        helper.runAfterDelay(PRESS_AT + 9, () -> fixture.guarded(() -> {
+            helper.assertTrue(running[0].window() != null, "Setup: the window is closed");
+            close(fixture, running[0], enemy);
+            fixture.swordsAre(enemy, List.of("thrown away"), List.of("taken up"));
+            fixture.rule(EpitaphPredictions.isForcedWalking(enemy), "pulled back, the player is not walked");
+            running[0].end(EpitaphEnd.CANCELLED);
+            fixture.finish("A sword that is no item on the ground goes back to its place once");
+        }));
+    }
+
+    // The same for creatures: one of the window, and one that has nothing to do with it
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_creature_pickup")
+    public static void whatACreaturePicksUpInAWindowIsThereOnce(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-mobpick", 4, 24, 8);
+        window(fixture);
+        ServerPlayer enemy = player(fixture, "kc-ep-mobpick-him", 12.5D, 2.5D);
+        enemy.getInventory().setItem(0, new ItemStack(Items.IRON_AXE));
+        enemy.getInventory().selected = 0;
+        Zombie hunter = fixture.hunter(EntityType.ZOMBIE, 7.5D, 6.5D);
+        Zombie stranger = fixture.mob(EntityType.ZOMBIE, 18.5D, 6.5D);
+        for (Zombie zombie : new Zombie[] {hunter, stranger}) {
+            zombie.setNoAi(true);
+            zombie.setCanPickUpLoot(true);
+        }
+        EpitaphSession[] running = new EpitaphSession[1];
+        ItemEntity[] thrown = new ItemEntity[1];
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> running[0] = open(fixture, enemy)));
+        helper.runAfterDelay(PRESS_AT + 2, () -> fixture.guarded(() -> {
+            helper.assertTrue(running[0].window().of(hunter) != null && running[0].window().of(stranger) == null,
+                    "Setup: the zombie that hunts the user has no part in the window, or the other one has");
+            // It lies at the feet of the hunter by no hand of the window; what the player throws away comes down at the stranger's.
+            ItemEntity sword = new ItemEntity(fixture.level, hunter.getX(), hunter.getY(), hunter.getZ(), new ItemStack(Items.IRON_SWORD));
+            sword.setNoPickUpDelay();
+            helper.assertTrue(fixture.level.addFreshEntity(sword), "Setup: nothing was laid down");
+            thrown[0] = drop(fixture, enemy, Items.IRON_AXE);
+            thrown[0].setPos(stranger.position());
+            thrown[0].setDeltaMovement(Vec3.ZERO);
+            thrown[0].setNoPickUpDelay();
+        }));
+        helper.runAfterDelay(PRESS_AT + 9, () -> fixture.guarded(() -> {
+            helper.assertTrue(running[0].window() != null && hunter.getMainHandItem().is(Items.IRON_SWORD)
+                            && lying(fixture, Items.IRON_SWORD) == 0,
+                    "Setup: in the window the zombie that hunts the user did not take up the sword");
+            fixture.rule(!thrown[0].isRemoved() && stranger.getMainHandItem().isEmpty(), "a zombie outside the window took up what a"
+                    + " player of it threw away");
+            close(fixture, running[0], enemy);
+            fixture.rule(hunter.getMainHandItem().isEmpty() && lying(fixture, Items.IRON_SWORD) == 1, "a zombie took up a sword in the"
+                    + " window: after the pull-back it holds " + hunter.getMainHandItem() + " and " + lying(fixture, Items.IRON_SWORD)
+                    + " lie on the ground");
+            fixture.rule(has(enemy, Items.IRON_AXE) == 1 && lying(fixture, Items.IRON_AXE) == 0, "the player threw away an axe in the"
+                    + " window: after the pull-back he has " + has(enemy, Items.IRON_AXE) + " and " + lying(fixture, Items.IRON_AXE)
+                    + " lie on the ground");
+            fixture.rule(running[0].binder().of(hunter) != null && EpitaphPredictions.isForcedWalking(enemy), "after the pull-back the"
+                    + " zombie is " + (running[0].binder().of(hunter) != null ? "" : "not ") + "on its track, and the player is "
+                    + (EpitaphPredictions.isForcedWalking(enemy) ? "" : "not ") + "walked");
+            running[0].end(EpitaphEnd.CANCELLED);
+            fixture.finish("What a creature picks up in a window is there once");
+        }));
+    }
+
     // 3.5, the wall: an arrow a participant shot is collected by him alone
     @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_arrow")
     public static void aThirdPlayerCannotCollectAMarkedArrow(GameTestHelper helper) {
@@ -790,7 +868,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
         }));
     }
 
-    private static int onFire(KingCrimsonEpitaphFixture fixture, BlockPos fire, Item item) {
+    static int onFire(KingCrimsonEpitaphFixture fixture, BlockPos fire, Item item) {
         int count = 0;
         if (fixture.level.getBlockEntity(fire) instanceof CampfireBlockEntity campfire) {
             for (ItemStack stack : campfire.getItems()) {
@@ -824,7 +902,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
             third.closeContainer();
             enemy.openMenu(chest);
             fixture.rule(enemy.containerMenu == enemy.inventoryMenu, "in the window a chest opened for a participant");
-            // What no wall shuts out is found out: he lays a piece of meat on a campfire.
+            // What no wall shuts out is written down: he lays a piece of meat on a campfire, and it goes on burning.
             enemy.connection.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND,
                     new BlockHitResult(Vec3.atCenterOf(fire), Direction.UP, fire, false), 1));
             helper.assertTrue(onFire(fixture, fire, Items.BEEF) == 1 && has(enemy, Items.BEEF) == 2, "Setup: on the campfire lie "
@@ -834,19 +912,17 @@ public final class KingCrimsonEpitaphWindowGameTests {
             EpitaphSession session = running[0];
             WindowJournal journal = session.window();
             helper.assertTrue(journal != null, "Setup: the window is closed already");
-            Vec3 stood = enemy.position();
             close(fixture, session, enemy);
-            int all = has(enemy, Items.BEEF) + onFire(fixture, fire, Items.BEEF) + lying(fixture, Items.BEEF);
-            fixture.rule(all == 3, "he had 3 pieces of meat and laid one on a campfire in the window: after the pull-back there are " + all
-                    + " (he has " + has(enemy, Items.BEEF) + ", on the fire " + onFire(fixture, fire, Items.BEEF) + ")");
+            fixture.rule(has(enemy, Items.BEEF) == 3 && onFire(fixture, fire, Items.BEEF) == 0 && lying(fixture, Items.BEEF) == 0,
+                    "he had 3 pieces of meat and laid one on a campfire in the window: after the pull-back he has "
+                            + has(enemy, Items.BEEF) + ", on the fire lie " + onFire(fixture, fire, Items.BEEF) + " and on the ground "
+                            + lying(fixture, Items.BEEF));
             WindowJournal.Participant he = journal.of(enemy);
-            fixture.rule(he != null && he.isHole() && !EpitaphPredictions.isForcedWalking(enemy)
-                    && enemy.position().distanceTo(stood) < 1.0E-9D, "the player who changed a block entity is "
-                            + (he != null && he.isHole() ? "a hole (" + he.why() + ")" : "no hole") + ", "
-                            + (EpitaphPredictions.isForcedWalking(enemy) ? "walked" : "not walked") + ", and was moved "
-                            + enemy.position().distanceTo(stood) + " blocks");
-            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "with the player a hole the prediction ended as "
-                    + session.endedAs() + ", or its user is not pulled back and walked");
+            fixture.rule(he != null && !he.isHole() && EpitaphPredictions.isForcedWalking(enemy), "the player who changed a block entity is "
+                    + (he != null && he.isHole() ? "a hole (" + he.why() + ")" : "no hole") + " and "
+                    + (EpitaphPredictions.isForcedWalking(enemy) ? "walked" : "not walked"));
+            fixture.rule(!session.ended() && !EpitaphPredictions.isForcedWalking(user), "with the player pulled back the prediction ended as "
+                    + session.endedAs() + ", or its user is walked");
             // Nothing falls out when the floor of the test is laid again.
             if (fixture.level.getBlockEntity(fire) instanceof CampfireBlockEntity campfire) {
                 campfire.getItems().clear();
@@ -1077,6 +1153,7 @@ public final class KingCrimsonEpitaphWindowGameTests {
         helper.runAfterDelay(PRESS_AT - 3, () -> fixture.guarded(() -> {
             // The first has his Stand out at the press; the second has the same Stand and keeps it in.
             stands[0] = theWorld(fixture, first);
+            stands[0].setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND));
             theWorld(fixture, second);
             StandPower power = StandPower.get(second);
             power.getPowerType().forceUnsummon(second, power);
@@ -1092,11 +1169,13 @@ public final class KingCrimsonEpitaphWindowGameTests {
         }));
         helper.runAfterDelay(PRESS_AT + 3, () -> fixture.guarded(() -> {
             StandPower his = StandPower.get(first);
-            his.getPowerType().forceUnsummon(first, his);
+            WindowJournal.bracket(first, () -> {
+                his.getPowerType().forceUnsummon(first, his);
+            }).run();
             StandPower other = StandPower.get(second);
             helper.assertTrue(stands[0].isRemoved() && his.getSummonedStandEntity() == null && other.getPowerType().summon(second, other)
-                    && other.getSummonedStandEntity() != null, "Setup: in the window the first player did not take his Stand back, or"
-                            + " the second did not call his out");
+                    && other.getSummonedStandEntity() != null && lying(fixture, Items.DIAMOND) == 1, "Setup: in the window the first player"
+                            + " did not take his Stand back, or the second did not call his out, or what the Stand held did not fall");
             stands[1] = fixture.base.track(other.getSummonedStandEntity());
         }));
         helper.runAfterDelay(PRESS_AT + 8, () -> fixture.guarded(() -> {
@@ -1109,6 +1188,10 @@ public final class KingCrimsonEpitaphWindowGameTests {
                             + " and taken back in the window is " + (again == null ? "not out" : "out under number " + again.getId() + " ("
                                     + stands[0].getId() + " at the press), " + (session.binder().of(again) != null ? "on its track"
                                             : "on no track")));
+            fixture.rule(again != null && again.getMainHandItem().is(Items.DIAMOND) && lying(fixture, Items.DIAMOND) == 0
+                    && has(first, Items.DIAMOND) == 0, "of the one diamond that it held at the press and let fall, "
+                            + lying(fixture, Items.DIAMOND) + " lie there, its user has " + has(first, Items.DIAMOND) + ", and it holds "
+                            + (again == null ? "nothing" : again.getMainHandItem()));
             fixture.rule(stands[1].isRemoved() && StandPower.get(second).getSummonedStandEntity() == null, "the Stand that was called out"
                     + " in the window is " + (stands[1].isRemoved() ? "gone" : "still there") + " and its power "
                     + (StandPower.get(second).getSummonedStandEntity() == null ? "has none out" : "has one out"));
@@ -1382,6 +1465,110 @@ public final class KingCrimsonEpitaphWindowGameTests {
                     + " prediction ended as " + session.endedAs() + ", or its user is not pulled back and walked");
             session.end(EpitaphEnd.CANCELLED);
             fixture.finish("A player who holds Requiem is never pulled back or walked");
+        }));
+    }
+
+    /** Exempt from what Epitaph of this one user pulls back, and from no other rewind. */
+    private static final Set<UUID> EXEMPT = new HashSet<>();
+    @Nullable
+    private static BlockPos exemptBlock;
+    @Nullable
+    private static UUID exemptFrom;
+
+    static {
+        TimeImmunities.registerRewindEntities(KingCrimsonAddon.id("gametest_window"), (level, id, point, rewinder) ->
+                EXEMPT.contains(id) && isEpitaphOf(exemptFrom, rewinder));
+        TimeImmunities.registerRewindBlocks(KingCrimsonAddon.id("gametest_window"), (level, pos, point, rewinder) ->
+                pos.equals(exemptBlock) && isEpitaphOf(exemptFrom, rewinder));
+    }
+
+    private static boolean isEpitaphOf(@Nullable UUID user, TimeImmunities.Rewinder rewinder) {
+        return user != null && rewinder.equals(new TimeImmunities.Rewinder(KingCrimsonAddon.id("epitaph"), user));
+    }
+
+    // What a rule of the core exempts at the press is no part of the prediction. What it exempts since is not pulled
+    // back, nor is whoever had a hand in it, and nothing is there twice
+    @GameTest(template = "empty", timeoutTicks = 200, batch = "kc_epitaph_window_rules")
+    public static void whatARuleOfTheCoreExemptsIsNotPulledBack(GameTestHelper helper) {
+        KingCrimsonEpitaphFixture fixture = new KingCrimsonEpitaphFixture(helper, "kc-ep-rule", 4, 24, 14);
+        window(fixture);
+        ServerPlayer back = player(fixture, "kc-ep-rule-back", 12.5D, 2.5D);
+        ServerPlayer apart = player(fixture, "kc-ep-rule-apart", 12.5D, 5.5D);
+        ServerPlayer late = player(fixture, "kc-ep-rule-late", 12.5D, 8.5D);
+        ServerPlayer mason = player(fixture, "kc-ep-rule-mason", 12.5D, 11.5D);
+        List<Item> held = List.of(Items.DIAMOND, Items.GOLD_INGOT, Items.EMERALD, Items.COBBLESTONE);
+        List<ServerPlayer> players = List.of(back, apart, late, mason);
+        for (int index = 0; index < players.size(); index++) {
+            players.get(index).getInventory().setItem(0, new ItemStack(held.get(index)));
+            players.get(index).getInventory().selected = 0;
+        }
+        BlockPos floor = fixture.absolute(11, 1, 11);
+        BlockPos stone = floor.above();
+        fixture.base.onClose(() -> {
+            EXEMPT.clear();
+            exemptBlock = null;
+            exemptFrom = null;
+            fixture.level.setBlockAndUpdate(stone, Blocks.AIR.defaultBlockState());
+        });
+        EpitaphSession[] running = new EpitaphSession[1];
+        Vec3[] press = new Vec3[1];
+        helper.runAfterDelay(PRESS_AT, () -> fixture.guarded(() -> {
+            press[0] = back.position();
+            exemptFrom = fixture.user.getUUID();
+            EXEMPT.add(apart.getUUID());
+            fixture.foe(back);
+            EpitaphSession session = EpitaphSessions.predict(fixture.user, List.copyOf(players), back);
+            WindowJournal journal = session == null ? null : session.window();
+            helper.assertTrue(journal != null && journal.of(back) != null && journal.of(late) != null
+                    && journal.of(mason) != null, "Setup: the press at four players opened no window with the three"
+                            + " that no rule exempts");
+            fixture.rule(journal.of(apart) == null && session.record().track(apart.getId()) == null,
+                    "a player whom a rule exempts at the press "
+                            + (journal.of(apart) != null ? "takes part in the window" : "is foreseen"));
+            session.foreseeAll();
+            running[0] = session;
+        }));
+        helper.runAfterDelay(PRESS_AT + 3, () -> fixture.guarded(() -> {
+            drop(fixture, back, Items.DIAMOND);
+            apart.connection.handlePlayerAction(new ServerboundPlayerActionPacket(
+                    ServerboundPlayerActionPacket.Action.DROP_ITEM, BlockPos.ZERO, Direction.DOWN));
+            drop(fixture, late, Items.EMERALD);
+            mason.connection.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND,
+                    new BlockHitResult(Vec3.atCenterOf(floor).add(0.0D, 0.5D, 0.0D), Direction.UP, floor, false), 1));
+            helper.assertTrue(lying(fixture, Items.GOLD_INGOT) == 1 && has(mason, Items.COBBLESTONE) == 0
+                    && fixture.level.getBlockState(stone).is(Blocks.COBBLESTONE), "Setup: "
+                            + lying(fixture, Items.GOLD_INGOT) + " gold lies there, and above the floor is "
+                            + fixture.level.getBlockState(stone));
+            players.forEach(player -> player.absMoveTo(player.getX() + 2.0D, player.getY(), player.getZ()));
+            EXEMPT.add(late.getUUID());
+            exemptBlock = stone;
+        }));
+        helper.runAfterDelay(PRESS_AT + 8, () -> fixture.guarded(() -> {
+            EpitaphSession session = running[0];
+            WindowJournal journal = session.window();
+            helper.assertTrue(journal != null, "Setup: the window is closed already");
+            List<Vec3> stood = players.stream().map(Entity::position).toList();
+            close(fixture, session, back, apart, late, mason);
+            fixture.rule(back.position().distanceTo(press[0]) < 1.0E-6D && EpitaphPredictions.isForcedWalking(back)
+                    && has(back, Items.DIAMOND) == 1 && lying(fixture, Items.DIAMOND) == 0, "whom no rule exempts is "
+                            + place(back, press[0]) + " after the pull-back, has " + has(back, Items.DIAMOND)
+                            + " diamonds, and " + lying(fixture, Items.DIAMOND) + " lie there");
+            for (int index = 1; index < players.size(); index++) {
+                ServerPlayer player = players.get(index);
+                Item item = held.get(index);
+                WindowJournal.Participant part = journal.of(player);
+                int things = lying(fixture, item)
+                        + (fixture.level.getBlockState(stone).is(Block.byItem(item)) ? 1 : 0);
+                fixture.rule((part == null ? player == apart : part.isHole())
+                        && player.position().equals(stood.get(index)) && !EpitaphPredictions.isForcedWalking(player)
+                        && has(player, item) == 0 && things == 1, player.getScoreboardName() + " is "
+                                + (part == null ? "no participant" : part.isHole() ? "a hole" : "pulled back")
+                                + ", was moved " + player.position().distanceTo(stood.get(index)) + " blocks, has "
+                                + has(player, item) + " of the one " + item + " they put out of their hand, and "
+                                + things + " are in the world");
+            }
+            session.end(EpitaphEnd.CANCELLED);
+            fixture.finish("What a rule of the core exempts is not pulled back");
         }));
     }
 

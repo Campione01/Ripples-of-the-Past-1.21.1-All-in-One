@@ -1,5 +1,8 @@
 package rotp.addons.nextalbum.state;
 
+import rotp.core.api.interplay.Elements;
+import net.minecraft.world.damagesource.DamageTypes;
+
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -488,7 +491,7 @@ public final class ResolveDowned {
         clearDowned(player, false);
         sync(player);
         award(player, glorious, lastWords);
-        player.hurt(player.damageSources().generic(), Float.MAX_VALUE);
+        Elements.hurtAs(player, DamageTypes.GENERIC, Float.MAX_VALUE, null, null);
     }
 
     private static boolean qualifiesForGloriousDeath(ServerPlayer player) {

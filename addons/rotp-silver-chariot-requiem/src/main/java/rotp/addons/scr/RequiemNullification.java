@@ -38,10 +38,13 @@ public final class RequiemNullification {
         ServerLevel level = event.getLevel();
         LivingEntity caster = event.getCaster();
         for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                target -> target != caster && !(target instanceof StandEntity) && target.isAlive())) {
-            RequiemSoulState state = SilverChariotRequiemAddon.soulState(target);
-            if (state.isActive() && !event.isCaster(state.sourceOwnerId())) {
-                RequiemSoulService.clearByNullification(target, caster, level);
+                target -> (target == event.getTarget() || target != caster)
+                        && !(target instanceof StandEntity) && target.isAlive())) {
+            if (target.hasData(SilverChariotRequiemAddon.SOUL_STATE)) {
+                RequiemSoulState state = SilverChariotRequiemAddon.soulState(target);
+                if (state.isActive() && !event.isCaster(state.sourceOwnerId())) {
+                    RequiemSoulService.clearByNullification(target, caster, level);
+                }
             }
             if (target.hasEffect(SilverChariotRequiemAddon.CHARIOT_VIRUS_EFFECT)) {
                 removingVirus = true;

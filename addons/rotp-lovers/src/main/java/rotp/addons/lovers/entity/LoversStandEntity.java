@@ -78,6 +78,12 @@ public final class LoversStandEntity extends StandEntity {
         entityData.set(LINK_GENERATION, Optional.empty());
     }
 
+    // too small to be drawn: a thing handed over would hang in the air
+    @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
     @Override
     public void setUserAndPower(LivingEntity user, StandPower power) {
         super.setUserAndPower(user, power);

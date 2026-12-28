@@ -6,6 +6,12 @@ import net.neoforged.neoforge.common.util.INBTSerializable;
 
 public final class EmperorModeState
         implements INBTSerializable<CompoundTag> {
+    private final GuidedBulletEffect flight = new GuidedBulletEffect();
+
+    public GuidedBulletEffect flight() {
+        return flight;
+    }
+
     private EmperorMode mode = EmperorMode.NONE;
 
     public EmperorMode mode() {

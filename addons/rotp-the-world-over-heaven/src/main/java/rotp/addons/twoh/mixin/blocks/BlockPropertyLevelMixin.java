@@ -1,6 +1,7 @@
 package rotp.addons.twoh.mixin.blocks;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -8,10 +9,12 @@ import net.minecraft.world.level.block.AbstractCandleBlock;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import rotp.addons.twoh.overwrite.block.BlockOverwrites;
 
@@ -37,6 +40,16 @@ abstract class BlockPropertyLevelMixin {
                 && next.getValue(BlockStateProperties.LIT);
         if ((next.is(BlockTags.FIRE) || lit) && BlockOverwrites.fireproof(level, pos)) {
             cir.setReturnValue(false);
+        }
+    }
+
+    @Inject(method = "markAndNotifyBlock", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;onBlockStateChange("
+            + "Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;"
+            + "Lnet/minecraft/world/level/block/state/BlockState;)V"))
+    private void twoh$keepLook(BlockPos pos, @Nullable LevelChunk chunk, BlockState old, BlockState now, int flags, int depth,
+            CallbackInfo ci) {
+        if ((Object) this instanceof ServerLevel level) {
+            BlockOverwrites.blockTurned(level, pos, old, now);
         }
     }
 }

@@ -1,0 +1,20 @@
+{
+  "entity.rotp_tl.the_lock": "The Lock",
+  "stand.rotp_tl.the_lock": "The Lock",
+  "item.rotp_tl.the_lock": "The Lock",
+  "effect.rotp_tl.lock_effect": "The Lock",
+  "action.rotp_tl.the_lock_set_lock": "Poner candado",
+  "action.rotp_tl.the_lock_remove_lock": "Quitar candado",
+  "action.rotp_tl.the_lock_check_target": "Comprobar objetivo",
+  "rotp_tl.ability.the_lock_set_lock": "Poner candado",
+  "rotp_tl.ability.the_lock_remove_lock": "Quitar candado",
+  "rotp_tl.ability.the_lock_check_target": "Comprobar objetivo",
+  "rotp_tl.message.no_target": "Ningún objetivo al alcance",
+  "rotp_tl.message.target_locked": "Ya tiene un candado puesto",
+  "rotp_tl.message.no_locked_target": "Nadie cerca tiene un candado puesto",
+  "rotp_tl.message.player_target_required": "Solo se puede comprobar a jugadores",
+  "rotp_tl.message.valuable_slots": "%1$s lleva %2$s pilas de objetos valiosos",
+  "jojo.message.action_condition.the_lock_not_summoned": "Invoca a The Lock primero",
+  "death.attack.self.harm.lock": "%1$s murió a manos de %1$s",
+  "death.attack.self.harm.lock.item": "%1$s fue asesinado por %1$s usando %3$s"
+}

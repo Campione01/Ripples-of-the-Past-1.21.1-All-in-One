@@ -1,0 +1,23 @@
+{
+  "rotp_the_hand.ability.punch": "Удар",
+  "rotp_the_hand.ability.barrage": "Шквал ударов",
+  "rotp_the_hand.ability.heavy_punch": "Тяжёлый удар",
+  "rotp_the_hand.ability.heavy_charged": "Заряженный тяжёлый удар",
+  "rotp_the_hand.ability.kick": "Удар ногой",
+  "rotp_the_hand.ability.guard": "Блокирование",
+  "rotp_the_hand.ability.the_hand_erase": "Стирание",
+  "rotp_the_hand.ability.the_hand_erasure_barrage": "Шквал стираний",
+  "rotp_the_hand.ability.the_hand_erase_item": "Стереть предмет",
+  "rotp_the_hand.subtitle.the_hand_summon": "The Hand появляется",
+  "rotp_the_hand.subtitle.the_hand_punch_light": "The Hand бьёт",
+  "rotp_the_hand.subtitle.the_hand_punch_heavy": "The Hand наносит тяжёлый удар",
+  "rotp_the_hand.subtitle.the_hand_kick_heavy": "The Hand пинает",
+  "rotp_the_hand.subtitle.erasure": "Пространство стёрто",
+  "effect.rotp_the_hand.erased": "Стёртое здоровье",
+  "rotp_the_hand.config.percent_damage": "Процентный урон",
+  "jojo.message.action_condition.not_possible_erase_article": "Невозможно стереть этот предмет",
+  "rotp_the_hand.configuration.title": "Настройки The Hand",
+  "rotp_the_hand.configuration.section.rotp.the.hand.common.toml": "Общие настройки The Hand",
+  "rotp_the_hand.configuration.section.rotp.the.hand.common.toml.title": "Общая конфигурация The Hand",
+  "rotp_the_hand.config.percent_damage.tooltip": "Использовать прежний урон от макс. здоровья цели с учётом размера для «Стирания» и «Шквала стираний»."
+}

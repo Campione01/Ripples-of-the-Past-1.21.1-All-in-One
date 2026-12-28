@@ -4,6 +4,8 @@ import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
 import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.history.SilentBlocks;
+import rotp.core.api.loot.LootChanceSettings;
 import rotp.core.core.JojoRegistries;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.AbilityType;
@@ -29,7 +31,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
@@ -106,7 +110,7 @@ public final class MandomAddon {
             MANDOM = STAND_TYPES.register(
                     "mandom", MandomAddon::createStand);
 
-    public MandomAddon(IEventBus modEventBus) {
+    public MandomAddon(IEventBus modEventBus, ModContainer container) {
         if (!RotpAddonApi.supportsAbi(REQUIRED_CORE_ABI)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi.FEATURE_STAND_VISUAL_CONTEXT_V1)
@@ -115,11 +119,17 @@ public final class MandomAddon {
                                 .FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi
-                                .FEATURE_ADDON_POST_EFFECT_LIFECYCLE_V1)) {
+                                .FEATURE_ADDON_POST_EFFECT_LIFECYCLE_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi
+                                .FEATURE_LOOT_CHANCE_SETTINGS_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi.FEATURE_WORLD_COPIES_V1)) {
             throw new IllegalStateException(
                     "RotP Mandom requires addon ABI 1 and the "
-                            + "Stand visual, namespaced ability, and "
-                            + "addon post-effect features.");
+                            + "Stand visual, namespaced ability, "
+                            + "addon post-effect, loot chance "
+                            + "settings, and world copy features.");
         }
 
         ABILITY_TYPES.register(modEventBus);
@@ -127,7 +137,11 @@ public final class MandomAddon {
         SOUND_EVENTS.register(modEventBus);
         ITEMS.register(modEventBus);
         STAND_TYPES.register(modEventBus);
+        container.registerConfig(ModConfig.Type.COMMON, MandomConfig.SPEC);
+        LootChanceSettings.register(id("pillager_op"), MandomConfig.OUTPOST_CLOCK_CHANCE, 100);
         MandomRewindService.registerWorldEffects();
+        // Other rewinds write blocks past the hook in Level.setBlock.
+        SilentBlocks.listen(id("block_journal"), MandomRewindService::recordBlockInteraction);
         modEventBus.addListener(MandomEvents::registerAttributes);
         modEventBus.addListener(MandomEvents::buildCreativeTab);
         modEventBus.addListener(RewindEffectPayload::register);

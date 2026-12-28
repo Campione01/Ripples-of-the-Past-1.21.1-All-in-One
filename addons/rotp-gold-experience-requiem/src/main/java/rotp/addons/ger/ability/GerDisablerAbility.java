@@ -1,5 +1,6 @@
 package rotp.addons.ger.ability;
 
+import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -110,14 +111,16 @@ public final class GerDisablerAbility extends StandEntityAbility {
                     GoldExperienceRequiemAddon.id("disabler"));
 
             // The owner, 2026-11-08: never the user's own power; the
-            // lifeforms he created stay affected.
+            // lifeforms he created stay affected. R775: nor that of a Stand
+            // user who has the whole Saint's Corpse.
             serverLevel.getEntitiesOfClass(
                             LivingEntity.class,
                             new AABB(centre, centre).inflate(
                                     LEGACY_RADIUS),
                             target -> target != owner
                                     && target != stand
-                                    && target.isAlive())
+                                    && target.isAlive()
+                                    && !SaintCorpseHolders.isStandUserWithAll(target))
                     .forEach(target ->
                             GoldExperienceRequiemAddon
                                     .livingState(target)

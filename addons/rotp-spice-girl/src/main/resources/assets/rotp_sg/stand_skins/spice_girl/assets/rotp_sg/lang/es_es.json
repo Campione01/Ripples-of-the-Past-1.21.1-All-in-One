@@ -1,0 +1,22 @@
+{
+  "rotp_sg.ability.punch": "Puñetazo",
+  "rotp_sg.ability.barrage": "Bombardeo de puñetazos",
+  "rotp_sg.ability.heavy_punch": "Golpe fuerte",
+  "rotp_sg.ability.heavy_charged": "Golpe fuerte cargado",
+  "rotp_sg.ability.finisher_punch": "Puñetazo final",
+  "rotp_sg.ability.guard": "Guardia",
+  "rotp_sg.ability.grab": "Agarre",
+  "rotp_sg.ability.grab_throw": "Lanzar",
+  "rotp_sg.ability.grab_release": "Soltar",
+  "rotp_sg.ability.grab_punch": "Puñetazo en agarre",
+  "rotp_sg.ability.grab_barrage": "Ráfaga en agarre",
+  "rotp_sg.ability.grab_heavy_punch": "Golpe fuerte en agarre",
+  "rotp_sg.ability.soften_target": "Hacer elástico",
+  "rotp_sg.ability.soften_self": "Hacerse elástico",
+  "rotp_sg.ability.elastic_lift": "Hacer rebotar",
+  "rotp_sg.ability.elastic_leap": "Rebotar hacia arriba",
+  "rotp_sg.ability.soften_area": "Hacer bloques elásticos",
+  "rotp_sg.ability.wall_climb": "Trepar por la pared",
+  "effect.rotp_sg.bounce": "Rebotante",
+  "rotp_sg.subtitle.trish_arividerchi": "Trish se despide"
+}

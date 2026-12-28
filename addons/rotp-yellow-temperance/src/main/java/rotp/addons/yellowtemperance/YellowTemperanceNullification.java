@@ -1,6 +1,7 @@
 package rotp.addons.yellowtemperance;
 
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
 
 import rotp.addons.yellowtemperance.disguise.YellowTemperanceDisguiseState;
 import rotp.addons.yellowtemperance.effect.ErosionService;
@@ -28,9 +29,11 @@ public final class YellowTemperanceNullification {
     public static void onOthers(StandNullificationEvent.Others event) {
         ServerLevel level = event.getLevel();
         for (LivingEntity eroded : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
-                living -> living.isAlive() && !event.isCaster(living) && living.hasEffect(YellowTemperanceAddon.EROSION)
-                        && !ErosionService.isOwnedBy(living, event.getCaster()))) {
-            ErosionService.remove(eroded);
+                living -> living.isAlive() && (living == event.getTarget() || !event.isCaster(living))
+                        && living.hasEffect(YellowTemperanceAddon.EROSION))) {
+            var owner = StandStatusOrigins.keepProtected(eroded, YellowTemperanceAddon.EROSION, event::isProtectedOwner);
+            if (owner != null) eroded.getPersistentData().putUUID(ErosionService.CASTER_KEY, owner);
+            else if (!event.isCaster(ErosionService.casterId(eroded))) ErosionService.remove(eroded);
         }
         for (LivingEntity user : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
                 living -> living.isAlive() && !event.isCastersOwn(living)

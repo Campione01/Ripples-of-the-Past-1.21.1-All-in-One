@@ -1,0 +1,19 @@
+{
+  "item.rotp_mds.memory_disc": "Erinnerungs-Disc: %1$s",
+  "item.rotp_mds.memory_remover": "Erinnerung entfernen",
+  "item.rotp_mds.memory_remover_one_time": "Erinnerung entfernen (einmalig)",
+  "item.rotp_mds.memory_eject": "Erinnerung auswerfen",
+  "item.rotp_mds.memory_eject_one_time": "Erinnerung auswerfen (einmalig)",
+  "item.rotp_mds.empty_memory_disc": "Leere Erinnerungs-Disc",
+  "item.rotp_mds.empty_memory_disc.tooltip": "Leer",
+  "item.rotp_mds.invalid_memory_disc": "Ungültige Erinnerungs-Disc",
+  "item.rotp_mds.invalid_memory_disc.tooltip": "Die Kraft auf dieser Disc existiert nicht mehr",
+  "item.rotp_mds.transition.not_server": "Kräfte lassen sich gerade nicht wechseln",
+  "item.rotp_mds.transition.invalid_target": "Kein Ziel zum Einsetzen",
+  "item.rotp_mds.transition.power_unavailable": "Diese Kreatur kann diese Kraft nicht halten",
+  "item.rotp_mds.transition.invalid_disc": "Das ist keine gültige Erinnerungs-Disc",
+  "item.rotp_mds.transition.invalid_power_id": "Die Kraft auf dieser Disc existiert nicht mehr",
+  "item.rotp_mds.transition.no_active_power": "Keine Kraft zum Entfernen",
+  "item.rotp_mds.transition.rejected": "Kraft konnte nicht gewechselt werden",
+  "item.jojo.creative_only_tooltip": "Nur im Kreativmodus"
+}

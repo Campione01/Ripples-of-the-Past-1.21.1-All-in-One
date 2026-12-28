@@ -5,10 +5,9 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.AbilityIconCanvas;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
-import rotp.core.client.standskin.StandSkin;
-import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.core.JojoRegistries;
 import rotp.core.mechanics.standdisc.StandDiscItem;
 import rotp.core.powersystem.Power;
@@ -23,8 +22,6 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.target.ActionTarget;
 
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -375,14 +372,11 @@ public final class DebugStandAbilities {
         @Override
         public ResourceLocation getSpriteId(Power<?> context) {
             List<Ability> abilities = randomSpriteChoices;
-            if (!abilities.isEmpty()) {
+            // some moves choose their icon by what their user does
+            if (!abilities.isEmpty() && context != null && context.getUser() != null) {
                 int index = (int) ((System.currentTimeMillis() / 1000L)
                         % abilities.size());
-                try {
-                    return abilities.get(index).getSpriteId(context);
-                }
-                catch (RuntimeException ignored) {
-                }
+                return abilities.get(index).getSpriteId(context);
             }
             return fallbackSprite();
         }
@@ -418,39 +412,17 @@ public final class DebugStandAbilities {
         }
 
         @Override
-        public void renderAbilityIcon(
+        public void drawAbilityIcon(
                 Power<?> context,
-                GuiGraphics guiGraphics,
-                TextureAtlasSprite fallback,
-                float x,
-                float y,
-                int color) {
+                AbilityIconCanvas canvas) {
             StandPower targetPower =
                     StandPower.get(aimedLiving(context));
             StandInstance stand = targetPower != null
                     ? targetPower.getStandInstance().orElse(null)
                     : null;
-            StandSkin skin = stand != null
-                    && StandSkinsLoader.getInstance() != null
-                    ? StandSkinsLoader.getInstance().getSkin(stand)
-                    : null;
-            if (skin != null) {
-                skin.getStandIcon().render(
-                        guiGraphics.pose(),
-                        x,
-                        y,
-                        16.0F,
-                        16.0F,
-                        color);
-                return;
+            if (stand == null || !canvas.stand(stand)) {
+                super.drawAbilityIcon(context, canvas);
             }
-            super.renderAbilityIcon(
-                    context,
-                    guiGraphics,
-                    fallback,
-                    x,
-                    y,
-                    color);
         }
 
         @Override

@@ -3,8 +3,24 @@
   "stand.rotp_mandom.mandom": "Mandom",
 
   "action.rotp_mandom.time_rewind": "Отмотка Времени",
+  "rotp_mandom.hud_layout.element.rewind_watch": "Часы перемотки",
 
   "tooltip.rotp_mandom.ringo_clock": "Только %s секунд. Ни секундой больше, ни секундой меньше. Ровно %s секунд.",
+  "message.rotp_mandom.rewind.history_not_ready": "Прошло слишком мало времени",
+  "message.rotp_mandom.rewind.wrong_dimension": "Не в том же измерении",
+  "message.rotp_mandom.rewind.unloaded_target": "Слишком далеко",
+  "message.rotp_mandom.rewind.unsafe_history": "Слишком многое изменилось",
+  "message.rotp_mandom.rewind.commit_failed": "Перемотка не удалась",
+  "rotp_mandom.stand_skins.purple": "Mandom Фиолетовый",
+  "rotp_mandom.stand_skins.gray": "Mandom Серый",
+  "rotp_mandom.stand_skins.acid": "Mandom Кислотный",
+  "rotp_mandom.stand_skins.shadow": "Mandom Теневой",
+  "rotp_mandom.subtitle.summon": "Ринго кричит",
+  "rotp_mandom.subtitle.stand_summon": "Mandom появляется",
+  "rotp_mandom.subtitle.stand_unsummon": "Mandom исчезает",
+  "rotp_mandom.ability.time_rewind": "Отмотка Времени",
   "item.rotp_mandom.ringo_clock.reference_quote": "Мир настоящих мужчин.",
-  "item.rotp_mandom.ringo_clock": "Часы Ринго"
+  "item.rotp_mandom.ringo_clock": "Часы Ринго",
+  "rotp_mandom.configuration.outpostClockChance": "Часы Ринго в аванпостах разбойников (%)",
+  "rotp_mandom.configuration.outpostClockChance.tooltip": "Шанс на сундук."
 }

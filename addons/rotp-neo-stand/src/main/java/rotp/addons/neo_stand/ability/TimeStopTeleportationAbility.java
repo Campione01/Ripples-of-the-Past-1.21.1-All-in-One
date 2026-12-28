@@ -9,7 +9,9 @@ import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.event.ModEventHooks;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSoundEvents;
@@ -36,6 +38,7 @@ import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -83,7 +86,7 @@ public final class TimeStopTeleportationAbility
             // without a line of sight) and checkStandTarget (canAttack)
             if (!ActionTargetRange.isEntityWithinRange(
                     ActionTargetRange.standPerformer(user), living,
-                    HISTORY_DISTANCE * HISTORY_DISTANCE)) {
+                    Mth.square(aimRange(user)))) {
                 return ConditionCheck.createNegative("target_too_far");
             }
             StandPower power = StandPower.get(user);
@@ -124,10 +127,14 @@ public final class TimeStopTeleportationAbility
         return targetInSight(user);
     }
 
+    private static double aimRange(LivingEntity user) {
+        return HISTORY_DISTANCE * StandUserSize.stand(user).rangeScale();
+    }
+
     private static ActionTarget targetInSight(LivingEntity user) {
         StandPower power = StandPower.get(user);
         Entity ownStand = power != null ? power.getSummonedStandEntity() : null;
-        var targets = HitResultUtil.clipMultipleEntities(user, HISTORY_DISTANCE,
+        var targets = HitResultUtil.clipMultipleEntities(user, aimRange(user),
                 entity -> entity instanceof LivingEntity && entity != user && entity != ownStand,
                 0.0D, 8.0D);
         return targets.isEmpty() ? ActionTarget.EMPTY : targets.getFirst();
@@ -156,7 +163,7 @@ public final class TimeStopTeleportationAbility
                 && standEntity.canAttack(living)
                 && ActionTargetRange.isEntityWithinRange(
                         standEntity, living,
-                        HISTORY_DISTANCE * HISTORY_DISTANCE);
+                        Mth.square(aimRange(standEntity)));
     }
 
     public static boolean protects(Entity entity) {
@@ -164,9 +171,27 @@ public final class TimeStopTeleportationAbility
                 !action.closed && (action.user == entity || action.stand == entity));
     }
 
+    /** Whether this body cannot be hurt only because the transport made it so. */
+    public static boolean madeInvulnerable(LivingEntity body) {
+        return body.isInvulnerable() && !body.isRemoved() && ACTIVE.values().stream().anyMatch(action ->
+                !action.closed && action.immunityInstalled
+                        && (action.user == body && !action.userWasInvulnerable
+                                || action.stand == body && !action.standWasInvulnerable));
+    }
+
     public static void cancelFor(Entity entity) {
         for (TeleportAction action : new ArrayList<>(ACTIVE.values())) {
             if (action.user == entity || action.stand == entity || action.target == entity) {
+                action.finish(true);
+            }
+        }
+    }
+
+    public static void interruptTransport(TimeStopLifecycleEvent.Added event) {
+        if (!event.getInstance().absolute()) return;
+        // An early end can leave the transport running without its own stop.
+        for (TeleportAction action : new ArrayList<>(ACTIVE.values())) {
+            if (action.world == event.getLevel() && TimeStopRestrictions.isHeldByAbsoluteStop(action.user)) {
                 action.finish(true);
             }
         }
@@ -280,7 +305,7 @@ public final class TimeStopTeleportationAbility
                     TimeStopLearning.getTimeStopStaminaCostTick(power)).withStandSkin(power);
             TimeStopLifecycleEvent.PreStart event =
                     ModEventHooks.onTimeStopPreStart(serverLevel, instance);
-            if (event.isCanceled()) {
+            if (event.isCanceled() || TimeStopRestrictions.isHeldByAbsoluteStop(user)) {
                 startRecovery();
                 return;
             }
@@ -386,7 +411,8 @@ public final class TimeStopTeleportationAbility
             }
             closed = true;
             ACTIVE.remove(user.getUUID(), this);
-            if (userStart != null && user.isAlive() && !user.isRemoved() && user.level() == world) {
+            if (userStart != null && user.isAlive() && !user.isRemoved() && user.level() == world
+                    && !TimeStopRestrictions.isHeldByAbsoluteStop(user)) {
                 teleport(user, userStart);
                 playBlink(world, userStart);
             }

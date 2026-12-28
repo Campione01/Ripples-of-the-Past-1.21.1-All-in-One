@@ -6,6 +6,9 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.interplay.HeatSeekingGoal;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.EntityWithStandSkin;
 import rotp.core.init.ModEntityDataSerializers;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -137,6 +140,10 @@ public final class SheerHeartAttackEntity extends Monster
                         this, Player.class, 8.0F));
         goalSelector.addGoal(
                 7, new RandomLookAroundGoal(this));
+        HeatSeekingGoal heat = new HeatSeekingGoal(this, () -> postExplosionIdleTicks() > 0);
+        targetSelector.addGoal(0, heat);
+        goalSelector.addGoal(0, heat.approach(SWELL_START_DISTANCE_SQR, SWELL_KEEP_DISTANCE_SQR,
+                direction -> swellDir = direction));
         // 1.16 SheerHeart target selectors, same classes and priorities
         targetSelector.addGoal(
                 1,
@@ -347,13 +354,15 @@ public final class SheerHeartAttackEntity extends Monster
             return;
         }
         // 1.16 explodeCreeper: the owner's blast, or the bomb's own without him
-        level().explode(
-                owner != null ? owner : this,
-                getX(),
-                getY(),
-                getZ(),
-                EXPLOSION_RADIUS,
-                explosionInteraction());
+        StandBlockBreaking.blast(owner, () -> {
+            level().explode(
+                    owner != null ? owner : this,
+                    getX(),
+                    getY(),
+                    getZ(),
+                    StandUserSize.stand(owner).moveSizeScale() * EXPLOSION_RADIUS,
+                    explosionInteraction());
+        });
         entityData.set(SWELL, SWELL_TICKS);
         entityData.set(RETAINED_SWELL, true);
         entityData.set(

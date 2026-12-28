@@ -11,7 +11,6 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
-import rotp.core.util.functions.JojoModUtil;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 
 import rotp.addons.metallica.MetallicaAddon;
@@ -97,9 +96,7 @@ public final class MetallicaInvisibilityAbility
                 return;
             }
             if (!MetallicaAddon.invisibility(user).active()) {
-                JojoModUtil.sayVoiceLine(
-                        user,
-                        MetallicaAddon.USER_INVISIBILITY);
+                playStandSound(MetallicaAddon.USER_INVISIBILITY.get());
                 playStandSound(MetallicaAddon.INVISIBILITY_ON.get());
             } else {
                 playStandSound(MetallicaAddon.INVISIBILITY_OFF.get());

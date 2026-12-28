@@ -3,7 +3,6 @@ package rotp.addons.wonderofu.client;
 import java.util.OptionalInt;
 
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
-import rotp.core.client.entityrender.stand.StandEntityRenderer;
 import rotp.core.powersystem.standpower.StandPower;
 
 import rotp.addons.wonderofu.WonderOfUAddon;
@@ -57,7 +56,7 @@ public final class WonderOfUClientEvents {
                 });
         event.registerEntityRenderer(
                 WonderOfUAddon.WONDER_OF_YOU_ENTITY.get(),
-                StandEntityRenderer::new);
+                WonderOfUStandRenderer::new);
         event.registerEntityRenderer(
                 WonderOfUAddon.CAR_CALAMITY_ENTITY.get(),
                 CarCalamityRenderer::new);

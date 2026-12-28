@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-weather-report`, mod id `rotp_wr`, version `1.4.1-port.35`.
+- Module: `rotp-weather-report`, mod id `rotp_wr`, version `1.4.1-port.36`.
 - Original 1.16.5 add-on: `RotP-天气预报-1.4.1.jar` (RotP Weather Report, mod id `rotp_wr`), by HK47bot, StandoByte; declared license: GNU GPL v3.0; SHA-256 `88F5A79BDDB3562E3C5528BD3167AA777B55A64059AF182C4C25D8F17EDFF3BE`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-11); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -55,8 +55,9 @@ effect `rotp_wr:bleeding` is also active with its original color, cadence,
 armor-bypassing damage, and staged-puddle production. The four spike-model
 parent references remain repaired to their matching namespaced puddle models.
 
-The canonical 256x256 Stand and glow PNGs are retained byte for byte and
-without scaling. The converted model retains its authored 128x128 UV canvas,
+The canonical 256x256 Stand PNG is retained byte for byte and
+without scaling. Its glow PNG is fully transparent and is not shipped (R775):
+the core skips a missing glow, which draws the same nothing. The converted model retains its authored 128x128 UV canvas,
 42 bones, 62 cubes, and all 14 animation clips.
 `migration/manifests/art-evidence.json` pins deterministic four-view,
 UV/material, and fixed-action evidence. The earlier runtime-capture status is

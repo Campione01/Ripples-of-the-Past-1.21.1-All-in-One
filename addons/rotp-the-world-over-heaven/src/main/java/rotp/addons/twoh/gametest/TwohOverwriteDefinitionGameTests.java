@@ -66,12 +66,15 @@ public final class TwohOverwriteDefinitionGameTests {
             "attr/fall_damage_multiplier", "attr/flying_speed", "attr/follow_range", "attr/luck", "attr/max_absorption",
             "attr/mining_efficiency", "attr/movement_efficiency", "attr/oxygen_bonus", "attr/sneaking_speed",
             "attr/spawn_reinforcements", "attr/submerged_mining_speed", "attr/sweeping_damage_ratio", "attr/water_movement_efficiency",
-            "infuse", "attr_percent", "attr_toggle", "growth");
+            "infuse", "attr_percent", "attr_toggle", "flight", "growth");
     private static final Set<String> LIMITS_WAVE_TWO = Set.of("pos_pull", "pos_banish", "pos_recall", "pos_anchor", "pos_rewind", "pos_momentum",
             "block_harden", "block_fireproof", "block_no_fall", "block_stasis", "block_lock",
+            "block_open", "block_lit", "block_ripe", "block_hatch", "block_full", "block_count", "block_facing", "block_power",
+            "block_wet", "block_half",
             "proj_redirect", "proj_stasis", "negate_attacks", "seal_ability", "erase", "fist_erase", "form",
             "item_repair", "item_uncurse", "item_unbreakable", "item_durability", "item_aura", "item_meal",
-            "item_never_consumed", "item_enchant", "time_flow");
+            "item_never_consumed", "item_enchant", "cell_take", "cell_put", "time_flow", "past", "past_life", "relation",
+            "area_note", "area_rewind", "area_return");
 
     private TwohOverwriteDefinitionGameTests() {}
 
@@ -121,10 +124,20 @@ public final class TwohOverwriteDefinitionGameTests {
         helper.assertTrue(TwohConfig.ALLOW_STAND_OVERWRITE.getDefault(), "Stand overwrites should be enabled by default");
         verifyWorldEffectDefinitions(helper);
         helper.assertTrue(loaded.tuning().equals(OverwriteTuning.DEFAULT), "Built-in tuning and shipped tuning differ");
+        var earlierPack = OverwriteTuning.fromJson(JsonParser.parseString(
+                "{\"charge\": {\"base_ticks\": 30}, \"world\": {\"realm_charge_ticks\": 50},"
+                        + " \"income\": {\"reduced_factor\": 0.5, \"other_floor\": 3}}").getAsJsonObject());
+        helper.assertValueEqual(earlierPack.income().otherFloor(), 3L, "A pack that still has retired fields");
         for (var definition : loaded.operations()) {
-            int expectedWave = fourthWave.contains(definition.id()) ? 4
-                    : expectedSecondWave.contains(definition.id().getPath()) ? 2 : 1;
-            helper.assertTrue(definition.enabled() && definition.wave() == expectedWave, "Unexpected definition: " + definition.id());
+            if (TheWorldOverHeavenAddon.MOD_ID.equals(definition.id().getNamespace())) {
+                int expectedWave = fourthWave.contains(definition.id()) ? 4
+                        : expectedSecondWave.contains(definition.id().getPath()) ? 2 : 1;
+                helper.assertTrue(definition.enabled() && definition.wave() == expectedWave,
+                        "Unexpected built-in definition: " + definition.id());
+            } else if (definition.handler() == Handler.EXTERNAL) {
+                helper.assertTrue(definition.enabled() && definition.wave() == 2 && loaded.binding(definition.id()) != null,
+                        "Unexpected external definition: " + definition.id());
+            }
             String previewOption = switch (definition.handler()) {
                 case SEAL_ABILITY -> "rotp_twoh:test/ability";
                 case ITEM_ENCHANT -> "minecraft:sharpness";
@@ -157,18 +170,14 @@ public final class TwohOverwriteDefinitionGameTests {
     public static void shippedAmountRangesUsePlayableLimits(GameTestHelper helper) {
         assertRange(helper, "set_fire", 0, 60, 1, 5);
         assertRange(helper, "set_freeze", 0, 60, 1, 5);
-        assertRange(helper, "set_health", 0, 1_000_000, 0.5, 20);
+        assertRange(helper, "set_health", 0, 1_000_000, 1, 20);
+        assertRange(helper, "set_saturation", 0, 20, 1, 5);
         assertRange(helper, "set_absorption", 0, 20, 1, 4);
         assertRange(helper, "set_air", 0, 300, 20, 300);
         assertRange(helper, "set_xp", -30, 30, 1, 1);
         assertRange(helper, "attr_set", -1024, 1024, 0.1, 20);
         assertRange(helper, "stand_awakening", 0, 100, 1, 0);
         assertRange(helper, "item_durability", 0, 1000, 1, 0);
-        var fire = operation("set_fire");
-        var cost = new OverwriteCost(OverwriteDefinitions.current().tuning());
-        double mass = cost.livingFactor(LivingKind.OTHER, 100, false);
-        helper.assertValueEqual(cost.price(fire.baseCost(), 5, mass, 1, false, 1, 1).souls(), 4L,
-                "Five seconds of fire on an iron golem");
         helper.assertValueEqual(operation("block_lock").baseCost(), 80.0, "Block locking base price");
         helper.assertValueEqual(TwohConfig.OVERWRITE_OBJECT_REACH.getDefault(), 4.5, "Default overwrite object reach");
         helper.succeed();
@@ -213,7 +222,7 @@ public final class TwohOverwriteDefinitionGameTests {
         var higher = new HashMap<ResourceLocation, String>();
         higher.put(file("harm"), "{\"enabled\":false}");
         higher.put(file("price"), higherCost.toString());
-        higher.put(TUNING, "{\"charge\":{\"max_ticks\":1}}");
+        higher.put(TUNING, "{\"block\":{\"hardness_max\":0.1}}");
         invalid(higher, "bad_handler", harm, json -> json.addProperty("handler", "arbitrary_handler"));
         invalid(higher, "bad_kind", harm, json -> json.addProperty("kind", "toggle"));
         invalid(higher, "bad_target", harm, json -> json.getAsJsonArray("targets").set(0, new JsonPrimitive("vehicle")));
@@ -241,14 +250,14 @@ public final class TwohOverwriteDefinitionGameTests {
         var unreleasedHarm = harm.deepCopy();
         unreleasedHarm.addProperty("wave", 4);
         var lower = Map.of(file("harm"), harm.toString(), file("price"), harm.toString(),
-                file("unreleased_harm"), unreleasedHarm.toString(), TUNING, "{\"charge\":{\"base_ticks\":22}}");
+                file("unreleased_harm"), unreleasedHarm.toString(), TUNING, "{\"restore\":{\"own_minimum\":22}}");
 
         List<String> errors = new ArrayList<>();
         OverwriteDefinitions.Snapshot initial;
         try (var manager = new MultiPackResourceManager(PackType.SERVER_DATA, List.of(new MemoryPack("lower", lower)))) {
             initial = OverwriteDefinitions.read(manager, OverwriteTuning.DEFAULT, errors::add);
         }
-        helper.assertTrue(errors.isEmpty() && initial.tuning().charge().baseTicks() == 22,
+        helper.assertTrue(errors.isEmpty() && initial.tuning().restore().ownMinimum() == 22,
                 "Valid tuning override failed to load: " + errors);
         helper.assertTrue(initial.operation(id("unreleased_harm")) == null,
                 "A valid wave-four definition outside the active handler list should be skipped");
@@ -309,8 +318,8 @@ public final class TwohOverwriteDefinitionGameTests {
                 new Facts(Target.DEAD, false, false, true, Code.OFFLINE), Rules.DEFAULT) == Code.OFFLINE,
                 "Dead-row eligibility should preserve the offline reason");
 
-        var cap = new Facts(Target.MOB, false, false, true, Code.OK, true, true,
-                Set.of(speed.id()), Set.of(speed.id()));
+        var written = Set.of(OverwriteAvailability.attributesKey(speed.attributes()));
+        var cap = new Facts(Target.MOB, false, false, true, Code.OK, true, true, written, written);
         helper.assertTrue(OverwriteAvailability.check(speed, cap, Rules.DEFAULT, 30, "") == Code.OK,
                 "Rewriting the caster's own record should reuse the existing slots");
         helper.assertTrue(OverwriteAvailability.check(operation("will_stop"), cap, Rules.DEFAULT) == Code.LIMIT_REACHED,
@@ -323,13 +332,15 @@ public final class TwohOverwriteDefinitionGameTests {
                 && field.acceptsParameters(16, "", "") && !field.acceptsParameters(12, "", ""),
                 "Negate field must expose only its configured radii");
         helper.assertTrue(operation("erase").realmPrice() == RealmPrice.NONE
-                && speed.realmPrice() == RealmPrice.BOUND && harm.realmPrice() == RealmPrice.EVENT,
+                && speed.realmPrice() == RealmPrice.BOUND && harm.realmPrice() == RealmPrice.NONE
+                && operation("infuse").realmPrice() == RealmPrice.NONE && operation("heal").realmPrice() == RealmPrice.EVENT
+                && operation("item_repair").realmPrice() == RealmPrice.EVENT && operation("item_uncurse").realmPrice() == RealmPrice.EVENT,
                 "Wrong realm price policies in the common catalogue");
         helper.succeed();
     }
 
     private static Rules rules(Set<String> disabled, boolean allowItems) {
-        return new Rules(true, disabled, Set.of(), true, true, true, false, true, true, allowItems, true, true, true, 0);
+        return new Rules(true, disabled, Set.of(), true, true, true, false, true, true, true, allowItems, true, true, true, 0, 600);
     }
 
     private static void invalid(Map<ResourceLocation, String> pack, String name, JsonObject base, Consumer<JsonObject> edit) {
@@ -354,8 +365,8 @@ public final class TwohOverwriteDefinitionGameTests {
         return ResourceLocation.fromNamespaceAndPath(TheWorldOverHeavenAddon.MOD_ID, path);
     }
 
-    private record MemoryPack(PackLocationInfo location, Map<ResourceLocation, String> files) implements PackResources {
-        private MemoryPack(String name, Map<ResourceLocation, String> files) {
+    public record MemoryPack(PackLocationInfo location, Map<ResourceLocation, String> files) implements PackResources {
+        public MemoryPack(String name, Map<ResourceLocation, String> files) {
             this(new PackLocationInfo(name, Component.literal(name), PackSource.DEFAULT, Optional.empty()), Map.copyOf(files));
         }
 

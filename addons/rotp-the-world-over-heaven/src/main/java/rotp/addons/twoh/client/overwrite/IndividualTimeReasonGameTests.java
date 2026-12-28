@@ -44,7 +44,6 @@ import rotp.addons.twoh.overwrite.individualtime.IndividualTimePolicy;
 @PrefixGameTestTemplate(false)
 public final class IndividualTimeReasonGameTests {
     private static final String TIME = "individual_time";
-    private static final String REFUSED = "overwrite.rotp_twoh.result.refused";
     private static final String ALREADY_EXISTS = "overwrite.rotp_twoh.result.already_exists";
     private static final String SAME_RATE = "overwrite.rotp_twoh.state.same_rate";
     private static final String STAND_PROOF = "overwrite.rotp_twoh.state.stand_proof";
@@ -56,11 +55,6 @@ public final class IndividualTimeReasonGameTests {
 
     private static String key(Component line) {
         return line != null && line.getContents() instanceof TranslatableContents t ? t.getKey() : null;
-    }
-
-    private static Component argument(Component line) {
-        return line != null && line.getContents() instanceof TranslatableContents t && t.getArgs().length > 0
-                && t.getArgs()[0] instanceof Component c ? c : null;
     }
 
     private static ChargeSkip skip(Code code) {
@@ -108,12 +102,31 @@ public final class IndividualTimeReasonGameTests {
 
     @GameTest(template = "empty", batch = "twohIndividualTimeReason")
     public static void everythingElseKeepsItsOwnReading(GameTestHelper helper) {
-        for (String path : new String[] {"form", "revive", "erase", "harm", null}) {
-            helper.assertValueEqual(OwCodes.inContext(StateCode.ALREADY_EXISTS, TargetKind.CROSSHAIR, path),
-                    StateCode.ALREADY_EXISTS, "D02 the creation's 'already exists' of " + path + " was read as a rate");
-            helper.assertTrue(!OwCodes.sameRate(ResultCode.ALREADY_EXISTS, path),
-                    "D02 the creation's result of " + path + " was read as a rate");
+        for (String path : new String[] {"revive", null}) {
+            helper.assertValueEqual(OwCodes.inContext(StateCode.ALREADY_EXISTS, TargetKind.DEAD, path),
+                    StateCode.ALREADY_EXISTS, "The 'already in this world' of " + path + " was read as another reason");
+            helper.assertTrue(!OwCodes.alreadySo(ResultCode.ALREADY_EXISTS, path),
+                    "The result of " + path + " was read as a refusal");
         }
+        for (var said : Map.of("form", StateCode.ALREADY_SO, "harm", StateCode.ALREADY_SO, "flight", StateCode.ALREADY_SO,
+                "restore_truth", StateCode.NOTHING_TO_RESTORE).entrySet()) {
+            helper.assertValueEqual(OwCodes.inContext(StateCode.ALREADY_EXISTS, TargetKind.SELF, said.getKey()),
+                    said.getValue(), "The reason of a " + said.getKey() + " that would change nothing");
+            helper.assertTrue(OwCodes.alreadySo(ResultCode.ALREADY_EXISTS, said.getKey()),
+                    "A " + said.getKey() + " that would change nothing was not read as a refusal");
+        }
+        helper.assertValueEqual(OwCodes.inContext(StateCode.POSITION_UNSAFE, TargetKind.CROSSHAIR, "form"), StateCode.NO_ROOM,
+                "The reason of a form that cannot stand there");
+        helper.assertValueEqual(OwCodes.inContext(StateCode.POSITION_UNSAFE, TargetKind.CROSSHAIR, "restore_truth"),
+                StateCode.NO_ROOM, "The reason of a thing that finds no place in the chest it goes back to");
+        helper.assertValueEqual(OwCodes.inContext(StateCode.NO_ROOM, TargetKind.CELL, "cell_take"), StateCode.BAG_FULL,
+                "The reason of a thing that finds no place in his bag");
+        helper.assertValueEqual(OwCodes.inContext(StateCode.POSITION_UNSAFE, TargetKind.SELF, "pos_banish"),
+                StateCode.POSITION_UNSAFE, "The reason of a destination nobody can stand on");
+        helper.assertValueEqual(OwCodes.inContext(StateCode.CORPSE_THRESHOLD, TargetKind.MARK, "corpse_passive_suppression"),
+                StateCode.FEWER_PARTS, "The reason where the other holds as many parts as he does");
+        helper.assertValueEqual(OwCodes.inContext(StateCode.CORPSE_THRESHOLD, TargetKind.MARK, "erase"),
+                StateCode.CORPSE_THRESHOLD, "The reason of a part that is missing");
         for (StateCode state : StateCode.values()) {
             if (state == StateCode.SPECIAL || state == StateCode.ALREADY_EXISTS) {
                 continue;
@@ -122,10 +135,12 @@ public final class IndividualTimeReasonGameTests {
                     "D02 an individual time's " + state + " was read as another reason");
         }
         for (ResultCode code : ResultCode.values()) {
-            helper.assertTrue(OwCodes.sameRate(code, TIME) == (code == ResultCode.ALREADY_EXISTS),
+            helper.assertTrue(OwCodes.alreadySo(code, TIME) == (code == ResultCode.ALREADY_EXISTS),
                     "D02 an individual time's " + code + " was read as a rate");
         }
-        helper.assertTrue(!OwCodes.sameRate(null, TIME), "D02 no result was read as a rate");
+        helper.assertTrue(!OwCodes.alreadySo(null, TIME), "D02 no result was read as a rate");
+        helper.assertValueEqual(OwCodes.state(Code.PART_OF_WHOLE.name()), StateCode.PART_OF_WHOLE,
+                "the page's reading of the refusal of one cell of a larger store");
         helper.assertValueEqual(OwCodes.state("ALREADY_EXISTS"), StateCode.ALREADY_EXISTS,
                 "D02 the server's name no longer reads as ALREADY_EXISTS");
         helper.assertValueEqual(OwCodes.state("SPECIAL"), StateCode.SPECIAL,
@@ -139,14 +154,13 @@ public final class IndividualTimeReasonGameTests {
         helper.assertTrue(same.code() == ResultCode.REFUSED && same.reason() == StateCode.SAME_RATE,
                 "D02 a start at the rate the target has was not a refusal for its rate: " + same);
         Component sameLine = OwFeedback.line(List.of(same));
-        helper.assertTrue(REFUSED.equals(key(sameLine)) && SAME_RATE.equals(key(argument(sameLine))),
-                "D02 the action bar line is not 'refused: the same rate': " + sameLine);
+        helper.assertTrue(SAME_RATE.equals(key(sameLine)), "D02 the action bar line is not 'the same rate': " + sameLine);
         Result special = result(Code.SPECIAL, TIME, TargetKind.CROSSHAIR);
         Component specialLine = OwFeedback.line(List.of(special));
         helper.assertTrue(special.code() == ResultCode.REFUSED && special.reason() == StateCode.STAND_PROOF
-                        && STAND_PROOF.equals(key(argument(specialLine))),
+                        && STAND_PROOF.equals(key(specialLine)),
                 "D02 a start on something no Stand can touch did not say so: " + specialLine);
-        Result created = result(Code.ALREADY_EXISTS, "form", TargetKind.CROSSHAIR);
+        Result created = result(Code.ALREADY_EXISTS, "revive", TargetKind.DEAD);
         Component createdLine = OwFeedback.line(List.of(created));
         helper.assertTrue(created.code() == ResultCode.ALREADY_EXISTS && created.reason() == null
                         && ALREADY_EXISTS.equals(key(createdLine)),

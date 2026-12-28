@@ -64,6 +64,11 @@ public class BeachBoyStandEntity extends StandEntity {
     }
 
     @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
+    @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
         builder.define(DATA_MAX_LENGTH, BeachBoyLine.DEFAULT_LENGTH);
@@ -100,6 +105,11 @@ public class BeachBoyStandEntity extends StandEntity {
             }
             stopRemoteIfNoHook();
         }
+    }
+
+    @Override
+    public boolean speaksForUserWhenManuallyControlled() {
+        return false;
     }
 
     // the hook moves under remote control, the Stand only follows it as the camera

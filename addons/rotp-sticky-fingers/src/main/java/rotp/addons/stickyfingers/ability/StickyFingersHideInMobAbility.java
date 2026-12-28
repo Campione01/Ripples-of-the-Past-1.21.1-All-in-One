@@ -1,5 +1,6 @@
 package rotp.addons.stickyfingers.ability;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -16,6 +17,7 @@ import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.ActionTargetRange;
 
 import rotp.addons.stickyfingers.StickyFingersPhase1Spec;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
@@ -79,7 +81,8 @@ public final class StickyFingersHideInMobAbility
         return ActionTargetRange.isEntityWithinRange(
                         ActionTargetRange.standPerformer(user),
                         target,
-                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ)
+                        ActionTargetRange.DEFAULT_ENTITY_RANGE_SQ
+                                * Mth.square(StandUserSize.stand(user).reachScale()))
                 ? ConditionCheck.POSITIVE
                 : ConditionCheck.createNegative("target_too_far");
     }
@@ -100,7 +103,8 @@ public final class StickyFingersHideInMobAbility
                         > StickyFingersPhase1Spec
                                 .HIDE_IN_MOB_RANGE
                                 * StickyFingersPhase1Spec
-                                        .HIDE_IN_MOB_RANGE) {
+                                        .HIDE_IN_MOB_RANGE
+                                * Mth.square(StandUserSize.stand(user).reachScale())) {
             return null;
         }
         EntityDimensions userSize =

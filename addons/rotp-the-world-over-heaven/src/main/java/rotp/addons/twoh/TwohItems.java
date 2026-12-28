@@ -12,12 +12,15 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.CreativeModeTab.TabVisibility;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.TooltipFlag;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.conditions.ICondition;
+import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
@@ -29,6 +32,8 @@ public final class TwohItems {
             DeferredRegister.createDataComponents(Registries.DATA_COMPONENT_TYPE, TheWorldOverHeavenAddon.MOD_ID);
     private static final DeferredRegister<MapCodec<? extends ICondition>> CONDITIONS =
             DeferredRegister.create(NeoForgeRegistries.Keys.CONDITION_CODECS, TheWorldOverHeavenAddon.MOD_ID);
+    /** The pages of the diary, TWOH's own or the one of an add-on that has them already. */
+    private static final TagKey<Item> PAGES = TagKey.create(Registries.ITEM, TheWorldOverHeavenAddon.id("diary_pages"));
 
     public static final DeferredItem<DioDiaryItem> DIO_DIARY = ITEMS.registerItem("dio_diary", DioDiaryItem::new,
             new Item.Properties().stacksTo(1).rarity(Rarity.EPIC).fireResistant());
@@ -54,6 +59,15 @@ public final class TwohItems {
         CONDITIONS.register(modBus);
     }
 
+    static void showDiary(BuildCreativeModeTabContentsEvent event) {
+        ItemStack page = null;
+        for (var shown : event.getParentEntries()) {
+            if (shown.is(PAGES) && event.getSearchEntries().contains(shown)) page = shown;
+        }
+        if (page != null) event.insertAfter(page, DIO_DIARY.toStack(), TabVisibility.PARENT_AND_SEARCH_TABS);
+        else event.accept(DIO_DIARY);
+    }
+
     private record ConfigEnabled() implements ICondition {
         private static final MapCodec<ConfigEnabled> CODEC = MapCodec.unit(new ConfigEnabled());
 
@@ -75,7 +89,7 @@ public final class TwohItems {
 
         @Override
         public void appendHoverText(ItemStack stack, TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
-            tooltip.add(Component.translatable("tooltip.rotp_twoh.diary_page").withStyle(ChatFormatting.GRAY));
+            OptionalText.add(tooltip, Component.translatable("tooltip.rotp_twoh.diary_page").withStyle(ChatFormatting.GRAY));
         }
     }
 }

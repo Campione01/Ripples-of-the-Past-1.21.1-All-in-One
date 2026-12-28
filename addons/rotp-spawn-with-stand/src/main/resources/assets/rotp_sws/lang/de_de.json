@@ -1,0 +1,12 @@
+{
+  "rotp_ss.stand_granted_pog": "§6Eine mysteriöse Kraft ist in dir erwacht!",
+  "rotp_sws.configuration.title": "RotP Spawn With Stand-Konfiguration",
+  "rotp_sws.configuration.section.rotp.sws.common.toml": "Allgemeine Einstellungen",
+  "rotp_sws.configuration.section.rotp.sws.common.toml.title": "Spawn With Stand Einstellungen",
+  "rotp_sws.configuration.Stand Spawn Settings": "Start-Stand",
+  "rotp_sws.configuration.standChance": "Stand-Chance",
+  "rotp_sws.configuration.standChance.tooltip": "Prozentuale Chance auf einen Stand beim ersten Betreten einer Welt.",
+  "rotp_sws.configuration.useStandOrder": "Stand-Reihenfolge nutzen",
+  "rotp_sws.configuration.standOrder": "Stand-Reihenfolge",
+  "rotp_sws.configuration.standOrder.tooltip": "Stand-IDs, die beim ersten Betreten einer Welt der Reihe nach vergeben werden."
+}

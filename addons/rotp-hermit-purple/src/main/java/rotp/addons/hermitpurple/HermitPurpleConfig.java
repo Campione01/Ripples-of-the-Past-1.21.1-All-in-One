@@ -22,7 +22,7 @@ public final class HermitPurpleConfig {
                 .comment(
                         "Allow high-resolve Hermit Purple users with Hamon "
                                 + "to apply Hamon to Stand targets.")
-                .define("hermitHamon", false);
+                .define("hermitHamon", true);
         CONTROL_THRESHOLD = builder.defineInRange(
                 "controlThreshold", 60, 0, 60);
         STRENGTH_THRESHOLD = builder.defineInRange(

@@ -1,0 +1,8 @@
+{
+  "values": [
+    "#neoforge:is_environment",
+    "#neoforge:is_technical",
+    "#minecraft:is_fall",
+    "minecraft:campfire"
+  ]
+}

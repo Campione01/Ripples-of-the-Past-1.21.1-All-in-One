@@ -1,0 +1,210 @@
+{
+  "draw": {
+    "subtitle": "rotp_anubis.subtitle.draw",
+    "sounds": [
+      "rotp_anubis:draw"
+    ]
+  },
+  "unearthed": {
+    "subtitle": "rotp_anubis.subtitle.unearthed",
+    "sounds": [
+      "rotp_anubis:unearthed"
+    ]
+  },
+  "sheathe": {
+    "subtitle": "rotp_anubis.subtitle.sheathe",
+    "sounds": [
+      "rotp_anubis:sheathe"
+    ]
+  },
+  "latch": {
+    "subtitle": "rotp_anubis.subtitle.latch",
+    "sounds": [
+      "rotp_anubis:latch"
+    ]
+  },
+  "stuck": {
+    "subtitle": "rotp_anubis.subtitle.stuck",
+    "sounds": [
+      "rotp_anubis:stuck"
+    ]
+  },
+  "slash_1": {
+    "subtitle": "rotp_anubis.subtitle.slash",
+    "sounds": [
+      "rotp_anubis:slash_1"
+    ]
+  },
+  "slash_2": {
+    "subtitle": "rotp_anubis.subtitle.slash",
+    "sounds": [
+      "rotp_anubis:slash_2"
+    ]
+  },
+  "slash_3": {
+    "subtitle": "rotp_anubis.subtitle.slash",
+    "sounds": [
+      "rotp_anubis:slash_3"
+    ]
+  },
+  "flurry": {
+    "subtitle": "rotp_anubis.subtitle.slash",
+    "sounds": [
+      "rotp_anubis:flurry_1",
+      "rotp_anubis:flurry_2",
+      "rotp_anubis:flurry_3"
+    ]
+  },
+  "breath": {
+    "subtitle": "rotp_anubis.subtitle.breath",
+    "sounds": [
+      "rotp_anubis:breath"
+    ]
+  },
+  "phasing_slash": {
+    "subtitle": "rotp_anubis.subtitle.phasing_slash",
+    "sounds": [
+      "rotp_anubis:phasing_slash"
+    ]
+  },
+  "draw_slash": {
+    "subtitle": "rotp_anubis.subtitle.slash",
+    "sounds": [
+      "rotp_anubis:draw_slash"
+    ]
+  },
+  "hit": {
+    "subtitle": "rotp_anubis.subtitle.hit",
+    "sounds": [
+      "rotp_anubis:hit_1",
+      "rotp_anubis:hit_2",
+      "rotp_anubis:hit_3"
+    ]
+  },
+  "clang": {
+    "subtitle": "rotp_anubis.subtitle.clang",
+    "sounds": [
+      "rotp_anubis:clang_1",
+      "rotp_anubis:clang_2"
+    ]
+  },
+  "glance": {
+    "subtitle": "rotp_anubis.subtitle.glance",
+    "sounds": [
+      "rotp_anubis:glance_1",
+      "rotp_anubis:glance_2"
+    ]
+  },
+  "caught": {
+    "subtitle": "rotp_anubis.subtitle.caught",
+    "sounds": [
+      "rotp_anubis:caught"
+    ]
+  },
+  "snap": {
+    "subtitle": "rotp_anubis.subtitle.snap",
+    "sounds": [
+      "rotp_anubis:snap"
+    ]
+  },
+  "mended": {
+    "subtitle": "rotp_anubis.subtitle.mended",
+    "sounds": [
+      "rotp_anubis:mended"
+    ]
+  },
+  "learnt": {
+    "subtitle": "rotp_anubis.subtitle.learnt",
+    "sounds": [
+      "rotp_anubis:learnt"
+    ]
+  },
+  "pull": {
+    "subtitle": "rotp_anubis.subtitle.pull",
+    "sounds": [
+      "rotp_anubis:pull_1",
+      "rotp_anubis:pull_2"
+    ]
+  },
+  "restless": {
+    "subtitle": "rotp_anubis.subtitle.pull",
+    "sounds": [
+      "rotp_anubis:restless"
+    ]
+  },
+  "growl": {
+    "subtitle": "rotp_anubis.subtitle.growl",
+    "sounds": [
+      "rotp_anubis:growl"
+    ]
+  },
+  "lets_go": {
+    "subtitle": "rotp_anubis.subtitle.lets_go",
+    "sounds": [
+      "rotp_anubis:lets_go"
+    ]
+  },
+  "whisper": {
+    "subtitle": "rotp_anubis.subtitle.whisper",
+    "sounds": [
+      "rotp_anubis:whisper_1",
+      "rotp_anubis:whisper_2",
+      "rotp_anubis:whisper_3"
+    ]
+  },
+  "tamed": {
+    "subtitle": "rotp_anubis.subtitle.tamed",
+    "sounds": [
+      "rotp_anubis:tamed"
+    ]
+  },
+  "crossing": {
+    "subtitle": "rotp_anubis.subtitle.crossing",
+    "sounds": [
+      "rotp_anubis:crossing"
+    ]
+  },
+  "over": {
+    "subtitle": "rotp_anubis.subtitle.over",
+    "sounds": [
+      "rotp_anubis:over"
+    ]
+  },
+  "grip": {
+    "subtitle": "rotp_anubis.subtitle.grip",
+    "sounds": [
+      "rotp_anubis:grip"
+    ]
+  },
+  "far_ringing": {
+    "subtitle": "rotp_anubis.subtitle.far_ringing",
+    "sounds": [
+      "rotp_anubis:far_ringing_1",
+      "rotp_anubis:far_ringing_2"
+    ]
+  },
+  "sand": {
+    "subtitle": "rotp_anubis.subtitle.sand",
+    "sounds": [
+      "rotp_anubis:sand"
+    ]
+  },
+  "glint": {
+    "subtitle": "rotp_anubis.subtitle.glint",
+    "sounds": [
+      "rotp_anubis:glint"
+    ]
+  },
+  "polnareff_two_blades": {
+    "subtitle": "rotp_anubis.subtitle.polnareff_two_blades",
+    "sounds": [
+      "rotp_anubis:stand_user/polnareff_two_blades"
+    ]
+  },
+  "polnareff_two_blades_short": {
+    "subtitle": "rotp_anubis.subtitle.polnareff_two_blades_short",
+    "sounds": [
+      "rotp_anubis:stand_user/polnareff_two_blades_short"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "entity.rotp_aqua_necklace.aqua_necklace": "Aqua Necklace",
+  "stand.rotp_aqua_necklace.aqua_necklace": "Aqua Necklace",
+  "rotp_aqua_necklace.ability.change_to_liquid": "Devenir liquide",
+  "rotp_aqua_necklace.ability.change_to_liquid.undo": "Retour à la normale",
+  "rotp_aqua_necklace.ability.change_to_gaseous": "Devenir vapeur",
+  "rotp_aqua_necklace.ability.change_to_gaseous.undo": "Retour à la normale",
+  "rotp_aqua_necklace.ability.enter_entity": "Entrer dans l'entité",
+  "rotp_aqua_necklace.ability.leave_entity": "Quitter l'entité",
+  "rotp_aqua_necklace.ability.drown_host": "Pénétrer les poumons",
+  "rotp_aqua_necklace.ability.host_pressure": "Pression interne",
+  "rotp_aqua_necklace.ability.host_pressure.out": "Coup de poing",
+  "rotp_aqua_necklace.ability.host_crush": "Coup puissant",
+  "rotp_aqua_necklace.ability.brain_attack": "Attaque cérébrale",
+  "rotp_aqua_necklace.ability.fluid_guard": "Garde fluide",
+  "rotp_aqua_necklace.ability.manual_control": "Contrôle manuel"
+}

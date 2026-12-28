@@ -8,6 +8,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityDimensions;
@@ -36,6 +37,8 @@ import rotp.addons.tusk.entity.SurfacePath;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.network.TuskRecallVisualPayload;
 import rotp.addons.tusk.util.HoleSurfaceFrame;
+import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.timestop.TimeStopRestrictions;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 
@@ -156,18 +159,18 @@ public final class HoleControl {
     }
 
     public void clientLook(Vec3 look) {
-        if (owner.level().isClientSide() && active()) {
+        if (owner.level().isClientSide() && active() && !TimeStopRestrictions.isHeldByAbsoluteStop(owner)) {
             NailHoleEntity hole = hole();
             updateLook(look, hole == null ? Direction.UP : hole.getSurfaceNormal());
         }
     }
 
-    public static boolean withinRange(NailHoleEntity hole, Vec3 origin) {
-        return withinRange(hole.position(), origin);
+    public static boolean withinRange(LivingEntity user, NailHoleEntity hole, Vec3 origin) {
+        return withinRange(user, hole.position(), origin);
     }
 
-    private static boolean withinRange(Vec3 position, Vec3 origin) {
-        double range = TuskConfig.holeControlRange();
+    private static boolean withinRange(LivingEntity user, Vec3 position, Vec3 origin) {
+        double range = TuskConfig.holeControlRange() * StandUserSize.stand(user).rangeScale();
         return position.distanceToSqr(origin) <= range * range;
     }
 
@@ -179,14 +182,15 @@ public final class HoleControl {
         HoleControl control = state.holes();
         boolean active = control.active();
         Vec3 start = active ? control.eye() : user.getEyePosition();
-        Vec3 end = start.add((active ? control.look() : user.getLookAngle()).scale(SELECT_RANGE));
+        Vec3 end = start.add((active ? control.look() : user.getLookAngle())
+                .scale(SELECT_RANGE * StandUserSize.stand(user).rangeScale()));
         Vec3 origin = active ? control.anchor() : user.position();
         NailHoleEntity best = null;
         double nearest = Double.POSITIVE_INFINITY;
         for (NailHoleEntity hole : user.level().getEntitiesOfClass(NailHoleEntity.class, new AABB(start, end).inflate(0.5),
                 candidate -> candidate.getAct() == TuskAddon.ACT_3 && !candidate.isEntryHole()
                         && !candidate.isRemoved() && candidate.ownedBy(user)
-                        && candidate.getId() != control.id() && withinRange(candidate, origin))) {
+                        && candidate.getId() != control.id() && withinRange(user, candidate, origin))) {
             Optional<Vec3> hit = hole.getBoundingBox().inflate(0.25).clip(start, end);
             if (hit.isPresent()) {
                 double distance = start.distanceToSqr(hit.get());
@@ -281,7 +285,7 @@ public final class HoleControl {
 
     private void playVoiceLine(SoundEvent sound) {
         HoleBodyEntity body = projection();
-        owner.level().playSound(null, body == null ? owner : body, sound, owner.getSoundSource(), 1.0F, 1.0F);
+        owner.level().playSound(null, body == null ? owner : body, sound, SoundSource.VOICE, 1.0F, 1.0F);
     }
 
     private void enter(NailHoleEntity hole, boolean self) {
@@ -340,12 +344,13 @@ public final class HoleControl {
 
     private boolean canContinue(NailHoleEntity hole) {
         return controlLevel == owner.level() && validPower() && !owner.isPassenger() && !owner.isUsingItem()
-                && withinRange(owner.position(), anchor) && hole != null && !hole.isRemoved()
-                && hole.getAct() == TuskAddon.ACT_3 && hole.ownedBy(owner) && withinRange(hole, anchor);
+                && withinRange(owner, owner.position(), anchor) && hole != null && !hole.isRemoved()
+                && hole.getAct() == TuskAddon.ACT_3 && hole.ownedBy(owner) && withinRange(owner, hole, anchor);
     }
 
     public void input(Vec3 motion, Direction normal, Vec3 look, boolean warp, boolean cancel) {
-        if (owner.level().isClientSide() || !active() || normal == null || controlLevel != owner.level()) {
+        if (owner.level().isClientSide() || !active() || normal == null || controlLevel != owner.level()
+                || TimeStopRestrictions.isHeldByAbsoluteStop(owner)) {
             return;
         }
         cancel = cancel && StandManualInput.isShiftHeld(owner);

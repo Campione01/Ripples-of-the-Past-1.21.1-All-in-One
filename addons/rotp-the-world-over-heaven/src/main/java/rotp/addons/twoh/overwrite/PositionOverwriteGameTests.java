@@ -18,6 +18,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -28,6 +29,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -38,6 +40,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.OverwritePosition.Check;
 import rotp.addons.twoh.overwrite.OverwritePosition.Status;
 import rotp.addons.twoh.overwrite.limits.TwohCorpseLimits;
@@ -65,8 +68,9 @@ public final class PositionOverwriteGameTests {
             var coordinates = new PositionInput.Coordinates(scene.level.dimension().location(), far);
 
             var base = check(author, "pos_banish", false, coordinates, first);
-            helper.assertTrue(base.status() == Status.OK && base.plan().charges().getFirst().baseCost() == 7,
-                    "BASE_FAR_BANISH: coordinates beyond 32 blocks must be legal at base cost 7");
+            helper.assertTrue(base.status() == Status.OK && base.plan().charges().getFirst().baseCost() == 20
+                            && base.plan().charges().getFirst().way() == OverwritePosition.Way.SENT,
+                    "BASE_FAR_BANISH: coordinates beyond 32 blocks must be legal at base cost 20");
             var baseResult = OverwritePosition.apply(base.plan(), 40);
             helper.assertTrue(baseResult.changed() && near(first.position(), far),
                     "BASE_EXACT_BANISH: the cast must use the selected fractional coordinates");
@@ -99,10 +103,11 @@ public final class PositionOverwriteGameTests {
             var enhanced = check(author, "pos_banish", true, cross, first, second);
             expect(helper, Status.OK, enhanced, "LEGS_CROSS_DIMENSION_MIDAIR_MULTI_ALLOWED");
             var charges = enhanced.plan().charges();
-            helper.assertTrue(charges.size() == 2 && charges.stream().allMatch(charge -> charge.baseCost() == 7)
-                            && Math.abs(charges.getFirst().factor() - Math.min(8, 1 + origin.distanceTo(NETHER_POINT) / 256)
-                            * 2 * 1.25 * 1.5) < 1.0E-12,
-                    "BANISH_PRICE: apply distance, dimension, midair and return factors per target");
+            helper.assertTrue(charges.size() == 2 && charges.stream().allMatch(charge -> charge.baseCost() == 20
+                            && charge.way() == OverwritePosition.Way.DROPPED)
+                            && Math.abs(charges.getFirst().factor()
+                                - Math.min(8, 1 + Math.floor(origin.distanceTo(NETHER_POINT) / 64) / 4) * 2) < 1.0E-12,
+                    "BANISH_PRICE: apply distance and dimension per target, and the life of whoever falls");
             var applied = OverwritePosition.apply(enhanced.plan(), 1050);
             scene.entities.addAll(applied.targets());
             helper.assertTrue(applied.targets().size() == 2 && applied.targets().stream().allMatch(
@@ -184,7 +189,9 @@ public final class PositionOverwriteGameTests {
             scene.level.addFreshEntity(item);
             scene.entities.add(item);
             var originalItem = item.getItem().copy();
-            apply(helper, check(scene.author, "pos_pull", false, DEFAULT, item));
+            var pull = check(scene.author, "pos_pull", false, DEFAULT, item);
+            helper.assertValueEqual(pull.plan().charges().getFirst().baseCost(), 1.0, "The base of pulling a dropped stack");
+            apply(helper, pull);
             helper.assertTrue(near(item.position(), scene.point(-1.5, 8, 0.5)) && ItemStack.matches(item.getItem(), originalItem),
                     "PULL_ITEM must move the selected dropped stack");
 
@@ -192,7 +199,9 @@ public final class PositionOverwriteGameTests {
             scene.entities.add(boat);
             var landing = scene.point(5.5, 8, 0.5);
             var coordinates = new PositionInput.Coordinates(scene.level.dimension().location(), landing);
-            apply(helper, check(scene.author, "pos_banish", false, coordinates, boat));
+            var banish = check(scene.author, "pos_banish", false, coordinates, boat);
+            helper.assertValueEqual(banish.plan().charges().getFirst().baseCost(), 7.0, "The base of sending a boat away");
+            apply(helper, banish);
             helper.assertTrue(near(boat.position(), landing), "BANISH_VEHICLE must move the selected boat");
             var passenger = scene.cow(5);
             helper.assertTrue(passenger.startRiding(boat, true), "Could not put a passenger in the test boat");
@@ -237,7 +246,7 @@ public final class PositionOverwriteGameTests {
     }
 
     @GameTest(template = "empty", batch = "twohCorpsePosition")
-    public static void legsOpenFourLocalReturnPointsWithoutCrossWorldTravel(GameTestHelper helper) {
+    public static void legsOpenFourReturnPointsAcrossWorlds(GameTestHelper helper) {
         try (var scene = new Scene(helper)) {
             ServerPlayer author = scene.author;
             Cow victim = scene.cow(3);
@@ -269,17 +278,77 @@ public final class PositionOverwriteGameTests {
             apply(helper, check(author, "pos_recall", true, saveFourth, author));
             helper.assertTrue(!OverwritePosition.apply(staleRecall.plan(), 0).changed() && author.level() == nether,
                     "B42 a stale local recall cannot move its holder across dimensions");
-            expect(helper, Status.WRONG_TARGET, check(author, "pos_recall", false, useZero, author),
+            expect(helper, Status.CORPSE_PART_REQUIRED, check(author, "pos_recall", false, useZero, author),
                     "BASE_RETURN_CROSS_DIMENSION_REFUSED");
-            expect(helper, Status.WRONG_TARGET, check(author, "pos_recall", true, useZero, author),
-                    "B42_LEGS_SELF_CROSS_RETURN_REFUSED");
-            helper.assertTrue(author.level() == nether && author.changeDimension(transition(scene.level, away)) == author,
-                    "Vanilla travel must still return the author to the first world");
-            expect(helper, Status.WRONG_TARGET, check(author, "pos_recall", true, useFourth, victim),
-                    "B42_LEGS_MARKED_CROSS_RETURN_REFUSED");
+            var home = check(author, "pos_recall", true, useZero, author);
+            helper.assertTrue(home.status() == Status.OK && home.plan().charges().getFirst().baseCost() == 5
+                            && home.plan().charges().getFirst().factor() == 1,
+                    "A recall to another world costs what every recall costs: " + home.status());
+            apply(helper, home);
+            helper.assertTrue(author.level() == scene.level && near(author.position(), original),
+                    "The legs did not bring their holder home from another world");
+            author.setPos(away);
             var returned = apply(helper, check(author, "pos_recall", true, useZero, victim)).targets().getFirst();
             helper.assertTrue(returned.level() == scene.level && near(returned.position(), original),
                     "LEGS_MARKED_LOCAL_RETURN must send a selected mark to a point in its current world");
+            var sent = apply(helper, check(author, "pos_recall", true, useFourth, victim)).targets().getFirst();
+            scene.entities.add(sent);
+            helper.assertTrue(sent.level() == nether && near(sent.position(), NETHER_POINT)
+                            && author.level() == scene.level, "The legs did not send a marked target to another world");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohCorpsePosition")
+    public static void recallNeitherEntersNorLeavesAParallelWorldOrAHeaven(GameTestHelper helper) {
+        try (var scene = new Scene(helper)) {
+            var author = scene.author;
+            scene.line();
+            var use = new PositionInput.ReturnPoint(0, false);
+            for (String closed : List.of("rotp_d4c:parallel_world", "rotp_d4c:parallel/minecraft/overworld",
+                    "rotp_twoh:over_heaven")) {
+                apply(helper, check(author, "pos_recall", true, new PositionInput.ReturnPoint(0, true), author));
+                var points = author.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG)
+                        .getCompound("rotp_twoh:return_points");
+                points.getCompound("0").putString("dimension", closed);
+                expect(helper, Status.NO_PERMISSION, check(author, "pos_recall", true, use, author), "Recall into " + closed);
+                var world = ResourceLocation.parse(closed);
+                var home = Level.OVERWORLD.location();
+                helper.assertTrue(OverwritePosition.recallCloses(world, home) && !OverwritePosition.recallCloses(world, world)
+                        && !OverwritePosition.recallCloses(home, Level.NETHER.location()), "The ways out of " + closed);
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohCorpsePosition")
+    public static void recallReachesAPointWhoseGroundIsNotLoaded(GameTestHelper helper) {
+        try (var scene = new Scene(helper)) {
+            var author = scene.author;
+            var level = scene.level;
+            var far = new Vec3(100_000.5, level.getMinBuildHeight() + 4, 100_000.5);
+            apply(helper, check(author, "pos_recall", true, new PositionInput.ReturnPoint(0, true), author));
+            author.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getCompound("rotp_twoh:return_points")
+                    .put("0", PositionRestrictions.point(level.dimension().location(), far));
+            var nether = scene.nether();
+            scene.floor(nether, NETHER_POINT);
+            helper.assertTrue(author.changeDimension(transition(nether, NETHER_POINT)) == author, "Could not leave the world");
+            helper.assertTrue(!level.hasChunkAt(BlockPos.containing(far)), "The far ground is loaded already");
+            apply(helper, check(author, "pos_recall", true, new PositionInput.ReturnPoint(0, false), author));
+            helper.assertTrue(author.level() == level && near(author.position(), far), "He arrived at " + author.position());
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "twohCorpsePosition")
+    public static void banishingNeitherEntersNorLeavesAParallelWorldOrAHeaven(GameTestHelper helper) {
+        try (var scene = new Scene(helper)) {
+            scene.line();
+            var cow = scene.cow(3);
+            for (String world : List.of("rotp_d4c:parallel_world", "rotp_d4c:parallel/minecraft/overworld", "rotp_twoh:over_heaven")) {
+                expect(helper, Status.NO_PERMISSION, check(scene.author, "pos_banish", true,
+                        new PositionInput.Coordinates(ResourceLocation.parse(world), cow.position()), cow), "Banish into " + world);
+            }
         }
         helper.succeed();
     }
@@ -423,6 +492,7 @@ public final class PositionOverwriteGameTests {
             };
             author.setPos(point(-3.5, 8, 0.5));
             level.addNewPlayer(author);
+            TwohTestIsolation.of(helper).guard(author);
         }
 
         Vec3 point(double x, double y, double z) {

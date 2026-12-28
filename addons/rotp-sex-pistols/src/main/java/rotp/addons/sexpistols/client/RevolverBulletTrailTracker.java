@@ -15,8 +15,10 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import rotp.addons.sexpistols.SexPistolsIds;
 import rotp.addons.sexpistols.content.revolver.entity.RevolverBulletEntity;
 import rotp.addons.sexpistols.content.revolver.state.RevolverSpecialChambers.ShotType;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -39,6 +41,7 @@ public final class RevolverBulletTrailTracker {
     public static final int ORDINARY_TRAIL_LIFETIME = 100;
     public static final int PIERCING_TRAIL_LIFETIME = 140;
     public static final int AFTERIMAGE_LIFETIME = 8;
+    private static final float BASE_HALF_WIDTH = 0.14F;
 
     private static final Map<Integer, TrailState> ACTIVE =
             new HashMap<>();
@@ -121,12 +124,10 @@ public final class RevolverBulletTrailTracker {
         }
         float partialTick = event.getPartialTick()
                 .getGameTimeDeltaPartialTick(true);
-        Vec3 camera = event.getCamera().getPosition();
-        PoseStack poseStack = event.getPoseStack();
+        Camera camera = event.getCamera();
+        PoseStack poseStack = SexPistolsTrajectoryPreviewRenderer.afterLevelPose(event.getModelViewMatrix());
         MultiBufferSource.BufferSource buffers =
                 minecraft.renderBuffers().bufferSource();
-        poseStack.pushPose();
-        poseStack.translate(-camera.x, -camera.y, -camera.z);
         Iterator<TrailAfterimage> iterator = AFTERIMAGES.iterator();
         while (iterator.hasNext()) {
             TrailAfterimage afterimage = iterator.next();
@@ -148,6 +149,7 @@ public final class RevolverBulletTrailTracker {
                     afterimage.piercing,
                     afterimage.texture,
                     distance(renderPoints));
+            rotp.core.client.postfx.SceneDepth.restoreMainDepth();
             RenderType renderType = RenderType.entityTranslucent(
                     afterimage.texture);
             renderRibbon(
@@ -155,11 +157,10 @@ public final class RevolverBulletTrailTracker {
                     buffers.getBuffer(renderType),
                     snapshot,
                     camera,
-                    Vec3.ZERO,
+                    camera.getPosition(),
                     fade * fade);
             buffers.endBatch(renderType);
         }
-        poseStack.popPose();
         SexPistolsPresentationDiagnostics.recordAfterimageFrame(
                 AFTERIMAGES.size());
     }
@@ -195,6 +196,9 @@ public final class RevolverBulletTrailTracker {
             state.lastSeenTick = clientTick;
             state.texture = RevolverBulletRenderer.resolveTexture(bullet);
             ACTIVE.put(bullet.getId(), state);
+        }
+        else if (state.bend != bullet.clientDeflectionPosition()) {
+            updateState(state, bullet);
         }
         Vec3 current = bullet.tickCount <= 2
                 ? bullet.position()
@@ -239,10 +243,7 @@ public final class RevolverBulletTrailTracker {
         }
         points.add(new RenderPoint(current, 1.0F));
         if (points.size() < 2) {
-            Vec3 fallback = motionDirection.scale(-Mth.clamp(
-                    speed * 4.8D, 2.0D, 14.0D));
-            points.add(0, new RenderPoint(
-                    current.add(fallback), 1.0F));
+            return null;
         }
         return new TrailSnapshot(
                 points,
@@ -258,29 +259,51 @@ public final class RevolverBulletTrailTracker {
             PoseStack poseStack,
             VertexConsumer vertices,
             TrailSnapshot snapshot,
-            Vec3 cameraPosition,
+            Camera camera,
             Vec3 vertexOrigin,
             float globalFade) {
+        Vec3 cameraPosition = camera.getPosition();
+        Vec3 forward = new Vec3(camera.getLookVector());
         List<RenderPoint> points = snapshot.points;
         float speedFactor = Mth.clamp(
                 (float) ((snapshot.speed - 0.15D) / 5.4D),
                 0.0F,
                 1.0F);
-        float baseWidth = 0.14F
+        float baseWidth = BASE_HALF_WIDTH
                 * (0.95F + speedFactor * 2.1F)
                 * (snapshot.piercing ? 1.55F : 1.0F);
         int count = points.size();
         for (int index = 1; index < count; index++) {
             RenderPoint fromPoint = points.get(index - 1);
             RenderPoint toPoint = points.get(index);
-            Vec3 fromWorld = fromPoint.position;
-            Vec3 toWorld = toPoint.position;
-            Vec3 segment = toWorld.subtract(fromWorld);
+            double fromDepth = fromPoint.position.subtract(cameraPosition).dot(forward);
+            double toDepth = toPoint.position.subtract(cameraPosition).dot(forward);
+            if (fromDepth <= GameRenderer.PROJECTION_Z_NEAR
+                    && toDepth <= GameRenderer.PROJECTION_Z_NEAR) {
+                continue;
+            }
+            float fromProgress = (float) (index - 1) / (count - 1);
+            float toProgress = (float) index / (count - 1);
+            float fromFade = (0.18F + 0.82F * fromProgress)
+                    * fromPoint.ageFade * globalFade;
+            float toFade = (0.18F + 0.82F * toProgress)
+                    * toPoint.ageFade * globalFade;
+            RibbonEdge from = new RibbonEdge(fromPoint.position, fromDepth,
+                    baseWidth * fromFade, fromProgress, (int) (235.0F * fromFade));
+            RibbonEdge to = new RibbonEdge(toPoint.position, toDepth,
+                    baseWidth * toFade, toProgress, (int) (255.0F * toFade));
+            if (fromDepth < GameRenderer.PROJECTION_Z_NEAR) {
+                from = from.clipToNearPlane(to);
+            }
+            else if (toDepth < GameRenderer.PROJECTION_Z_NEAR) {
+                to = to.clipToNearPlane(from);
+            }
+            Vec3 segment = to.position.subtract(from.position);
             if (segment.lengthSqr() < 1.0E-7D) {
                 continue;
             }
             Vec3 direction = segment.normalize();
-            Vec3 toCamera = cameraPosition.subtract(toWorld);
+            Vec3 toCamera = cameraPosition.subtract(to.position);
             if (toCamera.lengthSqr() < 1.0E-10D) {
                 continue;
             }
@@ -295,24 +318,15 @@ public final class RevolverBulletTrailTracker {
                 continue;
             }
             side = side.normalize();
-            float fromProgress = (float) (index - 1) / (count - 1);
-            float toProgress = (float) index / (count - 1);
-            float fromFade = (0.18F + 0.82F * fromProgress)
-                    * fromPoint.ageFade * globalFade;
-            float toFade = (0.18F + 0.82F * toProgress)
-                    * toPoint.ageFade * globalFade;
-            renderSegment(
-                    poseStack,
-                    vertices,
-                    fromWorld.subtract(vertexOrigin),
-                    toWorld.subtract(vertexOrigin),
-                    side,
-                    baseWidth * fromFade,
-                    baseWidth * toFade,
-                    fromProgress,
-                    toProgress,
-                    (int) (235.0F * fromFade),
-                    (int) (255.0F * toFade));
+            // Split where the taper meets the original edge so it cannot narrow the far end.
+            double fromExcess = from.halfWidth - from.widthLimit();
+            double toExcess = to.halfWidth - to.widthLimit();
+            if (fromExcess * toExcess < 0.0D) {
+                RibbonEdge join = from.interpolate(to, fromExcess / (fromExcess - toExcess));
+                renderSegment(poseStack, vertices, vertexOrigin, side, from, join);
+                from = join;
+            }
+            renderSegment(poseStack, vertices, vertexOrigin, side, from, to);
         }
     }
 
@@ -326,10 +340,13 @@ public final class RevolverBulletTrailTracker {
         if (speed < 0.05D) {
             return;
         }
+        Vec3 bend = bullet.clientDeflectionPosition();
+        boolean newBend = bend != null && state.bend != bend;
         double maxGap = Mth.clamp(
                 speed * 2.6D, 1.25D, 8.0D);
         if (!state.points.isEmpty()) {
-            Vec3 fromLast = current.subtract(
+            // Compare the incoming leg with the new motion before adding the bend.
+            Vec3 fromLast = (newBend ? bend : current).subtract(
                     state.points.get(state.points.size() - 1).position);
             if (fromLast.lengthSqr() > maxGap * maxGap
                     || fromLast.lengthSqr() > 1.0E-8D
@@ -338,13 +355,24 @@ public final class RevolverBulletTrailTracker {
                 state.points.clear();
             }
         }
+        state.bend = bend;
+        if (newBend) {
+            state.points.add(new TrailPoint(bend, clientTick, (float) speed));
+        }
         double minSpacing = Mth.clamp(
                 0.42D - speed * 0.045D, 0.1D, 0.42D);
         if (state.points.isEmpty()) {
-            Vec3 initial = current.subtract(motion.normalize().scale(
-                    Mth.clamp(speed * 0.65D, 0.25D, 1.6D)));
-            state.points.add(new TrailPoint(
-                    initial, clientTick, (float) speed));
+            Vec3 previous = bullet.getPosition(0.0F);
+            Vec3 step = current.subtract(previous);
+            if (bullet.tickCount > 0 && step.dot(motion) > 0.0D
+                    && step.lengthSqr() > 1.0E-8D) {
+                double length = Mth.clamp(speed * 0.65D, 0.25D, 1.6D);
+                Vec3 initial = step.lengthSqr() > length * length
+                        ? current.subtract(step.normalize().scale(length))
+                        : previous;
+                state.points.add(new TrailPoint(
+                        initial, clientTick, (float) speed));
+            }
             state.points.add(new TrailPoint(
                     current, clientTick, (float) speed));
         }
@@ -394,23 +422,44 @@ public final class RevolverBulletTrailTracker {
         return distance;
     }
 
+    private record RibbonEdge(
+            Vec3 position, double depth, float halfWidth, float u, int alpha) {
+        double widthLimit() {
+            return BASE_HALF_WIDTH * Math.max(0.0D, depth - GameRenderer.PROJECTION_Z_NEAR);
+        }
+
+        RibbonEdge clipToNearPlane(RibbonEdge other) {
+            return interpolate(other, (GameRenderer.PROJECTION_Z_NEAR - depth) / (other.depth - depth));
+        }
+
+        RibbonEdge interpolate(RibbonEdge other, double fraction) {
+            return new RibbonEdge(
+                    position.lerp(other.position, fraction),
+                    Mth.lerp(fraction, depth, other.depth),
+                    Mth.lerp((float) fraction, halfWidth, other.halfWidth),
+                    Mth.lerp((float) fraction, u, other.u),
+                    Math.round(Mth.lerp((float) fraction, (float) alpha, (float) other.alpha)));
+        }
+    }
+
     private static void renderSegment(
             PoseStack poseStack,
             VertexConsumer vertices,
-            Vec3 from,
-            Vec3 to,
+            Vec3 vertexOrigin,
             Vec3 side,
-            float fromHalfWidth,
-            float toHalfWidth,
-            float fromU,
-            float toU,
-            int fromAlpha,
-            int toAlpha) {
+            RibbonEdge start,
+            RibbonEdge end) {
+        int fromAlpha = start.alpha;
+        int toAlpha = end.alpha;
         if (fromAlpha <= 0 && toAlpha <= 0) {
             return;
         }
-        Vec3 sideFrom = side.scale(fromHalfWidth);
-        Vec3 sideTo = side.scale(toHalfWidth);
+        Vec3 from = start.position.subtract(vertexOrigin);
+        Vec3 to = end.position.subtract(vertexOrigin);
+        float fromU = start.u;
+        float toU = end.u;
+        Vec3 sideFrom = side.scale(Math.min(start.halfWidth, start.widthLimit()));
+        Vec3 sideTo = side.scale(Math.min(end.halfWidth, end.widthLimit()));
         Vec3 p0 = from.add(sideFrom);
         Vec3 p1 = from.subtract(sideFrom);
         Vec3 p2 = to.subtract(sideTo);
@@ -471,6 +520,7 @@ public final class RevolverBulletTrailTracker {
 
     private static final class TrailState {
         private final List<TrailPoint> points = new ArrayList<>();
+        private Vec3 bend;
         private double maxSpeed;
         private boolean piercing;
         private ResourceLocation texture;

@@ -1,0 +1,30 @@
+{
+  "type": "rotp_sbr_extras:explosives_shaped",
+  "category": "redstone",
+  "key": {
+    "#": {
+      "tag": "minecraft:stone_crafting_materials"
+    },
+    "*": {
+      "tag": "minecraft:buttons"
+    },
+    "@": {
+      "item": "minecraft:clock"
+    },
+    "A": {
+      "item": "minecraft:amethyst_shard"
+    },
+    "^": {
+      "item": "minecraft:redstone"
+    }
+  },
+  "pattern": [
+    "^*^",
+    "#@#",
+    " A "
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotp_sbr_extras:detonator"
+  }
+}

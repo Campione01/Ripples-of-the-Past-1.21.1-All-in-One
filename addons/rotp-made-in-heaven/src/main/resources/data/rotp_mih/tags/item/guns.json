@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "jojo_ripples:tommy_gun",
+    { "id": "#rotp_sbr_extras:gun", "required": false },
+    { "id": "rotp_sex_pistols:revolver", "required": false },
+    { "id": "rotp_sex_pistols:heavy_revolver", "required": false },
+    { "id": "rotp_d4c:colt_custom", "required": false },
+    { "id": "rotp_ctr:revolver", "required": false },
+    { "id": "rotp_theworld:revolver", "required": false }
+  ]
+}

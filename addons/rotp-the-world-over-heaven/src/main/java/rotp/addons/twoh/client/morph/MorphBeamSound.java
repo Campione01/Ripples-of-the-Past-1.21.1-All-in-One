@@ -3,7 +3,6 @@ package rotp.addons.twoh.client.morph;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -20,7 +19,7 @@ final class MorphBeamSound extends AbstractTickableSoundInstance {
     private final MorphAbilityFx.Beam beam;
 
     MorphBeamSound(Entity caster, MorphAbilityFx.Beam beam) {
-        super(SoundEvents.GUARDIAN_ATTACK, SoundSource.HOSTILE, SoundInstance.createUnseededRandom());
+        super(SoundEvents.GUARDIAN_ATTACK, caster.getSoundSource(), SoundInstance.createUnseededRandom());
         this.caster = caster;
         this.beam = beam;
         this.attenuation = SoundInstance.Attenuation.NONE;

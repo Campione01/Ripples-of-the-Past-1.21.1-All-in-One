@@ -1,5 +1,8 @@
 package rotp.addons.nutkingcall.ability;
 
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.AbilityId;
@@ -16,7 +19,7 @@ import rotp.core.util.functions.JojoModUtil;
 import rotp.addons.nutkingcall.entity.NutKingCallEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.Entity;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
@@ -147,7 +150,7 @@ public final class NutKingCallFlyingKickAbility extends StandEntityAbility {
             Level level = level();
             Vec3 look = user.getViewVector(1.0F).normalize();
             Vec3 current = stand.position();
-            Vec3 next = current.add(look.scale(DASH_STEP));
+            Vec3 next = current.add(look.scale(DASH_STEP * StandUserSize.of(stand).reachScale()));
             BlockHitResult hit = level.clip(new ClipContext(
                     current, next, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, stand));
             if (hit.getType() == HitResult.Type.BLOCK) {
@@ -167,11 +170,11 @@ public final class NutKingCallFlyingKickAbility extends StandEntityAbility {
         }
 
         private static void dealDamage(Level level, StandEntity stand, LivingEntity user) {
-            AABB area = stand.getBoundingBox().inflate(HIT_RANGE);
-            for (Entity entity : level.getEntities(stand, area,
-                    e -> e instanceof LivingEntity && e != user && e != stand && e.isAlive())) {
-                LivingEntity target = (LivingEntity) entity;
-                target.hurt(stand.damageSources().mobAttack(stand), DAMAGE);
+            AABB area = stand.getBoundingBox().inflate(HIT_RANGE * StandUserSize.of(stand).moveSizeScale());
+            for (var hit : TargetContacts.partContacts(level, area, stand.position(),
+                    (contact, body) -> body instanceof LivingEntity && body != user && body != stand && body.isAlive())) {
+                LivingEntity target = (LivingEntity) hit.owner();
+                hit.contact().hurt(stand.damageSources().mobAttack(stand), DAMAGE);
                 Vec3 knockback = target.position().subtract(stand.position()).normalize().scale(KNOCKBACK);
                 target.push(knockback.x, KNOCKBACK_UP, knockback.z);
                 target.hurtMarked = true;
@@ -186,9 +189,12 @@ public final class NutKingCallFlyingKickAbility extends StandEntityAbility {
                 return;
             }
             Vec3 center = stand.position();
-            for (int x = -BREAK_RADIUS; x <= BREAK_RADIUS; x++) {
-                for (int y = -BREAK_RADIUS; y <= BREAK_RADIUS; y++) {
-                    for (int z = -BREAK_RADIUS; z <= BREAK_RADIUS; z++) {
+            float size = StandUserSize.of(stand).moveSizeScale();
+            int radius = Mth.ceil(BREAK_RADIUS * size);
+            double breakDistance = BREAK_DISTANCE * size;
+            for (int x = -radius; x <= radius; x++) {
+                for (int y = -radius; y <= radius; y++) {
+                    for (int z = -radius; z <= radius; z++) {
                         BlockPos pos = hitPos.offset(x, y, z);
                         BlockState state = level.getBlockState(pos);
                         if (state.isAir()) {
@@ -203,13 +209,15 @@ public final class NutKingCallFlyingKickAbility extends StandEntityAbility {
                                 pos.getY() + 0.5D - center.y,
                                 pos.getZ() + 0.5D - center.z);
                         double dist = toBlock.length();
-                        if (dist > BREAK_DISTANCE || dist > 0.001D && toBlock.normalize().dot(look) < 0.0D) {
+                        if (dist > breakDistance || dist > 0.001D && toBlock.normalize().dot(look) < 0.0D) {
                             continue;
                         }
-                        float t = (float) Math.min(dist / BREAK_DISTANCE, 1.0D);
+                        float t = (float) Math.min(dist / breakDistance, 1.0D);
                         float chance = BREAK_CHANCE_CENTER + (BREAK_CHANCE_EDGE - BREAK_CHANCE_CENTER) * t;
                         if (level.random.nextFloat() < chance
-                                && JojoModUtil.canEntityDestroy(serverLevel, pos, state, stand)) {
+                                && JojoModUtil.canEntityDestroy(serverLevel, pos, state, stand)
+                                && StandBlockBreaking.handsMayBreak(stand, pos)
+                                && StandBlockBreaking.hit(serverLevel, pos, stand)) {
                             level.destroyBlock(pos, true);
                         }
                     }

@@ -3,6 +3,7 @@ package rotp.addons.tickettoride.state;
 import java.util.Map;
 import java.util.WeakHashMap;
 
+import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.tickettoride.TicketToRideAddon;
@@ -43,7 +44,9 @@ public final class TearsWoundService {
                 || owner == null
                 || target.level().isClientSide()
                 || !target.isAlive()
-                || durationTicks <= 0) {
+                || durationTicks <= 0
+                || PowerEffectImmunity.isImmune(
+                        target, owner, PowerEffectImmunity.Kind.STATE)) {
             return false;
         }
         long expiresAt =

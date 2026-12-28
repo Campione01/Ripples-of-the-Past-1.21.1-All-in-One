@@ -78,8 +78,8 @@ public final class CMoonConfigScreenGameTests {
             collect(spec, spec.getValues(), spec.getSpec(),
                     List.of(), keys);
         }
-        helper.assertTrue(keys.size() == 7,
-                "the C-Moon config screen shows 7 named texts, found "
+        helper.assertTrue(keys.size() == 5,
+                "the C-Moon config screen shows 5 named texts, found "
                         + keys);
         return keys;
     }
@@ -102,9 +102,6 @@ public final class CMoonConfigScreenGameTests {
                         ? value.getTranslationKey()
                         : NAMESPACE + ".configuration." + key;
                 keys.add(name);
-                if (hasOwnComment(value.getComment())) {
-                    keys.add(name + ".tooltip");
-                }
             }
             else if (raw instanceof UnmodifiableConfig section
                     && node instanceof UnmodifiableConfig sectionSpec) {
@@ -115,22 +112,6 @@ public final class CMoonConfigScreenGameTests {
                 collect(spec, section, sectionSpec, at, keys);
             }
         }
-    }
-
-    // A translated tooltip replaces the comment, so only the lines the
-    // builder adds itself (default and range) may go untranslated.
-    private static boolean hasOwnComment(String comment) {
-        if (comment == null) {
-            return false;
-        }
-        for (String line : comment.split("\n")) {
-            String text = line.trim();
-            if (!text.isEmpty() && !text.startsWith("Default:")
-                    && !text.startsWith("Range:")) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static JsonObject language(String language) {

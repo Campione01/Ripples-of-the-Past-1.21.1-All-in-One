@@ -15,6 +15,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
@@ -167,6 +168,15 @@ public final class KingCrimsonEraseEndGameTests {
         Scene scene = new Scene(helper, "kc-end-thrown");
         ServerPlayer eraser = scene.eraser;
         ServerLevel level = helper.getLevel();
+        var daylight = level.getGameRules().getRule(GameRules.RULE_DAYLIGHT);
+        boolean originalRule = daylight.get();
+        long originalDay = level.getDayTime();
+        scene.fixture.onClose(() -> {
+            daylight.set(originalRule, level.getServer());
+            level.setDayTime(originalDay);
+            level.updateSkyBrightness();
+        });
+        daylight.set(true, level.getServer());
         ServerPlayer walker = scene.fixture.player("kc-end-walker", 6.5D, 2.0D, 8.5D);
         Pig pig = scene.mob(EntityType.PIG.create(level), 6.5D, 4.5D);
         Pig punched = scene.mob(EntityType.PIG.create(level), 4.5D, 1.5D);

@@ -1,0 +1,20 @@
+{
+  "wired_summon": {
+    "sounds": ["rotp_wired:wired/summon1", "rotp_wired:wired/summon2", "rotp_wired:wired/summon3"]
+  },
+  "wired_unsummon": {
+    "sounds": ["rotp_wired:wired/unsummon1", "rotp_wired:wired/unsummon2", "rotp_wired:wired/unsummon3"]
+  },
+  "wired_shot": {
+    "subtitle": "rotp_wired.subtitle.wired_shot",
+    "sounds": ["rotp_wired:wired/shot"]
+  },
+  "wired_reel_start": {
+    "subtitle": "rotp_wired.subtitle.wired_reel_start",
+    "sounds": ["rotp_wired:wired/reel_start"]
+  },
+  "wired_reel_loop": {
+    "subtitle": "rotp_wired.subtitle.wired_reel_loop",
+    "sounds": ["rotp_wired:wired/reel_loop"]
+  }
+}

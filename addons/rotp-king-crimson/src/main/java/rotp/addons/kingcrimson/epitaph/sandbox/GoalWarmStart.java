@@ -132,6 +132,9 @@ public final class GoalWarmStart {
                     value = phantom;
                 } else if (value instanceof Path path) {
                     value = path.copy();
+                    if (!fields.get(index).getType().isInstance(value)) {
+                        return false;
+                    }
                 } else if (value instanceof BlockPos.MutableBlockPos position) {
                     value = position.mutable();
                 }
@@ -141,7 +144,7 @@ public final class GoalWarmStart {
                 fields.get(index).set(to, values[index]);
             }
         }
-        catch (IllegalAccessException | RuntimeException failure) {
+        catch (IllegalAccessException failure) {
             return false;
         }
         return true;

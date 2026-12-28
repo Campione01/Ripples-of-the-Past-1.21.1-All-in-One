@@ -10,6 +10,7 @@ import rotp.addons.tusk.entity.TuskEntity;
 import rotp.addons.tusk.util.ExecutionCombatTiming;
 import rotp.addons.tusk.util.TuskParticleEmitter;
 import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.core.api.entity.TargetContact;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.customobjects.DamageSourceModified;
@@ -145,18 +146,25 @@ public final class TuskExecutionAttackAbility extends StandEntityBarrageAbility 
         }
 
         public boolean strike(TuskEntity stand, LivingEntity victim) {
+            return strikeEntity(stand, victim, TuskMultipartTargets.dragonHeadOrFirstBodyPart(victim));
+        }
+
+        public boolean strikeContact(TuskEntity stand, TargetContact hit) {
+            return strikeEntity(stand, (LivingEntity) hit.owner(), hit.contact());
+        }
+
+        private boolean strikeEntity(TuskEntity stand, LivingEntity victim, Entity hitEntity) {
             DamageSource source = TuskNailImpactAbility.makePunchDamageSource(this, stand, victim);
             DamageSourceModified modified = (DamageSourceModified) source;
             modified.jojo_ripples$modifyKnockback(0.0F, 0.0F);
             modified.jojo_ripples$setStandInvulTicks(0);
             modified.jojo_ripples$setBarrageHitsCount(hitsThisTick);
             float damage = StandStatFormulas.getBarrageHitDamage(stand.getAttackDamage(), stand.getPrecision()) * hitsThisTick;
-            Entity hitEntity = TuskMultipartTargets.hitEntity(victim);
             boolean hurt = standEntityAttack(stand, hitEntity, source, damage);
             // The donor delegates to the nail barrage's plain punch, which gives one increment per target.
             stand.addFinisherMeter(0.005F);
             if (hurt || modified.jojo_ripples$barrageHitsCount() < hitsThisTick) {
-                TrBarrageHitSoundPacket.send(stand, true, getBarrageHitSound(), victim.getBoundingBox().getCenter());
+                TrBarrageHitSoundPacket.send(stand, true, getBarrageHitSound(), hitEntity.getBoundingBox().getCenter());
             }
             if (hurt && stand.level() instanceof ServerLevel level) {
                 var particle = TuskNailImpactAbility.impactParticle(level);
@@ -178,10 +186,10 @@ public final class TuskExecutionAttackAbility extends StandEntityBarrageAbility 
             DamageSourceModified modified = (DamageSourceModified) source;
             modified.jojo_ripples$modifyKnockback(0.0F, 0.0F);
             modified.jojo_ripples$setStandInvulTicks(0);
-            Entity hitEntity = TuskMultipartTargets.hitEntity(victim);
+            Entity hitEntity = TuskMultipartTargets.dragonHeadOrFirstBodyPart(victim);
             standEntityAttack(stand, hitEntity, source, StandStatFormulas.getHeavyAttackDamage(stand.getAttackDamage()));
             stand.level().playSound(null, victim.blockPosition(), TuskAddon.TUSK_PUNCH_HEAVY.get(),
-                    victim.getSoundSource(), 1.0F, 1.0F);
+                    stand.getSoundSource(), 1.0F, 1.0F);
         }
     }
 }

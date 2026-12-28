@@ -52,7 +52,7 @@ public final class EchoesChatService {
                 player.getY(),
                 player.getZ(),
                 EchoesSounds.FREEZE_VOICE.get(),
-                SoundSource.PLAYERS,
+                SoundSource.VOICE,
                 1.0F,
                 1.0F);
         if (player.getRandom().nextFloat() < 0.3F) {

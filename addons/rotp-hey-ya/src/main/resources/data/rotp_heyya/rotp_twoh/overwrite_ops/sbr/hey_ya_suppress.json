@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "batch": false,
+  "targets": ["player"],
+  "beneficial": false,
+  "base_cost": 15,
+  "options": ["suppress", "misfortune"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_heyya:hey_ya_suppress"
+  },
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

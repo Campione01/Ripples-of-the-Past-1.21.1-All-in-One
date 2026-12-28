@@ -14,28 +14,28 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.twoh.CorpsePower;
-import top.theillusivec4.curios.api.CuriosApi;
 
-/** Read-only D4C registry lookups and its native self absorption and extraction actions. */
-final class CorpseCustody {
+/** D4C owns the registry and every physical custody change. */
+public final class CorpseCustody {
     private static final String MOD = "rotp_d4c";
     private static final String PACKAGE = "rotp.addons.d4c.";
     private static final ResourceLocation TOKEN = id("corpse_token");
     private static final ResourceLocation VERSION = id("corpse_version");
     private static final ResourceLocation ABSORBED = id("absorbed_saint_corpse");
-    private static final ResourceLocation SLOTS = id("saint_corpse_slots");
     private static final ResourceLocation SEALED_STAND = id("sealed_stand");
     static final ResourceLocation COMPLETE = id("complete_saint_corpse");
     static final ResourceLocation EYE_BUNDLE = id("saint_corpse_eye_bundle");
@@ -55,9 +55,13 @@ final class CorpseCustody {
     private final MethodHandle pending;
     private final MethodHandle stored;
     private final MethodHandle absorb;
+    private final @Nullable MethodHandle absorbAll;
     private final MethodHandle takeOut;
     private final MethodHandle hasPart;
     private final MethodHandle hostingLoveTrain;
+    private final MethodHandle clearLoveTrain;
+    private final MethodHandle returnLoveTrainCorpse;
+    final @Nullable Npc npc;
 
     private CorpseCustody() throws ReflectiveOperationException {
         ClassLoader loader = CorpseCustody.class.getClassLoader();
@@ -83,11 +87,76 @@ final class CorpseCustody {
         pending = lookup.findVirtual(entry, "pendingConfirmation", MethodType.methodType(boolean.class));
         stored = lookup.findVirtual(entry, "storedEvidence", MethodType.methodType(boolean.class));
         absorb = lookup.findStatic(events, "absorb", MethodType.methodType(ItemStack.class, ServerPlayer.class, ItemStack.class));
+        absorbAll = wholeCorpseMethod(lookup, events);
         takeOut = lookup.findStatic(events, "takeOut", MethodType.methodType(ItemStack.class, ServerLevel.class,
                 UUID.class, ServerPlayer.class, Item.class, ServerPlayer.class, BlockPos.class));
         hasPart = lookup.findStatic(corpse, "hasPart", MethodType.methodType(boolean.class, LivingEntity.class,
                 ResourceLocation.class));
         hostingLoveTrain = lookup.findStatic(manga, "isCarrying", MethodType.methodType(boolean.class, LivingEntity.class));
+        var loveTrain = Class.forName(PACKAGE + "D4CPhase2BService", false, loader);
+        var ofPlayer = MethodType.methodType(void.class, ServerPlayer.class);
+        clearLoveTrain = lookup.findStatic(loveTrain, "endExpiredLoveTrain", ofPlayer);
+        returnLoveTrainCorpse = lookup.findStatic(loveTrain, "returnLoveTrainCorpse", ofPlayer);
+        npc = Npc.connect(loader);
+    }
+
+    /** Older D4C versions can still provide all of the self writes. */
+    static final class Npc {
+        private final MethodHandle countParts, preview, part, transfer, unslot, suppress, restore;
+
+        private static @Nullable Npc connect(ClassLoader loader) {
+            try {
+                return new Npc(Class.forName(PACKAGE + "D4CNpcCustody", false, loader));
+            } catch (ClassNotFoundException absent) {
+                return null;
+            } catch (ReflectiveOperationException | LinkageError failure) {
+                LogUtils.getLogger().warn("NPC Saint's Corpse custody methods are unavailable", failure);
+                return null;
+            }
+        }
+
+        private Npc(Class<?> type) throws ReflectiveOperationException {
+            var lookup = MethodHandles.publicLookup();
+            var query = MethodType.methodType(String.class, ServerPlayer.class, LivingEntity.class, String.class);
+            var move = MethodType.methodType(CompoundTag.class, ServerPlayer.class, LivingEntity.class);
+            countParts = lookup.findStatic(type, "countParts", MethodType.methodType(int.class, LivingEntity.class));
+            preview = lookup.findStatic(type, "preview", query);
+            part = lookup.findStatic(type, "part", query);
+            transfer = lookup.findStatic(type, "transfer", move);
+            unslot = lookup.findStatic(type, "unslot", move);
+            suppress = lookup.findStatic(type, "suppressPassives", move.appendParameterTypes(UUID.class, long.class));
+            restore = lookup.findStatic(type, "restore", MethodType.methodType(boolean.class, ServerPlayer.class,
+                    LivingEntity.class, CompoundTag.class));
+        }
+
+        OverwriteAvailability.Code preview(ServerPlayer writer, LivingEntity target, ResourceLocation operation) {
+            String status = (String) invoke(preview, writer, target, operation.getPath());
+            try {
+                return status == null ? OverwriteAvailability.Code.DISABLED : OverwriteAvailability.Code.valueOf(status);
+            } catch (IllegalArgumentException unknown) {
+                return OverwriteAvailability.Code.DISABLED;
+            }
+        }
+
+        String part(ServerPlayer writer, LivingEntity target, ResourceLocation operation) {
+            return (String) invoke(part, writer, target, operation.getPath());
+        }
+
+        @Nullable CompoundTag transfer(ServerPlayer writer, LivingEntity target) {
+            return (CompoundTag) invoke(transfer, writer, target);
+        }
+
+        @Nullable CompoundTag unslot(ServerPlayer writer, LivingEntity target) {
+            return (CompoundTag) invoke(unslot, writer, target);
+        }
+
+        @Nullable CompoundTag suppress(ServerPlayer writer, LivingEntity target, UUID record, long expiresAt) {
+            return (CompoundTag) invoke(suppress, writer, target, record, expiresAt);
+        }
+
+        boolean restore(@Nullable ServerPlayer writer, LivingEntity target, CompoundTag receipt) {
+            return (boolean) invoke(restore, writer, target, receipt);
+        }
     }
 
     private static class Bridge {
@@ -116,6 +185,7 @@ final class CorpseCustody {
     }
 
     int countParts(LivingEntity holder) {
+        if (!(holder instanceof Player) && npc != null) return (int) invoke(npc.countParts, holder);
         if (holder instanceof ServerPlayer player && enforced(player.serverLevel())) {
             return heldParts(player, registry(player.serverLevel())).size();
         }
@@ -124,6 +194,15 @@ final class CorpseCustody {
 
     boolean hostingLoveTrain(LivingEntity holder) {
         return (boolean) invoke(hostingLoveTrain, holder);
+    }
+
+    /**
+     * What D4C does itself once its effect is off a player: the light wall and the vessel's role go, and the Corpse returns
+     * to where it was taken from. A second call finds nothing left to return.
+     */
+    void afterLoveTrain(ServerPlayer player) {
+        invoke(clearLoveTrain, player);
+        invoke(returnLoveTrainCorpse, player);
     }
 
     List<Entry> entries(Object registry, Item item) {
@@ -169,18 +248,6 @@ final class CorpseCustody {
         for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
             addCarriedPart(parts, registry, player, inventory.getItem(slot));
         }
-        CuriosApi.getCuriosInventory(player).ifPresent(handler -> handler.findCurios(
-                stack -> ITEMS.contains(BuiltInRegistries.ITEM.getKey(stack.getItem())))
-                .forEach(curio -> addCarriedPart(parts, registry, player, curio.stack())));
-
-        var slots = NeoForgeRegistries.ATTACHMENT_TYPES.get(SLOTS);
-        if (slots != null && player.getExistingDataOrNull(slots) instanceof java.util.Map<?, ?> storedSlots) {
-            for (Object value : storedSlots.values()) {
-                if (value instanceof ItemStack stack) {
-                    addCarriedPart(parts, registry, player, stack);
-                }
-            }
-        }
         addCarriedPart(parts, registry, player, player.containerMenu.getCarried());
         return parts;
     }
@@ -199,6 +266,26 @@ final class CorpseCustody {
         } else {
             parts.add(item);
         }
+    }
+
+    private static @Nullable MethodHandle wholeCorpseMethod(MethodHandles.Lookup lookup, Class<?> events)
+            throws IllegalAccessException {
+        try {
+            return lookup.findStatic(events, "absorbAllSilently", MethodType.methodType(boolean.class, ServerPlayer.class));
+        } catch (NoSuchMethodException olderVersion) {
+            // Older versions still support individual writes.
+            return null;
+        }
+    }
+
+    public static boolean supportsWholeCorpse() {
+        var bridge = get();
+        return bridge != null && bridge.absorbAll != null;
+    }
+
+    public static boolean absorbAllSilently(ServerPlayer player) {
+        var bridge = get();
+        return bridge != null && bridge.absorbAll != null && (boolean) invoke(bridge.absorbAll, player);
     }
 
     boolean absorb(ServerPlayer player, ItemStack stack) {

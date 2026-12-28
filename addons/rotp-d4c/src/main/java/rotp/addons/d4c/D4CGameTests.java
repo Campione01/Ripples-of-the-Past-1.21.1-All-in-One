@@ -1,12 +1,14 @@
 package rotp.addons.d4c;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import com.mojang.authlib.GameProfile;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.controls.InputMethod;
@@ -17,17 +19,21 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
+import rotp.core.api.item.LivingHandUseBlockers;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.stand.WorldEffects;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.addons.d4c.ability.D4CPhase2BAbility;
 import rotp.addons.d4c.ability.D4CSummonKickAbility;
 import rotp.addons.d4c.block.D4CPortalBlock;
 import rotp.addons.d4c.entity.D4CAnnihilationCloneEntity;
+import rotp.addons.d4c.entity.D4CColtBulletEntity;
 import rotp.addons.d4c.entity.D4CMarkerEntity;
 import rotp.addons.d4c.entity.D4CSummonKickEntity;
+import rotp.addons.d4c.item.D4CColtItem;
 import rotp.addons.d4c.travel.D4CDimensionTargets;
 import rotp.addons.d4c.travel.D4CDimensionUnlocks;
 import rotp.addons.d4c.travel.D4CDimensionTravelService;
@@ -40,6 +46,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.nbt.CompoundTag;
@@ -50,6 +57,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -57,11 +66,14 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.Snowball;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -803,6 +815,14 @@ public final class D4CGameTests {
                         && !standless.getInventory().getItem(1).isEmpty(),
                 "A standless player was scanned for inventory "
                         + "annihilation.");
+        helper.assertTrue(
+                LivingHandUseBlockers.canUseHand(standless, InteractionHand.MAIN_HAND),
+                "An item of this world cannot be used from the main hand.");
+        standless.getInventory().selected = 1;
+        helper.assertTrue(
+                !LivingHandUseBlockers.canUseHand(standless, InteractionHand.MAIN_HAND)
+                        && LivingHandUseBlockers.canUseHand(standless, InteractionHand.OFF_HAND),
+                "A gun of the parallel world must not fire, and only that one.");
 
         D4CParallelItemService.clearRuntimeState();
         helper.assertTrue(
@@ -815,6 +835,135 @@ public final class D4CGameTests {
         pulled.discard();
         standless.discard();
         helper.succeed();
+    }
+
+    // The Colt fires as its key is let go.
+    @GameTest(template = "empty", timeoutTicks = 20 + GameTestChunkTickets.WAIT_TICKS)
+    public static void aStunLowersTheColtWithoutAShot(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper)
+                .whenTicking(() -> {}, h -> aStunLowersTheColtWithoutAShotBody(h));
+    }
+
+    private static void aStunLowersTheColtWithoutAShotBody(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer player = makeServerPlayer(helper, "d4c-colt");
+        player.setGameMode(GameType.SURVIVAL);
+        ItemStack colt = D4CAddon.COLT_CUSTOM.get().getDefaultInstance();
+        player.setItemInHand(InteractionHand.MAIN_HAND, colt);
+        AABB around = player.getBoundingBox().inflate(8.0D);
+        helper.assertTrue(
+                colt.use(level, player, InteractionHand.MAIN_HAND).getResult().consumesAction() && player.isUsingItem()
+                        && player.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 100)),
+                "Setup: the Colt was not aimed, or no stun.");
+        colt.onUseTick(level, player, player.getUseItemRemainingTicks());
+        player.releaseUsingItem();
+        helper.assertTrue(
+                level.getEntitiesOfClass(D4CColtBulletEntity.class, around).isEmpty()
+                        && D4CColtItem.ammo(colt) == D4CPhase2BSpec.COLT_AMMO,
+                "A stunned player fired the Colt; rounds left " + D4CColtItem.ammo(colt));
+        player.removeEffect(ModStatusEffects.STUN);
+        colt.use(level, player, InteractionHand.MAIN_HAND);
+        colt.onUseTick(level, player, player.getUseItemRemainingTicks());
+        helper.assertTrue(player.isUsingItem(), "The Colt cannot be held up after the stun.");
+        player.releaseUsingItem();
+        List<D4CColtBulletEntity> bullets = level.getEntitiesOfClass(D4CColtBulletEntity.class, around);
+        helper.assertTrue(
+                bullets.size() == 1 && D4CColtItem.ammo(colt) == D4CPhase2BSpec.COLT_AMMO - 1,
+                "The Colt let go after the stun fired " + bullets.size() + " bullets.");
+        bullets.forEach(Entity::discard);
+
+        player.getInventory().setItem(9, new ItemStack(Items.IRON_NUGGET, 1));
+        StandManualInput.setServerVariationKey(player, true);
+        colt.use(level, player, InteractionHand.MAIN_HAND);
+        StandManualInput.clearServerVariationKey(player);
+        float started = D4CColtItem.reloadProgress(colt);
+        for (int i = 0; i < 10; i++) {
+            colt.getItem().inventoryTick(colt, level, player, 0, true);
+        }
+        float loading = D4CColtItem.reloadProgress(colt);
+        player.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 100));
+        for (int i = 0; i < D4CPhase2BSpec.COLT_RELOAD_TICKS; i++) {
+            colt.getItem().inventoryTick(colt, level, player, 0, true);
+        }
+        helper.assertTrue(
+                started == 0.0F && loading > 0.1F && D4CColtItem.reloadProgress(colt) == 0.0F
+                        && D4CColtItem.ammo(colt) == D4CPhase2BSpec.COLT_AMMO - 1,
+                "A stunned player went on loading the Colt: " + loading + ", then " + D4CColtItem.reloadProgress(colt)
+                        + ", rounds " + D4CColtItem.ammo(colt));
+        player.removeEffect(ModStatusEffects.STUN);
+        for (int i = 0; i < D4CPhase2BSpec.COLT_RELOAD_TICKS; i++) {
+            colt.getItem().inventoryTick(colt, level, player, 0, true);
+        }
+        helper.assertTrue(
+                D4CColtItem.ammo(colt) == D4CPhase2BSpec.COLT_AMMO && player.getInventory().getItem(9).isEmpty(),
+                "The reload did not begin anew after the stun; rounds " + D4CColtItem.ammo(colt));
+        player.discard();
+        helper.succeed();
+    }
+
+    // 1.16 aj.aa: one iron nugget for each missing round, or nothing happens
+    @GameTest(template = "empty", timeoutTicks = 20 + GameTestChunkTickets.WAIT_TICKS)
+    public static void theColtTakesOneIronNuggetForEachMissingRound(GameTestHelper helper) {
+        GameTestChunkTickets.aroundOrigin(helper)
+                .whenTicking(() -> {}, h -> theColtTakesOneIronNuggetForEachMissingRoundBody(h));
+    }
+
+    private static void theColtTakesOneIronNuggetForEachMissingRoundBody(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer player = makeServerPlayer(helper, "d4c-colt-ammo");
+        player.setGameMode(GameType.SURVIVAL);
+        ItemStack colt = D4CAddon.COLT_CUSTOM.get().getDefaultInstance();
+        player.setItemInHand(InteractionHand.MAIN_HAND, colt);
+        for (int shot = 0; shot < 3; shot++) {
+            player.gameMode.useItem(player, level, colt, InteractionHand.MAIN_HAND);
+            player.releaseUsingItem();
+        }
+        level.getEntitiesOfClass(D4CColtBulletEntity.class, player.getBoundingBox().inflate(8.0D))
+                .forEach(Entity::discard);
+        player.getInventory().setItem(9, new ItemStack(Items.PAPER, 64));
+        player.getInventory().setItem(10, new ItemStack(Items.IRON_NUGGET, 1));
+        player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.IRON_NUGGET, 1));
+        reloadColt(level, player, colt);
+        helper.assertTrue(
+                D4CColtItem.ammo(colt) == D4CPhase2BSpec.COLT_AMMO - 3
+                        && player.getInventory().countItem(Items.IRON_NUGGET) == 2,
+                "Two nuggets loaded a Colt that misses three rounds, or were lost; rounds " + D4CColtItem.ammo(colt)
+                        + ", nuggets " + player.getInventory().countItem(Items.IRON_NUGGET));
+        player.getInventory().setItem(10, new ItemStack(Items.IRON_NUGGET, 4));
+        reloadColt(level, player, colt);
+        helper.assertTrue(
+                D4CColtItem.ammo(colt) == D4CPhase2BSpec.COLT_AMMO
+                        && player.getInventory().countItem(Items.IRON_NUGGET) == 2
+                        && player.getInventory().countItem(Items.PAPER) == 64,
+                "Three missing rounds did not cost three nuggets; rounds " + D4CColtItem.ammo(colt) + ", nuggets "
+                        + player.getInventory().countItem(Items.IRON_NUGGET) + ", paper "
+                        + player.getInventory().countItem(Items.PAPER));
+        StandManualInput.setServerVariationKey(player, true);
+        InteractionResult full = player.gameMode.useItem(player, level, colt, InteractionHand.MAIN_HAND);
+        StandManualInput.clearServerVariationKey(player);
+        // a reload shows only after its first tick
+        colt.getItem().inventoryTick(colt, level, player, 0, true);
+        helper.assertTrue(
+                full == InteractionResult.FAIL && D4CColtItem.reloadProgress(colt) == 0.0F && !player.isUsingItem()
+                        && player.getInventory().countItem(Items.IRON_NUGGET) == 2,
+                "A full Colt did not refuse to reload: " + full + ", reload progress " + D4CColtItem.reloadProgress(colt)
+                        + ", nuggets " + player.getInventory().countItem(Items.IRON_NUGGET));
+        List<Component> tooltip = new ArrayList<>();
+        colt.getItem().appendHoverText(colt, Item.TooltipContext.of(level), tooltip, TooltipFlag.NORMAL);
+        helper.assertTrue(
+                !tooltip.isEmpty() && tooltip.stream().noneMatch(row -> row.getString().contains("\n")),
+                "A row of the Colt's tooltip has a line break in it: " + tooltip);
+        player.discard();
+        helper.succeed();
+    }
+
+    private static void reloadColt(ServerLevel level, ServerPlayer player, ItemStack colt) {
+        StandManualInput.setServerVariationKey(player, true);
+        player.gameMode.useItem(player, level, colt, InteractionHand.MAIN_HAND);
+        StandManualInput.clearServerVariationKey(player);
+        for (int i = 0; i < D4CPhase2BSpec.COLT_RELOAD_TICKS; i++) {
+            colt.getItem().inventoryTick(colt, level, player, 0, true);
+        }
     }
 
     @GameTest(template = "empty", timeoutTicks = 40 + GameTestChunkTickets.WAIT_TICKS)

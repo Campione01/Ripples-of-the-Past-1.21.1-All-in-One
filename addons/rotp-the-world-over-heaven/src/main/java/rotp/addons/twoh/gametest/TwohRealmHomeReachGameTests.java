@@ -13,6 +13,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.twoh.realm.RealmArrivalFixtures;
+import rotp.addons.twoh.realm.RealmHomeField;
 import rotp.addons.twoh.realm.RealmService;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
@@ -27,9 +28,10 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
  * G6-D12 (12-03): in the user's own realm The World Over Heaven's reach is unbound and every attack steps the Stand in
  * front of its target (DESIGN-overwrite-v2 L111; rows TW-RB-2, TW-RF6). A punch aimed at a pig 10 or 30 blocks away
  * in the realm puts the Stand at the pig in the same tick (RealmService.blink, which sends the BLINK cue for the
- * slits, trail and ring), keeps it there and hurts the pig; out of the realm the same punch at 10 blocks is a miss
- * and the Stand stays at its user. The mock player negotiates no payload channels, so the cue itself is the
- * client contract's and the live check's.
+ * slits, trail and ring), keeps it there and hurts the pig; out of the realm a punch at a pig past the core's
+ * farthest reach for The World Over Heaven is a miss and the Stand stays at its user. Owner 12-17 (full strength 12,
+ * farthest 20) replaced the 12-03 miss at 10 blocks, written under the old 6/12 and the max range 10 gate. The mock
+ * player negotiates no payload channels, so the cue itself is the client contract's and the live check's.
  */
 @GameTestHolder(TheWorldOverHeavenAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -183,13 +185,15 @@ public final class TwohRealmHomeReachGameTests {
     }
 
     @GameTest(template = "empty", batch = "twoh_d12_realm_reach", timeoutTicks = 300)
-    public static void d12OutsideTheRealmAPigTenAwayIsAMiss(GameTestHelper helper) {
+    public static void d12OutsideTheRealmAPigPastTheFarthestReachIsAMiss(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         var caster = caster(helper);
         var stand = stand(helper, caster);
         double reach = StandEntityPunchAbility.userAimReach(caster, stand);
         helper.assertTrue(reach < 10, "D12_REACH_WIDENED_OUTSIDE_THE_REALM " + reach);
-        var pig = pig(helper, level, caster, 10);
+        var pig = pig(helper, level, caster, 24);
+        helper.assertTrue(level.isPositionEntityTicking(pig.blockPosition()),
+                "D12 fixture: the pig 24 blocks away is not in an entity-ticking chunk");
         punch(helper, caster);
         helper.runAfterDelay(20, () -> {
             helper.assertTrue(pig.isAlive() && pig.getHealth() == pig.getMaxHealth(), "D12_OUTSIDE_PIG_HIT");
@@ -228,7 +232,7 @@ public final class TwohRealmHomeReachGameTests {
                     RealmService.back(caster);
                     helper.succeed();
                 });
-            });
+            }, caster.blockPosition(), net.minecraft.core.BlockPos.containing(RealmHomeField.inFrontOf(pig, stand)));
         });
     }
 
@@ -260,15 +264,13 @@ public final class TwohRealmHomeReachGameTests {
      * GameTest just put in a chunk that has only now been loaded joins it a few ticks later (a player's target is long
      * there), and a sync chunk load on the way in would hide what the aim's reach does. The chunk's promotion that
      * shows its entities is a task on the level's main-thread queue, which a busy GameTest server leaves waiting (a
-     * client's own server drains it between ticks), so this drains it as that server would. A Stand holds its place
-     * only on its own tick, so a caller that needs the Stand to tick names the places it will stand in: their chunks
-     * must be entity ticking too.
+     * client's own server drains it between ticks), so every tick of this wait lasts as long as one of that server. A
+     * Stand holds its place and strikes only on its own tick, so a caller that needs the Stand to tick names the places
+     * it will stand in: their chunks must be entity ticking too.
      */
     private static void whenVisible(GameTestHelper helper, ServerLevel level, net.minecraft.world.entity.Entity entity,
                                     int ticksLeft, Runnable then, net.minecraft.core.BlockPos... ticking) {
-        for (int i = 0; i < 10_000 && level.getChunkSource().pollTask(); i++) {
-            // drain
-        }
+        RealmArrivalFixtures.paceTick(level);
         boolean ticks = true;
         for (var pos : ticking) ticks &= level.isPositionEntityTicking(pos);
         if (ticks && !level.getEntities((net.minecraft.world.entity.Entity) null, entity.getBoundingBox(), e -> e == entity).isEmpty()) {

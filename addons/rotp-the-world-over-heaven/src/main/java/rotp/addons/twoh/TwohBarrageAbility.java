@@ -68,8 +68,7 @@ final class TwohBarrageAbility extends TheWorldBarrageAbility {
 
         @Override
         protected void hitEntity(ActionTarget target, Level level, StandEntity stand) {
-            var entity = target.getMainEntity();
-            if (entity == null || !TwohFistErasure.entityHit(stand, entity)) {
+            if (!TwohFistErasure.entityHit(stand, target.getEntity())) {
                 super.hitEntity(target, level, stand);
             }
         }

@@ -32,7 +32,7 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
-import rotp.addons.twoh.overwrite.OverwriteCost.FormKind;
+import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.RealmPrice;
 import rotp.addons.twoh.overwrite.conversion.ConversionResult;
 import rotp.addons.twoh.overwrite.conversion.ConversionService;
 import rotp.addons.twoh.realm.RealmPricing;
@@ -197,8 +197,7 @@ public final class TwohRealmBoundCreationGameTests {
 
         ConversionService.Outcome convert(Zombie entity, EntityType<?> type, boolean permanent) {
             var result = ConversionResult.entity(owner.serverLevel(), type).orElseThrow();
-            var kind = result.kind() == ConversionResult.Kind.CREATURE ? FormKind.LIFE : FormKind.OBJECT;
-            var price = RealmPricing.formCreation(owner, entity, kind, permanent);
+            var price = RealmPricing.written(owner, RealmPrice.BOUND, entity, null, permanent);
             helper.assertTrue(price.binding().isPresent() != permanent, "The FORM price did not resolve its live realm");
             var conversion = ConversionService.convert(owner, entity, result, 100L, price.binding().orElse(null), () -> true);
             helper.assertTrue(conversion.success(), "Could not perform the priced conversion: " + conversion.code());

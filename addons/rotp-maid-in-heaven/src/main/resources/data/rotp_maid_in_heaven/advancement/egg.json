@@ -1,0 +1,21 @@
+{
+  "parent": "rotp_maid_in_heaven:whitesnake",
+  "display": {
+    "icon": {
+      "id": "jojo_ripples:stand_arrow"
+    },
+    "title": {
+      "translate": "advancements.rotp_maid_in_heaven.egg.title"
+    },
+    "description": {
+      "translate": "advancements.rotp_maid_in_heaven.egg.description"
+    },
+    "frame": "challenge",
+    "hidden": true
+  },
+  "criteria": {
+    "earned": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

@@ -6,7 +6,6 @@ import java.util.Set;
 import java.util.UUID;
 
 import io.netty.buffer.Unpooled;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 
@@ -19,8 +18,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -34,6 +31,7 @@ import rotp.addons.twoh.net.OverwritePagePayload;
 import rotp.addons.twoh.net.OverwriteQuotes;
 import rotp.addons.twoh.overwrite.OverwriteAvailability.Code;
 import rotp.addons.twoh.net.OverwriteWire.*;
+import rotp.addons.twoh.net.TouchPress;
 import rotp.addons.twoh.worldrules.TwohWorldRules;
 import rotp.addons.twoh.worldrules.WorldRuleViews;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Form;
@@ -135,8 +133,8 @@ public final class TwohWorldRuleOrderGameTests {
                 "minecraft", "Minecraft", "fixtureInteger", InputKind.INTEGER, bounds, 1);
     }
 
-    @GameTest(template = "empty", batch = "twoh_world_rule_order")
-    public static void worldRulePresetWritesAndPaysOnTheStrike(GameTestHelper helper) {
+    @GameTest(template = "empty", batch = "twoh_world_rule_order", timeoutTicks = 200)
+    public static void worldRulePresetWritesAndPaysOnceSpoken(GameTestHelper helper) {
         var pages = new ArrayList<OverwritePagePayload>();
         var charges = new ArrayList<OverwriteChargeV2Payload>();
         var owner = new TwohMockPlayer(helper, packet -> {
@@ -158,40 +156,49 @@ public final class TwohWorldRuleOrderGameTests {
         var selected = new WorldOrder(index, -1, RuleScope.RADIUS, RuleForm.MAINTAINED, 16);
         var forged = new OverwriteClientPayloads.Arm(SessionNonce.from(UUID.randomUUID()), HERE, WORLD, 5,
                 List.of(), null, selected);
-        TwohOverwriteRuntime.arm(owner, forged);
+        TwohOverwriteWrites.arm(owner, forged);
         helper.assertTrue(TwohOverwriteOrder.preset(owner, 5).worldRule() == null,
                 "A world-rule preset accepted a mismatched page nonce");
         var valid = new OverwriteClientPayloads.Arm(pages.getLast().nonce(), HERE, WORLD, 5,
                 List.of(), null, selected);
-        TwohOverwriteRuntime.arm(owner, valid);
+        TwohOverwriteWrites.arm(owner, valid);
         helper.assertTrue(TwohOverwriteOrder.presets(owner).stream().anyMatch(p -> p.slot() == 5 && selected.equals(p.worldRule())),
                 "The preset did not retain the selected world rule");
         helper.assertValueEqual(TwohSoulEnergy.get(owner), 5_000L, "Saving a rule preset must leave souls untouched");
-        TwohOverwriteRuntime.pick(owner, new OverwriteClientPayloads.PresetPick(5));
+        TwohOverwriteWrites.arm(owner, new OverwriteClientPayloads.Arm(pages.getLast().nonce(), HERE,
+                new Operation(-1, TargetMode.WORLD, 0, -1, -1, true, null, -1), 6, List.of(), null, selected));
+        helper.assertTrue(TwohOverwriteOrder.preset(owner, 6).worldRule().permanent()
+                        && TwohOverwriteOrder.presets(owner).stream().anyMatch(p -> p.slot() == 6 && p.operation().permanent())
+                        && TwohOverwriteOrder.presets(owner).stream().noneMatch(p -> p.slot() == 5 && p.operation().permanent()),
+                "The preset did not retain that he pays the full price in his own Dark Dimension");
+        TwohOverwriteSession.pick(owner, new OverwriteClientPayloads.PresetPick(5));
         var quote = TwohOverwriteOrder.armed(owner).worldRule().preview(owner);
         helper.assertTrue(quote.openingSouls() > 0 && charges.isEmpty()
                         && TwohWorldRules.ownedCount(owner.server, owner.getUUID()) == 0
                         && TwohSoulEnergy.get(owner) == 5_000,
                 "Choosing the preset must leave zones and souls untouched");
-        try {
-            owner.setXRot(-90);
-            runtime.strike(owner);
+        helper.testInfo.addListener(new GameTestListener() {
+            private void cleanup() {
+                TwohWorldRules.zones(helper.getLevel()).stream().filter(zone -> zone.owner().equals(owner.getUUID()))
+                        .forEach(zone -> TwohWorldRules.remove(owner.server, zone.id()));
+            }
+            @Override public void testStructureLoaded(GameTestInfo info) {}
+            @Override public void testPassed(GameTestInfo info, GameTestRunner runner) { cleanup(); }
+            @Override public void testFailed(GameTestInfo info, GameTestRunner runner) { cleanup(); }
+            @Override public void testAddedForRerun(GameTestInfo previous, GameTestInfo next, GameTestRunner runner) {}
+        });
+        owner.setXRot(-90);
+        helper.assertTrue(runtime.pressSpoken(owner, TouchPress.PLAIN) && charges.size() == 1 && charges.getFirst().phase() == ChargePhase.START
+                        && charges.getFirst().cost() == quote.openingSouls() && !runtime.releaseCharge(owner, true),
+                "One press must start his line, and letting go of the key must not matter: " + charges);
+        helper.runAfterDelay(charges.getFirst().requiredTicks() + 1, () -> {
             var created = TwohWorldRules.zones(helper.getLevel()).stream()
                     .filter(zone -> zone.owner().equals(owner.getUUID()) && zone.rule().equals(id)).toList();
-            helper.assertValueEqual(created.size(), 1, "One strike must create the selected world rule immediately");
-            helper.assertTrue(charges.size() == 1 && charges.getFirst().phase() == ChargePhase.END
-                            && charges.getFirst().requiredTicks() == 0,
-                    "The world rule strike must send one immediate result");
+            helper.assertValueEqual(created.size(), 1, "One press must create the selected world rule once");
             helper.assertValueEqual(TwohSoulEnergy.get(owner), 5_000L - quote.openingSouls(),
                     "The world rule must debit exactly the quoted opening cost");
-            helper.assertTrue(!runtime.releaseCharge(owner, true)
-                            && TwohSoulEnergy.get(owner) == 5_000L - quote.openingSouls(),
-                    "Release without Over Heaven must leave the world rule and balance alone");
-        } finally {
-            TwohWorldRules.zones(helper.getLevel()).stream().filter(zone -> zone.owner().equals(owner.getUUID()))
-                    .forEach(zone -> TwohWorldRules.remove(owner.server, zone.id()));
-        }
-        helper.succeed();
+            helper.succeed();
+        });
     }
 
 
@@ -245,17 +252,17 @@ public final class TwohWorldRuleOrderGameTests {
         var heal = new Operation(OverwriteDefinitions.current().indexOf(TheWorldOverHeavenAddon.id("heal")),
                 TargetMode.SELF, 5, -1, 0, false, null, -1);
         var request = new OverwriteQuotes.Selection(new TargetRef(TargetKind.SELF, -1), heal);
-        TwohOverwriteRuntime.quoteOperations(owner, new OverwriteQuotes.Request(
+        TwohOverwriteChecks.quoteOperations(owner, new OverwriteQuotes.Request(
                 SessionNonce.from(UUID.randomUUID()), 12, List.of(request)));
         helper.assertTrue(replies.isEmpty(), "Quoting accepted a stale page nonce");
-        TwohOverwriteRuntime.quoteOperations(owner, new OverwriteQuotes.Request(nonce, 13, List.of(request)));
+        TwohOverwriteChecks.quoteOperations(owner, new OverwriteQuotes.Request(nonce, 13, List.of(request)));
         var order = TwohOverwriteOrder.fromWire(owner, heal, null, List.of(), null);
-        var check = TwohOverwriteRuntime.check(owner, new TwohOverwriteRuntime.Bound(TargetKind.SELF, null, false), order);
+        var check = TwohOverwriteChecks.check(owner, new TwohOverwriteRuntime.Bound(TargetKind.SELF, null, false), order);
         var quote = replies.getLast();
         helper.assertTrue(check.code() == Code.OK && check.cost() > 0 && quote.nonce().equals(nonce)
                         && quote.requestId() == 13 && quote.quotes().equals(List.of(new OverwriteQuotes.Quote(request, Code.OK, check.cost()))),
                 "Quote did not reflect the live server cost and selection");
-        helper.assertTrue(TwohOverwriteRuntime.state(owner).pinnedWorld == null
+        helper.assertTrue(TwohOverwriteRuntime.state(owner).charge == null
                         && TwohSoulEnergy.get(owner) == 1_000 && owner.getHealth() == 10,
                 "Price preview must not arm, spend, or write");
         helper.succeed();
@@ -284,16 +291,16 @@ public final class TwohWorldRuleOrderGameTests {
         var page = pages.getLast();
         var preset = page.presets().stream().filter(entry -> entry.slot() == slot).findFirst().orElseThrow();
         var unpin = new Operation(-1, TargetMode.CROSSHAIR, 0, 0, -1, false, null, -1);
-        TwohOverwriteRuntime.arm(owner, new OverwriteClientPayloads.Arm(
+        TwohOverwriteWrites.arm(owner, new OverwriteClientPayloads.Arm(
                 SessionNonce.from(UUID.randomUUID()), TargetRef.NONE, unpin, slot));
         helper.assertTrue(TwohOverwriteOrder.preset(owner, slot) != null, "A stale nonce cleared the preset");
-        TwohOverwriteRuntime.arm(owner, new OverwriteClientPayloads.Arm(page.nonce(), TargetRef.NONE, unpin, slot));
+        TwohOverwriteWrites.arm(owner, new OverwriteClientPayloads.Arm(page.nonce(), TargetRef.NONE, unpin, slot));
         helper.assertTrue(TwohOverwriteOrder.preset(owner, slot) == null && !updates.isEmpty()
                         && updates.getLast().presets().stream().noneMatch(entry -> entry.slot() == slot),
                 "Clearing the slot must replace its default with a stored empty slot and sync it");
         helper.assertTrue(runtime.openPage(owner) && pages.getLast().presets().stream().noneMatch(entry -> entry.slot() == slot),
                 "Reopening the page restored a cleared preset");
-        TwohOverwriteRuntime.arm(owner, new OverwriteClientPayloads.Arm(
+        TwohOverwriteWrites.arm(owner, new OverwriteClientPayloads.Arm(
                 pages.getLast().nonce(), TargetRef.NONE, preset.operation(), slot));
         helper.assertTrue(TwohOverwriteOrder.preset(owner, slot) != null
                         && updates.getLast().presets().stream().anyMatch(entry -> entry.slot() == slot),
@@ -304,7 +311,7 @@ public final class TwohWorldRuleOrderGameTests {
 
 
     @GameTest(template = "empty", batch = "twoh_world_rule_restore", timeoutTicks = 240)
-    public static void restoreWorldRuleUsesThePageBlockAndIsFreeForItsOwner(GameTestHelper helper) {
+    public static void restoreWorldRuleNeedsNoBlockAndIsFreeForItsOwner(GameTestHelper helper) {
         var pages = new ArrayList<OverwritePagePayload>();
         var charges = new ArrayList<OverwriteChargeV2Payload>();
         var owner = new TwohMockPlayer(helper, packet -> {
@@ -335,15 +342,8 @@ public final class TwohWorldRuleOrderGameTests {
         var stand = power.getSummonedStandEntity();
         stand.setManuallyControlled(true);
         stand.setNoGravity(true);
-        BlockPos target = helper.absolutePos(BlockPos.ZERO).offset(2, 3, 0);
-        Vec3 eye = Vec3.atCenterOf(target).add(-1.5, 0, 0);
-        Vec3 close = eye.subtract(0, stand.getEyeHeight(), 0);
-        stand.setPos(close);
-        stand.setYRot(-90);
-        stand.setYHeadRot(-90);
-        stand.setXRot(0);
-        var prior = level.getBlockState(target);
-        level.setBlockAndUpdate(target, Blocks.STONE.defaultBlockState());
+        stand.setPos(owner.position().add(0, 10, 0));
+        stand.setXRot(-90);
         var request = new TwohWorldRules.Request(TheWorldOverHeavenAddon.id("no_teleport"), "", Scope.AREA, Form.INSCRIBED, 16);
         TwohSoulEnergy.set(owner, 25_000);
         var cast = TwohWorldRules.cast(owner, request);
@@ -352,7 +352,6 @@ public final class TwohWorldRuleOrderGameTests {
         helper.testInfo.addListener(new GameTestListener() {
             private void cleanup() {
                 TwohWorldRules.remove(owner.server, zone.id());
-                level.setBlockAndUpdate(target, prior);
             }
             @Override public void testStructureLoaded(GameTestInfo info) {}
             @Override public void testPassed(GameTestInfo info, GameTestRunner runner) { cleanup(); }
@@ -360,29 +359,23 @@ public final class TwohWorldRuleOrderGameTests {
             @Override public void testAddedForRerun(GameTestInfo previous, GameTestInfo next, GameTestRunner runner) {}
         });
         long before = TwohSoulEnergy.get(owner);
-        long cost = TwohWorldRules.quoteRestore(owner, zone.id(), target).openingSouls();
+        long cost = TwohWorldRules.quoteRestore(owner, zone.id()).openingSouls();
         var runtime = new TwohOverwriteRuntime();
-        helper.assertTrue(runtime.openPage(owner), "Could not capture the block for restoration");
+        helper.assertTrue(runtime.openPage(owner), "Could not open the page for the restoration");
         var page = pages.getLast();
-        int row = page.world().zones().stream().map(WorldZone::id).toList().indexOf(zone.id());
+        int place = page.world().zones().stream().map(WorldZone::id).toList().indexOf(zone.id());
+        int row = place < 0 ? -1 : page.world().zoneRow(place);
         helper.assertTrue(row >= 0 && cost == 0 && page.world().restores().stream()
                         .anyMatch(item -> item.zoneId() == zone.id() && item.price() == cost),
                 "The page did not list free restoration for the owner");
         var operation = new Operation(OverwriteDefinitions.current().indexOf(TheWorldOverHeavenAddon.id("restore_truth")),
                 TargetMode.WORLD, 0, -1, -1, false, null, row);
-        var arm = new OverwriteClientPayloads.Arm(page.nonce(), HERE, operation, -1);
-        stand.setPos(close.add(0, 10, 0));
-        TwohOverwriteRuntime.arm(owner, arm);
-        helper.assertTrue(TwohWorldRules.zones(level).stream().anyMatch(entry -> entry.id() == zone.id())
-                        && TwohSoulEnergy.get(owner) == before,
-                "Restoration removed the zone after its block moved outside the Stand's reach");
-        stand.setPos(close);
-        TwohOverwriteRuntime.arm(owner, arm);
+        TwohOverwriteWrites.arm(owner, new OverwriteClientPayloads.Arm(page.nonce(), HERE, operation, -1));
         var end = charges.getLast();
         helper.assertTrue(end.phase() == ChargePhase.END && end.requiredTicks() == 0 && end.results().size() == 1
                         && end.results().getFirst().code() == ResultCode.SUCCESS
                         && TwohWorldRules.zones(level).stream().noneMatch(entry -> entry.id() == zone.id()),
-                "The owner's reachable restoration did not take effect immediately");
+                "The owner's restoration must take effect at once with no block in the Stand's reach");
         helper.assertValueEqual(TwohSoulEnergy.get(owner), before, "The owner must restore the rule without a debit");
         helper.succeed();
     }

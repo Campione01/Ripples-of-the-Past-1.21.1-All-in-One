@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -173,12 +174,13 @@ public abstract class KillerQueenBombProjectile
 
     private void explodeAt(
             Entity source, double x, double y, double z, float radius) {
+        LivingEntity user = getOwner() instanceof LivingEntity owner ? owner : null;
         level().explode(
                 source,
                 x,
                 y,
                 z,
-                radius,
+                radius * StandUserSize.stand(user).moveSizeScale(),
                 Level.ExplosionInteraction.NONE);
     }
 

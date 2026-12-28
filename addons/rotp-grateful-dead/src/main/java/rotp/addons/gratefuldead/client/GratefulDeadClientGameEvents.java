@@ -61,7 +61,7 @@ public final class GratefulDeadClientGameEvents {
                 continue;
             }
             double radius = AgingService.auraRadius(
-                    AgingBlockClientCache.auraTicks(owner));
+                    owner, AgingBlockClientCache.auraTicks(owner));
             if (radius < 0.35D) {
                 continue;
             }

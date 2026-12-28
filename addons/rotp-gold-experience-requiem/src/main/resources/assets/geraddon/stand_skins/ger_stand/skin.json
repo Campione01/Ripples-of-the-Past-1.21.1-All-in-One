@@ -3,5 +3,6 @@
   "color": "#F9F7EE",
   "story_part": "jojo_ripples:p5",
   "surface_translucency": true,
-  "scale": [0.7, 2.1]
+  "scale": [0.7, 2.1],
+  "head_chest_limit": 60
 }

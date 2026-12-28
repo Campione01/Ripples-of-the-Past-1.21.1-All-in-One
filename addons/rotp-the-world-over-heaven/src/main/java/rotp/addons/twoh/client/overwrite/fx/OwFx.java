@@ -1,35 +1,37 @@
 package rotp.addons.twoh.client.overwrite.fx;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import javax.annotation.Nullable;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.canonfx.refvideo.RefTwirls;
-import rotp.addons.twoh.client.overwrite.IndividualTime;
 import rotp.addons.twoh.client.overwrite.OwCodes;
 import rotp.addons.twoh.client.overwrite.OwCodes.Group;
 import rotp.addons.twoh.client.overwrite.OwModel.OpDef;
 import rotp.addons.twoh.client.overwrite.OwState;
-import rotp.addons.twoh.client.overwrite.OwText;
-import rotp.core.api.client.render.LivingEntityRenderLayerExtensions;
+import rotp.addons.twoh.client.overwrite.page.ItemEditorScreen;
+import rotp.addons.twoh.client.overwrite.page.TruthPageScreen;
+import rotp.addons.twoh.net.OverwriteFxPayload;
+import rotp.addons.twoh.net.OverwriteWire.TargetDescriptor;
+import rotp.addons.twoh.net.OverwriteWire.TargetKind;
+import rotp.addons.twoh.net.PositionEchoPayloads;
+import rotp.addons.twoh.net.ProjectileReleasePayloads;
+import rotp.addons.twoh.overwrite.OverwriteReach;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -39,12 +41,8 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
- * The overwrite's world effects of wave 1 (frontend brief 8; gate passed 2026-11-26): the release of each operation
- * group, the revive and the Aura Armor flash; the charge links stay for what still charges (Over Heaven). The payload
- * adapter turns rotp_twoh:overwrite_fx and rotp_twoh:aura_armor into {@link Event} and {@link #auraArmor}; everything
- * past that lives here. Until the payload names each target's operation and the drops of a revive, the effects fall
- * back as the coordinator accepted: the life group shows the gold light, attributes keep their group's icon still, a
- * revive draws no drop trails, and a blocked hit's ripple faces the viewer.
+ * World effects for overwrite targets, revives and Aura Armor. A charge marks the targets at their chest and feet; a
+ * world write has none. Living erasures have a separate payload so they can play even after the target leaves the level.
  */
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID, value = Dist.CLIENT)
 public final class OwFx {
@@ -52,26 +50,78 @@ public final class OwFx {
 
     /**
      * One target of a charge: an entity id (or -1), a block position for a block target, whether it is a dead record,
-     * its operation's index in the catalogue (or -1) and for attributes the sign of the change (or 0).
+     * its operation's index in the catalogue (or -1), for an item in a hand which hand, whether it is the world that was
+     * written on, from that position, and whether it is an item in a cell of that entity's or that block's, and in which slot
+     * that entity holds or wears it (null: elsewhere, or not known).
      */
-    public record Spot(int entityId, @Nullable BlockPos pos, boolean dead, int opIndex, int raise) {}
+    public record Spot(int entityId, @Nullable BlockPos pos, boolean dead, int opIndex, @Nullable InteractionHand hand,
+            boolean world, boolean cell, @Nullable EquipmentSlot slot) {
+        public Spot(int entityId, @Nullable BlockPos pos, boolean dead, int opIndex, @Nullable InteractionHand hand, boolean world) {
+            this(entityId, pos, dead, opIndex, hand, world, false, null);
+        }
 
-    /** {@code requiredTicks} 0 when not known; {@code dropIds} the revive's returned drops. */
-    public record Event(Phase phase, String group, int casterId, List<Spot> spots, double sizeHint, int requiredTicks,
-            int heldTicks, int[] dropIds) {}
+        public static Spot of(TargetDescriptor target, int opIndex) {
+            TargetKind kind = target.target().kind();
+            return new Spot(target.entityId(), target.position(), kind == TargetKind.DEAD, opIndex,
+                    kind == TargetKind.HELD_MAIN ? InteractionHand.MAIN_HAND
+                            : kind == TargetKind.HELD_OFF ? InteractionHand.OFF_HAND : null, kind == TargetKind.WORLD,
+                    kind == TargetKind.CELL, OverwriteFxPayload.slotOf(target.target()));
+        }
+
+        /** An item in a hand or in a cell is written on, and not whoever has it. */
+        boolean onAnItem() {
+            return hand != null || cell;
+        }
+
+        /**
+         * What is seen of the write: of an item never the erase of a living being, though the one who has it is alive.
+         *
+         * @param ownPath the operation's path when it is one of ours (rotp_twoh), else null
+         * @param living  whether the entity is a living being
+         */
+        public FxStyle style(@Nullable String ownPath, Group group, boolean living) {
+            return FxStyle.of(ownPath, group, dead, living && !onAnItem());
+        }
+    }
+
+    /**
+     * {@code requiredTicks} 0 when not known; {@code dropIds} the revive's returned drops; {@code spoken}: a write he
+     * speaks, which nothing but its own time makes ready.
+     */
+    public record Event(Phase phase, String group, int casterId, List<Spot> spots, int requiredTicks, int heldTicks,
+            int[] dropIds, boolean spoken) {
+        Event with(List<Spot> spots) {
+            return new Event(phase, group, casterId, spots, requiredTicks, heldTicks, dropIds, spoken);
+        }
+    }
 
     private static final int MAX_RELEASES_PER_EVENT = 24;
     private static final FxBatch BATCH = new FxBatch();
-    private static final ChargeLinks LINKS = new ChargeLinks();
+    private static final ChargeRings RINGS = new ChargeRings();
     private static final Releases RELEASES = new Releases();
     private static final ReviveFx REVIVES = new ReviveFx();
-    private static final EraseFx ERASES = new EraseFx();
-    /** Living bodies that left the client level in the last ticks: an erased one is usually gone before its release. */
-    private static final Map<Integer, Left> LEFT = new HashMap<>();
-
-    private record Left(LivingEntity body, long at) {}
+    private static final HeldProjectileFx HELD = new HeldProjectileFx();
+    private static final PositionEchoFx ECHO = new PositionEchoFx();
+    private static final AreaLineFx AREA = new AreaLineFx();
+    /** A release or a living erasure can reach the client just after its target has left the level. */
+    private static final Map<Integer, Departed> LEFT = new HashMap<>();
+    private static final Unseen UNSEEN = new Unseen();
+    private static final long NEVER = Long.MIN_VALUE;
+    /** Game time of the viewer's last write on themself, or {@link #NEVER}. */
+    private static long ownWriteAt = NEVER;
 
     private OwFx() {}
+
+    /** Only when a late packet arrives after removal. Ticks and draws use the copied values. */
+    @Nullable
+    static LivingEntity departed(int id) {
+        Departed left = LEFT.get(id);
+        return left != null ? left.body().get() : null;
+    }
+
+    private static boolean covered(Minecraft mc) {
+        return mc.screen instanceof TruthPageScreen || mc.screen instanceof ItemEditorScreen;
+    }
 
     private static long now() {
         Minecraft mc = Minecraft.getInstance();
@@ -84,27 +134,13 @@ public final class OwFx {
         if (mc.level == null) {
             return;
         }
-        // a write is real at once (owner, 2026-12-11); only Over Heaven still charges, and its links show the hold
         long now = now();
-        Group group = OwCodes.parse(Group.class, event.group(), Group.VITAL);
         switch (event.phase()) {
-            case CHARGE_START -> {
-                List<ChargeLinks.Target> targets = new ArrayList<>();
-                for (Spot spot : event.spots()) {
-                    Vec3 point = spot.pos() != null ? Vec3.atCenterOf(spot.pos()) : null;
-                    if (spot.entityId() < 0 && point == null) {
-                        continue;
-                    }
-                    targets.add(new ChargeLinks.Target(spot.entityId(), point, groupOf(spot, group).colour & 0xFFFFFF));
-                }
-                LINKS.start(event.casterId(), targets, event.requiredTicks(), event.heldTicks(), now);
-            }
-            case CHARGE_END -> LINKS.ended(event.casterId(), now);
-            case INTERRUPTED, COUNTERED -> LINKS.broken(event.casterId(), now, Minecraft.getInstance().getTimer()
-                    .getGameTimeDeltaPartialTick(false));
+            case CHARGE_START -> RINGS.start(event, now);
+            case CHARGE_END, INTERRUPTED, COUNTERED -> RINGS.stop(event.casterId());
             case SUCCESS -> {
-                LINKS.released(event.casterId());
-                release(event, group, now);
+                RINGS.stop(event.casterId());
+                release(UNSEEN.take(event, mc.player == null ? -1 : mc.player.getId(), covered(mc)), now);
             }
         }
     }
@@ -114,12 +150,61 @@ public final class OwFx {
         AuraArmorFx.hit(entityId, blocked, from, now());
     }
 
-    private static Group groupOf(Spot spot, Group fallback) {
-        return op(spot).map(OpDef::group).orElse(fallback);
+    /**
+     * rotp_twoh:projectile_release_fx: one held, released or cleared projectile, taken only in the level it names and only
+     * for the entity of that id with that UUID (an id this client does not track yet is kept a few ticks).
+     */
+    public static void projectileRelease(ProjectileReleasePayloads.Fx fx) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null || !level.dimension().location().equals(fx.dimension())) {
+            return;
+        }
+        Entity entity = level.getEntity(fx.entityId());
+        if (entity != null && !fx.entityUuid().equals(entity.getUUID())) {
+            return;
+        }
+        HELD.accept(fx, entity, now());
     }
 
-    private static Optional<OpDef> op(Spot spot) {
-        return OwState.defs().op(spot.opIndex());
+    /** What the player holds still in the air himself and could let go, as of the last tick. Client thread. */
+    public static HeldShots heldShots() {
+        return HELD.his();
+    }
+
+    /** The position echo to show, replacing the last; drawn only in the level it names. */
+    public static void showEcho(PositionEchoPayloads.Trace trace) {
+        ECHO.show(trace);
+    }
+
+    public static void clearEcho() {
+        ECHO.clear();
+    }
+
+    /** The aimed time-flow area: {@code radius} chunks around the centre chunk, the block aimed at, chosen or not. */
+    public static void showArea(int centreChunkX, int centreChunkZ, int radius, BlockPos aimed, boolean chosen) {
+        AREA.show(centreChunkX, centreChunkZ, radius, aimed.getX(), aimed.getY(), aimed.getZ(), chosen);
+    }
+
+    public static void hideArea() {
+        AREA.hide();
+    }
+
+    /** The picture of a write is running. Client thread. */
+    public static boolean anyWritten() {
+        return RELEASES.anyWritten();
+    }
+
+    /** What is to be drawn of the writes in this frame, the same whether it is drawn realistically or in pixels. Client thread. */
+    public static List<Written> written(float partialTick) {
+        return RELEASES.written(now(), partialTick);
+    }
+
+    /**
+     * Ticks since the viewer last overwrote themself with their own eyes in their body, with the partial tick; negative when
+     * they have not in this level. Client thread.
+     */
+    public static float sinceOwnWrite(float partialTick) {
+        return ownWriteAt == NEVER ? -1F : now() - ownWriteAt + partialTick;
     }
 
     @Nullable
@@ -127,110 +212,118 @@ public final class OwFx {
         return op != null && TheWorldOverHeavenAddon.MOD_ID.equals(op.id().getNamespace()) ? op.id().getPath() : null;
     }
 
-    /** A GUI sprite's own texture file, to draw the operation's icon in the world. */
-    static ResourceLocation spriteTexture(ResourceLocation sprite) {
-        return ResourceLocation.fromNamespaceAndPath(sprite.getNamespace(),
-                "textures/gui/sprites/" + sprite.getPath() + ".png");
-    }
-
-    private static void release(Event event, Group fallbackGroup, long now) {
+    private static void release(Event event, long now) {
         Minecraft mc = Minecraft.getInstance();
-        float size = FxMath.sizeHint(event.sizeHint());
+        Group fallbackGroup = OwCodes.parse(Group.class, event.group(), Group.VITAL);
         int made = 0;
         for (Spot spot : event.spots()) {
             if (made >= MAX_RELEASES_PER_EVENT) {
                 break;
             }
-            OpDef op = op(spot).orElse(null);
+            OpDef op = OwState.defs().op(spot.opIndex()).orElse(null);
             Group group = op != null ? op.group() : fallbackGroup;
             String path = ownPath(op);
             Entity entity = spot.entityId() >= 0 ? mc.level.getEntity(spot.entityId()) : null;
-            Left left = spot.entityId() >= 0 ? LEFT.get(spot.entityId()) : null;
-            boolean living = entity instanceof LivingEntity || entity == null && left != null;
-            FxStyle style = FxStyle.of(path, group, spot.dead(), living, spot.raise());
+            boolean byItself = entity != null && spot.entityId() == event.casterId();
+            Departed left = entity == null && spot.entityId() >= 0 ? LEFT.get(spot.entityId()) : null;
+            boolean living = entity != null ? !OverwriteReach.isObject(entity) : left != null && left.living();
+            FxStyle named = op == null ? FxStyle.byWord(event.group()) : null;
+            FxStyle style = named != null ? named : spot.style(path, group, living);
             made++;
-            if (op != null && IndividualTime.is(op.id()) && spot.entityId() >= 0) {
-                IndividualTimeFx.written(spot.entityId(), now);
+            if (style == FxStyle.ERASE) {
+                // Only the dedicated living erase payload starts that effect.
+                continue;
+            }
+            // the target as it stands there, and where a picture made for a figure stands on it
+            WritePlace stood = null;
+            WritePlace place = null;
+            if (entity != null) {
+                stood = new WritePlace(entity.position(), entity.getBbWidth(), entity.getBbHeight());
+                place = WritePlace.of(entity, 1F);
+            }
+            else if (left != null) {
+                stood = new WritePlace(left.feet(), left.width(), left.height());
+                place = left.living() || left.body().get() != null ? stood
+                        : WritePlace.ofThing(left.feet().add(0, left.height() * 0.5, 0), left.width(), left.height());
+            }
+            else if (spot.pos() != null) {
+                stood = new WritePlace(Vec3.atBottomCenterOf(spot.pos())
+                        .add(0, spot.world() ? FxMath.ground(mc.level, spot.pos()) : 0, 0), 1F, 1F);
+                place = stood;
+            }
+            Vec3 feet = place != null ? place.feet() : null;
+            float height = place != null ? place.height() : 1F;
+            float width = place != null ? place.width() : 1F;
+            // recalling a Stand: the warp on the Stand while this client has it; with it gone already, on its user
+            Entity stand = "recall_stand".equals(path) && entity != null ? FxShapes.standOf(entity) : null;
+            if (feet != null && FxStyle.lightWarp(style)) {
+                switch (FxStyle.twist(stand != null, byItself, byItself && FxShapes.viewerInside(entity), spot.onAnItem())) {
+                    case STAND -> RefTwirls.light(stand.getId(), stand.position(), stand.getBbHeight(), stand.getBbWidth());
+                    // every other overwrite, Revive included: the short light warp at the target
+                    case TARGET -> RefTwirls.light(spot.entityId(), feet, height, width);
+                    case OWN_VIEW -> ownWriteAt = now;
+                    case NOTHING -> {}
+                }
             }
             if (style == FxStyle.REVIVE) {
                 REVIVES.start(event.casterId(), event.dropIds(), now);
                 continue;
             }
-            if (style == FxStyle.ERASE) {
-                LivingEntity body = entity instanceof LivingEntity le ? le : left != null ? left.body() : null;
-                ERASES.start(spot.entityId(), body, spot.pos() != null ? Vec3.atBottomCenterOf(spot.pos()) : null, now);
+            if (stood == null || BodyWriteFx.play(style, entity != null ? entity : departed(spot.entityId()), spot, stood.feet(),
+                    stood.height())) {
                 continue;
             }
-            Vec3 feet;
-            float height, width;
-            if (entity != null) {
-                feet = entity.position();
-                height = entity.getBbHeight();
-                width = entity.getBbWidth();
-            }
-            else if (spot.pos() != null) {
-                feet = Vec3.atBottomCenterOf(spot.pos());
-                height = 1F;
-                width = 1F;
-            }
-            else if (left != null) {
-                feet = left.body().position();
-                height = left.body().getBbHeight();
-                width = left.body().getBbWidth();
-            }
-            else {
+            // a place has the light warp alone, as a world rule has: its position is where the writer stands
+            if (spot.world()) {
                 continue;
             }
-            // recalling a Stand: the warp where the Stand is released, on it while this client has it (the old
-            // ripple's anchor); with the Stand already gone, where the release lands
-            Entity stand = "recall_stand".equals(path) && entity != null ? FxShapes.standOf(entity) : null;
-            if (stand != null) {
-                RefTwirls.light(stand.getId(), stand.position(), stand.getBbHeight(), stand.getBbWidth());
-                continue;
+            // the change itself comes at the end of the server's tick: what stands there now is still the old block
+            BlockPos block = spot.entityId() < 0 && !spot.dead() ? spot.pos() : null;
+            // a front runs over the target as it stands there
+            WritePlace shown = style.flares() ? place : stood;
+            RELEASES.add(new Releases.Release(style, path, spot.entityId(), now, shown.feet(), shown.height(), shown.width(), block,
+                    block == null ? null : mc.level.getBlockState(block), FxShapes.eye()));
+            if (left != null) {
+                RELEASES.bodyLeft(spot.entityId());
             }
-            // every other overwrite: the short light warp at the target (ADDENDUM-55 sections 10 to 11.2)
-            RefTwirls.light(spot.entityId(), feet, height, width);
-            int colour = group.colour & 0xFFFFFF;
-            if (style == FxStyle.WILL) {
-                colour = FxStyle.willColour(path, colour);
-            }
-            ResourceLocation glyph = style.glyph()
-                    ? spriteTexture(op != null ? OwText.opIcon(op) : group.sprite()) : null;
-            if (FxStyle.warpOnly(path)) {
-                continue;
-            }
-            RELEASES.add(new Releases.Release(style, spot.entityId(), now, size, colour, glyph, feet, height, width,
-                    "recall_stand".equals(path)));
+        }
+    }
+
+    /**
+     * A body has changed without a release of its own reaching it: its growth, a slot, its size, its return from the dead.
+     * It has the flare of every write, unless one is on it already. Client thread.
+     */
+    static void flare(Entity body) {
+        long now = now();
+        if (!RELEASES.flaresOn(body.getId(), now)) {
+            WritePlace place = WritePlace.of(body, 1F);
+            RELEASES.add(new Releases.Release(FxStyle.FLARE, null, body.getId(), now, place.feet(), place.height(),
+                    place.width(), null, null, FxShapes.eye()));
         }
     }
 
     // ---------------------------------------------------------------------------------------------- wiring
     @SubscribeEvent
-    public static void onClientSetup(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> LivingEntityRenderLayerExtensions.register(TheWorldOverHeavenAddon.id("aura_armor_flash"),
-                100, new AuraArmorFx()));
-    }
-
-    @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) {
+        if (mc.gameMode == null || mc.level == null || mc.player == null) {
             return;
         }
         long now = now();
-        LINKS.tick(now);
+        Event unseen = UNSEEN.due(covered(mc));
+        if (unseen != null) {
+            release(unseen, now);
+        }
+        RINGS.tick(now);
         RELEASES.tick(now);
+        HeldItemStar.tick(mc.player, now);
         REVIVES.tick(now);
-        ERASES.tick(now);
         BodyPass.tick(now);
         AuraArmorFx.tick(now);
         IndividualTimeFx.tick(now);
-        for (Iterator<Left> it = LEFT.values().iterator(); it.hasNext();) {
-            Left left = it.next();
-            if (now - left.at() > 10 || now < left.at()) {
-                it.remove();
-            }
-        }
+        HELD.tick(mc.level, now);
+        AREA.tick(mc.level);
+        LEFT.values().removeIf(left -> left.stale(now));
     }
 
     @SubscribeEvent
@@ -239,22 +332,14 @@ public final class OwFx {
         if (mc.level == null) {
             return;
         }
-        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
-            ERASES.drawDetached(event.getPoseStack(), mc.renderBuffers().bufferSource(), partialTick);
+            ECHO.catchBodies(event.getPoseStack(), event.getCamera().getPosition());
         }
         else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
-            long now = now();
+            float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
             BATCH.begin(event.getCamera());
-            LINKS.render(BATCH, now, partialTick);
-            RELEASES.render(BATCH, now, partialTick);
-            REVIVES.render(BATCH, now, partialTick);
-            AuraArmorFx.render(BATCH, now, partialTick);
-            IndividualTimeFx.render(BATCH, now, partialTick);
-            BATCH.flush(event.getPoseStack(), mc.renderBuffers().bufferSource());
-            RELEASES.renderGlyphs(event.getPoseStack(), mc.renderBuffers().bufferSource(), event.getCamera(), now,
-                    partialTick);
-            BodyPass.burning().clear();
+            REVIVES.render(BATCH, now(), partialTick);
+            BATCH.flush(event.getPoseStack());
         }
     }
 
@@ -274,9 +359,9 @@ public final class OwFx {
     public static void onLeave(EntityLeaveLevelEvent event) {
         if (event.getLevel() instanceof ClientLevel) {
             IndividualTimeFx.left(event.getEntity().getId());
-        }
-        if (event.getLevel() instanceof ClientLevel && event.getEntity() instanceof LivingEntity living) {
-            LEFT.put(living.getId(), new Left(living, now()));
+            HELD.left(event.getEntity().getId(), event.getEntity().getUUID(), now());
+            RELEASES.bodyLeft(event.getEntity().getId());
+            LEFT.put(event.getEntity().getId(), Departed.of(event.getEntity(), now()));
         }
     }
 
@@ -301,13 +386,18 @@ public final class OwFx {
     }
 
     public static void reset() {
-        LINKS.clear();
+        RINGS.clear();
         RELEASES.clear();
+        HeldItemStar.clear();
         REVIVES.clear();
-        ERASES.clear();
         BodyPass.clear();
         AuraArmorFx.clear();
         IndividualTimeFx.clear();
         LEFT.clear();
+        UNSEEN.clear();
+        HELD.clear();
+        ECHO.clear();
+        AREA.hide();
+        ownWriteAt = NEVER;
     }
 }

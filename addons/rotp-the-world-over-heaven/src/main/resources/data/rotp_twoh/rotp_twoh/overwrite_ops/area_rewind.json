@@ -1,0 +1,29 @@
+{
+  "enabled": true,
+  "group": "time",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": ["area"],
+  "beneficial": false,
+  "base_cost": 50,
+  "magnitude": {
+    "min": 100,
+    "max": 1200,
+    "step": 100,
+    "default": 600,
+    "reference": 600,
+    "exponent": 0.0,
+    "unit": "ticks"
+  },
+  "options": ["24", "40", "56"],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_twoh:area",
+    "version": 1,
+    "option_costs": {"24": 50, "40": 200, "56": 500}
+  },
+  "voice": "release",
+  "category": "world",
+  "realm_price": "none"
+}

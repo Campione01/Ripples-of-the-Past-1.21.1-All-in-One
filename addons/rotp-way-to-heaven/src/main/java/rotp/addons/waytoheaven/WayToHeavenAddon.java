@@ -6,6 +6,7 @@ import java.util.WeakHashMap;
 import java.util.function.Supplier;
 
 import rotp.core.api.RotpAddonApi;
+import rotp.core.api.loot.LootChanceSettings;
 import rotp.core.api.sinner.SinnerVessels;
 import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.api.stand.StandMovesetExtensions;
@@ -32,7 +33,9 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.attachment.AttachmentType;
@@ -149,13 +152,15 @@ public final class WayToHeavenAddon {
                                     () -> Collections.newSetFromMap(new WeakHashMap<>()))
                             .build());
 
-    public WayToHeavenAddon(IEventBus modEventBus) {
+    public WayToHeavenAddon(IEventBus modEventBus, ModContainer container) {
         requireCoreApi();
         ABILITY_TYPES.register(modEventBus);
         ATTACHMENT_TYPES.register(modEventBus);
         DATA_COMPONENT_TYPES.register(modEventBus);
         ITEMS.register(modEventBus);
         SOUND_EVENTS.register(modEventBus);
+        container.registerConfig(ModConfig.Type.COMMON, WayToHeavenConfig.SPEC);
+        LootChanceSettings.register(id("pyramid"), WayToHeavenConfig.DESERT_PYRAMID_BONE_CHANCE, 100);
         modEventBus.addListener(
                 WayToHeavenAddon::commonSetup);
         modEventBus.addListener(
@@ -286,7 +291,10 @@ public final class WayToHeavenAddon {
                                 .FEATURE_STAND_ARROW_POOL_OVERRIDES_V1)
                 || !RotpAddonApi.supportsFeature(
                         RotpAddonApi
-                                .FEATURE_SINNER_SOULS_V1)) {
+                                .FEATURE_SINNER_SOULS_V1)
+                || !RotpAddonApi.supportsFeature(
+                        RotpAddonApi
+                                .FEATURE_LOOT_CHANCE_SETTINGS_V1)) {
             throw new IllegalStateException(
                     "RotP Way to Heaven requires addon ABI 1 "
                             + "with namespaced ability resources, "
@@ -296,7 +304,8 @@ public final class WayToHeavenAddon {
                             + "post-effect lifecycle ownership, and "
                             + "ordered Stand moveset extensions, and "
                             + "owner-scoped Stand Arrow pool "
-                            + "overrides, and shared sinner souls.");
+                            + "overrides, shared sinner souls, and "
+                            + "loot chance settings.");
         }
     }
 }

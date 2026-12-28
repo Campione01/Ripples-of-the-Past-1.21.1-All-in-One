@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "rotp_sbr_extras:detonator"
+    }
+  ],
+  "result": {
+    "count": 1,
+    "id": "rotp_sbr_extras:detonator"
+  }
+}

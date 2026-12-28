@@ -5,15 +5,13 @@ import java.util.Map;
 import javax.annotation.Nullable;
 
 import rotp.addons.twoh.client.overwrite.OwModel.Magnitude;
+import rotp.core.api.overwrite.OperationSchema;
 
 /**
  * The amount an operation's slider offers: the operation's own range held to what the writer's Saint's Corpse allows now
  * and, for health, to the target's own maximum, so that every position of the slider is a value the server would write.
  */
 public final class SliderRange {
-    /** Above this maximum health a step is one point instead of half a point. */
-    static final double FINE_HEALTH = 80;
-
     private SliderRange() {}
 
     /**
@@ -28,7 +26,6 @@ public final class SliderRange {
         }
         double lo = own.min();
         double hi = own.max();
-        double step = own.step();
         Double min = corpse.get("min");
         Double max = corpse.get("max");
         if (min != null && Double.isFinite(min)) {
@@ -40,11 +37,11 @@ public final class SliderRange {
         Double minShare = corpse.get("min_health_fraction");
         Double maxShare = corpse.get("max_health_fraction");
         if ((minShare != null || maxShare != null) && Double.isFinite(targetMaxHealth) && targetMaxHealth > 0) {
-            if (minShare != null) {
-                lo = Math.max(lo, minShare * targetMaxHealth);
-            }
             hi = Math.min(hi, (maxShare != null ? maxShare : 1) * targetMaxHealth);
-            step = Math.max(step, targetMaxHealth > FINE_HEALTH ? 1 : 0.5);
+            if (minShare != null) {
+                // the steps go on from here: from two and a half none of them would be a whole number
+                lo = Math.max(lo, Math.min(hi, Math.ceil(minShare * targetMaxHealth)));
+            }
         }
         if (!Double.isFinite(lo) || !Double.isFinite(hi) || !Double.isFinite(hi - lo)) {
             return null;
@@ -52,8 +49,15 @@ public final class SliderRange {
         if (hi < lo) {
             hi = lo;
         }
-        Magnitude out = new Magnitude(lo, hi, step, lo, own.unit());
-        return new Magnitude(lo, hi, step, out.clamp(own.initial()), own.unit());
+        Magnitude out = new Magnitude(lo, hi, own.step(), lo, own.unit());
+        return new Magnitude(lo, hi, own.step(), out.clamp(own.initial()), own.unit());
+    }
+
+    /** The number nearest to {@code value} that a provider's field takes: on its steps, not beyond either end. */
+    static double nearest(OperationSchema.Magnitude field, double value) {
+        double last = Math.floor((field.max() - field.min()) / field.step() + 1.0E-9);
+        double steps = Math.max(0, Math.min(last, Math.rint((value - field.min()) / field.step())));
+        return field.min() + steps * field.step();
     }
 
     /** One step of the slider's buttons and wheel: its own step, else a hundredth of the range. */

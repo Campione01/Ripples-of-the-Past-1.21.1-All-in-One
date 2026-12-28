@@ -3,7 +3,7 @@ package rotp.addons.whitealbum;
 public final class WhiteAlbumSpec {
     public static final double POWER = 14.0D;
     public static final double SPEED = 10.0D;
-    public static final double EFFECTIVE_RANGE = 5.0D;
+    public static final double EFFECTIVE_RANGE = 10.0D;
     public static final double MAX_RANGE = 10.0D;
     public static final double DURABILITY = 18.0D;
     public static final double PRECISION = 3.0D;

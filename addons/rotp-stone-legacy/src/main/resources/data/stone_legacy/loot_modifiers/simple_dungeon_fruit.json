@@ -6,7 +6,8 @@
       "loot_table_id": "minecraft:chests/simple_dungeon"
     },
     {
-      "condition": "minecraft:random_chance",
+      "condition": "jojo_ripples:configured_chance",
+      "setting": "stone_legacy:simple_dungeon_fruit",
       "chance": 0.04
     }
   ],

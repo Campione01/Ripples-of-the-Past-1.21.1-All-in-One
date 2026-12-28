@@ -5,12 +5,14 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import com.google.gson.JsonObject;
+import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -41,6 +43,8 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.powersystem.entityaction.LivingComponentAction;
+import rotp.core.subsystems.target.ActionTarget;
 
 @GameTestHolder("rotp_twoh")
 @PrefixGameTestTemplate(false)
@@ -247,6 +251,44 @@ public final class MorphProjectileGameTests {
                     "The successful Shulker cast did not start a cooldown");
         } finally {
             target.discard();
+            projectiles(helper, player, ShulkerBullet.class).forEach(Projectile::discard);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "m4ProjectileShulkerPart")
+    public static void morphShulkerBulletReleasesDiscardedDragonPart(GameTestHelper helper) {
+        var player = MorphAbilityFixtures.morph(helper, EntityType.SHULKER, new BlockPos(1, 12, 1));
+        var level = helper.getLevel();
+        var dragon = EntityType.ENDER_DRAGON.create(level);
+        helper.assertTrue(dragon != null, "Could not create the dragon");
+        dragon.removeFreeWill();
+        dragon.setPos(player.position().add(0, 8, 0));
+        var wire = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            helper.assertTrue(level.addFreshEntity(dragon), "Could not spawn the dragon");
+            for (var part : dragon.getSubEntities()) part.setPos(dragon.position());
+            dragon.head.setPos(player.getEyePosition().add(6, -0.5, 0));
+            MorphAbilityFixtures.aim(player, dragon.head.getBoundingBox().getCenter());
+            var codec = ActionTarget.STREAM_CODEC_UNRESOLVED_ENTITY_ID;
+            codec.encode(wire, new ActionTarget(dragon.head));
+            LivingComponentAction.getComponent(player).entityAim.setTargetFromClient(codec.decode(wire), level);
+
+            helper.assertTrue(MorphAbilityService.cast(player, 0), "Shulker ignored the exposed dragon head");
+            ShulkerBullet bullet = onlyProjectile(helper, player, ShulkerBullet.class);
+            assertOwner(helper, bullet, player, "Shulker bullet");
+            bullet.tick();
+            var saved = bullet.saveWithoutId(new CompoundTag());
+            helper.assertTrue(!bullet.isRemoved() && saved.hasUUID("Target")
+                            && saved.getUUID("Target").equals(dragon.head.getUUID()),
+                    "Shulker bullet did not track the live dragon head");
+
+            dragon.discard();
+            bullet.tick();
+            helper.assertTrue(bullet.isRemoved(), "Shulker bullet kept steering toward a discarded dragon part");
+        } finally {
+            wire.release();
+            dragon.discard();
             projectiles(helper, player, ShulkerBullet.class).forEach(Projectile::discard);
         }
         helper.succeed();

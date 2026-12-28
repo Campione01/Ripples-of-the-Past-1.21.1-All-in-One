@@ -43,6 +43,7 @@ import rotp.addons.tusk.util.Act4AutoTargets;
 import rotp.addons.tusk.util.ExecutionDeathLock;
 import rotp.addons.tusk.util.HoleSurfaceFrame;
 import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.DamageSourceModified;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.StandPower;
@@ -67,6 +68,8 @@ public class NailHoleEntity extends Entity {
     private static final EntityDataAccessor<Boolean> TIME_STOP_SLOW =
             SynchedEntityData.defineId(NailHoleEntity.class, EntityDataSerializers.BOOLEAN);
 
+    private static final EntityDataAccessor<Boolean> EXECUTION_LOCK =
+            SynchedEntityData.defineId(NailHoleEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> EXECUTION_NAIL =
             SynchedEntityData.defineId(NailHoleEntity.class, EntityDataSerializers.BOOLEAN);
 
@@ -136,6 +139,7 @@ public class NailHoleEntity extends Entity {
         builder.define(INFINITE, false);
         builder.define(TIME_STOP_SLOW, false);
         builder.define(EXECUTION_NAIL, false);
+        builder.define(EXECUTION_LOCK, false);
     }
 
     public void setAct3() {
@@ -241,7 +245,12 @@ public class NailHoleEntity extends Entity {
 
     public void setExecutionNail(boolean active, boolean spinEligible) {
         entityData.set(EXECUTION_NAIL, active);
+        entityData.set(EXECUTION_LOCK, active && homingTarget != null);
         executionSpinEligible = active && spinEligible;
+    }
+
+    public boolean executionLocked() {
+        return entityData.get(EXECUTION_LOCK);
     }
 
     public boolean executionSpinEligible() {
@@ -500,7 +509,8 @@ public class NailHoleEntity extends Entity {
                 return;
             }
         } else {
-            double maxDistance = getAct() == TuskAddon.ACT_3 ? Math.max(100, TuskConfig.holeControlRange()) : 80.0;
+            double maxDistance = StandUserSize.stand(user).rangeScale()
+                    * (getAct() == TuskAddon.ACT_3 ? Math.max(100, TuskConfig.holeControlRange()) : 80.0);
             if (distanceToSqr(user) > maxDistance * maxDistance) {
                 discard();
                 return;
@@ -608,13 +618,14 @@ public class NailHoleEntity extends Entity {
             LivingEntity last = user.getLastHurtMob();
             return validTarget(user, last) ? last : null;
         }
+        double range = ACT4_SEARCH_RANGE * StandUserSize.stand(user).rangeScale();
         if (targetId != null && level() instanceof ServerLevel server
                 && server.getEntity(targetId) instanceof LivingEntity target && validAutomaticTarget(user, target)
-                && target.distanceToSqr(position()) <= ACT4_SEARCH_RANGE * ACT4_SEARCH_RANGE) {
+                && target.distanceToSqr(position()) <= range * range) {
             return target;
         }
 
-        return level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(ACT4_SEARCH_RANGE),
+        return TuskMultipartTargets.livingIn(level(), getBoundingBox().inflate(range),
                         target -> validAutomaticTarget(user, target))
                 .stream()
                 .min(Comparator.comparingDouble((LivingEntity target) -> target.distanceToSqr(position()))
@@ -633,6 +644,7 @@ public class NailHoleEntity extends Entity {
 
     private void pursue(LivingEntity user) {
         LivingEntity target = pursuitTarget(user);
+        entityData.set(EXECUTION_LOCK, isExecutionNail() && target != null);
         if (target == null) {
             path = List.of();
             targetId = null;
@@ -729,12 +741,13 @@ public class NailHoleEntity extends Entity {
     private void roam(LivingEntity user) {
         LivingEntity target = markedTarget(user);
         if (target == null) {
-            target = level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(5.0),
+            double range = 5.0 * StandUserSize.moveSizeScale(user);
+            target = TuskMultipartTargets.livingIn(level(), getBoundingBox().inflate(range),
                             entity -> entity instanceof Enemy
                                     && !(entity instanceof NeutralMob)
                                     && !(entity instanceof Piglin)
                                     && validTarget(user, entity)
-                                    && entity.distanceToSqr(position()) <= 25.0)
+                                    && entity.distanceToSqr(position()) <= range * range)
                     .stream()
                     .min(Comparator.comparingDouble(entity -> entity.distanceToSqr(position())))
                     .orElse(null);
@@ -832,7 +845,7 @@ public class NailHoleEntity extends Entity {
     }
 
     private void contactDamage(LivingEntity user) {
-        for (LivingEntity target : level().getEntitiesOfClass(LivingEntity.class, getBoundingBox().inflate(1.0),
+        for (LivingEntity target : TuskMultipartTargets.livingIn(level(), getBoundingBox().inflate(1.0),
                 entity -> validTarget(user, entity)
                         && SurfacePath.distanceToBox(position(), entity.getBoundingBox()) <= 1.0
                         && SurfacePath.clear(level(), position(), entity.getBoundingBox().getCenter()))) {
@@ -859,7 +872,8 @@ public class NailHoleEntity extends Entity {
         if (target instanceof Player || target instanceof HoleBodyEntity body && body.owner() instanceof Player) {
             amount *= 0.6F;
         }
-        return TuskMultipartTargets.hurtThroughInvulTicks(target, source, isExecutionNail() ? 1.0F : amount);
+        return DamageUtil.hurtThroughInvulTicks(TuskMultipartTargets.firstBodyPart(target), source,
+                isExecutionNail() ? 1.0F : amount);
     }
 
     @Override
@@ -923,10 +937,10 @@ public class NailHoleEntity extends Entity {
         createdAt = tag.getLong("CreatedAt");
         entityData.set(ACT, Mth.clamp(tag.getInt("Act"), TuskAddon.ACT_2, TuskAddon.ACT_4));
         entityData.set(INFINITE, getAct() == TuskAddon.ACT_4 && tag.getBoolean("Infinite"));
-        setExecutionNail(isInfiniteHole() && tag.getBoolean("ExecutionNail"), tag.getBoolean("ExecutionSpinEligible"));
         carrierGolden = isInfiniteHole() && tag.getBoolean("CarrierGolden");
         golden = tag.getBoolean("Golden");
         homingTarget = isInfiniteHole() && tag.hasUUID("HomingTarget") ? tag.getUUID("HomingTarget") : null;
+        setExecutionNail(isInfiniteHole() && tag.getBoolean("ExecutionNail"), tag.getBoolean("ExecutionSpinEligible"));
         entityData.set(OWNER, tag.hasUUID("Owner") ? Optional.of(tag.getUUID("Owner")) : Optional.empty());
         setControlled(false);
         remaining = Mth.clamp(tag.getInt("Remaining"), isInfiniteHole() ? -1 : 0, 1728000);

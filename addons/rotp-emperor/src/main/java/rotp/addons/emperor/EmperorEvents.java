@@ -12,6 +12,8 @@ import rotp.addons.emperor.entity.EmperorStandEntity;
 import rotp.addons.emperor.item.EmperorItem;
 import rotp.addons.emperor.state.EmperorModeState;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerLevel;
+import net.neoforged.neoforge.event.level.LevelEvent;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -63,7 +65,11 @@ public final class EmperorEvents {
 
     @SubscribeEvent
     public static void onPlayerTick(PlayerTickEvent.Post event) {
-        EmperorItem.enforceOwnedGun(event.getEntity());
+        Player player = event.getEntity();
+        EmperorItem.enforceOwnedGun(player);
+        if (!player.level().isClientSide() && player.hasData(EmperorAddon.EMPEROR_MODE_STATE)) {
+            EmperorAddon.modeState(player).flight().tick(player);
+        }
     }
 
     @SubscribeEvent
@@ -119,6 +125,17 @@ public final class EmperorEvents {
     }
 
     @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) {
+            for (ServerPlayer player : level.players()) {
+                if (player.hasData(EmperorAddon.EMPEROR_MODE_STATE)) {
+                    EmperorAddon.modeState(player).flight().reset(player);
+                }
+            }
+        }
+    }
+
+    @SubscribeEvent
     public static void onPlayerLogout(
             PlayerEvent.PlayerLoggedOutEvent event) {
         unsummonAndPurge(event.getEntity());
@@ -128,6 +145,7 @@ public final class EmperorEvents {
         if (player.level().isClientSide()) {
             return;
         }
+        EmperorAddon.modeState(player).flight().reset(player);
         StandPower power = StandPower.get(player);
         if (power != null
                 && power.getPowerType()

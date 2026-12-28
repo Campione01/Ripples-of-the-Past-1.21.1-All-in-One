@@ -112,6 +112,10 @@ public class GhostCrackEntity extends Entity {
             Direction normal = getNormal();
             BlockPos wall = BlockPos.containing(getX() - normal.getStepX() * 0.52, getY() + 0.5,
                     getZ() - normal.getStepZ() * 0.52);
+            BlockPos front = wall.relative(normal);
+            var chunks = level().getChunkSource();
+            if (chunks.getChunkNow(wall.getX() >> 4, wall.getZ() >> 4) == null
+                    || chunks.getChunkNow(front.getX() >> 4, front.getZ() >> 4) == null) return;
             if (!GhostCracks.canHoldCrack(level(), wall, normal)) {
                 discard();
             }

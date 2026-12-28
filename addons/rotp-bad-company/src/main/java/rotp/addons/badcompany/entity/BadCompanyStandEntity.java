@@ -1,5 +1,7 @@
 package rotp.addons.badcompany.entity;
 
+import static rotp.addons.badcompany.entity.BadCompanyOrders.ALL_UNIT_MASK;
+
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -53,11 +55,6 @@ public final class BadCompanyStandEntity extends StandEntity {
     public static final double SET_TARGET_RANGE = 50.0D;
     public static final double VOLLEY_RADIUS = 3.0D;
 
-    private static final int ALL_UNIT_MASK =
-            BadCompanyUnitType.SOLDIER.mask()
-                    | BadCompanyUnitType.TANK.mask()
-                    | BadCompanyUnitType.HELICOPTER.mask();
-
     private static final EntityDataAccessor<Optional<UUID>>
             OWNER_UUID = SynchedEntityData.defineId(
                     BadCompanyStandEntity.class,
@@ -90,6 +87,8 @@ public final class BadCompanyStandEntity extends StandEntity {
             SynchedEntityData.defineId(
                     BadCompanyStandEntity.class,
                     EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> HAS_MINES =
+            SynchedEntityData.defineId(BadCompanyStandEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Optional<UUID>>
             SOLDIER_TARGET =
             SynchedEntityData.defineId(
@@ -151,6 +150,11 @@ public final class BadCompanyStandEntity extends StandEntity {
     }
 
     @Override
+    public boolean canHoldItems() {
+        return false;
+    }
+
+    @Override
     protected void defineSynchedData(
             SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
@@ -166,6 +170,7 @@ public final class BadCompanyStandEntity extends StandEntity {
         builder.define(SUMMON_MASK, ALL_UNIT_MASK);
         builder.define(EXPLOSIVE_MISSILES, true);
         builder.define(VOLLEY_MODE, false);
+        builder.define(HAS_MINES, false);
         builder.define(SOLDIER_TARGET, Optional.empty());
         builder.define(TANK_TARGET, Optional.empty());
         builder.define(HELICOPTER_TARGET, Optional.empty());
@@ -181,6 +186,13 @@ public final class BadCompanyStandEntity extends StandEntity {
         if (!level().isClientSide() && user != null) {
             entityData.set(
                     OWNER_UUID, Optional.of(user.getUUID()));
+            BadCompanyOrders orders = savedOrders(user);
+            entityData.set(SUMMON_MASK, orders.summonMask());
+            entityData.set(EXPLOSIVE_MISSILES, orders.explosiveMissiles()
+                    && level().getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING));
+            entityData.set(WAIT_MASK, orders.waitMask() & ~BadCompanyUnitType.SOLDIER.mask());
+            entityData.set(CLOSE_MASK, orders.closeMask());
+            entityData.set(FORMATION, orders.formation());
             if (user.hasData(BadCompanyAddon.RECALLED_MINES)
                     && level() instanceof ServerLevel serverLevel) {
                 Map<UUID, BlockPos> recalledMines =
@@ -189,7 +201,7 @@ public final class BadCompanyStandEntity extends StandEntity {
                     if (serverLevel.getEntity(uuid)
                             instanceof BadCompanyMineEntity mine) {
                         mine.rebindCoordinator(getUUID());
-                        mineUuids.put(uuid, pos);
+                        trackMine(mine);
                     }
                 });
                 recalledMines.clear();
@@ -308,6 +320,27 @@ public final class BadCompanyStandEntity extends StandEntity {
         return entityData.get(EXPLOSIVE_MISSILES);
     }
 
+    public boolean hasLandedMines() {
+        return entityData.get(HAS_MINES);
+    }
+
+    public static BadCompanyOrders savedOrders(@Nullable LivingEntity owner) {
+        return owner != null && owner.hasData(BadCompanyAddon.BAD_COMPANY_ORDERS)
+                ? owner.getData(BadCompanyAddon.BAD_COMPANY_ORDERS) : BadCompanyOrders.DEFAULT;
+    }
+
+    private void saveOrders(LivingEntity owner) {
+        // A server rule may have forced the live mode off. Only a missile command changes the preference.
+        saveOrders(owner, savedOrders(owner).explosiveMissiles());
+    }
+
+    private void saveOrders(LivingEntity owner, boolean preferExplosive) {
+        owner.setData(BadCompanyAddon.BAD_COMPANY_ORDERS, new BadCompanyOrders(
+                entityData.get(SUMMON_MASK), preferExplosive,
+                entityData.get(WAIT_MASK) & ~BadCompanyUnitType.SOLDIER.mask(),
+                entityData.get(CLOSE_MASK), entityData.get(FORMATION)));
+    }
+
     public boolean selectUnitType(
             LivingEntity owner,
             BadCompanyUnitType type) {
@@ -342,17 +375,21 @@ public final class BadCompanyStandEntity extends StandEntity {
         }
         entityData.set(
                 FORMATION, selectedFormation.ordinal());
+        saveOrders(owner);
         return true;
     }
 
     public boolean isWaiting(BadCompanyUnitType type) {
-        return type != BadCompanyUnitType.ALL
-                && (entityData.get(WAIT_MASK) & type.mask()) != 0;
+        return orderAppliesTo(WAIT_MASK, type);
     }
 
     public boolean isStayingClose(BadCompanyUnitType type) {
-        return type != BadCompanyUnitType.ALL
-                && (entityData.get(CLOSE_MASK) & type.mask()) != 0;
+        return orderAppliesTo(CLOSE_MASK, type);
+    }
+
+    private boolean orderAppliesTo(EntityDataAccessor<Integer> order, BadCompanyUnitType type) {
+        int mask = type == BadCompanyUnitType.ALL ? ALL_UNIT_MASK : type.mask();
+        return (entityData.get(order) & mask) == mask;
     }
 
     public boolean isUnitSummoned(BadCompanyUnitType type) {
@@ -408,15 +445,15 @@ public final class BadCompanyStandEntity extends StandEntity {
             case SUMMON_UNITS ->
                     toggleSummoned(serverLevel, owner, selected);
             case ORDER_WAIT ->
-                    setMask(WAIT_MASK, selected, true);
+                    setMask(owner, WAIT_MASK, selected, true);
             case ORDER_NO_WAIT -> {
-                setMask(WAIT_MASK, selected, false);
+                setMask(owner, WAIT_MASK, selected, false);
                 setDestination(selected, Optional.empty());
             }
             case STAY_CLOSE ->
-                    setMask(CLOSE_MASK, selected, true);
+                    setMask(owner, CLOSE_MASK, selected, true);
             case STOP_STAY_CLOSE ->
-                    setMask(CLOSE_MASK, selected, false);
+                    setMask(owner, CLOSE_MASK, selected, false);
             case CLEAR_TARGET -> clearTargets(selected);
             case SET_TARGET ->
                     setTarget(owner, selected, target);
@@ -431,6 +468,9 @@ public final class BadCompanyStandEntity extends StandEntity {
                 entityData.set(
                         EXPLOSIVE_MISSILES,
                         !explosiveMissiles() && canEnable);
+                if (canEnable) {
+                    saveOrders(owner, explosiveMissiles());
+                }
             }
         }
     }
@@ -439,13 +479,11 @@ public final class BadCompanyStandEntity extends StandEntity {
             LivingEntity owner,
             BadCompanyUnitType selected,
             @Nullable ActionTarget target) {
-        Entity entity = target != null
-                ? target.resolveEntityId(level()).getEntity()
-                : null;
-        // guard only: BadCompanyCommandAbility.checkSpecificConditions applies the same rules first
-        if (!(entity instanceof LivingEntity living)
+        // Range follows the aimed part. Units track the living entity by UUID.
+        if (target == null || target.isEmpty(level())
+                || !(target.getMainEntity() instanceof LivingEntity living)
                 || !canBeSetAsTarget(owner, living)
-                || isSetTargetTooFar(this, living)) {
+                || isSetTargetTooFar(this, target.getEntity())) {
             return;
         }
         forEachSelected(selected, type ->
@@ -547,6 +585,7 @@ public final class BadCompanyStandEntity extends StandEntity {
             updated = current ^ selected.mask();
         }
         entityData.set(SUMMON_MASK, updated);
+        saveOrders(owner);
         for (BadCompanyUnitType type : concreteTypes()) {
             if (!selected.includes(type)) {
                 continue;
@@ -562,6 +601,7 @@ public final class BadCompanyStandEntity extends StandEntity {
     }
 
     private void setMask(
+            LivingEntity owner,
             EntityDataAccessor<Integer> accessor,
             BadCompanyUnitType selected,
             boolean enabled) {
@@ -574,6 +614,7 @@ public final class BadCompanyStandEntity extends StandEntity {
             }
         }
         entityData.set(accessor, mask);
+        saveOrders(owner);
     }
 
     private void setDestination(
@@ -783,11 +824,13 @@ public final class BadCompanyStandEntity extends StandEntity {
                 && mineUuids.size() < MINE_CAP) {
             mineUuids.put(
                     mine.getUUID(), mine.blockPosition());
+            entityData.set(HAS_MINES, true);
         }
     }
 
     public void untrackMine(UUID uuid) {
         mineUuids.remove(uuid);
+        entityData.set(HAS_MINES, !mineUuids.isEmpty());
     }
 
     private void putMines(
@@ -811,8 +854,9 @@ public final class BadCompanyStandEntity extends StandEntity {
                     unit.getZ(),
                     0.0F,
                     0.0F);
-            level.addFreshEntity(mine);
-            trackMine(mine);
+            if (level.addFreshEntity(mine)) {
+                trackMine(mine);
+            }
         }
     }
 
@@ -825,6 +869,7 @@ public final class BadCompanyStandEntity extends StandEntity {
             }
         }
         mineUuids.clear();
+        entityData.set(HAS_MINES, false);
     }
 
     private void reconcileClosure(
@@ -963,6 +1008,7 @@ public final class BadCompanyStandEntity extends StandEntity {
             }
             return level.hasChunkAt(entry.getValue());
         });
+        entityData.set(HAS_MINES, !mineUuids.isEmpty());
     }
 
     private void cleanupKnownDependents(ServerLevel level) {
@@ -991,6 +1037,7 @@ public final class BadCompanyStandEntity extends StandEntity {
         memberUuids.clear();
         memberLastPositions.clear();
         mineUuids.clear();
+        entityData.set(HAS_MINES, false);
         transientUuids.clear();
         deathSuppressedSlots.clear();
     }

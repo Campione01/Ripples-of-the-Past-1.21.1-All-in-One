@@ -5,6 +5,7 @@ import java.util.Set;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
@@ -26,6 +27,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
@@ -167,6 +169,10 @@ public final class HermitGrappleVineEntity
         return owner instanceof StandEntity stand ? stand.getUser() : owner;
     }
 
+    private float rangeScale() {
+        return StandUserSize.stand(physicalUser()).rangeScale();
+    }
+
     // 1.16 getOwnerRelativeOffset, added to the user's eyes: (0, -0.2, 0)
     // for HPGrapplingVineEntity and (0, -0.25, 0) for HPVineGrabEntity.
     private Vec3 userOrigin(Vec3 eyePosition) {
@@ -191,8 +197,8 @@ public final class HermitGrappleVineEntity
         // Collision runs before movement, so both must use the same next endpoint.
         if (getEntityAttachedTo() == null && !isAttachedToBlock()) {
             double nextDistance = Math.min(
-                    HermitPurpleSpec.HELD_VINE_RANGE,
-                    distance + movementSpeed() * speedFactor);
+                    HermitPurpleSpec.HELD_VINE_RANGE * rangeScale(),
+                    distance + movementSpeed() * speedFactor * rangeScale());
             Vec3 next = flightPosition(user, nextDistance);
             setDeltaMovement(next.subtract(position()));
         }
@@ -217,7 +223,8 @@ public final class HermitGrappleVineEntity
                         || !level().hasChunkAt(blockPosition())
                         || ownerDistanceSqr()
                                 > MAX_OWNER_DISTANCE
-                                        * MAX_OWNER_DISTANCE)) {
+                                        * MAX_OWNER_DISTANCE
+                                        * Mth.square(rangeScale()))) {
             discard();
             return;
         }
@@ -248,7 +255,7 @@ public final class HermitGrappleVineEntity
             return;
         }
         Vec3 toOwner = user.position().subtract(target.position());
-        double distanceSqr = toOwner.lengthSqr();
+        double distanceSqr = toOwner.lengthSqr() / Mth.square(rangeScale());
         if (isCommandGrab()) {
             if (distanceSqr <= HermitPurpleSpec.GRAB_RELEASE_DISTANCE
                             * HermitPurpleSpec.GRAB_RELEASE_DISTANCE
@@ -340,7 +347,7 @@ public final class HermitGrappleVineEntity
         }
         Vec3 toOwner = user.position()
                 .subtract(target.position());
-        double distanceSqr = toOwner.lengthSqr();
+        double distanceSqr = toOwner.lengthSqr() / Mth.square(rangeScale());
         if (isCommandGrab()) {
             // 1.16 HPVineGrabEntity: lets go beyond 10 blocks, drags beyond
             // 4, and lets go after 100 close ticks outside time stop.
@@ -419,7 +426,7 @@ public final class HermitGrappleVineEntity
             return;
         }
         if (distance
-                >= HermitPurpleSpec.HELD_VINE_RANGE) {
+                >= HermitPurpleSpec.HELD_VINE_RANGE * rangeScale()) {
             if (!level().isClientSide()) {
                 discard();
             }
@@ -428,8 +435,8 @@ public final class HermitGrappleVineEntity
 
         setRot(user.getYRot(), user.getXRot());
         distance = Math.min(
-                HermitPurpleSpec.HELD_VINE_RANGE,
-                distance + movementSpeed() * speedFactor);
+                HermitPurpleSpec.HELD_VINE_RANGE * rangeScale(),
+                distance + movementSpeed() * speedFactor * rangeScale());
         Vec3 next = flightPosition(user, distance);
         if (!level().hasChunkAt(BlockPos.containing(next))) {
             if (!level().isClientSide()) {
@@ -464,7 +471,7 @@ public final class HermitGrappleVineEntity
             return;
         }
         Vec3 toAnchor = position().subtract(user.position());
-        if (toAnchor.lengthSqr()
+        if (toAnchor.lengthSqr() / Mth.square(rangeScale())
                 <= HermitPurpleSpec
                         .BIND_PULL_STOP_DISTANCE
                         * HermitPurpleSpec

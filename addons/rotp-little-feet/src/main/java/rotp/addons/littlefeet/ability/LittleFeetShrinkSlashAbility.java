@@ -89,7 +89,7 @@ public final class LittleFeetShrinkSlashAbility
                     stand, targetLiving);
             // 1.16 StandEntity.attackTarget: the impact sound only for a hit that landed
             impactSoundDue = standEntityAttack(
-                    stand, targetLiving, damageSource, damage);
+                    stand, target.getEntity(), damageSource, damage);
             if (impactSoundDue) {
                 stand.addFinisherMeter(0.1F);
                 LittleFeetCombatSemantics.tryDisableShield(
@@ -97,7 +97,7 @@ public final class LittleFeetShrinkSlashAbility
                 LivingEntity owner = getPowerUser();
                 if (owner != null
                         && LittleFeetCombatSemantics.landsPastBaseReach(
-                                stand, targetLiving)) {
+                                stand, target.getEntity())) {
                     LittleFeetScaleService.shrinkAfterHit(
                             owner, targetLiving);
                 }

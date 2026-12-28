@@ -2,7 +2,10 @@ package rotp.addons.weatherreport.ability;
 
 import javax.annotation.Nullable;
 
-import rotp.core.init.ModBlocks;
+import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementBlocks;
+import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModStatusEffects;
@@ -34,7 +37,6 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Blaze;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -123,6 +125,10 @@ public class WeatherReportWindAbility extends StandEntityAbility {
         return WIND_BLOW_ANIM;
     }
 
+    private double range(LivingEntity user) {
+        return range * StandUserSize.stand(user).rangeScale();
+    }
+
     private void playActionSound(StandEntity stand) {
         StandUtil.playStandEntitySound(
                 stand,
@@ -186,7 +192,7 @@ public class WeatherReportWindAbility extends StandEntityAbility {
             if (!(level() instanceof ServerLevel serverLevel)) {
                 // 1.16 aimed the cold wind on the client too, so the Stand is seen turning to the aim.
                 if (wind.cold) {
-                    WeatherReportAim.aimWithStandOrUser(stand, user, wind.range);
+                    WeatherReportAim.aimWithStandOrUser(stand, user, wind.range(user));
                 }
                 return;
             }
@@ -205,7 +211,7 @@ public class WeatherReportWindAbility extends StandEntityAbility {
             applyWind(serverLevel, stand, wind);
             spawnWindParticles(serverLevel, stand, user, wind.cold);
             if (wind.cold) {
-                extinguishBlocks(serverLevel, stand, user, wind.range);
+                extinguishBlocks(serverLevel, stand, user, wind.range(user));
             }
         }
 
@@ -278,21 +284,27 @@ public class WeatherReportWindAbility extends StandEntityAbility {
             WeatherReportWindAbility ability) {
         Vec3 look = stand.getLookAngle().normalize();
         Vec3 standPos = stand.position();
-        for (Entity entity : level.getEntities(
-                stand,
-                stand.getBoundingBox().inflate(ability.range),
-                entity -> {
-                    Vec3 relative = entity.position()
+        for (var hit : TargetContacts.partContacts(
+                level,
+                stand.getBoundingBox().inflate(ability.range(stand.getUser())),
+                standPos,
+                (contact, body) -> {
+                    if (body == stand || contact != body && !contact.isPickable()) {
+                        return false;
+                    }
+                    Vec3 relative = contact.position()
                             .subtract(standPos);
                     return relative.lengthSqr() > 0.5D
                             && look.dot(relative.normalize())
                                     > CONE_DOT_THRESHOLD;
                 })) {
+            Entity entity = hit.owner();
             if (!canWindAffect(level, entity)) {
                 continue;
             }
 
-            double distance = entity.distanceTo(stand);
+            // Measured in the user's own scale, so the wind fades out at its edge at every size.
+            double distance = hit.contact().distanceTo(stand) / StandUserSize.of(stand).rangeScale();
             Vec3 push = look.scale(
                     BASE_PUSH * stand.staminaCondition);
             entity.setDeltaMovement(distance > 2.0D
@@ -315,7 +327,7 @@ public class WeatherReportWindAbility extends StandEntityAbility {
                                     .REMAINING_FIRE_TICKS);
                 }
                 if (living instanceof Blaze) {
-                    living.hurt(
+                    hit.contact().hurt(
                             living.damageSources().drown(),
                             WeatherReportColdWindAbility
                                     .BLAZE_DAMAGE);
@@ -397,30 +409,24 @@ public class WeatherReportWindAbility extends StandEntityAbility {
         Vec3 targetPos = WeatherReportAim.aimWithStandOrUser(
                 stand, user, range);
         BlockPos center = BlockPos.containing(targetPos);
+        int radius = Math.max(1, Math.round(StandUserSize.moveSizeScale(user)));
 
-        for (int y = -1; y <= 1; y++) {
-            for (int x = -1; x <= 1; x++) {
-                for (int z = -1; z <= 1; z++) {
+        for (int y = -radius; y <= radius; y++) {
+            for (int x = -radius; x <= radius; x++) {
+                for (int z = -radius; z <= radius; z++) {
                     extinguishBlock(
-                            level, center.offset(x, y, z));
+                            level, center.offset(x, y, z), user);
                 }
             }
         }
     }
 
     private static void extinguishBlock(
-            ServerLevel level, BlockPos pos) {
+            ServerLevel level, BlockPos pos, LivingEntity user) {
         BlockState state = level.getBlockState(pos);
-        if (state.is(BlockTags.CAMPFIRES)
-                && state.hasProperty(CampfireBlock.LIT)) {
-            level.setBlockAndUpdate(
-                    pos,
-                    state.setValue(CampfireBlock.LIT, false));
-        }
-        else if (state.is(Blocks.FIRE)
-                || state.is(ModBlocks.MAGICIANS_RED_FIRE.get())) {
-            level.setBlockAndUpdate(
-                    pos, Blocks.AIR.defaultBlockState());
+        if (state.is(BlockTags.FIRE) || (state.is(BlockTags.CAMPFIRES)
+                && state.hasProperty(CampfireBlock.LIT))) {
+            ElementBlocks.apply(level, pos, Element.COLD, user, 0);
         }
         else if (state.is(WeatherReportAddon.BLOOD_PUDDLE.get())) {
             level.setBlockAndUpdate(

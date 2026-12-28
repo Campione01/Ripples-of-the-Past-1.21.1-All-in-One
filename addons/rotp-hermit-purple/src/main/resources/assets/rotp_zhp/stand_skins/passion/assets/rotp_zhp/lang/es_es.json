@@ -1,3 +1,27 @@
 {
-  "rotp_zhp.ability.hp_breath": "Respiración de hamon"
+  "entity.rotp_zhp.hermito_purple": "The Passion",
+  "stand.rotp_zhp.hermito_purple": "The Passion",
+  "action.rotp_zhp.hp_vine_attack": "Ataque de enredadera",
+  "action.rotp_zhp.hp_vine_shift": "Enredadera atrapante",
+  "action.rotp_zhp.hp_doxx": "Adivinación de posición",
+  "action.rotp_zhp.hp_breath": "Respiración de hamon",
+  "action.rotp_zhp.hp_block": "Espinas de The Passion",
+  "action.rotp_zhp.hp_vine": "Enredadera",
+  "action.rotp_zhp.hp_vine_entity": "Enredadera atrapante",
+  "rotp_zhp.subtitle.hp_summon": "The Passion invocado",
+  "rotp_zhp.subtitle.hp_user": "\"The Passion\"",
+  "rotp_zhp.subtitle.hp_grapple": "Enganche de enredadera de The Passion",
+  "rotp_zhp.subtitle.hp_throw": "The Passion lanza enredadera",
+  "rotp_zhp.subtitle.hp_grp_ent": "The Passion atrapa entidad",
+  "rotp_zhp.subtitle.hp_ora": "Ataque de enredadera",
+  "jojo.message.action_condition.no_hamon": "Necesitas aprender Hamon",
+  "jojo.message.action_condition.no_map": "Necesitas un mapa vacio en tu mano secundaria",
+  "filled_map.divination": "Ubicación de ",
+  "rotp_zhp.ability.hp_vine_attack": "Ataque de enredadera",
+  "rotp_zhp.ability.hp_vine_shift": "Enredadera atrapante",
+  "rotp_zhp.ability.hp_doxx": "Adivinación de posición",
+  "rotp_zhp.ability.hp_breath": "Respiración de hamon",
+  "rotp_zhp.ability.hp_block": "Espinas de The Passion",
+  "rotp_zhp.ability.hp_vine": "Enredadera",
+  "rotp_zhp.ability.hp_vine_entity": "Enredadera atrapante"
 }

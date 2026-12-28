@@ -258,6 +258,9 @@ public final class PurpleHazeAddon {
                     PARTICLE_TYPES.register(
                             "purple_haze_virus",
                             key -> new PurpleHazeVirusParticleType());
+    public static final DeferredHolder<ParticleType<?>, PurpleHazeVirusParticleType>
+            PURPLE_HAZE_BREATH = PARTICLE_TYPES.register(
+                    "purple_haze_breath", key -> new PurpleHazeVirusParticleType(true));
 
     public static final DeferredHolder<SoundEvent, SoundEvent>
             PH_SUMMON = sound("ph_summon");

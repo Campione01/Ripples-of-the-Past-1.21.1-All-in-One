@@ -1,0 +1,30 @@
+{
+  "enabled": true,
+  "group": "vital",
+  "handler": "external",
+  "kind": "event",
+  "wave": 2,
+  "targets": [
+    "self",
+    "player"
+  ],
+  "batch": false,
+  "beneficial": false,
+  "base_cost": 1,
+  "options": [],
+  "shapes": [],
+  "params": {
+    "external_handler": "rotp_ctr:rain"
+  },
+  "voice": "release",
+  "category": "living",
+  "magnitude": {
+    "min": 0,
+    "max": 60,
+    "step": 1,
+    "default": 0,
+    "reference": 1,
+    "exponent": 0,
+    "unit": "ticks"
+  }
+}

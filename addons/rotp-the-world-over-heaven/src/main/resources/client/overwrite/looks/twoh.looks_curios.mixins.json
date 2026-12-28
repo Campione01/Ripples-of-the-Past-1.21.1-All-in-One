@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "rotp.addons.twoh.client.overwrite.looks.curios",
+  "plugin": "rotp.addons.twoh.compat.CuriosLooksGuard",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "WornPictureMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

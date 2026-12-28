@@ -1,0 +1,21 @@
+{
+  "enabled": true,
+  "group": "attributes",
+  "handler": "external",
+  "kind": "state",
+  "wave": 2,
+  "targets": ["self", "player"],
+  "batch": false,
+  "beneficial": true,
+  "base_cost": 25,
+  "options": [
+    "head_aquatic", "head_flying", "head_ground",
+    "torso_aquatic", "torso_flying", "torso_ground",
+    "tail_aquatic", "tail_flying", "tail_ground"
+  ],
+  "shapes": [],
+  "params": {"external_handler": "scary_monsters:morph_parts"},
+  "voice": "release",
+  "category": "living",
+  "realm_price": "bound"
+}

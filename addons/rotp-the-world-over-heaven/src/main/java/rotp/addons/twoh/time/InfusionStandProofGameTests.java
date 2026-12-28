@@ -36,6 +36,7 @@ import rotp.addons.twoh.StandProof;
 import rotp.addons.twoh.StandProofGameTests;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.TwohSoulEnergy;
+import rotp.addons.twoh.TwohTestIsolation;
 import rotp.addons.twoh.overwrite.LivingOverwriteHandlers;
 import rotp.addons.twoh.overwrite.OverwriteDefinitions;
 import rotp.addons.twoh.overwrite.OverwriteStates;
@@ -64,6 +65,7 @@ public final class InfusionStandProofGameTests {
         try {
             NetworkRegistry.configureMockConnection(connection);
             players.placeNewPlayer(connection, author, cookie);
+            TwohTestIsolation.of(helper).guard(author);
             author.setGameMode(GameType.SURVIVAL);
             author.setPos(helper.absoluteVec(new Vec3(0.5, 1, 0.5)));
             author.setNoGravity(true);
@@ -112,7 +114,7 @@ public final class InfusionStandProofGameTests {
             long before = clock.getGameTime();
             try {
                 // Run only this entity's native terminal pulse while the temporary tag binding is active.
-                clock.setGameTime(OverwriteStates.records(target).getFirst().createdGameTime() + 400);
+                clock.setGameTime(OverwriteStates.records(target).getFirst().createdGameTime() + 800);
                 level.tickNonPassenger(target);
             } finally {
                 clock.setGameTime(before);

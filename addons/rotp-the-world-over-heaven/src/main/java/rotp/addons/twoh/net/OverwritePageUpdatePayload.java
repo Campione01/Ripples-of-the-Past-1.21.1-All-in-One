@@ -13,13 +13,14 @@ import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.net.OverwriteWire.*;
 import rotp.addons.twoh.net.OverwriteWire.Process;
 
-/** Mark, dead and Stand rows are upserts. The removed lists carry stable session row indices. */
+/** Indexed lists carry upserts and removals by stable session row indices. */
 public record OverwritePageUpdatePayload(SessionNonce nonce, List<MarkRow> marks, List<Integer> removedMarks, List<DeadRow> dead,
         List<Integer> removedDead, @Nullable CrosshairStatus crosshair, boolean ownRealm, SelfRow self,
         @Nullable ItemSnapshot mainHand, @Nullable ItemSnapshot offHand, WorldView world,
         List<AuthoredState> authored, List<Process> processes, List<Preset> presets,
         @Nullable Operation armed, long souls, List<StandRow> stands, List<Integer> removedStands, long expiresAt,
-        boolean replaceAuthored)
+        boolean replaceAuthored, List<RegisteredRow> registered, List<Integer> removedRegistered,
+        List<RestorableRow> restorable, List<Integer> removedRestorable, int armedHoldSeconds)
         implements CustomPacketPayload {
     public static final Type<OverwritePageUpdatePayload> TYPE = new Type<>(TheWorldOverHeavenAddon.id("overwrite_page_update"));
 
@@ -38,6 +39,9 @@ public record OverwritePageUpdatePayload(SessionNonce nonce, List<MarkRow> marks
         var armedCodec = nullable(OPERATION);
         var standsCodec = pagedList(STAND_ROW);
         var removedStandsCodec = pagedList(INT);
+        var registeredCodec = pagedList(REGISTERED_ROW);
+        var restorableCodec = pagedList(RESTORABLE_ROW);
+        var removedRowsCodec = pagedList(INT);
         return StreamCodec.of((buf, value) -> {
             NONCE.encode(buf, value.nonce());
             marksCodec.encode(buf, value.marks());
@@ -59,13 +63,19 @@ public record OverwritePageUpdatePayload(SessionNonce nonce, List<MarkRow> marks
             removedStandsCodec.encode(buf, value.removedStands());
             LONG.encode(buf, value.expiresAt());
             BOOL.encode(buf, value.replaceAuthored());
+            registeredCodec.encode(buf, value.registered());
+            removedRowsCodec.encode(buf, value.removedRegistered());
+            restorableCodec.encode(buf, value.restorable());
+            removedRowsCodec.encode(buf, value.removedRestorable());
+            INT.encode(buf, value.armedHoldSeconds());
         }, buf -> new OverwritePageUpdatePayload(
                 NONCE.decode(buf), marksCodec.decode(buf), removedMarksCodec.decode(buf), deadCodec.decode(buf),
                 removedDeadCodec.decode(buf), crosshairCodec.decode(buf), BOOL.decode(buf), SELF_ROW.decode(buf),
                 mainHandCodec.decode(buf), mainHandCodec.decode(buf), WORLD_VIEW.decode(buf),
                 authoredCodec.decode(buf), processesCodec.decode(buf), presetsCodec.decode(buf),
                 armedCodec.decode(buf), LONG.decode(buf), standsCodec.decode(buf), removedStandsCodec.decode(buf),
-                LONG.decode(buf), BOOL.decode(buf)));
+                LONG.decode(buf), BOOL.decode(buf), registeredCodec.decode(buf), removedRowsCodec.decode(buf),
+                restorableCodec.decode(buf), removedRowsCodec.decode(buf), INT.decode(buf)));
     }
 
     public OverwritePageUpdatePayload {
@@ -78,6 +88,33 @@ public record OverwritePageUpdatePayload(SessionNonce nonce, List<MarkRow> marks
         presets = List.copyOf(presets);
         stands = List.copyOf(stands);
         removedStands = List.copyOf(removedStands);
+        registered = List.copyOf(registered);
+        removedRegistered = List.copyOf(removedRegistered);
+        restorable = List.copyOf(restorable);
+        removedRestorable = List.copyOf(removedRestorable);
+    }
+
+    public OverwritePageUpdatePayload(SessionNonce nonce, List<MarkRow> marks, List<Integer> removedMarks,
+            List<DeadRow> dead, List<Integer> removedDead, @Nullable CrosshairStatus crosshair, boolean ownRealm,
+            SelfRow self, @Nullable ItemSnapshot mainHand, @Nullable ItemSnapshot offHand, WorldView world,
+            List<AuthoredState> authored, List<Process> processes, List<Preset> presets,
+            @Nullable Operation armed, long souls, List<StandRow> stands, List<Integer> removedStands, long expiresAt,
+            boolean replaceAuthored, List<RegisteredRow> registered, List<Integer> removedRegistered,
+            List<RestorableRow> restorable, List<Integer> removedRestorable) {
+        this(nonce, marks, removedMarks, dead, removedDead, crosshair, ownRealm, self, mainHand, offHand, world,
+                authored, processes, presets, armed, souls, stands, removedStands, expiresAt, replaceAuthored,
+                registered, removedRegistered, restorable, removedRestorable, 0);
+    }
+
+    public OverwritePageUpdatePayload(SessionNonce nonce, List<MarkRow> marks, List<Integer> removedMarks,
+            List<DeadRow> dead, List<Integer> removedDead, @Nullable CrosshairStatus crosshair, boolean ownRealm,
+            SelfRow self, @Nullable ItemSnapshot mainHand, @Nullable ItemSnapshot offHand, WorldView world,
+            List<AuthoredState> authored, List<Process> processes, List<Preset> presets,
+            @Nullable Operation armed, long souls, List<StandRow> stands, List<Integer> removedStands, long expiresAt,
+            boolean replaceAuthored) {
+        this(nonce, marks, removedMarks, dead, removedDead, crosshair, ownRealm, self, mainHand, offHand, world,
+                authored, processes, presets, armed, souls, stands, removedStands, expiresAt, replaceAuthored,
+                List.of(), List.of(), List.of(), List.of());
     }
 
     public OverwritePageUpdatePayload(SessionNonce nonce, List<MarkRow> marks, List<Integer> removedMarks,

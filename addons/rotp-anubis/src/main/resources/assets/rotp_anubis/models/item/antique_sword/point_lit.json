@@ -1,0 +1,6 @@
+{
+  "parent": "rotp_anubis:item/antique_sword/hold_point",
+  "loader": "neoforge:composite",
+  "textures": {"particle": "rotp_anubis:item/antique_sword/halves_dwelt"},
+  "children": {"point_dwelt": {"parent": "rotp_anubis:item/antique_sword/point_dwelt"}}
+}

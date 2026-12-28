@@ -1,0 +1,54 @@
+{
+  "rotp_heyya:sbr/hey_ya_fortune": {
+    "base": {"chance": 25, "luck": 2, "duration_ticks": 1200},
+    "parts": {
+      "heart": {"chance": 50, "luck": 5, "duration_ticks": 3600}
+    },
+    "gates": {
+      "reset": {"part": "right_eye"}
+    },
+    "peak": {"chance": 100, "luck": 10, "duration_ticks": 0}
+  },
+  "rotp_heyya:sbr/hey_ya_suppress": {
+    "base": {"duration_ticks": 600},
+    "parts": {
+      "right_eye": {"duration_ticks": 1200}
+    },
+    "gates": {
+      "misfortune": {"part": "left_eye"}
+    }
+  },
+  "rotp_heyya:sbr/mob_luck_state": {
+    "base": {"radius": 0, "max_targets": 1, "duration_ticks": 1200},
+    "parts": {
+      "head": {"radius": 12, "max_targets": 8}
+    }
+  },
+  "rotp_heyya:sbr/fortune_field": {
+    "base": {"radius": 8, "duration_ticks": 1200},
+    "parts": {
+      "head": {"radius": 12}
+    },
+    "tiers": [
+      {
+        "require": {"part": "spine", "minimum_parts": 3},
+        "values": {"duration_ticks": 3600}
+      }
+    ]
+  },
+  "rotp_heyya:sbr/cheer_window": {
+    "base": {"max_targets": 1, "duration_ticks": 160}
+  },
+  "rotp_heyya:sbr/private_foresight": {
+    "base": {"max_targets": 1, "radius": 24, "duration_ticks": 120}
+  },
+  "rotp_heyya:sbr/lucky_break": {
+    "base": {"max_targets": 1, "charge_ticks": 80, "escape_protection_ticks": 15, "escape_speed_ticks": 40}
+  },
+  "rotp_heyya:sbr/detour": {
+    "base": {"max_targets": 2, "duration_ticks": 200}
+  },
+  "rotp_heyya:sbr/borrowed_cheer": {
+    "base": {"max_targets": 1, "duration_ticks": 160, "hint_ticks": 120, "radius": 24}
+  }
+}
