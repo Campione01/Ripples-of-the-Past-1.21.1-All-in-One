@@ -41,6 +41,7 @@ Packages below "src/main/java/rotp/core":
 - `OverwriteProviders`, `OverwriteProvider`, `WritePlan`, `Receipt`: operations for Reality Overwrite. The provider plans first, then writes, and hands back what undoes it.
 - `Interplay`, `InterplayRules`, `ElementBlocks`: what fire, water and Stand blows do to blocks and beings ("INTERPLAY.md").
 - `EntitySimulations`: copies of an entity that an add-on ticks outside the world.
+- `SaintCorpseHolders` lets a player or creature with all ten parts lose one part instead of dying, even without a Stand. `SaintCorpseRescue` restores the health and absorption from before the blow. The add-on excludes users of The World Over Heaven. Protection against Stand theft, nullification, overwriting and return to zero still requires a Stand.
 - `PerceptionBlockers`, `TimeEraseWitnesses`, `PowerEffectImmunity`: who is not seen, not erased, not affected.
 - `AddonSettingsPages`, `SettingEditors`: an add-on's own page and controls in the settings.
 
