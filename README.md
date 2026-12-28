@@ -94,6 +94,10 @@ synchronizes the values. Existing files are preserved unless the explicit
 
 ## License and attribution
 
+The Molang interpreter is built from the Mocha 3.0.1 sources in
+[`rotp.core.libs.mocha`](src/main/java/rotp/core/libs/mocha). It ships inside
+the core so that other animation mods can load their own versions separately.
+
 The program is distributed under
 [GNU GPL version 3 only](LICENSE), except for separately identified third-party
 components and assets. Copyright notices and license terms for those components

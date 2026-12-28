@@ -12,6 +12,7 @@ Packages below "src/main/java/rotp/core":
 |---|---|
 | "core", "init" | start, registries, items, sounds, effects, tags, mixin guards |
 | "api" | what add-ons may use |
+| "libs/mocha" | the Molang interpreter for animations and settings, compiled into the core under its own package |
 | "powersystem" | powers, abilities, the input chain, the Stand entity |
 | "impl" | Hamon, vampirism, zombies, Pillar Men, the nine Stands, characters |
 | "subsystems" | time, history, fate, uniqueness, creatures, steering, souls, targets, body scale |

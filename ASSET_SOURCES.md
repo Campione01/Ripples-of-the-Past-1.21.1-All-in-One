@@ -1,5 +1,8 @@
 # Asset Provenance and Publication Scope
 
+The Molang interpreter used by animations lives in `src/main/java/rotp/core/libs/mocha`.
+See [the Mocha notice](THIRD_PARTY_NOTICES.md#mocha) for its revision and licence.
+
 ## Retained assets
 
 The retained models, animations, textures, sprites, structures, language files,
