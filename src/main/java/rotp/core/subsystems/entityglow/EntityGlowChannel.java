@@ -29,9 +29,9 @@ public final class EntityGlowChannel {
 	public static final EntityGlowChannel GE_LIFE_DETECTOR = new EntityGlowChannel("ge_life_detector");
 	public static final EntityGlowChannel HAMON_DETECTOR = new EntityGlowChannel("hamon_detector");
 	public static final EntityGlowChannel PILLARMAN_ENHANCED_SENSES = new EntityGlowChannel("pillarman_enhanced_senses");
-	public static final EntityGlowChannel D4C_CORPSE_MALICE = new EntityGlowChannel("d4c_corpse_malice");
+	public static final EntityGlowChannel SENSED_THREAT = new EntityGlowChannel("sensed_threat");
 	private static final List<EntityGlowChannel> CHANNELS = List.of(
-			STAND_VIEW_OBSTRUCTION, GE_LIFE_DETECTOR, HAMON_DETECTOR, PILLARMAN_ENHANCED_SENSES, D4C_CORPSE_MALICE);
+			STAND_VIEW_OBSTRUCTION, GE_LIFE_DETECTOR, HAMON_DETECTOR, PILLARMAN_ENHANCED_SENSES, SENSED_THREAT);
 
 	private final String channelId;
 	private final Map<Entity, GlowState> glowState = new WeakHashMap<>();

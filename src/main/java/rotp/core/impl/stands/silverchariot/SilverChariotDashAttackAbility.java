@@ -83,7 +83,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		super.initActionFromConfig(action, level, powerUser, performer);
 		if (!level.isClientSide() && performer instanceof StandEntity stand) {
 			action.phasesLength.put(ActionPhase.PERFORM, Math.max(StandStatFormulas.getHeavyAttackWindup(
-					stand.getAttackSpeed(), stand.getFinisherMeter()), 2));
+					stand.getPunchSpeed(), stand.getFinisherMeter()), 2));
 			// recovery is set in onActionSet from the finisher snapshot
 		}
 	}
@@ -95,7 +95,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 		if (!stand.level().isClientSide() && !action.isRestoringInputLifecycle()) {
 			stand.setHeavyPunchFinisher();
 			action.phasesLength.put(ActionPhase.RECOVERY, StandStatFormulas.getHeavyAttackRecovery(
-					stand.getAttackSpeed(), stand.getLastHeavyFinisherValue()));
+					stand.getPunchSpeed(), stand.getLastHeavyFinisherValue()));
 			stand.addFinisherMeter(-0.51F, 0);
 		}
 	}
@@ -109,7 +109,7 @@ public class SilverChariotDashAttackAbility extends StandEntityAbility {
 				&& action.getPerformer() instanceof StandEntity stand && !stand.level().isClientSide()) {
 			float before = action.phasesLength.getFloat(ActionPhase.RECOVERY);
 			action.phasesLength.put(ActionPhase.RECOVERY, StandStatFormulas.getHeavyAttackRecovery(
-					stand.getAttackSpeed(), stand.getLastHeavyFinisherValue()));
+					stand.getPunchSpeed(), stand.getLastHeavyFinisherValue()));
 			return Float.compare(before, action.phasesLength.getFloat(ActionPhase.RECOVERY)) != 0;
 		}
 		return false;
