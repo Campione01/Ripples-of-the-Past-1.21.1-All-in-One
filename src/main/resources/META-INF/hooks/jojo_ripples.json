@@ -15,6 +15,22 @@
       ],
       "hooks": [
         {
+          "branch": "living-wrapper-attachments",
+          "kind": "mixin",
+          "class": "net/neoforged/neoforge/attachment/AttachmentSync",
+          "method": "syncEntityUpdate",
+          "desc": "(Lnet/minecraft/world/entity/Entity;Lnet/neoforged/neoforge/attachment/AttachmentType;)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "net/neoforged/neoforge/attachment/AttachmentSync",
+              "name": "syncEntityUpdate",
+              "desc": "(Lnet/minecraft/world/entity/Entity;Lnet/neoforged/neoforge/attachment/AttachmentType;)V",
+              "access": ["public", "static"]
+            }
+          ]
+        },
+        {
           "branch": "config-reset-confirm",
           "kind": "mixin",
           "class": "net/neoforged/neoforge/client/gui/ConfigurationScreen$ConfigurationSectionScreen",

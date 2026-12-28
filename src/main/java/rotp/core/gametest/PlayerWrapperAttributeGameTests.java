@@ -1,5 +1,8 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 import rotp.core.adventure.npc.PowerUserMobEntity;
@@ -8,12 +11,14 @@ import rotp.core.init.ModEntityTypes;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_playerwrapper.ServerPlayerLivingWrapper;
 import com.google.common.collect.ImmutableMultimap;
+import com.mojang.authlib.GameProfile;
 
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
@@ -29,11 +34,15 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.attachment.AttachmentType;
+import net.neoforged.neoforge.attachment.IAttachmentHolder;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.EntityAttributeModificationEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import net.neoforged.neoforge.registries.RegisterEvent;
 
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
@@ -43,6 +52,12 @@ public final class PlayerWrapperAttributeGameTests {
 	private static final ResourceKey<Attribute> PLAYER_ONLY = ResourceKey.create(Registries.ATTRIBUTE,
 			ResourceLocation.fromNamespaceAndPath("wrapper_doubles", "player_only"));
 	private static final double PLAYER_VALUE = 7;
+	private static final List<IAttachmentHolder> NOTED = new ArrayList<>();
+	private static final AttachmentType<Integer> PLAYER_DATA = AttachmentType.builder(() -> 0)
+			.sync((holder, player) -> {
+				NOTED.add(holder);
+				return false;
+			}, ByteBufCodecs.VAR_INT).build();
 
 	private PlayerWrapperAttributeGameTests() {}
 
@@ -56,6 +71,8 @@ public final class PlayerWrapperAttributeGameTests {
 		if (enabled()) {
 			event.register(Registries.ATTRIBUTE, attributes -> attributes.register(PLAYER_ONLY.location(),
 					new RangedAttribute("attribute.name.wrapper_doubles.player_only", 0, 0, 100)));
+			event.register(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, attachments -> attachments.register(
+					ResourceLocation.fromNamespaceAndPath("wrapper_doubles", "player_data"), PLAYER_DATA));
 		}
 	}
 
@@ -64,6 +81,26 @@ public final class PlayerWrapperAttributeGameTests {
 		if (enabled()) {
 			event.add(EntityType.PLAYER, BuiltInRegistries.ATTRIBUTE.getHolderOrThrow(PLAYER_ONLY), PLAYER_VALUE);
 		}
+	}
+
+	@GameTest(template = "empty")
+	public static void wrapperKeepsPlayerAttachmentsOffTheBodyNetworkId(GameTestHelper helper) {
+		// An ordinary fake player reaches the sync rule. A wrapper keeps its data without sending it as the mob's.
+		FakePlayer ordinary = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "AttachmentTest"));
+		Player wrapper = new PowerUserMobEntity(helper.getLevel()).asPlayer();
+		try {
+			ordinary.setData(PLAYER_DATA, 1);
+			helper.assertTrue(NOTED.contains(ordinary), "The ordinary fake player never reached the sync rule");
+			NOTED.clear();
+			wrapper.setData(PLAYER_DATA, 2);
+			helper.assertTrue(NOTED.isEmpty(), "The wrapper offered its player data for sync under the body's id");
+			helper.assertTrue(wrapper.hasData(PLAYER_DATA) && wrapper.getData(PLAYER_DATA) == 2,
+					"The wrapper lost its local attachment");
+		}
+		finally {
+			NOTED.clear();
+		}
+		helper.succeed();
 	}
 
 	@GameTest(template = "empty")

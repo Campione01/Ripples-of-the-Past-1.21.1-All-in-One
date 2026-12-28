@@ -90,6 +90,7 @@
 	"vampirism.NearestAttackableTargetGoalAccessor",
 	"vampirism.TargetingConditionsAccessor",
 
+	"entity_like_player.npc.AttachmentSyncMixin",
 	"entity_like_player.npc.LivingEntityAccessor",
 	"entity_like_player.npc.InventoryAccessor",
 	"entity_like_player.npc.PlayerAccessor",
