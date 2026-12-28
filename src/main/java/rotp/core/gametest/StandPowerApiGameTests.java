@@ -68,7 +68,7 @@ public final class StandPowerApiGameTests {
 			helper.assertTrue(power.canSpawnSoulOnDeath() && power.willSoulSpawn(),
 					"Fixture: the Stand user's soul cannot spawn");
 			user.setHealth(0.0F);
-			EventHandler.onLivingDeath(new LivingDeathEvent(user, level.damageSources().generic()));
+			EventHandler.settleDeath(new LivingDeathEvent(user, level.damageSources().generic()));
 			helper.assertTrue(!power.willSoulSpawn(),
 					"A soul the level refused to add left the client waiting for it");
 		}

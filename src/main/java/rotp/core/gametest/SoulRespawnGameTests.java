@@ -501,7 +501,7 @@ public final class SoulRespawnGameTests {
 		// a blow in stopped time lands as time resumes: the death itself, as the core hears of it
 		void diesInStoppedTime() {
 			player.setHealth(0.0F);
-			EventHandler.onLivingDeath(new LivingDeathEvent(player, scene.level.damageSources().generic()));
+			EventHandler.settleDeath(new LivingDeathEvent(player, scene.level.damageSources().generic()));
 		}
 
 		void leavesAndComesBack() {
