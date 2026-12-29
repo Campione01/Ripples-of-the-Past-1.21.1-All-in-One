@@ -94,7 +94,7 @@ public final class MagiciansRedElementGameTests {
 			level.setBlockAndUpdate(pos, unlit);
 			// its own flames go over the block before it strikes it
 			var crossfire = new MRCrossfireHurricaneEntity(owner, level);
-			crossfire.setPos(Vec3.atCenterOf(pos).add(0, 1.5, 0));
+			crossfire.setPos(Vec3.atCenterOf(pos).add(0, 1.0, 0));
 			crossfire.setDeltaMovement(0, -1.25, 0);
 			crossfire.tick();
 			helper.assertTrue(crossfire.isRemoved() && level.getBlockState(pos).getValue(BlockStateProperties.LIT),
