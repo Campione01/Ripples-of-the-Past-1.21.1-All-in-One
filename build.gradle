@@ -264,13 +264,7 @@ dependencies {
         transitive = false
     }
     implementation "net.neoforged:neoforge:${neo_version}"
-    jarJar(implementation('team.unnamed:mocha')) {
-    	version {
-	    	strictly '[3.0.0, 3.1.0)'
-	        prefer '3.0.1'
-        }
-    }
-    additionalRuntimeClasspath 'team.unnamed:mocha:3.0.1'
+    compileOnly 'org.jetbrains:annotations:24.1.0'
     jarJar(implementation('javazoom:jlayer')) {
         version {
             strictly '[1.0.1, 1.0.2)'
@@ -591,6 +585,22 @@ tasks.register('suspiciousArrowParticleSmokeTest', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'rotp.core.adventure.SuspiciousArrowParticleSmokeTest'
     workingDir projectDir
+}
+
+tasks.register('mochaPackagingSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Checks that the Molang interpreter ships only in the core namespace.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.output
+    mainClass = 'rotp.core.core.MochaPackagingSmokeTest'
+    def supplied = providers.gradleProperty('mochaCheckJar')
+    if (supplied.isPresent()) {
+        args file(supplied.get()).absolutePath
+    } else {
+        def built = tasks.named('jar', Jar).flatMap { it.archiveFile }
+        inputs.file(built)
+        args built.get().asFile.absolutePath
+    }
 }
 
 tasks.register('molangQueryThreadIsolationSmokeTest', JavaExec) {
@@ -1862,6 +1872,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('animationLoaderForeignFilesSmokeTest')
     dependsOn tasks.named('animationScalarScaleSmokeTest')
     dependsOn tasks.named('molangUnaryNegationSmokeTest')
+    dependsOn tasks.named('mochaPackagingSmokeTest')
     dependsOn tasks.named('offThreadListenerRulesSmokeTest')
     dependsOn tasks.named('misshapenControlsSmokeTest') // lane MISHEAL (R772.1)
     dependsOn tasks.named('guiDepthHeadroomSmokeTest')

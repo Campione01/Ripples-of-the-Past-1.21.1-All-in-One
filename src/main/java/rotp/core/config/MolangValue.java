@@ -11,8 +11,8 @@ import rotp.core.util.mod.LogOnce;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
 
-import team.unnamed.mocha.MochaEngine;
-import team.unnamed.mocha.runtime.MochaFunction;
+import rotp.core.libs.mocha.MochaEngine;
+import rotp.core.libs.mocha.runtime.MochaFunction;
 
 public sealed interface MolangValue extends DoubleSupplier, IntSupplier, BooleanSupplier permits MolangValue.Literal, MolangValue.Molang {
 	default float getAsFloat() { return (float) getAsDouble(); }

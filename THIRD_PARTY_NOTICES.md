@@ -27,9 +27,10 @@ grant fixed at the revision above. The complete GPLv3 text is in `LICENSE`.
 - Source: <https://github.com/unnamed/mocha/tree/eac679c71a1c4211ccf5ec2ff9a31b25c52e7509>
 - License: MIT
 - Copyright: 2021-2025 Unnamed Team
-- Local use: Molang engine integration and a modified engine implementation
-  that disables Javassist compilation and bytecode execution paths while
-  retaining an API type dependency
+- Local use: the interpreter from the published 3.0.1 sources lives in
+  `src/main/java/rotp/core/libs/mocha`. Its factories use the existing
+  `MochaEngineWithoutJavassist` implementation. The bytecode compiler and
+  Javassist dependency are omitted.
 
 The complete MIT text is in `licenses/MIT-MOCHA.txt`.
 

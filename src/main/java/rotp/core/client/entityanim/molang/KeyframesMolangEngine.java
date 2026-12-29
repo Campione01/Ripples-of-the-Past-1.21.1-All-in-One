@@ -1,6 +1,6 @@
 package rotp.core.client.entityanim.molang;
 
-import team.unnamed.mocha.MochaEngine;
+import rotp.core.libs.mocha.MochaEngine;
 
 /*
  * Integrates Mocha v3.0.1 by Unnamed Team.

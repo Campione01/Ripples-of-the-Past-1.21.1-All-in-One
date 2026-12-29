@@ -49,6 +49,7 @@ import rotp.core.subsystems.timestop.TimeStopWorldEffects;
 import com.mojang.logging.LogUtils;
 
 import net.minecraft.resources.ResourceLocation;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.ModContainer;
@@ -57,6 +58,8 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.loading.FMLEnvironment;
 import net.neoforged.fml.loading.FMLLoader;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 // TODO (!) reorganize the packages after merging the two branches (+ don't forget to update the readme)
@@ -76,6 +79,8 @@ public class JojoMod {
 						? implementationVersion
 						: "development");
 		modEventBus.register(this);
+		// before any other LOWEST listener of ours: within a priority the bus goes by the order of registration
+		NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDeathEvent.class, EventHandler::settleDeath);
 		TimeStopWorldEffects.register();
 		CoreWeaknesses.register();
 		// a possession is a live link to its target: a rewind neither puts it back nor takes it from the player

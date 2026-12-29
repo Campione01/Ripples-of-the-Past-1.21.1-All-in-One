@@ -1319,6 +1319,8 @@
   "attribute.name.jojo_ripples.stand_max_range": "Alcance máximo del Stand",
   "attribute.name.jojo_ripples.stand_durability": "Resistencia del Stand",
   "attribute.name.jojo_ripples.stand_precision": "Precisión Stand",
+  "attribute.name.jojo_ripples.stand_punch_rate": "Velocidad de ataque del Stand",
+  "attribute.name.jojo_ripples.stand_cooldown": "Enfriamiento de habilidades del Stand",
   "stand_hand_slot.main": "Mano principal de %s",
   "stand_hand_slot.off": "Mano secundaria de %s",
   "stand_hand_slot.shift": "Mantén %s para ver consejos de atajos del inventario",

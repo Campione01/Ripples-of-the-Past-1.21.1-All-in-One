@@ -31,6 +31,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -749,7 +750,8 @@ public final class ModCriteriaTriggers {
             }
         }
 
-        @SubscribeEvent
+        // once every rescue has had its turn
+        @SubscribeEvent(priority = EventPriority.LOWEST)
         public static void onLivingDeath(LivingDeathEvent event) {
             LivingEntity killed = event.getEntity();
             if (killed.level().isClientSide()) {

@@ -92,8 +92,9 @@ public final class OptionalMixinGuardSmokeTest {
 
 	private OptionalMixinGuardSmokeTest() {}
 
-	public static void main(String[] args) throws IOException {
+	public static void main(String[] args) throws IOException, ReflectiveOperationException {
 		listen();
+		checkEarlyWarning();
 		readMixins();
 		stopAtFaults();
 		var list = JsonParser.parseString(Files.readString(Path.of("src/main/resources/META-INF/hooks/jojo_ripples.json"))).getAsJsonObject();
@@ -122,6 +123,45 @@ public final class OptionalMixinGuardSmokeTest {
 		checkAddOnPlaces();
 		stopAtFaults();
 		System.out.println("OptionalMixinGuardSmokeTest passed: " + PLACES.size() + " places of " + MODS.size() + " mods");
+	}
+
+	private static void checkEarlyWarning() throws ReflectiveOperationException {
+		ClassLoader early = new ClassLoader(OptionalMixinGuardSmokeTest.class.getClassLoader()) {
+			@Override
+			protected synchronized Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+				if (name.startsWith("net.minecraft.") || name.startsWith("com.mojang.blaze3d.")
+						|| name.startsWith("rotp.core.modcompat.")) throw new ClassNotFoundException(name);
+				if (!name.startsWith("rotp.core.core.")) return super.loadClass(name, resolve);
+				Class<?> type = findLoadedClass(name);
+				if (type == null) {
+					try (var in = getParent().getResourceAsStream(name.replace('.', '/') + ".class")) {
+						if (in == null) throw new ClassNotFoundException(name);
+						byte[] bytes = in.readAllBytes();
+						type = defineClass(name, bytes, 0, bytes.length);
+					}
+					catch (IOException failure) {
+						throw new ClassNotFoundException(name, failure);
+					}
+				}
+				if (resolve) resolveClass(type);
+				return type;
+			}
+		};
+		SAID.clear();
+		var check = early.loadClass(EarlyCheck.class.getName()).asSubclass(Runnable.class);
+		check.getConstructor().newInstance().run();
+		if (!SAID.equals(List.of("[jojo_ripples] hook unavailable: early -> addon/Ball#mark()V (class addon/Ball)"))) {
+			WRONG.add("Missing hook before game loading: " + SAID);
+		}
+	}
+
+	public static final class EarlyCheck implements Runnable {
+		@Override
+		public void run() {
+			if (HookTarget.check("early", List.of(HookTarget.of("addon.Ball", false, "mark()V", null)), name -> null)) {
+				throw new AssertionError("Accepted a missing class before game loading");
+			}
+		}
 	}
 
 	/** An add-on names a place with the text of its mixin. */

@@ -148,11 +148,8 @@ public class LivingComponentPossession implements TickingEntityData, Synchroniza
 
 	@Nullable
 	public static Entity getEntityPossessedBy(Entity possessing) {
-		AttachmentType<LivingComponentPossession> type = ModDataAttachmentTypes.ENTITY_POSSESSION.get();
-		if (!possessing.hasData(type)) return null;
-		
-		LivingComponentPossession possessing_ = possessing.getData(type);
-		return possessing_.possessTarget;
+		LivingComponentPossession data = possessing.getExistingDataOrNull(ModDataAttachmentTypes.ENTITY_POSSESSION.get());
+		return data == null ? null : data.possessTarget;
 	}
 	
 	public static boolean isPossessingSomeone(Entity entity) {

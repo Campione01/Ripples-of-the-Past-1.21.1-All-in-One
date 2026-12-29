@@ -9,9 +9,9 @@ import rotp.core.compat.v1_21_4.renderstate.LivingEntityRenderState;
 
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
-import team.unnamed.mocha.runtime.value.ObjectProperty;
-import team.unnamed.mocha.runtime.value.ObjectValue;
-import team.unnamed.mocha.runtime.value.Value;
+import rotp.core.libs.mocha.runtime.value.ObjectProperty;
+import rotp.core.libs.mocha.runtime.value.ObjectValue;
+import rotp.core.libs.mocha.runtime.value.Value;
 
 public class AnimMolangQuery implements ObjectValue {
 	public static final String NAMESPACE = "query";

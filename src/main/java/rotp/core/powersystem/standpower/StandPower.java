@@ -1028,7 +1028,10 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	/** What {@link #setAbilityCooldown} sets for a cooldown of this length, for code that adds it to one it read back. */
 	public int getAbilityCooldownShare(int cooldown) {
 		StandTuning tuning = StandTuning.of(this);
-		return tuning != null ? tuning.cooldown(cooldown) : cooldown;
+		int ticks = tuning != null ? tuning.cooldown(cooldown) : cooldown;
+		LivingEntity user = getUser();
+		if (ticks <= 0 || user == null || !user.getAttributes().hasAttribute(ModEntityAttributes.STAND_COOLDOWN)) return ticks;
+		return (int) Math.round(ticks * user.getAttributeValue(ModEntityAttributes.STAND_COOLDOWN));
 	}
 
 	/**
@@ -1036,11 +1039,8 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 	 * comes through here, the core's and an add-on's. A cooldown put back as it was uses {@link #restoreAbilityCooldown}.
 	 */
 	public void setAbilityCooldown(String abilityName, int cooldown, int totalCooldown) {
-		StandTuning tuning = StandTuning.of(this);
-		if (tuning != null) {
-			cooldown = tuning.cooldown(cooldown);
-			totalCooldown = tuning.cooldown(totalCooldown);
-		}
+		cooldown = getAbilityCooldownShare(cooldown);
+		totalCooldown = getAbilityCooldownShare(totalCooldown);
 		// in the no-cooldown mode a fresh cooldown of the ability's own is a use of it: its fatigue (a lower one is a
 		// cooldown cut, as Gold Experience's lifeform revert does)
 		if (abilityName != null && !abilityName.isEmpty() && cooldown > getAbilityCooldown(abilityName)) {

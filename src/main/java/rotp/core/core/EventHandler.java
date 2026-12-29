@@ -238,9 +238,17 @@ public class EventHandler {
 			event.setCanceled(true);
 			dead.setHealth(0.0001F);
 			JojoModUtil.onLivingResurrect(dead);
-			return;
 		}
-		if (SaintCorpseRescue.keepsAlive(event)) {
+	}
+
+	/**
+	 * A death nobody has taken back; the Saint's Corpse is asked last. {@link JojoMod} registers this at LOWEST before
+	 * anything else: every rescue of a higher priority, other mods' too, has had its turn, and what else settles a death
+	 * at LOWEST comes after it.
+	 */
+	public static void settleDeath(LivingDeathEvent event) {
+		LivingEntity dead = event.getEntity();
+		if (dead.level().isClientSide() || SaintCorpseRescue.keepsAlive(event)) {
 			return;
 		}
 		StandPower standPower = StandPower.get(dead);

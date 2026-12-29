@@ -23,13 +23,12 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.stand.SaintCorpseHolders;
-import rotp.core.api.stand.StandSlots;
 import rotp.core.network.s2c.TrResetDeathTimePacket;
 
 /**
- * A Stand user who has the whole Saint's Corpse loses one part of it instead of dying (owner, R775): the part falls, and
- * the blow has not been. {@link EventHandler#onLivingDeath} asks here, after what else would keep the body alive and before
- * the death reaches its Stand and its soul, which no listener of an add-on could do.
+ * A player or creature with any part of the Saint's Corpse can lose one instead of dying, even without a Stand.
+ * {@link EventHandler#settleDeath} asks after every other rescue and before death reaches the Stand and soul.
+ * A successful rescue restores the health and absorption from before the blow.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class SaintCorpseRescue {
@@ -54,7 +53,7 @@ public final class SaintCorpseRescue {
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void noteHealthBeforeBlow(LivingDamageEvent.Pre event) {
 		LivingEntity struck = event.getEntity();
-		if (!struck.level().isClientSide() && StandSlots.holdsAnyStand(struck)) {
+		if (!struck.level().isClientSide() && SaintCorpseHolders.isRegistered()) {
 			BEFORE_BLOW.put(event.getContainer(), new Before(struck.getHealth(), struck.getAbsorptionAmount()));
 		}
 	}

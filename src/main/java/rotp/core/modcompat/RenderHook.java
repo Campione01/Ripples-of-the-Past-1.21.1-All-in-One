@@ -5,9 +5,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import org.slf4j.Logger;
-
-import com.mojang.logging.LogUtils;
+import rotp.core.core.HookWarnings;
 
 import net.neoforged.fml.ModList;
 
@@ -49,7 +47,6 @@ public final class RenderHook {
 		}
 	}
 
-	private static final Logger LOGGER = LogUtils.getLogger();
 	private final String branch;
 	private final Member target;
 	private final AtomicBoolean unavailable = new AtomicBoolean();
@@ -82,6 +79,6 @@ public final class RenderHook {
 	}
 
 	public static void warnUnavailable(String branch, String owner, String method, String desc, String detail) {
-		LOGGER.warn("[jojo_ripples] hook unavailable: {} -> {}#{}{} ({})", branch, owner, method, desc, detail);
+		HookWarnings.warnUnavailable(branch, owner, method, desc, detail);
 	}
 }

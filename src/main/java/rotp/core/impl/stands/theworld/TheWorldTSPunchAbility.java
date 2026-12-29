@@ -159,7 +159,7 @@ public class TheWorldTSPunchAbility extends StandEntityAbility {
 		super.initActionFromConfig(action, level, powerUser, performer);
 		if (!level.isClientSide() && performer instanceof StandEntity stand) {
 			action.phasesLength.put(ActionPhase.RECOVERY,
-					StandStatFormulas.getHeavyAttackRecovery(stand.getAttackSpeed(), 0));
+					StandStatFormulas.getHeavyAttackRecovery(stand.getPunchSpeed(), 0));
 		}
 	}
 
@@ -333,7 +333,7 @@ public class TheWorldTSPunchAbility extends StandEntityAbility {
 			if (newPhase == ActionPhase.RECOVERY && phase != null && phase != newPhase
 					&& performer instanceof StandEntity stand && !stand.level().isClientSide()) {
 				float before = phasesLength.getFloat(ActionPhase.RECOVERY);
-				phasesLength.put(ActionPhase.RECOVERY, StandStatFormulas.getHeavyAttackRecovery(stand.getAttackSpeed(), 0));
+				phasesLength.put(ActionPhase.RECOVERY, StandStatFormulas.getHeavyAttackRecovery(stand.getPunchSpeed(), 0));
 				recoveryReread = Float.compare(before, phasesLength.getFloat(ActionPhase.RECOVERY)) != 0;
 			}
 		}

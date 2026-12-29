@@ -229,7 +229,7 @@ public final class SoulAscensionAdvancementGameTests {
 
 		void dies(DamageSource source) {
 			player.setHealth(0.0F);
-			EventHandler.onLivingDeath(new LivingDeathEvent(player, source));
+			EventHandler.settleDeath(new LivingDeathEvent(player, source));
 		}
 
 		int souls() {

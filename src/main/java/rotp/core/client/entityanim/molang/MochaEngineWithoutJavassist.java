@@ -3,7 +3,7 @@
  * Fixed upstream revision:
  * https://github.com/unnamed/mocha/commit/eac679c71a1c4211ccf5ec2ff9a31b25c52e7509
  * Modification notice (2026-07-26): Javassist compilation and bytecode
- * execution paths are disabled, while an API type dependency remains;
+ * execution paths are disabled without a Javassist dependency.
  * interpreted evaluation and project-specific factory methods are retained.
  *
  * MIT License
@@ -39,20 +39,19 @@ import java.util.function.Consumer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import javassist.ClassPool;
-import team.unnamed.mocha.MochaEngine;
-import team.unnamed.mocha.parser.MolangParser;
-import team.unnamed.mocha.parser.ParseException;
-import team.unnamed.mocha.parser.ast.Expression;
-import team.unnamed.mocha.runtime.ExpressionInterpreter;
-import team.unnamed.mocha.runtime.MochaFunction;
-import team.unnamed.mocha.runtime.Scope;
-import team.unnamed.mocha.runtime.binding.JavaObjectBinding;
-import team.unnamed.mocha.runtime.compiled.MochaCompiledFunction;
-import team.unnamed.mocha.runtime.standard.MochaMath;
-import team.unnamed.mocha.runtime.value.MutableObjectBinding;
-import team.unnamed.mocha.runtime.value.NumberValue;
-import team.unnamed.mocha.runtime.value.Value;
+import rotp.core.libs.mocha.MochaEngine;
+import rotp.core.libs.mocha.parser.MolangParser;
+import rotp.core.libs.mocha.parser.ParseException;
+import rotp.core.libs.mocha.parser.ast.Expression;
+import rotp.core.libs.mocha.runtime.ExpressionInterpreter;
+import rotp.core.libs.mocha.runtime.MochaFunction;
+import rotp.core.libs.mocha.runtime.Scope;
+import rotp.core.libs.mocha.runtime.binding.JavaObjectBinding;
+import rotp.core.libs.mocha.runtime.compiled.MochaCompiledFunction;
+import rotp.core.libs.mocha.runtime.standard.MochaMath;
+import rotp.core.libs.mocha.runtime.value.MutableObjectBinding;
+import rotp.core.libs.mocha.runtime.value.NumberValue;
+import rotp.core.libs.mocha.runtime.value.Value;
 
 public class MochaEngineWithoutJavassist<T> implements MochaEngine<T> {
     private final Scope scope;
@@ -182,7 +181,7 @@ public class MochaEngineWithoutJavassist<T> implements MochaEngine<T> {
     }
 
     @Override
-    public @NotNull ClassPool classPool() {
+    public @NotNull Object classPool() {
     	throw new UnsupportedOperationException("CurseForge doesn't like javassist, so I can't use it :(");
     }
 

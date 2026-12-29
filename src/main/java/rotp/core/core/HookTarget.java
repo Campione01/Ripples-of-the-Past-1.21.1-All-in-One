@@ -15,7 +15,6 @@ import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.service.MixinService;
 
 import net.neoforged.fml.loading.LoadingModList;
-import rotp.core.modcompat.RenderHook;
 
 /**
  * A method of another mod that an optional mixin needs, and the instruction in it the mixin hangs on. An add-on asks with
@@ -85,7 +84,7 @@ public record HookTarget(String owner, String name, String desc, boolean isStati
 		for (HookTarget target : targets) {
 			String problem = target.problem(classes);
 			if (problem != null) {
-				RenderHook.warnUnavailable(branch, target.owner, target.name, target.desc, problem);
+				HookWarnings.warnUnavailable(branch, target.owner, target.name, target.desc, problem);
 				return false;
 			}
 		}

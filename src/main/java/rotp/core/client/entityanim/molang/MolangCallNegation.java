@@ -4,9 +4,9 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
-import team.unnamed.mocha.lexer.MolangLexer;
-import team.unnamed.mocha.lexer.Token;
-import team.unnamed.mocha.lexer.TokenKind;
+import rotp.core.libs.mocha.lexer.MolangLexer;
+import rotp.core.libs.mocha.lexer.Token;
+import rotp.core.libs.mocha.lexer.TokenKind;
 
 /** Own-side workaround for Mocha 3.0.1 binding prefix minus before call postfixes. */
 final class MolangCallNegation {

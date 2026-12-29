@@ -87,7 +87,7 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 		super.initActionFromConfig(action, level, powerUser, performer);
 		if (!level.isClientSide() && performer instanceof StandEntity stand) {
 			action.phasesLength.put(ActionPhase.WINDUP, Math.max(StandStatFormulas.getHeavyAttackWindup(
-					stand.getAttackSpeed(), stand.getFinisherMeter()) - PERFORM_TICKS / 2, 1));
+					stand.getPunchSpeed(), stand.getFinisherMeter()) - PERFORM_TICKS / 2, 1));
 			// recovery is set in onActionSet from the finisher snapshot
 		}
 	}
