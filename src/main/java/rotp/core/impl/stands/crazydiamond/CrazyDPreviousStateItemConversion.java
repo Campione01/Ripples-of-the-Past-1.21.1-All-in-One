@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.ItemReversionEvent;
 import rotp.core.api.stand.StandProofItems;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -39,7 +40,7 @@ public final class CrazyDPreviousStateItemConversion {
 
 	public static Optional<Pair<ItemStack[], Integer>> convertTo(ItemStack item, Level level,
 			@Nullable Predicate<Recipe<?>> additionalCondition, RandomSource random, boolean createItems) {
-		if (item.isEmpty() || StandProofItems.isProtected(item)) return Optional.empty();
+		if (item.isEmpty() || StandProofItems.isProtected(item) || ItemReversionEvent.isRefused(item)) return Optional.empty();
 
 		if (item.getItem() == Items.ENCHANTED_BOOK) {
 			if (StandProofItems.isProtected(new ItemStack(Items.BOOK))) return Optional.empty();
