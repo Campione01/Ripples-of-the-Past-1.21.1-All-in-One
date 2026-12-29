@@ -4,6 +4,7 @@ import java.util.Collection;
 import java.util.Map;
 
 import rotp.core.PacketsRegister;
+import rotp.core.client.input.controlscheme.AllControlSchemes;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 import rotp.core.util.functions_network.NetworkUtil;
 import com.google.gson.JsonObject;
@@ -48,6 +49,7 @@ public record DatapackStandsPacket(Collection<Map.Entry<ResourceLocation, JsonOb
 		@Override
 		public void handle(DatapackStandsPacket payload, IPayloadContext context) {
 			DataDrivenStandsLoader.receivePacket(payload);
+			AllControlSchemes.forgetDatapackStands();
 		}
 		
 	}

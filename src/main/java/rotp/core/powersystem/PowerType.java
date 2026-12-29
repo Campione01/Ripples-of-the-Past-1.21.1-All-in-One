@@ -54,7 +54,6 @@ public abstract class PowerType implements JsonConfigurable {
 		return json;
 	}
 	
-	// XXX (data-driven stands) control scheme in data-driven stands
 	@Override
 	public void applyConfig(JsonElement json) {
 		JsonObject config = json.getAsJsonObject();
@@ -82,6 +81,12 @@ public abstract class PowerType implements JsonConfigurable {
 	@ApiStatus.Internal
 	public MovesetBuilder getDefaultMoveset() {
 		return this.movesetConfigured.defaultValue;
+	}
+
+	/** A copy of the built-in moves with their controls and skills, and with what other mods have added to them: the base of another type. */
+	@ApiStatus.Internal
+	public MovesetBuilder copyDefaultMoveset() {
+		return makeExtendedMovesetBuilder(movesetConfigured.defaultValue);
 	}
 	
 	protected void initBaseMoveset() {

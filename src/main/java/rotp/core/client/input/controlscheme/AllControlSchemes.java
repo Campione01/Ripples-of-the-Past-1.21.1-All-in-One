@@ -28,6 +28,9 @@ import rotp.core.powersystem.PowerType;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings;
 import rotp.core.powersystem.ability.controls.ControlSchemeTemplate;
 import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.standpower.datapack.UsualControls;
+import rotp.core.powersystem.standpower.type.StandCreationSource;
+import rotp.core.powersystem.standpower.type.StandType;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParser;
@@ -49,7 +52,21 @@ public class AllControlSchemes {
 	private static KeyModifier declaredControlFollowed = VariationKey.declaredControlModifier();
 
 	public static ClientControlScheme getForPowerType(PowerType powerType) {
-		return controls.get(powerType.getId());
+		ClientControlScheme scheme = controls.get(powerType.getId());
+		if (scheme == null && isFromDatapack(powerType)) {
+			add(powerType);
+			scheme = controls.get(powerType.getId());
+		}
+		return scheme;
+	}
+
+	/** The Stands of data packs come with the world, and again with each reload: their controls are made when first asked for. */
+	public static void forgetDatapackStands() {
+		controls.values().removeIf(scheme -> isFromDatapack(scheme.powerType));
+	}
+
+	private static boolean isFromDatapack(@Nullable PowerType powerType) {
+		return powerType instanceof StandType stand && stand.createdIn == StandCreationSource.DATAPACK;
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOW)
@@ -59,7 +76,6 @@ public class AllControlSchemes {
 			add(playerPowerEntry.getValue());
 		}
 
-		// XXX (data-driven stands) load controls for data-driven stands
 		for (var playerPowerEntry : JojoRegistries.DEFAULT_STANDS_REG.entrySet()) {
 			add(playerPowerEntry.getValue());
 		}
@@ -96,6 +112,9 @@ public class AllControlSchemes {
 	private static ClientControlScheme createDefault(PowerType powerType) {
 		ControlSchemeTemplate defaultCtrlScheme =
 				powerType.makeDefaultControlSchemeTemplate();
+		if (isFromDatapack(powerType)) {
+			UsualControls.addMissing(defaultCtrlScheme, (StandType) powerType);
+		}
 		return ClientControlScheme.create(defaultCtrlScheme, powerType);
 	}
 

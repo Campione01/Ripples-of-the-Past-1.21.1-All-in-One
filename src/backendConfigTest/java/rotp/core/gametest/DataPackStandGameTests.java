@@ -8,7 +8,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Stream;
 
@@ -23,12 +26,21 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
 import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.ability.controls.ControlSchemeTemplate;
+import rotp.core.powersystem.ability.controls.InputKey;
+import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
+import rotp.core.powersystem.standpower.datapack.UsualControls;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 
 /**
@@ -82,6 +94,83 @@ public final class DataPackStandGameTests {
 			helper.assertTrue(DataDrivenStandsLoader.isKnownStandId(SOUND), "the pack's other Stand is there");
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 1200, batch = "datapack_stand_controls")
+	public static void aStandOnABaseHasItsControlsAndSkillsButForWhatItsFileDisables(GameTestHelper helper) throws IOException {
+		StandType base = ModStands.STAR_PLATINUM.get();
+		ControlSchemeTemplate usual = base.makeDefaultControlSchemeTemplate();
+		String disabled = barMoves(usual).iterator().next();
+		try (var pack = new Pack(helper)) {
+			pack.write(SOUND, "{\"baseStand\": \"jojo_ripples:star_platinum\", \"moveset\": {\"disable\": [\"" + disabled + "\"]}}");
+			pack.reload();
+			StandType stand = DataDrivenStandsLoader.getDatapackStand(SOUND);
+			ControlSchemeTemplate controls = UsualControls.addMissing(stand.makeDefaultControlSchemeTemplate(), stand);
+			helper.assertTrue(!usual.defaultGroup.separateBinds.isEmpty()
+							&& controls.defaultGroup.separateBinds.keySet().equals(usual.defaultGroup.separateBinds.keySet())
+							&& barMoves(controls).equals(barMoves(usual)),
+					"the Stand has not its base's controls: " + controls.defaultGroup.separateBinds.keySet() + " " + barMoves(controls));
+			helper.assertTrue(stand.getUnlockableSkills().keySet().equals(base.getUnlockableSkills().keySet()),
+					"the Stand has not its base's skills: " + stand.getUnlockableSkills().keySet());
+			Set<String> moves = new HashSet<>(base.getBaseMoveset().abilities.keySet());
+			moves.remove(disabled);
+			helper.assertTrue(stand.getBaseMoveset().abilities.keySet().equals(moves),
+					"the file disables " + disabled + " alone: " + stand.getBaseMoveset().abilities.keySet());
+		}
+		helper.succeed();
+	}
+
+	/** Such a file has no controls to give: its moves get those that moves of their kind have on the mod's own Stands. */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 1200, batch = "datapack_stand_usual_controls")
+	public static void aStandWithoutABaseGetsTheUsualControls(GameTestHelper helper) throws IOException {
+		StandType known = ModStands.STAR_PLATINUM.get();
+		ControlSchemeTemplate usual = known.makeDefaultControlSchemeTemplate();
+		String struck = usual.defaultGroup.separateBinds.entrySet().stream()
+				.filter(bind -> bind.getValue().getSecond() == InputKey.LMB).findFirst().orElseThrow().getKey();
+		String fromBar = barMoves(usual).iterator().next();
+		try (var pack = new Pack(helper)) {
+			pack.write(SOUND, "{\"standClassUnconfigurable\": \"" + EntityStandType.class.getName() + "\", \"moveset\": {\"abilities\": {"
+					+ "\"mine\": {\"type\": \"" + typeOf(known, struck) + "\"}, \"other\": {\"type\": \"" + typeOf(known, fromBar) + "\"}}}}");
+			pack.reload();
+			StandType stand = DataDrivenStandsLoader.getDatapackStand(SOUND);
+			ControlSchemeTemplate controls = UsualControls.addMissing(stand.makeDefaultControlSchemeTemplate(), stand);
+			var mine = controls.defaultGroup.separateBinds.get("mine");
+			helper.assertTrue(mine != null && mine.getSecond() == InputKey.LMB && barMoves(controls).contains("other"),
+					"the moves have not the usual controls: " + controls.defaultGroup.separateBinds.keySet() + " " + barMoves(controls));
+		}
+		helper.succeed();
+	}
+
+	/** Most add-ons' Stand types are made with the type of their entity as well. */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 1200, batch = "datapack_stand_entity_constructor")
+	public static void aStandTypeThatAsksForItsEntityCanBeMade(GameTestHelper helper) throws IOException {
+		try (var pack = new Pack(helper)) {
+			pack.write(SOUND, "{\"standClassUnconfigurable\": \"" + AddonStandType.class.getName()
+					+ "\", \"entityType\": \"jojo_ripples:star_platinum\"}");
+			pack.reload();
+			StandType stand = DataDrivenStandsLoader.getDatapackStand(SOUND);
+			helper.assertTrue(stand instanceof AddonStandType, "the Stand was not made of its class: " + stand);
+			helper.assertTrue(stand.makeConfigTemplate().get("standClassUnconfigurable").getAsString().equals(AddonStandType.class.getName()),
+					"the class cannot be written into a file again");
+		}
+		helper.succeed();
+	}
+
+	/** Made as an add-on makes its own. */
+	public static final class AddonStandType extends EntityStandType {
+		public AddonStandType(StandStats stats, MovesetBuilder moveset, EntityType<? extends StandEntity> entity, ResourceLocation id) {
+			super(stats, moveset, entity, id);
+		}
+	}
+
+	private static ResourceLocation typeOf(StandType stand, String move) {
+		return JojoRegistries.ABILITY_TYPES_REG.getKey(stand.getBaseMoveset().abilities.get(move).abilityType);
+	}
+
+	private static Set<String> barMoves(ControlSchemeTemplate controls) {
+		Set<String> moves = new LinkedHashSet<>();
+		controls.defaultGroup.hotbars.forEach(bar -> bar.slots.forEach(slot -> slot.get(null).values().forEach(moves::add)));
+		return moves;
 	}
 
 	private static void brokenStand(GameTestHelper helper, String name, String json, String culprit) throws IOException {

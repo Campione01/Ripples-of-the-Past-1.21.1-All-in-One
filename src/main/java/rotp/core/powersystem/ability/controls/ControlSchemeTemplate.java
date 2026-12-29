@@ -199,10 +199,15 @@ public class ControlSchemeTemplate {
 	}
 
 	public ControlSchemeTemplate addToHotbar(String ability, int hotbarId, InputMethod inputMethod) {
+		hotbarsById.get(hotbarId).slots.add(slotOf(ability, inputMethod));
+		return this;
+	}
+
+	@ApiStatus.Internal
+	public static Map<InputKey.Modifier, Map<InputMethod, String>> slotOf(String ability, InputMethod inputMethod) {
 		Map<InputKey.Modifier, Map<InputMethod, String>> slot = new HashMap<>();
 		slot.put(null, Util.make(new EnumMap<>(InputMethod.class), map -> map.put(inputMethod, ability)));
-		hotbarsById.get(hotbarId).slots.add(slot);
-		return this;
+		return slot;
 	}
 
 	@ApiStatus.Internal
