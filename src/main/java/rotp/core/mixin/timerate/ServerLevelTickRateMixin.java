@@ -57,8 +57,17 @@ public abstract class ServerLevelTickRateMixin implements LevelTickRateState.Hol
 	private int jojo_ripples$scaleRandomTickSpeed(int randomTickSpeed, LevelChunk chunk) {
 		ServerLevel level = (ServerLevel) (Object) this;
 		int scaled = LevelTickRateState.randomTickSpeed(level, chunk, randomTickSpeed);
-		NaturalFlora.randomTicksBegin(LevelTickRateState.isLastChunkFaster(level));
+		NaturalFlora.randomTicksBegin(scaled, randomTickSpeed);
 		return scaled;
+	}
+
+	// A section looks up a block once for each of its random ticks. Where another mod has changed that, every random tick of
+	// a faster chunk passes for an extra one.
+	@Inject(method = "tickChunk", at = @At(value = "INVOKE", target =
+			"Lnet/minecraft/world/level/chunk/LevelChunkSection;getBlockState(III)Lnet/minecraft/world/level/block/state/BlockState;"),
+			require = 0)
+	private void jojo_ripples$nextRandomTick(LevelChunk chunk, int randomTickSpeed, CallbackInfo ci) {
+		NaturalFlora.nextRandomTick();
 	}
 
 	@Inject(method = "tickChunk", at = @At("RETURN"), require = 1)

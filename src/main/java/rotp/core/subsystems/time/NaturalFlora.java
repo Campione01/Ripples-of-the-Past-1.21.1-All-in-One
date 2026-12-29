@@ -85,7 +85,10 @@ public final class NaturalFlora {
 	public static final TagKey<DimensionType> NO_PLANT_SPREAD = TagKey.create(Registries.DIMENSION_TYPE,
 			JojoMod.resLoc("no_plant_spread"));
 
-	/** How many trees the extra random ticks may stand up in one server tick, in all levels together. */
+	/**
+	 * How many trees the extra random ticks may stand up in one server tick, in all levels together. What the game's own
+	 * random ticks stand up is neither held back nor counted.
+	 */
 	public static final int MAX_TREES_PER_TICK = 1;
 	/** Block states and heights read in one server tick, all levels together. */
 	public static final int MAX_READS_PER_TICK = 8192;
@@ -153,8 +156,12 @@ public final class NaturalFlora {
 	private static final Map<Block, Optional<Block>> FOREIGN_SAPLINGS = new ConcurrentHashMap<>();
 
 	private static final NaturalFlora WORK = new NaturalFlora();
-	// server thread: whether the chunk whose random ticks run now is due more of them than the game gives it
-	private static boolean extraRandomTicks;
+	// server thread: the random ticks each section of the chunk gets this tick, those of them the game gives it anyway, how many
+	// have begun in all its sections, and whether the one that runs now is an extra one
+	private static int randomTicks;
+	private static int ownRandomTicks;
+	private static int randomTicksBegun;
+	private static boolean extraRandomTick;
 	private static int treeTick = -1;
 	private static int trees;
 
@@ -177,7 +184,7 @@ public final class NaturalFlora {
 
 	@SubscribeEvent
 	public static void serverTick(ServerTickEvent.Post event) {
-		extraRandomTicks = false;
+		randomTicksEnd();
 		MinecraftServer server = event.getServer();
 		List<ServerPlayer> players = server.getPlayerList().getPlayers();
 		if (!anyFaster(server, players) || !server.tickRateManager().runsNormally()) {
@@ -197,23 +204,38 @@ public final class NaturalFlora {
 		}
 	}
 
-	/** Before a chunk's random ticks. @param faster whether the chunk's time gives it more of them than the game does */
-	public static void randomTicksBegin(boolean faster) {
-		extraRandomTicks = faster;
+	/**
+	 * Before a chunk's random ticks. Of those each of its sections gets, the first are the game's own.
+	 *
+	 * @param all how many each section gets this tick
+	 * @param own how many of them the game gives it at its own pace
+	 */
+	public static void randomTicksBegin(int all, int own) {
+		randomTicks = all;
+		ownRandomTicks = own;
+		randomTicksBegun = 0;
+		extraRandomTick = all > own;
+	}
+
+	/** Before each random tick of a section, one section after the other. */
+	public static void nextRandomTick() {
+		if (randomTicks > ownRandomTicks) {
+			extraRandomTick = randomTicksBegun++ % randomTicks >= ownRandomTicks;
+		}
 	}
 
 	public static void randomTicksEnd() {
-		extraRandomTicks = false;
+		randomTicksBegin(0, 0);
 	}
 
 	/** Whether one more tree may stand up now. A sapling that is held back stays as it is and asks again at a later tick. */
 	public static boolean mayStandUp(ServerLevel level) {
-		return !extraRandomTicks || treeTick != level.getServer().getTickCount() || trees < MAX_TREES_PER_TICK
+		return !extraRandomTick || treeTick != level.getServer().getTickCount() || trees < MAX_TREES_PER_TICK
 				|| multiplier() <= 0;
 	}
 
 	public static void stoodUp(ServerLevel level) {
-		if (extraRandomTicks) {
+		if (extraRandomTick) {
 			int tick = level.getServer().getTickCount();
 			trees = tick == treeTick ? trees + 1 : 1;
 			treeTick = tick;
@@ -420,7 +442,7 @@ public final class NaturalFlora {
 	private void growUp(ServerLevel level, int x, int y, int z, BlockState sapling) {
 		BlockPos pos = new BlockPos(x, y, z);
 		if (sapling.isRandomlyTicking() && mayChange(level, pos)) {
-			randomTicksBegin(true);
+			randomTicksBegin(1, 0);
 			try {
 				sapling.randomTick(level, pos, level.random);
 			}
