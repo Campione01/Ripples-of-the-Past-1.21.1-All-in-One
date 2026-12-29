@@ -69,17 +69,20 @@ final class PlannedWrite implements AreaPlan {
 	final OptionalLong notedAt;
 	final Planner planner;
 	private final AreaRuntime areas;
+	private final int ticksAgo;
 	private final AreaRefusal refusal;
 	private final AreaCounts counts;
 	private boolean written;
 
+	/** @param ticksAgo as {@link #ticksAgo()} answers */
 	PlannedWrite(AreaRuntime areas, ResourceKey<Level> dimension, AreaShape shape, @Nullable UUID undoes,
-			OptionalLong notedAt, Planner planner) {
+			OptionalLong notedAt, int ticksAgo, Planner planner) {
 		this.areas = areas;
 		this.dimension = dimension;
 		this.shape = shape;
 		this.undoes = undoes;
 		this.notedAt = notedAt;
+		this.ticksAgo = ticksAgo;
 		this.planner = planner;
 		Planned first = planner.look();
 		this.refusal = first.refusal();
@@ -94,6 +97,11 @@ final class PlannedWrite implements AreaPlan {
 	@Override
 	public AreaCounts counts() {
 		return counts;
+	}
+
+	@Override
+	public int ticksAgo() {
+		return ticksAgo;
 	}
 
 	@Override
