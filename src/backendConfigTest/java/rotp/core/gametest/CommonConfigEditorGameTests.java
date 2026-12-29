@@ -124,6 +124,23 @@ public final class CommonConfigEditorGameTests {
 		}
 	}
 
+	/** The file watcher begins to read the old file while the edit is being saved. */
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 60)
+	public static void anEditOutlastsAReloadOfItsFile(GameTestHelper helper) throws Exception {
+		ModConfigSpec.ConfigValue<Integer> range = raw(RANGE);
+		int previous = range.get();
+		int wanted = previous == 17 ? 18 : 17;
+		try {
+			var edit = StandConfigEditorGameTests.withCommonConfigReloadDuringSave(() -> CommonConfigEditor.set(RANGE, new JsonPrimitive(wanted)));
+			helper.assertTrue(edit.status() == Status.OK, "the edit was refused: " + edit);
+			helper.assertValueEqual(range.get(), wanted, "The Time Stop range after the file was read again");
+			helper.succeed();
+		}
+		finally {
+			CommonConfigEditor.set(RANGE, new JsonPrimitive(previous));
+		}
+	}
+
 	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 30)
 	public static void invalidBatchLeavesBothRuntimeAndFileUnchanged(GameTestHelper helper) throws IOException {
 		ModConfigSpec.ConfigValue<Integer> range = raw(RANGE);

@@ -13,15 +13,12 @@ import javax.annotation.Nullable;
 
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.google.gson.JsonElement;
-import net.neoforged.fml.config.ModConfig;
-import net.neoforged.fml.config.ModConfigs;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import rotp.core.JojoModConfig;
 import rotp.core.config.editor.ConfigEditResult.Status;
 import rotp.core.config.editor.ConfigEntry.Bounds;
 import rotp.core.config.editor.ConfigEntry.Kind;
 import rotp.core.config.editor.ConfigEntry.Side;
-import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.goldexperience.LifeformBudgetConfig;
 import rotp.core.subsystems.creature.LifeClassification;
 import rotp.core.subsystems.history.HistorySettings;
@@ -96,7 +93,8 @@ public final class CommonConfigEditor {
 				StandConfigKeys.isStandKey(key) && StandConfigCatalog.OBTAINABLE.equals(StandConfigKeys.field(key)))) {
 			return edit(replacements, true);
 		}
-		Lock lock = commonConfigReloadLock();
+		// The new list is made out of the present one, so no reload may come between reading and writing it.
+		Lock lock = ReloadLocks.of(JojoModConfig.COMMON_SPEC);
 		if (lock == null) return ConfigEditResult.error(Status.UNAVAILABLE, StandConfigCatalog.BANNED_STANDS);
 		lock.lock();
 		try {
@@ -105,22 +103,6 @@ public final class CommonConfigEditor {
 		finally {
 			lock.unlock();
 		}
-	}
-
-	private static @Nullable Lock commonConfigReloadLock() {
-		ModConfig config = ModConfigs.getModConfigs(JojoMod.MOD_ID).stream()
-				.filter(candidate -> candidate.getSpec() == JojoModConfig.COMMON_SPEC).findFirst().orElse(null);
-		if (config == null) return null;
-		try {
-			// FML's watcher holds this lock while replacing the loaded config. Its save locks only the reload notification.
-			var field = ModConfig.class.getDeclaredField("lock");
-			if (field.trySetAccessible() && field.get(config) instanceof Lock lock) return lock;
-			JojoMod.getLogger().error("Could not access the common config reload lock");
-		}
-		catch (ReflectiveOperationException | SecurityException error) {
-			JojoMod.getLogger().error("Could not access the common config reload lock", error);
-		}
-		return null;
 	}
 
 	/**
