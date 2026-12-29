@@ -7,11 +7,15 @@ import java.util.UUID;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.init.power.ModStands;
+import rotp.core.network.s2c.TrPowerStandInstancePacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
+import rotp.core.powersystem.standpower.type.NoSummonStandType.StandHud;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.constants.EntityEvents;
 import com.mojang.authlib.GameProfile;
@@ -21,6 +25,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.server.level.ServerPlayer;
@@ -94,6 +99,95 @@ public final class StandRecallHudGameTests {
 			scene.user.discard();
 		}
 		helper.succeed();
+	}
+
+	// a batch of its own: a held Mr. President counts for the uniqueness rules of other tests
+	@GameTest(template = "empty", timeoutTicks = 100, batch = "rotp_lost_stand_hud")
+	public static void theFirstSummonKeyPressOpensTheBarOfABodilessStandGotAfterALostOne(GameTestHelper helper) {
+		Scene scene = new Scene(helper, "LostStandHud");
+		try {
+			ClientHud client = new ClientHud(scene);
+			helper.assertTrue(client.barUp(), "setup: the summoned Star Platinum shows no bar");
+
+			// the pack's report: a Stand that is out is removed by a command, Oh! Lonesome Me is given, the key does nothing
+			client.loseStand(true);
+			client.give(helper, ModStands.MR_PRESIDENT.get());
+			helper.assertTrue(!client.barUp(), "the bar of the lost Star Platinum is up for Mr. President before any press");
+			client.pressSummonKey();
+			helper.assertTrue(client.barUp(), "the first summon key press did not open Mr. President's bar");
+			client.pressSummonKey();
+			helper.assertTrue(!client.barUp(), "the summon key does not close Mr. President's bar any more");
+
+			// lost with its own bar open, and replaced at once as /stand give ... true does
+			client.pressSummonKey();
+			client.loseStand(false);
+			client.give(helper, ModStands.MR_PRESIDENT.get());
+			client.pressSummonKey();
+			helper.assertTrue(client.barUp(), "the first press closed the bar that the replaced Stand had left open");
+
+			// a Stand that comes out is as before: away without a bar, out with one, and a forced unsummon leaves it up
+			client.loseStand(true);
+			client.give(helper, scene.standType);
+			helper.assertTrue(!client.barUp(), "a new Star Platinum that is away shows the lost Stand's bar");
+			client.pressSummonKey();
+			helper.assertTrue(scene.power.isSummoned() && client.barUp(), "the summon key did not bring Star Platinum out with its bar");
+			scene.standType.forceUnsummon(scene.user, scene.power);
+			client.receive();
+			helper.assertTrue(!scene.power.isSummoned() && client.barUp(),
+					"a forced unsummon that leaves the user his Stand closed its bar, which 1.16 kept");
+		}
+		finally {
+			scene.power.applyDestructiveTransition(true);
+			scene.user.discard();
+		}
+		helper.succeed();
+	}
+
+	/** What the user's client makes of the packets it is sent, by the rules its InputHandler asks. */
+	private static final class ClientHud {
+		private final Scene scene;
+		private StandHud hud = StandHud.NONE;
+		private boolean standOut = true;
+
+		ClientHud(Scene scene) {
+			this.scene = scene;
+			scene.connection.packets.clear();
+		}
+
+		boolean barUp() {
+			return scene.power.hasPower() && NoSummonStandType.standBarUp(hud, scene.power.isSummoned());
+		}
+
+		void receive() {
+			for (Packet<?> packet : scene.connection.packets) {
+				if (packet instanceof ClientboundEntityEventPacket event && event.getEventId() == EntityEvents.KEEP_STAND_HUD) {
+					hud = NoSummonStandType.standHudAfterForcedUnsummon(hud, standOut);
+				}
+				else if (packet instanceof ClientboundCustomPayloadPacket custom
+						&& custom.payload() instanceof TrPowerStandInstancePacket stand && stand.takesStandAway()) {
+					hud = NoSummonStandType.standHudAfterStandLost(hud);
+				}
+			}
+			scene.connection.packets.clear();
+			standOut = scene.power.isSummoned();
+		}
+
+		void loseStand(boolean fullReset) {
+			scene.power.applyDestructiveTransition(fullReset);
+			receive();
+		}
+
+		void give(GameTestHelper helper, StandType type) {
+			helper.assertTrue(StandPowerTransitions.insert(scene.power, new StandInstance(type)).status()
+					== StandPowerTransitions.Status.APPLIED, "setup: could not give " + type.getId());
+			receive();
+		}
+
+		void pressSummonKey() {
+			hud = NoSummonStandType.standHudAfterSummonKey(scene.power, hud);
+			scene.power.getPowerType().onUserSummonCommand(scene.user, scene.power);
+			receive();
+		}
 	}
 
 	private static final class Scene {

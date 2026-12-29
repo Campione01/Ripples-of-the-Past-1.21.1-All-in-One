@@ -31,6 +31,10 @@ public class TrPowerStandInstancePacket implements CustomPacketPayload {
 		this.entityId = entityId;
 		this.standInstance = standInstance;
 	}
+
+	public boolean takesStandAway() {
+		return standInstance.isEmpty();
+	}
 	
 	
 	private static CustomPacketPayload.Type<TrPowerStandInstancePacket> type;
@@ -69,6 +73,9 @@ public class TrPowerStandInstancePacket implements CustomPacketPayload {
 			if (entity instanceof LivingEntity living) {
 				StandPower standPower = PowerClass.STAND.attachGet(living);
 				standPower.setStandInstance(payload.standInstance.map(StandInstance.NetworkData::get));
+				if (payload.takesStandAway()) {
+					ClientProxy.onStandLost(living);
+				}
 			}
 		}
 		

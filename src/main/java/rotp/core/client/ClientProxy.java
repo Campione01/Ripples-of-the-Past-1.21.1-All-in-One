@@ -2,6 +2,7 @@ package rotp.core.client;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.input.InputHandler;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
@@ -46,6 +47,13 @@ public final class ClientProxy {
 	public static Entity getEntityById(int entityId) {
 		Minecraft mc = Minecraft.getInstance();
 		return mc.level != null ? mc.level.getEntity(entityId) : null;
+	}
+
+	/** The server says this entity has no Stand any more: the client player's own Stand bar ends with it. */
+	public static void onStandLost(LivingEntity user) {
+		if (user == getClientPlayer()) {
+			InputHandler.getInstance().endStandHudOfLostStand();
+		}
 	}
 
 	public static void closeDeathScreenAfterRevive(LivingEntity revived) {

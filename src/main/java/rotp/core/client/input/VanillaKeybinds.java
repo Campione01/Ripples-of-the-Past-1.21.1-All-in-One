@@ -236,7 +236,8 @@ public class VanillaKeybinds {
 
 	public void handleTick() {
 		InputHandler inputHandler = InputHandler.getInstance();
-		if (standArmsOnlyHUD.consumeClick()) {
+		// 1.16's setPowerMode opened no mode of a power the player did not have
+		if (standArmsOnlyHUD.consumeClick() && hasStand()) {
 			inputHandler.setStandHud(NoSummonStandType.standHudAfterModeKey(inputHandler.getStandHud(), inputHandler.isOwnStandOut()));
 		}
 		
@@ -288,6 +289,11 @@ public class VanillaKeybinds {
 				PacketDistributor.sendToServer(ClNoParamsPacket.of(PacketType.STAND_CANCEL_ACTION));
 			}
 		}
+	}
+
+	private static boolean hasStand() {
+		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+		return standPower != null && standPower.hasPower();
 	}
 
 	public void cyclePlayerPowerHud() {

@@ -99,4 +99,16 @@ public class NoSummonStandType extends StandType {
 		}
 		return new StandHud(hud.toggle(), false, false);
 	}
+
+	/**
+	 * The player has lost the Stand itself: 1.16's HUD left the mode of a power that was gone (ActionsOverlayGui.render), so
+	 * the next Stand starts with its bar closed. Kept open, the first summon key press closed the bar of a Stand that never
+	 * comes out.
+	 */
+	public static StandHud standHudAfterStandLost(StandHud hud) {
+		if (hud.toggle() == PowerClass.STAND) {
+			return StandHud.NONE;
+		}
+		return new StandHud(hud.toggle(), false, false);
+	}
 }

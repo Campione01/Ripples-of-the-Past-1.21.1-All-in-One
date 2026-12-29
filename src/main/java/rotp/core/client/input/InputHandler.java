@@ -709,6 +709,11 @@ public class InputHandler {
 		}
 	}
 
+	/** The own Stand was taken away, not only recalled: the bar kept above for calling it again has nothing left to call. */
+	public void endStandHudOfLostStand() {
+		setStandHud(NoSummonStandType.standHudAfterStandLost(getStandHud()));
+	}
+
 	private ClientControlScheme getActiveControlSchemeForInput(ClientKey key, HeldModifiers heldModifiers) {
 		if (ZeroingSpectatorAccess.isRestricted(mc.player)) {
 			ClientControlScheme controls = getActiveControlScheme();
