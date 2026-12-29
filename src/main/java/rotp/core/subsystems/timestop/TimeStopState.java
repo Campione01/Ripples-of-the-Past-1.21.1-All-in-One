@@ -70,6 +70,7 @@ import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.impl.stands.theworld.TimeStopAbility;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
 import rotp.core.subsystems.soul.SoulEntity;
@@ -326,8 +327,8 @@ public class TimeStopState {
 
     @Nullable
     public TemporalSuspension.Snapshot suspensionSnapshot(ServerPlayer player, TimeStopAbility ability) {
-        SuspensibleStop stop = suspensions.get(player.getId());
-        return stop != null && stop.owner == player && stop.ability == ability ? suspensionSnapshot(stop) : null;
+        SuspensibleStop stop = suspensionOf(player);
+        return stop != null && stop.ability == ability ? suspensionSnapshot(stop) : null;
     }
 
     private TemporalSuspension.Snapshot suspensionSnapshot(SuspensibleStop stop) {
@@ -344,8 +345,8 @@ public class TimeStopState {
 
     public boolean handleSuspensionInput(ServerPlayer player, TimeStopAbility ability, Action action) {
         if (TimeStopRestrictions.isHeldByAbsoluteStop(player)) return false;
-        SuspensibleStop stop = suspensions.get(player.getId());
-        if (stop == null || stop.owner != player || stop.ability != ability || !player.isAlive()) {
+        SuspensibleStop stop = suspensionOf(player);
+        if (stop == null || stop.ability != ability || !player.isAlive()) {
             return false;
         }
         long now = level.getGameTime();
@@ -428,6 +429,7 @@ public class TimeStopState {
     private void tickSuspensions() {
         for (SuspensibleStop stop : List.copyOf(suspensions.values())) {
             long now = level.getGameTime();
+            suspensionOf(stop.owner);
             if (!stop.owner.isAlive() || stop.owner.isRemoved() || stop.owner.level() != level
                     || stop.power.getAbility(stop.ability.name()) != stop.ability || !stop.ability.isAbilityUnlocked(stop.power)) {
                 endSuspension(stop.owner);
@@ -449,8 +451,8 @@ public class TimeStopState {
     }
 
     public void endSuspension(ServerPlayer player) {
-        SuspensibleStop stop = suspensions.get(player.getId());
-        if (stop == null || stop.owner != player) {
+        SuspensibleStop stop = suspensionOf(player);
+        if (stop == null) {
             return;
         }
         if (instances.containsKey(player.getId())) {
@@ -3059,8 +3061,9 @@ public class TimeStopState {
 
     private static final class SuspensibleStop {
         final ServerPlayer owner;
-        final StandPower power;
-        final TimeStopAbility ability;
+        final StandType standType;
+        StandPower power;
+        TimeStopAbility ability;
         final Instance original;
         final TemporalSuspension flow;
         @Nullable final StartCharge startCharge;
@@ -3075,6 +3078,7 @@ public class TimeStopState {
                 TemporalSuspension flow, @Nullable StartCharge startCharge, long startedAt) {
             this.owner = owner;
             this.power = PowerClass.STAND.get(owner);
+            this.standType = power.getPowerType();
             this.ability = ability;
             this.original = original;
             this.flow = flow;
@@ -3082,6 +3086,35 @@ public class TimeStopState {
             this.lastSegment = original;
             this.lastStartedAt = startedAt;
         }
+
+        /**
+         * Data loaded onto the owner in place, by a rewind to a point at which this stop ran already, bring the same Stand as a
+         * new object: the owner's keys ask that one, and what the stop is paid and waited for at its end is that one's.
+         */
+        boolean followPower() {
+            StandPower now = PowerClass.STAND.get(owner);
+            if (now != null && now != power && now.getPowerType() == standType
+                    && now.getMoveset().getAbility(ability.name()) instanceof TimeStopAbility same) {
+                power = now;
+                ability = same;
+                return true;
+            }
+            return false;
+        }
+    }
+
+    @Nullable
+    private SuspensibleStop suspensionOf(LivingEntity user) {
+        SuspensibleStop stop = suspensions.get(user.getId());
+        if (stop == null || stop.owner != user) {
+            return null;
+        }
+        // The data can hold the effect of the segment that has been broken off since.
+        if (stop.followPower() && stop.flow.phase(level.getGameTime()) == Phase.SUSPENDED
+                && !instances.containsKey(user.getId())) {
+            user.removeEffect(ModStatusEffects.TIME_STOP);
+        }
+        return stop;
     }
 
     public static record Instance(int id, int ticksLeft, int totalTicks, ChunkPos centerPos, int chunkRange, int userId, String visualRoute, Optional<ResourceLocation> standTypeId, Optional<ResourceLocation> selectedSkin, int resumeSoundUserId, int resumeVoiceLineUserId, boolean ticksManuallySet, boolean forceResumeVoiceLine, float staminaCostTick, int ticksPassed, boolean refundUnusedStartCost, boolean absolute) {

@@ -20,6 +20,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -794,15 +795,43 @@ public final class TimeStopSuspensionGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 170, batch = GameTestBatches.TIME_STOP)
+	public static void aRewoundOwnersKeysStillAnswerAndHisStopIsSettledOnThePowerHeHas(GameTestHelper helper) {
+		Scene scene = new Scene(helper);
+		int opening = scene.fullCharge().openerTicksRemaining();
+		scene.after(opening + 8, () -> {
+			CompoundTag running = scene.user.saveWithoutId(new CompoundTag());
+			scene.loadInPlace(running);
+			Snapshot active = scene.requireSnapshot();
+			helper.assertTrue(active.phase() == Phase.ACTIVE, "The stop that goes on lost its phase: " + active);
+			scene.suspend(active);
+			helper.assertTrue(scene.instance() == null && scene.requireSnapshot().phase() == Phase.SUSPENDED,
+					"Temporary Cancel got no answer from the stop of a rewound owner");
+			// the data are from the segment that has just been broken off: its effect comes back with them
+			scene.loadInPlace(running);
+			scene.after(2, () -> {
+				helper.assertTrue(!scene.user.hasEffect(ModStatusEffects.TIME_STOP),
+						"The effect of a segment that is over lets its owner move in the stops of others");
+				scene.swift(scene.requireSnapshot());
+				helper.assertTrue(scene.instance() != null && scene.requireSnapshot().phase() == Phase.ACTIVE,
+						"Swift got no answer from the held stop of a rewound owner");
+				scene.type.onUserSummonCommand(scene.user, scene.power);
+				helper.assertTrue(scene.snapshot() == null && scene.power.getAbilityCooldown(TIME_STOP) > 0,
+						"The stop was settled on a power its owner no longer has");
+				helper.succeed();
+			});
+		});
+	}
+
 	private static final class Scene implements GameTestListener {
 		private final GameTestHelper helper;
 		private final ServerLevel level;
 		private final TimeStopState state;
 		private final RecordingPlayer user;
 		private final StandType type;
-		private final StandPower power;
+		private StandPower power;
 		private final StandEntity stand;
-		private final TimeStopAbility ability;
+		private TimeStopAbility ability;
 		private ChunkPos footprint;
 		private final int swiftLane;
 		private final int trainedTicks;
@@ -871,6 +900,17 @@ public final class TimeStopSuspensionGameTests {
 			NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, false, TimeStopLifecycleEvent.PreStart.class, preStart);
 			NeoForge.EVENT_BUS.addListener(sound);
 			helper.testInfo.addListener(this);
+		}
+
+		/** As Mandom's rewind puts a player back: the same player, his Stand power a new object, the Stand that is out his still. */
+		private void loadInPlace(CompoundTag data) {
+			var summoned = power.getSummonedStand();
+			StandPower before = power;
+			user.load(data);
+			power = PowerClass.STAND.get(user);
+			helper.assertTrue(power != before, "setup: the data did not bring another Stand power");
+			power.setSummonedStand(summoned);
+			ability = (TimeStopAbility) power.getAbility(TIME_STOP);
 		}
 
 		private void isolate(TimeStopLifecycleEvent.PreStart event) {
