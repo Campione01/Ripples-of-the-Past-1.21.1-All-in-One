@@ -365,7 +365,11 @@ public final class WorldHistoryDataGameTests {
 		String secondName = "jojo_ripples_history_test_second";
 		Counter.fetch(level, firstName).set(321);
 		Counter.fetch(level, secondName).set(321);
-		BlockPos pos = scene.at(2, 2, 2);
+		// Any change of its chunk since the mark keeps the sample, even grass that dies under a neighbour's block.
+		ChunkPos own = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 39));
+		new GameTestChunkTickets(helper).holdChunk(own);
+		BlockPos pos = own.getBlockAt(8, scene.at(0, 2, 0).getY(), 8);
+		scene.afterTest(() -> clearFarPlace(level, own, pos));
 		level.setBlockAndUpdate(pos, Blocks.BARREL.defaultBlockState());
 		BarrelBlockEntity barrel = (BarrelBlockEntity) level.getBlockEntity(pos);
 		barrel.setItem(0, new ItemStack(Items.GOLD_INGOT, 3));
