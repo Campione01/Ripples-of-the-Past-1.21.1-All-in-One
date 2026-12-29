@@ -55,7 +55,7 @@ Pitfalls:
 ## Stands and powers ("powersystem", "impl/stands")
 - `Power` with `PowerClass`: what `StandPower` and `PlayerPower` share. `PowerType`: a kind of power and its moveset (`MovesetBuilder`).
 - `StandPower`: the Stand of an entity with stamina, cooldowns, Resolve (`ResolveCounter`) and running effects (`UserStandEffects`). `StandInstance`: which Stand, which parts, which skin.
-- `StandType`, `EntityStandType`: a kind of Stand; the core's are in `ModStands`. `DataDrivenStandsLoader`: Stands from data packs ("data/<namespace>/stands"); one with a "baseStand" begins with a copy of its moves, controls and skills. `StandTypeClass`: which constructors of a Stand type it can call. `UsualControls`: controls for moves that only the file names.
+- `StandType`, `EntityStandType`: a kind of Stand; the core's are in `ModStands`. `DataDrivenStandsLoader`: Stands from data packs ("data/<namespace>/jojostandpowers"); one with a "baseStand" begins with a copy of its moves, controls and skills. `StandTypeClass`: which constructors of a Stand type it can call. `UsualControls`: controls for moves that only the file names.
 - `StandEntity`: the body. `StandStats` and `StandTuning`: its numbers and what a server changed about them. `StandSpecials`: the core Stands' own numbers.
 - `StandPowerTransitions`: the way to give, take or swap a Stand. `StandProgression`: what a user has learned with each Stand, kept while they have another.
 - `StandUniqueness`, `StandFamilies`, `PlayerStandRegistry`: in multiplayer no two players with one Stand. A family is "data/<namespace>/stand_families/<name>.json".
