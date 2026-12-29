@@ -681,7 +681,23 @@ public class FirstPersonRender {
 		poseStack.mulPose(armPose.last().pose().invert());
 	}
 
-	public static void renderLayers(LivingEntityRenderer renderer, LivingEntity entity, PoseStack poseStack, 
+	/** {@link #renderLayers} on the hand vanilla has just drawn: it takes no animation of the body, so what lies on it takes none either. */
+	public static void renderLayersOnVanillaHand(LivingEntityRenderer renderer, LivingEntity entity, PoseStack poseStack,
+			MultiBufferSource buffer, int light, HumanoidArm handSide, float partialTick) {
+		FirstPersonModelLayer.PlacedArm.drawing = true;
+		try {
+			if (renderer.getModel() instanceof HumanoidModel<?> model) {
+				// The body's last frame in third person may have left the model marked as animated.
+				FirstPersonModelLayer.setupRipplesFirstPersonAnim(model, entity, partialTick);
+			}
+			renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick);
+		}
+		finally {
+			FirstPersonModelLayer.PlacedArm.drawing = false;
+		}
+	}
+
+	public static void renderLayers(LivingEntityRenderer renderer, LivingEntity entity, PoseStack poseStack,
 			MultiBufferSource buffer, int light, HumanoidArm handSide, float partialTick) {
 		renderLayers(renderer, entity, poseStack, buffer, light, handSide, partialTick, null);
 	}

@@ -119,6 +119,7 @@ public interface FirstPersonModelLayer {
 
 	/** An arm that its own renderer draws at a place of its own is straight, so an animation of the body must not bend its layers. */
 	final class PlacedArm {
+		/** Also while the layers on vanilla's first-person hand are drawn, which is as straight. */
 		static boolean drawing;
 		/** The hurt tint the arm was drawn with: the layers over its skin flash with it, as they do on the body. */
 		static int overlay = OverlayTexture.NO_OVERLAY;

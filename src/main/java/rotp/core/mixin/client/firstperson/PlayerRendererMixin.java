@@ -46,6 +46,6 @@ public abstract class PlayerRendererMixin extends LivingEntityRenderer<AbstractC
 	private void jojo_ripples$afterRenderHand(PoseStack poseStack, MultiBufferSource buffer, int combinedLight, 
 			AbstractClientPlayer player, ModelPart rendererArm, ModelPart rendererArmwear, CallbackInfo ci) {
 		HumanoidArm side = rendererArm == ((HumanoidModel<?>) model).leftArm ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
-		FirstPersonRender.renderLayers(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick());
+		FirstPersonRender.renderLayersOnVanillaHand(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick());
 	}
 }
