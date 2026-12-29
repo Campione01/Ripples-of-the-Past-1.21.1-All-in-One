@@ -122,10 +122,13 @@ public class AllControlSchemes {
 	// Player customisation (1.16 HudControlSettings: one JSON file per power type)
 
 	public static Path settingsFile(PowerType powerType) {
-		// The id of a data pack's Stand comes from the server: ".." in it must not lead out of the folder.
-		String[] id = powerType.getId().toString().replace("..", "__").split(":", 2);
-		return FMLPaths.CONFIGDIR.get().resolve(JojoMod.MOD_ID).resolve("controls")
-				.resolve(id[0]).resolve(id[1] + ".json");
+		ResourceLocation id = powerType.getId();
+		Path file = FMLPaths.CONFIGDIR.get().resolve(JojoMod.MOD_ID).resolve("controls");
+		// The id of a data pack's Stand comes from the server: neither ".." nor a slash in front leads out of the folder.
+		for (String part : (id.getNamespace() + "/" + id.getPath() + ".json").split("/")) {
+			file = file.resolve(part.replace("..", "__"));
+		}
+		return file;
 	}
 
 	@Nullable
