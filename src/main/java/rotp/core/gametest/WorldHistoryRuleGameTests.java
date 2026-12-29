@@ -3,6 +3,7 @@ package rotp.core.gametest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 import javax.annotation.Nullable;
 
@@ -21,14 +22,19 @@ import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.network.s2c.TrPowerStandInstancePacket;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.NoSummonStandType;
+import rotp.core.powersystem.standpower.type.NoSummonStandType.StandHud;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
 import rotp.core.subsystems.timestop.TimeStopLearning;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
+import rotp.core.util.constants.EntityEvents;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -38,6 +44,9 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -441,6 +450,98 @@ public final class WorldHistoryRuleGameTests {
 							+ StandHolders.get(server).getHeld(awayId));
 			helper.succeed();
 		});
+	}
+
+	// The rewind loads its player by a respawn, so his client gets a new player object, which holds no Stand until it is
+	// told of one. These three replay what the client was sent of a real rewind by the rules its InputHandler asks
+	// (StandAwayMouseButtonsSmokeTest asks a real one). Its user had chosen the Stand's bar with the Stand away.
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "hud_bodiless")
+	public static void afterARewindToABodilessStandTheFirstSummonKeyPressOpensItsBar(GameTestHelper helper) {
+		StandType bodiless = standType(helper, "mr_president");
+		rewindWithTheBarChosen(helper, "hud_bodiless", bodiless, standType(helper, "star_platinum"), (now, sent) -> {
+			StandHud forgetful = replay(helper, sent, standType(helper, "star_platinum"), bodiless, true);
+			helper.assertTrue(NoSummonStandType.standBarUp(forgetful, false),
+					"Fixture: a client that forgets the Stand at the respawn no longer meets the fault this test is about");
+			StandHud hud = replay(helper, sent, standType(helper, "star_platinum"), bodiless, false);
+			helper.assertTrue(!NoSummonStandType.standBarUp(hud, false), "the bar of the Stand of now is open for the one the rewind brought back");
+			helper.assertTrue(NoSummonStandType.standBarUp(NoSummonStandType.standHudAfterSummonKey(StandPower.get(now), hud), false),
+					"the first summon key press after the rewind did not open Mr. President's bar");
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "hud_same")
+	public static void aRewindToTheSameStandKeepsTheBarChosenWithItAway(GameTestHelper helper) {
+		StandType stand = standType(helper, "star_platinum");
+		rewindWithTheBarChosen(helper, "hud_same", stand, stand, (now, sent) -> helper.assertTrue(
+				NoSummonStandType.standBarUp(replay(helper, sent, stand, stand, false), false),
+				"the rewind closed the bar its user had chosen, though he holds the same Stand"));
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "hud_none")
+	public static void aRewindToNoStandEndsItsBar(GameTestHelper helper) {
+		StandType stand = standType(helper, "star_platinum");
+		rewindWithTheBarChosen(helper, "hud_none", null, stand, (now, sent) -> helper.assertTrue(
+				!NoSummonStandType.standBarUp(replay(helper, sent, stand, null, false), false),
+				"the bar of a Stand the rewind took away waits for the next one"));
+	}
+
+	private static void rewindWithTheBarChosen(GameTestHelper helper, String name, @Nullable StandType atMark, StandType later,
+			BiConsumer<ServerPlayer, List<Packet<?>>> check) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(1.5, 2.0, 1.5);
+		UUID id = player.getUUID();
+		keepStandRecords(scene, id);
+		if (atMark != null) {
+			give(helper, player, atMark);
+		}
+		WholeWorldSession session = scene.open(name);
+
+		helper.runAfterDelay(1, () -> {
+			if (atMark != later) {
+				give(helper, player, later);
+			}
+		});
+		helper.runAfterDelay(2, () -> {
+			scene.sentToPlayers.clear();
+			scene.rewind(session, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			ServerPlayer now = scene.online(id);
+			helper.assertTrue(now != null && now != player && StandPower.get(now).getPowerType() == atMark,
+					"Fixture: the player is a new object with the mark's Stand");
+			check.accept(now, List.copyOf(scene.sentToPlayers));
+			helper.succeed();
+		});
+	}
+
+	/** The bar on the user's client after these packets; a forgetful client asks its new player object what it held before. */
+	private static StandHud replay(GameTestHelper helper, List<Packet<?>> sent, StandType held, @Nullable StandType last,
+			boolean forgetful) {
+		StandHud hud = NoSummonStandType.standHudAfterModeKey(StandHud.NONE, false);
+		StandType told = held;
+		boolean respawned = false;
+		boolean toldSince = false;
+		for (Packet<?> packet : sent) {
+			if (packet instanceof ClientboundRespawnPacket) {
+				hud = NoSummonStandType.standHudAfterOwnRecall(hud);
+				told = forgetful ? null : told;
+				respawned = true;
+			}
+			else if (packet instanceof ClientboundEntityEventPacket event && event.getEventId() == EntityEvents.KEEP_STAND_HUD) {
+				hud = NoSummonStandType.standHudAfterForcedUnsummon(hud, false);
+			}
+			else if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof TrPowerStandInstancePacket stand) {
+				StandType next = stand.standInstance().map(StandInstance::getStandType).orElse(null);
+				hud = NoSummonStandType.standHudAfterStandChange(told, next, hud);
+				told = next;
+				toldSince |= respawned;
+			}
+		}
+		helper.assertTrue(toldSince && told == last, "the client is told of the mark's Stand after its respawn: respawned "
+				+ respawned + ", told since " + toldSince + ", last of " + (told != null ? told.getId() : null));
+		return hud;
 	}
 
 	// A scene's player leaves no record of his Stand when the scene ends, even after a step of the test put back records
