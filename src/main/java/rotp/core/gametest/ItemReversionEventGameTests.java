@@ -1,5 +1,6 @@
 package rotp.core.gametest;
 
+import java.util.Arrays;
 import java.util.function.Consumer;
 
 import rotp.core.api.stand.ItemReversionEvent;
@@ -35,6 +36,17 @@ public final class ItemReversionEventGameTests {
 		finally {
 			NeoForge.EVENT_BUS.unregister(keeper);
 		}
+		helper.succeed();
+	}
+
+	/** Every armour trim of the game names an iron chestplate as its result. */
+	@GameTest(template = "empty")
+	public static void anIronChestplateTurnsBackIntoItsIron(GameTestHelper helper) {
+		var made = CrazyDPreviousStateItemConversion.convertTo(
+				new ItemStack(Items.IRON_CHESTPLATE), helper.getLevel(), null, helper.getLevel().getRandom(), true);
+		helper.assertTrue(made.isPresent(), "It cannot be turned back");
+		long iron = Arrays.stream(made.get().getFirst()).filter(stack -> stack.is(Items.IRON_INGOT)).count();
+		helper.assertTrue(iron == 8, "It gives " + iron + " ingots");
 		helper.succeed();
 	}
 
