@@ -74,6 +74,12 @@ public final class ElementBlocks {
 		return apply(level, pos, element, projectile, 0, STRUCK) != 0;
 	}
 
+	/** Whether {@link #apply} does nothing more in this level this tick, since others have swept over as much as may be. */
+	public static boolean isSweptOut(ServerLevel level) {
+		Budget budget = SWEPT.get(level);
+		return budget != null && !budget.available(level.getGameTime());
+	}
+
 	/** Radius zero contacts just the supplied position. Larger spheres visit the center first. */
 	public static int apply(Level level, BlockPos pos, Element element, Entity source, int radius) {
 		return apply(level, pos, element, source, radius, SWEPT);

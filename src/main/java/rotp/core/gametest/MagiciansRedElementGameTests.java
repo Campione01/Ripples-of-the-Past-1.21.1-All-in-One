@@ -20,8 +20,10 @@ import rotp.core.api.interplay.ElementBlocks;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenBlocksChunkData;
+import rotp.core.impl.stands.magiciansred.MRCrossfireHurricaneEntity;
 import rotp.core.impl.stands.magiciansred.MRFireballEntity;
 import rotp.core.impl.stands.magiciansred.MRFlameEntity;
+import rotp.core.init.ModBlocks;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -89,9 +91,22 @@ public final class MagiciansRedElementGameTests {
 						"The shot was spent on the campfire for nothing, fireball=" + fireball);
 				CrazyDRestoreTerrainAbility.forgetBrokenBlocks(level, List.of(pos));
 			}
+			level.setBlockAndUpdate(pos, unlit);
+			// its own flames go over the block before it strikes it
+			var crossfire = new MRCrossfireHurricaneEntity(owner, level);
+			crossfire.setPos(Vec3.atCenterOf(pos).add(0, 1.5, 0));
+			crossfire.setDeltaMovement(0, -1.25, 0);
+			crossfire.tick();
+			helper.assertTrue(crossfire.isRemoved() && level.getBlockState(pos).getValue(BlockStateProperties.LIT),
+					"The crossfire was spent on the campfire for nothing, removed=" + crossfire.isRemoved());
 		}
 		finally {
 			CrazyDRestoreTerrainAbility.forgetBrokenBlocks(level, List.of(pos));
+			for (var burning : BlockPos.betweenClosed(pos.offset(-5, -5, -5), pos.offset(5, 5, 5))) {
+				if (level.getBlockState(burning).is(ModBlocks.MAGICIANS_RED_FIRE.get())) {
+					level.setBlockAndUpdate(burning, Blocks.AIR.defaultBlockState());
+				}
+			}
 			level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
 		}
 		helper.succeed();

@@ -216,9 +216,12 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 					BlockPos blockPos = new BlockPos(x, y, z);
 					BlockState blockState = level.getBlockState(blockPos);
 					if (ElementBlocks.isFireTarget(blockState)) {
-						// The ray and blast can meet this cell again in the same tick.
-						partialBurns.add(blockPos);
-						ElementBlocks.apply(level, blockPos, Element.FIRE, this, 0);
+						// The ray and blast can meet this cell again in the same tick. Where the flames could not reach it,
+						// the one the shot strikes is still to be burnt.
+						if (!ElementBlocks.isSweptOut(world)) {
+							partialBurns.add(blockPos);
+							ElementBlocks.apply(level, blockPos, Element.FIRE, this, 0);
+						}
 						continue;
 					}
 					if (JojoModUtil.canEntityDestroy(world, blockPos, blockState, owner)
