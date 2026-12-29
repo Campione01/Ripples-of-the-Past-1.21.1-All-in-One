@@ -50,9 +50,9 @@ public final class ClientProxy {
 		return mc.level != null ? mc.level.getEntity(entityId) : null;
 	}
 
-	public static void onStandChanged(LivingEntity user, @Nullable StandType before, @Nullable StandType after) {
+	public static void onStandChanged(LivingEntity user, @Nullable StandType stand) {
 		if (user == getClientPlayer()) {
-			InputHandler.getInstance().onOwnStandChanged(before, after);
+			InputHandler.getInstance().onOwnStandChanged(stand);
 		}
 	}
 

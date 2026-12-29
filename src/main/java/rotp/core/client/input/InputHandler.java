@@ -314,6 +314,7 @@ public class InputHandler {
 		standHudClosedWhileOut = false;
 		standToggledWithStandOut = false;
 		ownStandRecalling = false;
+		ownStand = null;
 		hotbarsSelectionTimestamp = 0.0F;
 	}
 
@@ -525,6 +526,9 @@ public class InputHandler {
 	private boolean standHudClosedWhileOut;
 	private boolean standToggledWithStandOut;
 	private boolean ownStandRecalling;
+	// the Stand the server last told of: a respawn, a rewind's too, makes a new player who holds none yet
+	@Nullable
+	private StandType ownStand;
 
 	public NoSummonStandType.StandHud getStandHud() {
 		return new NoSummonStandType.StandHud(curPowerClassToggle, standHudClosedWhileOut, standToggledWithStandOut);
@@ -710,9 +714,10 @@ public class InputHandler {
 		}
 	}
 
-	/** The server gave the player this Stand in place of the one before, or none. */
-	public void onOwnStandChanged(@Nullable StandType before, @Nullable StandType after) {
-		setStandHud(NoSummonStandType.standHudAfterStandChange(before, after, getStandHud()));
+	/** The server told which Stand is the player's now, null for none. */
+	public void onOwnStandChanged(@Nullable StandType stand) {
+		setStandHud(NoSummonStandType.standHudAfterStandChange(ownStand, stand, getStandHud()));
+		ownStand = stand;
 	}
 
 	/** The server took a power of the player's that is not a Stand (Hamon, vampirism). */

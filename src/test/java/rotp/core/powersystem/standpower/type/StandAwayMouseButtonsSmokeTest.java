@@ -46,7 +46,8 @@ import rotp.core.powersystem.standpower.StandPower;
  * The owner's rulings on a Stand that is not out (R773 pass 4f for the right button, D5 「yes,all」 for the left): both mouse
  * buttons are the player's own until the Stand is out, its arms alone too; a Stand that never comes out keeps them; other
  * powers' moves are not touched. Their client wiring is read from the sources. The bar's own keys go through
- * {@link InputHandler#input}: with the Stand away they are the core's only while its bar is open, as in 1.16.
+ * {@link InputHandler#input}: with the Stand away they are the core's only while its bar is open, as in 1.16. A respawn keeps
+ * the bar for the Stand it was opened for.
  */
 public final class StandAwayMouseButtonsSmokeTest {
 	private static final ResourceLocation STAND = ResourceLocation.fromNamespaceAndPath("test", "stand");
@@ -143,6 +144,33 @@ public final class StandAwayMouseButtonsSmokeTest {
 		group.binds.add(direct);
 		require(isTaken(input, DIRECT_KEY), "the player's own direct key does nothing with the Stand away and no bar open");
 		requireBarKeys(input, false, "with a direct key, the Stand away and no bar open");
+		verifyBarAfterRespawn(input, power.type);
+	}
+
+	/** A rewind loads its player by a respawn: the new player holds no Stand until the server tells of the one of then. */
+	private static void verifyBarAfterRespawn(InputHandler input, StandType stand) throws ReflectiveOperationException {
+		StandType bodiless = allocate(NoSummonStandType.class);
+		NoSummonStandType.StandHud chosenAway = NoSummonStandType.standHudAfterModeKey(NoSummonStandType.StandHud.NONE, false);
+
+		input.onOwnStandChanged(stand);
+		input.setStandHud(chosenAway);
+		input.onPlayerClone(null);
+		input.onOwnStandChanged(stand);
+		require(NoSummonStandType.standBarUp(input.getStandHud(), false), "a respawn closed the bar chosen with the Stand away");
+
+		input.onPlayerClone(null);
+		input.onOwnStandChanged(bodiless);
+		require(!NoSummonStandType.standBarUp(input.getStandHud(), false),
+				"a rewind to a Stand that never comes out left the bar open, and the first summon key press only closes it");
+
+		input.setStandHud(chosenAway);
+		input.onPlayerClone(null);
+		input.onOwnStandChanged(bodiless);
+		require(NoSummonStandType.standBarUp(input.getStandHud(), false), "a respawn closed the bar of a Stand that never comes out");
+
+		input.onPlayerClone(null);
+		input.onOwnStandChanged(null);
+		require(!NoSummonStandType.standBarUp(input.getStandHud(), false), "a rewind to no Stand left its bar open");
 	}
 
 	private static void requireBarKeys(InputHandler input, boolean taken, String when) {
