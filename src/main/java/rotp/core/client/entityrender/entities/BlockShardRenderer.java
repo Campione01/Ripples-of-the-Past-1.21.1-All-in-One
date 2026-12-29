@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.client.model.data.ModelData;
 
@@ -72,7 +73,9 @@ public class BlockShardRenderer extends EntityRenderer<BlockShardEntity> {
 
 				ResourceLocation texture = getTextureLocation(entity);
 				if (texture != BLOCK_ATLAS) {
-					for (RenderType blockRenderType : RenderType.chunkBufferLayers()) {
+					// 1.16 asked RenderTypeLookup.canRenderInLayer: drawn in every layer, a shard of glass is a grey slab.
+					for (RenderType blockRenderType : Minecraft.getInstance().getBlockRenderer().getBlockModel(blockState)
+							.getRenderTypes(blockState, RandomSource.create(42), ModelData.EMPTY)) {
 						RenderType renderType = null;
 						if (blockRenderType == RenderType.solid()) {
 							renderType = RenderType.entitySolid(texture);
