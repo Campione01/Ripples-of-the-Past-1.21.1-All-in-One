@@ -36,6 +36,7 @@ import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.controls.ControlSchemeTemplate;
 import rotp.core.powersystem.ability.controls.InputKey;
+import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 import rotp.core.powersystem.standpower.datapack.UsualControls;
@@ -116,6 +117,25 @@ public final class DataPackStandGameTests {
 			moves.remove(disabled);
 			helper.assertTrue(stand.getBaseMoveset().abilities.keySet().equals(moves),
 					"the file disables " + disabled + " alone: " + stand.getBaseMoveset().abilities.keySet());
+			helper.assertTrue(stand.getBaseMoveset().abilities.values().stream()
+							.allMatch(move -> move.getResourceNamespace().equals(JojoMod.MOD_ID)),
+					"a move has not the name and icon it has on the base");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", templateNamespace = NAMESPACE, timeoutTicks = 1200, batch = "datapack_stand_another_base")
+	public static void whoeverHasAStandKeepsItWhenItsFileNamesAnotherBase(GameTestHelper helper) throws IOException {
+		try (var pack = new Pack(helper)) {
+			pack.write(SOUND, "{\"baseStand\": \"jojo_ripples:star_platinum\"}");
+			pack.reload();
+			StandInstance had = StandInstance.fromExistingStandId(SOUND);
+			StandType before = had.getStandType();
+			pack.write(SOUND, "{\"baseStand\": \"jojo_ripples:the_world\"}");
+			pack.reload();
+			helper.assertTrue(DataDrivenStandsLoader.getDatapackStand(SOUND) != before, "setup: the type is the one of before");
+			helper.assertTrue(had.standExists() && had.getStandType() == DataDrivenStandsLoader.getDatapackStand(SOUND),
+					"the Stand is gone from whoever had it: " + had.getStandType());
 		}
 		helper.succeed();
 	}

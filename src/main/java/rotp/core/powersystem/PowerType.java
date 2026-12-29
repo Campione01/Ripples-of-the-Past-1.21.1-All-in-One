@@ -86,7 +86,10 @@ public abstract class PowerType implements JsonConfigurable {
 	/** A copy of the built-in moves with their controls and skills, and with what other mods have added to them: the base of another type. */
 	@ApiStatus.Internal
 	public MovesetBuilder copyDefaultMoveset() {
-		return makeExtendedMovesetBuilder(movesetConfigured.defaultValue);
+		MovesetBuilder copy = makeExtendedMovesetBuilder(movesetConfigured.defaultValue);
+		String namespace = getId().getNamespace();
+		copy.abilities.values().forEach(move -> move.addInitBehavior(ability -> ability.keepResourceNamespace(namespace)));
+		return copy;
 	}
 	
 	protected void initBaseMoveset() {

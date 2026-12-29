@@ -58,13 +58,14 @@ public class StandInstance {
 		this.standType = standType;
 	}
 
+	/** A data pack loaded again with another base makes its Stand's type anew: the id leads to the one of now. */
 	@Nullable
 	public StandType getStandType() {
-		return standType.left().filter(StandType::isEnabled).orElse(null);
+		return standType.left().map(type -> type.isEnabled() ? type : StandType.fromId(type.getId())).orElse(null);
 	}
-	
+
 	public boolean standExists() {
-		return standType.left().filter(StandType::isEnabled).isPresent();
+		return getStandType() != null;
 	}
 	
 	public ResourceLocation getStandId() {

@@ -900,6 +900,15 @@ public class Ability {
 		name = Component.translatable(getTranslationKey());
 	}
 
+	/** A move that a data pack's Stand has from its base keeps the name and icon it has there. */
+	@ApiStatus.Internal
+	public final void keepResourceNamespace(String ofBase) {
+		if (resourceNamespaceOverride == null) {
+			resourceNamespaceOverride = ofBase;
+			name = Component.translatable(getTranslationKey());
+		}
+	}
+
 	@Nullable private ResourceLocation borrowedFromStand;
 
 	/**
