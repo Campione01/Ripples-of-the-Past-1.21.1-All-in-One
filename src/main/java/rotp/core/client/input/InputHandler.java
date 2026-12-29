@@ -80,6 +80,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
@@ -709,9 +710,20 @@ public class InputHandler {
 		}
 	}
 
-	/** The own Stand was taken away, not only recalled: the bar kept above for calling it again has nothing left to call. */
-	public void endStandHudOfLostStand() {
-		setStandHud(NoSummonStandType.standHudAfterStandLost(getStandHud()));
+	/** The server gave the player this Stand in place of the one before, or none. */
+	public void onOwnStandChanged(@Nullable StandType before, @Nullable StandType after) {
+		setStandHud(NoSummonStandType.standHudAfterStandChange(before, after, getStandHud()));
+	}
+
+	/** The server took a power of the player's that is not a Stand (Hamon, vampirism). */
+	public void onOwnPlayerPowerLost() {
+		setStandHud(NoSummonStandType.standHudAfterPowerLost(PowerClass.PLAYER_POWER, getStandHud()));
+	}
+
+	/** A respawn or another dimension leaves the Stand behind without its recall: a bar opened with it out ends all the same. */
+	@SubscribeEvent
+	public void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+		setStandHud(NoSummonStandType.standHudAfterOwnRecall(getStandHud()));
 	}
 
 	private ClientControlScheme getActiveControlSchemeForInput(ClientKey key, HeldModifiers heldModifiers) {

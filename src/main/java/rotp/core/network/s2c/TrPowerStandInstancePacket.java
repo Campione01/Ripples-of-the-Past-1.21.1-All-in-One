@@ -7,6 +7,7 @@ import rotp.core.client.ClientProxy;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -32,8 +33,8 @@ public class TrPowerStandInstancePacket implements CustomPacketPayload {
 		this.standInstance = standInstance;
 	}
 
-	public boolean takesStandAway() {
-		return standInstance.isEmpty();
+	public Optional<StandInstance> standInstance() {
+		return standInstance.map(StandInstance.NetworkData::get);
 	}
 	
 	
@@ -72,10 +73,9 @@ public class TrPowerStandInstancePacket implements CustomPacketPayload {
 			Entity entity = ClientProxy.getEntityById(payload.entityId);
 			if (entity instanceof LivingEntity living) {
 				StandPower standPower = PowerClass.STAND.attachGet(living);
-				standPower.setStandInstance(payload.standInstance.map(StandInstance.NetworkData::get));
-				if (payload.takesStandAway()) {
-					ClientProxy.onStandLost(living);
-				}
+				StandType before = standPower.getPowerType();
+				standPower.setStandInstance(payload.standInstance());
+				ClientProxy.onStandChanged(living, before, standPower.getPowerType());
 			}
 		}
 		

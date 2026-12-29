@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.client.input.InputHandler;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.client.RestSign;
@@ -49,10 +50,15 @@ public final class ClientProxy {
 		return mc.level != null ? mc.level.getEntity(entityId) : null;
 	}
 
-	/** The server says this entity has no Stand any more: the client player's own Stand bar ends with it. */
-	public static void onStandLost(LivingEntity user) {
+	public static void onStandChanged(LivingEntity user, @Nullable StandType before, @Nullable StandType after) {
 		if (user == getClientPlayer()) {
-			InputHandler.getInstance().endStandHudOfLostStand();
+			InputHandler.getInstance().onOwnStandChanged(before, after);
+		}
+	}
+
+	public static void onPlayerPowerLost(LivingEntity user) {
+		if (user == getClientPlayer()) {
+			InputHandler.getInstance().onOwnPlayerPowerLost();
 		}
 	}
 

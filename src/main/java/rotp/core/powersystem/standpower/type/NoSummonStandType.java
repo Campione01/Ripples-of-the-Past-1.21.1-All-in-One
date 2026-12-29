@@ -101,14 +101,24 @@ public class NoSummonStandType extends StandType {
 	}
 
 	/**
-	 * The player has lost the Stand itself: 1.16's HUD left the mode of a power that was gone (ActionsOverlayGui.render), so
-	 * the next Stand starts with its bar closed. Kept open, the first summon key press closed the bar of a Stand that never
-	 * comes out.
+	 * The player has lost this power itself: the packet that said so ended its HUD mode in 1.16 (TrTypeStandInstancePacket,
+	 * TrTypeNonStandPowerPacket). Kept, a lost Stand's bar waited unseen for the next Stand, and the first summon key press
+	 * closed it for one that never comes out; the bar of lost Hamon kept that of a Stand that was out from showing.
 	 */
-	public static StandHud standHudAfterStandLost(StandHud hud) {
-		if (hud.toggle() == PowerClass.STAND) {
-			return StandHud.NONE;
+	public static StandHud standHudAfterPowerLost(PowerClass<?> lost, StandHud hud) {
+		PowerClass<?> toggle = hud.toggle() == lost ? null : hud.toggle();
+		if (lost == PowerClass.STAND) {
+			return new StandHud(toggle, false, false);
 		}
-		return new StandHud(hud.toggle(), false, false);
+		return new StandHud(toggle, hud.closedWhileOut(), hud.toggledWithStandOut());
+	}
+
+	/**
+	 * The player's Stand is another one now, or gone. An open bar goes over to the next Stand, as in 1.16, but not to one that
+	 * never comes out: its summon key closes an open bar, and would seem to do nothing right after a Stand disc was swapped.
+	 */
+	public static StandHud standHudAfterStandChange(@Nullable StandType before, @Nullable StandType after, StandHud hud) {
+		boolean swappedForBodiless = before != null && before != after && after instanceof NoSummonStandType;
+		return after == null || swappedForBodiless ? standHudAfterPowerLost(PowerClass.STAND, hud) : hud;
 	}
 }

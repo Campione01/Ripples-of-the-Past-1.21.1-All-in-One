@@ -125,6 +125,15 @@ public final class StandRecallHudGameTests {
 			client.pressSummonKey();
 			helper.assertTrue(client.barUp(), "the first press closed the bar that the replaced Stand had left open");
 
+			// a Stand disc puts another Stand in its place without a moment between them
+			client.swapFor(helper, scene.standType);
+			helper.assertTrue(client.barUp(), "the open bar did not go over to Star Platinum, as 1.16's did");
+			client.pressSummonKey();
+			helper.assertTrue(scene.power.isSummoned() && client.barUp(), "setup: Star Platinum is not out with its bar");
+			client.swapFor(helper, ModStands.MR_PRESIDENT.get());
+			client.pressSummonKey();
+			helper.assertTrue(client.barUp(), "the first press after a swapped Stand disc did not open Mr. President's bar");
+
 			// a Stand that comes out is as before: away without a bar, out with one, and a forced unsummon leaves it up
 			client.loseStand(true);
 			client.give(helper, scene.standType);
@@ -148,9 +157,11 @@ public final class StandRecallHudGameTests {
 		private final Scene scene;
 		private StandHud hud = StandHud.NONE;
 		private boolean standOut = true;
+		private StandType held;
 
 		ClientHud(Scene scene) {
 			this.scene = scene;
+			held = scene.standType;
 			scene.connection.packets.clear();
 		}
 
@@ -164,12 +175,21 @@ public final class StandRecallHudGameTests {
 					hud = NoSummonStandType.standHudAfterForcedUnsummon(hud, standOut);
 				}
 				else if (packet instanceof ClientboundCustomPayloadPacket custom
-						&& custom.payload() instanceof TrPowerStandInstancePacket stand && stand.takesStandAway()) {
-					hud = NoSummonStandType.standHudAfterStandLost(hud);
+						&& custom.payload() instanceof TrPowerStandInstancePacket stand) {
+					StandType next = stand.standInstance().map(StandInstance::getStandType).orElse(null);
+					hud = NoSummonStandType.standHudAfterStandChange(held, next, hud);
+					held = next;
 				}
 			}
 			scene.connection.packets.clear();
 			standOut = scene.power.isSummoned();
+		}
+
+		void swapFor(GameTestHelper helper, StandType type) {
+			helper.assertTrue(StandPowerTransitions.replace(scene.power, held.getId(), new StandInstance(type)).status()
+					== StandPowerTransitions.Status.APPLIED, "setup: could not swap for " + type.getId());
+			receive();
+			helper.assertTrue(held == type, "setup: the swap reached the client as " + held);
 		}
 
 		void loseStand(boolean fullReset) {

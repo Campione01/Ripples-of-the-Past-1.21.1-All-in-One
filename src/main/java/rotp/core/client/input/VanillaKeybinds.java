@@ -27,6 +27,7 @@ import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.c2s.ClNoParamsPacket;
 import rotp.core.network.c2s.ClNoParamsPacket.PacketType;
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
@@ -237,7 +238,7 @@ public class VanillaKeybinds {
 	public void handleTick() {
 		InputHandler inputHandler = InputHandler.getInstance();
 		// 1.16's setPowerMode opened no mode of a power the player did not have
-		if (standArmsOnlyHUD.consumeClick() && hasStand()) {
+		if (standArmsOnlyHUD.consumeClick() && hasPower(PowerClass.STAND)) {
 			inputHandler.setStandHud(NoSummonStandType.standHudAfterModeKey(inputHandler.getStandHud(), inputHandler.isOwnStandOut()));
 		}
 		
@@ -291,14 +292,17 @@ public class VanillaKeybinds {
 		}
 	}
 
-	private static boolean hasStand() {
-		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-		return standPower != null && standPower.hasPower();
+	private static <P extends Power<P>> boolean hasPower(PowerClass<P> powerClass) {
+		P power = ClientPowerCache.getPower(powerClass);
+		return power != null && power.hasPower();
 	}
 
 	public void cyclePlayerPowerHud() {
 		InputHandler inputHandler = InputHandler.getInstance();
 		if (inputHandler.curPowerClassToggle != PowerClass.PLAYER_POWER) {
+			if (!hasPower(PowerClass.PLAYER_POWER)) {
+				return;
+			}
 			inputHandler.curPowerClassToggle = PowerClass.PLAYER_POWER;
 			var controlScheme = inputHandler.getActiveControlScheme();
 			if (controlScheme != null) {
