@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BlockBreaking;
@@ -110,7 +111,7 @@ public class ServerBlockDestroyTracker {
 			BlockPos blockPos = blockEntry.getKey();
 			BlockDestroy progress = blockEntry.getValue();
 			// Reading an unloaded block would load its chunk, every tick for as long as the crack lasts.
-			if (!level.isLoaded(blockPos)) {
+			if (!FinishedChunks.isReady(level, blockPos)) {
 				iter.remove();
 				continue;
 			}

@@ -9,6 +9,7 @@ import org.jetbrains.annotations.ApiStatus;
 import rotp.core.api.creature.CreatureDisguise;
 import rotp.core.api.creature.CreatureHideEvent;
 import rotp.core.api.entity.MobAiPause;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.init.ModDataAttachmentTypes;
 
 import net.minecraft.core.BlockPos;
@@ -180,7 +181,7 @@ public final class CreatureHiding implements INBTSerializable<CompoundTag> {
 		if (block == null) {
 			return true;
 		}
-		if (!level.isLoaded(block)) {
+		if (!FinishedChunks.isReady(level, block)) {
 			return false;
 		}
 		BlockState state = level.getBlockState(block);

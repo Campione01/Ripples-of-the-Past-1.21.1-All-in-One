@@ -81,6 +81,11 @@ public class ItemTracking implements INBTSerializable<ListTag> {
 		return tracker;
 	}
 
+	/** The client's own list, as it leaves a server. */
+	public void forgetAll() {
+		trackingMap.clear();
+	}
+
 	public void stopTracking(UUID trackerId, @Nullable ServerLevel serverLevel) {
 		ItemTracker prev = trackingMap.remove(trackerId);
 		setDirty();

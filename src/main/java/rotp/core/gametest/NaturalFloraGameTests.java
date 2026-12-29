@@ -412,7 +412,13 @@ public final class NaturalFloraGameTests {
 			level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(0, meadow.scene.server);
 		});
 		for (int round = 0; round < rounds; round++) {
-			helper.runAfterDelay(4 + round, () -> trees[0] += treesOfOneTick(meadow, 64, few));
+			// the limit is no part of the spreading: it holds with that switched off, too
+			boolean spread = round % 2 == 0;
+			helper.runAfterDelay(4 + round, () -> {
+				meadow.setting("plantSpread", spread);
+				trees[0] += treesOfOneTick(meadow, 64, few);
+				meadow.setting("plantSpread", true);
+			});
 			helper.runAfterDelay(4 + rounds + round, () -> {
 				trees[1] += treesOfOneTick(meadow, 1, few);
 			});

@@ -230,8 +230,7 @@ public final class NaturalFlora {
 
 	/** Whether one more tree may stand up now. A sapling that is held back stays as it is and asks again at a later tick. */
 	public static boolean mayStandUp(ServerLevel level) {
-		return !extraRandomTick || treeTick != level.getServer().getTickCount() || trees < MAX_TREES_PER_TICK
-				|| multiplier() <= 0;
+		return !extraRandomTick || treeTick != level.getServer().getTickCount() || trees < MAX_TREES_PER_TICK;
 	}
 
 	public static void stoodUp(ServerLevel level) {

@@ -720,10 +720,17 @@ public class InputHandler {
 		setStandHud(NoSummonStandType.standHudAfterPowerLost(PowerClass.PLAYER_POWER, getStandHud()));
 	}
 
-	/** A respawn or another dimension leaves the Stand behind without its recall: a bar opened with it out ends all the same. */
+	/**
+	 * A respawn or another dimension leaves the Stand behind without its recall: a bar opened with it out ends all the same.
+	 * The new player has not pressed the keys that are still down (1.16's updatePowersCache cleared them there).
+	 */
 	@SubscribeEvent
 	public void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
 		setStandHud(NoSummonStandType.standHudAfterOwnRecall(getStandHud()));
+		_heldKeys.clear();
+		keysPressedWithAbility.clear();
+		hotbarsSelection.clear();
+		pendingReleaseUse.clear();
 	}
 
 	private ClientControlScheme getActiveControlSchemeForInput(ClientKey key, HeldModifiers heldModifiers) {

@@ -1,6 +1,7 @@
 package rotp.core.subsystems.target;
 
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -81,7 +82,7 @@ public final class ActionTargetRange {
 	 * which is not read: a client's aim can name any block, and reading it would load its chunk.
 	 */
 	public static boolean isBlockWithinRange(LivingEntity performer, Level level, BlockPos pos, double maxRangeSq) {
-		if (!level.hasChunkAt(pos)) {
+		if (!FinishedChunks.isReady(level, pos)) {
 			return false;
 		}
 		VoxelShape shape = level.getBlockState(pos).getShape(level, pos);

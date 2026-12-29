@@ -29,6 +29,7 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.neoforged.neoforge.common.util.BlockSnapshot;
 import net.neoforged.neoforge.event.EventHooks;
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
 import rotp.core.util.functions.JojoModUtil;
 
@@ -57,6 +58,10 @@ public final class ElementBlocks {
 			}
 			return visits < MAX_VISITS && changes < MAX_CHANGES;
 		}
+
+		boolean isSpent(long now) {
+			return tick == now && (visits >= MAX_VISITS || changes >= MAX_CHANGES);
+		}
 	}
 
 	/** Apply liquid water to one block. Pass the responsible user, Stand, projectile or other source entity. */
@@ -74,10 +79,14 @@ public final class ElementBlocks {
 		return apply(level, pos, element, projectile, 0, STRUCK) != 0;
 	}
 
-	/** Whether {@link #apply} does nothing more in this level this tick, since others have swept over as much as may be. */
+	/**
+	 * Whether {@link #apply} does nothing more in this level this tick, since others have swept over as much as may be. Only
+	 * the server's thread applies anything, so off it the answer is yes.
+	 */
 	public static boolean isSweptOut(ServerLevel level) {
+		if (!level.getServer().isSameThread()) return true;
 		Budget budget = SWEPT.get(level);
-		return budget != null && !budget.available(level.getGameTime());
+		return budget != null && budget.isSpent(level.getGameTime());
 	}
 
 	/** Radius zero contacts just the supplied position. Larger spheres visit the center first. */
@@ -96,7 +105,7 @@ public final class ElementBlocks {
 
 	/** For the old, ownerless MRFlameEntity entry point. Never lights or primes anything. */
 	public static boolean meltIceAndSnow(Level level, BlockState state, BlockPos pos) {
-		return level instanceof ServerLevel server && melts(state) && server.hasChunkAt(pos)
+		return level instanceof ServerLevel server && melts(state) && FinishedChunks.isReady(server, pos)
 				&& server.getBlockState(pos) == state && apply(server, pos, Element.FIRE, null, null, 0, SWEPT) == 1;
 	}
 
@@ -137,7 +146,7 @@ public final class ElementBlocks {
 	private static boolean contact(ServerLevel level, BlockPos cursor, Element element,
 			@Nullable LivingEntity actor, @Nullable Entity source, Budget budget) {
 		budget.visits++;
-		if (level.isOutsideBuildHeight(cursor) || !level.hasChunkAt(cursor)) return false;
+		if (level.isOutsideBuildHeight(cursor) || !FinishedChunks.isReady(level, cursor)) return false;
 		BlockState before = level.getBlockState(cursor);
 		if (before.isAir()) return false;
 		if (source != null) {
@@ -149,7 +158,7 @@ public final class ElementBlocks {
 		BlockState after = result(level, cursor, before, element);
 		if (after == null || after == before || before.hasBlockEntity() && before.getBlock() != after.getBlock()) return false;
 		BlockPos pos = cursor.immutable();
-		if (!level.hasChunksAt(pos.offset(-1, 0, -1), pos.offset(1, 0, 1))
+		if (!FinishedChunks.isReadyWithNeighbours(level, pos)
 				|| actor != null && !JojoModUtil.canEntityDestroy(level, pos, before, actor)) return false;
 		boolean freezing = element == Element.COLD && after.is(Blocks.FROSTED_ICE);
 		if (freezing && (!after.canSurvive(level, pos) || !level.isUnobstructed(after, pos, CollisionContext.empty())

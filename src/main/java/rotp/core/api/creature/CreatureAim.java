@@ -4,6 +4,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.core.BlockPos;
@@ -70,7 +71,7 @@ public final class CreatureAim {
             else if (kind == AIM_BLOCK) {
                 BlockPos pos = buf.readBlockPos();
                 Direction face = buf.readEnum(Direction.class);
-                if (user.level().isLoaded(pos) && Vec3.atCenterOf(pos).distanceToSqr(eye) <= reach * reach) {
+                if (FinishedChunks.isReady(user.level(), pos) &&Vec3.atCenterOf(pos).distanceToSqr(eye) <= reach * reach) {
                     return new BlockHitResult(Vec3.atCenterOf(pos), face, pos, false);
                 }
             }
@@ -102,7 +103,7 @@ public final class CreatureAim {
         BlockPos pos = claimed.getBlockPos();
         Vec3 eye = user.getEyePosition(1.0F);
         Vec3 sight = claimed.getLocation().subtract(eye);
-        if (!(sight.lengthSqr() <= CHECK_REACH * CHECK_REACH) || !user.level().isLoaded(pos)
+        if (!(sight.lengthSqr() <= CHECK_REACH * CHECK_REACH) || !FinishedChunks.isReady(user.level(), pos)
                 || !user.level().getWorldBorder().isWithinBounds(pos)) {
             return null;
         }
