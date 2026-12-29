@@ -1,5 +1,7 @@
 package rotp.core.powersystem.standpower.type;
 
+import java.util.Objects;
+
 import javax.annotation.Nullable;
 
 import rotp.core.powersystem.MovesetBuilder;
@@ -118,7 +120,9 @@ public class NoSummonStandType extends StandType {
 	 * never comes out: its summon key closes an open bar, and would seem to do nothing right after a Stand disc was swapped.
 	 */
 	public static StandHud standHudAfterStandChange(@Nullable StandType before, @Nullable StandType after, StandHud hud) {
-		boolean swappedForBodiless = before != null && before != after && after instanceof NoSummonStandType;
+		// by the id: a data pack loaded again makes its Stands anew
+		boolean swappedForBodiless = before != null && after instanceof NoSummonStandType
+				&& !Objects.equals(before.getId(), after.getId());
 		return after == null || swappedForBodiless ? standHudAfterPowerLost(PowerClass.STAND, hud) : hud;
 	}
 }
