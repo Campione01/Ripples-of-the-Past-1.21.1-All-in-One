@@ -237,9 +237,11 @@ public class VanillaKeybinds {
 
 	public void handleTick() {
 		InputHandler inputHandler = InputHandler.getInstance();
-		// 1.16's setPowerMode opened no mode of a power the player did not have
-		if (standArmsOnlyHUD.consumeClick() && hasPower(PowerClass.STAND)) {
-			inputHandler.setStandHud(NoSummonStandType.standHudAfterModeKey(inputHandler.getStandHud(), inputHandler.isOwnStandOut()));
+		if (standArmsOnlyHUD.consumeClick()) {
+			// 1.16's setPowerMode opened no mode of a power the player did not have
+			if (hasPower(PowerClass.STAND)) {
+				inputHandler.setStandHud(NoSummonStandType.standHudAfterModeKey(inputHandler.getStandHud(), inputHandler.isOwnStandOut()));
+			}
 		}
 		
 		if (playerPowerHUD.consumeClick()) {
