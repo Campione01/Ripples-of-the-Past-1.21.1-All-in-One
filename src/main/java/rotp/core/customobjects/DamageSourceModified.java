@@ -6,6 +6,7 @@ import rotp.core.core.JojoMod;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
+import rotp.core.subsystems.time.ForeignMotion;
 import rotp.core.util.functions.AttributeUtil;
 import rotp.core.util.functions.MathUtil;
 
@@ -120,12 +121,18 @@ public interface DamageSourceModified {
 	/**
 	 * 1.16 hurt() knocked back only from source.getEntity(). 1.21 hurt() also calls knockback(0.4, 0, 0) for a hit
 	 * with no entity and no position, which then picks a random direction; that call is taken out for the damage
-	 * types in jojo_ripples:no_sourceless_knockback. Vanilla keeps its own such types in minecraft:no_knockback.
+	 * types in jojo_ripples:no_sourceless_knockback and for every type of an add-on, whose originals ran on 1.16 too.
+	 * Vanilla keeps its own such types in minecraft:no_knockback.
 	 */
 	private static boolean isSourcelessHurtKnockback(LivingKnockBackEvent event, DamageSource source) {
 		return event.getOriginalRatioX() == 0 && event.getOriginalRatioZ() == 0
 				&& source.getEntity() == null && source.getDirectEntity() == null && source.getSourcePosition() == null
-				&& source.is(ModDamageTypes.NO_SOURCELESS_KNOCKBACK);
+				&& (source.is(ModDamageTypes.NO_SOURCELESS_KNOCKBACK) || isOfAnAddon(source));
+	}
+
+	private static boolean isOfAnAddon(DamageSource source) {
+		return source.typeHolder().unwrapKey().map(type -> type.location().getNamespace())
+				.filter(mod -> !mod.equals(JojoMod.MOD_ID) && ForeignMotion.awareMod(mod)).isPresent();
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)

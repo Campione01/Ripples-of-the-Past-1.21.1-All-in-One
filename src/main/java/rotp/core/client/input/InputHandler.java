@@ -80,6 +80,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
 import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
@@ -313,6 +314,7 @@ public class InputHandler {
 		standHudClosedWhileOut = false;
 		standToggledWithStandOut = false;
 		ownStandRecalling = false;
+		ownStand = null;
 		hotbarsSelectionTimestamp = 0.0F;
 	}
 
@@ -524,6 +526,9 @@ public class InputHandler {
 	private boolean standHudClosedWhileOut;
 	private boolean standToggledWithStandOut;
 	private boolean ownStandRecalling;
+	// the Stand the server last told of: a respawn, a rewind's too, makes a new player who holds none yet
+	@Nullable
+	private StandType ownStand;
 
 	public NoSummonStandType.StandHud getStandHud() {
 		return new NoSummonStandType.StandHud(curPowerClassToggle, standHudClosedWhileOut, standToggledWithStandOut);
@@ -707,6 +712,30 @@ public class InputHandler {
 			// A game-mode update can disable the power before the Stand is taken away.
 			setStandHud(NoSummonStandType.standHudAfterForcedUnsummon(getStandHud(), hasSummonedOwnStand()));
 		}
+	}
+
+	/** The server told which Stand is the player's now, null for none. */
+	public void onOwnStandChanged(@Nullable StandType stand) {
+		setStandHud(NoSummonStandType.standHudAfterStandChange(ownStand, stand, getStandHud()));
+		ownStand = stand;
+	}
+
+	/** The server took a power of the player's that is not a Stand (Hamon, vampirism). */
+	public void onOwnPlayerPowerLost() {
+		setStandHud(NoSummonStandType.standHudAfterPowerLost(PowerClass.PLAYER_POWER, getStandHud()));
+	}
+
+	/**
+	 * A respawn or another dimension leaves the Stand behind without its recall: a bar opened with it out ends all the same.
+	 * The new player has not pressed the keys that are still down (1.16's updatePowersCache cleared them there).
+	 */
+	@SubscribeEvent
+	public void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+		setStandHud(NoSummonStandType.standHudAfterOwnRecall(getStandHud()));
+		_heldKeys.clear();
+		keysPressedWithAbility.clear();
+		hotbarsSelection.clear();
+		pendingReleaseUse.clear();
 	}
 
 	private ClientControlScheme getActiveControlSchemeForInput(ClientKey key, HeldModifiers heldModifiers) {

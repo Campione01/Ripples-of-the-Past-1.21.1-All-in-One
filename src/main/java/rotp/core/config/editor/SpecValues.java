@@ -47,6 +47,16 @@ public final class SpecValues {
 
 	/** Validates the whole batch before anything moves, and saves every spec it touched once. A failed save puts all of them back. */
 	public static ConfigEditResult edit(Map<String, JsonElement> replacements, Function<String, Target> targets, boolean save) {
+		if (!save) return editHeld(replacements, targets, false);
+		var specs = new LinkedHashSet<ModConfigSpec>();
+		for (String key : replacements.keySet()) {
+			Target target = key == null ? null : targets.apply(key);
+			if (target != null) specs.add(target.spec());
+		}
+		return ReloadLocks.holding(specs, () -> editHeld(replacements, targets, true));
+	}
+
+	private static ConfigEditResult editHeld(Map<String, JsonElement> replacements, Function<String, Target> targets, boolean save) {
 		var staged = new ArrayList<Edit>();
 		for (var entry : replacements.entrySet()) {
 			String key = entry.getKey();

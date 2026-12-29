@@ -10,6 +10,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.phys.Vec3;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.network.s2c.TrTimeFlowVehiclePosePacket;
 
 /** Keeps fast minecart playback on the server's track when an interpolation chord would cut a bend. */
@@ -45,6 +46,6 @@ public final class MinecartRailPlayback {
 	}
 
 	private static boolean hasRail(Level level, BlockPos pos) {
-		return level.hasChunkAt(pos) && (BaseRailBlock.isRail(level, pos) || BaseRailBlock.isRail(level, pos.below()));
+		return FinishedChunks.isReady(level, pos) &&(BaseRailBlock.isRail(level, pos) || BaseRailBlock.isRail(level, pos.below()));
 	}
 }

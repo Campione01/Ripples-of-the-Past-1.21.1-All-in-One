@@ -3,6 +3,7 @@ package rotp.core.impl.powers.hamon;
 import rotp.core.api.hamon.HamonBlockContactEvent;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.customobjects.DamageSourceModified;
@@ -148,7 +149,7 @@ public class ProjectileHamonChargeState implements TickingEntityData, Synchroniz
 
 		if (target.getType() == HitResult.Type.BLOCK && target instanceof BlockHitResult hit
 				&& level instanceof ServerLevel server && HamonBlockContactEvent.hasRegistrations()
-				&& projectile.getOwner() instanceof LivingEntity user && server.hasChunkAt(hit.getBlockPos())) {
+				&& projectile.getOwner() instanceof LivingEntity user && FinishedChunks.isReady(server, hit.getBlockPos())) {
 			HamonBlockContactEvent.postProjectile(server, hit.getBlockPos(), server.getBlockState(hit.getBlockPos()), user, projectile);
 		}
 

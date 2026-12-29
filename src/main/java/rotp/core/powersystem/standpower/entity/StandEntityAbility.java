@@ -6,6 +6,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandSkillWalls;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.AbilityId;
@@ -381,7 +382,7 @@ public class StandEntityAbility extends EntityActionAbility {
 			return false;
 		}
 		BlockPos pos = target.getBlockPos();
-		return level.hasChunkAt(pos) && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+		return FinishedChunks.isReady(level, pos) &&level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
 	}
 
 	// 1.16 MCUtil.getPickRange: REACH_DISTANCE, 5 without one, half a block less for a player out of Creative, which a 1.21

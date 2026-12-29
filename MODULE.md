@@ -55,7 +55,7 @@ Pitfalls:
 ## Stands and powers ("powersystem", "impl/stands")
 - `Power` with `PowerClass`: what `StandPower` and `PlayerPower` share. `PowerType`: a kind of power and its moveset (`MovesetBuilder`).
 - `StandPower`: the Stand of an entity with stamina, cooldowns, Resolve (`ResolveCounter`) and running effects (`UserStandEffects`). `StandInstance`: which Stand, which parts, which skin.
-- `StandType`, `EntityStandType`: a kind of Stand; the core's are in `ModStands`. `DataDrivenStandsLoader`: Stands from data packs.
+- `StandType`, `EntityStandType`: a kind of Stand; the core's are in `ModStands`. `DataDrivenStandsLoader`: Stands from data packs ("data/<namespace>/jojostandpowers"); one with a "baseStand" begins with a copy of its moves (their names and icons too), controls and skills, and a move of the base takes another "type" only if the file names it under "disable" as well. `StandTypeClass`: which constructors of a Stand type it can call. `UsualControls`: controls for moves that only the file names.
 - `StandEntity`: the body. `StandStats` and `StandTuning`: its numbers and what a server changed about them. `StandSpecials`: the core Stands' own numbers.
 - `StandPowerTransitions`: the way to give, take or swap a Stand. `StandProgression`: what a user has learned with each Stand, kept while they have another.
 - `StandUniqueness`, `StandFamilies`, `PlayerStandRegistry`: in multiplayer no two players with one Stand. A family is "data/<namespace>/stand_families/<name>.json".
@@ -125,7 +125,7 @@ Pitfalls:
 - `TimeStopScheduledTickHold`, `TimeStopRedstoneHold`: scheduled ticks and redstone that wait.
 - `EntityTimeRates`, `LevelTimeRates`: how fast an entity or a level runs. The slowest answer counts, they do not multiply.
 - `TimeFlowFields`, `TimeFlowPlayerActions`, `MotionTimeScale`, `ForeignMotion`: areas with another rate, and how a player in them moves.
-- `NaturalFlora`: plants and woods that spread by themselves where a chunk's random ticks run faster than 1, near the players, with one allowance a tick for the whole server; one tree a tick stands up out of such random ticks. It keeps nothing of a place and writes ordinary block changes, so every rewind takes them back. The block tags "natural_ground" and "wild_plants" say what is nature, all else counts as somebody's building; the dimension type tag "no_plant_spread" names rooms and arenas.
+- `NaturalFlora`: plants and woods that spread by themselves where a chunk's random ticks run faster than 1, near the players, with one allowance a tick for the whole server; of the random ticks beyond those the game gives anyway, one tree a tick stands up; the game's own run as ever. It keeps nothing of a place and writes ordinary block changes, so every rewind takes them back. The block tags "natural_ground" and "wild_plants" say what is nature, all else counts as somebody's building; the dimension type tag "no_plant_spread" names rooms and arenas.
 - `TimeImmunities`: who is left out of acceleration, slowdown or rewind. `TimeStopLifecycleEvent`, `RewindAppliedEvent`: how time abilities answer each other.
 
 Saved: held redstone as "stopped_updates" with the chunk.
@@ -133,6 +133,7 @@ Saved: held redstone as "stopped_updates" with the chunk.
 Pitfalls:
 - A frozen entity is put back where it was frozen. Whoever moves one on purpose calls `TimeStopState.repinOrReleaseOnServer`.
 - Whoever slows an entity by skipping ticks or by attributes must not answer for the same channel in `EntityTimeRates`, or it is slowed twice.
+- Mandom puts players back in place: the same player, his Stand power and its abilities new objects. Whatever keeps one of these over ticks takes over the one of now, as `TimeStopState.SuspensibleStop.followPower` does.
 - The deadline in the game's queue of scheduled ticks is rounded. `TimeStopScheduledTickHold` keeps the real remainder; never compute it back from the queue.
 - A rule in `TimeImmunities` is asked for each block of a place. `TimeImmunities.RewindBlockRuleByRewinder.exemptsNoneIn` lets it say no for a whole chunk; whoever walks through a place asks `TimeImmunities.blocksExemptFromRewind`, whose answer is null if no block is exempt and is good for one step only.
 

@@ -5,6 +5,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.client.firstperson.FirstPersonRender;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.mechanics.clothes.client.layer.HumanoidClothesLayer;
@@ -46,6 +47,8 @@ public abstract class PlayerRendererMixin extends LivingEntityRenderer<AbstractC
 	private void jojo_ripples$afterRenderHand(PoseStack poseStack, MultiBufferSource buffer, int combinedLight, 
 			AbstractClientPlayer player, ModelPart rendererArm, ModelPart rendererArmwear, CallbackInfo ci) {
 		HumanoidArm side = rendererArm == ((HumanoidModel<?>) model).leftArm ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+		// The body's last frame in third person may have left the model marked as animated.
+		FirstPersonModelLayer.setupRipplesFirstPersonAnim(getModel(), player, ClientUtil.partialTick());
 		FirstPersonRender.renderLayers(this, player, poseStack, buffer, combinedLight, side, ClientUtil.partialTick());
 	}
 }

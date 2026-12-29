@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.stand.ItemReversionEvent;
 import rotp.core.api.stand.StandProofItems;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -29,6 +30,7 @@ import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.SmithingRecipe;
+import net.minecraft.world.item.crafting.SmithingTrimRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.Level;
 
@@ -39,7 +41,7 @@ public final class CrazyDPreviousStateItemConversion {
 
 	public static Optional<Pair<ItemStack[], Integer>> convertTo(ItemStack item, Level level,
 			@Nullable Predicate<Recipe<?>> additionalCondition, RandomSource random, boolean createItems) {
-		if (item.isEmpty() || StandProofItems.isProtected(item)) return Optional.empty();
+		if (item.isEmpty() || StandProofItems.isProtected(item) || ItemReversionEvent.isRefused(item)) return Optional.empty();
 
 		if (item.getItem() == Items.ENCHANTED_BOOK) {
 			if (StandProofItems.isProtected(new ItemStack(Items.BOOK))) return Optional.empty();
@@ -75,7 +77,8 @@ public final class CrazyDPreviousStateItemConversion {
 					list.add(recipe -> recipe instanceof StonecutterRecipe);
 					list.add(recipe -> recipe instanceof CraftingRecipe);
 					list.add(recipe -> true);
-				}), recipe -> outputMatches(recipe, item, trims) && !bannedItem(item, level, trims) && (additionalCondition == null || additionalCondition.test(recipe)), false)
+					// A trim, new in 1.21, makes no item: it names an iron chestplate as its result, only to have one to show.
+				}), recipe -> !(recipe instanceof SmithingTrimRecipe) && outputMatches(recipe, item, trims) &&!bannedItem(item, level, trims) && (additionalCondition == null || additionalCondition.test(recipe)), false)
 				.values().stream().filter(list -> !list.isEmpty()).findFirst()
 				.flatMap(recipesOfPreferredType -> {
 					Recipe<?> randomRecipe = recipesOfPreferredType.get(random.nextInt(recipesOfPreferredType.size()));

@@ -91,7 +91,7 @@ public class MRFireballEntity extends ModdedProjectileEntity implements ItemSupp
 		}
 		// Handle the contact before vanilla ignition and ordinary projectile destruction, even on a veto.
 		if (!level().isClientSide() && isAlive()) {
-			ElementBlocks.apply(level(), pos, Element.FIRE, this, 0);
+			ElementBlocks.strike(level(), pos, Element.FIRE, this);
 		}
 		breakProjectile(TargetType.BLOCK, hit);
 	}

@@ -90,6 +90,8 @@ public class StandType extends PowerType {
 	private volatile boolean nonEntityStandControlPolicyLogged;
 	
 	public StandCreationSource createdIn = StandCreationSource.REGISTRY;
+	/** The registered Stand that a data pack made this one from; null for one without a base, and for a registered Stand. */
+	@Nullable public StandType datapackBase;
 	public List<Component> discExtraTooltip = new ArrayList<>();
 	/** The lesser this field is, the earlier the disc will appear in the creative tab. Default is 100. */
 	public int discCategoryPriority = 100;

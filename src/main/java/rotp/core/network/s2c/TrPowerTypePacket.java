@@ -63,6 +63,9 @@ public record TrPowerTypePacket(
 				power.applyTrackedPowerType(
 						payload.powerType(),
 						payload.retainedType());
+				if (payload.powerType() == null) {
+					ClientProxy.onPlayerPowerLost(living);
+				}
 			}
 		}
 		

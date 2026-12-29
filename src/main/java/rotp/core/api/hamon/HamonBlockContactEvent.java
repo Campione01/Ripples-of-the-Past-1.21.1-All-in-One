@@ -10,6 +10,7 @@ import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementContactEvent;
 import rotp.core.api.interplay.InterplayDataRules;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.world.FinishedChunks;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -55,7 +56,7 @@ public final class HamonBlockContactEvent extends Event {
 	}
 
 	public static void post(Level level, BlockPos pos, LivingEntity user, Kind kind) {
-		if (level instanceof ServerLevel server && hasRegistrations() && server.hasChunkAt(pos)) {
+		if (level instanceof ServerLevel server && hasRegistrations() && FinishedChunks.isReady(server, pos)) {
 			post(server, pos, server.getBlockState(pos), user, kind);
 		}
 	}

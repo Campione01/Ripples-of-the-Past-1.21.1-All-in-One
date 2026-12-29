@@ -21,6 +21,7 @@ import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.interplay.StandRedstoneUtil;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.JojoModUtil;
@@ -64,7 +65,7 @@ final class StandWallSlam {
 		Direction face = axis == Axis.X ? (requested > 0 ? Direction.WEST : Direction.EAST)
 				: (requested > 0 ? Direction.NORTH : Direction.SOUTH);
 		BlockPos.betweenClosedStream(swept).forEach(cursor -> {
-			if (!target.isAlive() || !level.hasChunkAt(cursor)) return;
+			if (!target.isAlive() || !FinishedChunks.isReady(level, cursor)) return;
 			BlockState state = level.getBlockState(cursor);
 			Reaction reaction = REACTIONS.get(state.getBlock());
 			if (reaction == null || fired.contains(reaction)) return;

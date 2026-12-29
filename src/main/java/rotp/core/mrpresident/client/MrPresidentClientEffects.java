@@ -30,9 +30,11 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /** The rotp_mrpresident add-on's client side: the room's shake, a player in Turtle Form drawn as a turtle, the key marker. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID, value = Dist.CLIENT)
@@ -49,6 +51,20 @@ public final class MrPresidentClientEffects {
 		shakeTicksLeft = ticks;
 		shakeTicksTotal = Math.max(1, ticks);
 		shakeIntensity = intensity;
+	}
+
+	// A drawn turtle holds its level, and with it the players whose ids are the keys: nothing would ever let it go.
+	@SubscribeEvent
+	public static void onLevelUnload(LevelEvent.Unload event) {
+		if (event.getLevel().isClientSide()) {
+			TURTLES.clear();
+		}
+	}
+
+	@SubscribeEvent
+	public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+		TURTLES.clear();
+		shakeTicksLeft = 0;
 	}
 
 	@SubscribeEvent

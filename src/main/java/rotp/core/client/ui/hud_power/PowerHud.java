@@ -127,6 +127,13 @@ public class PowerHud {
 		}
 	}
 
+	public static void resetHamonOutOfBreath() {
+		if (abilityHUDInstance != null) {
+			abilityHUDInstance.outOfBreath = false;
+			abilityHUDInstance.outOfBreathSpriteTicks = 0;
+		}
+	}
+
 	public static void tickHamonOutOfBreath() {
 		if (abilityHUDInstance != null) {
 			abilityHUDInstance.tickOutOfBreathEffect();

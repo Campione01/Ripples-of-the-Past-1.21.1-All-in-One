@@ -46,6 +46,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class StandHudRecallGameTests {
 	private static final String INPUT = "rotp/core/client/input/InputHandler";
+	private static final String KEYBINDS = "rotp/core/client/input/VanillaKeybinds";
+	private static final String PROXY = "rotp/core/client/ClientProxy";
 	private static final String SCHEME = "rotp/core/client/input/controlscheme/ClientControlScheme";
 	private static final String STAND_TYPE = "rotp/core/powersystem/standpower/type/NoSummonStandType";
 
@@ -115,6 +117,39 @@ public final class StandHudRecallGameTests {
 		finally {
 			GameTestPlayers.discardAfterFailedSetup(player);
 		}
+		helper.succeed();
+	}
+
+	// what the rule does with the packets: StandRecallHudGameTests
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aBarEndsWithThePowerItBelongsTo(GameTestHelper helper) {
+		helper.assertTrue(calls("rotp/core/network/s2c/TrPowerStandInstancePacket$Handler", "handle", PROXY, "onStandChanged")
+				&& calls(PROXY, "onStandChanged", INPUT, "onOwnStandChanged")
+				&& calls(INPUT, "onOwnStandChanged", STAND_TYPE, "standHudAfterStandChange")
+				&& calls(INPUT, "onOwnStandChanged", INPUT, "setStandHud"),
+				"The client no longer ends the Stand bar when the server takes its player's Stand away");
+		helper.assertTrue(calls("rotp/core/network/s2c/TrPowerTypePacket$Handler", "handle", PROXY, "onPlayerPowerLost")
+				&& calls(PROXY, "onPlayerPowerLost", INPUT, "onOwnPlayerPowerLost")
+				&& calls(INPUT, "onOwnPlayerPowerLost", STAND_TYPE, "standHudAfterPowerLost")
+				&& calls(INPUT, "onOwnPlayerPowerLost", INPUT, "setStandHud"),
+				"The client no longer ends the bar of a power that is not a Stand when the server takes it away");
+		helper.assertTrue(calls(KEYBINDS, "handleTick", KEYBINDS, "hasPower") && calls(KEYBINDS, "cyclePlayerPowerHud", KEYBINDS, "hasPower"),
+				"A HUD key opens the bar of a power its player does not have, which waits for the next one");
+		helper.assertTrue(calls(INPUT, "onPlayerClone", STAND_TYPE, "standHudAfterOwnRecall")
+				&& calls(INPUT, "onPlayerClone", INPUT, "setStandHud"),
+				"A respawn or another dimension leaves up a bar that was opened with the Stand out");
+
+		StandHud hamon = new StandHud(PowerClass.PLAYER_POWER, false, false);
+		helper.assertTrue(NoSummonStandType.standHudAfterPowerLost(PowerClass.STAND, hamon).toggle() == PowerClass.PLAYER_POWER,
+				"The loss of the Stand closed the bar of the player's other power");
+		helper.assertTrue(NoSummonStandType.standBarUp(NoSummonStandType.standHudAfterPowerLost(PowerClass.PLAYER_POWER, hamon), true),
+				"The Stand that is out shows no bar once the power whose bar was open is lost");
+		StandHud closedBefore = new StandHud(PowerClass.PLAYER_POWER, true, false);
+		helper.assertTrue(!NoSummonStandType.standBarUp(NoSummonStandType.standHudAfterPowerLost(PowerClass.PLAYER_POWER, closedBefore), true),
+				"The loss of the other power opened a Stand bar the player had closed");
+		StandHud chosen = new StandHud(PowerClass.STAND, false, false);
+		helper.assertTrue(NoSummonStandType.standBarUp(NoSummonStandType.standHudAfterPowerLost(PowerClass.PLAYER_POWER, chosen), false),
+				"The loss of the other power closed the open Stand bar");
 		helper.succeed();
 	}
 

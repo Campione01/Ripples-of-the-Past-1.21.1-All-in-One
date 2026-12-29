@@ -19,6 +19,7 @@ import rotp.core.network.s2c.DatapackStandsPacket;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.util.functions.JSONUtil;
 import com.google.gson.JsonElement;
@@ -190,11 +191,12 @@ public class DataDrivenStandsLoader {
 	private static void createDatapackStand(Map<ResourceLocation, StandType> datapackStands, Registry<StandType> hardcodedStands,
 			ResourceLocation standId, JsonObject json) {
 		StandTypeClass<?> standTypeClass = null;
+		StandType baseStand = null;
 		ResourceLocation baseStandId = Optional.ofNullable(json.get("baseStand")).map(JsonElement::getAsString).map(ResourceLocation::parse).orElse(null);
 		if (baseStandId != null) {
 			// Use one of the existing Stands as a base.
 			// Another json to configure the new Stand is created based on the baseStand's values.
-			StandType baseStand = hardcodedStands.get(baseStandId);
+			baseStand = hardcodedStands.get(baseStandId);
 			if (baseStand != null) {
 				try {
 					standTypeClass = StandTypeClass.byClass(baseStand.getClass());
@@ -203,6 +205,8 @@ public class DataDrivenStandsLoader {
 					return;
 				}
 				JsonObject baseStandConfig = baseStand.makeConfigTemplate();
+				// The new Stand begins with a copy of the base's moves: named here, those its file disables would come back.
+				baseStandConfig.remove("moveset");
 				JSONUtil.merge(baseStandConfig, json);
 				json = baseStandConfig;
 			}
@@ -224,7 +228,8 @@ public class DataDrivenStandsLoader {
 
 		// Create the new Stand using all the JSON data.
 		StandType oldDatapackStand = datapackStands.get(standId);
-		if (oldDatapackStand != null && oldDatapackStand.getClass() == standTypeClass.standTypeJavaClass) {
+		if (oldDatapackStand != null && oldDatapackStand.getClass() == standTypeClass.standTypeJavaClass
+				&& oldDatapackStand.datapackBase == baseStand) {
 			oldDatapackStand.restoreDefaults();
 			oldDatapackStand.applyConfig(json);
 			oldDatapackStand.setEnabled(true);
@@ -234,7 +239,12 @@ public class DataDrivenStandsLoader {
 					.map(StandStats::fromJson)
 					.orElseGet(() -> new StandStats(0, 0, 0, 0, 0, 0));
 
-			StandType newDatapackStand = standTypeClass.createStand(stats, new MovesetBuilder(), standId);
+			StandType newDatapackStand = standTypeClass.createStand(stats,
+					baseStand != null ? baseStand.copyDefaultMoveset() : new MovesetBuilder(), standId);
+			newDatapackStand.datapackBase = baseStand;
+			if (baseStand != null && !(baseStand instanceof EntityStandType)) {
+				newDatapackStand.nonEntityStandControlPolicy(baseStand.getStandControlType(), false, false);
+			}
 			newDatapackStand.applyConfig(json);
 			newDatapackStand.discTooltipDatapack();
 			datapackStands.put(standId, newDatapackStand);

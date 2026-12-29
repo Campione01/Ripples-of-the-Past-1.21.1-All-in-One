@@ -100,6 +100,8 @@ public final class WorldLeftReleaseGameTests {
 			added.addAll((List<?>) afterimages.get(origin));
 			List<?> keptAfterimages = List.copyOf((List<?>) afterimages.get(kept));
 			added.addAll(keptAfterimages);
+			helper.assertTrue(added.stream().noneMatch(afterimage -> ((AfterimageEntity) afterimage).shouldBeSaved()),
+					"Afterimages would be stored with their chunk");
 
 			AfterimageEntity.LevelEvents.onLevelUnload(new LevelEvent.Unload(end));
 			helper.assertTrue(!afterimages.containsKey(origin), "AfterimageEntity still holds the afterimages of an origin in a"

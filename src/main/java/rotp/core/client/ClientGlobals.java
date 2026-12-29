@@ -28,6 +28,13 @@ public class ClientGlobals {
 		standPrecision = playerStandEntity != null ? playerStandEntity.getPrecision() : 0;
 	}
 	
+	static void reset() {
+		canSeeStands = false;
+		canHearStands = false;
+		playerStandEntity = null;
+		standPrecision = 0;
+	}
+
 	public static boolean isPlayerStandFullBodyUnsummoning() {
 		if (playerStandEntity == null || playerStandEntity.isArmsOnlyMode()) {
 			return false;

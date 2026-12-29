@@ -6,6 +6,7 @@ import java.util.Optional;
 import javax.annotation.Nonnull;
 
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.util.functions_network.NetworkUtil;
 import rotp.core.compat.v1_21_4.missingmethods._Vec3;
 
@@ -100,7 +101,7 @@ public class ActionTarget {
 	 */
 	public boolean isEmpty(Level level) {
 		return switch (type) {
-			case BLOCK -> !level.hasChunkAt(blockPos) || level.getBlockState(blockPos).isEmpty();
+			case BLOCK -> !FinishedChunks.isReady(level, blockPos) ||level.getBlockState(blockPos).isEmpty();
 			case ENTITY -> {
 				if (entity == null) {
 					resolveEntityId(level);
@@ -138,7 +139,7 @@ public class ActionTarget {
 			aabb = getEntity().getBoundingBox();
 			break;
 		case BLOCK:
-			if (!level.hasChunkAt(blockPos)) {
+			if (!FinishedChunks.isReady(level, blockPos)) {
 				break;
 			}
 			BlockState blockState = level.getBlockState(blockPos);

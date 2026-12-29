@@ -8,6 +8,7 @@ import rotp.core.api.stand.StandBlow;
 import rotp.core.api.stand.StandSkillWalls;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.api.stand.StandWeaponProfiles;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.sound.ClientsideSoundsHelper;
 import rotp.core.customobjects.DamageSourceModified;
@@ -298,7 +299,7 @@ public class SilverChariotSweepingAttackAbility extends StandEntityAbility {
 			BlockPos min = BlockPos.containing(area.minX, area.minY, area.minZ);
 			BlockPos max = BlockPos.containing(Math.nextDown(area.maxX), Math.nextDown(area.maxY), Math.nextDown(area.maxZ));
 			for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
-				if (!level.hasChunkAt(pos)) continue;
+				if (!FinishedChunks.isReady(level, pos)) continue;
 				BlockState state = level.getBlockState(pos);
 				if (!(state.is(BlockTags.FIRE) || state.getFluidState().is(FluidTags.LAVA)
 						|| state.is(BlockTags.CAMPFIRES) && state.getOptionalValue(BlockStateProperties.LIT).orElse(false))) {

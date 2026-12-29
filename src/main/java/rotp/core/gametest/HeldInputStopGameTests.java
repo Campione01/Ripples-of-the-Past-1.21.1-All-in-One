@@ -55,6 +55,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -144,6 +145,27 @@ public final class HeldInputStopGameTests {
 			AbilityInput.interruptHeldInputs(user, PowerClass.PLAYER_POWER);
 			helper.assertTrue(scopes.equals(List.of(source)),
 					"An interrupted hold released outside its ability's scope: " + scopes);
+		}
+		finally {
+			user.discard();
+		}
+		helper.succeed();
+	}
+
+	// the player's client has a new player there, who lets go of nothing
+	@GameTest(template = "empty")
+	public static void aHeldPowerEndsWithTheChangeOfDimension(GameTestHelper helper) {
+		FakePlayer user = addedUser(helper, "HeldThroughAPortal");
+		List<String> calls = new ArrayList<>();
+		try {
+			EntityActionInputState input = user.getData(ModDataAttachmentTypes.ENTITY_ABILITY_INPUT.get());
+			hold(input, (short) 11, calls, "breath");
+			short standKey = 12;
+			input.heldKeys.put(standKey, new HeldInputEntry(standKey, input.nextInputGeneration(standKey), PowerClass.STAND,
+					released -> calls.add("Stand")));
+			NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerChangedDimensionEvent(user, Level.NETHER, Level.OVERWORLD));
+			helper.assertTrue(calls.equals(List.of("breath fired")) && input.heldKeys.size() == 1 && input.heldKeys.containsKey(standKey),
+					"The change of dimension told the holds " + calls + " and left the keys " + input.heldKeys.keySet());
 		}
 		finally {
 			user.discard();

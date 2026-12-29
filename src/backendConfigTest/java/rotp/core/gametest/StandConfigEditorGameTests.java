@@ -323,7 +323,7 @@ public final class StandConfigEditorGameTests {
 		helper.succeed();
 	}
 
-	private static ConfigEditResult withCommonConfigReloadDuringSave(Supplier<ConfigEditResult> edit) throws Exception {
+	static ConfigEditResult withCommonConfigReloadDuringSave(Supplier<ConfigEditResult> edit) throws Exception {
 		var spec = JojoModConfig.COMMON_SPEC;
 		ModConfig config = ModConfigs.getModConfigs(JojoMod.MOD_ID).stream()
 				.filter(candidate -> candidate.getSpec() == spec).findFirst().orElseThrow();

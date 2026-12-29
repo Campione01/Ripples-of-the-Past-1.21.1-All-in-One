@@ -8,6 +8,7 @@ import java.util.Map;
 import org.jetbrains.annotations.ApiStatus;
 
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModEntityTypes;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -15,6 +16,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
 
 public class StandTypeClass<T extends StandType> {
 	protected final Class<T> standTypeJavaClass;
@@ -85,8 +87,20 @@ public class StandTypeClass<T extends StandType> {
 
 	private static <T extends StandType> StandTypeClass<T> registerFromConstructor(Class<T> standTypeClass, String alias)
 			throws ReflectiveOperationException {
-		return registerStandClass(standTypeClass, alias, new StandTypeFactory.FromConstructor<>(
-				standTypeClass.getConstructor(StandStats.class, MovesetBuilder.class, ResourceLocation.class)));
+		return registerStandClass(standTypeClass, alias, findConstructor(standTypeClass));
+	}
+
+	private static <T extends StandType> StandTypeFactory<T> findConstructor(Class<T> standTypeClass) throws NoSuchMethodException {
+		try {
+			return new StandTypeFactory.FromConstructor<>(
+					standTypeClass.getConstructor(StandStats.class, MovesetBuilder.class, ResourceLocation.class));
+		}
+		catch (NoSuchMethodException withoutEntity) {
+			// Most add-ons' types ask for the entity's type here as well; the config names the right one.
+			var withEntity = new StandTypeFactory.FromConstructor<>(standTypeClass.getConstructor(
+					StandStats.class, MovesetBuilder.class, EntityType.class, ResourceLocation.class));
+			return (stats, moveset, id) -> withEntity.make(stats, moveset, ModEntityTypes.HUMANOID_STAND.get(), id);
+		}
 	}
 	
 	public T createStand(StandStats stats, MovesetBuilder moveset, ResourceLocation id) {
@@ -107,8 +121,12 @@ public class StandTypeClass<T extends StandType> {
 			
 			@Override
 			public T create(StandStats stats, MovesetBuilder moveset, ResourceLocation id) {
+				return make(stats, moveset, id);
+			}
+
+			private T make(Object... arguments) {
 				try {
-					return c.newInstance(stats, moveset, id);
+					return c.newInstance(arguments);
 				} catch (InstantiationException | IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
 					JojoMod.getLogger().error("Invalid " + c.getDeclaringClass().getName() + " constructor", e);
 					throw new RuntimeException(e);

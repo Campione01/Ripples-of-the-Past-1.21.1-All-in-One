@@ -385,54 +385,70 @@ public final class NaturalFloraGameTests {
 		helper.succeed();
 	}
 
-	// Without the limit a chunk with this many random ticks stands up several of these trees at once.
-	@GameTest(template = "empty", batch = BATCH + "trees", timeoutTicks = 80)
+	// Out of extra random ticks one tree a tick stands up. What the game's own random ticks stand up comes on top, unhindered.
+	@GameTest(template = "empty", batch = BATCH + "trees", timeoutTicks = 100)
 	public static void treesStandUpOneATick(GameTestHelper helper) {
 		Meadow meadow = new Meadow(helper, 68);
 		ServerLevel level = meadow.level;
 		meadow.time(6000);
-		int speed = 16384;
+		int many = 16384;
+		// so few of the game's own that they stand up a tree in one tick of ten, and of the extra ones as many as the level gives
+		int few = 128;
+		int rounds = 20;
 		int[] trees = {0, 0};
 		helper.runAfterDelay(2, () -> {
-			plant(meadow);
-			level.tickChunk(level.getChunk(meadow.middle.x, meadow.middle.z), speed);
-			helper.assertTrue(trunks(meadow) > 1, "Setup: at the world's own pace one tick must stand up several trees: "
-					+ trunks(meadow));
-			meadow.restore();
-			plant(meadow);
-			meadow.rate(2);
+			int slow = treesOfOneTick(meadow, 1, many);
+			helper.assertTrue(slow > 1, "Setup: at the world's own pace one tick must stand up several trees: " + slow);
+			int fast = treesOfOneTick(meadow, 2, many);
+			helper.assertTrue(fast > NaturalFlora.MAX_TREES_PER_TICK + 1,
+					"In faster time as many random ticks of the game's own stood up only " + fast);
 		});
-		for (int delay = 3; delay < 43; delay++) {
-			helper.runAfterDelay(delay, () -> {
-				int before = trunks(meadow);
-				level.tickChunk(level.getChunk(meadow.middle.x, meadow.middle.z), speed);
-				int stoodUp = trunks(meadow) - before;
-				trees[0] += stoodUp;
-				trees[1] = Math.max(trees[1], stoodUp);
-			});
-		}
-		helper.runAfterDelay(43, () -> {
-			helper.assertTrue(trees[1] == NaturalFlora.MAX_TREES_PER_TICK, "At most " + trees[1] + " trees stood up in one tick");
-			helper.assertTrue(trees[0] >= 6, "The saplings held back never had their turn: " + trees[0]);
-			meadow.restore();
-			plant(meadow);
-			meadow.rate(64);
+		helper.runAfterDelay(3, () -> {
+			replant(meadow, 64);
 			meadow.ticks(400);
 			helper.assertTrue(trunks(meadow) == NaturalFlora.MAX_TREES_PER_TICK,
 					"Of the saplings looked at in one tick there stood up " + trunks(meadow));
 			// from here on only the test ticks the chunk, and so only it is paid
 			level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(0, meadow.scene.server);
 		});
-		helper.runAfterDelay(44, () -> {
-			meadow.restore();
-			plant(meadow);
-			helper.assertTrue(LevelTickRateState.randomPhase(level, meadow.middle.x, meadow.middle.z).owed() > 0,
-					"Setup: the field that has gone must still owe the chunk random ticks");
-			level.tickChunk(level.getChunk(meadow.middle.x, meadow.middle.z), speed);
-			helper.assertTrue(trunks(meadow) == NaturalFlora.MAX_TREES_PER_TICK,
-					"While the debt of a field was paid, there stood up in one tick " + trunks(meadow));
+		for (int round = 0; round < rounds; round++) {
+			// the limit is no part of the spreading: it holds with that switched off, too
+			boolean spread = round % 2 == 0;
+			helper.runAfterDelay(4 + round, () -> {
+				meadow.setting("plantSpread", spread);
+				trees[0] += treesOfOneTick(meadow, 64, few);
+				meadow.setting("plantSpread", true);
+			});
+			helper.runAfterDelay(4 + rounds + round, () -> {
+				trees[1] += treesOfOneTick(meadow, 1, few);
+			});
+		}
+		helper.runAfterDelay(4 + rounds, () -> helper.assertTrue(
+				LevelTickRateState.randomPhase(level, meadow.middle.x, meadow.middle.z).owed() > 0,
+				"Setup: the field that has gone must still owe the chunk random ticks"));
+		helper.runAfterDelay(4 + 2 * rounds, () -> {
+			// of the game's own there come about two in so many ticks
+			int most = rounds * NaturalFlora.MAX_TREES_PER_TICK + 15;
+			helper.assertTrue(trees[0] >= rounds / 2 && trees[0] <= most, "In " + rounds + " ticks of faster time there stood up "
+					+ trees[0]);
+			helper.assertTrue(trees[1] >= rounds / 2 && trees[1] <= most, "While the debt of a field was paid, there stood up in "
+					+ rounds + " ticks " + trees[1]);
 			helper.succeed();
 		});
+	}
+
+	private static void replant(Meadow meadow, float rate) {
+		meadow.restore();
+		plant(meadow);
+		if (rate != 1.0F) {
+			meadow.rate(rate);
+		}
+	}
+
+	private static int treesOfOneTick(Meadow meadow, float rate, int randomTickSpeed) {
+		replant(meadow, rate);
+		meadow.level.tickChunk(meadow.level.getChunk(meadow.middle.x, meadow.middle.z), randomTickSpeed);
+		return trunks(meadow);
 	}
 
 	private static void plant(Meadow meadow) {

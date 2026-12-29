@@ -180,6 +180,12 @@ public class AfterimageEntity extends Entity implements IEntityWithComplexSpawn 
 		return originEntity != null && originEntity.displayFireAnimation();
 	}
 
+	/** It lasts some seconds: a chunk that is stored with it would only keep it for its next load. A rewind still copies it. */
+	@Override
+	public boolean shouldBeSaved() {
+		return false;
+	}
+
 	@Override
 	protected void readAdditionalSaveData(CompoundTag nbt) {
 		delay = nbt.getInt("Delay");

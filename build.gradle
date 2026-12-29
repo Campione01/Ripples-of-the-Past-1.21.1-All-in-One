@@ -219,6 +219,9 @@ afterEvaluate {
     neoForge.runs.findAll { it.type.orNull == 'gameTestServer' }.each { run ->
         def configDirectory = run.gameDirectory.get().asFile.toPath().resolve('config').toAbsolutePath().normalize().toFile()
         def taskPath = ":run${run.name.capitalize()}"
+        // Its tests save values by hand and read them in the same tick, and a file read again on the watcher's thread puts an
+        // older one over them. The tests about such a reload start it themselves.
+        def withoutWatcher = run.name == 'backendConfigGameTestServer'
         tasks.named("run${run.name.capitalize()}") { task ->
             task.doFirst('freshGameTestConfig') { action ->
                 def build = buildRoot.toPath()
@@ -240,6 +243,10 @@ afterEvaluate {
                         }
                     }
                     entries.reverse().each { java.nio.file.Files.delete(it) }
+                }
+                if (withoutWatcher) {
+                    java.nio.file.Files.createDirectories(config)
+                    config.resolve('fml.toml').toFile().text = 'disableConfigWatcher = true\n'
                 }
                 action.logger.lifecycle("GAMETEST-CONFIG fresh ${taskPath} ${config}")
             }

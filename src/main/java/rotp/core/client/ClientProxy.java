@@ -2,7 +2,9 @@ package rotp.core.client;
 
 import javax.annotation.Nullable;
 
+import rotp.core.client.input.InputHandler;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.subsystems.entity_puppetcontrol.client.RestSign;
@@ -46,6 +48,18 @@ public final class ClientProxy {
 	public static Entity getEntityById(int entityId) {
 		Minecraft mc = Minecraft.getInstance();
 		return mc.level != null ? mc.level.getEntity(entityId) : null;
+	}
+
+	public static void onStandChanged(LivingEntity user, @Nullable StandType stand) {
+		if (user == getClientPlayer()) {
+			InputHandler.getInstance().onOwnStandChanged(stand);
+		}
+	}
+
+	public static void onPlayerPowerLost(LivingEntity user) {
+		if (user == getClientPlayer()) {
+			InputHandler.getInstance().onOwnPlayerPowerLost();
+		}
 	}
 
 	public static void closeDeathScreenAfterRevive(LivingEntity revived) {

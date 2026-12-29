@@ -14,6 +14,7 @@ import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementBlocks;
 import rotp.core.api.interplay.ElementTags;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
 import rotp.core.customobjects.explosion.CustomExplosion;
 import rotp.core.init.ModBlocks;
@@ -214,11 +215,17 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			for (int y = pos1.getY(); y <= pos2.getY(); y++) {
 				for (int z = pos1.getZ(); z <= pos2.getZ(); z++) {
 					BlockPos blockPos = new BlockPos(x, y, z);
+					if (!FinishedChunks.isReady(level, blockPos)) {
+						continue;
+					}
 					BlockState blockState = level.getBlockState(blockPos);
 					if (ElementBlocks.isFireTarget(blockState)) {
-						// The ray and blast can meet this cell again in the same tick.
-						partialBurns.add(blockPos);
-						ElementBlocks.apply(level, blockPos, Element.FIRE, this, 0);
+						// The ray and blast can meet this cell again in the same tick. Where the flames could not reach it,
+						// the one the shot strikes is still to be burnt.
+						if (!ElementBlocks.isSweptOut(world)) {
+							partialBurns.add(blockPos);
+							ElementBlocks.apply(level, blockPos, Element.FIRE, this, 0);
+						}
 						continue;
 					}
 					if (JojoModUtil.canEntityDestroy(world, blockPos, blockState, owner)
@@ -249,7 +256,8 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 			for (int y = y1; y <= y2; y++) {
 				for (int z = z1; z <= z2; z++) {
 					BlockPos blockPos = new BlockPos(x, y, z);
-					if (!partialBurns.contains(blockPos) && level().isEmptyBlock(blockPos)) {
+					if (!partialBurns.contains(blockPos) && FinishedChunks.isReadyWithNeighbours(level(), blockPos)
+							&& level().isEmptyBlock(blockPos)) {
 						LivingEntity user = StandUtil.getStandUser(getOwner());
 						if (user != null && user.getBoundingBox().intersects(new AABB(blockPos))) {
 							return;
@@ -276,7 +284,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 		if (!level().isClientSide() && isAlive()) {
 			// The special shot has no melting pass.
 			if ((!special || !state.is(ElementTags.MELTS_BY_FIRE)) && partialBurns.add(pos)) {
-				ElementBlocks.apply(level(), pos, Element.FIRE, this, 0);
+				ElementBlocks.strike(level(), pos, Element.FIRE, this);
 			}
 			afterBlockHit(hit, false);
 		}

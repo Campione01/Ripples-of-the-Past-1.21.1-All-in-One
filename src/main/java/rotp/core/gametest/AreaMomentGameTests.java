@@ -487,12 +487,13 @@ public final class AreaMomentGameTests {
 		private void goBack(IntSupplier ticksAgo, boolean failFirst, Consumer<AreaLabel> then) {
 			AreaLabel write = label();
 			Picture[] seen = new Picture[2];
-			long[] asked = new long[1];
+			long[] asked = new long[2];
 			int known = rewinds.size();
 			atSafePoint(scene, () -> {
 				int ago = ticksAgo.getAsInt();
 				asked[0] = level.getGameTime() - ago;
 				AreaPlan plan = AreaHistory.planMoment(level, shape, ago, AreaRules.NONE);
+				asked[1] = level.getGameTime() - plan.ticksAgo();
 				helper.assertTrue(plan.ready(), "the place can go back " + ago + " ticks: " + plan.refusal());
 				seen[0] = Picture.of(scene);
 				Map<BlockPos, BlockState> told = new HashMap<>();
@@ -521,6 +522,7 @@ public final class AreaMomentGameTests {
 				long point = rewinds.getLast().getRewindPoint();
 				helper.assertTrue(point <= asked[0] && point > asked[0] - LONGEST_BEAT_TICKS && pictures.containsKey(point),
 						"it lands on the moment before the asked one: " + point + " for " + asked[0]);
+				helper.assertTrue(asked[1] == point, "and the plan had said so: " + asked[1] + " for " + point);
 				expected(pictures.get(point), seen[0]).requireSame(helper, seen[1], "at the moment " + point);
 				then.accept(write);
 			});

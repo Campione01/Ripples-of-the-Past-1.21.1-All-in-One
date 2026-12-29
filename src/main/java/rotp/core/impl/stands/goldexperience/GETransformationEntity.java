@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.history.AreaHistory;
 import rotp.core.api.history.WorldCopies;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.client.ClientGlobals;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDamageTypes;
@@ -667,7 +668,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         }
         for (Direction direction : Direction.Plane.HORIZONTAL) {
             BlockPos side = center.relative(direction);
-            if (level.hasChunkAt(side) && level.isEmptyBlock(side) && !isBurningDropPosition(level, side)) {
+            if (FinishedChunks.isReady(level, side) &&level.isEmptyBlock(side) && !isBurningDropPosition(level, side)) {
                 return Vec3.atBottomCenterOf(side);
             }
         }

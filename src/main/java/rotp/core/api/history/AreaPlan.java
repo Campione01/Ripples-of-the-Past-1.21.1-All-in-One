@@ -29,6 +29,14 @@ public interface AreaPlan {
 	}
 
 	/**
+	 * For a plan of {@link AreaHistory#planMoment}: how far back the moment lies that the place goes to, in server ticks before
+	 * the plan was made. It is what was asked for or a little more, since not every tick is kept. 0 for any other plan.
+	 */
+	default int ticksAgo() {
+		return 0;
+	}
+
+	/**
 	 * Goes through every block that would change now, chunk by chunk, for an ability that shows what is about to happen.
 	 * A block that stays and would hold something else is not one of them. The place is looked at again for it, which
 	 * takes as long as making the plan did.

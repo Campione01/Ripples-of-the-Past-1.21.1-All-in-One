@@ -9,6 +9,7 @@ import rotp.core.client.sound.resolvebgm.ResolveBgmSound;
 import rotp.core.client.shader.ModShaders;
 import rotp.core.api.client.render.AddonPostEffect;
 import rotp.core.api.client.render.EntityMaskPostEffect;
+import rotp.core.api.control.ClientFlightTransit;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.utils.FadeOut;
 import rotp.core.core.JojoMod;
@@ -43,6 +44,7 @@ import net.minecraft.world.level.GameType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -119,6 +121,18 @@ public class ClientTickHandler {
 		ClientCustomEffectSyncQueue.tick(mc);
 		ClientTickables._tick();
 		PhotosCache.tick();
+	}
+
+	/** What the client's ticks keep of a world ends with it: the next one begins as after the game's start. */
+	@SubscribeEvent
+	public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+		frozenRainLevel = -1f;
+		frozenThunderLevel = -1f;
+		ClientGlobals.reset();
+		ClientTickables.tickables.clear();
+		ClientFlightTransit.reset();
+		ClientProxy.clientTrackedItems.forgetAll();
+		PowerHud.resetHamonOutOfBreath();
 	}
 
 	private static void disconnectEntityActionSync(

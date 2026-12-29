@@ -396,12 +396,13 @@ public final class AreaRuntime {
 
 	public AreaPlan planMoment(ServerLevel level, AreaShape shape, int ticksAgo, AreaRules rules) {
 		requireLoaded();
-		long tick = trail.lastMoment(level, shape, trail.tickInProgress() - ticksAgo);
+		long now = trail.tickInProgress();
+		long tick = trail.lastMoment(level, shape, now - ticksAgo);
 		if (tick < 0L) {
 			return refused(trail.isTooMuch(level, shape) ? AreaRefusal.TOO_MUCH_THERE : AreaRefusal.NOT_REMEMBERED);
 		}
 		ResourceKey<Level> dimension = level.dimension();
-		return new PlannedWrite(this, dimension, shape, null, OptionalLong.empty(), (without, forWrite) ->
+		return new PlannedWrite(this, dimension, shape, null, OptionalLong.empty(), Math.toIntExact(now - tick), (without, forWrite) ->
 				plan(dimension, shape, shape.chunksWithEdge(), chunks -> {
 					List<Trail.Past> past = trail.at(chunks.level, shape, tick);
 					return past == null ? Planned.refused(AreaRefusal.NOT_REMEMBERED)
@@ -559,7 +560,7 @@ public final class AreaRuntime {
 		}
 		AreaEntry place = header.entry();
 		OptionalLong notedAt = undoes == null ? OptionalLong.of(place.gameTime()) : OptionalLong.empty();
-		return new PlannedWrite(this, place.dimension(), place.shape(), undoes, notedAt, (without, forWrite) -> {
+		return new PlannedWrite(this, place.dimension(), place.shape(), undoes, notedAt, 0, (without, forWrite) -> {
 			// it may have been forgotten or undone since the first look
 			if (find.apply(id) == null) {
 				return Planned.refused(AreaRefusal.UNKNOWN_ID);

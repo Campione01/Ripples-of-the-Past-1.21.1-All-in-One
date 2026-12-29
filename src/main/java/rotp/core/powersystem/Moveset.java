@@ -67,7 +67,6 @@ public class Moveset {
 		return json;
 	}
 
-	// XXX (data-driven stands) deserialize default control schemes
 	public static MovesetBuilder applyJsonConfig(MovesetBuilder moveset, JsonObject movesetJson) {
 		JsonArray disable = movesetJson.getAsJsonArray("disable");
 		if (disable != null) {
@@ -98,9 +97,13 @@ public class Moveset {
 						}).ifSuccess(success -> {
 							AbilityType<?> abilityType = success.getFirst();
 							
+							// toJson leaves an empty config out
 							JsonObject configJson = abilityJson.getAsJsonObject("config");
 							if (configJson != null) {
 								moveset.addAbility(abilityName, abilityType, ability -> ability.applyConfig(configJson));
+							}
+							else {
+								moveset.addAbility(abilityName, abilityType);
 							}
 						});
 					}
