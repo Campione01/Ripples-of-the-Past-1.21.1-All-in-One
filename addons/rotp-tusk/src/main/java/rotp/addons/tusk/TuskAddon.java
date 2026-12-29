@@ -55,6 +55,7 @@ import rotp.addons.tusk.ability.TuskPunchAbility;
 import rotp.addons.tusk.ability.TuskSelectActAbility;
 import rotp.addons.tusk.ability.TuskUppercutAbility;
 import rotp.addons.tusk.effect.InfiniteSpinEffect;
+import rotp.addons.tusk.effect.SpinHealing;
 import rotp.addons.tusk.effect.TuskLegacyRotationEffect;
 import rotp.addons.tusk.compat.TuskLoveTrain;
 import rotp.addons.tusk.history.TuskHistoryParticipant;
@@ -395,6 +396,7 @@ public final class TuskAddon {
                 TuskEntity::blocksManualControl, Component.translatable("rotp_t.manual_control.act4_only"))));
         event.enqueueWork(TuskLoveTrain::initialize);
         event.enqueueWork(TuskHistoryParticipant::register);
+        event.enqueueWork(SpinHealing::register);
         event.enqueueWork(() -> OverwriteProviders.register(MOD_ID, TuskOverwriteProvider.HANDLER,
                 new TuskOverwriteProvider()));
     }

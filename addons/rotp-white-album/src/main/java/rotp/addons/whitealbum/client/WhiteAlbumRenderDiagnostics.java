@@ -15,14 +15,10 @@ import net.minecraft.world.entity.LivingEntity;
  * separate evidence owned by the client profile harness.
  */
 public final class WhiteAlbumRenderDiagnostics {
-    public static final String SUIT_DEFAULT_DONOR_SOURCE_SHA256 =
-            "4B4D5BD5EC8D414FA2A363B217CA0389A2C886CFDFE9F8122E02D6A0E3F89A19";
-    public static final String SUIT_SLIM_DONOR_SOURCE_SHA256 =
-            "5815D371C160284412059EBF8E54BB0E3162EAD673890755CCB9655E12CC27F1";
     public static final String SUIT_DEFAULT_RESOURCE_SHA256 =
-            "3F57186E1C556D4D2B16385E69F3B8B087F2363402023ADB0CE7624A4351B25C";
+            "C39E75B3566B8D0D7D89494009BE60F2BCD41D71B288662D11D8DD1EC874F4D2";
     public static final String SUIT_SLIM_RESOURCE_SHA256 =
-            "DF4A2311B69832A164E409263F84EA7B5128EC30EA0919666C3CCC3323E50F4D";
+            "76E19BF1BEEE316D2C00F27A3A2542708EF735044B672700F8629E27926914E5";
 
     private static volatile boolean enabled;
     private static UUID expectedPlayerUuid;
@@ -99,9 +95,6 @@ public final class WhiteAlbumRenderDiagnostics {
                     expectedTexture.toString(),
                     texture.equals(expectedTexture),
                     slim
-                            ? SUIT_SLIM_DONOR_SOURCE_SHA256
-                            : SUIT_DEFAULT_DONOR_SOURCE_SHA256,
-                    slim
                             ? SUIT_SLIM_RESOURCE_SHA256
                             : SUIT_DEFAULT_RESOURCE_SHA256,
                     context.effectiveAlpha());
@@ -129,7 +122,6 @@ public final class WhiteAlbumRenderDiagnostics {
             String textureResource,
             String expectedTextureResource,
             boolean donorTexturePathMatched,
-            String donorTextureSourceSha256,
             String expectedRuntimeResourceSha256,
             float effectiveAlpha) {
         private static Snapshot empty() {
@@ -160,7 +152,6 @@ public final class WhiteAlbumRenderDiagnostics {
                     "not_observed",
                     "not_observed",
                     false,
-                    "not_observed",
                     "not_observed",
                     -1.0F);
         }

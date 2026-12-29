@@ -15,6 +15,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.subsystems.timestop.TimeStopState;
 
 import rotp.addons.d4c.D4CAddon;
+import rotp.addons.d4c.D4CInfiniteSpin;
 import rotp.addons.d4c.D4CPhase2ASpec;
 import rotp.addons.d4c.D4CPhase2BSpec;
 import rotp.addons.d4c.D4CRuntimeRules;
@@ -384,6 +385,7 @@ public final class D4CDimensionTravelService {
                 targetEntity.getXRot());
         boolean teleported = D4CPullTravel.crossWithTrip(targetEntity, trip, teleport);
         if (teleported) {
+            D4CInfiniteSpin.follow(targetEntity, targetLevel.getEntity(targetEntity.getUUID()));
             D4CPullTravel.arrived(targetLevel, targetEntity.getUUID(), trip);
             targetLevel.sendParticles(
                     net.minecraft.core.particles.ParticleTypes.PORTAL,
@@ -758,6 +760,7 @@ public final class D4CDimensionTravelService {
         if (arrived == null) {
             return true;
         }
+        D4CInfiniteSpin.follow(entity, arrived);
         if (!(arrived instanceof ServerPlayer) && sourceLevel != targetLevel) {
             // Entity.teleportTo has no native arrival ticket of its own.
             targetLevel.getChunkSource().addRegionTicket(TicketType.POST_TELEPORT, arrived.chunkPosition(), 0,

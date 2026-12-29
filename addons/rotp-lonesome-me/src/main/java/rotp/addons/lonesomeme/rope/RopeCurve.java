@@ -105,39 +105,68 @@ public final class RopeCurve {
 
     private void collide(Level level) {
         for (int i = 1; i < position.length - 1; i++) {
-            BlockPos cell = BlockPos.containing(position[i]);
-            if (!isSolid(level, cell)) {
-                continue;
-            }
-            Vec3 local = position[i].subtract(cell.getX(), cell.getY(), cell.getZ());
-            Direction bestFace = null;
-            double bestDistance = Double.MAX_VALUE;
-            for (Direction face : Direction.values()) {
-                if (isSolid(level, cell.relative(face))) {
-                    continue;
-                }
-                double coord = switch (face.getAxis()) {
-                    case X -> local.x;
-                    case Y -> local.y;
-                    case Z -> local.z;
-                };
-                double distance = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1.0 - coord : coord;
-                if (distance < bestDistance) {
-                    bestDistance = distance;
-                    bestFace = face;
-                }
-            }
-            if (bestFace != null) {
-                double shift = bestDistance + SKIN;
-                position[i] = position[i].add(bestFace.getStepX() * shift, bestFace.getStepY() * shift,
-                        bestFace.getStepZ() * shift);
-                previous[i] = position[i];
+            Vec3 outside = outOf(level, position[i], SKIN);
+            if (outside != position[i]) {
+                position[i] = outside;
+                previous[i] = outside;
             }
         }
     }
 
-    // On the server a plain block read would load the chunk; a client reads air where it has none.
-    private static boolean isSolid(Level level, BlockPos pos) {
+    // The point itself where it is in no block, or in one that is closed in on all sides.
+    private static Vec3 outOf(Level level, Vec3 point, double marginBlocks) {
+        BlockPos cell = BlockPos.containing(point);
+        if (!isSolid(level, cell)) {
+            return point;
+        }
+        Direction bestFace = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Direction face : Direction.values()) {
+            if (isSolid(level, cell.relative(face))) {
+                continue;
+            }
+            double distance = distanceTo(face, cell, point);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                bestFace = face;
+            }
+        }
+        return bestFace == null ? point : moved(point, bestFace, bestDistance + marginBlocks);
+    }
+
+    /**
+     * The nearest place that is this far from the blocks around it, less than half a block: out of the block the point is in
+     * and off the faces beside it. A point in a block that is closed in on all sides stays there. Both sides.
+     */
+    public static Vec3 clearOf(Level level, Vec3 point, double marginBlocks) {
+        Vec3 clear = outOf(level, point, marginBlocks);
+        BlockPos cell = BlockPos.containing(clear);
+        if (isSolid(level, cell)) {
+            return clear;
+        }
+        for (Direction face : Direction.values()) {
+            double lacking = marginBlocks - distanceTo(face, cell, clear);
+            if (lacking > 0.0 && isSolid(level, cell.relative(face))) {
+                clear = moved(clear, face, -lacking);
+            }
+        }
+        return clear;
+    }
+
+    private static double distanceTo(Direction face, BlockPos cell, Vec3 point) {
+        double coord = point.get(face.getAxis()) - cell.get(face.getAxis());
+        return face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1.0 - coord : coord;
+    }
+
+    private static Vec3 moved(Vec3 point, Direction face, double blocks) {
+        return point.add(face.getStepX() * blocks, face.getStepY() * blocks, face.getStepZ() * blocks);
+    }
+
+    /**
+     * Whether the rope lies on a block instead of passing through. On the server a plain block read would load the chunk; a
+     * client reads air where it has none.
+     */
+    public static boolean isSolid(Level level, BlockPos pos) {
         return level.getChunkSource().getChunkNow(SectionPos.blockToSectionCoord(pos.getX()),
                 SectionPos.blockToSectionCoord(pos.getZ())) != null
                 && !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();

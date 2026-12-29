@@ -203,7 +203,7 @@ final class Coats {
 
     // -- White Album -------------------------------------------------------------------------------------------------------------
 
-    /** Those of its suit (textures/entity/stand/white_album.png), light to dark. */
+    /** Those of its original suit (stand_skins/white_album_original), light to dark. */
     private static final int[] SUIT = {0xE5F3FA, 0xD1E7F2, 0xC2E1F1, 0xB9DBEC};
     /** Those of the ice of its shield. */
     private static final int CRYSTAL = 0x9FC1FC;

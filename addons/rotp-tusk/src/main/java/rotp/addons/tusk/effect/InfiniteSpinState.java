@@ -1,7 +1,9 @@
 package rotp.addons.tusk.effect;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -25,6 +27,7 @@ public final class InfiniteSpinState extends SavedData {
     static final String GOLDEN = "Golden";
     static final String STARTED_AT = "StartedAt";
     static final String STEP = "Step";
+    static final String RESTORED_TICKS = "RestoredTicks";
 
     private static final String DATA_KEY = "rotp_t:infinite_spin";
     private static final String FILE_NAME = "rotp_t_infinite_spin";
@@ -33,7 +36,14 @@ public final class InfiniteSpinState extends SavedData {
     private static final Factory<InfiniteSpinState> FACTORY = new Factory<>(InfiniteSpinState::new,
             InfiniteSpinState::load);
 
+    /** Longer than Mandom's rewind reaches back. */
+    private static final int ENDED_KEPT_TICKS = 200;
+
+    private record Ended(UUID victim, CompoundTag state, long at) {}
+
     private final Map<UUID, CompoundTag> victims = new HashMap<>();
+    // Not saved. Mandom puts back single beings and not this data, and of a player not the persistent data either.
+    private final List<Ended> ended = new ArrayList<>();
 
     private static InfiniteSpinState get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, FILE_NAME);
@@ -213,9 +223,29 @@ public final class InfiniteSpinState extends SavedData {
             OverwriteLifecycle.complete(level.getServer(), TuskOverwriteProvider.HANDLER, pause.getUUID("Record"));
         }
         if (previous != null) {
+            previous.remove(PULL_PAUSE);
+            previous.remove(RESTORED_TICKS);
+            long now = level.getGameTime();
+            saved.ended.removeIf(spin -> now - spin.at() > ENDED_KEPT_TICKS);
+            saved.ended.add(new Ended(target.getUUID(), previous, now));
             saved.setDirty();
         }
         target.getPersistentData().remove(DATA_KEY);
+    }
+
+    /** A record of an older save says no start: it began before anything a rewind of seconds can reach. */
+    static boolean beganAfter(CompoundTag state, long gameTime) {
+        return state.contains(STARTED_AT) && state.getLong(STARTED_AT) > gameTime;
+    }
+
+    /** Takes up the rotation again that was on the target at that game time and has ended since, if there was one. */
+    static void resumeFrom(ServerLevel level, LivingEntity target, long gameTime) {
+        for (Ended spin : get(level.getServer()).ended) {
+            if (spin.victim().equals(target.getUUID()) && spin.at() > gameTime && !beganAfter(spin.state(), gameTime)) {
+                adopt(level, target, spin.state());
+                return;
+            }
+        }
     }
 
     static boolean contains(MinecraftServer server, UUID target) {

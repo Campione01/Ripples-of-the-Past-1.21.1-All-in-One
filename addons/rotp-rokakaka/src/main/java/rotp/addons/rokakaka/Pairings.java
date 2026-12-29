@@ -227,6 +227,8 @@ final class Pairings {
                 close(owner, state);
                 finish.pay(now);
                 if (WallEyesFusion.perform(owner, eater, simultaneous, now, fusionDonorMode.get())) {
+                    Exchange.endSpin(owner);
+                    Exchange.endSpin(eater);
                     consumed(owner);
                     consumed(eater);
                     RokakakaState.get(owner).exchangeCooldownDeadlineGameTime = now + COOLDOWN;

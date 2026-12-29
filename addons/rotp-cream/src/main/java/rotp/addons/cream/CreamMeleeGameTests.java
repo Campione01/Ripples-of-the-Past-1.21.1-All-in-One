@@ -4144,7 +4144,7 @@ public final class CreamMeleeGameTests {
         });
     }
 
-    private static TestContext prepareCream(
+    static TestContext prepareCream(
             GameTestHelper helper, String route) {
         ServerPlayer owner = makeCompatibleMockPlayer(
                 helper, "cream-" + route.replace('_', '-'));
@@ -4373,7 +4373,7 @@ public final class CreamMeleeGameTests {
         return player;
     }
 
-    private static void cleanup(TestContext context, String message) {
+    static void cleanup(TestContext context, String message) {
         context.target().discard();
         context.stand().discard();
         context.owner().connection.disconnect(Component.literal(message));
@@ -4477,7 +4477,7 @@ public final class CreamMeleeGameTests {
         }
     }
 
-    private record TestContext(
+    record TestContext(
             ServerPlayer owner,
             StandPower power,
             StandEntity stand,

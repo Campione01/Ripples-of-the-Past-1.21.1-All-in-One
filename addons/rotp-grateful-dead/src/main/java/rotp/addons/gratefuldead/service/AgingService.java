@@ -7,6 +7,7 @@ import java.util.UUID;
 
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.impl.stands._entitybase.StandEntityBarrageAbility;
 import rotp.core.impl.stands._entitybase.StandEntityBlockAbility;
 import rotp.core.impl.stands._entitybase.StandEntityHeavyPunchAbility;
@@ -478,7 +479,7 @@ public final class AgingService {
                         - diameter / 2;
         int chunkX = center.chunkPosition().x + offsetX;
         int chunkZ = center.chunkPosition().z + offsetZ;
-        if (!level.hasChunk(chunkX, chunkZ)) {
+        if (!FinishedChunks.isReady(level, chunkX, chunkZ)) {
             return;
         }
 

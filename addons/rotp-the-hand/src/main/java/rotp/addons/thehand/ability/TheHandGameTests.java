@@ -1692,7 +1692,7 @@ public final class TheHandGameTests {
         context.owner().discard();
     }
 
-    private static ServerPlayer makeServerPlayer(
+    static ServerPlayer makeServerPlayer(
             GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         MinecraftServer server = level.getServer();

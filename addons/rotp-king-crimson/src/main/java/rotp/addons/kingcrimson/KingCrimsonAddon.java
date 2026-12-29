@@ -97,6 +97,7 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.attachment.AttachmentType;
@@ -156,10 +157,11 @@ public final class KingCrimsonAddon {
     public static final Supplier<AttachmentType<KingCrimsonTemporalState>>
             TEMPORAL_STATE = ATTACHMENT_TYPES.register(
                     "temporal_state",
-                    () -> AttachmentType.serializable(
-                                    holder -> holder instanceof Player
-                                            ? new KingCrimsonTemporalState()
+                    () -> AttachmentType.<KingCrimsonTemporalState>builder(
+                                    holder -> holder instanceof Player player
+                                            ? new KingCrimsonTemporalState(player)
                                             : null)
+                            .serialize(new KingCrimsonTemporalState.Serializer())
                             .build());
 
     public static final DeferredHolder<EntityType<?>, EntityType<StandEntity>>
@@ -560,6 +562,9 @@ public final class KingCrimsonAddon {
         EntitySimulations.register(id("epitaph_phantoms"), EpitaphSessions::simulates);
         EntityTimeRates.register(id("epitaph"), EpitaphSessions::rate);
         KingCrimsonEraseWorldEffects.register();
+        if (ModList.get().isLoaded("rotp_t")) {
+            modEventBus.addListener(SpinShelter::setup);
+        }
         // The bar of a user who is walked in the slow phase fills at the pace of his track.
         StandStaminaModifiers.registerTickGain(id("epitaph_walk"), EpitaphSessions::staminaGain);
         // A player who is walked along his foreseen track uses no ability but the erase that frees him.

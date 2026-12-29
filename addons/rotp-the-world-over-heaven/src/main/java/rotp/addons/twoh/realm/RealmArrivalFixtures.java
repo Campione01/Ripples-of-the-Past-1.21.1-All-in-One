@@ -2,6 +2,7 @@ package rotp.addons.twoh.realm;
 
 import java.util.List;
 import java.util.concurrent.locks.LockSupport;
+import java.util.stream.Stream;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -18,13 +19,29 @@ public final class RealmArrivalFixtures {
     private static final long IDLE_NANOS = 100_000L;
     /** A paced tick stops growing here: the cast gives up after 100 ticks, so a door that never opens fails in ~40 s. */
     private static final long MAX_PACE_NANOS = 400_000_000L;
+    private static final long ARENA_NANOS = 30_000_000_000L;
 
     private RealmArrivalFixtures() {}
 
+    /**
+     * Sends them at once, and returns when the chunks around each arrival tick what stands in them. The arena's ticket needs
+     * real time for that, in which this server, which never waits for its next tick, passes some hundred ticks: a test that
+     * counts ticks would see its sand hang in the air until its time is up.
+     */
     public static boolean sendPrepared(List<ServerPlayer> targets, int seconds) {
         var arrivals = RealmService.immediateArrivals(targets, seconds);
-        for (var arrival : arrivals) warmRing(arrival.level(), arrival.position());
-        return RealmService.send(targets, seconds);
+        for (var arrival : arrivals) ring(arrival.position()).forEach(chunk -> arrival.level().getChunk(chunk.x, chunk.z));
+        if (!RealmService.send(targets, seconds)) return false;
+        for (var arrival : arrivals) awaitTicking(arrival.level(), arrival.position());
+        return true;
+    }
+
+    private static void awaitTicking(ServerLevel level, Vec3 at) {
+        long end = System.nanoTime() + ARENA_NANOS;
+        while (ring(at).anyMatch(chunk -> !level.isPositionEntityTicking(chunk.getWorldPosition()))) {
+            if (System.nanoTime() > end) throw new GameTestAssertException("The arena at " + at + " does not tick");
+            if (!level.getChunkSource().pollTask()) LockSupport.parkNanos(IDLE_NANOS);
+        }
     }
 
     /**
@@ -118,12 +135,7 @@ public final class RealmArrivalFixtures {
         }
     }
 
-    private static void warmRing(ServerLevel level, Vec3 at) {
-        ChunkPos center = new ChunkPos(BlockPos.containing(at));
-        for (int x = center.x - 1; x <= center.x + 1; x++) {
-            for (int z = center.z - 1; z <= center.z + 1; z++) {
-                level.getChunk(x, z);
-            }
-        }
+    private static Stream<ChunkPos> ring(Vec3 at) {
+        return ChunkPos.rangeClosed(new ChunkPos(BlockPos.containing(at)), 1);
     }
 }

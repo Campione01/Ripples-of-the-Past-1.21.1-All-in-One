@@ -14,23 +14,23 @@ listed below; the full provenance of each module is in its
 `SOURCE_AND_LICENSE.md`. Ripples of the Past itself was created by StandoByte
 (see the repository's `NOTICE.md`).
 
-The bundle `rotp-addon-bundle-open-2026.12.28.2.jar` nests the jars of 100 of the 101 modules below (all but RotP Maid in Heaven, which ships only as its own jar)
+The bundle `rotp-addon-bundle-open-2026.12.29.6.jar` nests the jars of 102 of the 103 modules below (all but RotP Maid in Heaven, which ships only as its own jar)
 unchanged; each keeps its own license and notices.
 
-The all-in-one `rotp-all-in-one-open-2026.12.28.2.jar` nests the ROTP core jar built from
-the same repository and the jars of 100 of the 101 modules below (all but RotP Maid in Heaven, which ships only as its own jar), all unchanged; each
+The all-in-one `rotp-all-in-one-open-2026.12.29.6.jar` nests the ROTP core jar built from
+the same repository and the jars of 102 of the 103 modules below (all but RotP Maid in Heaven, which ships only as its own jar), all unchanged; each
 keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 `META-INF/NOTICE-ROTP.md` and `META-INF/THIRD_PARTY_NOTICES.md` in its jar).
 
 ## RotP 20th Century BOY (`rotp_20thcenturyboy`)
 
-- Module: `rotp-20th-century-boy`, version `0.1.0`, license GPL-3.0-only.
+- Module: `rotp-20th-century-boy`, version `0.1.1`, license GPL-3.0-only.
 - Original add-on: the ROTP Steel Ball Run add-on (sbraddon, mod id `ripples_balls`) 0.1.2, Modrinth version
   `F13wrEII`, by Weever, TiltoZavrium, Makuta Zeml and DikiyTechies, with StandoByte credited; its code is GPL v3.
 - Visual assets and animation, from `rotp-20th-century-boy/SOURCE_AND_LICENSE.md`: "The armour's model, textures and pose clips are our own. The sbraddon team's Stand was a reference for the design; no model, texture or clip of theirs is in this add-on. Thanks to the team. [...] Asset rights remain with their respective owners. The GPL grant covers the code and game logic."
 - Game audio, from the same record: "The reported source pool is JoJo's Bizarre Adventure: All-Star Battle, All-Star Battle R and Eyes of Heaven. The source pack does not identify a particular title for each recording. All nine files come from ripples_balls/sounds/twenty_century_boy and remain the property of their respective game rights holders."
 - Credits (from the mod metadata): StandoByte; ROTP Steel Ball Run add-on 0.1.2 team; 1.21.1 migration by Campione01.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-12-12 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-12-12 to 2026-12-29.
 
 ## RotP Achtung Baby (`rotp_ab`)
 
@@ -42,31 +42,31 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 ## RotP Anubis (`rotp_anubis`)
 
 - Module: `rotp-anubis`, version `0.1.0`, license GPL-3.0-only.
-- Origin: own add-on, not a port; written by Campione01 for NeoForge 1.21.1, 2026-12-27 to 2026-12-27 (see
+- Origin: own add-on, not a port; written by Campione01 for NeoForge 1.21.1, 2026-12-27 to 2026-12-28 (see
   `rotp-anubis/SOURCE_AND_LICENSE.md`).
 - Gocimenya asked for this Stand and made the first Anubis add-on for RotP; it gave the idea, and no code or asset of
   it is included (see `SOURCE_AND_LICENSE.md`).
 
 ## RotP Aqua Necklace (`rotp_aqua_necklace`)
 
-- Module: `rotp-aqua-necklace`, version `1.1.0d-port.34`, license GPL-3.0-only.
+- Module: `rotp-aqua-necklace`, version `1.1.0d-port.35`, license GPL-3.0-only.
 - Original add-on: `RotP-Extra-Stands-1.1.0c.jar`, by DanielGamer321, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Original sound and translation contributors are listed in the canonical RotP Extra Stands metadata. Core by StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## RotP Bad Company (`rotp_zbc`)
 
-- Module: `rotp-bad-company`, version `1.0.8-port.23`, license GPL-3.0-only.
+- Module: `rotp-bad-company`, version `1.0.8-port.24`, license GPL-3.0-only.
 - Original add-on: `RotP-极恶中队-1.0.8.jar`, by Makuta Zeml, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Bounded NeoForge migration from the canonical RotP Bad Company 1.0.8 artifact; StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## Bastet Stand (`bastet`)
 
-- Module: `rotp-bastet`, version `1.0-port.4`, license GPL-3.0-only.
+- Module: `rotp-bastet`, version `1.0-port.5`, license GPL-3.0-only.
 - Original add-on authors: 蚂蚱 (HC_Maza) (see `rotp-bastet/SOURCE_AND_LICENSE.md`).
 - Credits (from the mod metadata): Grasshopper (Author) | Support: https://ifdian.net/a/mazaNB666; NeoForge 1.21.1 port by Campione01.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-10-29 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-10-29 to 2026-12-29.
 
 ## RotP Beach Boy (`rotp_beach_boy`)
 
@@ -119,13 +119,13 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Chocolate Disco (`rotp_chocolatedisco`)
 
-- Module: `rotp-chocolate-disco`, version `0.1.0`, license GPL-3.0-only.
+- Module: `rotp-chocolate-disco`, version `0.1.1`, license GPL-3.0-only.
 - Original add-on: the ROTP Steel Ball Run add-on (sbraddon, mod id `ripples_balls`) 0.1.2, Modrinth version
   `F13wrEII`, by Weever, TiltoZavrium, Makuta Zeml and DikiyTechies, with StandoByte credited; its code is GPL v3.
 - Visual assets and animation, from `rotp-chocolate-disco/SOURCE_AND_LICENSE.md`: "The model, textures and motion clips are our own. The sbraddon team's bracer was a reference for the design; no model, texture or clip of theirs is in this add-on. Thanks to the team. [...] Asset rights remain with their respective owners."
 - Game audio, from the same record: "The supplied game source list names JoJo's Bizarre Adventure: All-Star Battle, All-Star Battle R and Eyes of Heaven. It does not attribute these three clips to individual games. [...] Rights remain with the original game publishers."
 - Credits (from the mod metadata): StandoByte; ROTP Steel Ball Run add-on 0.1.2 team; 1.21.1 migration by Campione01.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-12-12 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-12-12 to 2026-12-29.
 
 ## C-Moon Reimagined (`cmoon_rm`)
 
@@ -143,17 +143,17 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Cream (`rotp_cream`)
 
-- Module: `rotp-cream`, version `1.1.1-port.23`, license GPL-3.0-only.
+- Module: `rotp-cream`, version `1.1.1-port.24`, license GPL-3.0-only.
 - Original add-on: `RotP-亚空瘴气-1.1.1.jar`, by Hello There, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte; 1.21.1 migration by Campione01.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## RotP D4C - Dirty Deeds Done Dirt Cheap (`rotp_d4c`)
 
-- Module: `rotp-d4c`, version `0.8.65-port.36`, license LGPL-3.0-only.
+- Module: `rotp-d4c`, version `0.8.65-port.37`, license LGPL-3.0-only.
 - Original add-on: `RotP-d4c-0.8.65-Alpha.jar`, by Core:LL,浪浪,ResSupport:Denis, declared license LGPL3.0-only.
 - Credits (from the mod metadata): Legacy resource support: Denis; Phase 1 port against the public Ripples of the Past addon contract; Core: LL, 浪浪.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## Dark Blue Moon Stand (`darkbluemoon`)
 
@@ -193,10 +193,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Frost Traveler (`rotp_zcs`)
 
-- Module: `rotp-frost-traveler`, version `1.2.1-port.30`, license GPL-3.0-only.
+- Module: `rotp-frost-traveler`, version `1.2.1-port.31`, license GPL-3.0-only.
 - Original add-on: `RotP-护霜旅行者-1.2.1.jar`, by Makuta Zeml, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): NeoForge migration from the canonical RotP Frost Traveler 1.2.1 artifact; StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## RotP - Gold Experience Requiem (`geraddon`)
 
@@ -207,10 +207,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Grateful Dead (`rotp_grateful_dead`)
 
-- Module: `rotp-grateful-dead`, version `0.1.13-port.18`, license GPL-3.0-only.
+- Module: `rotp-grateful-dead`, version `0.1.13-port.19`, license GPL-3.0-only.
 - Original add-on: `RotP-Next-Album-0.1.11.jar`, by Babelmoth, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte and the original Next Album contributors.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## RotP Green Day (`rotp_zgd`)
 
@@ -242,10 +242,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Hermit Purple (`rotp_zhp`)
 
-- Module: `rotp-hermit-purple`, version `1.3.5d-port.37`, license GPL-3.0-only.
+- Module: `rotp-hermit-purple`, version `1.3.5d-port.38`, license GPL-3.0-only.
 - Original add-on: `RotP-紫色隐者-1.3.5d.jar`, by Makuta Zeml, StandoByte, StandSkins and Icons by: MlgMC, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte; NeoForge 1.21.1 migration against the public Ripples of the Past addon contract; Legacy Stand skins and icons by MlgMC'Funkadelic'Player.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## RotP Hey Ya! (`rotp_heyya`)
 
@@ -300,7 +300,7 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 - Module: `rotp-killer-queen`, version `1.6.10-port.30`, license GPL-3.0-only.
 - Original add-on: `RotP-Killer_Queen-1.6.10b添加败者食尘修复.jar`, by Makuta Zeml, StandoByte, Model by: Lanostry, StandSkins by: MlgMC, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Legacy model by Lanostry; legacy Stand skins by MlgMC'Funkadelic'Player; bounded 1.21.1 port against the public Ripples of the Past addon contract; StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-28.
 
 ## RotP Killer Queen Lion (`rotp_zkq8`)
 
@@ -311,10 +311,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP King Crimson (`rotp_kingcrimson`)
 
-- Module: `rotp-king-crimson`, version `1.0.3-port.36`, license GPL-3.0-only.
+- Module: `rotp-king-crimson`, version `1.0.3-port.37`, license GPL-3.0-only.
 - Original add-on: `RotP-绯红之王-1.0.3.jar`, by HelloThere, DeezQuartz, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Bounded 1.21.1 port against the public Ripples of the Past addon contract; StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## RotP Kiss (`kiss`)
 
@@ -325,7 +325,7 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Kraft Work (`rotp_kraft_work`)
 
-- Module: `rotp-kraft-work`, version `1.1.0d-port.34`, license GPL-3.0-only.
+- Module: `rotp-kraft-work`, version `1.1.0d-port.35`, license GPL-3.0-only.
 - Original add-on: `RotP-Extra-Stands-1.1.0c.jar`, by DanielGamer321, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Bounded 1.21.1 Kraft Work split and port from RotP Extra Stands; StandoByte.
 - Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-28.
@@ -339,24 +339,24 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Oh! Lonesome Me (`rotp_lonesomeme`)
 
-- Module: `rotp-lonesome-me`, version `1.0-port.4`, license GPL-3.0-only.
+- Module: `rotp-lonesome-me`, version `1.0-port.5`, license GPL-3.0-only.
 - Original add-on: `RotP-OhLonesomeMe-1.0.jar`, author not stated in the original release, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-11-19 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-11-19 to 2026-12-29.
 
 ## RotP - Lovers (`rotp_lovers`)
 
 - Module: `rotp-lovers`, version `1.0.2-port.10`, license GPL-3.0-only.
 - Original add-on: `RotP-恋人-1.0.2.jar`, by Weever, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte and the original Ripples of the Past contributors.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## RotP Made in Heaven (`rotp_mih`)
 
-- Module: `rotp-made-in-heaven`, version `1.0.0-port.22`, license GPL-3.0-only.
+- Module: `rotp-made-in-heaven`, version `1.0.0-port.23`, license GPL-3.0-only.
 - Original add-on: `RotP-天堂制造-1.2.5-1.jar`, by Weever, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Ported from the canonical RotP Made in Heaven 1.2.5-1 artifact.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## RotP Maid in Heaven (`rotp_maid_in_heaven`)
 
@@ -371,10 +371,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Mandom (`rotp_mandom`)
 
-- Module: `rotp-mandom`, version `1.1.2-port.17`, license GPL-3.0-only.
+- Module: `rotp-mandom`, version `1.1.2-port.18`, license GPL-3.0-only.
 - Original add-on: `RotP-Mandom-1.1.2.jar`, by Weever, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte, Makuta Zeml, TheDoGGys; NeoForge port against the public Ripples of the Past addon contract.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## RotP Memory Discs (`rotp_mds`)
 
@@ -390,6 +390,13 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 - Credits (from the mod metadata): Full static-closure NeoForge 1.21.1 migration against the public Ripples of the Past addon contract; StandoByte.
 - Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-27.
 
+## RotP Milagro Man (`milagroman`)
+
+- Module: `rotp-milagroman`, version `1.0-port.1`, license GPL-3.0-only.
+- Original add-on authors: inkegg, Gocimenya (see `rotp-milagroman/SOURCE_AND_LICENSE.md`).
+- Credits (from the mod metadata): StandoByte and the Ripples of the Past contributors; port by Campione01.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-12-28 to 2026-12-29.
+
 ## NEOJOJOSTAND (`neojojostand`)
 
 - Module: `rotp-neo-stand`, version `0.2-A-port.22`, license GPL-3.0-only.
@@ -398,7 +405,7 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP:NextAlbum (`rotp_nextalbum`)
 
-- Module: `rotp-next-album`, version `0.1.13-port.12`, license GPL-3.0-only.
+- Module: `rotp-next-album`, version `0.1.13-port.13`, license GPL-3.0-only.
 - Original add-on: `RotP-Next-Album-0.1.11.jar`, by Babelmoth, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Legacy jar metadata credits Babelmoth and StandoByte.
 - Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-28.
@@ -417,6 +424,13 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 - Credits (from the mod metadata): Grasshopper (Author), Day_GeE (Modeler) | Support: https://ifdian.net/a/mazaNB666; StandoByte; NeoForge 1.21.1 port by Campione01.
 - Ported to NeoForge 1.21.1 and modified by Campione01, 2026-10-29 to 2026-12-27.
 
+## RotP Oasis (`rotp_oasis`)
+
+- Module: `rotp-oasis`, version `0.1.0`, license GPL-3.0-only.
+- Original add-on authors: Gocimenya (see `rotp-oasis/SOURCE_AND_LICENSE.md`).
+- Credits (from the mod metadata): StandoByte and the Ripples of the Past contributors; port by Campione01.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-12-28 to 2026-12-29.
+
 ## RotP OVA The World (`rotp_ova_addon`)
 
 - Module: `rotp-ova-the-world`, version `1.0.0-port.19`, license GPL-3.0-only.
@@ -433,10 +447,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Planet Waves (`rotp_pw`)
 
-- Module: `rotp-planet-waves`, version `1.0.0-port.23`, license GPL-3.0-only.
+- Module: `rotp-planet-waves`, version `1.0.0-port.24`, license GPL-3.0-only.
 - Original add-on: `RotP-行星波动 [BETA].jar`, by Hello There, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte; bounded NeoForge 1.21.1 port.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## RotP Purple Haze (`rotp_ph`)
 
@@ -461,8 +475,8 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Rokakaka (`rotp_rokakaka`)
 
-- Module: `rotp-rokakaka`, version `0.1.0`, license GPL-3.0-only.
-- Origin: own add-on, not a port; written by Campione01 for NeoForge 1.21.1, 2026-12-12 to 2026-12-27 (see
+- Module: `rotp-rokakaka`, version `0.1.1`, license GPL-3.0-only.
+- Origin: own add-on, not a port; written by Campione01 for NeoForge 1.21.1, 2026-12-12 to 2026-12-29 (see
   `rotp-rokakaka/SOURCE_AND_LICENSE.md`).
 - Credits RoundaboutMod (Hydraheads and its contributors; Roundabout License v1.2) as a design reference only, for the
   body-part stone penalties, zone overlays and potted cultivation; no Roundabout source, models, textures, sounds or
@@ -483,7 +497,7 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Scary Monsters (`scary_monsters`)
 
-- Module: `rotp-scary-monsters`, version `1.0.3-port.38`, license GPL-3.0-only.
+- Module: `rotp-scary-monsters`, version `1.0.3-port.39`, license GPL-3.0-only.
 - Original add-on: `RotP-scary-monsters-1.0.3.jar`, by jiutoh, declared license GNU GPL v3.0.
 - Ported to NeoForge 1.21.1 and modified by Campione01, 2026-08-22 to 2026-12-28.
 
@@ -511,10 +525,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Soft And Wet (`rotp_sw`)
 
-- Module: `rotp-soft-and-wet`, version `1.1.0-port.16`, license GPL-3.0-only.
+- Module: `rotp-soft-and-wet`, version `1.1.0-port.17`, license GPL-3.0-only.
 - Original add-on: `RotP-软又湿-1.1.jar`, by Top1545, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Ported against the public Ripples of the Past addon contract; StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## RotP Spawn With Stand (`rotp_sws`)
 
@@ -525,10 +539,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Speed King (`speedking`)
 
-- Module: `rotp-speed-king`, version `1.0-port.24`, license GPL-3.0-only.
+- Module: `rotp-speed-king`, version `1.0-port.25`, license GPL-3.0-only.
 - Original add-on: `RotP-speedking-1.0.jar`, by 1adolf1(B站超级气球真理部_official), declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte and the original Speed King addon contributors.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-08-22 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-08-22 to 2026-12-29.
 
 ## RotP Speedwagon (`rotp_sp`)
 
@@ -598,10 +612,10 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## Survivor Stand Addon (`survivor`)
 
-- Module: `rotp-survivor`, version `1.0.0-port.4`, license GPL-3.0-only.
+- Module: `rotp-survivor`, version `1.0.0-port.5`, license GPL-3.0-only.
 - Original add-on authors: 蚂蚱 (HC_Maza) (see `rotp-survivor/SOURCE_AND_LICENSE.md`).
 - Credits (from the mod metadata): Grasshopper (Author) | Support: https://ifdian.net/a/mazaNB666; NeoForge 1.21.1 port by Campione01.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-10-29 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-10-29 to 2026-12-29.
 
 ## RotP Temporary Stand Disc (`rotp_tempdisc`)
 
@@ -611,17 +625,17 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP The Fool (`rotp_the_fool`)
 
-- Module: `rotp-the-fool`, version `1.0.0-port.4`, license GPL-3.0-only.
+- Module: `rotp-the-fool`, version `1.0.0-port.5`, license GPL-3.0-only.
 - Original add-on: `RotP-TheFool-1.0.0.jar`, by Gocimenya, Inkegg, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-11-19 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-11-19 to 2026-12-29.
 
 ## RotP The Hand (`rotp_the_hand`)
 
-- Module: `rotp-the-hand`, version `1.1.0d-port.26`, license GPL-3.0-only.
+- Module: `rotp-the-hand`, version `1.1.0d-port.27`, license GPL-3.0-only.
 - Original add-on: `RotP-Extra-Stands-1.1.0c.jar`, by DanielGamer321, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Bounded 1.21.1 split and port from RotP Extra Stands; StandoByte; Extra Stands by DanielGamer321.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## RotP The Lock (`rotp_tl`)
 
@@ -639,8 +653,8 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP The World Over Heaven (`rotp_twoh`)
 
-- Module: `rotp-the-world-over-heaven`, version `1.0.3`, license GPL-3.0-only.
-- Origin: own add-on, not a port; written by Campione01 for NeoForge 1.21.1, 2026-11-26 to 2026-12-28 (see
+- Module: `rotp-the-world-over-heaven`, version `1.0.4`, license GPL-3.0-only.
+- Origin: own add-on, not a port; written by Campione01 for NeoForge 1.21.1, 2026-11-26 to 2026-12-29 (see
   `rotp-the-world-over-heaven/SOURCE_AND_LICENSE.md`).
 - New code modelled on the 1.16.5 add-on The World Over Heaven (`twohaddon`) by Inza, of which it uses no code;
   the 1.16.5 textures it keeps are Inza's (see `SOURCE_AND_LICENSE.md`).
@@ -690,14 +704,14 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Tusk (`rotp_t`)
 
-- Module: `rotp-tusk`, version `1.0.2-port.32`, license GPL-3.0-only.
+- Module: `rotp-tusk`, version `1.0.2-port.33`, license GPL-3.0-only.
 - Original add-on: `RotP-牙-1.0.2.jar`, by HK47bot, TheDoGGyS, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): StandoByte, Tilto, TheDoGGyS, White Mind; NeoForge Phase 1 port against the public Ripples of the Past addon contract.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## RotP Ultimate Lifeform (`rotp_ul`)
 
-- Module: `rotp-ultimate-lifeform`, version `1.0.0-port.32`, license GPL-3.0-only.
+- Module: `rotp-ultimate-lifeform`, version `1.0.0-port.33`, license GPL-3.0-only.
 - Original add-on: `RotP-UltimateLifeform-1.0.jar`, by HK47bot, StandoByte, hkelemei, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): NeoForge 1.21.1 migration; StandoByte.
 - Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-28.
@@ -718,21 +732,21 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 
 ## RotP Weather Report (`rotp_wr`)
 
-- Module: `rotp-weather-report`, version `1.4.1-port.37`, license GPL-3.0-only.
+- Module: `rotp-weather-report`, version `1.4.1-port.38`, license GPL-3.0-only.
 - Original add-on: `RotP-天气预报-1.4.1.jar`, by HK47bot, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Bounded NeoForge 1.21.1 port; StandoByte.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-28.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-29.
 
 ## RotP White Album (`rotp_zwa`)
 
-- Module: `rotp-white-album`, version `1.1.8-port.19`, license GPL-3.0-only.
+- Module: `rotp-white-album`, version `1.1.8-port.20`, license GPL-3.0-only.
 - Original add-on: `RotP-白色相簿-1.1.8.jar`, by Makuta Zeml, Sounds by: Lambirno, StandoByte, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Lambirno (sounds), StandoByte, and the Ripples of the Past contributors.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## RotP Whitesnake (`rotp_whitesnake`)
 
-- Module: `rotp-whitesnake`, version `1.1.1-alpha.29-mc1.21.1`, license GPL-3.0-only.
+- Module: `rotp-whitesnake`, version `1.1.1-alpha.30-mc1.21.1`, license GPL-3.0-only.
 - Original add-on: `RotP-Whitesnake-BETA-1.1.1.jar`, by StandoByte, silentevermore, TheDoGGyS, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): Bounded 1.21.1 port of the original RotP Whitesnake addon by ArchLunatic and contributors; SFX credit: LAMBIRNO; StandoByte; Legacy authors: silentevermore, TheDoGGyS.
 - Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-26 to 2026-12-28.
@@ -759,7 +773,7 @@ keeps its own license and notices (the core's are `META-INF/LICENSE-ROTP.txt`,
 - Module: `rotp-yellow-temperance`, version `0.9.4b-port.23`, license GPL-3.0-only.
 - Original add-on: `rotp_yellowtemperance-0.9.4b.jar`, by TheChaYe, declared license GNU GPL v3.0.
 - Credits (from the mod metadata): NeoForge port by Campione01; StandoByte and the Ripples of the Past contributors.
-- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-27.
+- Ported to NeoForge 1.21.1 and modified by Campione01, 2026-07-27 to 2026-12-29.
 
 ## Tinkers of the Past (`tjojo`)
 

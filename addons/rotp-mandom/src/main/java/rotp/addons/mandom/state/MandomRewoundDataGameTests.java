@@ -1,12 +1,25 @@
 package rotp.addons.mandom.state;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
+
+import javax.annotation.Nullable;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
@@ -19,12 +32,17 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.mandom.MandomAddon;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.power.ModStands;
+import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
 
 /**
  * What a rewind must not leave behind and must not leave out. A container placed and filled inside the six seconds is
@@ -157,6 +175,88 @@ public final class MandomRewoundDataGameTests {
                 helper.succeed();
             }));
         }));
+    }
+
+    // An ability that hangs on an effect, as King Crimson's Time Erase does, moves others as it ends.
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_rewound_effects", timeoutTicks = 360)
+    public static void anEffectGotSinceEndsBeforeAnybodyIsPutBack(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer caster = user(helper, "MandomEffectCaster");
+        FakePlayer other = user(helper, "MandomEffectOther");
+        Vec3 later = helper.absoluteVec(new Vec3(4.5D, 2.0D, 1.5D));
+        List<Vec3> endedAt = new ArrayList<>();
+        Consumer<MobEffectEvent.Remove> listener = event -> {
+            if (event.getEntity() == other && event.getEffect().is(MobEffects.GLOWING)) {
+                endedAt.add(other.position());
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(MobEffectEvent.Remove.class, listener);
+        Runnable close = () -> {
+            NeoForge.EVENT_BUS.unregister(listener);
+            caster.discard();
+            other.discard();
+        };
+        afterBaseSample(helper, () -> guard(close, () -> helper.runAfterDelay(60, () -> guard(close, () -> {
+            other.setPos(later);
+            other.addEffect(new MobEffectInstance(MobEffects.GLOWING, 400));
+            helper.runAfterDelay(60, () -> guard(close, () -> {
+                MandomRewindService.Result result = MandomRewindService.rewind(level, caster, null);
+                helper.assertTrue(result == MandomRewindService.Result.SUCCESS, "The rewind failed: " + result);
+                helper.assertTrue(other.position().distanceToSqr(later) > 1.0D && !other.hasEffect(MobEffects.GLOWING),
+                        "setup: the other player was not put back");
+                helper.assertTrue(endedAt.equals(List.of(later)),
+                        "What he got since must end once, where he was before the rewind: it ended at " + endedAt);
+                close.run();
+                helper.succeed();
+            }));
+        }))));
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_mandom",
+            batch = "mandom_rewound_stand", timeoutTicks = 360)
+    public static void theClientsLetGoOfAStandThatIsNotTheUsersAnyMore(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        FakePlayer caster = user(helper, "MandomStandCaster");
+        FakePlayer other = user(helper, "MandomStandOther");
+        RecordingConnection connection = new RecordingConnection(other);
+        StandPower power = PowerClass.STAND.attachGet(other);
+        power.setStand(ModStands.MR_PRESIDENT.get());
+        Runnable close = () -> {
+            caster.discard();
+            other.discard();
+        };
+        afterBaseSample(helper, () -> guard(close, () -> helper.runAfterDelay(60, () -> guard(close, () -> {
+            StandPower now = StandPower.get(other);
+            now.setStand(ModStands.STAR_PLATINUM.get());
+            helper.assertTrue(now.getPowerType().summon(other, now) && now.isSummoned(), "setup: no Star Platinum is out");
+            helper.runAfterDelay(60, () -> guard(close, () -> {
+                connection.sent.clear();
+                MandomRewindService.Result result = MandomRewindService.rewind(level, caster, null);
+                helper.assertTrue(result == MandomRewindService.Result.SUCCESS, "The rewind failed: " + result);
+                helper.assertTrue(StandPower.get(other).getPowerType() == ModStands.MR_PRESIDENT.get(),
+                        "setup: the other player does not hold the Stand of the sample");
+                helper.assertTrue(connection.sent.stream().anyMatch(packet -> packet instanceof ClientboundCustomPayloadPacket custom
+                                && custom.payload().equals(new TrSetStandEntityPacket(other.getId(), 0))),
+                        "Nobody told his client that Star Platinum is gone: its bar would stay for a Stand that never comes out");
+                close.run();
+                helper.succeed();
+            }));
+        }))));
+    }
+
+    private static final class RecordingConnection extends ServerGamePacketListenerImpl {
+        private final List<Packet<?>> sent = new ArrayList<>();
+
+        private RecordingConnection(ServerPlayer player) {
+            super(player.getServer(), player.connection.getConnection(), player,
+                    CommonListenerCookie.createInitial(player.getGameProfile(), false));
+        }
+
+        @Override
+        public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+            sent.add(packet);
+        }
     }
 
     private static FakePlayer user(GameTestHelper helper, String name) {

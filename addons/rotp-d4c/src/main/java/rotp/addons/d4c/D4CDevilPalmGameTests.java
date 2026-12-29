@@ -2,6 +2,7 @@ package rotp.addons.d4c;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
@@ -31,6 +32,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
@@ -44,10 +46,12 @@ import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.FixedBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
@@ -57,6 +61,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
 import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
@@ -573,6 +578,71 @@ public final class D4CDevilPalmGameTests {
             player.discard();
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_palm_unfinished")
+    public static void theScanWaitsForNoLandAndRollsOnceThePalmIsThere(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-palm-made", new Vec3(1.5D, 2.0D, 1.5D));
+        double chance = D4CConfig.palmAwakenChance();
+        D4CConfig.PALM_AWAKEN_CHANCE.set(1.0D);
+        Structure palm = palm(level);
+        var here = level.getChunkAt(player.blockPosition());
+        var starts = Map.copyOf(here.getAllStarts());
+        ChunkPos far = new ChunkPos(200_000, 200_000);
+        try (UnfinishedChunk unfinished = new UnfinishedChunk(level, far)) {
+            helper.assertTrue(D4CDevilPalms.palmAt(level, far.getWorldPosition().above(64)) == null && unfinished.isUntouched(),
+                    "the scan waited for the chunk it asked about: " + unfinished.chunk.getPersistedStatus());
+
+            here.addReferenceForStructure(palm, far.toLong());
+            D4CDevilPalms.checkEntry(player);
+            helper.assertTrue(unfinished.isUntouched(),
+                    "the scan waited for the chunk in which a Palm begins: " + unfinished.chunk.getPersistedStatus());
+            helper.assertTrue(!StandAwakeningRolls.hasRolled(player, D4CDevilPalms.AWAKENING),
+                    "land that is not made yet used up the one attempt");
+            here.getReferencesForStructure(palm).remove(far.toLong());
+
+            here.setStartForStructure(palm, new StructureStart(palm, here.getPos(), 0, new PiecesContainer(
+                    List.of(new DevilPalmPiece(level.getStructureManager(), player.blockPosition().below())))));
+            here.addReferenceForStructure(palm, here.getPos().toLong());
+            D4CDevilPalms.checkEntry(player);
+            var power = rotp.core.powersystem.PowerClass.STAND.get(player);
+            helper.assertTrue(StandAwakeningRolls.hasRolled(player, D4CDevilPalms.AWAKENING) && power != null && power.hasPower(),
+                    "the first entry into a natural Palm that is made did not awaken a Stand at chance 1");
+        }
+        finally {
+            here.setAllStarts(starts);
+            here.getReferencesForStructure(palm).remove(far.toLong());
+            here.getReferencesForStructure(palm).remove(here.getPos().toLong());
+            D4CConfig.PALM_AWAKEN_CHANCE.set(chance);
+            player.discard();
+        }
+        helper.succeed();
+    }
+
+    /** A chunk with a ticket of which nothing is made yet, as those ahead of a fast flier are. */
+    static final class UnfinishedChunk implements AutoCloseable {
+        final ChunkAccess chunk;
+        private final ServerLevel level;
+
+        UnfinishedChunk(ServerLevel level, ChunkPos pos) {
+            this.level = level;
+            // Not setChunkForced, which waits for the finished chunk itself.
+            level.getChunkSource().addRegionTicket(TicketType.FORCED, pos, 0, pos);
+            chunk = level.getChunk(pos.x, pos.z, ChunkStatus.EMPTY, true);
+            if (!isUntouched()) {
+                throw new IllegalStateException("setup: the chunk is made already: " + chunk.getPersistedStatus());
+            }
+        }
+
+        boolean isUntouched() {
+            return !chunk.getPersistedStatus().isOrAfter(ChunkStatus.STRUCTURE_STARTS);
+        }
+
+        @Override
+        public void close() {
+            level.getChunkSource().removeRegionTicket(TicketType.FORCED, chunk.getPos(), 0, chunk.getPos());
+        }
     }
 
     @GameTest(template = "empty", timeoutTicks = 200, batch = "d4c_palm_piece")

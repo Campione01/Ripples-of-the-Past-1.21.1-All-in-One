@@ -41,6 +41,7 @@ import rotp.addons.twoh.overwrite.conversion.species.MorphSpecies;
 import rotp.addons.twoh.overwrite.conversion.species.SpeciesEntry;
 import rotp.addons.twoh.overwrite.conversion.species.SpeciesProfile;
 import rotp.addons.twoh.overwrite.conversion.weaknesses.MorphWeaknesses;
+import rotp.core.api.world.FinishedChunks;
 
 @EventBusSubscriber(modid = "rotp_twoh")
 public final class MorphTraits {
@@ -270,7 +271,7 @@ public final class MorphTraits {
                     var random = player.getRandom();
                     Vec3 next = player.position().add((random.nextDouble() - 0.5) * 2 * distance,
                             random.nextInt(9) - 4, (random.nextDouble() - 0.5) * 2 * distance);
-                    if (player.serverLevel().hasChunkAt(net.minecraft.core.BlockPos.containing(next))
+                    if (FinishedChunks.isReady(player.serverLevel(), net.minecraft.core.BlockPos.containing(next))
                             && player.randomTeleport(next.x, next.y, next.z, true)) {
                         event.setCanceled(true);
                         return;

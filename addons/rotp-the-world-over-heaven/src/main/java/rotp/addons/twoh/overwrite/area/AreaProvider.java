@@ -191,8 +191,7 @@ final class AreaProvider implements OverwriteProvider {
             if (!moment && place == null) return told(request, refusal("not_noted"));
             var look = look(request, place);
             shape = look.place().shape();
-            var memo = moment ? AreaMemo.wentBack(look.place().ticksAgo() / SharedConstants.TICKS_PER_SECOND)
-                    : AreaMemo.read(place.label().memo());
+            var memo = moment ? AreaMemo.wentBack(look.plan().ticksAgo()) : AreaMemo.read(place.label().memo());
             refused = OverwriteRewind.onOnePlace(() -> look.plan().write(label(context, memo))).refusal();
         }
         return refused == AreaRefusal.NONE ? new Receipt(RECEIPT_VERSION, new CompoundTag())

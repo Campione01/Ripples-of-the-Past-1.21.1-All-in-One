@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "addon": "rotp_kingcrimson",
-  "addonVersion": "1.0.3-port.36",
+  "addonVersion": "1.0.3-port.37",
   "hosts": [
     {
       "modId": "iris",
@@ -16,6 +16,7 @@
       "hooks": [
         {
           "branch": "iris-void-depth",
+          "requiresIris": true,
           "kind": "mixin",
           "class": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",
           "method": "finalizeLevelRendering",
@@ -43,6 +44,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": true,
           "kind": "mixin",
           "class": "net/irisshaders/iris/uniforms/CapturedRenderingState",
           "method": "setCurrentEntity",
@@ -70,6 +72,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": true,
           "kind": "api",
           "class": "net/irisshaders/iris/shaderpack/materialmap/WorldRenderingSettings",
           "method": "getEntityIds",
@@ -99,6 +102,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": true,
           "kind": "api",
           "class": "net/irisshaders/iris/shaderpack/materialmap/NamespacedId",
           "method": "<init>",
@@ -131,6 +135,7 @@
       "hooks": [
         {
           "branch": "accelerated-rendering-diagnostics",
+          "requiresIris": false,
           "kind": "api",
           "class": "com/github/argon4w/acceleratedrendering/features/entities/AcceleratedEntityRenderingFeature",
           "method": "shouldUseAcceleratedPipeline",
@@ -158,6 +163,7 @@
         },
         {
           "branch": "accelerated-rendering-diagnostics",
+          "requiresIris": false,
           "kind": "api",
           "class": "com/github/argon4w/acceleratedrendering/features/items/AcceleratedItemRenderingFeature",
           "members": [
@@ -174,6 +180,7 @@
         },
         {
           "branch": "accelerated-rendering-diagnostics",
+          "requiresIris": false,
           "kind": "api",
           "class": "com/github/argon4w/acceleratedrendering/features/text/AcceleratedTextRenderingFeature",
           "members": [
@@ -203,6 +210,7 @@
       "hooks": [
         {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "mixin",
           "class": "me/cortex/voxy/client/core/gl/shader/ShaderLoader",
           "method": "parse",
@@ -222,6 +230,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "mixin",
           "class": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
           "method": "compile",
@@ -259,6 +268,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "api",
           "class": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
           "method": "compileToProgram",
@@ -280,6 +290,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "api",
           "class": "me/cortex/voxy/client/core/gl/shader/Shader$Builder",
           "method": "addSource",
@@ -301,6 +312,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "api",
           "class": "me/cortex/voxy/client/core/VoxyRenderSystem",
           "method": "renderOpaque",
@@ -320,6 +332,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "api",
           "class": "me/cortex/voxy/client/mixin/sodium/MixinDefaultChunkRenderer",
           "method": "doRender",
@@ -334,7 +347,16 @@
           ]
         },
         {
+            "branch": "far-draw-clamp",
+            "requiresIris": false,
+            "kind": "mixin",
+            "class": "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer",
+            "method": "onCommandListsHeld",
+            "desc": "(Lme/cortex/voxy/client/core/rendering/section/backend/mdic/MDICViewport;)V"
+          },
+          {
           "branch": "far-draw-clamp",
+          "requiresIris": false,
           "kind": "mixin",
           "class": "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer",
           "method": "clampMaxDraws",
@@ -351,6 +373,7 @@
         },
         {
           "branch": "far-draw-clamp",
+          "requiresIris": false,
           "kind": "mixin",
           "class": "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer",
           "method": "onDrawCountsRead",
@@ -367,6 +390,7 @@
         },
         {
           "branch": "far-shell-depth",
+          "requiresIris": true,
           "kind": "mixin",
           "class": "me/cortex/voxy/client/core/IrisVoxyRenderPipeline",
           "method": "postOpaquePreTranslucent",
@@ -397,6 +421,7 @@
         },
         {
           "branch": "far-shell-depth",
+          "requiresIris": true,
           "kind": "api",
           "class": "me/cortex/voxy/client/core/IGetVoxyRenderSystem",
           "method": "getNullable",
@@ -419,7 +444,25 @@
           ]
         },
         {
+          "branch": "far-combined-depth",
+          "requiresIris": true,
+          "kind": "api",
+          "class": "me/cortex/voxy/client/core/IrisVoxyRenderPipeline",
+          "method": "getSableOcclusionDepthTexture",
+          "desc": "()I",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/IrisVoxyRenderPipeline",
+              "name": "getSableOcclusionDepthTexture",
+              "desc": "()I",
+              "access": ["public", "!static"]
+            }
+          ]
+        },
+        {
           "branch": "render-timing",
+          "requiresIris": false,
           "kind": "mixin",
           "class": "me/cortex/voxy/client/core/VoxyRenderSystem",
           "method": "renderOpaque",
@@ -439,6 +482,7 @@
         },
         {
           "branch": "depth-probe",
+          "requiresIris": false,
           "kind": "api",
           "class": "me/cortex/voxy/client/core/IGetVoxyRenderSystem",
           "method": "getNullable",
@@ -458,6 +502,7 @@
         },
         {
           "branch": "depth-probe",
+          "requiresIris": false,
           "kind": "api",
           "class": "me/cortex/voxy/client/core/VoxyRenderSystem",
           "method": "getViewport",
@@ -517,6 +562,7 @@
         },
         {
           "branch": "depth-probe",
+          "requiresIris": false,
           "kind": "api",
           "class": "me/cortex/voxy/client/core/VoxyRenderSystem",
           "method": "getSableOcclusionDepthTexture",
@@ -578,7 +624,16 @@
       ],
       "hooks": [
         {
+            "branch": "far-charge-view",
+            "requiresIris": false,
+            "kind": "mixin",
+            "class": "net/caffeinemc/mods/sodium/client/render/viewport/frustum/SimpleFrustum",
+            "method": "<init>",
+            "desc": "(Lorg/joml/FrustumIntersection;)V"
+          },
+          {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "mixin",
           "class": "net/caffeinemc/mods/sodium/client/render/chunk/DefaultChunkRenderer",
           "method": "render",
@@ -606,6 +661,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "api",
           "class": "net/caffeinemc/mods/sodium/client/render/chunk/lists/SortedRenderLists",
           "method": "empty",
@@ -628,6 +684,7 @@
         },
         {
           "branch": "far-terrain",
+          "requiresIris": false,
           "kind": "api",
           "class": "net/caffeinemc/mods/sodium/client/render/chunk/lists/ChunkRenderListIterable",
           "method": "iterator",

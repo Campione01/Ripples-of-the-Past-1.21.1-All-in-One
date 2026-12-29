@@ -15,6 +15,7 @@ import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundSoundEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
@@ -30,6 +31,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
+import net.neoforged.neoforge.attachment.AttachmentHolder;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -569,6 +571,117 @@ public final class KingCrimsonEraseSuspensionGameTests {
                     "Clearing a retryable veto did not reopen the same erase for its remaining time");
             fixture.succeed();
         }));
+    }
+
+    // Data loaded in place, as Mandom's rewind loads it, brings the user's Stand power as a new object.
+    @GameTest(template = "empty", timeoutTicks = 240, batch = "kc_erase_suspension_loaded")
+    public static void dataLoadedInPlaceKeepsAnOlderEraseAndEndsAHeldOneBegunSince(GameTestHelper helper) {
+        KingCrimsonEraseFixture fixture = new KingCrimsonEraseFixture(helper);
+        fixture.floor(14, 8);
+        ServerPlayer running = fixture.player("kc-loaded-running", 2.5D, 2.0D, 2.5D);
+        ServerPlayer held = fixture.player("kc-loaded-held", 8.5D, 2.0D, 2.5D);
+        for (ServerPlayer user : new ServerPlayer[] {running, held}) {
+            fixture.kingCrimson(user, 4);
+            pressFull(fixture, helper, user);
+        }
+        // His first tick would give him the state; a save has none before that.
+        helper.assertTrue(KingCrimsonEraseFixture.state(held).isIdle(), "Setup: the user is in an erase already");
+        CompoundTag before = held.saveWithoutId(new CompoundTag());
+        CompoundTag[] inside = {null};
+        long[] session = {0L};
+        int suspend = 5 + KingCrimsonConfig.timeEraseSuspensionSettings().openerTicks();
+        helper.runAfterDelay(suspend - 1, () -> fixture.guarded(() -> inside[0] = running.saveWithoutId(new CompoundTag())));
+        helper.runAfterDelay(suspend, () -> fixture.guarded(() -> {
+            StandPower old = StandPower.get(running);
+            session[0] = ability(old).temporalSuspensionSnapshot(running).sessionId();
+            var stand = old.getSummonedStand();
+            running.load(inside[0]);
+            StandPower.get(running).setSummonedStand(stand);
+            helper.assertTrue(StandPower.get(running) != old, "Setup: the data did not bring another Stand power");
+
+            KingCrimsonTimeEraseAbility ability = ability(StandPower.get(held));
+            pressTemporaryCancel(held, ability, ability.temporalSuspensionSnapshot(held));
+            listenerMustShow(helper, held, Phase.SUSPENDED);
+            held.load(before);
+        }));
+        helper.runAfterDelay(suspend + 2, () -> fixture.guarded(() -> {
+            StandPower power = StandPower.get(running);
+            KingCrimsonTimeEraseAbility ability = ability(power);
+            Snapshot active = ability.temporalSuspensionSnapshot(running);
+            helper.assertTrue(KingCrimsonEraseFixture.erasing(running) && active != null && active.phase() == Phase.ACTIVE
+                            && active.sessionId() == session[0],
+                    "The running erase ended because the user's Stand power is a new object");
+            pressTemporaryCancel(running, ability, active);
+            Snapshot hold = ability.temporalSuspensionSnapshot(running);
+            helper.assertTrue(hold != null && hold.phase() == Phase.SUSPENDED, "The erase could not be suspended any more");
+
+            helper.assertTrue(ability(StandPower.get(held)).temporalSuspensionSnapshot(held) == null,
+                    "A held erase outlived the data from before it");
+            listenerMustShow(helper, held, Phase.IDLE);
+
+            // The data are from the segment that has just been broken off, so the erase is older than they are; held long
+            // enough, what they say of its end has passed.
+            var stand = power.getSummonedStand();
+            CompoundTag erase = inside[0].getCompound(AttachmentHolder.ATTACHMENTS_NBT_KEY)
+                    .getCompound(KingCrimsonAddon.id("temporal_state").toString());
+            helper.assertTrue(erase.contains("ExpiresAt"), "Setup: the data hold no erase");
+            erase.putLong("ExpiresAt", running.level().getGameTime());
+            running.load(inside[0]);
+            // his own tick comes before the end of the server's, where the loaded state is wound up
+            KingCrimsonTemporalStateService.tick(running);
+            StandPower.get(running).setSummonedStand(stand);
+        }));
+        helper.runAfterDelay(suspend + 4, () -> fixture.guarded(() -> {
+            StandPower power = StandPower.get(running);
+            KingCrimsonTimeEraseAbility ability = ability(power);
+            Snapshot hold = ability.temporalSuspensionSnapshot(running);
+            helper.assertTrue(!KingCrimsonEraseFixture.erasing(running) && !running.hasEffect(KingCrimsonAddon.TIME_ERASE)
+                            && hold != null && hold.phase() == Phase.SUSPENDED && hold.sessionId() == session[0],
+                    "Data from inside a held erase did not leave it held: " + hold);
+            send(running, input(running, ability, hold, Action.SWIFT));
+            helper.assertTrue(KingCrimsonEraseFixture.erasing(running), "The suspended erase did not go on");
+            KingCrimsonTemporalStateService.terminate(running);
+            helper.assertTrue(power.getAbilityCooldown(ERASE) > 0, "The erase was not settled on the power the user has now");
+            fixture.succeed();
+        }));
+    }
+
+    /** Return to Zero and the rewinds of a whole world or of an area make their players anew, and then load what they had. */
+    @GameTest(template = "empty", timeoutTicks = 120, batch = "kc_erase_made_anew")
+    public static void aPlayerMadeAnewTakesUpOnlyTheEraseThatStillRan(GameTestHelper helper) {
+        KingCrimsonEraseFixture fixture = new KingCrimsonEraseFixture(helper);
+        fixture.guarded(() -> {
+            fixture.floor(14, 8);
+            ServerPlayer[] users = {rewindPlayer(helper, fixture, "kc-anew-ran", 2.5D), rewindPlayer(helper, fixture, "kc-anew-over", 8.5D)};
+            CompoundTag[] inside = new CompoundTag[2];
+            for (ServerPlayer user : users) {
+                fixture.kingCrimson(user, 4);
+            }
+            helper.runAfterDelay(4, () -> fixture.guarded(() -> {
+                for (int i = 0; i < users.length; i++) {
+                    helper.assertTrue(KingCrimsonTemporalStateService.beginTimeErase(users[i]), "Setup: the erase did not begin");
+                    inside[i] = users[i].saveWithoutId(new CompoundTag());
+                }
+            }));
+            helper.runAfterDelay(8, () -> fixture.guarded(() -> {
+                KingCrimsonTemporalStateService.terminate(users[1]);
+                for (int i = 0; i < users.length; i++) {
+                    users[i] = helper.getLevel().getServer().getPlayerList()
+                            .respawn(users[i], true, Entity.RemovalReason.CHANGED_DIMENSION);
+                    users[i].connection.player = users[i];
+                    users[i].load(inside[i]);
+                    helper.assertTrue(KingCrimsonEraseFixture.erasing(users[i]), "Setup: the data hold no erase");
+                }
+            }));
+            helper.runAfterDelay(11, () -> fixture.guarded(() -> {
+                helper.assertTrue(KingCrimsonEraseFixture.erasing(users[0]) && users[0].hasEffect(KingCrimsonAddon.TIME_ERASE),
+                        "The erase that ran until its user was made anew did not go on");
+                helper.assertTrue(!KingCrimsonEraseFixture.erasing(users[1]) && !users[1].hasEffect(KingCrimsonAddon.TIME_ERASE),
+                        "An erase that was over came back as its user was made anew");
+                KingCrimsonTemporalStateService.terminate(users[0]);
+                fixture.succeed();
+            }));
+        });
     }
 
     @GameTest(template = "empty", timeoutTicks = 240, batch = "kc_bites_the_dust_rewind")

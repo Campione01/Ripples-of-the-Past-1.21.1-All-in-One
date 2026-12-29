@@ -3,13 +3,15 @@ package rotp.addons.kingcrimson.state;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.CopyOnWriteArraySet;
 
 import javax.annotation.Nullable;
 
 import rotp.core.init.ModStatusEffects;
 
+import rotp.addons.kingcrimson.KingCrimsonAddon;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
@@ -21,7 +23,10 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.attachment.IAttachmentHolder;
+import net.neoforged.neoforge.attachment.IAttachmentSerializer;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 
 public final class KingCrimsonTemporalState
@@ -61,10 +66,14 @@ public final class KingCrimsonTemporalState
     private static final String OWED_EFFECTS_TAG = "OwedEffects";
     private static final String START_POSITION_TAG = "StartPosition";
     private static final String START_LEVEL_TAG = "StartLevel";
-    // States in an erase, on either side of this JVM. A state dropped without clear() leaves the count too high,
-    // which only costs the hooks their quick way out until the next reset.
-    private static final AtomicInteger ERASE_COUNT = new AtomicInteger();
+    // The states in an erase, each side's apart: in a single-player game the client and the server share this class. The
+    // hooks also ask from threads that make land, so a look has to be safe there.
+    private static final Set<KingCrimsonTemporalState> SERVER_ERASES = new CopyOnWriteArraySet<>();
+    private static final Set<KingCrimsonTemporalState> CLIENT_ERASES = new CopyOnWriteArraySet<>();
 
+    @Nullable
+    private final Player player;
+    private final Set<KingCrimsonTemporalState> erases;
     private Mode mode = Mode.IDLE;
     // The harmful effects taken off the user for the erase, as saved effect data: they do nothing in it, their
     // time runs on, and what is left of them comes back at its end.
@@ -142,27 +151,139 @@ public final class KingCrimsonTemporalState
     // own either: it flies on after the erase.
     private final transient List<KingCrimsonBloodThrowService.Flight> bloodFlights = new ArrayList<>();
 
+    // Data loaded onto a player, a rewind's too, is not told to his own client by whoever loads it.
+    private transient boolean loaded;
+    // The data name an erase that has ended since: it does not begin again.
+    private transient boolean overSince;
+    // The start of the erase in which its player was made anew.
+    private transient long ranUntilMadeAnew = Long.MIN_VALUE;
+    // The state that data took the place of, if anything of it still runs: nobody else would wind it up.
+    @Nullable
+    private transient KingCrimsonTemporalState replaced;
+
+    public KingCrimsonTemporalState(Player player) {
+        this(player, player.level().isClientSide());
+    }
+
+    /** The state of nobody, for a test: an erase in it counts until the next tick of its side. */
+    public KingCrimsonTemporalState(boolean clientSide) {
+        this(null, clientSide);
+    }
+
+    private KingCrimsonTemporalState(@Nullable Player player, boolean clientSide) {
+        this.player = player;
+        erases = erases(clientSide);
+    }
+
+    private static Set<KingCrimsonTemporalState> erases(boolean clientSide) {
+        return clientSide ? CLIENT_ERASES : SERVER_ERASES;
+    }
+
     public Mode mode() {
         return mode;
     }
 
-    /** Whether any erase may be running: the one read every out-of-reach hook makes first. */
-    public static boolean anyErase() {
-        return ERASE_COUNT.get() > 0;
+    /** Whether any erase may be running on this side: what every out-of-reach hook asks first. */
+    public static boolean anyErase(boolean clientSide) {
+        return !erases(clientSide).isEmpty();
     }
 
-    /** A server stop or a client leaving its world drops every state it held. */
-    public static void resetEraseCount() {
-        ERASE_COUNT.set(0);
+    /** A server that has stopped, or a client that leaves its level, has dropped every state it held. */
+    public static void forgetErases(boolean clientSide) {
+        erases(clientSide).clear();
+    }
+
+    /**
+     * Each tick of a side: lets go of the erases that nobody will end, since their player is gone or holds another state by
+     * now, from data loaded onto him.
+     */
+    public static void forgetDroppedErases(boolean clientSide) {
+        Set<KingCrimsonTemporalState> erases = erases(clientSide);
+        if (!erases.isEmpty()) {
+            erases.removeIf(state -> !state.isHeld());
+        }
+    }
+
+    private boolean isHeld() {
+        return player != null && !player.isRemoved()
+                && player.getExistingData(KingCrimsonAddon.TEMPORAL_STATE).orElse(null) == this;
+    }
+
+    /** Whether this came from saved data since it was last asked. */
+    boolean takeLoaded() {
+        boolean fresh = loaded;
+        loaded = false;
+        return fresh;
+    }
+
+    /** This is the state of a player made anew, who takes the place of the one with that state. */
+    public void noteMadeAnewFrom(KingCrimsonTemporalState original) {
+        ranUntilMadeAnew = original.mode == Mode.TIME_ERASE ? original.startedAt : Long.MIN_VALUE;
+    }
+
+    boolean isOverSince() {
+        return overSince;
+    }
+
+    boolean takeOverSince() {
+        boolean over = overSince;
+        overSince = false;
+        return over;
+    }
+
+    @Nullable
+    KingCrimsonTemporalState takeReplaced() {
+        KingCrimsonTemporalState before = replaced;
+        replaced = null;
+        return before;
+    }
+
+    private boolean hasRunningParts() {
+        return suspension != null || projectionSession != null || shiftSession != null;
+    }
+
+    private boolean isErase(CompoundTag saved) {
+        return mode == Mode.TIME_ERASE
+                && Mode.byOrdinal(saved.getInt(MODE_TAG)) == Mode.TIME_ERASE
+                && saved.getLong(STARTED_AT_TAG) == startedAt;
+    }
+
+    /** A rewind in place to a point inside the erase that still runs leaves the erase as it is: it goes on (rule G1). */
+    public static final class Serializer implements IAttachmentSerializer<CompoundTag, KingCrimsonTemporalState> {
+        @Override
+        public KingCrimsonTemporalState read(IAttachmentHolder holder, CompoundTag tag, HolderLookup.Provider provider) {
+            if (!(holder instanceof Player player)) {
+                throw new IllegalArgumentException("A temporal state belongs to a player, not to " + holder);
+            }
+            KingCrimsonTemporalState present = player.getExistingData(KingCrimsonAddon.TEMPORAL_STATE).orElse(null);
+            if (present != null && present.isErase(tag)) {
+                return present;
+            }
+            KingCrimsonTemporalState state = new KingCrimsonTemporalState(player);
+            state.deserializeNBT(provider, tag);
+            state.loaded = true;
+            if (present != null) {
+                state.replaced = present.hasRunningParts() ? present : present.replaced;
+                // The rewind of a whole world makes the player anew: there the erase that ran until then goes on.
+                state.overSince = state.mode == Mode.TIME_ERASE
+                        && (player.tickCount > 0 || present.ranUntilMadeAnew != state.startedAt);
+            }
+            return state;
+        }
+
+        @Override
+        public CompoundTag write(KingCrimsonTemporalState state, HolderLookup.Provider provider) {
+            return state.serializeNBT(provider);
+        }
     }
 
     private void enter(Mode newMode) {
-        if (mode != Mode.TIME_ERASE && newMode == Mode.TIME_ERASE) {
-            ERASE_COUNT.incrementAndGet();
-        } else if (mode == Mode.TIME_ERASE && newMode != Mode.TIME_ERASE) {
-            ERASE_COUNT.updateAndGet(count -> Math.max(count - 1, 0));
-        }
         mode = newMode;
+        if (newMode == Mode.TIME_ERASE) {
+            erases.add(this);
+        } else {
+            erases.remove(this);
+        }
     }
 
     void suspendEffect(MobEffectInstance effect) {

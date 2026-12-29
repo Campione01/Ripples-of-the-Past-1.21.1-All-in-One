@@ -3,6 +3,7 @@ package rotp.addons.gratefuldead.gametest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -50,6 +51,45 @@ public final class GratefulDeadColdGameTests {
             far.discard();
             helper.assertTrue(nearAged == (size >= 1.0D) && farAged == (size > 1.0D), "At size " + size
                     + " the aura aged the cow 8.4 blocks up: " + nearAged + ", 12 blocks up: " + farAged);
+        }
+        helper.succeed();
+    }
+
+    // The aura looks at one of the nine chunks around its owner each tick, and waits for none that is still being made.
+    @GameTest(template = "empty", batch = "gd_unfinished_land", timeoutTicks = 40)
+    public static void theAuraWaitsForNoUnfinishedLand(GameTestHelper helper) {
+        var level = helper.getLevel();
+        if (Math.floorMod((int) level.getGameTime(), 9) == 4) {
+            // This tick it is the owner's own chunk, which is there.
+            helper.runAfterDelay(1, () -> auraAtUnfinishedLand(helper));
+        }
+        else {
+            auraAtUnfinishedLand(helper);
+        }
+    }
+
+    private static void auraAtUnfinishedLand(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var chunks = level.getChunkSource();
+        int cell = Math.floorMod((int) level.getGameTime(), 9);
+        ChunkPos home = new ChunkPos(helper.absolutePos(BlockPos.ZERO));
+        ChunkPos own = new ChunkPos(home.x + 300, home.z);
+        ChunkPos next = new ChunkPos(own.x + cell % 3 - 1, own.z + cell / 3 - 1);
+        BlockPos middle = own.getMiddleBlockPosition(helper.absolutePos(BlockPos.ZERO).getY() + 6);
+        level.getChunk(own.x, own.z);
+        chunks.addRegionTicket(TicketType.PORTAL, next, 0, middle);
+        try {
+            // Takes note of the ticket. The land itself is made by others, and nothing of it is done before this test returns.
+            chunks.tick(() -> false, false);
+            helper.assertTrue(chunks.hasChunk(next.x, next.z) && chunks.getChunkNow(next.x, next.z) == null,
+                    "Setup: the chunk must have its ticket and not be finished");
+            Cow owner = EntityType.COW.create(level);
+            owner.setPos(Vec3.atBottomCenterOf(middle));
+            AgingService.tickAura(owner, 200);
+            helper.assertTrue(chunks.getChunkNow(next.x, next.z) == null, "The server stood still until the land was made");
+        }
+        finally {
+            chunks.removeRegionTicket(TicketType.PORTAL, next, 0, middle);
         }
         helper.succeed();
     }

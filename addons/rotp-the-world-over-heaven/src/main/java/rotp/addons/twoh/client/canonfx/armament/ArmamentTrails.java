@@ -101,6 +101,10 @@ public final class ArmamentTrails implements LivingEntityRenderLayerProvider {
         d.addLast(new Sample(time, at));
     }
 
+    private static long fist(LivingEntity entity, HumanoidArm side) {
+        return entity.getId() * 2L + side.ordinal();
+    }
+
     @Override
     public void render(LivingEntityRenderLayerContext context) {
         if (!inWorld || EntityMaskPostEffect.isCapturePass() || ClientRenderCompatibility.isIrisShadowPass()) {
@@ -108,9 +112,14 @@ public final class ArmamentTrails implements LivingEntityRenderLayerProvider {
         }
         LivingEntity entity = context.entity();
         LivingEntity owner = entity instanceof StandEntity stand ? stand.getUser() : entity;
-        // the rite's quick crossing of the arms would hide face and breast behind them
-        if (owner == null || !ArmamentFx.armed(owner.getId(), entity.level().getGameTime())
-                || AscensionFx.playsRite(owner.getId())) {
+        if (owner == null || !ArmamentFx.armed(owner.getId(), entity.level().getGameTime())) {
+            return;
+        }
+        // where arms cross quickly before a face, their trails would hide it; what they have left behind would hang in the air
+        if (entity == owner && AscensionFx.armsCross(owner.getId(), context.partialTick())) {
+            for (HumanoidArm side : HumanoidArm.values()) {
+                PATHS.remove(fist(entity, side));
+            }
             return;
         }
         EntityRenderer<?> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);
@@ -125,7 +134,7 @@ public final class ArmamentTrails implements LivingEntityRenderLayerProvider {
                 armed.translateToHand(side, pose);
                 Vector4f p = new Vector4f(0.0F, HAND_REACH, 0.0F, 1.0F);
                 pose.last().pose().transform(p);
-                sample(PATHS, entity.getId() * 2L + side.ordinal(), now, camera.add(p.x(), p.y(), p.z()));
+                sample(PATHS, fist(entity, side), now, camera.add(p.x(), p.y(), p.z()));
             }
             finally {
                 pose.popPose();

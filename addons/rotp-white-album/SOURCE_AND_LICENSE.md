@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-white-album`, mod id `rotp_zwa`, version `1.1.8-port.19`.
+- Module: `rotp-white-album`, mod id `rotp_zwa`, version `1.1.8-port.20`.
 - Original 1.16.5 add-on: `RotP-白色相簿-1.1.8.jar` (RotP 白色相簿, mod id `rotp_zwa`), by Makuta Zeml, Sounds by: Lambirno, StandoByte; declared license: GNU GPL v3.0; SHA-256 `E9A0ACE7787B451736655F9B3D998A3407BEFBDE4E6AC7DB660A602632F07FC2`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-27); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-29); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -45,12 +45,19 @@ owner-scoped default/slim player layers.
 The four visible suit/shield atlases are lossless nearest-neighbor 4x
 materializations of the canonical donor's 64x64 resources. Every donor texel
 is an exact uniform 4x4 block, with no bicubic blending or invented detail.
+The two suit atlases are the look "White Album (Original)",
+`stand_skins/white_album_original`.
 Their 0.2 suit and 0.6 shield inflation, logical 64x64 player-model UV layout,
 selected-skin remapping, lifecycle alpha, and material path are recorded by
 `phase2-art.json` and `visual-chain-ledger.json`. Rendering uses
 `StandVisualContext`, `AlphaMultiBufferSource`, and the core Stand translucent
 material. It does not install global shader, framebuffer, Iris, Super
 Resolution, or player-renderer replacement hooks.
+
+The default look's two suit sheets are this port's own work of R777
+(`suit-r777.json`), drawn after the manga and the anime with no pixel of the
+donor's, and so are the small cubes that stand off the suit
+(`WhiteAlbumRaisedModel`).
 
 ### Reachable closure
 
@@ -80,7 +87,8 @@ addon registers one owner-keyed base-model visibility policy. It uses the
 donor `canSeeStands` and active White Album controller gate, hides only the
 hat, jacket, sleeves, and pants during the third-person base draw, and relies
 on the core frame scope to restore the exact prior state before armor or addon
-layers. First-person arms are not affected.
+layers. On the first-person arm, which the donor left alone, this port leaves the
+outer sleeve out as well: it came through the suit.
 
 The registered `MixinPPlayerRenderer` behavior is restored without a mixin.
 When optional Epic Fight 21.17.3.1 is loaded, the addon registers suit and Ice

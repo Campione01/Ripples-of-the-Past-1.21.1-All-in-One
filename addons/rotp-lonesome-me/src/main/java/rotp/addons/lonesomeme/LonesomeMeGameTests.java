@@ -55,6 +55,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.common.util.FakePlayerFactory;
@@ -63,6 +64,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.lonesomeme.arm.RopeArmEntity;
 import rotp.addons.lonesomeme.rope.LonesomeRopeEntity;
 import rotp.addons.lonesomeme.rope.RopeBindEffect;
+import rotp.addons.lonesomeme.rope.RopeCurve;
 import rotp.addons.lonesomeme.travel.BodyTravelEffect;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.KingCrimsonConfig;
@@ -345,6 +347,42 @@ public final class LonesomeMeGameTests {
         });
     }
 
+    @GameTest(template = "empty", templateNamespace = LonesomeMeAddon.MOD_ID, timeoutTicks = 90)
+    public static void anArmUnderACeilingStrikesWhatItsOwnerSees(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 364, true);
+        ServerPlayer owner = (ServerPlayer) scene.user;
+        BlockPos above = owner.blockPosition().above(6);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) scene.putStone(above.offset(dx, 0, dz));
+        }
+        owner.setXRot(-90.0F);
+        scene.press("throw_rope", true);
+        helper.runAfterDelay(15, () -> {
+            scene.check(scene.anchor().getAttachFace() == Direction.DOWN, "Setup: the rope does not hang from the ceiling");
+            owner.setXRot(90.0F);
+            // This player does not tick, so the strength of the blow has to be there at once.
+            owner.getAttribute(Attributes.ATTACK_SPEED).setBaseValue(1000.0);
+            scene.press("rope_arm", true);
+            RopeArmEntity arm = RopeArmEntity.getArmOf(owner);
+            scene.check(arm != null, "Rope Arm did not detach the arm");
+            helper.runAfterDelay(11, () -> {
+                scene.check(arm.isActive() && RopeCurve.isSolid(scene.level, BlockPos.containing(arm.getEyePosition(1.0F))),
+                        "Setup: the arm's own eye is not in the ceiling");
+                Cow cow = scene.ropeTarget();
+                cow.setPos(arm.getX(), arm.getY() - 3.0, arm.getZ());
+                scene.check(arm.pick(LonesomeMeAddon.armReach(owner), 1.0F, false).getType() == HitResult.Type.MISS,
+                        "The crosshair of the arm is on the ceiling it hangs from");
+                float before = cow.getHealth();
+                scene.sendArmInput(owner, new ArmInputPayload(arm.getUUID(), true, false));
+                helper.runAfterDelay(3, () -> {
+                    scene.check(cow.getHealth() < before && scene.stonesLeft() == scene.stones.size(), "The blow left the cow at "
+                            + cow.getHealth() + " of " + before + " and " + scene.stonesLeft() + " of " + scene.stones.size() + " stones");
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
     // King Crimson's Epitaph room ticks copies (EntitySimulations), loaded from their entity's saved data under a UUID of their
     // own and never in the level; its lookups answer only its copies, and a copy's removal is replayed on the real entity. The
     // copy of a rope whose owner is not in the room outwaits a restored rope's wait for its owner; a rope that is no copy does not.
@@ -504,7 +542,8 @@ public final class LonesomeMeGameTests {
         return loaded;
     }
 
-    @GameTest(template = "empty", templateNamespace = LonesomeMeAddon.MOD_ID, timeoutTicks = 55)
+    // Alone: the range reaches into the fields beside this one.
+    @GameTest(template = "empty", templateNamespace = LonesomeMeAddon.MOD_ID, batch = "lonesome_nullification", timeoutTicks = 55)
     public static void standNullificationRangeFollowsAttachmentAndRestoresTravel(GameTestHelper helper) {
         Scene binder = new Scene(helper, 130, false);
         Scene traveller = new Scene(helper, 142, false);

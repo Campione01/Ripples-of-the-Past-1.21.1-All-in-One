@@ -1,6 +1,7 @@
 package rotp.addons.d4c;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -9,6 +10,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
+import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
 
@@ -32,21 +35,27 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.npc.InventoryCarrier;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 
@@ -376,11 +385,15 @@ public final class D4CCorpseEvents {
     @SubscribeEvent
     public static void onItemJoin(EntityJoinLevelEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)
-                || !(event.getEntity() instanceof ItemEntity item)
-                || !D4CSaintCorpse.isCorpse(item.getItem())) {
+                || !(event.getEntity() instanceof ItemEntity item)) {
             return;
         }
         ItemStack stack = item.getItem();
+        if (!D4CSaintCorpse.isCorpse(stack)) {
+            // Burnt or blown up a box lets its contents fall, of age it takes them with it.
+            if (hasPartInside(stack)) item.setUnlimitedLifetime();
+            return;
+        }
         var registry = D4CCorpseRegistry.get(level.getServer());
         if (registry.recalled(stack)) {
             if (registry.settleReceipt(stack, HolderKind.ITEM_ENTITY, item.getUUID(), null, level, item.blockPosition(),
@@ -393,21 +406,129 @@ public final class D4CCorpseEvents {
             }
             return;
         }
-        Verdict verdict = registry
-                .sight(stack, HolderKind.ITEM_ENTITY, item.getUUID(), level, item.blockPosition());
-        if (verdict == Verdict.REPLICA) {
-            item.setItem(replicaOf(stack));
-        } else {
+        ask(item);
+        if (D4CSaintCorpse.isCorpse(item.getItem())) {
             item.setUnlimitedLifetime();
             item.setInvulnerable(true);
         }
     }
 
+    // A shulker box or a bundle, a bundle in a box too.
+    private static boolean hasPartInside(ItemStack stack) {
+        var box = stack.get(DataComponents.CONTAINER);
+        var bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+        return box != null && box.nonEmptyStream().anyMatch(D4CCorpseEvents::isOrHasPart)
+                || bundle != null && bundle.itemCopyStream().anyMatch(D4CCorpseEvents::isOrHasPart);
+    }
+
+    private static boolean isOrHasPart(ItemStack stack) {
+        return D4CSaintCorpse.isCorpse(stack) || hasPartInside(stack);
+    }
+
+    /**
+     * Lets an original fall out of a thing that goes, or is emptied, without a drop of its own. Out of a shulker box or a
+     * bundle the originals fall alone; the box stays in its place without them.
+     *
+     * @param put writes the place the stack is in; it is empty before the stack falls
+     * @return false when nothing has changed: no original, one still held where it is booked, or the join was refused
+     */
+    static boolean layDown(ServerLevel level, Vec3 at, ItemStack stack, Consumer<ItemStack> put) {
+        if (!D4CCorpseRegistry.enforced(level.getServer())) return false;
+        if (!D4CSaintCorpse.isCorpse(stack)) {
+            return hasPartInside(stack) && layContentsDown(level, at, stack, put);
+        }
+        put.accept(ItemStack.EMPTY);
+        if (D4CCorpseRegistry.get(level.getServer()).isTheOriginal(stack, level.getServer())) {
+            ItemEntity drop = new ItemEntity(level, at.x, at.y, at.z, stack);
+            drop.setDefaultPickUpDelay();
+            if (level.addFreshEntity(drop)) return true;
+        }
+        put.accept(stack);
+        return false;
+    }
+
+    private static boolean layContentsDown(ServerLevel level, Vec3 at, ItemStack stack, Consumer<ItemStack> put) {
+        ItemStack left = stack.copy();
+        boolean laid = false;
+        var box = stack.get(DataComponents.CONTAINER);
+        if (box != null) {
+            List<ItemStack> contents = new ArrayList<>(box.stream().toList());
+            laid = layEachDown(level, at, contents);
+            left.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(contents));
+        }
+        var bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+        if (bundle != null) {
+            List<ItemStack> contents = new ArrayList<>(bundle.itemCopyStream().toList());
+            laid |= layEachDown(level, at, contents);
+            contents.removeIf(ItemStack::isEmpty);
+            left.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(contents));
+        }
+        if (laid) put.accept(left);
+        return laid;
+    }
+
+    private static boolean layEachDown(ServerLevel level, Vec3 at, List<ItemStack> contents) {
+        boolean laid = false;
+        for (int i = 0; i < contents.size(); i++) {
+            int place = i;
+            laid |= layDown(level, at, contents.get(place), stack -> contents.set(place, stack));
+        }
+        return laid;
+    }
+
+    // Server thread only. What holds an original whose booked place could not be asked. A player's bag, a maid's and a
+    // storage cart are asked at every scan of theirs, a chest by D4CCorpseStorage.
+    private static final Set<Entity> WAITING = Collections.newSetFromMap(new WeakHashMap<>());
+
+    /** Books what this creature, item or item frame holds to it, or makes a replica of it; asks again later where it has to wait. */
+    static void ask(Entity holder) {
+        boolean answered = holder instanceof LivingEntity npc ? D4CNpcCustody.bookCarried(npc)
+                : holder instanceof ItemEntity item ? bookLying(item, item.getItem(), replica -> {
+                    item.setItem(replica);
+                    item.setInvulnerable(false);
+                })
+                : !(holder instanceof ItemFrame frame) || bookLying(frame, frame.getItem(), frame::setItem);
+        if (answered) WAITING.remove(holder);
+        else WAITING.add(holder);
+    }
+
+    private static boolean bookLying(Entity place, ItemStack stack, Consumer<ItemStack> put) {
+        if (!(place.level() instanceof ServerLevel level) || !D4CSaintCorpse.isCorpse(stack)) return true;
+        var registry = D4CCorpseRegistry.get(level.getServer());
+        if (registry.recalled(stack)) {
+            if (registry.settleReceipt(stack, HolderKind.ITEM_ENTITY, place.getUUID(), null, level, place.blockPosition(),
+                    null, 0)) put.accept(ItemStack.EMPTY);
+            return true;
+        }
+        Verdict verdict = registry.sight(stack, HolderKind.ITEM_ENTITY, place.getUUID(), level, place.blockPosition());
+        if (verdict == Verdict.REPLICA) put.accept(replicaOf(stack));
+        return verdict != Verdict.WAITS;
+    }
+
+    @SubscribeEvent
+    public static void askAgain(EntityTickEvent.Post event) {
+        Entity holder = event.getEntity();
+        if (!WAITING.isEmpty() && holder.tickCount % SCAN_INTERVAL_TICKS == 0 && WAITING.contains(holder)) ask(holder);
+    }
+
+    // The frame has the part only after this event, and the hand still has it for a moment then: asked at a tick of its own.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onFrameUse(PlayerInteractEvent.EntityInteract event) {
+        if (event.getTarget() instanceof ItemFrame frame && frame.level() instanceof ServerLevel
+                && D4CSaintCorpse.isCorpse(event.getItemStack())) WAITING.add(frame);
+    }
+
+    @SubscribeEvent
+    public static void onFrameJoin(EntityJoinLevelEvent event) {
+        if (event.getEntity() instanceof ItemFrame frame && event.getLevel() instanceof ServerLevel
+                && D4CSaintCorpse.isCorpse(frame.getItem())) WAITING.add(frame);
+    }
+
     @SubscribeEvent
     public static void rescueCorpseDrop(EntityTickEvent.Pre event) {
         if (event.getEntity() instanceof ItemEntity drop && drop.level() instanceof ServerLevel level
-                && drop.isInvulnerable() && D4CSaintCorpse.isCorpse(drop.getItem())
-                && drop.getY() < level.getMinBuildHeight()) {
+                && drop.getY() < level.getMinBuildHeight()
+                && (drop.isInvulnerable() && D4CSaintCorpse.isCorpse(drop.getItem()) || hasPartInside(drop.getItem()))) {
             drop.setPos(drop.getX(), level.getMinBuildHeight() + 4.0D, drop.getZ());
             drop.setDeltaMovement(0.0D, 0.0D, 0.0D);
         }
@@ -434,7 +555,7 @@ public final class D4CCorpseEvents {
         }
         Entity.RemovalReason reason = item.getRemovalReason();
         if (reason == Entity.RemovalReason.KILLED && D4CCorpseRegistry.enforced(level.getServer())) {
-            D4CCorpseRegistry.get(level.getServer()).destroyed(item.getItem(), item.getUUID());
+            D4CCorpseRegistry.get(level.getServer()).destroyed(item.getItem(), item.getUUID(), level.getServer());
         }
     }
 
@@ -526,6 +647,12 @@ public final class D4CCorpseEvents {
     @SubscribeEvent
     public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         D4CCorpseGuidance.clear();
+    }
+
+    // Lightning, shears and a tadpole's growth do not go through Mob.convertTo. They tell before the old body leaves.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onConverted(LivingConversionEvent.Post event) {
+        D4CNpcCustody.turnedInto(event.getEntity(), event.getOutcome());
     }
 
     // Resolve corpse custody after higher-priority death listeners.

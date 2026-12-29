@@ -15,6 +15,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentPatch;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
@@ -25,11 +26,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.RandomizableContainer;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.horse.AbstractChestedHorse;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.npc.InventoryCarrier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -41,6 +44,8 @@ import rotp.addons.d4c.D4CCorpseRegistry.State;
 import rotp.core.api.entity.BossLikeEntities;
 import rotp.core.api.history.WorldCopies;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.world.InMemoryEntities;
@@ -53,8 +58,18 @@ public final class D4CNpcCustody {
     private static final String SILENCE = "rotp_d4c:passive_suppression";
     private static final String SILENCE_GENERATION = "rotp_d4c:passive_suppression_generation";
     private static final String BODY = "body";
+    // King Crimson's stand-ins for one that erases time: a creature's bears this mark (KingCrimsonCreatureErase), a player's is
+    // of this type.
+    private static final String ERASE_FAKE_BODY = "rotp_kingcrimson:erase_fake_body";
+    private static final ResourceLocation ERASE_DECOY = ResourceLocation.fromNamespaceAndPath("rotp_kingcrimson", "time_erase_decoy");
 
     private D4CNpcCustody() {}
+
+    /** Whether this body is only the image of another that stays in the world: what it holds are copies, the originals are there. */
+    static boolean isOnlyACopy(Entity body) {
+        return body.getPersistentData().getBoolean(ERASE_FAKE_BODY)
+                || ERASE_DECOY.equals(BuiltInRegistries.ENTITY_TYPE.getKey(body.getType()));
+    }
 
     private record Slot(String key, ItemStack stack, Consumer<ItemStack> put, int index) {
         Slot(String key, ItemStack stack, Consumer<ItemStack> put) { this(key, stack, put, -1); }
@@ -142,6 +157,38 @@ public final class D4CNpcCustody {
             if (registry.recalled(slot.stack) && registry.settleReceipt(slot.stack, HolderKind.NPC, npc.getUUID(), null,
                     (ServerLevel) npc.level(), npc.blockPosition(), null, 0)) slot.put.accept(ItemStack.EMPTY);
         }
+    }
+
+    /**
+     * Books the originals an ordinary creature wears, holds or has in its pack to it, by the same judgement as a player's:
+     * a copy becomes a replica. Not for Stands, whose hands are their user's, nor for maids and storage packs, which have
+     * scans of their own. A body that is only a copy, one that plays out a prediction and one a rewind is putting back book
+     * nothing: the original in the real hand would be a replica from then on, and go with the copy.
+     *
+     * @return false while the old place of one of them cannot be asked; it stays as it is, ask again later
+     */
+    static boolean bookCarried(LivingEntity npc) {
+        if (!(npc.level() instanceof ServerLevel level) || npc instanceof Player || npc instanceof StandEntity
+                || !D4CCorpseRegistry.enforced(level.getServer()) || D4CMaidBaubles.isMaid(npc)
+                || isOnlyACopy(npc) || EntitySimulations.isSimulated(npc) || WorldHistory.isApplying(level.getServer())) return true;
+        boolean storage = D4CCorpseStorage.isStorageCarrier(npc);
+        boolean booked = true;
+        for (Slot slot : slots(npc, true)) {
+            ItemStack stack = slot.stack;
+            if (!D4CSaintCorpse.isCorpse(stack) || storage && slot.key.startsWith("pack/")) continue;
+            var registry = D4CCorpseRegistry.get(level.getServer());
+            UUID token = stack.get(D4CSaintCorpse.TOKEN.get());
+            if (registry.recalled(stack)) {
+                if (registry.settleReceipt(stack, HolderKind.NPC, npc.getUUID(), null, level, npc.blockPosition(), null, 0)) {
+                    slot.put.accept(ItemStack.EMPTY);
+                }
+            } else if (registry.placeIsSilent(stack, level.getServer())) {
+                booked = false;
+            } else if (token != null && carries(npc, token, stack) || !D4CCompanions.real(npc, registry, stack)) {
+                slot.put.accept(D4CCorpseEvents.replicaOf(stack));
+            }
+        }
+        return booked;
     }
 
     static boolean carriesReceipt(LivingEntity holder, UUID token, ItemStack except) {
@@ -645,23 +692,90 @@ public final class D4CNpcCustody {
         settle(npc, claimant, registry);
     }
 
-    /** A discarded holder (despawn, peaceful, conversion) leaves its originals where it stood, as a death does. */
+    /**
+     * What a creature has taken in goes over to the body it turns into, and so does the note of its last rescue. Called on
+     * the server before the old body leaves, which lays down what it still has then. A second call finds nothing to move.
+     */
+    public static void turnedInto(LivingEntity from, LivingEntity into) {
+        if (from instanceof Player || into instanceof Player || into instanceof StandEntity
+                || !(from.level() instanceof ServerLevel level)) return;
+        D4CWholeCorpse.carrySavedAt(from, into);
+        if (!D4CSaintCorpse.absorbed(from).isEmpty()
+                || StandSlots.powers(from).stream().anyMatch(power -> power.getPowerType() == D4CAddon.D4C.get())) {
+            D4CInfiniteSpin.follow(from, into);
+        }
+        if (D4CSaintCorpse.absorbed(from).isEmpty()) return;
+        var registry = D4CCorpseRegistry.existing(level.getServer());
+        boolean enforced = D4CCorpseRegistry.enforced(level.getServer());
+        var left = new LinkedHashSet<>(D4CSaintCorpse.absorbed(from));
+        var body = new LinkedHashSet<>(D4CSaintCorpse.absorbed(into));
+        boolean moved = false;
+        for (Item part : D4CSaintCorpse.parts()) {
+            ResourceLocation id = D4CSaintCorpse.id(part);
+            if (!left.contains(id) || registry != null && registry.body(part, into.getUUID()) != null) continue;
+            Entry entry = registry == null ? null : registry.body(part, from.getUUID());
+            // With uniqueness on, one without an original falls and is judged where it lands.
+            if (entry == null ? enforced
+                    : entry.state != State.ABSORBED || entry.holderKind != HolderKind.NPC || entry.pending) continue;
+            if (entry != null) registry.moveOriginal(entry, into, null);
+            for (String key : List.of(components(part), components(part) + "/plain")) {
+                Tag own = from.getPersistentData().get(key);
+                if (own != null) into.getPersistentData().put(key, own);
+            }
+            clearComponents(from, part);
+            left.remove(id);
+            body.add(id);
+            moved = true;
+        }
+        if (moved) {
+            D4CSaintCorpse.setAbsorbed(from, left);
+            D4CSaintCorpse.setAbsorbed(into, body);
+            keep(into);
+        }
+        // On the event NeoForge copies the list of parts, those that stay behind too. The registry knows whose they are.
+        if (enforced && registry != null) registry.restoreNpcBody(into);
+    }
+
+    /**
+     * A holder that goes without dying leaves its originals where it stood, as a death does: discarded (despawn, peaceful),
+     * or killed like an armour stand, which drops nothing by /kill or by the blow of a creative player.
+     */
     public static void removing(Entity entity, Entity.RemovalReason reason) {
-        if (reason != Entity.RemovalReason.DISCARDED || !(entity instanceof LivingEntity npc) || npc instanceof Player
+        // A frame that breaks lets a shulker box fall whole after this, with what is in it.
+        if (reason.shouldDestroy() && (entity instanceof ItemFrame frame && D4CSaintCorpse.isCorpse(frame.getItem())
+                || entity instanceof Display)) layShown(entity);
+        if (!reason.shouldDestroy() || !(entity instanceof LivingEntity npc) || npc instanceof Player
                 || npc.isDeadOrDying() || !(npc.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
                 || !D4CCorpseRegistry.enforced(level.getServer())) return;
         if (HistoryRuntime.guardingJoins) {
             layAfterRewind(npc, level);
             return;
         }
-        if (D4CCompanions.isCompanion(npc)) return;
+        if (D4CCompanions.isCompanion(npc) || isOnlyACopy(npc)) return;
         var registry = D4CCorpseRegistry.existing(level.getServer());
         if (registry == null) return;
         settle(npc, null, registry);
         for (Slot slot : slots(npc)) {
-            if (registry.recalled(slot.stack) && registry.settleReceipt(slot.stack, HolderKind.NPC, npc.getUUID(), null,
-                    level, npc.blockPosition(), null, 0)) slot.put.accept(ItemStack.EMPTY);
+            if (registry.recalled(slot.stack)) {
+                if (registry.settleReceipt(slot.stack, HolderKind.NPC, npc.getUUID(), null, level, npc.blockPosition(),
+                        null, 0)) slot.put.accept(ItemStack.EMPTY);
+            } else {
+                // Not settled: one that waits for its old place, and those in a box or a bundle, which nobody has booked.
+                D4CCorpseEvents.layDown(level, npc.position(), slot.stack, slot.put);
+            }
         }
+    }
+
+    /**
+     * Lays down the originals an item frame or an item display shows, where vanilla would drop them.
+     *
+     * @return false when it shows none, or a rewind is at work, which lays down what things hold itself
+     */
+    public static boolean layShown(Entity holder) {
+        if (!(holder.level() instanceof ServerLevel level) || !level.getServer().isSameThread() || !holder.isAddedToLevel()
+                || HistoryRuntime.guardingJoins) return false;
+        var slot = holder.getSlot(0);
+        return D4CCorpseEvents.layDown(level, holder.position(), slot.get(), slot::set);
     }
 
     // History lays down the contents of the slots itself. Only after the exchange do we know who is gone.
@@ -698,7 +812,9 @@ public final class D4CNpcCustody {
             }
         }
         for (Part part : held(npc, slots(npc), registry)) {
-            if (part.entry.holderKind != HolderKind.NPC || !npc.getUUID().equals(part.entry.holder)) continue;
+            // One it holds may still be booked elsewhere: just put there, or waiting. At a death a pack's falls with the pack.
+            if ((part.source == null || part.entry.holderKind == HolderKind.CONTAINER && npc.isDeadOrDying())
+                    && (part.entry.holderKind != HolderKind.NPC || !npc.getUUID().equals(part.entry.holder))) continue;
             ItemStack stack = part.source == null ? fromBody(npc, part.item) : part.source.stack.copy();
             if (stack.isEmpty()) continue;
             if (claimant != null && registry.deliverClaim(stack, part.entry, claimant)

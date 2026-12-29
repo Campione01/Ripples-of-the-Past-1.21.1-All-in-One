@@ -43,7 +43,7 @@ import rotp.core.powersystem.standpower.entity.StandControlType;
 public final class ChocolateDiscoGameTests {
     private ChocolateDiscoGameTests() {}
 
-    private record Board(ServerLevel level, LivingEntity user, StandPower power, DiscoGrid grid) {
+    record Board(ServerLevel level, LivingEntity user, StandPower power, DiscoGrid grid) {
         void click(String key) {
             power.getAbility(key).onClick(level, user, null);
         }
@@ -57,7 +57,7 @@ public final class ChocolateDiscoGameTests {
         }
     }
 
-    private static Board board(GameTestHelper test) {
+    static Board board(GameTestHelper test) {
         var user = test.spawnWithNoFreeWill(EntityType.VILLAGER, 6, 2, 2);
         // Removing goals leaves LookControl ticking, which levels the scripted aim during a hold.
         user.setNoAi(true);

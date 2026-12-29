@@ -1,5 +1,7 @@
 package rotp.addons.tusk.gametest;
 
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.annotation.Nullable;
@@ -10,13 +12,18 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.ability.TuskAdvanceAbility;
 import rotp.addons.tusk.effect.InfiniteSpinEffect;
 import rotp.addons.tusk.entity.TuskEntity;
+import rotp.addons.tusk.network.TuskSpinVisualPayload;
 import rotp.core.api.history.HistoryParticipant;
 import rotp.core.api.history.HistoryParticipants;
 import rotp.core.api.history.HistorySession;
@@ -24,12 +31,14 @@ import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.history.WorldHistory;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.init.ModEntityAttributes;
 
 @GameTestHolder(TuskAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class TuskRewindGameTests {
     private static final int ADVANCE_APPROACH = 4;
+    private static final ResourceLocation MANDOM = ResourceLocation.fromNamespaceAndPath("rotp_mandom", "time_rewind");
 
     private TuskRewindGameTests() {}
 
@@ -164,6 +173,139 @@ public final class TuskRewindGameTests {
         });
     }
 
+    @GameTest(template = "empty", batch = "tusk_b7_r4", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void mandomTakesBackOnlyWhatBeganSinceItsPoint(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = new TuskFixture(helper, "TuskMandomSpin");
+            fixture.giveTusk(1);
+            var stand = fixture.summon();
+            MinecraftServer server = fixture.level.getServer();
+            Zombie before = fixture.spawnStillZombie(fixture.feet.add(2, 0, 1));
+            Zombie since = fixture.spawnStillZombie(fixture.feet.add(1, 0, 2));
+            Zombie leftAlone = fixture.spawnStillZombie(fixture.feet.add(2, 0, 2));
+            Zombie ofOlderSave = fixture.spawnStillZombie(fixture.feet.add(1, 0, 3));
+            List<Zombie> zombies = List.of(before, since, leftAlone, ofOlderSave);
+            TuskAct4NailGameTests.onFinish(helper, () -> {
+                zombies.forEach(InfiniteSpinEffect::clear);
+                InfiniteSpinEffect.clear(fixture.owner);
+            });
+
+            InfiniteSpinEffect.applyAtMaximum(before, fixture.owner);
+            long point = fixture.level.getGameTime();
+            AABB region = AABB.ofSize(fixture.feet, 32, 32, 32);
+            helper.runAfterDelay(1, () -> {
+                InfiniteSpinEffect.apply(since, fixture.owner, true);
+                InfiniteSpinEffect.apply(leftAlone, fixture.owner, true);
+                InfiniteSpinEffect.apply(ofOlderSave, fixture.owner, true);
+                ofOlderSave.getPersistentData().getCompound("rotp_t:infinite_spin").remove("StartedAt");
+                InfiniteSpinEffect.apply(fixture.owner, before, true);
+                zombies.forEach(zombie -> assertSpin(helper, server, zombie, true));
+                assertSpin(helper, server, fixture.owner, true);
+                helper.assertTrue(InfiniteSpinEffect.mirrors(stand), "Setup: the Stand must show its user's spin");
+
+                RewindAppliedEvent.post(null, fixture.level, point, region, TuskAddon.id("gametest_other_rewind"));
+                assertSpin(helper, server, since, true);
+                assertSpin(helper, server, fixture.owner, true);
+
+                fixture.drainPayload(TuskSpinVisualPayload.class);
+                for (int time = 0; time < 2; time++) {
+                    RewindAppliedEvent.post(null, fixture.level, point, region, MANDOM, Set.of(leftAlone.getUUID()));
+                    assertSpin(helper, server, since, false);
+                    helper.assertTrue(!since.hasEffect(MobEffects.MOVEMENT_SLOWDOWN),
+                            "The Slowness of a spin that is taken back must go with it");
+                    assertSpin(helper, server, fixture.owner, false);
+                    helper.assertTrue(!InfiniteSpinEffect.mirrors(stand) && !stand.hasEffect(TuskAddon.INFINITE_SPIN),
+                            "The Stand still shows the spin that its user has lost");
+                    assertSpin(helper, server, leftAlone, true);
+                    assertSpin(helper, server, ofOlderSave, true);
+                    assertSpin(helper, server, before, true);
+                    helper.assertTrue(InfiniteSpinEffect.appliedBy(before, fixture.owner.getUUID())
+                                    && InfiniteSpinEffect.step(before) == 256 && InfiniteSpinEffect.startedAt(before) == point,
+                            "A spin from before the point must keep its caster, step and start");
+                }
+                var told = fixture.drainPayload(TuskSpinVisualPayload.class);
+                helper.assertTrue(told != null && told.startedAt() == Long.MIN_VALUE,
+                        "The clients were not told that the spin is over: " + told);
+                helper.succeed();
+            });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b7_r5", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void mandomGivesAPlayerTheSpinBackThatHasEndedSince(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = new TuskFixture(helper, "TuskMandomEnded");
+            MinecraftServer server = fixture.level.getServer();
+            Zombie caster = fixture.spawnStillZombie(fixture.feet.add(2, 0, 1));
+            TuskAct4NailGameTests.onFinish(helper, () -> InfiniteSpinEffect.clear(fixture.owner));
+
+            InfiniteSpinEffect.apply(fixture.owner, caster, true);
+            long point = fixture.level.getGameTime();
+            helper.runAfterDelay(1, () -> {
+                int step = InfiniteSpinEffect.step(fixture.owner);
+                helper.assertTrue(InfiniteSpinEffect.clear(fixture.owner), "Setup: the spin must end");
+                // What Mandom's restore does to a player: the effect of the sample comes back, the record does not.
+                fixture.owner.addEffect(new MobEffectInstance(TuskAddon.INFINITE_SPIN, -1, 0, false, true, true));
+                helper.assertTrue(InfiniteSpinEffect.owner(fixture.owner) == null, "Setup: the effect alone has no caster");
+                RewindAppliedEvent.post(null, fixture.level, point, AABB.ofSize(fixture.feet, 32, 32, 32), MANDOM);
+                helper.assertTrue(InfiniteSpinEffect.appliedBy(fixture.owner, caster.getUUID())
+                                && InfiniteSpinEffect.isGolden(fixture.owner) && InfiniteSpinEffect.step(fixture.owner) == step
+                                && InfiniteSpinEffect.startedAt(fixture.owner) == point,
+                        "The spin of the point must come back with its caster, kind, step and start");
+                helper.runAfterDelay(1, () -> {
+                    assertSpin(helper, server, fixture.owner, true);
+                    helper.succeed();
+                });
+            });
+        });
+    }
+
+    @GameTest(template = "empty", batch = "tusk_b7_r6", timeoutTicks = TuskFixture.TIMEOUT_TICKS)
+    public static void bitesTheDustTakesTheSpinBackOnlyBeforeTheHit(GameTestHelper helper) {
+        TuskFixture.whenTicking(helper, () -> {
+            var fixture = new TuskFixture(helper, "TuskDustSince");
+            var hitBefore = new TuskFixture(helper, "TuskDustBefore");
+            MinecraftServer server = fixture.level.getServer();
+            Zombie mobBefore = fixture.spawnStillZombie(fixture.feet.add(2, 0, 1));
+            Zombie mobSince = fixture.spawnStillZombie(fixture.feet.add(1, 0, 2));
+            UUID beforeId = mobBefore.getUUID();
+            UUID sinceId = mobSince.getUUID();
+            UUID playerBeforeId = hitBefore.owner.getUUID();
+            Zombie shooter = fixture.spawnStillZombie(fixture.feet.add(3, 0, 3));
+            UUID caster = shooter.getUUID();
+            TuskAct4NailGameTests.onFinish(helper, () -> {
+                clearSpinVictim(fixture, mobBefore);
+                clearSpinVictim(fixture, mobSince);
+                InfiniteSpinEffect.clear(fixture.owner);
+                InfiniteSpinEffect.clear(hitBefore.owner);
+            });
+
+            InfiniteSpinEffect.apply(mobBefore, shooter, true);
+            InfiniteSpinEffect.apply(hitBefore.owner, shooter, true);
+            // Bites the Dust's own request (BitesTheDustService.markTimeResult); its add-on is not in this server.
+            var scene = new RewindScene(helper, fixture, WholeWorldRequest.of(
+                            ResourceLocation.fromNamespaceAndPath("rotp_zkq", "bites_the_dust"), null)
+                    .withRange(WholeWorldRequest.Range.NEAR_PLAYERS)
+                    .keepSavedData("rotp_zkq-bites_the_dust_victim_index"));
+            helper.runAfterDelay(1, () -> {
+                InfiniteSpinEffect.apply(mobSince, shooter, true);
+                InfiniteSpinEffect.apply(fixture.owner, shooter, true);
+                assertSpin(helper, server, mobSince, true);
+                assertSpin(helper, server, fixture.owner, true);
+                scene.rewind(() -> {
+                    hitBefore.owner = server.getPlayerList().getPlayer(playerBeforeId);
+                    assertSpin(helper, server, findVictim(helper, fixture, sinceId), false);
+                    assertSpin(helper, server, fixture.owner, false);
+                    for (LivingEntity victim : List.of(findVictim(helper, fixture, beforeId), hitBefore.owner)) {
+                        assertSpin(helper, server, victim, true);
+                        helper.assertTrue(InfiniteSpinEffect.appliedBy(victim, caster) && InfiniteSpinEffect.isGolden(victim),
+                                "A spin from before the mark must keep its caster and kind");
+                    }
+                });
+            });
+        });
+    }
+
     private static void assertAct2Strength(GameTestHelper helper, ServerPlayer player) {
         var attribute = player.getAttribute(ModEntityAttributes.STAND_STRENGTH);
         var modifier = attribute.getModifier(TuskAddon.id("act_stats"));
@@ -171,7 +313,7 @@ public final class TuskRewindGameTests {
                 "ACT2 must have its -13 stand strength modifier and an effective value of 5");
     }
 
-    private static void assertSpin(GameTestHelper helper, MinecraftServer server, Zombie victim, boolean expected) {
+    private static void assertSpin(GameTestHelper helper, MinecraftServer server, LivingEntity victim, boolean expected) {
         // Reading active state can repopulate the saved entry from the entity's persistent data.
         helper.assertTrue(InfiniteSpinEffect.hasSavedState(server, victim.getUUID()) == expected,
                 "Saved Infinite Spin must be " + expected + " for " + victim.getUUID());
@@ -202,10 +344,14 @@ public final class TuskRewindGameTests {
         private final WholeWorldSession session;
 
         private RewindScene(GameTestHelper helper, TuskFixture fixture, String source) {
+            this(helper, fixture, WholeWorldRequest.of(TuskAddon.id(source), null));
+        }
+
+        private RewindScene(GameTestHelper helper, TuskFixture fixture, WholeWorldRequest request) {
             this.helper = helper;
             this.fixture = fixture;
             server = fixture.level.getServer();
-            var opened = WorldHistory.openWholeWorld(server, WholeWorldRequest.of(TuskAddon.id(source), null));
+            var opened = WorldHistory.openWholeWorld(server, request);
             helper.assertTrue(opened.opened(), "Could not open the whole-world history: " + opened.refusal());
             session = opened.session();
             TuskAct4NailGameTests.onFinish(helper, session::close);

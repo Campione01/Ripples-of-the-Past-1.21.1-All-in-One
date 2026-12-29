@@ -14,6 +14,7 @@ public final class KcVoxyStatus {
     private static volatile String farFailure;
     private static volatile boolean probeFailed;
     private static volatile boolean shellFailed;
+    private static volatile boolean combinedFailed;
 
     private KcVoxyStatus() {}
 
@@ -36,6 +37,8 @@ public final class KcVoxyStatus {
             probeFailed = true;
         } else if (KcVoxyHostHooks.SHELL.equals(problem.branch())) {
             shellFailed = true;
+        } else if (KcVoxyHostHooks.COMBINED.equals(problem.branch())) {
+            combinedFailed = true;
         }
         if (WARNED.add(problem.branch())) {
             LOGGER.warn(problem.message());
@@ -63,6 +66,10 @@ public final class KcVoxyStatus {
 
     static boolean shell() {
         return routes.shell() && !shellFailed && usable();
+    }
+
+    static boolean combined() {
+        return routes.combined() && !combinedFailed;
     }
 
     public static boolean usable() {

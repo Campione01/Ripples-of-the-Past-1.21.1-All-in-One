@@ -15,7 +15,7 @@ import rotp.addons.lonesomeme.rope.RopeCurve;
  * The way of a journey along the rope, as the rope lay at the press: where the rope is and where the body's feet are, read
  * at the same places, which are at even distances for the feet. Places go from 0 at the hand to 1 at the hook.
  */
-final class RopePath {
+public final class RopePath {
 	private static final int MAX_POINTS = RopeCurve.MAX_NODES;
 	private static final int FLOATS_PER_POINT = 6;
 	private static final String ROPE_POINT_KEY = "RopePoint";
@@ -44,6 +44,11 @@ final class RopePath {
 	static Vec3[] evenly(Vec3[] line) {
 		double[] reached = reached(line);
 		return evenly(line, reached, pointsFor(reached[reached.length - 1]));
+	}
+
+	/** Where a place is on a line of two points at least: 0 its first, 1 its last, by the length of the line between them. */
+	public static Vec3 along(Vec3[] line, double place) {
+		return at(evenly(line), place);
 	}
 
 	private static int pointsFor(double lengthBlocks) {

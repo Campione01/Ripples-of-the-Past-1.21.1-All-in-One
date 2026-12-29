@@ -1,18 +1,21 @@
 package rotp.addons.survivor;
 
-import java.util.List;
-import rotp.core.JojoModConfig;
+import javax.annotation.Nullable;
+
 import rotp.core.api.RotpAddonApi;
-import rotp.core.api.stand.StandUserSize;
 import rotp.core.core.JojoRegistries;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.MovesetBuilder;
+import rotp.core.powersystem.Power;
+import rotp.core.powersystem.PowerData;
+import rotp.core.powersystem.PowerType;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandControlType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.powersystem.standpower.type.StandTypePersistentData;
 import rotp.core.util.sound.OstSoundList;
 
 import rotp.addons.survivor.entity.SurvivorEntity;
@@ -22,7 +25,6 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
-import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -95,15 +97,6 @@ public final class SurvivorAddon {
         return power != null && power.getPowerType() == SURVIVOR.get();
     }
 
-    /** The Survivor users whose influence, which follows each user's own size, covers the creature. */
-    public static <T extends LivingEntity> List<T> usersInRange(Class<T> type, LivingEntity creature, double range) {
-        AABB body = creature.getBoundingBox();
-        double widest = JojoModConfig.getCommonConfigInstance(false).standBodyScale.rangeScaleMax.get();
-        return creature.level().getEntitiesOfClass(type, body.inflate(range * widest),
-                user -> user.isAlive() && isSurvivorUser(user)
-                        && user.getBoundingBox().intersects(body.inflate(range * StandUserSize.stand(user).rangeScale())));
-    }
-
     private static void registerAttributes(EntityAttributeCreationEvent event) {
         event.put(SURVIVOR_ENTITY.get(), StandEntity.createAttributes().build());
     }
@@ -113,7 +106,7 @@ public final class SurvivorAddon {
         MovesetBuilder moveset = new MovesetBuilder();
 
         // 1.16 StandStats: tier 6, power 1, speed 1, range 100/100, durability 1, precision 1
-        return new EntityStandType(
+        return new SurvivorStandType(
                 new StandStats.Builder()
                         .power(1.0D)
                         .speed(1.0D)
@@ -132,5 +125,34 @@ public final class SurvivorAddon {
                 .summonSound(() -> ModSoundEvents.STAND_SUMMON)
                 .unsummonSound(() -> ModSoundEvents.STAND_UNSUMMON)
                 .ost(() -> OST);
+    }
+
+    /** Tells {@link SurvivorUsers} who has it. */
+    public static final class SurvivorStandType extends EntityStandType {
+        /** For a data pack's Stand that has Survivor as its base. */
+        public SurvivorStandType(StandStats stats, MovesetBuilder moveset, ResourceLocation id) {
+            super(stats, moveset, id);
+        }
+
+        SurvivorStandType(StandStats stats, MovesetBuilder moveset, EntityType<? extends StandEntity> entity, ResourceLocation id) {
+            super(stats, moveset, entity, id);
+        }
+
+        @Override
+        public StandTypePersistentData newDataInstance() {
+            return new StandTypePersistentData(this) {
+                @Override
+                public void onPowerGiven(Power<?> userPower, @Nullable PowerType oldType, @Nullable PowerData oldData) {
+                    super.onPowerGiven(userPower, oldType, oldData);
+                    SurvivorUsers.hasStand(userPower.getUser());
+                }
+
+                @Override
+                public void tick(Power<?> userPower) {
+                    super.tick(userPower);
+                    SurvivorUsers.hasStand(userPower.getUser());
+                }
+            };
+        }
     }
 }

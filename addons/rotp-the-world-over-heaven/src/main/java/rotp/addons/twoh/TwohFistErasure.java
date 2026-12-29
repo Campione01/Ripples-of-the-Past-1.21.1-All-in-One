@@ -45,6 +45,7 @@ import rotp.addons.twoh.worldrules.WorldRuleDefinition.Denial;
 import rotp.core.api.entity.LifeClassifier;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -173,7 +174,7 @@ final class TwohFistErasure {
             active.erasedBlocks.removeFirst();
         }
         if (active.erasedBlocks.size() >= BLOCKS_PER_SECOND || EraseProbe.isProbing()
-                || level.isOutsideBuildHeight(pos) || !level.hasChunkAt(pos)
+                || level.isOutsideBuildHeight(pos) || !FinishedChunks.isReady(level, pos)
                 || !level.getWorldBorder().isWithinBounds(pos)) {
             return true;
         }

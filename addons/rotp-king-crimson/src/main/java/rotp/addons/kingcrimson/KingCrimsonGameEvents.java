@@ -258,6 +258,7 @@ public final class KingCrimsonGameEvents {
     // A user frozen in a time stop gets no PlayerTickEvent, so the pause of his erase is counted here.
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
+        KingCrimsonTemporalState.forgetDroppedErases(false);
         EpitaphClipFates.tick(event.getServer());
         EpitaphClipSlowdown.tick(event.getServer());
         // every level's players, not only the list's: a test's players are in a level alone
@@ -267,6 +268,7 @@ public final class KingCrimsonGameEvents {
                     KingCrimsonTemporalStateService.changeEffectsAfterTheWalk(player);
                     KingCrimsonTemporalStateService.settleHarmfulEffectsLanded(player);
                     KingCrimsonTemporalStateService.tickSuspension(player);
+                    KingCrimsonTemporalStateService.tellLoaded(player);
                 }
             }
         }
@@ -300,7 +302,7 @@ public final class KingCrimsonGameEvents {
 
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
-        KingCrimsonTemporalState.resetEraseCount();
+        KingCrimsonTemporalState.forgetErases(false);
     }
 
     @SubscribeEvent
@@ -389,6 +391,7 @@ public final class KingCrimsonGameEvents {
         if (original instanceof ServerPlayer serverOriginal
                 && original.hasData(
                         KingCrimsonAddon.TEMPORAL_STATE)) {
+            KingCrimsonAddon.temporalState(player).noteMadeAnewFrom(KingCrimsonAddon.temporalState(original));
             KingCrimsonTemporalStateService.terminate(
                     serverOriginal);
         }

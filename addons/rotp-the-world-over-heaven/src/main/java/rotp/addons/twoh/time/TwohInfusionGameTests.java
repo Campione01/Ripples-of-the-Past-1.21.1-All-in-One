@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.LongStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -38,6 +39,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -196,17 +198,47 @@ public final class TwohInfusionGameTests {
         target.setNoGravity(true);
         Objects.requireNonNull(target.getAttribute(Attributes.MAX_HEALTH)).setBaseValue(20);
         target.setHealth(20);
+        var past = watched(helper, target);
+        var place = target.position();
         write(helper, author, target);
         // The time was written with the infusion: a part gained later does not hurry it.
         grantParts(author, 20, "heart");
         helper.runAfterDelay(21, () -> helper.assertValueEqual(target.getHealth(), 19.5F,
-                "A fortieth of the maximum health in the first second"));
-        helper.runAfterDelay(401, () -> helper.assertValueEqual(target.getHealth(), 10F, "Half of it after twenty seconds"));
-        helper.runAfterDelay(781, () -> helper.assertValueEqual(target.getHealth(), 0.5F, "Alive before the last second"));
+                "A fortieth of the maximum health in the first second" + past.get()));
+        helper.runAfterDelay(401, () -> helper.assertValueEqual(target.getHealth(), 10F,
+                "Half of it after twenty seconds" + past.get()));
+        helper.runAfterDelay(781, () -> {
+            helper.assertValueEqual(target.getHealth(), 0.5F, "Alive before the last second" + past.get());
+            helper.assertValueEqual(target.position(), place, "Where it stands: dissolving pushes nobody away");
+        });
         helper.runAfterDelay(802, () -> {
             helper.assertTrue(target.isDeadOrDying(), "Forty seconds did not dissolve the target: " + target.getHealth());
             helper.succeed();
         });
+    }
+
+    /** What this creature has gone through, for the message of a red test: its hits, and the ticks it had of those that passed. */
+    private static Supplier<String> watched(GameTestHelper helper, LivingEntity target) {
+        long began = helper.getLevel().getGameTime();
+        var hits = new ArrayList<String>();
+        int[] ticks = {0, 0};
+        Consumer<LivingDamageEvent.Post> hit = event -> {
+            if (event.getEntity() == target) {
+                hits.add(helper.getLevel().getGameTime() - began + ": " + event.getNewDamage() + " " + event.getSource().getMsgId());
+            }
+        };
+        Consumer<EntityTickEvent.Pre> tick = event -> {
+            if (event.getEntity() == target) ticks[event.isCanceled() ? 1 : 0]++;
+        };
+        NeoForge.EVENT_BUS.addListener(LivingDamageEvent.Post.class, hit);
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, EntityTickEvent.Pre.class, tick);
+        onTestEnd(helper, () -> {
+            NeoForge.EVENT_BUS.unregister(hit);
+            NeoForge.EVENT_BUS.unregister(tick);
+        });
+        return () -> " (it ticked " + ticks[0] + " times and was kept from it " + ticks[1] + " times in "
+                + (helper.getLevel().getGameTime() - began) + " ticks, its Stand is " + PowerClass.STAND.attachGet(target).getPowerType()
+                + ", hits " + hits + ")";
     }
 
     @GameTest(template = "empty", batch = BATCH)
@@ -292,6 +324,17 @@ public final class TwohInfusionGameTests {
             TwohConfig.ALLOW_BOSS_ERASE.set(oldBoss);
             TwohConfig.OVERWRITE_HOSTILE_ON_PLAYERS.set(oldHostile);
         }
+        helper.succeed();
+    }
+
+    /** The core's rule for every type of harm an add-on has; the type here is in no list of its own. */
+    @GameTest(template = "empty", batch = BATCH)
+    public static void harmWithoutAnAttackerPushesNobody(GameTestHelper helper) {
+        var cow = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(3, 1, 3));
+        var harm = helper.getLevel().damageSources().source(TwohSoulEnergy.OVERWRITE_DAMAGE);
+        helper.assertTrue(cow.hurt(harm, 1) && cow.getHealth() < cow.getMaxHealth(), "Fixture: the cow is hurt");
+        var push = cow.getDeltaMovement();
+        helper.assertTrue(push.x == 0 && push.z == 0, "The cow is pushed by " + push);
         helper.succeed();
     }
 

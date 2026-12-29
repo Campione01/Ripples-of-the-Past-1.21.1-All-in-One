@@ -69,6 +69,13 @@ final class MandomRewindCommit {
                     replaced.add(before);
                 }
             }
+            // Before anybody gets their place: what a player began since may move others as it ends.
+            for (Mutation mutation : plan.entities()) {
+                if (mutation.operation() == Operation.RESTORE && mutation.live() instanceof ServerPlayer player
+                        && mutation.target().copy() == null) {
+                    MandomEntityRestore.endLaterEffects(level, player, mutation.target());
+                }
+            }
             // Getting off moves a rider, and a seat that moves takes them along: so before anybody gets their place.
             for (Mutation mutation : plan.entities()) {
                 if (mutation.live() != null) {

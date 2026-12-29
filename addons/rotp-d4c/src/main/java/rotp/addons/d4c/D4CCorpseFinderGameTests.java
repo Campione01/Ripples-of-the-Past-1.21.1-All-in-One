@@ -12,17 +12,21 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.FixedBiomeSource;
 import net.minecraft.world.level.block.entity.TrappedChestBlockEntity;
 import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 
@@ -186,6 +190,43 @@ public final class D4CCorpseFinderGameTests {
         biomes.holders().forEach(biome -> helper.assertTrue(
                 D4CCorpseFinderService.isDesert(biome) == biome.is(Tags.Biomes.IS_DESERT),
                 "the finder disagrees with c:is_desert on " + biome.key().location()));
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_finder_unfinished")
+    public static void aTargetOnLandThatIsStillBeingMadeIsKeptAndNotWaitedFor(GameTestHelper helper) {
+        var level = helper.getLevel();
+        for (boolean chestKnown : new boolean[] {true, false}) {
+            BlockPos far = new BlockPos(chestKnown ? 3_000_008 : 3_100_008, 64, 3_000_008);
+            var chunk = new ChunkPos(far);
+            var player = D4CCorpseTestPlayers.silent(helper, "d4c-unfinished", new Vec3(1.5D, 2.0D, 1.5D));
+            player.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_EARS.get()));
+            // Not setChunkForced, which waits for the finished chunk itself.
+            level.getChunkSource().addRegionTicket(TicketType.FORCED, chunk, 0, chunk);
+            try {
+                // The first step of a chunk alone, which also lets the ticket take effect.
+                level.getChunk(chunk.x, chunk.z, ChunkStatus.EMPTY, true);
+                helper.assertTrue(level.isLoaded(far) && !FinishedChunks.isReady(level, far),
+                        "setup: the land has no ticket, or is finished already");
+                D4CCorpseFinderService.setTarget(player, D4CAddon.SAINT_CORPSE_LEFT_ARM.get(), far);
+                var saved = player.getPersistentData().getCompound(D4CCorpseFinderService.FINDER_TAG);
+                saved.putBoolean("ChestGenerated", true);
+                saved.putBoolean("ChestFilled", true);
+                if (chestKnown) {
+                    saved.putInt("ChestPosX", far.getX());
+                    saved.putInt("ChestPosY", far.getY());
+                    saved.putInt("ChestPosZ", far.getZ());
+                }
+                player.getPersistentData().put(D4CCorpseFinderService.FINDER_TAG, saved);
+                request(player);
+                helper.assertTrue(!FinishedChunks.isReady(level, far), "the finder waited until the land was made");
+                helper.assertTrue(far.equals(D4CCorpseFinderService.targetPos(player)), "the target was given up unseen");
+            }
+            finally {
+                level.getChunkSource().removeRegionTicket(TicketType.FORCED, chunk, 0, chunk);
+                player.discard();
+            }
+        }
         helper.succeed();
     }
 

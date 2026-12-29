@@ -1051,6 +1051,30 @@ public final class SpeedKingGameTests {
         }
     }
 
+    // Losing the Stand lets go of what the heat vision holds. After that the player's tick looks at no creature: one that
+    // still names them frees itself.
+    @GameTest(template = "empty", batch = "speedking_without_stand", timeoutTicks = 60)
+    public static void aPlayerWithNothingLeftOfTheStandLooksForNoTargets(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper, "SkNoStand")) {
+            Cow cow = helper.spawn(EntityType.COW, new Vec3(1.5D, 2.0D, 4.0D));
+            cow.setNoAi(true);
+            scene.extra = cow;
+            SpeedKingService.heatVision(scene.owner);
+            var target = SpeedKingAddon.heatVisionTargetState(cow);
+            helper.assertTrue(target.hasLeases() && cow.hasEffect(MobEffects.GLOWING), "Setup: the cow does not glow");
+            scene.power.setStand(null);
+            helper.assertTrue(!target.hasLeases() && !cow.hasEffect(MobEffects.GLOWING) && cow.getTeam() == null,
+                    "The cow must be free as soon as the Stand is gone");
+
+            target.putLease(scene.owner.getUUID(), UUID.randomUUID(), helper.getLevel().getGameTime() + 200L);
+            EventHooks.firePlayerTickPost(scene.owner);
+            helper.assertTrue(target.hasLeases(), "A player without the Stand and without a lease went through the creatures");
+            SpeedKingService.tickHeatVisionTarget(cow);
+            helper.assertTrue(!target.hasLeases(), "A lease that nobody holds must end with the creature's own tick");
+            helper.succeed();
+        }
+    }
+
     // R773 SK1: another user's heat vision leases on creatures in the box are let go (the glow goes back, the caster's
     // own lease on the same creature stays), and his heat trap in the box is cleared; a lease on a creature out of the
     // box, a trap out of it though its user stands in the box, and the caster's own trap stay.

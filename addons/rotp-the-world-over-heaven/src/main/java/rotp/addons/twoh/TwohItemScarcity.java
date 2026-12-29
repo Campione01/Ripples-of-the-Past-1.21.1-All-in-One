@@ -13,6 +13,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -45,17 +46,19 @@ import rotp.addons.twoh.overwrite.OverwriteScarcity;
 import rotp.addons.twoh.overwrite.OverwriteScarcity.Value;
 import rotp.addons.twoh.overwrite.ScarcityRecipe;
 import rotp.addons.twoh.overwrite.SkippedInputs;
+import rotp.addons.twoh.overwrite.TickShare;
 
 final class TwohItemScarcity {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long READ_NANOS_PER_TICK = 8_000_000;
+    private static final BooleanSupplier ALL_AT_ONCE = () -> true;
     private static final Map<MinecraftServer, Build> VALUES = new WeakHashMap<>();
 
     private TwohItemScarcity() {}
 
     static void register(IEventBus bus) {
         bus.addListener(TwohItemScarcity::started);
-        bus.addListener(ServerTickEvent.Post.class, event -> deliver(event.getServer()));
+        bus.addListener(ServerTickEvent.Post.class, TwohItemScarcity::deliver);
         bus.addListener(ServerStoppedEvent.class, event -> VALUES.remove(event.getServer()));
     }
 
@@ -78,9 +81,9 @@ final class TwohItemScarcity {
             reading = new Reading(server);
         }
 
-        void advance(long budget) {
+        void advance(BooleanSupplier more) {
             try {
-                var inputs = reading.advance(budget);
+                var inputs = reading.advance(more);
                 if (inputs == null) return;
                 result = CompletableFuture.supplyAsync(() -> inputs.build(true), Util.backgroundExecutor())
                         .exceptionally(Build::failed);
@@ -107,10 +110,11 @@ final class TwohItemScarcity {
         }
     }
 
-    private static void deliver(MinecraftServer server) {
+    private static void deliver(ServerTickEvent.Post tick) {
+        var server = tick.getServer();
         var build = VALUES.get(server);
         if (build == null) return;
-        if (build.reading != null) build.advance(READ_NANOS_PER_TICK);
+        if (build.reading != null) build.advance(TickShare.of(tick, READ_NANOS_PER_TICK));
         if (build.result == null || build.waiting.isEmpty()) return;
         var ready = build.result.getNow(null);
         if (ready == null) return;
@@ -122,7 +126,7 @@ final class TwohItemScarcity {
     }
 
     static Inputs read(MinecraftServer server) {
-        return new Reading(server).advance(Long.MAX_VALUE);
+        return new Reading(server).advance(ALL_AT_ONCE);
     }
 
     /** Each stage queues its elements before the next stage may consume its results. */
@@ -131,6 +135,7 @@ final class TwohItemScarcity {
         private final ArrayDeque<Runnable> work = new ArrayDeque<>();
         private Supplier<Inputs> finish;
         private long nanos;
+        private long longestNanos;
 
         Reading(MinecraftServer server) {
             stages.add(() -> plan(server));
@@ -143,12 +148,14 @@ final class TwohItemScarcity {
             return () -> part.value;
         }
 
-        Inputs advance(long budget) {
-            long start = System.nanoTime();
+        Inputs advance(BooleanSupplier more) {
             do {
+                long start = System.nanoTime();
                 (work.isEmpty() ? stages : work).remove().run();
-            } while ((!stages.isEmpty() || !work.isEmpty()) && System.nanoTime() - start < budget);
-            nanos += System.nanoTime() - start;
+                long spent = System.nanoTime() - start;
+                nanos += spent;
+                longestNanos = Math.max(longestNanos, spent);
+            } while ((!stages.isEmpty() || !work.isEmpty()) && more.getAsBoolean());
             return stages.isEmpty() && work.isEmpty() ? finish.get() : null;
         }
 
@@ -176,7 +183,7 @@ final class TwohItemScarcity {
             var enchant = stage(() -> OverwriteNativeScarcity.enchantmentValues(registries, cost, overrides.get().enchantments(), skipped));
             var enchantIds = stage(() -> valuesById(enchantments, enchant.get(), 1));
             var metals = stage(VanillaUnpacking.Metals::read);
-            finish = () -> new Inputs(main.get(), recipes.get(), entities.get(), enchant.get(), enchantIds.get(), metals.get(), skipped, nanos);
+            finish = () -> new Inputs(main.get(), recipes.get(), entities.get(), enchant.get(), enchantIds.get(), metals.get(), skipped, nanos, longestNanos);
         }
     }
 
@@ -196,7 +203,8 @@ final class TwohItemScarcity {
 
     record Inputs(OverwriteScarcity.Inputs pricing, List<ScarcityRecipe.Unresolved> recipes,
             Map<ResourceLocation, Value> baseEntities, Map<ResourceLocation, Value> enchant,
-            List<Double> enchantIds, VanillaUnpacking.Metals metals, SkippedInputs skipped, long serverNanos) {
+            List<Double> enchantIds, VanillaUnpacking.Metals metals, SkippedInputs skipped, long serverNanos,
+            long longestNanos) {
         Data build(boolean worker) {
             long start = System.nanoTime();
             var resolved = ScarcityRecipe.resolve(recipes);
@@ -206,8 +214,8 @@ final class TwohItemScarcity {
                     .flatMap(values -> values.values().stream())
                     .collect(Collectors.groupingBy(Value::layer, TreeMap::new, Collectors.counting()));
             long elapsed = System.nanoTime() - start;
-            LOGGER.info("TWOH scarcity counts by source: {} ({}) server={} ms worker={} ms", counts, skipped,
-                    (serverNanos + (worker ? 0 : elapsed)) / 1_000_000.0, worker ? elapsed / 1_000_000.0 : 0);
+            LOGGER.info("TWOH scarcity counts by source: {} ({}) server={} ms (longest piece {} ms) worker={} ms", counts, skipped,
+                    (serverNanos + (worker ? 0 : elapsed)) / 1_000_000.0, longestNanos / 1_000_000.0, worker ? elapsed / 1_000_000.0 : 0);
             return data;
         }
 
@@ -245,7 +253,7 @@ final class TwohItemScarcity {
 
     static Data completed(MinecraftServer server) {
         var build = VALUES.computeIfAbsent(server, Build::new);
-        if (build.reading != null) build.advance(Long.MAX_VALUE);
+        if (build.reading != null) build.advance(ALL_AT_ONCE);
         return build.result.join();
     }
 

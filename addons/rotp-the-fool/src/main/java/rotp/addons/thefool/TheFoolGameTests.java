@@ -1,7 +1,9 @@
 package rotp.addons.thefool;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -22,7 +24,9 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
@@ -74,6 +78,8 @@ import rotp.core.powersystem.standpower.StandPower;
 @PrefixGameTestTemplate(false)
 public final class TheFoolGameTests {
     private static final short KEY = 1;
+    private static final TicketType<ChunkPos> ASKED_FOR =
+            TicketType.create("rotp_the_fool_gametest", Comparator.comparingLong(ChunkPos::toLong));
     private static final PowerSkillUnlocks.Owner UNLOCKS = PowerSkillUnlocks.register(TheFoolAddon.id("gametest"));
 
     private TheFoolGameTests() {}
@@ -425,7 +431,8 @@ public final class TheFoolGameTests {
         helper.runAfterDelay(2, checkCastAndRecall);
     }
 
-    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 30)
+    // Alone: the range reaches into the fields beside this one.
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, batch = "fool_nullification", timeoutTicks = 30)
     public static void rangeDispelsOnlyInRangeForeignSand(GameTestHelper helper) {
         Scene scene = new Scene(helper, 112, true);
         scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 5));
@@ -559,6 +566,93 @@ public final class TheFoolGameTests {
         scene.press("sand_armor");
         scene.check(!SandData.isArmorActive(scene.user) && SandData.getReservoir(scene.user) == 0, "Armor could not stop with no sand");
         scene.near(15, scene.power.getStamina(), "Stopping Armor spent stamina");
+        helper.succeed();
+    }
+
+    // A fast flight comes near land that is asked for and still being made. A look at its blocks holds the server up until it is there.
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 20)
+    public static void landStillBeingMadeIsNotSearchedForSand(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        ServerChunkCache chunks = level.getChunkSource();
+        BlockPos here = helper.absolutePos(BlockPos.ZERO);
+        ChunkPos land = new ChunkPos(here.offset(65536, 0, 0));
+        BlockPos middle = land.getMiddleBlockPosition(here.getY());
+        Player user = new Player(level, BlockPos.ZERO, 0, new GameProfile(UUID.randomUUID(), "FoolTest")) {
+            @Override public boolean isCreative() { return false; }
+            @Override public boolean isSpectator() { return false; }
+        };
+        user.moveTo(Vec3.atBottomCenterOf(middle));
+        chunks.addRegionTicket(ASKED_FOR, land, 0, land);
+        try {
+            Method update = ServerChunkCache.class.getDeclaredMethod("runDistanceManagerUpdates");
+            update.setAccessible(true);
+            update.invoke(chunks);
+            helper.assertTrue(level.isLoaded(middle) && chunks.getChunkNow(land.x, land.z) == null,
+                    "Setup: the land must be asked for and not there yet");
+            int found = SandManager.countWorldBlocksCached(user);
+            boolean walled = SandConstructs.get(level).placeWall(level, middle, 100, UUID.randomUUID(), user.getUUID());
+            helper.assertTrue(found == 0 && !walled && chunks.getChunkNow(land.x, land.z) == null,
+                    "The server waited for the land: sand " + found + ", wall " + walled);
+
+            level.getChunk(land.x, land.z);
+            level.setBlockAndUpdate(middle.below(), Blocks.STONE.defaultBlockState());
+            level.setBlockAndUpdate(middle, Blocks.SAND.defaultBlockState());
+            SandManager.forgetOwner(user.getUUID());
+            helper.assertTrue(SandManager.countWorldBlocksCached(user) == 1, "The sand of finished land is not found");
+
+            // a block set on its edge would ask the land beside it, which is not there
+            BlockPos edge = land.getBlockAt(0, here.getY(), 8);
+            helper.assertTrue(chunks.getChunkNow(land.x - 1, land.z) == null, "Setup: the land beside it must not be there");
+            walled = SandConstructs.get(level).placeWall(level, edge, 100, UUID.randomUUID(), user.getUUID());
+            helper.assertTrue(!walled && chunks.getChunkNow(land.x - 1, land.z) == null,
+                    "The server waited for the land beside it: wall " + walled);
+        }
+        catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("ServerChunkCache.runDistanceManagerUpdates is not reachable", e);
+        }
+        finally {
+            SandManager.forgetOwner(user.getUUID());
+            chunks.removeRegionTicket(ASKED_FOR, land, 0, land);
+        }
+        helper.succeed();
+    }
+
+    // The field is 4 blocks wide to each side. Its user stands 1.5 blocks from land that is not there: 19 of its columns are left.
+    @GameTest(template = "empty", templateNamespace = TheFoolAddon.MOD_ID, timeoutTicks = 20)
+    public static void aSpikeFieldDoesNotWaitForTheLandBeside(GameTestHelper helper) {
+        Scene scene = new Scene(helper, 148, true);
+        ServerChunkCache chunks = scene.level.getChunkSource();
+        BlockPos high = BlockPos.containing(scene.origin);
+        ChunkPos land = new ChunkPos(high.offset(-65536, 0, 0));
+        BlockPos ground = land.getBlockAt(1, high.getY() - 1, 8);
+        List<SandSpikeEntity> spikes = new ArrayList<>();
+        scene.listen(EntityJoinLevelEvent.class, event -> {
+            if (event.getEntity() instanceof SandSpikeEntity spike && scene.user.getUUID().equals(spike.getOwnerId())) {
+                spikes.add(spike);
+                scene.spawned.add(spike);
+            }
+        });
+        chunks.addRegionTicket(ASKED_FOR, land, 0, land);
+        try {
+            scene.level.getChunk(land.x, land.z);
+            scene.level.setBlockAndUpdate(ground, Blocks.STONE.defaultBlockState());
+            scene.check(chunks.getChunkNow(land.x - 1, land.z) == null, "Setup: the land beside it must not be there");
+            scene.user.getInventory().setItem(0, new ItemStack(Items.SAND, 3));
+            Entity stand = scene.power.getSummonedStandEntity();
+            scene.user.moveTo(ground.getX() + 0.5, ground.getY() + 1, ground.getZ() + 0.5, 0, 90);
+            stand.moveTo(scene.user.position());
+            scene.press(Move.SAND_SPIKE_FIELD.id);
+            // Nothing ticks by itself this far from the test.
+            for (int i = 0; i < 5 && spikes.isEmpty(); i++) {
+                scene.level.tickNonPassenger(stand);
+            }
+            scene.check(chunks.getChunkNow(land.x - 1, land.z) == null, "The server waited for the land beside it");
+            scene.check(spikes.size() == 19 && spikes.stream().allMatch(spike -> spike.getX() >= land.getMinBlockX()),
+                    "Spikes at " + spikes.stream().map(Entity::position).toList());
+        }
+        finally {
+            chunks.removeRegionTicket(ASKED_FOR, land, 0, land);
+        }
         helper.succeed();
     }
 

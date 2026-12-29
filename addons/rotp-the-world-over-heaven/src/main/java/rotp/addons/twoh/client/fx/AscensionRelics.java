@@ -15,7 +15,7 @@ import net.neoforged.api.distmarker.OnlyIn;
  * second; from 40 they spiral into the chest and from 43 the heart follows them out of the raised hand, all gone at 47.5;
  * at 48 the press with the flash; at 51 the burst. The parts are the corpse's own items ({@link CorpseRelicItems}, drawn by
  * AscensionClassic); each is in a ball of golden light.
- * The awakening of the Stand has the flash alone, weaker. Positions come from the baked clip (AscensionPalms). Reference:
+ * The awakening of the Stand has the flash alone. Positions come from the baked clip (AscensionPalms). Reference:
  * realm/tools/realm55_ascension.py (held_state, orbit_states, chest_world, screen_flash).
  */
 @OnlyIn(Dist.CLIENT)
@@ -27,13 +27,13 @@ public final class AscensionRelics {
     private static final int T_HEART_LEAVES = 43;
     /** All ten parts are in the breast. */
     private static final double T_PARTS_IN = 47.5;
+    /** The arms are on their way to cross before the breast, which they do until the burst. An awakening begins here. */
+    public static final int T_ARMS_CROSS = 44;
     public static final int T_PRESS = 48;
     public static final int T_BURST = 51;
     /** The user's own aura breaks out with the burst, larger than usual, and is its usual self again at this tick. */
     public static final int T_AURA_USUAL = 70;
     private static final double AURA_OUT_TICKS = 2.0;
-    /** The flash of an awakening against the rite's. */
-    public static final float AWAKENING_FLASH = 0.4F;
     public static final int RELICS = 10;
     /** The largest side of the heart, of the other parts, and of the eyes and ears, in blocks. */
     private static final double HEART_BLOCKS = 0.5;
@@ -211,16 +211,6 @@ public final class AscensionRelics {
     /** Where the parts go in and the press lands: the chest's front, a little before it. */
     public static Vec3 chest(double tick, Pose pose) {
         return pose.world(AscensionPalms.at(AscensionPalms.CHEST, tick)).add(pose.front().scale(0.05));
-    }
-
-    /** The chest from which the flash comes; at an awakening the user stands as they stood. */
-    private static Vec3 pressed(double tick, Pose pose, boolean rite) {
-        return chest(rite ? tick : 0.0, pose);
-    }
-
-    /** How strong the flash is, of which there is one in both. */
-    public static float flashOf(boolean rite) {
-        return rite ? 1.0F : AWAKENING_FLASH;
     }
 
     /** A point on relic k's ring at angle a, from the relic at its own angle (its trail). */
@@ -401,11 +391,11 @@ public final class AscensionRelics {
                 out.add(Prim.mote(behind(onRing(o, o.angle() - 0.16 * i, pose), eye, back), 2.0 * PX, GOLD, 0.7 - 0.2 * i));
             }
         }
-        Vec3 cw = pressed(tick, pose, rite);
+        Vec3 cw = chest(tick, pose);
         int it = (int) Math.floor(tick);
         if (it >= T_PRESS && it < T_PRESS + 5) {
             double k = new double[] {1.0, 1.0, 0.66, 0.4, 0.2}[it - T_PRESS];
-            out.add(Prim.sprite(Kind.STAR, cw, 1.6 * k + 0.4, flashOf(rite)));
+            out.add(Prim.sprite(Kind.STAR, cw, 1.6 * k + 0.4, 1.0));
         }
         if (rite && tick >= T_BURST) {
             double age = tick - T_BURST;
@@ -445,10 +435,10 @@ public final class AscensionRelics {
             }
             out.add(Prim.ribbon(pts, inten, GOLD_HI, 1.4 * o.glow(), 0.012, GOLD, 0.35 * o.glow(), 0.06));
         }
-        Vec3 cw = pressed(tick, pose, rite);
+        Vec3 cw = chest(tick, pose);
         int it = (int) Math.floor(tick);
         if (it >= T_PRESS && it < T_PRESS + 8) {
-            double k = Math.exp(-(tick - T_PRESS) / 2.2) * flashOf(rite);
+            double k = Math.exp(-(tick - T_PRESS) / 2.2);
             out.add(Prim.glow(cw, 0.9, GOLD_HI, 9.0 * k));
             out.add(Prim.light(cw, GOLD, 4.0 * k, 2.0, 12.0));
         }

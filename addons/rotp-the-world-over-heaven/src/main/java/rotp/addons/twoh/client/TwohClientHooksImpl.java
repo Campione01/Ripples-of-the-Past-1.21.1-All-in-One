@@ -192,7 +192,8 @@ final class TwohClientHooksImpl implements TwohClientHooks {
     private static Map<ResourceLocation, WorldRuleViews.PriceDefinition> worldPrices = Map.of();
     /** What the prices of world rules go by besides the rule, as the page last told it: he is in his own Heaven, the settings. */
     private static boolean inOwnHeaven;
-    private static WorldRuleViews.PricingSettings pricing = new WorldRuleViews.PricingSettings(0.1, 1.0);
+    private static final WorldRuleViews.PricingSettings USUAL_PRICING = new WorldRuleViews.PricingSettings(0.1, 1.0);
+    private static WorldRuleViews.PricingSettings pricing = USUAL_PRICING;
     private static final PressUnderWay TOUCH = new PressUnderWay();
     /** This session's Stand rows by index, kept after a row goes so a late TARGET_LOST can still name it. */
     private static final Map<Integer, Component> STAND_NAMES = new HashMap<>();
@@ -236,6 +237,17 @@ final class TwohClientHooksImpl implements TwohClientHooks {
                 PacketDistributor.sendToServer(new PastPayloads.Query(nonce, requestId, wireRef(kind, row), whole));
             }
         });
+    }
+
+    /** Leaving a server: what it has told goes, and the next one tells its own as he joins. */
+    static void reset() {
+        definitions = List.of();
+        rules = OverwriteAvailability.Rules.DEFAULT;
+        worldPrices = Map.of();
+        inOwnHeaven = false;
+        pricing = USUAL_PRICING;
+        TOUCH.forget();
+        STAND_NAMES.clear();
     }
 
     @Override

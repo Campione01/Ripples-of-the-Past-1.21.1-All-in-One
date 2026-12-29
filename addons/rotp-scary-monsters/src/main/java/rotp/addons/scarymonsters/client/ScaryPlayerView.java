@@ -3,9 +3,14 @@ package rotp.addons.scarymonsters.client;
 import java.util.EnumSet;
 import java.util.Set;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
@@ -13,11 +18,13 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.CalculateDetachedCameraDistanceEvent;
+import net.neoforged.neoforge.client.event.RenderArmEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import rotp.addons.scarymonsters.ScaryMonstersAddon;
 import rotp.core.api.client.render.ScopedPlayerModelVisibility;
 import rotp.core.api.client.render.ScopedPlayerModelVisibility.Part;
 import rotp.core.api.entity.PlayerForms;
+import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 
 /** How the Scary Monsters user looks and is seen: the skin's outer layer under the suit, the camera in the full form. */
@@ -60,6 +67,25 @@ public final class ScaryPlayerView {
         if (!parts.isEmpty()) {
             ScopedPlayerModelVisibility.hidePartsForCurrentRender(player, event.getRenderer().getModel(),
                     parts.toArray(Part[]::new));
+        }
+    }
+
+    /**
+     * The first-person arm as the body: the outer sleeve lies outside the suit there too. Last, so that no one cancels the
+     * arm afterwards: the suit's layer, drawn right after the arm, shows the sleeve again.
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void hideSleeveUnderSuit(RenderArmEvent event) {
+        AbstractClientPlayer player = event.getPlayer();
+        if (ScaryMonstersSuitLayer.resolve(player, player.getSkin().model() == PlayerSkin.Model.SLIM, false) != null) {
+            skipOuterSleeve(Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(player), event.getArm(), true);
+        }
+    }
+
+    // Not by visible: vanilla sets that anew between the event and the arm.
+    static void skipOuterSleeve(EntityRenderer<?> renderer, HumanoidArm side, boolean skipped) {
+        if (renderer instanceof LivingEntityRenderer<?, ?> living && living.getModel() instanceof PlayerModel<?> model) {
+            FirstPersonModelLayer.getArmOuter(model, side).skipDraw = skipped;
         }
     }
 

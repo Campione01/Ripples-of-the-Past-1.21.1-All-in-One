@@ -12,6 +12,7 @@ import com.mojang.logging.LogUtils;
 import rotp.addons.kingcrimson.KingCrimsonAddon;
 import rotp.addons.kingcrimson.client.KingCrimsonTemporalClientState;
 import rotp.addons.kingcrimson.compat.render.KingCrimsonRenderHooks;
+import rotp.addons.kingcrimson.compat.voxy.KcVoxyFar;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterEntry;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPlan;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPackRoute;
@@ -513,7 +514,8 @@ public final class KingCrimsonShatterClient {
 
         @Override
         public boolean ready() {
-            return renderer != null && renderer.ready();
+            return renderer != null && renderer.ready()
+                    && (iris || heldTicks >= MAX_TERRAIN_HOLD_TICKS || !KcVoxyFar.awaitingCommands(startedAt));
         }
 
         @Override

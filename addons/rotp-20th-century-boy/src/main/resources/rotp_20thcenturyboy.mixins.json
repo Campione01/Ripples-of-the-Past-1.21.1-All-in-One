@@ -3,6 +3,7 @@
   "minVersion": "0.8",
   "package": "rotp.addons.twentiethcenturyboy.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["AnchorMixin", "BodyMixin", "MovementPacketMixin", "PlayerStasisMixin", "RotationNailMixin"],
+  "mixins": ["AnchorMixin", "BodyMixin", "MovementPacketMixin", "PlayerStasisMixin", "RotationHoleMixin",
+      "RotationNailMixin"],
   "injectors": { "defaultRequire": 1 }
 }

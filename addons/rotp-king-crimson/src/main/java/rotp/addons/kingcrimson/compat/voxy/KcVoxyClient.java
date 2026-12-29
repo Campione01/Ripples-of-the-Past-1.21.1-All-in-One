@@ -2,7 +2,7 @@ package rotp.addons.kingcrimson.compat.voxy;
 
 import net.neoforged.neoforge.common.NeoForge;
 
-/** Client only. Without Voxy, Sodium and Iris nothing of the Voxy support runs. */
+/** Client only. Voxy and Sodium suffice when no shader pack is in use. */
 public final class KcVoxyClient {
     private KcVoxyClient() {}
 

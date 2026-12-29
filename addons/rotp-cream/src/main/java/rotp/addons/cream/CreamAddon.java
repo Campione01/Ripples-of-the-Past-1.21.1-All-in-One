@@ -46,6 +46,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.attachment.AttachmentType;
@@ -56,6 +57,7 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 @Mod(CreamAddon.MOD_ID)
 public final class CreamAddon {
     public static final String MOD_ID = "rotp_cream";
+    static final String TUSK_ID = "rotp_t";
     public static final int REQUIRED_CORE_ABI = 1;
 
     public static final String CREAM_PUNCH_NAME = "cream_punch";
@@ -375,6 +377,9 @@ public final class CreamAddon {
                 ModConfig.Type.COMMON, CreamConfig.SPEC);
         LivingHandUseBlockers.registerItemUse(id("void"),
                 (entity, hand) -> entity instanceof Player player && CreamGameEvents.isInteractionRestricted(player));
+        if (ModList.get().isLoaded(TUSK_ID)) {
+            CreamSpin.register();
+        }
     }
 
     public static ResourceLocation id(String path) {

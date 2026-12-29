@@ -39,13 +39,13 @@ public final class KingCrimsonShatterEntryGameTests {
         helper.assertTrue(KingCrimsonShatterEntry.waitTicks(true) == 0 && KingCrimsonShatterEntry.firstTick(true, 1) == end,
                 "A settled erase must run from the end of the breaking on its first built tick");
         // the eraser's client as the sync payload leaves it: mode TIME_ERASE (1), kind ACTIVE (0)
-        KingCrimsonTemporalState swift = new KingCrimsonTemporalState();
+        KingCrimsonTemporalState swift = new KingCrimsonTemporalState(true);
         swift.applyClientSnapshot(1, 100L, 300L, false, 0, true, 7L);
-        KingCrimsonTemporalState full = new KingCrimsonTemporalState();
+        KingCrimsonTemporalState full = new KingCrimsonTemporalState(true);
         full.applyClientSnapshot(1, 100L, 300L, false, 0, false, 6L);
-        KingCrimsonTemporalState passive = new KingCrimsonTemporalState();
+        KingCrimsonTemporalState passive = new KingCrimsonTemporalState(true);
         passive.applyClientSnapshot(1, 100L, 300L, false, 1, false, 8L);
-        KingCrimsonTemporalState skip = new KingCrimsonTemporalState();
+        KingCrimsonTemporalState skip = new KingCrimsonTemporalState(true);
         skip.applyClientSnapshot(2, 100L, 300L, false, 0, true, 9L);
         helper.assertTrue(KingCrimsonShatterEntry.settled(swift) && !KingCrimsonShatterEntry.settled(full)
                         && KingCrimsonShatterEntry.settled(passive) && !KingCrimsonShatterEntry.settled(skip),

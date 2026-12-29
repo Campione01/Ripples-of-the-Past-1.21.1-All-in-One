@@ -38,8 +38,12 @@ final class EnergyRedirection {
             user.invulnerableTime = 0;
             event.setInvulnerabilityTicks(0);
         }
-        if (!defending(user) || source.is(PIERCING)
-                || infiniteNail(source.getDirectEntity())) {
+        if (!defending(user) || source.is(PIERCING)) {
+            return;
+        }
+        if (infiniteNail(source.getDirectEntity())) {
+            // The hit counts, or its rotation would not be put on; it only does no harm.
+            event.setAmount(0);
             return;
         }
         event.setCanceled(true);
@@ -49,7 +53,8 @@ final class EnergyRedirection {
     }
 
     static boolean infiniteNail(Entity entity) {
-        return entity instanceof RotationNail nail && nail.isInfiniteNail() && nail.getAct() == 3;
+        return entity instanceof RotationNail nail && nail.isInfiniteNail() && nail.getAct() == 3
+                || entity instanceof RotationHole hole && hole.isInfiniteHole();
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)

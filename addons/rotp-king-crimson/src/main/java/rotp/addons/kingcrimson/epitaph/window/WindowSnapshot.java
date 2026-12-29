@@ -24,6 +24,7 @@ import rotp.core.api.entity.EntityStateRestore;
 import rotp.core.api.history.EntityCopy;
 import rotp.core.api.history.ProofItems;
 import rotp.core.api.history.StandHands;
+import rotp.core.core.EventHandler;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.image.StandProofHistory;
 
@@ -122,6 +123,8 @@ public final class WindowSnapshot {
         if (entity instanceof ServerPlayer player) {
             restoreLoose(player, proofItems, over);
             restoreCooldowns(player.getCooldowns(), player);
+            // The powers came back with his data, and his client keeps copies of them, as after a respawn.
+            EventHandler.syncAttachedData(player);
             player.inventoryMenu.broadcastFullState();
         }
         return over;

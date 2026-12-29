@@ -164,6 +164,9 @@ public final class D4CCompanions {
         if (!(event.getEntity() instanceof LivingEntity pet) || !(pet.level() instanceof ServerLevel)
                 || !pet.isAlive() || pet instanceof Player) return;
         boolean scanDue = pet.tickCount % D4CCorpseEvents.SCAN_INTERVAL_TICKS == 0;
+        // No event tells of what goes into a pack.
+        if (scanDue && pet instanceof InventoryCarrier carrier
+                && carrier.getInventory().hasAnyMatching(D4CSaintCorpse::isCorpse)) D4CCorpseEvents.ask(pet);
         if (isCompanion(pet)) {
             if (scanDue) scan(pet);
         } else if (!scanDue || !pet.hasData(D4CSaintCorpse.ABSORBED)
@@ -173,11 +176,14 @@ public final class D4CCompanions {
         D4CCorpseService.tickCompanion(pet);
     }
 
+    // Every way into a creature's hands or onto its body ends here, at its next tick: found, given, dispensed, put there by a
+    // mod, or in them when it turned or was loaded.
     @SubscribeEvent
     static void equipmentChanged(LivingEquipmentChangeEvent event) {
         LivingEntity npc = event.getEntity();
         if (npc.level() instanceof ServerLevel && !(npc instanceof Player) && npc.isAlive()
                 && (D4CSaintCorpse.isCorpse(event.getFrom()) || D4CSaintCorpse.isCorpse(event.getTo()))) {
+            D4CCorpseEvents.ask(npc);
             D4CCorpseService.tickCompanion(npc);
         }
     }

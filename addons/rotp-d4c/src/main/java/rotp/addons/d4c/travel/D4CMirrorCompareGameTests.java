@@ -2,14 +2,21 @@ package rotp.addons.d4c.travel;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 import rotp.addons.d4c.D4CAddon;
+import rotp.addons.d4c.D4CCorpseRegistry;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -17,6 +24,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -110,6 +119,68 @@ public final class D4CMirrorCompareGameTests {
             copy.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
         }
         helper.succeed();
+    }
+
+    // what a player stored over there goes with the chest, but not an original part of the Corpse
+    @GameTest(template = "empty", batch = "d4cMirrorCorpse", timeoutTicks = 400)
+    public static void aPartInAChestWrittenOverIsLaidDown(GameTestHelper helper) {
+        writeOverAChest(helper, part -> part);
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "d4cMirrorBoxedCorpse", timeoutTicks = 400)
+    public static void aPartInABoxInAChestWrittenOverIsLaidDownAlone(GameTestHelper helper) {
+        writeOverAChest(helper, D4CMirrorCompareGameTests::boxed);
+        writeOverAChest(helper, D4CMirrorCompareGameTests::bundled);
+        writeOverAChest(helper, part -> boxed(bundled(part)));
+        helper.succeed();
+    }
+
+    private static ItemStack boxed(ItemStack stack) {
+        ItemStack box = new ItemStack(Items.SHULKER_BOX);
+        box.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.STICK), stack)));
+        return box;
+    }
+
+    private static ItemStack bundled(ItemStack stack) {
+        ItemStack bundle = new ItemStack(Items.BUNDLE);
+        bundle.set(DataComponents.BUNDLE_CONTENTS, new BundleContents(List.of(stack, new ItemStack(Items.STICK))));
+        return bundle;
+    }
+
+    private static void writeOverAChest(GameTestHelper helper, UnaryOperator<ItemStack> packed) {
+        ServerLevel end = end(helper);
+        ServerLevel copy = copy(helper);
+        load(end, copy, FEET);
+        BlockPos at = FEET.offset(5, 30, 5);
+        var legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+        List<ItemEntity> joined = new ArrayList<>();
+        Consumer<EntityJoinLevelEvent> listener = event -> {
+            if (event.getLevel() == copy && event.getEntity() instanceof ItemEntity item) joined.add(item);
+        };
+        var registry = D4CCorpseRegistry.get(helper.getLevel().getServer());
+        registry.release(legs);
+        NeoForge.EVENT_BUS.addListener(EntityJoinLevelEvent.class, listener);
+        try (var scope = D4CCorpseRegistry.enforceForGameTest()) {
+            end.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+            copy.addFreshEntity(new ItemEntity(copy, at.getX(), at.getY(), at.getZ(), new ItemStack(legs)));
+            ItemEntity first = joined.getFirst();
+            ItemStack part = first.getItem();
+            first.discard();
+            copy.setBlockAndUpdate(at, Blocks.CHEST.defaultBlockState());
+            ((ChestBlockEntity) copy.getBlockEntity(at)).setItem(0, packed.apply(part));
+            ((ChestBlockEntity) copy.getBlockEntity(at)).setItem(1, new ItemStack(Items.STICK));
+            D4CParallelTerrainMirror.copy(end, copy, FEET);
+            helper.assertTrue(copy.getBlockState(at).isAir() && joined.size() == 2 && joined.get(1).getItem().is(legs)
+                            && registry.entry(legs) != null,
+                    "The part went with the chest it was in: " + joined);
+        }
+        finally {
+            NeoForge.EVENT_BUS.unregister(listener);
+            joined.forEach(ItemEntity::discard);
+            copy.setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+            registry.release(legs);
+        }
     }
 
     // a build past the crossing's budget: the arrival's 3x3 is copied at the crossing, the rest over the next ticks

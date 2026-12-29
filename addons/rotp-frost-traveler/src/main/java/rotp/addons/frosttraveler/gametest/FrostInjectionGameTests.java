@@ -357,7 +357,8 @@ public final class FrostInjectionGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", templateNamespace = "frost_injection", required = true, timeoutTicks = 40)
+    // Alone: the range reaches into the fields beside this one.
+    @GameTest(template = "empty", templateNamespace = "frost_injection", batch = "frost_nullification", required = true, timeoutTicks = 40)
     public static void frostRangeNullificationPreservesOwnedAndOrdinaryLayers(GameTestHelper helper) {
         try (Fixture attacker = new Fixture(helper); Fixture caster = new Fixture(helper)) {
             Cow target = attacker.target;

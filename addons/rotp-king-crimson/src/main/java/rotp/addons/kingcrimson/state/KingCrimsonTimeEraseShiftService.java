@@ -267,6 +267,11 @@ public final class KingCrimsonTimeEraseShiftService {
             for (Shift shift : shifts.values()) {
                 shift.land(level, eraser);
             }
+            letGo(eraser);
+        }
+
+        /** The images are gone, and everybody stays where he is. */
+        void letGo(LivingEntity eraser) {
             shifts.clear();
             if (toldSomething && eraser instanceof ServerPlayer player && player.connection != null
                     && !player.hasDisconnected()) {
@@ -325,17 +330,21 @@ public final class KingCrimsonTimeEraseShiftService {
             Vec3 position = body.position();
             Vec3 step = position.subtract(lastPosition);
             Vec3 offset = seen().subtract(lastPosition);
-            lastPosition = position;
-            double maxStep = KingCrimsonPhase5Spec.TIME_ERASE_SHIFT_MAX_STEP;
             // A teleport, a pearl or a leap is no move of his own, nor is what he did while the erase stood still: the
             // image goes with him as it is. Time stopped for him adds nothing either.
-            boolean carried = step.lengthSqr() > maxStep * maxStep || !counts;
+            boolean carried = hasLeapt() || !counts;
+            lastPosition = position;
             boolean moved = !carried && !TimeStopState.shouldFreezeOnServer(body);
             lastStep = moved ? step : Vec3.ZERO;
             if (moved) {
                 offset = offset.add(step.scale(perMove));
             }
             place(level, position, offset, carried);
+        }
+
+        private boolean hasLeapt() {
+            double maxStep = KingCrimsonPhase5Spec.TIME_ERASE_SHIFT_MAX_STEP;
+            return body.position().distanceToSqr(lastPosition) > maxStep * maxStep;
         }
 
         /** He is taken to have gone on as he last moved, for so many shares of a move more. */
@@ -403,7 +412,8 @@ public final class KingCrimsonTimeEraseShiftService {
         }
 
         private void land(ServerLevel level, LivingEntity eraser) {
-            if (isGone(level) || isCarriedOnly() || isHeld(body)) {
+            // One who is somewhere else since his last tick, as a rewind puts him, is not thrown back to where he was seen.
+            if (isGone(level) || isCarriedOnly() || isHeld(body) || hasLeapt()) {
                 return;
             }
             // A witness who keeps his place (Gold Experience Requiem's holder) was seen shifted and is not moved.

@@ -21,4 +21,12 @@ abstract class CorpseMandomMixin {
     private static CompoundTag d4c$keepEffects(Entity entity, CompoundTag sample) {
         return entity instanceof LivingEntity living ? D4CLoveTrainManga.effectsWithLoan(living, sample) : sample;
     }
+
+    // An older Mandom has no such step before the restore.
+    @ModifyArg(method = "endLaterEffects", index = 1, require = 0, at = @At(value = "INVOKE",
+            target = "Lrotp/addons/mandom/state/MandomEntityRestore;endEffectsBeyond("
+                    + "Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/nbt/CompoundTag;)V"))
+    private static CompoundTag d4c$keepTrain(LivingEntity player, CompoundTag sample) {
+        return D4CLoveTrainManga.effectsWithLoan(player, sample);
+    }
 }

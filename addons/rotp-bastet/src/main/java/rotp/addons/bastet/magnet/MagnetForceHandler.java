@@ -113,6 +113,7 @@ public final class MagnetForceHandler {
     public static void clearCaches() {
         IRON_ITEM_CACHE.clear();
         cachedRecipes = null;
+        HeldItems.clear();
     }
 
     /**
@@ -340,6 +341,7 @@ public final class MagnetForceHandler {
             if (!owner.equals(entityId)) {
                 continue;
             }
+            HeldItems.drawn(item);
             item.setNoGravity(true);
             item.lifespan = Integer.MAX_VALUE;
             item.setPickUpDelay(Integer.MAX_VALUE);

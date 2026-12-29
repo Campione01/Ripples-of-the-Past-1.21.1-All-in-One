@@ -14,6 +14,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
+import rotp.core.api.world.FinishedChunks;
 
 public final class TwohRaycast {
     public static final int POSITION_RANGE = 128;
@@ -56,12 +57,12 @@ public final class TwohRaycast {
     private record LoadedBlocks(Level level) implements BlockGetter {
         @Override
         public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
-            return level.hasChunkAt(pos) ? level.getBlockEntity(pos) : null;
+            return FinishedChunks.isReady(level, pos) ? level.getBlockEntity(pos) : null;
         }
 
         @Override
         public BlockState getBlockState(BlockPos pos) {
-            return level.hasChunkAt(pos) ? level.getBlockState(pos) : Blocks.AIR.defaultBlockState();
+            return FinishedChunks.isReady(level, pos) ? level.getBlockState(pos) : Blocks.AIR.defaultBlockState();
         }
 
         @Override

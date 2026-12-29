@@ -3,6 +3,7 @@ package rotp.addons.survivor.event;
 import java.util.List;
 
 import rotp.addons.survivor.SurvivorAddon;
+import rotp.addons.survivor.SurvivorUsers;
 import rotp.addons.survivor.util.AngerHelper;
 import rotp.addons.survivor.util.WetHelper;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -34,7 +35,7 @@ public final class PlayerAttackHandler {
             return;
         }
         double survivorRange = player.level().isRaining() ? RAIN_SURVIVOR_RANGE : BASE_SURVIVOR_RANGE;
-        boolean nearSurvivor = !SurvivorAddon.usersInRange(Player.class, player, survivorRange).isEmpty();
+        boolean nearSurvivor = !SurvivorUsers.inRange(Player.class, player, survivorRange).isEmpty();
         if (!nearSurvivor) {
             return;
         }

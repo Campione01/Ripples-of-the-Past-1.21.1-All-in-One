@@ -6,9 +6,11 @@ import rotp.addons.twoh.client.diary.DiaryVoice;
 import rotp.addons.twoh.client.fx.AscensionFx;
 import rotp.addons.twoh.client.hud.SoulHud;
 import rotp.addons.twoh.client.marks.TouchMarkRenderer;
+import rotp.addons.twoh.client.overwrite.OwCells;
 import rotp.addons.twoh.client.overwrite.OwHud;
 import rotp.addons.twoh.client.overwrite.OwInput;
 import rotp.addons.twoh.client.overwrite.OwRequests;
+import rotp.addons.twoh.client.overwrite.OwRows;
 import rotp.addons.twoh.client.overwrite.OwState;
 import rotp.addons.twoh.client.overwrite.PositionEchoes;
 import rotp.addons.twoh.client.overwrite.fx.OwFx;
@@ -20,7 +22,9 @@ import rotp.addons.twoh.net.PositionEchoPayloads;
 import rotp.addons.twoh.net.ProjectileReleasePayloads;
 import rotp.addons.twoh.net.TimeFlowAimPayloads;
 import rotp.addons.twoh.net.TwohClientHooks;
+import rotp.addons.twoh.overwrite.OverwriteAvailability;
 import rotp.core.api.client.animation.AddonPlayerAnimations;
+import rotp.core.api.client.animation.AddonStandAnimations;
 import rotp.core.api.sinner.SinnerSoulLedger;
 import rotp.core.client.ui.marker.MarkerRenderer;
 import rotp.core.util.mod.LogOnce;
@@ -40,6 +44,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.sound.PlaySoundEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 /**
  * The add-on's client: installs the payload hooks, the diary's item property, the soul HUD, the touch marks and the
@@ -66,6 +71,8 @@ public final class TwohClient {
         rotp.addons.twoh.realm.RealmReach.clientArena = rotp.addons.twoh.client.realm.HeavenRealmState::unboundArena;
         event.enqueueWork(() -> {
             AddonPlayerAnimations.register(TheWorldOverHeavenAddon.id("ascension"), AscensionFx::userAnimation);
+            // after the cast poses: the new Stand may flare up as Peerless in Heaven at once
+            AddonStandAnimations.register(TheWorldOverHeavenAddon.id("awakening"), -1, AscensionFx::standAnimation);
             BuiltInRegistries.ITEM.getOptional(DIARY).ifPresent(diary -> ItemProperties.register(diary,
                     SOULS_PROPERTY, (stack, level, entity, seed) -> SinnerSoulLedger.effective(stack) > 0 ? 1F : 0F));
             MarkerRenderer.registerMarkerRenderer(new TouchMarkRenderer(Minecraft.getInstance()));
@@ -110,6 +117,15 @@ public final class TwohClient {
             TwohClientState.dropMarks();
             OwState.changedDimension();
         }
+        AscensionFx.reset();
+    }
+
+    /** An ascension goes by the numbers of entities in this level. */
+    @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel().isClientSide()) {
+            AscensionFx.reset();
+        }
     }
 
     @SubscribeEvent
@@ -129,6 +145,10 @@ public final class TwohClient {
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         TwohClientState.reset();
         OwState.reset();
+        OwRows.clear();
+        OwRows.rules(OverwriteAvailability.Rules.DEFAULT);
+        OwCells.reset();
+        TwohClientHooksImpl.reset();
         rotp.addons.twoh.client.overwrite.RacePageState.reset();
         DiaryVoice.reset();
         DiaryOpener.reset();

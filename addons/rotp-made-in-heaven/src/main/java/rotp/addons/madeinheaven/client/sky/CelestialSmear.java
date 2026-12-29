@@ -48,12 +48,15 @@ import rotp.addons.madeinheaven.client.cinematic.CriticalPointClient;
 import rotp.addons.madeinheaven.client.cinematic.GpuPassTimer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceProvider;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
@@ -66,6 +69,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
  * the pack's own picture. A pack that draws a sun of its own has only one a frame, in one place: the colour of that one is noted while it
  * still goes round (SunLook), the sky's depth is copied before the pack's composites, and the trail is laid into the finished picture
  * where the sky shows, along the pack's sun path; the pack's sun, which rests by then (SunRest), is smaller than the ring's white core.
+ * Over a mod's own sky only the round trail is added, with or without a pack, and never vanilla's pictures: that sky has its own sun.
  */
 @OnlyIn(Dist.CLIENT)
 public final class CelestialSmear {
@@ -128,17 +132,35 @@ public final class CelestialSmear {
     static void drawSky(Matrix4fc view, Matrix4fc projection, float clear) {
         TIMER.begin();
         try {
-            draw(view, projection, 0, 0, 0, 0.0F, 0, clear);
+            draw(view, projection, 0, 0, 0, 0.0F, 0, clear, true);
         }
         finally {
             TIMER.end();
         }
     }
 
-    /** At AFTER_SKY under a shader pack that draws its own sun: whether the frame is for its trail, or for a look at it. */
+    /** At AFTER_SKY without shaders: the round trail over the finished sky of a mod, before the world is drawn. */
+    static void addRing(RenderLevelStageEvent event, ClientLevel level) {
+        if (CosmosPackRouter.general() != CosmosPackRoute.NO_SHADERS || program == null || !addsRing(level)) {
+            return;
+        }
+        float clear = 1.0F - level.getRainLevel(event.getPartialTick().getGameTimeDeltaPartialTick(false));
+        TIMER.begin();
+        try {
+            draw(event.getModelViewMatrix(), event.getProjectionMatrix(), 0, 0, 0, 0.0F, 0, clear, false);
+        }
+        finally {
+            TIMER.end();
+        }
+    }
+
+    /**
+     * At AFTER_SKY under a shader pack: whether the frame is for the trail over the finished picture, or for a look at the pack's own sun.
+     * SunRing only stands in for the sun of vanilla's overworld sky, so over a mod's sky the trail always comes this way.
+     */
     static void afterSky(ClientLevel level) {
         wanted = CosmosPackRouter.general() != CosmosPackRoute.NO_SHADERS && !faulted && program != null
-                && shows(level) && !SunRing.isInThePack() && CosmosDepthMask.supported();
+                && (shows(level) && !SunRing.isInThePack() || addsRing(level)) && CosmosDepthMask.supported();
     }
 
     /** At AFTER_LEVEL, over the final image of a pack that draws its own sun: a look at that one, then its trail where the sky shows. */
@@ -147,7 +169,11 @@ public final class CelestialSmear {
         wanted = false;
         captured = false;
         ClientLevel level = Minecraft.getInstance().level;
-        if (!paint || level == null || SKY.copy() == 0 || !shows(level)) {
+        if (!paint || level == null || SKY.copy() == 0) {
+            return;
+        }
+        boolean isOverworlds = shows(level);
+        if (!isOverworlds && !addsRing(level)) {
             return;
         }
         float clear = 1.0F - level.getRainLevel(event.getPartialTick().getGameTimeDeltaPartialTick(false));
@@ -155,7 +181,9 @@ public final class CelestialSmear {
         double angle = SkyClock.presentedTimeOfDay() * Math.PI * 2.0D;
         double tilt = Math.toRadians(pathRotation());
         PACK_SUN.set((float) -Math.sin(angle), (float) (Math.cos(angle) * Math.cos(tilt)), (float) (-Math.cos(angle) * Math.sin(tilt)));
-        boolean looks = lookProgram != null && SkyClock.standing() == 0.0F && clear == 1.0F && SunLook.isInView(VIEW_PROJECTION, PACK_SUN);
+        // a mod's sun would go into the notes the overworld's trail takes its colour from
+        boolean looks = isOverworlds && lookProgram != null && SkyClock.standing() == 0.0F && clear == 1.0F
+                && SunLook.isInView(VIEW_PROJECTION, PACK_SUN);
         boolean trails = SkyClock.roundness() > 0.0F && clear > 0.0F;
         if (!looks && !trails) {
             return;
@@ -171,7 +199,7 @@ public final class CelestialSmear {
             int backdrop = BACKDROP.capture();
             if (trails) {
                 draw(event.getModelViewMatrix(), event.getProjectionMatrix(), SKY.copy(), SKY.width(), SKY.height(),
-                        pathRotation(), backdrop, clear);
+                        pathRotation(), backdrop, clear, false);
             }
             // for the next frame: before the trail, the whole of it would wait for these few pixels
             if (lookProgram != null && backdrop != 0) {
@@ -183,12 +211,31 @@ public final class CelestialSmear {
         }
     }
 
-    // The acceleration's time runs here, under vanilla's overworld sky and no sky drawn in its place. A pack's
-    // blindness or lava fog leaves the depth of the sky, so the camera is asked as the sky renderer asks it.
+    /** The acceleration's time runs here, under vanilla's overworld sky and no sky drawn in its place. */
     static boolean shows(ClientLevel level) {
-        return SkyClock.running(level) && AccelerationSkyRenderer.vanillaSky(level) && !CriticalPointClient.hidesWorld()
-                && !ClientSkyRenderers.suppressesClouds(level)
-                && !AccelerationSkyRenderer.skyHidden(Minecraft.getInstance().gameRenderer.getMainCamera());
+        return SkyClock.running(level) && way(level) == AccelerationSkyRules.SkyWay.IN_PLACE;
+    }
+
+    // It runs under a mod's own sky, and the trail begins to be round: before that a second sun would stand beside the mod's.
+    private static boolean addsRing(ClientLevel level) {
+        return SkyClock.running(level) && SkyClock.roundness() > 0.0F && way(level) == AccelerationSkyRules.SkyWay.RING_ADDED
+                && !isInFog(level);
+    }
+
+    // Where the dimension's own thick fog or a boss's stands, LevelRenderer draws no sky; it asks with the camera's x and y.
+    private static boolean isInFog(ClientLevel level) {
+        Minecraft minecraft = Minecraft.getInstance();
+        Vec3 camera = minecraft.gameRenderer.getMainCamera().getPosition();
+        return level.effects().isFoggyAt(Mth.floor(camera.x), Mth.floor(camera.y))
+                || minecraft.gui.getBossOverlay().shouldCreateWorldFog();
+    }
+
+    // A pack's blindness or lava fog leaves the depth of the sky, so the camera is asked as the sky renderer asks it.
+    private static AccelerationSkyRules.SkyWay way(ClientLevel level) {
+        return AccelerationSkyRules.skyWay(AccelerationSkyRenderer.vanillaSky(level),
+                level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL,
+                CriticalPointClient.hidesWorld() || ClientSkyRenderers.suppressesClouds(level)
+                        || AccelerationSkyRenderer.skyHidden(Minecraft.getInstance().gameRenderer.getMainCamera()));
     }
 
     // The core's pre-composite hook: a copy of the depth, which says where only sky is.
@@ -230,9 +277,12 @@ public final class CelestialSmear {
         }
     }
 
-    /** @param backdrop a copy of the finished picture of a pack that draws its own sun, whose trail is laid into it; else 0, and it is added */
+    /**
+     * @param backdrop    a copy of the finished picture under a shader pack, into which the trail is laid; else 0, and it is added
+     * @param hasPictures vanilla's sun and moon are drawn too as far as they are not the round trail yet: the sky has no others
+     */
     private static void draw(Matrix4fc view, Matrix4fc projection, int mask, int maskWidth, int maskHeight,
-            float pathDegrees, int backdrop, float light) {
+            float pathDegrees, int backdrop, float light, boolean hasPictures) {
         ShaderInstance shader = program;
         if (shader == null || !(light > 0.0F)) {
             return;
@@ -252,6 +302,7 @@ public final class CelestialSmear {
             shader.safeGetUniform("MaskSize").set((float) maskWidth, (float) maskHeight);
             shader.safeGetUniform("UseMask").set(mask != 0 ? 1 : 0);
             shader.safeGetUniform("UseBackdrop").set(backdrop != 0 ? 1 : 0);
+            shader.safeGetUniform("UsePictures").set(hasPictures ? 1 : 0);
             shader.safeGetUniform("MarkerA").set(SKY_BITS);
             shader.safeGetUniform("MarkerB").set(SKY_BITS);
             shader.safeGetUniform("PathE1").set(-1.0F, 0.0F, 0.0F);

@@ -1,0 +1,19 @@
+{
+  "replace": false,
+  "values": [
+    "#c:gems/emerald",
+    "#c:gems/diamond",
+    "#c:ingots/gold",
+    "#c:ingots/netherite",
+    "#c:nuggets/gold",
+    "#c:raw_materials/gold",
+    "#c:storage_blocks/emerald",
+    "#c:storage_blocks/diamond",
+    "#c:storage_blocks/gold",
+    "#c:storage_blocks/raw_gold",
+    "#c:storage_blocks/netherite",
+    "minecraft:netherite_scrap",
+    "minecraft:ancient_debris",
+    "minecraft:nether_star"
+  ]
+}

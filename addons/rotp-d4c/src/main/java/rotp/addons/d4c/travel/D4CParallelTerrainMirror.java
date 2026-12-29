@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.addons.d4c.D4CCorpseStorage;
 import rotp.addons.d4c.block.D4CPortalBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -450,6 +451,7 @@ public final class D4CParallelTerrainMirror {
             copy.lightChanged(chunk, pos, old, state);
         }
         if (old.hasBlockEntity()) {
+            D4CCorpseStorage.layDown(level, pos.immutable());
             chunk.removeBlockEntity(pos.immutable());
         }
         // a fresh block entity, as 1.16 setBlockState made; contents

@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -46,6 +47,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.stats.Stats;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -60,6 +62,7 @@ import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -70,8 +73,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -1593,6 +1598,48 @@ public final class WhitesnakeStaminaGameTests {
         } finally {
             clearCorpse(user);
             disconnect(caster);
+        }
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_kill_disc_stand_totem")
+    public static void aKillDiscOnTheStandKillsAUserWithATotem(GameTestHelper helper) throws ReflectiveOperationException {
+        Recorder user = player(helper, "ws-disc-totem");
+        unprotect(user);
+        user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        theDiscOnTheStandKills(helper, user);
+        helper.assertTrue(user.getStats().getValue(Stats.ITEM_USED.get(Items.TOTEM_OF_UNDYING)) == 1,
+                "setup: the totem never came between");
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_kill_disc_stand_protected")
+    public static void aKillDiscOnTheStandKillsAUserWhoHasJustJoined(GameTestHelper helper) {
+        Recorder user = player(helper, "ws-disc-joined");
+        helper.assertTrue(!user.hurt(user.damageSources().generic(), 1.0F), "setup: nothing protects the user who has just joined");
+        theDiscOnTheStandKills(helper, user);
+        helper.succeed();
+    }
+
+    private static void theDiscOnTheStandKills(GameTestHelper helper, Recorder user) {
+        List<Boolean> cancelled = new ArrayList<>();
+        Consumer<LivingDeathEvent> deaths = event -> {
+            if (event.getEntity() == user) {
+                cancelled.add(event.isCanceled());
+            }
+        };
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, true, LivingDeathEvent.class, deaths);
+        try {
+            StandEntity stand = summon(helper, user);
+            DiscItem.applyEffectTo(stand, DiscItem.createEffect(DiscEffectData.INSTANT_KILL, 0, 0));
+            helper.assertTrue(user.isDeadOrDying() && cancelled.equals(List.of(false)),
+                    "the user did not die one proper death: health " + user.getHealth() + ", deaths cancelled " + cancelled);
+        } finally {
+            NeoForge.EVENT_BUS.unregister(deaths);
+            for (ItemEntity disc : discsAround(user)) {
+                StandDiscItem.takePutOut(user, disc.getItem());
+            }
+            StandPower.get(user).setStand(null);
+            clearCorpse(user);
         }
     }
 

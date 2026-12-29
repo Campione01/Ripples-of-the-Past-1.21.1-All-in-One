@@ -104,6 +104,11 @@ final class D4CWholeCorpse implements SaintCorpseHolders.Corpse {
         back.put(Player.PERSISTED_NBT_TAG, persisted);
     }
 
+    /** A creature that turns into another kind was saved when it was. */
+    static void carrySavedAt(LivingEntity from, LivingEntity into) {
+        keep(into.getPersistentData(), from.getPersistentData());
+    }
+
     private static void keep(CompoundTag back, CompoundTag now) {
         if (now.contains(SAVED_AT)) back.put(SAVED_AT, now.get(SAVED_AT).copy());
     }

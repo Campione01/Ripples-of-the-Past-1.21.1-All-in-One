@@ -59,7 +59,7 @@ public final class MandomEffectGameTests {
 
     @GameTest(template = "empty", templateNamespace = "rotp_mandom",
             batch = "mandom_m7_blocked_removal", timeoutTicks = 180)
-    public static void blockedOrdinaryRemovalRollsBackEffectsAndAttributes(GameTestHelper helper) {
+    public static void anEffectThatRefusesToGoStaysAndTheRestGoesBack(GameTestHelper helper) {
         runCase(helper, true, true, Failure.REMOVE);
     }
 
@@ -248,15 +248,18 @@ public final class MandomEffectGameTests {
                 helper.assertTrue(rejected[0] == 0 && !target.hasEffect(MobEffects.DAMAGE_RESISTANCE),
                         "Rewind applied historical harmful effects before removing the current-only blocker");
             }
-            if (failure == Failure.NONE || failure == Failure.CURRENT_EFFECT_VETO) {
+            if (failure != Failure.REPLACE) {
                 helper.assertTrue(result == MandomRewindService.Result.SUCCESS,
-                        "A protected passive rejected rewind: " + result);
+                        "An effect that stays rejected the whole rewind: " + result);
                 historical.assertOrdinary(helper, target);
                 Tag expectedPassive = differing ? inverse.nightVision() : historical.nightVision();
                 assertEffect(helper, target, MobEffects.NIGHT_VISION, expectedPassive,
                         "Kept passive did not follow donor no-change merge semantics");
-                helper.assertTrue(!target.hasEffect(MobEffects.CONFUSION),
-                        "A removable non-historical ordinary effect survived rewind");
+                if (failure == Failure.REMOVE) {
+                    helper.assertTrue(rejected[0] > 0, "setup: nothing refused its removal");
+                }
+                assertEffect(helper, target, MobEffects.CONFUSION, failure == Failure.REMOVE ? inverseExtra : null,
+                        "An effect got since must go, and one that refuses to go must stay as it is");
                 helper.assertTrue(speedAdded[0] == 1 && absorptionAdded[0] == 1
                                 && healthBoostAdded[0] == 1 && healthBoostAdded[1] == 0
                                 && healthBoostAdded[2] == 0,
@@ -269,15 +272,12 @@ public final class MandomEffectGameTests {
                 assertEffect(helper, target, MobEffects.NIGHT_VISION, inverse.nightVision(),
                         "Rollback changed the original protected passive");
                 assertEffect(helper, target, MobEffects.CONFUSION, inverseExtra,
-                        "Rollback lost the original ordinary effect that blocked removal");
-                if (failure == Failure.REPLACE) {
-                    helper.assertTrue(speedAdded[0] == 0,
-                            "A denied ordinary replacement incorrectly published an Added notification");
-                }
+                        "Rollback lost an ordinary effect got since");
+                helper.assertTrue(speedAdded[0] == 0,
+                        "A denied ordinary replacement incorrectly published an Added notification");
                 helper.assertTrue(healthBoostAdded[2] == 0
                                 && healthBoostAdded[0] == healthBoostAdded[1]
-                                && healthBoostAdded[0] <= 1
-                                && (failure != Failure.REMOVE || healthBoostAdded[0] == 0),
+                                && healthBoostAdded[0] <= 1,
                         "Health Boost did not publish exactly one notification per applied forward/inverse replacement");
             }
             helper.assertTrue(!MandomRewindService.isApplying(), "Rewind leaked its application guard");

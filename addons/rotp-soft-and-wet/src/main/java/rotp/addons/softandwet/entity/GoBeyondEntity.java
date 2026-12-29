@@ -18,6 +18,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 import rotp.addons.softandwet.SoftAndWetAddon;
 import rotp.addons.softandwet.SoftAndWetConfig;
 import rotp.addons.softandwet.SoftAndWetTargets;
@@ -87,13 +88,17 @@ public final class GoBeyondEntity extends Entity {
         Vec3 velocity = direction.scale(GO_BEYOND_SPEED);
         Vec3 after = before.add(velocity);
         setDeltaMovement(velocity);
-        if (tickCount >= GO_BEYOND_ARM_TICKS) {
-            Entity contact = impact(target, before, after);
+        Entity contact = tickCount >= GO_BEYOND_ARM_TICKS ? impact(target, before, after) : null;
+        if (ModList.get().isLoaded("rotp_t")) {
+            GoBeyondTusk.cross(this, before, after, contact);
             if (contact != null) {
-                hit(level, owner, target, contact, direction);
-                discard();
-                return;
+                GoBeyondTusk.clear(target);
             }
+        }
+        if (contact != null) {
+            hit(level, owner, target, contact, direction);
+            discard();
+            return;
         }
         setPos(after);
         if (tickCount % GO_BEYOND_PARTICLE_INTERVAL == 0) {

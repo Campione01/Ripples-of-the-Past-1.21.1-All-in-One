@@ -10,16 +10,17 @@ import net.minecraft.client.Minecraft;
 import rotp.core.client.cosmos.CosmosDepthMask;
 import rotp.core.client.cosmos.CosmosRenderExtent;
 
-/** The opaque depth of the current Iris terrain pass, never the probe's translucent depth. Render thread only. */
+/** The current Iris terrain pass's combined depth where available, otherwise its opaque depth. Render thread only. */
 public final class KcVoxyDepth {
     private static final KcVoxyShellPass PASS = new KcVoxyShellPass();
     private static Access access;
-    private static int opaque;
+    private static MethodHandle combined;
+    private static int terrainDepth;
 
     private KcVoxyDepth() {}
 
     static void startFrame() {
-        opaque = 0;
+        terrainDepth = 0;
     }
 
     static boolean available() {
@@ -35,7 +36,7 @@ public final class KcVoxyDepth {
         }
     }
 
-    static void opaqueReady(int source) {
+    static void opaqueReady(Object pipeline, int source) {
         if (!KcVoxyStatus.shell()) return;
         var main = Minecraft.getInstance().getMainRenderTarget();
         int depth = main.getDepthTextureId();
@@ -51,16 +52,35 @@ public final class KcVoxyDepth {
             if (!erasing || glGetNamedFramebufferAttachmentParameteri(source, GL_DEPTH_ATTACHMENT,
                     GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) != depth) return;
             // Voxy leaves fb bound here. Its named blit to fbTranslucent does not change the draw binding.
-            opaque = glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
+            int opaque = glGetFramebufferAttachmentParameteri(GL_DRAW_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
                     GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+            // This very pipeline has just copied opaque depth. Water writes into the copy before the shell samples it.
+            terrainDepth = combinedOrOpaque(pipeline, opaque);
         } catch (RuntimeException | LinkageError failure) {
             unavailable("opaque depth", failure);
         }
     }
 
+    private static int combinedOrOpaque(Object pipeline, int opaque) {
+        if (!KcVoxyStatus.combined()) return opaque;
+        try {
+            if (combined == null) {
+                combined = MethodHandles.publicLookup().findVirtual(pipeline.getClass(), "getSableOcclusionDepthTexture",
+                        MethodType.methodType(int.class)).asType(MethodType.methodType(int.class, Object.class));
+            }
+            int texture = (int) combined.invokeExact(pipeline);
+            return texture != 0 ? texture : opaque;
+        } catch (Throwable failure) {
+            if (failure instanceof Error error && !(failure instanceof LinkageError)) throw error;
+            KcVoxyStatus.unavailable(new KcVoxyHostHooks.Problem(KcVoxyHostHooks.COMBINED, KcVoxyHostHooks.PIPELINE,
+                    "getSableOcclusionDepthTexture", "()I", failure.toString()));
+            return opaque;
+        }
+    }
+
     public static boolean beforeShell() {
-        int lod = opaque;
-        opaque = 0;
+        int lod = terrainDepth;
+        terrainDepth = 0;
         // Set by this frame's own Voxy pass alone, so its depth is never one from before the guard stopped it.
         if (lod == 0 || !KcVoxyStatus.shell()) return false;
         var main = Minecraft.getInstance().getMainRenderTarget();
@@ -84,7 +104,7 @@ public final class KcVoxyDepth {
     }
 
     static void close() {
-        opaque = 0;
+        terrainDepth = 0;
         PASS.close();
     }
 

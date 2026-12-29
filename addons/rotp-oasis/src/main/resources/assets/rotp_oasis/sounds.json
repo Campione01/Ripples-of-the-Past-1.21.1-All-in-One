@@ -1,0 +1,69 @@
+{
+  "oasis_summon": {
+    "subtitle": "rotp_oasis.subtitle.summon",
+    "sounds": [{ "name": "minecraft:item.armor.equip_leather", "type": "event", "pitch": 0.7 }]
+  },
+  "oasis_unsummon": {
+    "subtitle": "rotp_oasis.subtitle.unsummon",
+    "sounds": [{ "name": "minecraft:entity.slime.squish", "type": "event", "pitch": 0.7, "volume": 0.7 }]
+  },
+  "oasis_soften": {
+    "subtitle": "rotp_oasis.subtitle.soften",
+    "sounds": [{ "name": "minecraft:block.mud.place", "type": "event", "pitch": 0.7 }]
+  },
+  "oasis_harden": {
+    "subtitle": "rotp_oasis.subtitle.harden",
+    "sounds": [{ "name": "minecraft:block.stone.place", "type": "event", "pitch": 0.6 }]
+  },
+  "oasis_swim": {
+    "subtitle": "rotp_oasis.subtitle.swim",
+    "sounds": [{ "name": "minecraft:block.mud.step", "type": "event", "pitch": 0.6 }]
+  },
+  "oasis_sink": {
+    "subtitle": "rotp_oasis.subtitle.sink",
+    "sounds": [{ "name": "minecraft:entity.slime.squish", "type": "event" }]
+  },
+  "oasis_punch": {
+    "subtitle": "rotp_oasis.subtitle.punch",
+    "sounds": [{ "name": "jojo_ripples:stand_punch_light", "type": "event" }]
+  },
+  "oasis_heavy": {
+    "subtitle": "rotp_oasis.subtitle.heavy",
+    "sounds": [{ "name": "jojo_ripples:stand_punch_heavy", "type": "event" }]
+  },
+  "oasis_elbow": {
+    "subtitle": "rotp_oasis.subtitle.elbow",
+    "sounds": [{ "name": "minecraft:block.slime_block.fall", "type": "event", "pitch": 1.4 }]
+  },
+  "oasis_shock": {
+    "subtitle": "rotp_oasis.subtitle.shock",
+    "sounds": [{ "name": "jojo_ripples:stand_punch_heavy", "type": "event", "pitch": 0.8 }]
+  },
+  "oasis_shock_ground": {
+    "subtitle": "rotp_oasis.subtitle.shock",
+    "sounds": [{ "name": "minecraft:block.mud.break", "type": "event", "pitch": 0.7 }]
+  },
+  "oasis_melt": {
+    "subtitle": "rotp_oasis.subtitle.melt",
+    "sounds": [{ "name": "minecraft:block.lava.pop", "type": "event", "volume": 0.6 }]
+  },
+  "oasis_spit": {
+    "subtitle": "rotp_oasis.subtitle.spit",
+    "sounds": [{ "name": "minecraft:entity.llama.spit", "type": "event" }]
+  },
+  "oasis_stone_hit": {
+    "subtitle": "rotp_oasis.subtitle.stone_hit",
+    "sounds": [{ "name": "minecraft:block.stone.break", "type": "event" }]
+  },
+  "oasis_gulp": {
+    "subtitle": "rotp_oasis.subtitle.gulp",
+    "sounds": [{ "name": "minecraft:entity.generic.eat", "type": "event", "pitch": 0.6 }]
+  },
+  "oasis_spike_land": {
+    "subtitle": "rotp_oasis.subtitle.spike_land",
+    "sounds": [{ "name": "minecraft:block.pointed_dripstone.land", "type": "event" }]
+  },
+  "oasis_no_cry": {
+    "sounds": []
+  }
+}

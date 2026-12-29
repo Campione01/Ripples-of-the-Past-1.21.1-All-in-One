@@ -6,6 +6,7 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import java.util.EnumMap;
 import java.util.Map;
 
+import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -23,10 +24,12 @@ import net.neoforged.fml.ModList;
 import rotp.addons.lonesomeme.compat.mwp.LonesomeMeMwpCompat;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
+import net.neoforged.neoforge.attachment.AttachmentType;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.lonesomeme.arm.ArmInputPayload;
 import rotp.addons.lonesomeme.arm.RopeArmEntity;
 import rotp.addons.lonesomeme.rope.LonesomeRopeEntity;
@@ -109,6 +112,8 @@ public final class LonesomeMeAddon {
         }
     }
 
+    private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS =
+            DeferredRegister.create(NeoForgeRegistries.ATTACHMENT_TYPES, MOD_ID);
     private static final DeferredRegister<EntityType<?>> ENTITIES =
             DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);
     private static final DeferredRegister<EntityCustomEffectType<?>> EFFECTS =
@@ -117,6 +122,13 @@ public final class LonesomeMeAddon {
             DeferredRegister.create(JojoRegistries.ABILITY_TYPES_REG, MOD_ID);
     private static final DeferredRegister<StandType> STANDS =
             DeferredRegister.create(JojoRegistries.DEFAULT_STANDS_REG, MOD_ID);
+
+    /**
+     * The arms of one world, on each side its own: an unsaved attachment, which ends with its world. The arms come and go by
+     * themselves. By identity, as to the game two entities with one id are the same.
+     */
+    public static final DeferredHolder<AttachmentType<?>, AttachmentType<ReferenceLinkedOpenHashSet<RopeArmEntity>>> ARMS =
+            ATTACHMENTS.register("arms", () -> AttachmentType.builder(() -> new ReferenceLinkedOpenHashSet<RopeArmEntity>()).build());
 
     public static final DeferredHolder<EntityType<?>, EntityType<LonesomeRopeEntity>> ROPE =
             ENTITIES.register("lonesome_rope", key -> EntityType.Builder
@@ -150,6 +162,7 @@ public final class LonesomeMeAddon {
                 || !RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_ABILITY_RESOURCE_NAMESPACE_V1)) {
             throw new IllegalStateException("Oh! Lonesome Me needs ROTP addon ABI 1 and namespaced ability resources.");
         }
+        ATTACHMENTS.register(bus);
         ENTITIES.register(bus);
         EFFECTS.register(bus);
         ABILITIES.register(bus);

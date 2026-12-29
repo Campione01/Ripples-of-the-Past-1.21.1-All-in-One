@@ -48,6 +48,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.Tags;
 import net.neoforged.neoforge.network.PacketDistributor;
+import rotp.core.api.world.FinishedChunks;
 
 /**
  * The donor's Corpse Finder ("Guardian Spirit", {@code com.mrlang.rotp_d4c.al.ab} + {@code al.ae}). 1.16 reached it
@@ -258,12 +259,12 @@ public final class D4CCorpseFinderService {
         if (finder.contains(CHEST_X)) {
             BlockPos chest = new BlockPos(finder.getInt(CHEST_X), finder.getInt(CHEST_Y), finder.getInt(CHEST_Z));
             // an unloaded chest is not loaded to look: the target is kept until its chest can be seen
-            return !level.isLoaded(chest)
+            return !FinishedChunks.isReady(level, chest)
                     || level.getBlockEntity(chest) instanceof TrappedChestBlockEntity found && holds(found, part);
         }
         // a Palm placed before the fill was saved: look for the part in its loaded chests
         BlockPos center = targetPos(finder);
-        if (!level.isLoaded(center)) {
+        if (!FinishedChunks.isReady(level, center)) {
             return true;
         }
         for (TrappedChestBlockEntity chest : trappedChestsAround(level, center)) {

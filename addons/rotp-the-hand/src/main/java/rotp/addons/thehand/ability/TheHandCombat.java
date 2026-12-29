@@ -61,6 +61,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.fml.ModList;
 
 public final class TheHandCombat {
     public static final double TELEPORT_RANGE = 12.0D;
@@ -317,6 +318,7 @@ public final class TheHandCombat {
                 || target instanceof Projectile
                 || target instanceof EndCrystal
                 || target instanceof ItemFrame
+                || (ModList.get().isLoaded("rotp_t") && TuskHoles.canErase(target))
                 || isOptionalVaporStand(target);
     }
 

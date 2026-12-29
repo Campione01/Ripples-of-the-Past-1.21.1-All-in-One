@@ -90,8 +90,10 @@ public final class KingCrimsonTimeEraseProjectionService {
     }
 
     public static void finish(ServerPlayer player) {
-        Session session = KingCrimsonAddon.temporalState(player)
-                .takeProjectionSession();
+        close(player, KingCrimsonAddon.temporalState(player).takeProjectionSession());
+    }
+
+    static void close(ServerPlayer player, @Nullable Session session) {
         if (session != null) {
             session.close(player);
         }

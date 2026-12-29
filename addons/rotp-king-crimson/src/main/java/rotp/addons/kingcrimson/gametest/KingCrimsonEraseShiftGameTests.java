@@ -74,6 +74,30 @@ public final class KingCrimsonEraseShiftGameTests {
         }
     }
 
+    // Mandom's rewind puts the players back and then ends, in the same tick, an erase whose user it did not reach.
+    @GameTest(template = "empty", timeoutTicks = 120, batch = "kc_shift_put_elsewhere")
+    public static void aPlayerPutElsewhereAsTheEraseEndsIsNotThrownBackToHisImage(GameTestHelper helper) {
+        Scene scene = new Scene(helper, "kc-shift-put", 24, 12);
+        ServerPlayer walker = scene.other("kc-shift-put-walker", 5.5D, 2.0D, 6.5D);
+        Vec3[] start = new Vec3[1];
+        helper.runAfterDelay(2, () -> scene.fixture.guarded(scene::press));
+        helper.runAfterDelay(BEGUN, () -> scene.fixture.guarded(() -> {
+            scene.assertErasing();
+            start[0] = walker.position();
+        }));
+        scene.walk(walker, WALK_FROM, 40, STEP, 0.0D);
+        helper.runAfterDelay(WALK_FROM + 44, () -> scene.fixture.guarded(() -> {
+            scene.assertErasing();
+            helper.assertTrue(!near(KingCrimsonTimeEraseShiftService.imageOf(scene.eraser, walker), walker.position()),
+                    "Setup: the walker is not seen ahead of himself");
+            walker.setPos(start[0]);
+            scene.fixture.endErase(scene.eraser);
+            helper.assertTrue(near(walker.position(), start[0]),
+                    "He was put back to " + start[0] + ", and the end of the erase threw him to " + walker.position());
+            scene.fixture.succeed();
+        }));
+    }
+
     @GameTest(template = "empty", timeoutTicks = 120, batch = "kc_shift_walk")
     public static void anotherPlayerWhoWalksIsSeenAheadAndIsPutThereWhenTheEraseEnds(GameTestHelper helper) {
         Scene scene = new Scene(helper, "kc-shift-walk", 24, 12);

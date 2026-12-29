@@ -13,6 +13,7 @@ import net.minecraft.world.level.lighting.LightEngine;
 import org.jetbrains.annotations.Nullable;
 import rotp.addons.twoh.TwohRealm;
 import rotp.addons.twoh.worldrules.WorldRuleEnvironment.Weather;
+import rotp.core.api.world.FinishedChunks;
 
 public final class WorldRuleDaylightHooks {
     private WorldRuleDaylightHooks() {}
@@ -42,7 +43,7 @@ public final class WorldRuleDaylightHooks {
         Level level = entity.level();
         ServerLevel server = level instanceof ServerLevel local && hasVirtualSun(local) ? local : null;
         if (server == null && skyDarken == level.getSkyDarken()) return vanilla;
-        if (!level.hasChunkAt(entity.getBlockX(), entity.getBlockZ())) return 0.0F;
+        if (!FinishedChunks.isReady(level, entity.blockPosition())) return 0.0F;
         BlockPos eye = BlockPos.containing(entity.getX(), entity.getEyeY(), entity.getZ());
         int raw = level.getMaxLocalRawBrightness(eye, skyDarken);
         if (server != null && hasOpenSunburnColumn(server, eye)) {

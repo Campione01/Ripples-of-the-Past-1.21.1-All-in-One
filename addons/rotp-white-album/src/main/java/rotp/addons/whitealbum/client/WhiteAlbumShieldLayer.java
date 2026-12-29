@@ -80,10 +80,10 @@ public final class WhiteAlbumShieldLayer<
                 buffer,
                 light,
                 entity,
+                entityRenderer,
                 shieldModel,
                 WhiteAlbumVisuals.resolveTexture(
                         state.controller(), WhiteAlbumVisuals.SHIELD_DEFAULT),
-                state.context(),
-                partialTick);
+                state.context());
     }
 }

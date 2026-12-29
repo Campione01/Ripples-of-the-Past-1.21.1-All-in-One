@@ -87,6 +87,31 @@ public final class AccelerationSkyRules {
         return smooth((phase - FIRST_PHASE) / (float) (FULL_PHASE - FIRST_PHASE));
     }
 
+    /** What is done with a level's own sky while its time races. */
+    public enum SkyWay {
+        /** The overworld's: this module's sky is drawn in its place, or its trail goes into a shader pack's picture of it. */
+        IN_PLACE,
+        /** Another ordinary sky, a mod's: it stays as it is, and the round trail is added over it. */
+        RING_ADDED,
+        /** No ordinary sky, or none is seen: nothing is drawn. */
+        LEFT
+    }
+
+    /**
+     * @param isOverworlds the level's effects are of the overworld's own class
+     * @param isNormal     they have an ordinary sky (SkyType.NORMAL)
+     * @param isSuppressed another effect draws the sky or hides it, or the camera sees none
+     */
+    public static SkyWay skyWay(boolean isOverworlds, boolean isNormal, boolean isSuppressed) {
+        if (isSuppressed) {
+            return SkyWay.LEFT;
+        }
+        if (isOverworlds) {
+            return SkyWay.IN_PLACE;
+        }
+        return isNormal ? SkyWay.RING_ADDED : SkyWay.LEFT;
+    }
+
     /** How many times vanilla's speed the clouds race at. */
     public static float cloudSpeed(float strength) {
         return 1.0F + (CLOUD_SPEED - 1.0F) * Math.max(0.0F, Math.min(1.0F, strength));

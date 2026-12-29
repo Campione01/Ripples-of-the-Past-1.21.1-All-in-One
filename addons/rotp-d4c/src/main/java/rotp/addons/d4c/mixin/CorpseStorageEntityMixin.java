@@ -14,8 +14,9 @@ abstract class CorpseStorageEntityMixin {
     private void d4c$updateStorageOnRemoval(Entity.RemovalReason reason, CallbackInfo ci) {
         Entity entity = (Entity) (Object) this;
         if (!entity.isRemoved()) {
-            D4CCorpseStorage.entityRemoving(entity, reason);
+            // The parts first: a storage that is gone answers for nothing any more.
             D4CNpcCustody.removing(entity, reason);
+            D4CCorpseStorage.entityRemoving(entity, reason);
         }
     }
 }

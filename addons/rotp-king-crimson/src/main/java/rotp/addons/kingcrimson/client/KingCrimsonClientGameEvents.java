@@ -29,6 +29,7 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
 import net.neoforged.neoforge.client.event.ViewportEvent;
 import net.neoforged.neoforge.common.util.TriState;
+import net.neoforged.neoforge.event.level.LevelEvent;
 
 @EventBusSubscriber(
         modid = KingCrimsonAddon.MOD_ID,
@@ -46,6 +47,7 @@ public final class KingCrimsonClientGameEvents {
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
+        KingCrimsonTemporalState.forgetDroppedErases(true);
         EpitaphPostEffect.syncFromLocalPlayer();
         EpitaphClientSession.tick();
         EpitaphClipClient.tick();
@@ -120,9 +122,17 @@ public final class KingCrimsonClientGameEvents {
         }
     }
 
+    // Another dimension is another level on the client, and no player of the old one is told to leave it.
+    @SubscribeEvent
+    public static void onLevelUnload(LevelEvent.Unload event) {
+        if (event.getLevel() == Minecraft.getInstance().level) {
+            KingCrimsonTemporalState.forgetErases(true);
+        }
+    }
+
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        KingCrimsonTemporalState.resetEraseCount();
+        KingCrimsonTemporalState.forgetErases(true);
         KingCrimsonTimeEraseBar.clear();
         KingCrimsonShiftedImagesClient.clear();
         EpitaphClipClient.clear();

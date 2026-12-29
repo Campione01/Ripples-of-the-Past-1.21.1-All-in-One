@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "addon": "rotp_t",
-  "addonVersion": "1.0.2-port.32",
+  "addonVersion": "1.0.2-port.33",
   "hosts": [
     {
       "modId": "iris",

@@ -312,10 +312,23 @@ final class MandomEntityRestore {
 
     // ---- effects
 
-    private static void restoreSnapshotEffects(Entity entity, CompoundTag snapshot) {
-        if (!(entity instanceof LivingEntity living)) {
-            return;
-        }
+    /**
+     * Takes the effects a player has got since the sample off him while he still is who he is now. An ability that hangs on
+     * one, as a Time Erase does, ends by its own rules with that, and puts others in their places as it ends.
+     */
+    static void endLaterEffects(ServerLevel level, ServerPlayer player, MandomEntitySnapshot sample) {
+        Set<Holder<MobEffect>> removed = new HashSet<>(effectTypes(player));
+        endEffectsBeyond(player, sample.tag());
+        removed.removeIf(player::hasEffect);
+        syncRemovedEffects(level, player, removed);
+    }
+
+    // D4C's mixin gives this the sample with the running Love Train in it, as it does for restoreSnapshotEffects.
+    private static void endEffectsBeyond(LivingEntity living, CompoundTag snapshot) {
+        removeLaterEffects(living, effectsOf(snapshot).keySet());
+    }
+
+    private static Map<Holder<MobEffect>, MobEffectInstance> effectsOf(CompoundTag snapshot) {
         Map<Holder<MobEffect>, MobEffectInstance> effects = new LinkedHashMap<>();
         var tags = snapshot.getList("active_effects", Tag.TAG_COMPOUND);
         for (int index = 0; index < tags.size(); index++) {
@@ -324,15 +337,25 @@ final class MandomEntityRestore {
                 effects.put(effect.getEffect(), effect);
             }
         }
-        // Current-only effects can veto historical additions, so remove them before restoring the snapshot.
+        return effects;
+    }
+
+    // One that refuses to go, as Tusk's Infinite Spin does, stays, and the rewind goes on without it.
+    private static void removeLaterEffects(LivingEntity living, Set<Holder<MobEffect>> then) {
         for (MobEffectInstance current : new ArrayList<>(living.getActiveEffects())) {
-            if (!effects.containsKey(current.getEffect()) && !isKeptPassiveEffect(living, current)) {
+            if (!then.contains(current.getEffect()) && !isKeptPassiveEffect(living, current)) {
                 living.removeEffect(current.getEffect());
-                if (living.hasEffect(current.getEffect())) {
-                    throw new IllegalStateException("Could not remove effect while rewinding " + entity.getUUID());
-                }
             }
         }
+    }
+
+    private static void restoreSnapshotEffects(Entity entity, CompoundTag snapshot) {
+        if (!(entity instanceof LivingEntity living)) {
+            return;
+        }
+        Map<Holder<MobEffect>, MobEffectInstance> effects = effectsOf(snapshot);
+        // Current-only effects can veto historical additions, so remove them before restoring the snapshot.
+        removeLaterEffects(living, effects.keySet());
         for (MobEffectInstance effect : effects.values()) {
             MobEffectInstance current = living.getEffect(effect.getEffect());
             Tag expected = effect.save();
@@ -450,6 +473,10 @@ final class MandomEntityRestore {
                 StandPower restored = StandPower.get(living);
                 if (restored != null && restored.getPowerType() == type) {
                     restored.setSummonedStand(summoned);
+                }
+                else {
+                    // The Stand that was out is not the user's any more, and the clients still link him to it.
+                    previous.sendStandEntityLink(0);
                 }
             }
         }

@@ -110,7 +110,8 @@ public final class TwohCastPoses {
         return world != null ? world : peerless(stand, user, partialTick);
     }
 
-    private static boolean busy(StandEntity stand, LivingEntity user) {
+    /** Whether the Stand has something of its own to do, which goes before any of these poses. */
+    public static boolean busy(StandEntity stand, LivingEntity user) {
         return LivingComponentAction.getCurEntityAction(stand) != null
                 || LivingComponentAction.getCurEntityAction(user, PowerClass.STAND) != null;
     }

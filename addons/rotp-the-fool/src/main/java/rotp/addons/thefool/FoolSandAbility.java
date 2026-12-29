@@ -34,6 +34,7 @@ import rotp.addons.thefool.sand.SandPrisons;
 import rotp.addons.thefool.sand.SandUtil;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.impl.stands._entitybase.StandAbilityStamina;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.Power;
@@ -48,6 +49,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.target.HitResultUtil;
 
 /** The Fool's sand attacks: Stand actions performed by the body, each paid in sand as it performs. */
 public final class FoolSandAbility extends StandEntityAbility {
@@ -208,10 +210,9 @@ public final class FoolSandAbility extends StandEntityAbility {
         }
         Vec3 eye = user.getEyePosition();
         Vec3 end = eye.add(user.getLookAngle().scale(range));
-        BlockHitResult block = user.level().clip(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user));
-        if (block.getType() != HitResult.Type.MISS) {
-            end = block.getLocation();
-        }
+        // ends at a wall, or before land that is not there yet
+        end = HitResultUtil.clipBlocks(new ClipContext(eye, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, user), user.level())
+                .getLocation();
         AABB box = user.getBoundingBox().expandTowards(end.subtract(eye)).inflate(1.0);
         EntityHitResult hit = ProjectileUtil.getEntityHitResult(user, eye, end, box,
                 e -> !e.isSpectator() && e.isAlive() && e != user && !isOwnStand(user, e), eye.distanceToSqr(end));
@@ -342,7 +343,7 @@ public final class FoolSandAbility extends StandEntityAbility {
                 for (int h = 0; h < height; h++) {
                     BlockPos pos = base.relative(side, off).above(h);
                     if (pos.getY() > level.getMinBuildHeight() && pos.getY() < level.getMaxBuildHeight() - 1
-                            && level.isLoaded(pos) && level.isEmptyBlock(pos) && SandUtil.mayBuild(user, pos)) {
+                            && FinishedChunks.isReadyWithNeighbours(level, pos) && level.isEmptyBlock(pos) && SandUtil.mayBuild(user, pos)) {
                         targets.add(pos);
                     }
                 }
@@ -383,16 +384,20 @@ public final class FoolSandAbility extends StandEntityAbility {
 
         private void spikes(Level level, LivingEntity user) {
             TheFoolConfig cfg = TheFoolConfig.COMMON;
-            HitResult hit = user.pick(cfg.spikeRange.get() * StandUserSize.stand(user).rangeScale(), 1.0F, false);
+            Vec3 eye = user.getEyePosition();
+            Vec3 end = eye.add(user.getLookAngle().scale(cfg.spikeRange.get() * StandUserSize.stand(user).rangeScale()));
+            BlockHitResult hit = HitResultUtil.clipBlocks(
+                    new ClipContext(eye, end, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, user), level);
             Vec3 at;
             if (hit.getType() == HitResult.Type.BLOCK) {
-                BlockPos p = ((BlockHitResult) hit).getBlockPos();
+                BlockPos p = hit.getBlockPos();
                 at = new Vec3(p.getX() + 0.5, p.getY() + 1, p.getZ() + 0.5);
             }
             else {
                 at = hit.getLocation();
                 BlockPos below = BlockPos.containing(at);
-                for (int i = 0; i < 6 && level.isEmptyBlock(below) && below.getY() > level.getMinBuildHeight() + 1; i++) {
+                for (int i = 0; i < 6 && FinishedChunks.isReady(level, below) && level.isEmptyBlock(below)
+                        && below.getY() > level.getMinBuildHeight() + 1; i++) {
                     below = below.below();
                 }
                 at = new Vec3(at.x, below.getY() + 1, at.z);
@@ -415,6 +420,10 @@ public final class FoolSandAbility extends StandEntityAbility {
                         continue;
                     }
                     BlockPos col = BlockPos.containing(at.x + dx, at.y, at.z + dz);
+                    // Nobody is there, and a spike put there would only strike once the land is made.
+                    if (!FinishedChunks.isReady(level, col)) {
+                        continue;
+                    }
                     double y = at.y;
                     for (int k = 2; k >= -2; k--) {
                         BlockPos c = col.above(k);

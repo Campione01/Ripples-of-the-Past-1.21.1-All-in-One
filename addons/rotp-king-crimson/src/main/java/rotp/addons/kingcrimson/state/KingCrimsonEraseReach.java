@@ -37,7 +37,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerXpEvent;
  * Owner 2026-11-07: "時刪狀態下玩家不能受到任何傷害或負面buff影響", "時刪時玩家不受包括蜘蛛絲減速等效果影響", "時刪中紅王應該不會碰到任何實體，
  * 單論與其他實體間邏輯和旁觀者模式無異". A Time Erase's user and his Stand are out of the world's reach for as long as the
  * erase runs, whatever began it, without the Spectator game mode, which other mods would see. The mixins named
- * TimeEraseReach* and the handlers here all ask {@link #isOutOfReach}, which costs one static read while no erase runs.
+ * TimeEraseReach* and the handlers here all ask {@link #isOutOfReach}, which costs next to nothing while no erase runs.
  */
 @EventBusSubscriber(modid = KingCrimsonAddon.MOD_ID)
 public final class KingCrimsonEraseReach {
@@ -53,7 +53,8 @@ public final class KingCrimsonEraseReach {
         if (KingCrimsonCreatureErase.isPart(entity)) {
             return true;
         }
-        if (!KingCrimsonTemporalState.anyErase() || entity == null) {
+        if (!(entity instanceof Player || entity instanceof StandEntity)
+                || !KingCrimsonTemporalState.anyErase(entity.level().isClientSide())) {
             return false;
         }
         if (entity instanceof Player player) {
@@ -97,7 +98,7 @@ public final class KingCrimsonEraseReach {
 
     // Vanilla pickability has no viewer argument. Carry the viewer only while its actual target check runs.
     public static <T> T withTargetingSource(@Nullable Entity source, Supplier<T> test) {
-        if (!KingCrimsonTemporalState.anyErase()) {
+        if (source != null && !KingCrimsonTemporalState.anyErase(source.level().isClientSide())) {
             return test.get();
         }
         Player preceding = TARGETING_WITNESS.get();

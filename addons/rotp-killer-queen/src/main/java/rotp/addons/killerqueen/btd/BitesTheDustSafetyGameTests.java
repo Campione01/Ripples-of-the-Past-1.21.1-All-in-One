@@ -5586,7 +5586,7 @@ public final class BitesTheDustSafetyGameTests {
         return seen;
     }
 
-    // what the core's death listener (EventHandler.onLivingDeath) leaves of a death near the victim: a soul rising from
+    // what the core's death listener (EventHandler.settleDeath) leaves of a death near the victim: a soul rising from
     // him, a Stand disc, the "Separated Soul" advancement, and on a player's client the camera put on the soul and the
     // advancement's chat line
     private static List<String> coreDeathEffects(GameTestHelper helper, LivingEntity victim,

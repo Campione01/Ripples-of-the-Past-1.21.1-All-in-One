@@ -20,6 +20,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
@@ -127,7 +128,14 @@ public final class LonesomeClientEvents {
     private static boolean viewingThroughArm(Minecraft mc) {
         if (mc.player == null) return false;
         RopeArmEntity arm = RopeArmEntity.getArmOf(mc.player);
-        return arm != null && arm.isViewing() && !arm.isReturning();
+        return arm != null && arm.isViewing() && !arm.isReturning() && mc.player.isAlive();
+    }
+
+    @SubscribeEvent
+    public static void loggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        restoreHidden();
+        lastAttackHeld = lastUseHeld = false;
+        lastArm = null;
     }
 
     @SubscribeEvent
@@ -159,7 +167,8 @@ public final class LonesomeClientEvents {
         restoreHidden();
         Minecraft mc = Minecraft.getInstance();
         RopeArmEntity arm = mc.player != null && mc.level != null ? RopeArmEntity.getArmOf(mc.player) : null;
-        boolean viewing = arm != null && arm.isViewing() && !arm.isReturning();
+        // Whoever dies while looking through the arm sees on through what the game or their soul gives them.
+        boolean viewing = arm != null && arm.isViewing() && !arm.isReturning() && mc.player.isAlive();
         if (viewing && mc.getCameraEntity() != arm) {
             ClientUtil.setCameraEntityPreventShaderSwitch(arm);
         }

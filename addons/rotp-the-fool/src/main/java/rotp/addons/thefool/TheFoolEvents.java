@@ -36,9 +36,13 @@ public final class TheFoolEvents {
 
     private TheFoolEvents() {}
 
-    public static boolean isFoolActive(LivingEntity user) {
+    public static boolean isFoolOwner(LivingEntity user) {
         StandPower power = StandPower.get(user);
-        return power != null && power.getPowerType() == TheFoolAddon.STAND.get() && power.isSummoned();
+        return power != null && power.getPowerType() == TheFoolAddon.STAND.get();
+    }
+
+    public static boolean isFoolActive(LivingEntity user) {
+        return isFoolOwner(user) && StandPower.get(user).isSummoned();
     }
 
     @SubscribeEvent
@@ -154,9 +158,11 @@ public final class TheFoolEvents {
             return;
         }
         TheFoolConfig cfg = TheFoolConfig.COMMON;
+        // whoever has lost The Fool still has to hear that he glides no more, but nobody searches the land for him
+        int around = isFoolOwner(player) ? SandManager.countWorldBlocksCached(player) : 0;
         PacketDistributor.sendToPlayer(player, new SandSyncPayload(
                 SandData.getReservoir(player), cfg.reservoirMax.get(), SandManager.countInventoryBlocks(player),
-                SandManager.countWorldBlocksCached(player), cfg.unitsPerBlock.get(), SandData.isGliding(player),
+                around, cfg.unitsPerBlock.get(), SandData.isGliding(player),
                 SandData.isGlideImproved(player), SandData.isArmorActive(player), SandData.getArmorTicks(player)));
     }
 

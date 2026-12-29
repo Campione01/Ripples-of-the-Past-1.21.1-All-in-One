@@ -19,6 +19,7 @@ import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import rotp.addons.lonesomeme.arm.RopeArmEntity;
 import rotp.addons.lonesomeme.rope.RopeBindEffect;
 import rotp.addons.lonesomeme.travel.BodyTravelEffect;
@@ -139,6 +140,11 @@ public final class LonesomeEvents {
     public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         BodyTravelEffect.end(event.getEntity());
         RopeArmEntity.end(event.getEntity());
+    }
+
+    @SubscribeEvent
+    public static void serverStopped(ServerStoppedEvent event) {
+        RopeArmEntity.forgetAll();
     }
 
     @SubscribeEvent

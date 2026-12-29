@@ -2,6 +2,7 @@ package rotp.addons.kingcrimson.compat.voxy;
 
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -352,6 +353,16 @@ public final class KcVoxyShaderPatch {
                 }
                 """;
 
+    private static final String PLAIN_COLOUR = "colour = computeColour(texPos, colour);";
+    private static final String PLAIN_UNDERSIDE = """
+
+            #ifndef TRANSLUCENT
+                if (kcActive != 0u && (kcOrigin.w & KC_LOOK_UNDERSIDE) != 0 && getFace() == 1u && !gl_FrontFacing) {
+                    colour.rgb = vec3(0.525, 0.376, 0.263) * uint2vec4RGBA(interData.y).rgb;
+                }
+            #endif
+            """;
+
     private static final String CMDGEN_BLOCK = SCENE + PLATE_AT + """
             uint kcInstances = 1u;
 
@@ -361,11 +372,11 @@ public final class KcVoxyShaderPatch {
             uint kcPlateInstances(ivec3 lodPos, uint level) {
                 if ((kcActive | kcCull) == 0u || !kcSplits(level)) return 1u;
                 ivec2 lo = ((lodPos.xz << level) << 5) - kcOrigin.xz;
-                int mid = ((32 << level) - 1) >> 1;
+                int last = (32 << level) - 1;
                 uint ids[4];
                 uint n = 0u;
                 for (int i = 0; i < 9; i++) {
-                    uint id = kcPlateAt(lo + ivec2(i % 3, i / 3) * mid);
+                    uint id = kcPlateAt(lo + ((ivec2(i % 3, i / 3) * last) >> 1));
                     bool seen = false;
                     for (uint j = 0u; j < n; j++) {
                         seen = seen || ids[j] == id;
@@ -395,6 +406,69 @@ public final class KcVoxyShaderPatch {
             }
 
             """;
+
+    // Only the traversal queue carries the high bit. Voxy's node pointers are 24 bits.
+    static volatile boolean prefetchEnabled = true;
+    private static final List<Edit> PREFETCH = List.of(
+            Edit.before("void setupScreenspace(in UnpackedNode node) {", """
+                    bool kcRequestOnly = false;
+                    float kcViewScale = 1.0;
+                    """),
+            Edit.before("if (_frustumCulled) {", """
+                    if (_frustumCulled && (kcOrigin.w & 65536) != 0 && kcPlanes[0].x > 0.0) {
+                        float scale = invP11 * kcPlanes[0].x;
+                        float size = float(32<<node.lodLevel);
+                        // Voxy's unnormalised sides are row W +/- X or Y. Move only those four planes.
+                        vec4 shift = (frustum.planes[0] + frustum.planes[1]) * (0.5 / scale - 0.5);
+                        if (scale < 1.0 && testPlane(frustum.planes[4], basePos, size)
+                                && testPlane(frustum.planes[0] + shift, basePos, size)
+                                && testPlane(frustum.planes[1] + shift, basePos, size)
+                                && testPlane(frustum.planes[2] + shift, basePos, size)
+                                && testPlane(frustum.planes[3] + shift, basePos, size)) {
+                            kcRequestOnly = true;
+                            kcViewScale = scale;
+                            _frustumCulled = false;
+                        }
+                    }
+                    """),
+            Edit.before("_minBB = clamp(_minBB, vec3(0), vec3(1));", """
+                    if (kcViewScale < 1.0) {
+                        _screenSize *= kcViewScale * kcViewScale;
+                        _minBB.xy = (_minBB.xy - 0.5) * kcViewScale + 0.5;
+                        _maxBB.xy = (_maxBB.xy - 0.5) * kcViewScale + 0.5;
+                    }
+                    """),
+            Edit.with("vec2 tanPos = ndcCenter * vec2(invP00, invP11);",
+                    "vec2 tanPos = ndcCenter * vec2(invP00, invP11) / kcViewScale;"),
+            Edit.before("void enqueueChildren(in UnpackedNode node) {", """
+                    bool kcHidden() {
+                        if ((kcOrigin.w & 65536) == 0) return isCulledByHiz();
+                        kcRequestOnly = kcRequestOnly || isCulledByHiz();
+                        return false;
+                    }
+                    """),
+            Edit.with("if (outsideFrustum() || isCulledByHiz()) {", "if (outsideFrustum() || kcHidden()) {"),
+            Edit.with("pushNode(ptr+i);", "pushNode((ptr+i) | (kcRequestOnly ? 0x80000000u : 0u));"),
+            Edit.before("unpackNode(node, nodeId);", "kcRequestOnly = (nodeId & 0x80000000u) != 0u; nodeId &= 0x7fffffffu;\n        "),
+            Edit.after("void enqueueSelfForRender(in UnpackedNode node) {", "\n    if (kcRequestOnly) return;"));
+
+    static String prefetch(String source) {
+        if (!prefetchEnabled || !source.contains(TRAVERSAL_BLOCK)) return null;
+        for (Edit edit : PREFETCH) {
+            if (edit.count(source) != 1) {
+                disablePrefetch("expected one " + edit.anchor());
+                return null;
+            }
+            source = source.replace(edit.anchor(), edit.replace().apply(edit.anchor()));
+        }
+        return source;
+    }
+
+    static void disablePrefetch(String reason) {
+        prefetchEnabled = false;
+        KcVoxyStatus.unavailable(new KcVoxyHostHooks.Problem("far-prefetch", KcVoxyHostHooks.LOADER,
+                "parse", KcVoxyHostHooks.PARSE, TRAVERSAL + ": " + reason));
+    }
 
     private static final String ALL_FACES = """
             if (kcCull != 0u) {
@@ -537,7 +611,7 @@ public final class KcVoxyShaderPatch {
         for (List<Edit> edits : EDITS.values()) {
             String restored = unpatch(edits, text);
             if (restored != null) {
-                return restored;
+                return restored.replace(PLAIN_UNDERSIDE, "");
             }
         }
         return null;
@@ -671,7 +745,7 @@ public final class KcVoxyShaderPatch {
     }
 
     /** At the RETURN of Voxy's own shader loader. */
-    public static String onParse(String path, String source) {
+    public static String onParse(String path, String source, BooleanSupplier packInUse) {
         if (!KcVoxyStatus.usable() || VERIFYING.get() || !EDITS.containsKey(path)) {
             return source;
         }
@@ -684,8 +758,14 @@ public final class KcVoxyShaderPatch {
             reject(parseProblem(late));
             return source;
         }
+        boolean plain = FRAG.equals(path) && !packInUse.getAsBoolean();
+        if (plain && occurrences(source, PLAIN_COLOUR) != 1) {
+            reject(parseProblem(path + ": expected one " + PLAIN_COLOUR));
+            return source;
+        }
         patchedAny = true;
-        return patch(path, source);
+        String patched = patch(path, source);
+        return plain ? patched.replace(PLAIN_COLOUR, PLAIN_COLOUR + PLAIN_UNDERSIDE) : patched;
     }
 
     static KcVoxyHostHooks.Problem parseProblem(String detail) {

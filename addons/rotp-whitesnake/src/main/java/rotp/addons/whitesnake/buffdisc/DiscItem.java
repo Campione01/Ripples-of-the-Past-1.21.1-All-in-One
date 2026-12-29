@@ -13,6 +13,7 @@ import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.util.functions.ItemUtil;
 
 import rotp.addons.whitesnake.WhitesnakeAddon;
@@ -197,10 +198,12 @@ public final class DiscItem extends Item {
             // a Stand's harm is its user's, and so is the part that paid for it
             var rescued = SaintCorpseRescue.watchRescue(StandUtil.getStandUser(target));
             struck.hurt(source, Float.MAX_VALUE);
-            if (struck.isAlive() && !rescued.getAsBoolean()) {
+            LivingEntity dying = struck instanceof StandEntity stand && stand.healthLinkedWithUser
+                    ? StandUtil.getStandUser(stand) : struck;
+            if (dying.isAlive() && !rescued.getAsBoolean()) {
                 // PATCH1 forced the kill when the damage did not take
-                struck.setHealth(0.0F);
-                struck.die(source);
+                dying.setHealth(0.0F);
+                dying.die(source);
             }
             struck.deathTime = 0;
         }

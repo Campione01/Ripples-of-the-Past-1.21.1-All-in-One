@@ -35,11 +35,13 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BrushableBlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.CrafterBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -48,6 +50,7 @@ import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import rotp.core.api.history.WorldHistory;
 
 /** Server-side identities and direct slot observations of corpse storage. */
 @EventBusSubscriber(modid = D4CAddon.MOD_ID)
@@ -88,6 +91,8 @@ public final class D4CCorpseStorage {
     private final Map<ResourceKey<Level>, Map<UUID, Entity>> loadedEntities = new HashMap<>();
     private final Map<ResourceKey<Level>, List<Join>> joining = new HashMap<>();
     private final Map<ResourceKey<Level>, Set<BlockPos>> dirtyBlocks = new HashMap<>();
+    // With an original in them whose booked place could not be asked.
+    private final Map<ResourceKey<Level>, Set<BlockPos>> waitingBlocks = new HashMap<>();
     private final Map<ResourceKey<Level>, List<Placement>> placements = new HashMap<>();
 
     D4CCorpseStorage(D4CCorpseRegistry registry) {
@@ -182,6 +187,30 @@ public final class D4CCorpseStorage {
                 storage.forget(storage.blocks.get(Location.at(serverLevel, pos)));
                 storage.queue(serverLevel, pos);
             }
+        }
+    }
+
+    /** Suspicious sand or gravel that goes, dug up, fallen or blown up, drops nothing. An original found in it stays there. */
+    public static void dugUp(Level level, BlockPos pos) {
+        if (level instanceof ServerLevel serverLevel && storage(serverLevel) != null
+                && loadedBlock(serverLevel, pos) instanceof BrushableBlockEntity ground
+                && !WorldHistory.isApplying(serverLevel.getServer())) {
+            D4CCorpseEvents.layDown(serverLevel, Vec3.atCenterOf(pos), ground.getItem(), left -> {});
+        }
+    }
+
+    /**
+     * Lays down the originals in a container that is about to be written over with everything in it. Not for every block that
+     * goes: most drop their things themselves, and a shulker box keeps them in its item.
+     */
+    public static void layDown(ServerLevel level, BlockPos pos) {
+        BlockEntity entity = loadedBlock(level, pos);
+        Inventory inventory = isStorageBlock(entity) ? blockInventory(entity) : null;
+        if (inventory == null) return;
+        for (int i = inventory.firstSlot; i < inventory.container.getContainerSize(); i++) {
+            int slot = i;
+            D4CCorpseEvents.layDown(level, Vec3.atCenterOf(pos), inventory.container.getItem(slot),
+                    stack -> inventory.container.setItem(slot, stack));
         }
     }
 
@@ -405,6 +434,10 @@ public final class D4CCorpseStorage {
                 }
             }
         }
+        if (!waitingBlocks.isEmpty() && level.getGameTime() % D4CCorpseEvents.SCAN_INTERVAL_TICKS == 0) {
+            Set<BlockPos> waiting = waitingBlocks.remove(level.dimension());
+            if (waiting != null) waiting.forEach(pos -> queue(level, pos));
+        }
         Set<BlockPos> changed = dirtyBlocks.remove(level.dimension());
         if (changed != null) {
             for (BlockPos pos : changed) {
@@ -544,6 +577,10 @@ public final class D4CCorpseStorage {
                     container.setItem(slot, accepted);
                 }
                 ItemStack raw = container.getItem(slot);
+                // A carrier is scanned every tick anyway.
+                if (row.carrier == null && registry.placeIsSilent(raw, level.getServer())) {
+                    waitingBlocks.computeIfAbsent(level.dimension(), ignored -> new HashSet<>()).add(row.location.pos);
+                }
                 UUID token = raw.get(D4CSaintCorpse.TOKEN.get());
                 if (token != null && registry.matchesStorageStamp(token, row.id, raw)) {
                     if (observed.putIfAbsent(token, slot) == null) {
@@ -797,6 +834,7 @@ public final class D4CCorpseStorage {
         loadedEntities.clear();
         joining.clear();
         dirtyBlocks.clear();
+        waitingBlocks.clear();
         placements.clear();
     }
 }

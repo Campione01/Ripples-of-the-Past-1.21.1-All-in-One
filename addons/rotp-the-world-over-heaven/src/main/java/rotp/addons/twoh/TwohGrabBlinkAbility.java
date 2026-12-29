@@ -25,6 +25,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.common.Tags;
 import rotp.core.api.perception.PerceptionBlockers;
 import rotp.core.api.stand.BlinkLanding;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.impl.stands._entitybase.StandEntityGrabAbility;
 import rotp.core.impl.stands._entitybase.StandEntityPunchAbility;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -138,7 +139,7 @@ public class TwohGrabBlinkAbility extends StandEntityGrabAbility {
         }
         BlockPos min = BlockPos.containing(box.minX, box.minY, box.minZ);
         BlockPos max = BlockPos.containing(box.maxX - 1.0E-7, box.maxY - 1.0E-7, box.maxZ - 1.0E-7);
-        if (!level.hasChunkAt(min) || !level.hasChunkAt(max) || !level.noCollision(entity, box)
+        if (!FinishedChunks.areReady(level, min, max) || !level.noCollision(entity, box)
                 || BlinkLanding.refusesLanding(level, entity, position)) {
             return false;
         }

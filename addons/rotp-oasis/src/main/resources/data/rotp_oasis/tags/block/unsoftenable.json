@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:obsidian",
+    "minecraft:crying_obsidian",
+    "minecraft:respawn_anchor",
+    "minecraft:netherite_block",
+    "minecraft:ancient_debris",
+    "minecraft:reinforced_deepslate",
+    "#minecraft:doors",
+    "#minecraft:trapdoors"
+  ]
+}

@@ -25,6 +25,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import rotp.addons.thefool.TheFoolConfig;
+import rotp.core.api.world.FinishedChunks;
 
 /**
  * The donor's sand reservoir: the reservoir pays first, then sand and red sand in inventory slots 0..35 and the offhand, then
@@ -76,10 +77,9 @@ public final class SandManager {
 
     private static List<BlockPos> findWorldSand(LivingEntity entity, int limit, boolean sortByDistance) {
         List<BlockPos> result = new ArrayList<>();
-        if (!canUseWorldSand(entity) || limit <= 0) {
+        if (!canUseWorldSand(entity) || limit <= 0 || !(entity.level() instanceof ServerLevel level)) {
             return result;
         }
-        Level level = entity.level();
         int r = cfg().worldRadius.get();
         double rSq = (double) r * r;
         BlockPos center = entity.blockPosition();
@@ -91,8 +91,9 @@ public final class SandManager {
                         continue;
                     }
                     pos.set(center.getX() + dx, center.getY() + dy, center.getZ() + dz);
-                    // the level's own build limits and loaded chunks only: no chunk is loaded for sand
-                    if (!level.isOutsideBuildHeight(pos) && level.isLoaded(pos) && isSandBlock(level.getBlockState(pos))) {
+                    // the level's own build limits and finished chunks only: no chunk is loaded for sand
+                    if (!level.isOutsideBuildHeight(pos) && FinishedChunks.isReadyWithNeighbours(level, pos)
+                            && isSandBlock(level.getBlockState(pos))) {
                         result.add(pos.immutable());
                         if (!sortByDistance && result.size() >= limit) {
                             return result;

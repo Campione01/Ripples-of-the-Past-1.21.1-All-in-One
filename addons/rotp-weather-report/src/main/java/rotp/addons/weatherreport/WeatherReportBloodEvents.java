@@ -1,5 +1,6 @@
 package rotp.addons.weatherreport;
 
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModParticles;
 import rotp.core.init.ModStatusEffects;
@@ -74,7 +75,8 @@ public final class WeatherReportBloodEvents {
         }
 
         BlockPos puddlePos = BlockPos.containing(particlePosition);
-        if (!level.hasChunkAt(puddlePos)) {
+        // The puddle asks its neighbours as well, which may lie in the next chunk.
+        if (!FinishedChunks.isReadyWithNeighbours(level, puddlePos)) {
             return;
         }
 
@@ -120,7 +122,7 @@ public final class WeatherReportBloodEvents {
                 living.getY() + radius,
                 living.getZ() + radius);
         for (BlockPos nearby : BlockPos.betweenClosed(min, max)) {
-            if (!level.hasChunkAt(nearby)) {
+            if (!FinishedChunks.isReady(level, nearby)) {
                 continue;
             }
             BlockState state = level.getBlockState(nearby);

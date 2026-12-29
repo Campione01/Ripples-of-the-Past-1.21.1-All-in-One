@@ -18,6 +18,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BrushableBlockEntity;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
@@ -71,6 +72,35 @@ public final class D4CCorpseArchaeologyGameTests {
                 if (!hadReference) {
                     chunk.getReferencesForStructure(palm).remove(chunk.getPos().toLong());
                 }
+                D4CConfig.DEVIL_PALM_LEFT_ARM_PITY.set(pity);
+            }
+        });
+    }
+
+    // The scan of every player passes over unfinished land (D4CDevilPalms.palmAt); a block is brushed once and must not.
+    @GameTest(template = "empty", batch = BATCH)
+    public static void aPalmThatBeginsInUnfinishedLandStillGivesItsArm(GameTestHelper helper) {
+        withBrusher(helper, (player, registry) -> {
+            ServerLevel level = helper.getLevel();
+            BlockPos pos = helper.absolutePos(new BlockPos(1, 2, 1));
+            var chunk = level.getChunkAt(pos);
+            var palm = D4CDevilPalmGameTests.palm(level);
+            var begin = new ChunkPos(210_000, 210_000);
+            boolean pity = D4CConfig.DEVIL_PALM_LEFT_ARM_PITY.get();
+            D4CConfig.DEVIL_PALM_LEFT_ARM_PITY.set(false);
+            try (var unfinished = new D4CDevilPalmGameTests.UnfinishedChunk(level, begin)) {
+                unfinished.chunk.setStartForStructure(palm, new StructureStart(palm, begin, 0, new PiecesContainer(
+                        List.of(new DevilPalmPiece(level.getStructureManager(), pos.below())))));
+                chunk.addReferenceForStructure(palm, begin.toLong());
+                var brushable = place(level, pos);
+                // Above the chance of ordinary sand and below that of a Palm's.
+                seedArm(player, 0.34D, 0.35D);
+                brushable.unpackLootTable(player);
+                assertGenuine(helper, registry, brushable);
+                helper.assertTrue(!unfinished.isUntouched(), "Setup: the Palm's first chunk was not needed");
+            }
+            finally {
+                chunk.getReferencesForStructure(palm).remove(begin.toLong());
                 D4CConfig.DEVIL_PALM_LEFT_ARM_PITY.set(pity);
             }
         });

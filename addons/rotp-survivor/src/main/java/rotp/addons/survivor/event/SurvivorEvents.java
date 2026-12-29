@@ -1,9 +1,11 @@
 package rotp.addons.survivor.event;
 
 import rotp.addons.survivor.SurvivorAddon;
+import rotp.addons.survivor.SurvivorUsers;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
@@ -27,6 +29,14 @@ public final class SurvivorEvents {
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         MobAggroHandler.onServerTickEnd();
+        SurvivorUsers.endOfTick();
+    }
+
+    @SubscribeEvent
+    public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
+        if (!event.getLevel().isClientSide() && event.getEntity() instanceof LivingEntity entity) {
+            SurvivorUsers.joins(entity);
+        }
     }
 
     @SubscribeEvent
@@ -39,6 +49,7 @@ public final class SurvivorEvents {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         MobAggroHandler.clear();
+        SurvivorUsers.clear();
     }
 
     @SubscribeEvent

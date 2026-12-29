@@ -1,0 +1,22 @@
+{
+  "money_appear": {
+    "sounds": ["milagroman:money_appear"],
+    "subtitle": "subtitles.milagroman.money_appear"
+  },
+  "money_return": {
+    "sounds": ["milagroman:money_return"],
+    "subtitle": "subtitles.milagroman.money_return"
+  },
+  "money_tear": {
+    "sounds": ["milagroman:money_tear"],
+    "subtitle": "subtitles.milagroman.money_tear"
+  },
+  "money_crush": {
+    "sounds": ["milagroman:money_crush"],
+    "subtitle": "subtitles.milagroman.money_crush"
+  },
+  "curse_transfer": {
+    "sounds": ["milagroman:curse_transfer"],
+    "subtitle": "subtitles.milagroman.curse_transfer"
+  }
+}

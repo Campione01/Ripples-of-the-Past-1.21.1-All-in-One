@@ -46,6 +46,7 @@ import rotp.addons.tusk.TuskConfig;
 import rotp.addons.tusk.compat.TuskGoldenSpin;
 import rotp.addons.tusk.network.TuskSpinVisualPayload;
 import rotp.addons.tusk.util.TuskMultipartTargets;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
@@ -61,6 +62,8 @@ public final class InfiniteSpinEffect extends MobEffect {
 
     private static final ResourceKey<MobEffect> LOVE_TRAIN = ResourceKey.create(Registries.MOB_EFFECT,
             ResourceLocation.fromNamespaceAndPath("rotp_d4c", "love_train"));
+    private static final ResourceLocation MANDOM_REWIND =
+            ResourceLocation.fromNamespaceAndPath("rotp_mandom", "time_rewind");
     private static final int PULSE_INTERVAL = 10;
     private static final int MAX_STEP = 256;
     private static final int SLOW_AMPLIFIER = 9;
@@ -180,7 +183,7 @@ public final class InfiniteSpinEffect extends MobEffect {
             return;
         }
         LivingEntity user = body(target);
-        if (!user.isAlive() || user.level() != target.level()) {
+        if (!user.isAlive() || user.level() != target.level() || InfiniteSpinRules.sheltered(user)) {
             return;
         }
         StandEntity stand = manifestation(user);
@@ -208,7 +211,9 @@ public final class InfiniteSpinEffect extends MobEffect {
                 InfiniteSpinState.anchorNail(state, level, user.position());
             }
             syncSpin(level, user, effect);
-            refreshSlow(level, user, state);
+            if (!InfiniteSpinRules.paused(user)) {
+                refreshSlow(level, user, state);
+            }
             mirror(level, user, stand, golden);
             if (target != stand) {
                 mirror(level, user, target, golden);
@@ -260,7 +265,11 @@ public final class InfiniteSpinEffect extends MobEffect {
         CompoundTag data = mirrorData(stand);
         data.putBoolean(InfiniteSpinState.GOLDEN, golden);
         if (restoreEffect(level, stand, golden) != null) {
-            refreshSlow(level, stand, data);
+            if (InfiniteSpinRules.paused(user)) {
+                releaseSlow(level, stand, data);
+            } else {
+                refreshSlow(level, stand, data);
+            }
         }
     }
 
@@ -289,7 +298,8 @@ public final class InfiniteSpinEffect extends MobEffect {
         if (target.level() instanceof ServerLevel level && target.isAlive() && target.tickCount % PULSE_INTERVAL == 0
                 && body(target) == target) {
             CompoundTag data = InfiniteSpinState.find(target);
-            if (data != null && (data.getBoolean(InfiniteSpinState.GOLDEN) || !hasLoveTrain(target))) {
+            if (data != null && (data.getBoolean(InfiniteSpinState.GOLDEN) || !hasLoveTrain(target))
+                    && !InfiniteSpinRules.paused(target)) {
                 pulse(level, target, data);
             }
         }
@@ -351,6 +361,30 @@ public final class InfiniteSpinEffect extends MobEffect {
             }
             syncEffect(level, target, target.getEffect(MobEffects.MOVEMENT_SLOWDOWN));
         }
+    }
+
+    private static void releaseSlow(ServerLevel level, LivingEntity target, CompoundTag data) {
+        if (data.getBoolean(OWN_SLOW)) {
+            clearSlow(level, target);
+            data.remove(OWN_SLOW);
+            InfiniteSpinState.dirty(level, target);
+        }
+    }
+
+    /** The same person goes on in another body, which takes the record over; the effect and the clients follow with its tick. */
+    public static void move(LivingEntity from, LivingEntity to) {
+        if (!(from.level() instanceof ServerLevel) || !(to.level() instanceof ServerLevel level)) {
+            return;
+        }
+        CompoundTag data = InfiniteSpinState.find(body(from));
+        if (data == null || body(from) == body(to)) {
+            return;
+        }
+        // Clearing also ends what somebody has written into the record for the old body, so it comes before the copy.
+        clear(from);
+        CompoundTag moved = data.copy();
+        moved.remove(OWN_SLOW);
+        InfiniteSpinState.adopt(level, body(to), moved);
     }
 
     /** Clears the rotation of the target's body, of the body's summoned Stand and of the target itself. */
@@ -469,12 +503,17 @@ public final class InfiniteSpinEffect extends MobEffect {
         }
         MobEffectInstance effect = restoreEffect(level, target, golden);
         if (effect != null) {
-            if (golden && !InfiniteSpinState.pullPaused(level, target, data)) {
-                pullToNail(level, target, data);
+            boolean paused = InfiniteSpinRules.paused(target);
+            if (paused) {
+                releaseSlow(level, target, data);
+            } else {
+                if (golden && !InfiniteSpinState.pullPaused(level, target, data)) {
+                    pullToNail(level, target, data);
+                }
+                refreshSlow(level, target, data);
             }
-            refreshSlow(level, target, data);
             mirror(level, target, manifestation(target), golden);
-            if (target.tickCount % PULSE_INTERVAL == 0) {
+            if (!paused && target.tickCount % PULSE_INTERVAL == 0) {
                 pulse(level, target, data);
             }
         }
@@ -595,6 +634,31 @@ public final class InfiniteSpinEffect extends MobEffect {
     public static void onEntityLeave(EntityLeaveLevelEvent event) {
         if (event.getEntity() instanceof LivingEntity target && target.getRemovalReason() == Entity.RemovalReason.KILLED) {
             clearAfterDeath(target);
+        }
+    }
+
+    /**
+     * Mandom puts back beings and not the records here: what began after its point goes, and what was there at the point
+     * and has ended since runs on, as after a rewind of the whole world. Other rewinds that leave the records keep a spin.
+     */
+    @SubscribeEvent
+    public static void onRewindApplied(RewindAppliedEvent event) {
+        if (!MANDOM_REWIND.equals(event.getSource())) {
+            return;
+        }
+        ServerLevel level = event.getLevel();
+        long point = event.getRewindPoint();
+        for (LivingEntity victim : level.getEntitiesOfClass(LivingEntity.class, event.getRegion(),
+                target -> body(target) == target && !event.isExcluded(target) && !event.sparesTimeAbilityOf(target))) {
+            CompoundTag data = InfiniteSpinState.find(victim);
+            // An effect that Mandom gives back to a player begins anew here, without its caster.
+            if (data == null ? victim.hasEffect(TuskAddon.INFINITE_SPIN) : InfiniteSpinState.beganAfter(data, point)) {
+                clear(victim);
+                if (victim.isAlive()) {
+                    // The effect, its Slowness and the clients follow with the victim's next tick.
+                    InfiniteSpinState.resumeFrom(level, victim, point);
+                }
+            }
         }
     }
 

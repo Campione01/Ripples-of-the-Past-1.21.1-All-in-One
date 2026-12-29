@@ -23,17 +23,23 @@ import com.mojang.logging.LogUtils;
 
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.addons.kingcrimson.ability.KingCrimsonTimeEraseAbility.TimeEraseAction;
+import rotp.addons.kingcrimson.client.KingCrimsonTemporalClientState;
 import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterClient;
 import rotp.core.client.cosmos.CosmosFarTerrain;
 import rotp.core.client.cosmos.CosmosNearFootprint;
 import rotp.core.client.cosmos.CosmosPlatePlan;
 import rotp.core.client.cosmos.CosmosPlatePose;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.entityaction.ActionPhase;
 
 /**
- * Keeps Voxy alive during the local Time Erase and moves its quads with plates of the far plan. Outside an erase its whole cost
- * is three buffer binds per terrain pass. The erase comes through the core's far-terrain seam ({@link CosmosFarTerrain}); all poses
- * come from its far plan's {@link CosmosPlatePlan#pose}, on the CPU, once per frame.
+ * Keeps Voxy alive during the local Time Erase and moves its quads with plates of the far plan. The local charge can request
+ * hidden ground before the erase comes through {@link CosmosFarTerrain}. All poses come from the far plan's
+ * {@link CosmosPlatePlan#pose}, on the CPU, once per frame.
  */
 public final class KcVoxyFar {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -69,6 +75,10 @@ public final class KcVoxyFar {
     private static int wordBuffer;
     private static ByteBuffer sceneBytes;
     private static boolean sceneIdle;
+    private static final int PREFETCH = 1 << 16;
+    private static int prefetch;
+    static double chargeFov;
+    private static float chargeCot;
     private static boolean packKnown;
     private static boolean packMarked;
     private static int packMarkerId;
@@ -88,6 +98,15 @@ public final class KcVoxyFar {
         return far != null && KcVoxyShaderPatch.approved();
     }
 
+    /** Latched before terrain selection. AFTER_SKY can only prepare the next frame's handoff. */
+    public static boolean awaitingCommands(long startedAt) {
+        return far != null && far.startedAt == startedAt && far.awaitingCommands;
+    }
+
+    static void onListsHeld() {
+        if (far != null && far.awaitingCommands) far.counted = false;
+    }
+
     /**
      * Only a pack that declares the far marker gets its id. Voxy's depth is stale whenever the guard stops it.
      */
@@ -101,6 +120,15 @@ public final class KcVoxyFar {
         long now = System.nanoTime();
         KcVoxyWords.tick();
         boolean approved = KcVoxyShaderPatch.approved();
+        int next = 0;
+        // Only a charge that became this player's erase carries over to the plan upload.
+        if (approved && stage >= 3 && KcVoxyShaderPatch.prefetchEnabled) {
+            boolean charging = AbilityInput.getHeldAction(Minecraft.getInstance().player, PowerClass.STAND) instanceof TimeEraseAction action
+                    && action.getPhase() == ActionPhase.BUTTON_CHARGE;
+            if (charging || (prefetch != 0 && KingCrimsonTemporalClientState.localTimeErase())) next = PREFETCH;
+        }
+        if (prefetch != next) sceneIdle = false;
+        prefetch = next;
         boolean trace = KcVoxyTrace.ENABLED && KcVoxyStatus.timing();
         if (!approved && !trace) {
             live = false;
@@ -134,6 +162,8 @@ public final class KcVoxyFar {
             KcVoxyTrace.mark(2);
             far.advance(session);
             KcVoxyTrace.mark(3);
+            // Until the first expanded list is available, Voxy still masks out Sodium's sections.
+            far.awaitingCommands = !far.iris && stage >= 3 && sceneBuffer != 0 && !far.planFailed && !far.counted;
             boolean ready = session.ready();
             // Without a pack, keep CUTOUT even when the terrain hold expires before the near mesh arrives.
             live = session.iris() ? !session.failed() && ready : !KingCrimsonShatterClient.holdsTerrain();
@@ -196,6 +226,8 @@ public final class KcVoxyFar {
 
     /** At AFTER_SKY: before Voxy's call in the terrain pass, after the camera of this frame is known. */
     static void onAfterSky(RenderLevelStageEvent event) {
+        if (prefetch != 0 && far != null && far.uploaded) prefetch = 0;
+        if (prefetch != 0 || chargeFov != 0.0) updateChargeView();
         if (sceneBuffer == 0) {
             return;
         }
@@ -206,6 +238,19 @@ public final class KcVoxyFar {
         long start = System.nanoTime();
         int flags = writeScene(event);
         KcVoxyTrace.sky(System.nanoTime() - start, flags);
+    }
+
+    // Doubling walking speed gives a 1.5 target. Do not multiply the easing camera angle again during handoff.
+    private static void updateChargeView() {
+        Minecraft minecraft = Minecraft.getInstance();
+        double effects = prefetch == 0 ? 0.0 : minecraft.options.fovEffectScale().get();
+        double target = effects == 0.0 ? 0.0 : minecraft.options.fov().get() * (1.0 + 0.5 * effects);
+        if (target != chargeFov) {
+            chargeFov = target;
+            chargeCot = target == 0.0 ? 0.0F : (float) (1.0 / Math.tan(Math.toRadians(target * 0.5)));
+            sceneIdle = false;
+            minecraft.levelRenderer.needsUpdate(); // After shadows, before Sodium tests the main view, even at rest.
+        }
     }
 
     private static int writeScene(RenderLevelStageEvent event) {
@@ -237,12 +282,13 @@ public final class KcVoxyFar {
         scene.clear();
         scene.putInt(moving ? 1 : 0).putInt(opened ? 1 : 0).putInt(live && current.iris && packMarked ? 1 : 0)
                 .putInt(current.planned == null ? 0 : current.planned.plates);
-        scene.putInt(current.originX).putInt(current.originY).putInt(current.originZ).putInt(look | splitLevel << 8);
+        scene.putInt(current.originX).putInt(current.originY).putInt(current.originZ).putInt(look | splitLevel << 8 | prefetch);
         KcVoxyPlan plan = current.planned;
         scene.putInt(plan == null ? 0 : plan.footprintMinX).putInt(plan == null ? 0 : plan.footprintMinZ)
                 .putInt(plan == null ? 0 : plan.footprintSide).putInt(plan == null ? 0 : plan.firstFootprintWord);
         scene.putInt(KcVoxyPlan.HALF_EXTENT).putInt(KcVoxyPlan.TEXELS).putInt(KcVoxyPlan.BLOCKS_PER_TEXEL_SHIFT).putInt(KcVoxyPlan.OUTER_SECTORS);
         writePlanes(scene, event);
+        if (prefetch != 0) scene.putFloat(64, chargeCot); // kcPlanes is unused until kcCull
         boolean pieces = plan != null && plan.pieces.count > 0;
         scene.putInt(pieces ? plan.firstPieceWord : 0).putInt(pieces ? KcVoxyPieces.SQUARES : 0)
                 .putInt(pieces ? plan.firstPieceWord + KcVoxyPieces.SQUARES * KcVoxyPieces.SQUARES * KcVoxyPieces.SQUARE_WORDS : 0)
@@ -296,6 +342,8 @@ public final class KcVoxyFar {
             while (scene.hasRemaining()) {
                 scene.put((byte) 0);
             }
+            scene.putInt(28, prefetch); // kcOrigin.w, shared with the active scene
+            scene.putFloat(64, chargeCot);
             scene.flip();
             GL45C.glNamedBufferSubData(sceneBuffer, 0L, scene);
         }
@@ -327,6 +375,10 @@ public final class KcVoxyFar {
 
     static void onLogout() {
         live = false;
+        prefetch = 0;
+        chargeFov = 0.0;
+        chargeCot = 0.0F;
+        sceneIdle = false;
         KcVoxyDepth.close();
         closeFar();
         KcVoxyWords.close();
@@ -367,6 +419,7 @@ public final class KcVoxyFar {
         private final int originZ;
         private final long sessionCreatedAt;
         private final boolean iris;
+        private boolean awaitingCommands;
         private boolean counted;
         private CompletableFuture<KcVoxyPlan> job;
         private KcVoxyPlan planned;

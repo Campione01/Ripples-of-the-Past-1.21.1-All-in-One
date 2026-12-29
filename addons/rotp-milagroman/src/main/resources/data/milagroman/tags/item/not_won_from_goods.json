@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "#milagroman:not_for_cursed_money",
+    "#c:ingots/iron",
+    "#c:nuggets/iron",
+    "#c:storage_blocks/iron"
+  ]
+}

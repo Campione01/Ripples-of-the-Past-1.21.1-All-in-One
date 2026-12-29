@@ -9,6 +9,7 @@
     "IrisVoxyOpaqueMixin",
     "ObserverPoliciesMixin",
     "SodiumChunkRendererMixin",
+    "SodiumFrustumMixin",
     "VoxyDrawClampMixin",
     "VoxyRenderCountMixin",
     "VoxyShaderBuilderMixin",

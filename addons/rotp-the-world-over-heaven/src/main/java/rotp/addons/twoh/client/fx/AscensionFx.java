@@ -7,16 +7,19 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
+import rotp.addons.twoh.client.TwohCastPoses;
 import rotp.addons.twoh.client.canonfx.FxDraw;
 import rotp.addons.twoh.client.canonfx.overwrite.real.FlameStance;
 import rotp.addons.twoh.client.canonfx.real.RealFx;
 import rotp.core.api.client.animation.AddonPlayerAnimations.PlayerAnimationState;
+import rotp.core.api.client.animation.AddonStandAnimations.StandAnimationState;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.WorldRenderBuffers;
 import rotp.core.client.entityanim.AnimationLoader;
 import rotp.core.client.entityanim.AnimationSet;
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -31,6 +34,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -43,12 +47,14 @@ import virtuoel.pehkui.util.ScaleUtils;
 /**
  * In their own Dark Dimension the user offers the whole Saint's Corpse. Gold motes rise as the parts circle
  * and enter the breast. The press at tick 48 brings four ticks of warm light, then the aura breaks out.
- * The awakening at evolution starts at the press with a weaker flash and the aura alone.
+ * The awakening at evolution is the end of that alone, without parts or motes: the user crosses their arms and flings them
+ * open, with the same flash and the aura's burst, and the Stand that has just come folds its own behind them.
  */
 @EventBusSubscriber(modid = TheWorldOverHeavenAddon.MOD_ID, value = Dist.CLIENT)
 public final class AscensionFx {
-    private static final ActionAnimIdentifier USER_CLIP = new ActionAnimIdentifier("ascension_user", 0, false);
-    private static final ResourceLocation USER_SET = TheWorldOverHeavenAddon.id(USER_CLIP.name());
+    private static final Clip RITE_USER = Clip.of("ascension_user");
+    private static final Clip AWAKENING_USER = Clip.of("awakening_user");
+    private static final Clip AWAKENING_STAND = Clip.of("awakening_stand");
     private static final int MOTE_GOLD = 0xF3D77A;
     private static final float MOTE_START_BELOW_CENTRE_BLOCKS = 0.15F;
     private static final float MOTE_START_RADIUS_BLOCKS = 0.7F;
@@ -72,11 +78,35 @@ public final class AscensionFx {
     private static final float FEET_RING_FADE_TICKS = 6F;
     private static final List<Effect> ACTIVE = new ArrayList<>();
 
-    /** {@code auraWasUp}: before it began. */
-    private record Effect(int userId, long start, int duration, boolean rite, boolean auraWasUp) {
-        /** The rite's clock; an awakening begins at the press. */
+    /** A clip that is alone in the file of its name. */
+    private record Clip(ActionAnimIdentifier id, ResourceLocation set) {
+        static Clip of(String name) {
+            return new Clip(new ActionAnimIdentifier(name, 0, false), TheWorldOverHeavenAddon.id(name));
+        }
+
+        boolean plays(float tick) {
+            AnimationSet file = AnimationLoader.getInstance().getAnimSet(set);
+            RotpAnimDefinition clip = file != null ? file.getNamedAnim(id) : null;
+            return clip != null && tick >= 0 && tick <= clip.lengthInSeconds * 20F;
+        }
+    }
+
+    /**
+     * @param auraWasUp     before it began
+     * @param standHasMoved a move of the Stand has ended the pose it has at an awakening
+     */
+    private record Effect(int userId, int standId, long start, int duration, boolean rite, boolean auraWasUp, boolean standHasMoved) {
+        Effect withStandMoved() {
+            return new Effect(userId, standId, start, duration, rite, auraWasUp, true);
+        }
+
+        float sinceStart(float partialTick) {
+            return now() - start + partialTick;
+        }
+
+        /** The rite's clock; an awakening begins as the arms cross. */
         float tick(float partialTick) {
-            return now() - start + partialTick + (rite ? 0 : AscensionRelics.T_PRESS);
+            return sinceStart(partialTick) + (rite ? 0 : AscensionRelics.T_ARMS_CROSS);
         }
 
         int flashAt() {
@@ -100,8 +130,8 @@ public final class AscensionFx {
         Minecraft mc = Minecraft.getInstance();
         Entity stand = mc.level != null ? mc.level.getEntity(standId) : null;
         ACTIVE.removeIf(effect -> effect.userId() == userId);
-        ACTIVE.add(new Effect(userId, startGameTime, Math.max(20, durationTicks), rite,
-                stand != null && stand.tickCount > STAND_WAS_OUT_TICKS));
+        ACTIVE.add(new Effect(userId, standId, startGameTime, Math.max(20, durationTicks), rite,
+                stand != null && stand.tickCount > STAND_WAS_OUT_TICKS, false));
     }
 
     public static void reset() {
@@ -114,14 +144,33 @@ public final class AscensionFx {
             if (effect.userId() != user.getId()) {
                 continue;
             }
-            float tick = effect.tick(partialTick);
-            if (!effect.rite() || tick < 0 || tick > effect.duration() || user.isPassenger() || user.isRemoved()) {
+            float tick = effect.sinceStart(partialTick);
+            Clip clip = effect.rite() ? RITE_USER : AWAKENING_USER;
+            return tick <= effect.duration() && !user.isPassenger() && !user.isRemoved() && clip.plays(tick)
+                    ? new PlayerAnimationState(clip.set(), clip.id().name(), tick) : null;
+        }
+        return null;
+    }
+
+    /** At an awakening the Stand has no action, so that its user may use it at once: its first move ends this pose. */
+    @Nullable
+    public static StandAnimationState standAnimation(StandEntity stand, float partialTick) {
+        for (int i = 0; i < ACTIVE.size(); i++) {
+            Effect effect = ACTIVE.get(i);
+            if (effect.rite() || effect.standHasMoved() || effect.standId() != stand.getId()) {
+                continue;
+            }
+            LivingEntity user = stand.getUser();
+            if (user == null) {
                 return null;
             }
-            AnimationSet set = AnimationLoader.getInstance().getAnimSet(USER_SET);
-            RotpAnimDefinition clip = set != null ? set.getNamedAnim(USER_CLIP) : null;
-            return clip != null && tick <= clip.lengthInSeconds * 20F
-                    ? new PlayerAnimationState(USER_SET, USER_CLIP.name(), tick) : null;
+            if (TwohCastPoses.busy(stand, user)) {
+                ACTIVE.set(i, effect.withStandMoved());
+                return null;
+            }
+            float tick = effect.sinceStart(partialTick);
+            return AWAKENING_STAND.plays(tick)
+                    ? new StandAnimationState(AWAKENING_STAND.set(), AWAKENING_STAND.id().name(), tick) : null;
         }
         return null;
     }
@@ -171,12 +220,12 @@ public final class AscensionFx {
         return !ACTIVE.isEmpty();
     }
 
-    /** Whether the rite of this user plays at this moment; not the awakening. */
-    public static boolean playsRite(int userId) {
+    /** Whether this user's arms cross before their face at this moment, in the rite or at the awakening. */
+    public static boolean armsCross(int userId, float partialTick) {
         for (Effect effect : ACTIVE) {
-            if (effect.userId() == userId && effect.rite()) {
-                float tick = effect.tick(0F);
-                return tick >= 0 && tick <= effect.duration();
+            if (effect.userId() == userId) {
+                float tick = effect.tick(partialTick);
+                return tick >= AscensionRelics.T_ARMS_CROSS && tick < AscensionRelics.T_BURST;
             }
         }
         return false;
@@ -380,8 +429,7 @@ public final class AscensionFx {
             if (since < 0 || since >= 4) {
                 continue;
             }
-            float level = AscensionRelics.flash(since) * AscensionRelics.flashOf(effect.rite());
-            strongest = Math.max(strongest, level * viewer(effect, partialTick));
+            strongest = Math.max(strongest, AscensionRelics.flash(since) * viewer(effect, partialTick));
         }
         strongest = AscensionRelics.accessibleFlash(strongest, mc.options.screenEffectScale().get().floatValue(),
                 mc.options.hideLightningFlash().get());

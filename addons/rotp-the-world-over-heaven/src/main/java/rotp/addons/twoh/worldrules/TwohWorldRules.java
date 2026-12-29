@@ -54,6 +54,7 @@ import rotp.addons.twoh.worldrules.WorldRuleDefinition.Handler;
 import rotp.addons.twoh.worldrules.WorldRuleDefinition.Scope;
 import rotp.addons.twoh.worldrules.compat.WorldRuleAdapters;
 import rotp.core.api.stand.WorldStateExemptions;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -544,7 +545,7 @@ public final class TwohWorldRules {
     }
 
     private static boolean mayBuild(ServerPlayer user, ServerLevel level, BlockPos pos, Denial denial, boolean probeLand) {
-        if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
+        if (!FinishedChunks.isReady(level, pos) || !level.getWorldBorder().isWithinBounds(pos)) return false;
         if (!probeLand) return true;
         if (!level.mayInteract(user, pos)) return false;
         if (denial == Denial.BLOCK_BREAK) {

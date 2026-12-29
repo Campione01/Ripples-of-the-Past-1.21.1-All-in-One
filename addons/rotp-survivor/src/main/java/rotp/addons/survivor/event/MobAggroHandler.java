@@ -10,6 +10,7 @@ import javax.annotation.Nullable;
 
 import rotp.addons.survivor.SurvivorAddon;
 import rotp.addons.survivor.SurvivorConfig;
+import rotp.addons.survivor.SurvivorUsers;
 import rotp.addons.survivor.util.AngerHelper;
 import rotp.addons.survivor.util.WetHelper;
 import rotp.core.customobjects.DamageSourceModified;
@@ -54,7 +55,7 @@ public final class MobAggroHandler {
             return;
         }
         double survivorRange = SurvivorConfig.SURVIVOR_RANGE.get();
-        List<LivingEntity> users = SurvivorAddon.usersInRange(LivingEntity.class, entity, survivorRange);
+        List<LivingEntity> users = SurvivorUsers.inRange(LivingEntity.class, entity, survivorRange);
         LivingEntity nearest = users.stream().min(Comparator.comparingDouble(entity::distanceToSqr)).orElse(null);
         if (nearest == null) {
             endHunt(entity);

@@ -6,6 +6,7 @@ import java.util.List;
 import rotp.core.api.entity.TargetContact;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.AbilityType;
@@ -321,7 +322,7 @@ public final class TimeAuraAbility extends StandEntityAbility {
                 LivingEntity user,
                 Vec3 candidate) {
             BlockPos pos = BlockPos.containing(candidate);
-            if (!level.hasChunkAt(pos)
+            if (!FinishedChunks.isReady(level, pos)
                     || level.getBlockState(pos.below())
                             .getCollisionShape(
                                     level, pos.below())

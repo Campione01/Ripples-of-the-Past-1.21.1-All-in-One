@@ -391,41 +391,6 @@ public final class MadeInHeavenTimeLagGameTests {
         helper.succeed();
     }
 
-    // Rule G3 (RS-T3 rows T3-22 to T3-24): during the acceleration the day time belongs to Made in Heaven.
-    @GameTest(template = "empty", templateNamespace = LightSpeedDashGameTests.NAMESPACE,
-            batch = "mihDayTime", timeoutTicks = 40)
-    public static void aRewindDoesNotSetTheAcceleratedDayTimeBack(GameTestHelper helper) {
-        ServerLevel level = helper.getLevel();
-        TimeAccelerationState state = MadeInHeavenAddon.accelerationState(level);
-        helper.assertTrue(!state.active(), "Setup: another acceleration is running");
-        long original = level.getDayTime();
-        try {
-            state.begin(UUID.randomUUID(), TimeAccelerationMode.WORLD_ACCELERATES);
-            long owned = original + 6000L;
-            level.setDayTime(owned);
-            state.ownDayTime(owned);
-            level.setDayTime(owned - 120L);
-            TimeAccelerationService.reassertDayTime(level.getServer());
-            helper.assertTrue(level.getDayTime() == owned,
-                    "A rewind's setback is undone: expected " + owned + ", got " + level.getDayTime());
-            level.setDayTime(owned + 24000L);
-            TimeAccelerationService.reassertDayTime(level.getServer());
-            helper.assertTrue(level.getDayTime() == owned + 24000L,
-                    "A forward change (a night slept through) goes along, got " + level.getDayTime());
-            TimeAccelerationService.clear(level, TimeAccelerationService.ClearReason.MANUAL);
-            level.setDayTime(owned - 120L);
-            TimeAccelerationService.reassertDayTime(level.getServer());
-            helper.assertTrue(level.getDayTime() == owned - 120L,
-                    "Without the acceleration the day time is nobody's");
-        } finally {
-            if (state.active()) {
-                TimeAccelerationService.clear(level, TimeAccelerationService.ClearReason.MANUAL);
-            }
-            level.setDayTime(original);
-        }
-        helper.succeed();
-    }
-
     private static final List<Holder<Attribute>> SCALED = List.of(
             Attributes.MOVEMENT_SPEED,
             Attributes.ATTACK_SPEED,

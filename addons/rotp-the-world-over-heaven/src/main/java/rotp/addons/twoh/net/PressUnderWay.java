@@ -22,6 +22,11 @@ public final class PressUnderWay {
         packetGone.execute(() -> press.compareAndSet(made, null));
     }
 
+    /** The connection is gone, and with it the packet. */
+    public void forget() {
+        press.set(null);
+    }
+
     /** Null when nothing is under way. Reading changes nothing. */
     @Nullable
     public TouchPress read() {

@@ -6,6 +6,8 @@ import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementBlocks;
 import rotp.core.api.interplay.InterplayConfig;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.subsystems.target.HitResultUtil;
 import rotp.core.subsystems.target.LiquidOnlyClipContext;
 
 import net.minecraft.core.BlockPos;
@@ -58,8 +60,7 @@ public final class WhiteAlbumIce {
         Vec3 origin = user.position();
         for (BlockPos pos : BlockPos.betweenClosed(
                 center.offset(-radius, -radius, -radius), center.offset(radius, radius, radius))) {
-            if (!pos.closerToCenterThan(origin, reach)
-                    || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) continue;
+            if (!pos.closerToCenterThan(origin, reach) || !FinishedChunks.isReadyWithNeighbours(level, pos)) continue;
             BlockState state = level.getBlockState(pos);
             if (state.is(BlockTags.FIRE) || state.is(BlockTags.CAMPFIRES)
                     || state.getBlock() instanceof AbstractCandleBlock) {
@@ -85,7 +86,7 @@ public final class WhiteAlbumIce {
                     center.offset(-radius, -1, -radius),
                     center.offset(radius, -1, radius))) {
                 if (!pos.closerToCenterThan(
-                        user.position(), reach)) {
+                        user.position(), reach) || !FinishedChunks.isReadyWithNeighbours(level, pos)) {
                     continue;
                 }
                 above.set(pos.getX(), pos.getY() + 1, pos.getZ());
@@ -97,18 +98,20 @@ public final class WhiteAlbumIce {
 
         Vec3 eye = user.getEyePosition(1.0F);
         Vec3 look = user.getLookAngle();
-        HitResult result = level.clip(
+        BlockHitResult result = HitResultUtil.clipBlocks(
                 new LiquidOnlyClipContext(
                         eye.add(look),
                         eye.add(look.scale(
                                 WhiteAlbumSpec
                                         .FREEZE_WATER_RAY_RANGE * size)),
                         ClipContext.Fluid.SOURCE_ONLY,
-                        user));
-        if (result.getType() == HitResult.Type.BLOCK) {
+                        user),
+                level);
+        if (result.getType() == HitResult.Type.BLOCK
+                && FinishedChunks.isReadyWithNeighbours(level, result.getBlockPos())) {
             freezeWater(
                     level,
-                    ((BlockHitResult) result).getBlockPos(),
+                    result.getBlockPos(),
                     user);
         }
     }
@@ -127,6 +130,9 @@ public final class WhiteAlbumIce {
         for (BlockPos pos : BlockPos.betweenClosed(
                 center.offset(-radius, -1, -radius),
                 center.offset(radius, -1, radius))) {
+            if (!FinishedChunks.isReadyWithNeighbours(level, pos)) {
+                continue;
+            }
             above.set(pos.getX(), pos.getY() + 1, pos.getZ());
             if (pos.closerToCenterThan(user.position(), reach)
                     && level.getBlockState(above).isAir()) {
@@ -148,6 +154,9 @@ public final class WhiteAlbumIce {
         for (BlockPos pos : BlockPos.betweenClosed(
                 center.offset(-radius, -radius, -radius),
                 center.offset(radius, radius, radius))) {
+            if (!FinishedChunks.isReadyWithNeighbours(level, pos)) {
+                continue;
+            }
             if (pos.closerToCenterThan(user.position(), reach)
                     && level.getBlockState(pos.above()).isAir()
                     && level.getBlockState(pos)

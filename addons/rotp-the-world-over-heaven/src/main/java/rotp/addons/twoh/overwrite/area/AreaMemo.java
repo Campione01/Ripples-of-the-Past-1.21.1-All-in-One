@@ -31,8 +31,10 @@ record AreaMemo(String name, String biome, long dayTicks, int seconds) {
                 NAME_CHARACTERS))), level.getBiome(centre).getRegisteredName(), level.getDayTime(), 0);
     }
 
-    static AreaMemo wentBack(int seconds) {
-        return new AreaMemo("", "", 0, seconds);
+    /** @param ticksAgo how far back the moment lay that the place has gone to, from the press */
+    static AreaMemo wentBack(int ticksAgo) {
+        // at least one: none would make it a noted place
+        return new AreaMemo("", "", 0, Math.max(1, Math.round(ticksAgo / (float) SharedConstants.TICKS_PER_SECOND)));
     }
 
     static AreaMemo read(CompoundTag tag) {

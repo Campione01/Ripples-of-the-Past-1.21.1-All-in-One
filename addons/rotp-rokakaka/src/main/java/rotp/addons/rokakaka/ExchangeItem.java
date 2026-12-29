@@ -73,7 +73,7 @@ final class ExchangeItem extends Item {
             ExchangeFeedback.refused(serverPlayer);
             return InteractionResultHolder.fail(stack);
         }
-        if (kind == Kind.ORIGINAL && level.isClientSide() && Exchange.weight(player) == 0) {
+        if (kind == Kind.ORIGINAL && level.isClientSide() && !Exchange.needsOriginal(player)) {
             return InteractionResultHolder.fail(stack);
         }
         player.startUsingItem(hand);

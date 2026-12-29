@@ -11,7 +11,7 @@ import com.mojang.logging.LogUtils;
 /**
  * A Voxy update can keep every anchor and still change what the patched text relies on. A program that then fails to compile
  * or link is handed back to Voxy's original compile after restoring every source. A shader pack's far look is joined first
- * (KcVoxyShaderPatch.join). If that does not compile, retry the patch alone.
+ * (KcVoxyShaderPatch.join). The traversal's optional prefetch uses the same path. If either fails, retry the patch alone.
  */
 final class KcVoxyCompileGuard {
     private static final ThreadLocal<Boolean> INSIDE = ThreadLocal.withInitial(() -> false);
@@ -53,10 +53,13 @@ final class KcVoxyCompileGuard {
                 }
                 compile = method;
             }
+            boolean prefetch = false;
             for (Map.Entry<Object, String> entry : unjoined.entrySet()) {
-                String look = KcVoxyShaderPatch.join(entry.getValue());
-                if (look != null) {
-                    joined.put(entry.getKey(), look);
+                String optional = KcVoxyShaderPatch.prefetch(entry.getValue());
+                if (optional != null) prefetch = true;
+                else optional = KcVoxyShaderPatch.join(entry.getValue());
+                if (optional != null) {
+                    joined.put(entry.getKey(), optional);
                 }
             }
             INSIDE.set(true);
@@ -69,7 +72,8 @@ final class KcVoxyCompileGuard {
                     return invoke(method, builder);
                 } catch (RuntimeException failure) {
                     sources.putAll(unjoined);
-                    KcVoxyStatus.unavailable(problem(KcVoxyHostHooks.LOOK, "pack shader compile failed: " + failure.getMessage()));
+                    if (prefetch) KcVoxyShaderPatch.disablePrefetch("compile failed: " + failure.getMessage());
+                    else KcVoxyStatus.unavailable(problem(KcVoxyHostHooks.LOOK, "pack shader compile failed: " + failure.getMessage()));
                 }
             }
             return invoke(method, builder);

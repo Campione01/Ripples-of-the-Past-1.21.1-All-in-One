@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -84,7 +85,7 @@ public final class FormTrials {
     /** @param onChange hears of it when more kinds are known, or one is left out from now on */
     public static void register(IEventBus bus, Consumer<MinecraftServer> onChange) {
         changed = onChange;
-        bus.addListener(ServerTickEvent.Post.class, event -> of(event.getServer()).goOn());
+        bus.addListener(ServerTickEvent.Post.class, tick -> of(tick.getServer()).goOn(TickShare.of(tick, TICK_BUDGET_NANOS)));
         bus.addListener(ServerStoppedEvent.class, event -> running = null);
     }
 
@@ -128,8 +129,7 @@ public final class FormTrials {
 
     /** Tries all that is left at once, however long it takes. */
     public static void finish(MinecraftServer server) {
-        var trials = of(server);
-        while (trials.rest.hasNext()) trials.goOn();
+        of(server).goOn(() -> true);
     }
 
     /**
@@ -177,17 +177,15 @@ public final class FormTrials {
         changed.accept(server);
     }
 
-    private void goOn() {
+    private void goOn(BooleanSupplier more) {
         if (!rest.hasNext()) return;
-        long since = System.nanoTime();
-        long now = since;
-        while (rest.hasNext() && now - since < TICK_BUDGET_NANOS) {
-            long before = now;
+        do {
+            long before = System.nanoTime();
             rest.next().run();
-            now = System.nanoTime();
-            longestNanos = Math.max(longestNanos, now - before);
-        }
-        spentNanos += now - since;
+            long spent = System.nanoTime() - before;
+            spentNanos += spent;
+            longestNanos = Math.max(longestNanos, spent);
+        } while (rest.hasNext() && more.getAsBoolean());
         if (rest.hasNext()) return;
         LOGGER.info("Forms: tried {} kinds in {} ms, the longest {} ms; left out: {}", tried.size(),
                 Math.round(spentNanos / NANOS_PER_MILLISECOND), Math.round(longestNanos / NANOS_PER_MILLISECOND),

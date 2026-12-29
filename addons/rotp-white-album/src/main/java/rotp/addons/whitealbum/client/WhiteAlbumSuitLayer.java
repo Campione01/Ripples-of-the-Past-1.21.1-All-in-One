@@ -1,14 +1,19 @@
 package rotp.addons.whitealbum.client;
 
+import java.util.List;
+
 import rotp.core.client.firstperson.FirstPersonModelLayer;
 import com.mojang.blaze3d.vertex.PoseStack;
 
+import rotp.addons.whitealbum.WhiteAlbumRaisedPart;
 import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -17,6 +22,7 @@ public final class WhiteAlbumSuitLayer<
         M extends HumanoidModel<T>> extends RenderLayer<T, M>
         implements FirstPersonModelLayer {
     private final WhiteAlbumWearableModel<T> suitModel;
+    private final WhiteAlbumRaisedModel<T> raisedModel;
     private final ResourceLocation texture;
 
     public WhiteAlbumSuitLayer(
@@ -25,6 +31,7 @@ public final class WhiteAlbumSuitLayer<
             boolean slim) {
         super(parent);
         this.suitModel = suitModel;
+        this.raisedModel = new WhiteAlbumRaisedModel<>(slim);
         this.texture = slim
                 ? WhiteAlbumVisuals.SUIT_SLIM
                 : WhiteAlbumVisuals.SUIT_DEFAULT;
@@ -51,6 +58,13 @@ public final class WhiteAlbumSuitLayer<
         WhiteAlbumVisuals.prepareThirdPerson(
                 suitModel,
                 getParentModel());
+        if (WhiteAlbumRaisedPart.isArmored(entity, EquipmentSlot.LEGS)) {
+            // Leggings lie 0.4 off the leg, the suit's outer trousers 0.45: they would come through.
+            suitModel.rightPants.visible = false;
+            suitModel.leftPants.visible = false;
+        }
+        ResourceLocation sheet = WhiteAlbumVisuals.resolveTexture(
+                state.controller(), texture);
         WhiteAlbumVisuals.renderModel(
                 poseStack,
                 buffer,
@@ -58,8 +72,18 @@ public final class WhiteAlbumSuitLayer<
                 entity,
                 state.controller(),
                 suitModel,
-                WhiteAlbumVisuals.resolveTexture(
-                        state.controller(), texture),
+                sheet,
+                state.context());
+        WhiteAlbumVisuals.prepareThirdPerson(
+                raisedModel,
+                getParentModel());
+        WhiteAlbumVisuals.renderRaised(
+                poseStack,
+                buffer,
+                packedLight,
+                entity,
+                raisedModel,
+                sheet,
                 state.context());
     }
 
@@ -72,23 +96,26 @@ public final class WhiteAlbumSuitLayer<
             LivingEntity entity,
             LivingEntityRenderer<?, ?> entityRenderer,
             float partialTick) {
+        WhiteAlbumFirstPersonSleeve.show();
         WhiteAlbumVisuals.RenderState state =
-                WhiteAlbumVisuals.resolve(
+                WhiteAlbumVisuals.resolveSuitArm(
                         entity, partialTick);
-        if (state == null
-                || state.controller().isStandBlocking()) {
+        if (state == null) {
             return;
         }
-        WhiteAlbumVisuals.renderFirstPersonArm(
-                side,
-                poseStack,
-                buffer,
-                light,
-                entity,
-                suitModel,
-                WhiteAlbumVisuals.resolveTexture(
-                        state.controller(), texture),
-                state.context(),
-                partialTick);
+        ResourceLocation sheet = WhiteAlbumVisuals.resolveTexture(
+                state.controller(), texture);
+        for (PlayerModel<?> model : List.of(suitModel, raisedModel)) {
+            WhiteAlbumVisuals.renderFirstPersonArm(
+                    side,
+                    poseStack,
+                    buffer,
+                    light,
+                    entity,
+                    entityRenderer,
+                    model,
+                    sheet,
+                    state.context());
+        }
     }
 }

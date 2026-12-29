@@ -29,6 +29,7 @@ final class KcVoxyHostHooks {
     static final String TIMING = "render-timing";
     static final String PROBE = "depth-probe";
     static final String SHELL = "far-shell-depth";
+    static final String COMBINED = "far-combined-depth";
     static final String PIPELINE = "me/cortex/voxy/client/core/IrisVoxyRenderPipeline";
     static final String SYSTEM = "me/cortex/voxy/client/core/IGetVoxyRenderSystem";
     static final String AFTER_OPAQUE = "(Lme/cortex/voxy/client/core/rendering/Viewport;I)V";
@@ -40,6 +41,7 @@ final class KcVoxyHostHooks {
     static final String RENDER = "me/cortex/voxy/client/core/VoxyRenderSystem";
     static final String OPAQUE = "(Lme/cortex/voxy/client/core/rendering/Viewport;)V";
     static final String SODIUM = "net/caffeinemc/mods/sodium/client/render/chunk/DefaultChunkRenderer";
+    static final String FRUSTUM = "net/caffeinemc/mods/sodium/client/render/viewport/frustum/SimpleFrustum";
     static final String IRIS = "net/irisshaders/iris/uniforms/CapturedRenderingState";
     static final String MATERIAL = "net/irisshaders/iris/shaderpack/materialmap/WorldRenderingSettings";
     static final String ENTITY_IDS = "()Lit/unimi/dsi/fastutil/objects/Object2IntFunction;";
@@ -47,7 +49,7 @@ final class KcVoxyHostHooks {
     private static final String SUPPRESSES = "(Lrotp/core/api/client/render/ObserverWorldRenderPolicyProvider$Pass;)Z";
     private static final String MANIFEST = "/META-INF/hooks/rotp_kingcrimson.json";
     /** The mods the far terrain needs, besides King Crimson and the core. */
-    static final List<String> HOSTS = List.of("voxy", "sodium", "iris");
+    static final List<String> HOSTS = List.of("voxy", "sodium");
     /** The separate add-on this support came from: it carries the same mixins. */
     static final String SEPARATE_ADDON = "rotp_kingcrimson_voxy";
     static final String SEPARATE_WARNING = "[rotp_kingcrimson] the separate King Crimson Voxy add-on ("
@@ -57,7 +59,7 @@ final class KcVoxyHostHooks {
             "static", Opcodes.ACC_STATIC, "final", Opcodes.ACC_FINAL);
     private static final Map<String, String> FAR_MIXINS = Map.of(
             "VoxyShaderLoaderMixin", LOADER, "VoxyShaderBuilderMixin", BUILDER,
-            "SodiumChunkRendererMixin", SODIUM, "IrisEntityIdMixin", IRIS, "ObserverPoliciesMixin", OBSERVER,
+            "SodiumChunkRendererMixin", SODIUM, "ObserverPoliciesMixin", OBSERVER,
             "VoxyDrawClampMixin", "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer");
 
     private KcVoxyHostHooks() {}
@@ -67,10 +69,17 @@ final class KcVoxyHostHooks {
         byte[] read(String modId, String entry) throws IOException;
     }
 
-    record Routes(boolean installed, boolean far, boolean timing, boolean probe, boolean shell) {
-        static final Routes ABSENT = new Routes(false, false, false, false, false);
+    record Routes(boolean installed, boolean far, boolean timing, boolean probe, boolean shell, boolean irisEntity, boolean combined,
+            boolean chargeView) {
+        static final Routes ABSENT = new Routes(false, false, false, false, false, false, false, false);
 
         boolean applies(String target, String mixin) {
+            if (mixin.equals("SodiumFrustumMixin")) {
+                return chargeView && FRUSTUM.equals(target);
+            }
+            if (mixin.equals("IrisEntityIdMixin")) {
+                return irisEntity && IRIS.equals(target);
+            }
             if (mixin.equals("IrisVoxyOpaqueMixin")) {
                 return shell && PIPELINE.equals(target);
             }
@@ -101,13 +110,13 @@ final class KcVoxyHostHooks {
             separate.accept(SEPARATE_WARNING);
             return Routes.ABSENT;
         }
-        return stage(HOSTS.stream().allMatch(loaded), trace, probe, source, warn);
-    }
-
-    static Routes stage(boolean installed, boolean trace, boolean probe, Source source, Consumer<Problem> warn) {
-        if (!installed) {
+        if (!HOSTS.stream().allMatch(loaded)) {
             return Routes.ABSENT;
         }
+        return stage(loaded.test("iris"), trace, probe, source, warn);
+    }
+
+    static Routes stage(boolean iris, boolean trace, boolean probe, Source source, Consumer<Problem> warn) {
         Manifest manifest;
         try (InputStream stream = KcVoxyHostHooks.class.getResourceAsStream(MANIFEST)) {
             if (stream == null) {
@@ -119,25 +128,27 @@ final class KcVoxyHostHooks {
             }
         } catch (IOException | RuntimeException failure) {
             warn.accept(new Problem(FAR, LOADER, "parse", PARSE, failure.toString()));
-            return new Routes(true, false, false, false, false);
+            return new Routes(true, false, false, false, false, false, false, false);
         }
 
         ClassFiles files = new ClassFiles(source);
-        boolean far = check(FAR, manifest, files, warn);
+        boolean far = check(FAR, manifest, iris, files, warn);
         if (far && findMethod(files.get("jojo_ripples", OBSERVER), "suppresses", SUPPRESSES) == null) {
             warn.accept(new Problem(FAR, OBSERVER, "suppresses", SUPPRESSES, "observer terrain policy method"));
             far = false;
         }
-        boolean timing = (trace || probe) && check(TIMING, manifest, files, warn);
-        boolean depth = probe && timing && check(PROBE, manifest, files, warn);
-        boolean shell = far && check(SHELL, manifest, files, warn);
-        return new Routes(true, far, timing && (trace || depth), depth, shell);
+        boolean timing = (trace || probe) && check(TIMING, manifest, iris, files, warn);
+        boolean depth = probe && timing && check(PROBE, manifest, iris, files, warn);
+        boolean shell = far && iris && check(SHELL, manifest, iris, files, warn);
+        boolean combined = shell && check(COMBINED, manifest, iris, files, warn);
+        boolean chargeView = far && check("far-charge-view", manifest, iris, files, warn);
+        return new Routes(true, far, timing && (trace || depth), depth, shell, far && iris, combined, chargeView);
     }
 
-    private static boolean check(String branch, Manifest manifest, ClassFiles files, Consumer<Problem> warn) {
+    private static boolean check(String branch, Manifest manifest, boolean iris, ClassFiles files, Consumer<Problem> warn) {
         for (Host host : manifest.hosts) {
             for (Hook hook : host.hooks) {
-                if (!branch.equals(hook.branch)) {
+                if (!branch.equals(hook.branch) || (hook.requiresIris && !iris)) {
                     continue;
                 }
                 Problem problem = hook.problem(host.modId, files);
@@ -153,7 +164,7 @@ final class KcVoxyHostHooks {
     private record Manifest(int schema, List<Host> hosts) {}
     private record Host(String modId, List<Hook> hooks) {}
 
-    private record Hook(String branch, String kind, @SerializedName("class") String owner, String method, String desc,
+    private record Hook(String branch, boolean requiresIris, String kind, @SerializedName("class") String owner, String method, String desc,
             List<Anchor> anchors, List<Member> members, List<String> supertypes) {
         private Problem problem(String modId, ClassFiles files) {
             ClassNode target = files.get(modId, owner);
@@ -175,7 +186,7 @@ final class KcVoxyHostHooks {
                 return missing("method body");
             }
             int exit = owner.equals(LOADER) ? Opcodes.ARETURN
-                    : (branch.equals(TIMING) || owner.equals(PIPELINE)) ? Opcodes.RETURN : -1;
+                    : (branch.equals(TIMING) || branch.equals(SHELL) && owner.equals(PIPELINE)) ? Opcodes.RETURN : -1;
             if (exit != -1 && firstOpcode(code, exit) == null) {
                 return missing("RETURN injection point");
             }

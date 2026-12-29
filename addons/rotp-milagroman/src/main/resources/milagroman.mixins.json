@@ -1,0 +1,31 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "rotp.addons.milagroman.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "AbstractContainerMenuMixin",
+    "AbstractVillagerMixin",
+    "AnvilMenuMixin",
+    "BeaconMenuMixin",
+    "CraftingMenuMixin",
+    "EntityMixin",
+    "GrindstoneMenuMixin",
+    "HopperBlockEntityMixin",
+    "IngredientMixin",
+    "InvWrapperMixin",
+    "ItemEntityMixin",
+    "ItemStackHandlerMixin",
+    "MerchantContainerMixin",
+    "MerchantResultSlotMixin",
+    "PiglinAiMixin",
+    "RepairItemRecipeMixin",
+    "ResultSlotAccessor",
+    "ShapelessRecipeMixin",
+    "SidedInvWrapperMixin",
+    "SlotMixin",
+    "SmithingAdditionMixin",
+    "SmithingMenuMixin"
+  ],
+  "injectors": { "defaultRequire": 1 }
+}

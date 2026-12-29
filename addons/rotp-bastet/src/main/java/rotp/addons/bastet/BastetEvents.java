@@ -7,8 +7,11 @@ import java.util.UUID;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import rotp.addons.bastet.block.BastetOutletBlock;
 import rotp.addons.bastet.block.BastetOutletBlockEntity;
+import rotp.addons.bastet.magnet.HeldItems;
 import rotp.addons.bastet.magnet.MagnetForceHandler;
 import rotp.addons.bastet.magnet.MagnetizedData;
+import rotp.core.api.history.event.WorldRewindEvent;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.powersystem.standpower.StandDamageContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
@@ -30,6 +33,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
@@ -64,6 +68,32 @@ public final class BastetEvents {
         if (!event.getLevel().isClientSide() && event.getEntity() instanceof LivingEntity living
                 && living.getRemovalReason() != null && living.getRemovalReason().shouldDestroy()) {
             MagnetizedData.clearMagnetization(living);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onEntityJoin(EntityJoinLevelEvent event) {
+        if (!event.getLevel().isClientSide() && event.getEntity() instanceof ItemEntity item) {
+            HeldItems.look(item);
+        }
+    }
+
+    // A rewind writes an older state into things that stay in the level, and with it an owner they had lost.
+    @SubscribeEvent
+    public static void onRewind(RewindAppliedEvent event) {
+        lookAtItems(event.getLevel());
+    }
+
+    @SubscribeEvent
+    public static void onWorldRewind(WorldRewindEvent.Post event) {
+        event.getServer().getAllLevels().forEach(BastetEvents::lookAtItems);
+    }
+
+    private static void lookAtItems(ServerLevel level) {
+        for (Entity entity : level.getAllEntities()) {
+            if (entity instanceof ItemEntity item) {
+                HeldItems.look(item);
+            }
         }
     }
 
@@ -200,14 +230,8 @@ public final class BastetEvents {
                 || level.getGameTime() % ITEM_RECOVERY_INTERVAL_TICKS != 0L) {
             return;
         }
-        for (Entity entity : level.getAllEntities()) {
-            if (!(entity instanceof ItemEntity item)) {
-                continue;
-            }
+        for (ItemEntity item : HeldItems.in(level)) {
             CompoundTag nbt = item.getPersistentData();
-            if (!nbt.hasUUID(MagnetForceHandler.ITEM_OWNER_TAG)) {
-                continue;
-            }
             UUID ownerId = nbt.getUUID(MagnetForceHandler.ITEM_OWNER_TAG);
             Entity owner = level.getEntity(ownerId);
             boolean ownerValid = owner instanceof LivingEntity living

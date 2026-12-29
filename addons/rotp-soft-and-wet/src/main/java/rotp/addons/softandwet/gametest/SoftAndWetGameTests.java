@@ -375,7 +375,8 @@ public final class SoftAndWetGameTests {
         test.succeed();
     }
 
-    @GameTest(template = "empty")
+    // Ten blocks around it reach into the fields beside this one: alone, or it takes a neighbour's effects away.
+    @GameTest(template = "empty", batch = "sw_nullification")
     public static void t24NullificationReturnsSightAndEndsEncasement(GameTestHelper test) {
         try (User user = new User(test); User caster = new User(test); User target = new User(test)) {
             Vec3 eye = user.player.getEyePosition();

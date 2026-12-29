@@ -175,22 +175,13 @@ public final class TimeAccelerationService {
         if (!state.hasSession() || state.isCatchUp()) {
             return;
         }
+        if (endWithoutOwner(server, level, state)
+                || !state.active()) {
+            return;
+        }
         ServerPlayer owner =
                 server.getPlayerList().getPlayer(
                         state.ownerUuid());
-        if (owner == null
-                || owner.serverLevel() != level
-                || !owner.isAlive()) {
-            clear(level, ClearReason.OWNER_INVALID);
-            return;
-        }
-        if (!stillOwnsStandPower(owner)) {
-            clear(level, ClearReason.STAND_LOSS);
-            return;
-        }
-        if (!state.active()) {
-            return;
-        }
 
         TimeStopState timeStop =
                 level.getData(ModDataAttachmentTypes.TIME_STOP);
@@ -233,6 +224,31 @@ public final class TimeAccelerationService {
         if (clockResumed || nextPhase != phase || thoughtChanged || state.isMergedClimb() && state.tickCounter() % 20 == 0) {
             syncAll(server, state);
         }
+    }
+
+    // Ends a session whose owner can hold it no longer. Asked at the two ends of a server tick and not where a Stand
+    // is taken away, for a rewind takes one off for a moment and puts it back. A catch-up goes on in any dimension,
+    // through a death and five seconds offline (CatchUpService); only the loss of the Stand ends it here.
+    private static boolean endWithoutOwner(
+            MinecraftServer server, ServerLevel level, TimeAccelerationState state) {
+        ServerPlayer owner = server.getPlayerList().getPlayer(state.ownerUuid());
+        boolean present = owner != null && owner.isAlive();
+        if (state.isCatchUp()) {
+            if (!present || stillOwnsStandPower(owner)) {
+                return false;
+            }
+            CatchUpService.onOwnerEnd(server, ClearReason.STAND_LOSS);
+            return true;
+        }
+        if (!present || owner.serverLevel() != level) {
+            clear(level, ClearReason.OWNER_INVALID);
+            return true;
+        }
+        if (!stillOwnsStandPower(owner)) {
+            clear(level, ClearReason.STAND_LOSS);
+            return true;
+        }
+        return false;
     }
 
     // The owner's side of a running tick, the climb's and the catch-up's:
@@ -349,11 +365,14 @@ public final class TimeAccelerationService {
         }
     }
 
-    /** Server tick head: what set the day time back between two ticks is undone. */
+    /** Server tick head: what set the day time back between two ticks is undone, if the date still is the owner's. */
     public static void reassertDayTime(MinecraftServer server) {
         ServerLevel level = server.overworld();
         TimeAccelerationState state =
                 MadeInHeavenAddon.accelerationState(level);
+        if (state.hasSession() && endWithoutOwner(server, level, state)) {
+            return;
+        }
         if (state.active()
                 && state.ownsDayTime()
                 && level.getDayTime() < state.dayTime()) {

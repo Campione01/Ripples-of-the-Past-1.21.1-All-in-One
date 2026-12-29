@@ -22,6 +22,7 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import rotp.addons.lonesomeme.arm.ArmPose;
 import rotp.addons.lonesomeme.travel.BodyTravelEffect;
 import rotp.core.api.client.render.BodyPartLayers;
 
@@ -146,6 +147,7 @@ public final class PlayerPartsRenderer {
         return new Vec3(piecePose.transformPosition(0.0F, -8.0F / 16.0F, 0.0F, new Vector3f()));
     }
 
+    /** The main arm with its palm at the origin of the pose, pointing there from behind. */
     public static void renderArm(AbstractClientPlayer player, float yawDeg, float pitchDeg, PoseStack poseStack,
             MultiBufferSource buffers, int light, float partialTick) {
         PlayerModel<AbstractClientPlayer> model = getModel(player);
@@ -153,9 +155,9 @@ public final class PlayerPartsRenderer {
         poseStack.pushPose();
         poseStack.mulPose(Axis.YP.rotationDegrees(-yawDeg));
         poseStack.mulPose(Axis.XP.rotationDegrees(pitchDeg - 90.0F));
-        poseStack.translate(0.0, 0.0, -0.65);
         poseStack.scale(-1.0F, -1.0F, 1.0F);
         boolean left = player.getMainArm() == HumanoidArm.LEFT;
+        poseStack.translate((left ? -1 : 1) / 16.0F, -ArmPose.PALM_BLOCKS, 0.0F);
         drawPart(model, player, left ? model.leftArm : model.rightArm, left ? model.leftSleeve : model.rightSleeve,
                 left ? BodyPartLayers.Part.LEFT_ARM : BodyPartLayers.Part.RIGHT_ARM, poseStack, buffers, light, partialTick);
         ItemStack held = player.getMainHandItem();

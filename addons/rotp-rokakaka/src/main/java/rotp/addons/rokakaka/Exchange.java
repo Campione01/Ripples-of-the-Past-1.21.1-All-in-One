@@ -34,6 +34,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
@@ -174,7 +175,7 @@ final class Exchange {
         if (!user.isAlive() || user.isSpectator()) return false;
         if (StoneImmunity.applies(user)) return refuse(user, "immune");
         if (EntityTimeRates.isPersonallyFrozen(user)) return refuse(user, "frozen");
-        if (kind == Kind.ORIGINAL) return weight(user) > 0 || refuse(user, "healthy");
+        if (kind == Kind.ORIGINAL) return needsOriginal(user) || refuse(user, "healthy");
         if (kind == Kind.VIAL) return true;
         if (!eligible(user)) return refuse(user, "ineligible");
         if (Pairings.open(user)) return refuse(user, "pending");
@@ -221,7 +222,7 @@ final class Exchange {
             }
             else {
                 if (mob.getTarget() == payer || mob instanceof Enemy && mob.isAggressive()) return;
-                if (weight(mob) <= 0) {
+                if (!needsOriginal(mob)) {
                     refuse(payer, "healthy");
                     return;
                 }
@@ -267,6 +268,14 @@ final class Exchange {
         return removed;
     }
 
+    static boolean needsOriginal(LivingEntity eater) {
+        return weight(eater) > 0 || ModList.get().isLoaded("rotp_t") && SpinCure.spinning(eater);
+    }
+
+    static void endSpin(LivingEntity eater) {
+        if (ModList.get().isLoaded("rotp_t")) SpinCure.clear(eater);
+    }
+
     static float weight(LivingEntity eater) {
         int curable = 0;
         for (var effect : eater.getActiveEffects()) {
@@ -288,6 +297,7 @@ final class Exchange {
         if (StoneImmunity.applies(eater)) return;
         float weight = weight(eater);
         clearEffects(eater, Kind.ORIGINAL);
+        endSpin(eater);
         eater.setHealth(eater.getMaxHealth());
         float overflow = roll(eater, weight, rapid || weight >= 0.85F ? 2 : 1);
         if (overflow > 0) eater.hurt(RokakakaAddon.damage(eater, "rokakaka_petrification", null), overflow);
@@ -370,6 +380,7 @@ final class Exchange {
         RokakakaState from = RokakakaState.get(user);
         RokakakaState to = RokakakaState.get(target);
         List<MobEffectInstance> removed = clearEffects(user, Kind.NEW);
+        endSpin(user);
         float healed = user.getMaxHealth() - user.getHealth();
         user.setHealth(user.getMaxHealth());
         int severity = 0;

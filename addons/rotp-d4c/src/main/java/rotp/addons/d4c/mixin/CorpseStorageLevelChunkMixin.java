@@ -19,6 +19,7 @@ abstract class CorpseStorageLevelChunkMixin {
 
     @Inject(method = "removeBlockEntity", at = @At("HEAD"))
     private void d4c$revokeRemovedStorage(BlockPos pos, CallbackInfo ci) {
+        D4CCorpseStorage.dugUp(((LevelChunk) (Object) this).getLevel(), pos);
         D4CCorpseStorage.blockRemoved(((LevelChunk) (Object) this).getLevel(), pos);
     }
 }

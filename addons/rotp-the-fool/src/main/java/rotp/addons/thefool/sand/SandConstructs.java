@@ -21,6 +21,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import rotp.addons.thefool.TheFoolAddon;
 import rotp.addons.thefool.TheFoolConfig;
 import rotp.core.api.stand.StandNullificationEvent;
+import rotp.core.api.world.FinishedChunks;
 
 /** The level's temporary sand blocks of walls and prisons (donor rotp_the_fool_constructs: Pos, Expire, Group). */
 public final class SandConstructs extends SavedData {
@@ -66,7 +67,7 @@ public final class SandConstructs extends SavedData {
         if (pos.getY() <= level.getMinBuildHeight() || pos.getY() >= level.getMaxBuildHeight() - 1) {
             return false;
         }
-        if (!level.isLoaded(pos) || !level.getBlockState(pos).isAir()) {
+        if (!FinishedChunks.isReadyWithNeighbours(level, pos) || !level.getBlockState(pos).isAir()) {
             return false;
         }
         if (!level.setBlock(pos, TheFoolAddon.SAND_CONSTRUCT.get().defaultBlockState(), 3)) {
@@ -91,7 +92,7 @@ public final class SandConstructs extends SavedData {
                 continue;
             }
             BlockPos pos = BlockPos.of(e.getKey());
-            if (level.isLoaded(pos)) {
+            if (FinishedChunks.isReadyWithNeighbours(level, pos)) {
                 clear(level, pos);
                 it.remove();
             }
@@ -114,7 +115,7 @@ public final class SandConstructs extends SavedData {
                 return;
             }
             BlockPos pos = BlockPos.of(key);
-            if (event.isInRange(pos) && level.isLoaded(pos)
+            if (event.isInRange(pos) && FinishedChunks.isReadyWithNeighbours(level, pos)
                     && level.getBlockState(pos).is(TheFoolAddon.SAND_CONSTRUCT.get())) {
                 groups.add(entry.group);
             }
@@ -130,7 +131,7 @@ public final class SandConstructs extends SavedData {
         List<Long> remove = new ArrayList<>();
         for (var e : blocks.entrySet()) {
             BlockPos pos = BlockPos.of(e.getKey());
-            if (!level.isLoaded(pos)) {
+            if (!FinishedChunks.isReadyWithNeighbours(level, pos)) {
                 continue;
             }
             // a block someone put in its place is theirs: the record goes, the block stays
@@ -149,7 +150,7 @@ public final class SandConstructs extends SavedData {
     }
 
     private static void clear(ServerLevel level, BlockPos pos) {
-        if (level.isLoaded(pos) && level.getBlockState(pos).is(TheFoolAddon.SAND_CONSTRUCT.get())) {
+        if (FinishedChunks.isReadyWithNeighbours(level, pos) && level.getBlockState(pos).is(TheFoolAddon.SAND_CONSTRUCT.get())) {
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
         }
     }

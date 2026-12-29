@@ -42,7 +42,7 @@ public final class RokakakaClient {
         event.getToolTip().add(ExchangeFeedback.tooltip(item.kind));
         if (item.kind == ExchangeItem.Kind.ORIGINAL && event.getEntity() != null) {
             var player = event.getEntity();
-            event.getToolTip().add(Exchange.weight(player) == 0
+            event.getToolTip().add(!Exchange.needsOriginal(player)
                     ? Component.translatable("message.rotp_rokakaka.exchange.healthy")
                     : ExchangeFeedback.riskText(ExchangeFeedback.risk(player)));
         }

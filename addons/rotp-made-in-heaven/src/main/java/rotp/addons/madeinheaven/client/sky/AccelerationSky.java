@@ -41,7 +41,7 @@ import net.neoforged.neoforge.event.level.LevelEvent;
  * sky colour and the clouds read the presented time of day, which carries the same daylight; the fog, which vanilla
  * reads from the unpresented day time, gets the same mean here. Without shaders AccelerationSkyRenderer draws the sky
  * with the sun and the moon as they race (CelestialSmear); under a shader pack the pack keeps its own sky, with their trail in the place
- * of vanilla's sun (SunRing) or laid into its picture.
+ * of vanilla's sun (SunRing) or laid into its picture. An ordinary sky of a mod's own stays too, and their round trail is added over it.
  */
 @OnlyIn(Dist.CLIENT)
 public final class AccelerationSky {
@@ -211,6 +211,7 @@ public final class AccelerationSky {
                 ClientLevel level = Minecraft.getInstance().level;
                 if (level != null) {
                     CelestialSmear.afterSky(level);
+                    CelestialSmear.addRing(event, level);
                 }
             }
             else if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
@@ -230,6 +231,7 @@ public final class AccelerationSky {
         public static void onLevelUnload(LevelEvent.Unload event) {
             if (event.getLevel().isClientSide()) {
                 SkyClock.leave();
+                CelestialSmear.release();
             }
         }
     }

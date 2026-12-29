@@ -1,5 +1,7 @@
 package rotp.addons.lonesomeme.client;
 
+import javax.annotation.Nullable;
+
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -64,9 +66,13 @@ public final class LonesomeClient {
 
     private static boolean gaugeShown() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.player != null && !mc.options.hideGui
-                && LonesomeHudRules.gaugeShown(LonesomeMeAddon.ownsStand(mc.player),
-                        LonesomeRopeEntity.getRopeOf(mc.player) != null);
+        return mc.player != null && !mc.options.hideGui && LonesomeHudRules.gaugeShown(lonesomeMeUser(), ropeOfUser() != null);
+    }
+
+    // Asked each frame: whoever has another Stand is not searched for a rope.
+    @Nullable
+    private static LonesomeRopeEntity ropeOfUser() {
+        return lonesomeMeUser() ? LonesomeRopeEntity.getRopeOf(Minecraft.getInstance().player) : null;
     }
 
     private static boolean lonesomeMeUser() {
@@ -77,8 +83,8 @@ public final class LonesomeClient {
     private static void renderRopeHud(GuiGraphics graphics, DeltaTracker delta) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.options.hideGui) return;
-        LonesomeRopeEntity rope = LonesomeRopeEntity.getRopeOf(mc.player);
-        if (!LonesomeHudRules.gaugeShown(LonesomeMeAddon.ownsStand(mc.player), rope != null)) return;
+        LonesomeRopeEntity rope = ropeOfUser();
+        if (rope == null) return;
         double total = LonesomeMeAddon.totalRopeLength(mc.player);
         double remaining = total - Math.min(total, rope.getDeployedLength());
         if (LonesomeHudRules.gaugeWidth(graphics.guiWidth()) < 8) return;

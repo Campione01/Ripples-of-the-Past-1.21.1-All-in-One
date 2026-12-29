@@ -688,7 +688,9 @@ public final class TwohRealmThingsGameTests {
         };
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(arena.realm.getBlockState(sand.getFirst().below()).is(Blocks.SAND),
-                        "The sand has not come down: " + arena.realm.getBlockState(sand.getFirst())))
+                        "The sand has not come down: " + arena.realm.getBlockState(sand.getFirst()) + ", in the air for "
+                                + arena.around(FallingBlockEntity.class).stream().map(airborne -> airborne.time).toList()
+                                + " ticks, entities tick there: " + arena.realm.isPositionEntityTicking(sand.getFirst())))
                 .thenExecute(() -> arena.closed(falling, closed).thenSucceed());
     }
 

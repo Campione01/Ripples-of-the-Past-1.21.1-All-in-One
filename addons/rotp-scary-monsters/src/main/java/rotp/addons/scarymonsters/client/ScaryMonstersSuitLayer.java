@@ -194,6 +194,7 @@ public final class ScaryMonstersSuitLayer
             LivingEntity entity,
             LivingEntityRenderer<?, ?> entityRenderer,
             float partialTick) {
+        ScaryPlayerView.skipOuterSleeve(entityRenderer, side, false);
         Look look = resolve(entity, slim, false);
         if (look == null) {
             return;

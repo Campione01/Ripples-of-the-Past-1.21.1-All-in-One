@@ -16,6 +16,12 @@ import rotp.addons.kingcrimson.compat.voxy.KcVoxyHooks;
 @Pseudo
 @Mixin(targets = "me.cortex.voxy.client.core.rendering.section.backend.mdic.MDICSectionRenderer", remap = false)
 public abstract class VoxyDrawClampMixin {
+    // A held list skipped command generation even if the scene opened culling this frame.
+    @Inject(method = "onCommandListsHeld(Lme/cortex/voxy/client/core/rendering/section/backend/mdic/MDICViewport;)V", at = @At("HEAD"))
+    private void rotpKcVoxy$held(CallbackInfo ci) {
+        KcVoxyHooks.onListsHeld();
+    }
+
     @Inject(method = "clampMaxDraws(II)I", at = @At("HEAD"), cancellable = true)
     private void rotpKcVoxy$drawAll(int lane, int bound, CallbackInfoReturnable<Integer> cir) {
         if (KcVoxyHooks.erasing()) {

@@ -33,6 +33,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import rotp.addons.lonesomeme.LonesomeMeAddon;
+import rotp.addons.lonesomeme.arm.RopeArmEntity;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.customobjects.entity_projectile.ModdedProjectileEntity;
@@ -42,6 +43,7 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
     private static final String ACTIVE_ROPE = "rotp_lonesomeme.active_rope";
     private static final Vec3 HAND_OFFSET = new Vec3(-0.35, -0.3, 0.4);
     private static final int OWNER_LOAD_GRACE = 200;
+    private static final double LIGHT_MARGIN_BLOCKS = 0.05;
 
     private static final EntityDataAccessor<Integer> STATE = SynchedEntityData.defineId(
             LonesomeRopeEntity.class, EntityDataSerializers.INT);
@@ -163,6 +165,12 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
         return getPosition(partialTick);
     }
 
+    // A hook in a wall is in the wall's own block, where it is dark, and the whole rope is drawn in the light of its hook.
+    @Override
+    public Vec3 getLightProbePosition(float partialTick) {
+        return RopeCurve.clearOf(level(), super.getLightProbePosition(partialTick), LIGHT_MARGIN_BLOCKS);
+    }
+
     public double getRopeLength() {
         return getStartPos(1.0F).distanceTo(position());
     }
@@ -180,13 +188,18 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
 
     /** Where the rope lies now, from the hand to the hook: both ends alone while it is straight. Both sides. */
     public Vec3[] getLine() {
-        Vec3 hand = getStartPos(1.0F);
-        Vec3 end = getEndPos(1.0F);
+        return getLine(1.0F);
+    }
+
+    /** {@link #getLine()} between the last tick (0) and this one (1), as it is drawn. */
+    public Vec3[] getLine(float partialTick) {
+        Vec3 hand = getStartPos(partialTick);
+        Vec3 end = getEndPos(partialTick);
         if (curve == null || curve.isStraight() || isPulledStraight()) return new Vec3[] {hand, end};
         int tail = curve.nodes() - 1;
         Vec3[] line = new Vec3[tail + 1];
         for (int i = 1; i < tail; i++) {
-            line[i] = curve.node(tail - i, 1.0F);
+            line[i] = curve.node(tail - i, partialTick);
         }
         line[0] = hand;
         line[tail] = end;
@@ -291,11 +304,13 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
         updateCurve(owner);
     }
 
-    // The server asks for the curve only when a body sets off along the rope: that takes a hook, and a creature only dodges.
+    // The server asks for the curve only when a body or an arm goes along the rope: that takes a hook, and a creature only
+    // dodges. An arm still comes back along a rope whose hook is gone.
     private void updateCurve(@Nullable LivingEntity owner) {
         State state = getRopeState();
         if (owner == null || !isAlive() || !level().isClientSide()
-                && (owner instanceof Mob || state != State.ATTACHED_BLOCK && state != State.ATTACHED_ENTITY)) {
+                && (owner instanceof Mob || state != State.ATTACHED_BLOCK && state != State.ATTACHED_ENTITY
+                        && RopeArmEntity.getArmOf(owner) == null)) {
             curve = null;
             return;
         }

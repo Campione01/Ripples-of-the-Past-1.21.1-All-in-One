@@ -8,6 +8,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import rotp.addons.kingcrimson.compat.voxy.KcVoxyFar;
 import rotp.addons.kingcrimson.compat.voxy.KcVoxyShaderPatch;
+import rotp.core.api.client.render.ClientRenderCompatibility;
 
 @Pseudo
 @Mixin(targets = "me.cortex.voxy.client.core.gl.shader.ShaderLoader", remap = false)
@@ -18,7 +19,7 @@ public abstract class VoxyShaderLoaderMixin {
             KcVoxyFar.bindShaderParser();
         }
         String original = cir.getReturnValue();
-        String patched = KcVoxyShaderPatch.onParse(id, original);
+        String patched = KcVoxyShaderPatch.onParse(id, original, () -> ClientRenderCompatibility.snapshot().irisShaderPackInUse());
         if (patched != original) {
             cir.setReturnValue(patched);
         }

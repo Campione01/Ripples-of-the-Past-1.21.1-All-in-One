@@ -6,6 +6,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import rotp.addons.twoh.TwohSoulEnergy;
 import rotp.addons.twoh.overwrite.OverwriteStates.StateRecord;
+import rotp.core.customobjects.DamageSourceModified;
 
 final class LivingInfusion {
     /** Without the Corpse's heart, and for a dissolving kept from before its seconds were kept with it. */
@@ -34,8 +35,11 @@ final class LivingInfusion {
         }
         float absorption = target.getAbsorptionAmount();
         target.setAbsorptionAmount(0);
+        var pulse = new DamageSource(type, author);
+        // Dissolving is no blow: without this each second threw the target 0.4 away from its writer, wherever they were.
+        ((DamageSourceModified) pulse).jojo_ripples$modifyKnockback(0, 0);
         try {
-            LivingOverwriteHandlers.damage(target, new DamageSource(type, author), amount);
+            LivingOverwriteHandlers.damage(target, pulse, amount);
         }
         finally {
             if (target.isAlive() && target.getAbsorptionAmount() == 0 && absorption > 0) {

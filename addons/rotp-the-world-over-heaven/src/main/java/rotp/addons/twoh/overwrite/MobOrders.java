@@ -116,8 +116,8 @@ public final class MobOrders {
      * they alone may carry it on.
      */
     public static void travel(LivingEntity body, Vec3 input, Consumer<Vec3> travel) {
-        // Entities compare by id: the client's copy would find the server's entry.
-        Held held = body.level().isClientSide || !(body instanceof Mob) || !body.isAlive() ? null : HELD.get(body);
+        // Entities compare by id: the client's copy would find the server's entry. Its thread may not even ask a WeakHashMap for its size.
+        Held held = body.level().isClientSide || HELD.isEmpty() || !(body instanceof Mob) || !body.isAlive() ? null : HELD.get(body);
         if (held == null) {
             travel.accept(input);
             return;
@@ -141,7 +141,7 @@ public final class MobOrders {
 
     /** Bodies that set their place themselves, or teleport, do it here at the latest; many never travel at all. */
     private static void onTickEnd(EntityTickEvent.Post event) {
-        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide) return;
+        if (!(event.getEntity() instanceof Mob mob) || mob.level().isClientSide || HELD.isEmpty() && LED.isEmpty()) return;
         Held held = HELD.get(mob);
         if (held != null && mob.isAlive()) {
             held.putBack(mob);
@@ -154,7 +154,7 @@ public final class MobOrders {
 
     /** Some bosses are several creatures, and one of them places the others in its own tick. */
     private static void onLeaderTick(EntityTickEvent.Pre event) {
-        if (HELD.isEmpty() || !(event.getEntity() instanceof Mob leader) || leader.level().isClientSide) return;
+        if (!(event.getEntity() instanceof Mob leader) || leader.level().isClientSide || HELD.isEmpty()) return;
         String mod = mod(leader);
         if (mod.equals(ResourceLocation.DEFAULT_NAMESPACE)) return;
         var led = new HashMap<Mob, Held>();

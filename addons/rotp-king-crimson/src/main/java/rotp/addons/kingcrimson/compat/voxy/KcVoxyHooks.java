@@ -18,6 +18,10 @@ public final class KcVoxyHooks {
         return KcVoxyFar.erasing();
     }
 
+    public static void onListsHeld() {
+        KcVoxyFar.onListsHeld();
+    }
+
     public static void bindBuffers() {
         KcVoxyFar.bindBuffers();
     }
@@ -26,8 +30,8 @@ public final class KcVoxyHooks {
         return KcVoxyFar.shellEntityId(id);
     }
 
-    public static void opaqueReady(int source) {
-        KcVoxyDepth.opaqueReady(source);
+    public static void opaqueReady(Object pipeline, int source) {
+        KcVoxyDepth.opaqueReady(pipeline, source);
     }
 
     public static Object compileGuarded(Object builder, java.util.Map<Object, String> sources) {

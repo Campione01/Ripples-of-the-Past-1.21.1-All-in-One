@@ -1,14 +1,14 @@
 # ROTP 1.21.1 add-ons
 
 This folder holds the NeoForge 1.21.1 Ripples of the Past (ROTP) add-ons that
-may be published as open source: 101 modules, each a mod of its own. 94 were
+may be published as open source: 103 modules, each a mod of its own. 96 were
 ported from the 1.16.5 add-ons of their original authors and modified for this
 ROTP 1.21.1 core; RotP Anubis (`rotp-anubis`), RotP Maid in Heaven
 (`rotp-maid-in-heaven`), RotP Rokakaka (`rotp-rokakaka`), RotP SBR Extras
 (`rotp-sbr-extras`), RotP Sugar Mountain (`rotp-sugar-mountain`), RotP The World
 Over Heaven (`rotp-the-world-over-heaven`) and RotP Tubular Bells
 (`rotp-tubular-bells`) are this project's own add-ons, not ports. The bundle and
-the all-in-one hold 100 of them; RotP Maid in Heaven ships only as its own jar.
+the all-in-one hold 102 of them; RotP Maid in Heaven ships only as its own jar.
 Only the sources and the build are here; the port's private verification records
 are not.
 
@@ -66,10 +66,12 @@ are not.
 | `rotp-mandom` | `rotp_mandom` | RotP Mandom | Weever | GPL-3.0-only |
 | `rotp-memory-discs` | `rotp_mds` | RotP Memory Discs | Hello There | GPL-3.0-only |
 | `rotp-metallica` | `rotp_metallica` | RotP Metallica | UncleStalin, StandoByte | GPL-3.0-only |
+| `rotp-milagroman` | `milagroman` | RotP Milagro Man | inkegg, Gocimenya | GPL-3.0-only |
 | `rotp-neo-stand` | `neojojostand` | NEOJOJOSTAND | 浪浪 | GPL-3.0-only |
 | `rotp-next-album` | `rotp_nextalbum` | RotP:NextAlbum | Babelmoth | GPL-3.0-only |
 | `rotp-november-rain` | `rotp_november_rain` | RotP November Rain | Ptitboo83, the one who will make the texture | GPL-3.0-only |
 | `rotp-nut-king-call` | `nutkingcall` | Nut King Call Stand Addon | 蚂蚱 (HC_Maza), Day_GeE | GPL-3.0-only |
+| `rotp-oasis` | `rotp_oasis` | RotP Oasis | Gocimenya | GPL-3.0-only |
 | `rotp-ova-the-world` | `rotp_ova_addon` | RotP OVA The World | Pr1tcha feat. August.dr, StandoByte | GPL-3.0-only |
 | `rotp-pearl-jam` | `rotp_pj` | RotP Pearl Jam | Weever | GPL-3.0-only |
 | `rotp-planet-waves` | `rotp_pw` | RotP Planet Waves | Hello There | GPL-3.0-only |
@@ -136,12 +138,12 @@ individual add-on jar needs only the ones listed for it:
 
 Then take one of these three choices:
 
-1. The simplest: the all-in-one, `rotp-all-in-one-open-2026.12.28.2.jar`, and the four
+1. The simplest: the all-in-one, `rotp-all-in-one-open-2026.12.29.6.jar`, and the four
    libraries. It holds the ROTP core (`RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar`) and
-   100 add-ons, all but RotP Maid in Heaven; NeoForge loads each nested jar as its own mod, with its own
+   102 add-ons, all but RotP Maid in Heaven; NeoForge loads each nested jar as its own mod, with its own
    mod id, configs and screens.
 2. The ROTP core, `RipplesOfThePast-Unofficial-NeoForge-1.21.1-0.2.2.2.jar`, and the bundle,
-   `rotp-addon-bundle-open-2026.12.28.2.jar`, which holds 100 add-ons, all but RotP Maid in Heaven, and the four
+   `rotp-addon-bundle-open-2026.12.29.6.jar`, which holds 102 add-ons, all but RotP Maid in Heaven, and the four
    libraries.
 3. The ROTP core and the individual add-on jars of the GitHub release
    (`<module>-<version>.jar`), only the ones you want, and the libraries they
@@ -171,7 +173,7 @@ Add-ons that need another add-on (all present in the all-in-one and the bundle):
 - `rotp-way-to-heaven` needs `rotp-whitesnake`, `rotp-c-moon` and `rotp-made-in-heaven`
 
 Optional integrations (not needed to play):
-- [Epic Fight](https://modrinth.com/mod/epic-fight), for `rotp-white-album`
+- [Epic Fight](https://modrinth.com/mod/epic-fight), for `rotp-oasis`, `rotp-white-album`
 - [Mantle](https://modrinth.com/mod/mantle), for `tinkers-of-the-past`
 - [Tinkers' Construct](https://modrinth.com/mod/tinkers-construct), for `tinkers-of-the-past`
 - [Voxy](https://modrinth.com/mod/voxy), for `rotp-king-crimson`
@@ -180,7 +182,7 @@ Optional integrations (not needed to play):
 
 ## Config screens
 
-These 36 add-ons have a config file and a config screen: open the Mods
+These 37 add-ons have a config file and a config screen: open the Mods
 list, select the add-on (listed under the name below) and press Config.
 
 - RotP Anubis (`rotp-anubis`)
@@ -198,6 +200,7 @@ list, select the add-on (listed under the name below) and press Config.
 - RotP - Lovers (`rotp-lovers`)
 - RotP Made in Heaven (`rotp-made-in-heaven`)
 - RotP Maid in Heaven (`rotp-maid-in-heaven`)
+- RotP Milagro Man (`rotp-milagroman`)
 - RotP:NextAlbum (`rotp-next-album`)
 - RotP November Rain (`rotp-november-rain`)
 - Ripples of the Past Reworked (`rotp-reworked`)
@@ -234,8 +237,8 @@ chmod +x gradlew
 On Windows use `gradlew.bat` instead of `./gradlew`. The first command builds
 the core (`build/libs/`); the second builds the core again as an included
 build, then every add-on (`addons/<module>/build/libs/<module>-<version>.jar`),
-the bundle (`addons/bundle/build/libs/rotp-addon-bundle-open-2026.12.28.2.jar`) and the
-all-in-one (`addons/all-in-one/build/libs/rotp-all-in-one-open-2026.12.28.2.jar`), which nests the
+the bundle (`addons/bundle/build/libs/rotp-addon-bundle-open-2026.12.29.6.jar`) and the
+all-in-one (`addons/all-in-one/build/libs/rotp-all-in-one-open-2026.12.29.6.jar`), which nests the
 core jar of the same build. The version of the bundle and of the all-in-one is
 `bundle_version` in `addons/gradle.properties`. Libraries are downloaded from
 their public Maven repositories.

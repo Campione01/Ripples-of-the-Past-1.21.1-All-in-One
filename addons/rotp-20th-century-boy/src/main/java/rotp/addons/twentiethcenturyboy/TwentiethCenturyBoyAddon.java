@@ -90,6 +90,9 @@ public final class TwentiethCenturyBoyAddon {
 
     private static void setup(FMLCommonSetupEvent event) {
         event.enqueueWork(() -> {
+            if (ModList.get().isLoaded("rotp_t")) {
+                SpinPause.register();
+            }
             if (RotpAddonApi.supportsAbi(1) && RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_OVERWRITE_PROVIDERS_V1)) {
                 for (var provider : LivingOverwrite.values()) {
                     OverwriteProviders.register(MOD_ID, provider.handler, provider);

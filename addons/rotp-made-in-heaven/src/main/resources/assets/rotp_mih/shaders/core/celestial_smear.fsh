@@ -19,6 +19,7 @@ uniform mat4 InvViewProj;
 uniform vec2 MaskSize;
 uniform int UseMask;
 uniform int UseBackdrop;
+uniform int UsePictures;  // vanilla's sun and moon belong to this sky: a mod's own has others, and only the trail is added to it
 uniform int MarkerA;
 uniform int MarkerB;
 uniform vec3 PathE1;
@@ -357,7 +358,7 @@ void main() {
 
     if (UseBackdrop == 0) {
         vec3 light = trail;
-        if (Round < 1.0 && UseMask == 0) light += (sunPicture(psi, across, rho) + moonPicture(psi, across, rho)) * (1.0 - Round);
+        if (Round < 1.0 && UsePictures != 0) light += (sunPicture(psi, across, rho) + moonPicture(psi, across, rho)) * (1.0 - Round);
         light *= Light * cover;
         if (max(light.r, max(light.g, light.b)) < 1.0 / 512.0) discard;
         fragColor = vec4(light, 1.0);

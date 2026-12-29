@@ -1,12 +1,14 @@
 package rotp.addons.tusk.compat;
 
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import rotp.addons.tusk.TuskAddon;
 import rotp.addons.tusk.effect.InfiniteSpinEffect;
+import rotp.addons.tusk.effect.InfiniteSpinRules;
 import rotp.addons.tusk.entity.NailEntity;
 import rotp.addons.tusk.entity.TuskEntity;
 import rotp.core.api.interplay.Element;
@@ -76,7 +78,29 @@ public final class TuskSpinApi {
         return InfiniteSpinEffect.isGolden(victim);
     }
 
+    /** Server side. Takes the rotation, a golden one too, off the victim's body and Stand; false if there was none. */
     public static boolean clearInfiniteSpin(LivingEntity victim) {
         return InfiniteSpinEffect.clear(victim);
+    }
+
+    /**
+     * Asked on the server each tick of a body with the rotation: while one rule says yes, the rotation stays on it but does
+     * nothing, no harm, no pull and no Slowness, and afterwards goes on from the same step. Register once, at setup.
+     */
+    public static void registerInfiniteSpinPause(Predicate<LivingEntity> braced) {
+        InfiniteSpinRules.addPause(braced);
+    }
+
+    /**
+     * Asked on the server when the rotation would begin on a body: while one rule says yes, nothing can put it on. One
+     * that is on the body already stays and goes on. Register once, at setup.
+     */
+    public static void registerInfiniteSpinShelter(Predicate<LivingEntity> sheltered) {
+        InfiniteSpinRules.addShelter(sheltered);
+    }
+
+    /** Server side. The same person goes on in another body: the rotation goes with them, its caster, step and start too. */
+    public static void moveInfiniteSpin(LivingEntity from, LivingEntity to) {
+        InfiniteSpinEffect.move(from, to);
     }
 }

@@ -38,6 +38,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -56,7 +57,8 @@ public final class D4CCorpseRegistry extends SavedData {
 
     public enum State { UNASSIGNED, STACK, IN_COMPLETE, IN_EYE_BUNDLE, ABSORBED, LOVE_TRAIN, RESERVED, SPRING, REMAINDER }
     public enum HolderKind { NONE, PLAYER, ITEM_ENTITY, CLAIM_DROP, CONTAINER, ENDER_CHEST, NPC }
-    public enum Verdict { REAL, ADOPTED, REPLICA, NOT_ENFORCED }
+    /** WAITS: the place it is booked to cannot be asked. It stays what it is, booked there, until somebody asks again or uses it. */
+    public enum Verdict { REAL, ADOPTED, REPLICA, WAITS, NOT_ENFORCED }
 
     public static final class Entry {
         State state = State.UNASSIGNED;
@@ -586,8 +588,8 @@ public final class D4CCorpseRegistry extends SavedData {
             return entity instanceof LivingEntity npc && D4CNpcCustody.carriesReceipt(npc, parent.token, seen)
                     ? Custody.HELD : Custody.ABSENT;
         }
-        return entity instanceof ItemEntity item && item.getItem() != seen
-                && parent.token.equals(item.getItem().get(D4CSaintCorpse.TOKEN.get())) ? Custody.HELD : Custody.ABSENT;
+        ItemStack there = lyingIn(entity);
+        return there != seen && parent.token.equals(there.get(D4CSaintCorpse.TOKEN.get())) ? Custody.HELD : Custody.ABSENT;
     }
 
     /** A split complete stack is only a receipt. Each child is detached exactly once. */
@@ -837,7 +839,7 @@ public final class D4CCorpseRegistry extends SavedData {
     // Custody writes can only move a known original. sight() would also issue an unmarked stack.
     @Nullable Entry npcStack(LivingEntity npc, ItemStack stack) {
         Entry entry = valid(stack);
-        if (entry == null || entry.pending || !sealMatches(entry, stack, (ServerLevel) npc.level())) return null;
+        if (entry == null || entry.pending || D4CNpcCustody.isOnlyACopy(npc) || !sealMatches(entry, stack, (ServerLevel) npc.level())) return null;
         if (entry.holderKind == HolderKind.NPC && npc.getUUID().equals(entry.holder)
                 || entry.holderKind == HolderKind.CONTAINER && storage.carries(npc, entry.holder, entry.token, stack)) {
             return entry;
@@ -893,6 +895,7 @@ public final class D4CCorpseRegistry extends SavedData {
             return Verdict.REAL;
         }
         boolean same = e.holderKind == kind && Objects.equals(e.holder, holder);
+        if (!same && isSilent(e, level.getServer())) return Verdict.WAITS;
         if (!same && stillHeldElsewhere(e, level.getServer(), stack)) return Verdict.REPLICA;
         if (!same) {
             e.version++;
@@ -916,17 +919,49 @@ public final class D4CCorpseRegistry extends SavedData {
         }
     }
 
-    private boolean stillHeldElsewhere(Entry entry, MinecraftServer server, ItemStack seen) {
-        if (entry.holder == null) return false;
+    /**
+     * Whether nobody can say now if this original is still where it is booked: its holder is not online, or neither the
+     * holder nor the place is loaded.
+     */
+    boolean placeIsSilent(ItemStack stack, MinecraftServer server) {
+        Entry entry = valid(stack);
+        return entry != null && isSilent(entry, server);
+    }
+
+    private boolean isSilent(Entry entry, MinecraftServer server) {
+        if (entry.holder == null || entry.holderKind == HolderKind.NONE) return false;
         if (entry.holderKind == HolderKind.PLAYER || entry.holderKind == HolderKind.ENDER_CHEST) {
-            ServerPlayer player = server.getPlayerList().getPlayer(entry.holder);
-            if (player == null && entry.dimension != null) {
-                ServerLevel knownLevel = server.getLevel(entry.dimension);
-                if (knownLevel != null) {
-                    player = knownLevel.players().stream().filter(p -> entry.holder.equals(p.getUUID())).findFirst().orElse(null);
-                }
-            }
-            if (player == null) return true;
+            return onlineHolder(entry, server) == null;
+        }
+        if (entry.dimension == null) return false;
+        if (entry.holderKind == HolderKind.CONTAINER) {
+            return storage.receiptCustody(server, entry.holder, entry.token, ItemStack.EMPTY) == Custody.UNKNOWN;
+        }
+        ServerLevel level = server.getLevel(entry.dimension);
+        if (level == null) return true;
+        UUID id = entry.holderKind == HolderKind.CLAIM_DROP ? entry.claimDrop : entry.holder;
+        return (id == null || level.getEntity(id) == null) && entry.pos != null
+                && !level.areEntitiesLoaded(ChunkPos.asLong(entry.pos));
+    }
+
+    private static @Nullable ServerPlayer onlineHolder(Entry entry, MinecraftServer server) {
+        ServerPlayer player = server.getPlayerList().getPlayer(entry.holder);
+        ServerLevel level = player != null || entry.dimension == null ? null : server.getLevel(entry.dimension);
+        return level == null ? player
+                : level.players().stream().filter(other -> entry.holder.equals(other.getUUID())).findFirst().orElse(null);
+    }
+
+    /** Whether this stack, out of the place it was in, is an original that is known to be nowhere else. */
+    boolean isTheOriginal(ItemStack stack, MinecraftServer server) {
+        Entry entry = valid(stack);
+        return entry != null && !stillHeldElsewhere(entry, server, stack);
+    }
+
+    // Silence is no proof: only a place that can be asked and still has it. Whoever uses the original meanwhile has it.
+    private boolean stillHeldElsewhere(Entry entry, MinecraftServer server, ItemStack seen) {
+        if (entry.holder == null || isSilent(entry, server)) return false;
+        if (entry.holderKind == HolderKind.PLAYER || entry.holderKind == HolderKind.ENDER_CHEST) {
+            ServerPlayer player = onlineHolder(entry, server);
             if (entry.holderKind == HolderKind.PLAYER) return D4CCorpseEvents.carriesToken(player, entry.token, seen);
             var ender = player.getEnderChestInventory();
             for (int i = 0; i < ender.getContainerSize(); i++) {
@@ -938,23 +973,24 @@ public final class D4CCorpseRegistry extends SavedData {
         if (entry.dimension == null) return false;
         ServerLevel level = server.getLevel(entry.dimension);
         if (entry.holderKind == HolderKind.NPC) {
-            if (level == null) return true;
-            Entity holder = level.getEntity(entry.holder);
-            return holder instanceof LivingEntity npc
-                    ? D4CNpcCustody.carries(npc, entry.token, seen)
-                    : entry.pos != null && !level.hasChunkAt(entry.pos);
+            return level.getEntity(entry.holder) instanceof LivingEntity npc && D4CNpcCustody.carries(npc, entry.token, seen);
         }
         if (entry.holderKind == HolderKind.CONTAINER) {
             return level == null || entry.pos == null || storage.confirms(level, entry.pos, entry.holder, entry.token);
         }
         if (entry.holderKind == HolderKind.ITEM_ENTITY || entry.holderKind == HolderKind.CLAIM_DROP) {
             UUID id = entry.holderKind == HolderKind.CLAIM_DROP ? entry.claimDrop : entry.holder;
-            Entity entity = level == null || id == null ? null : level.getEntity(id);
-            if (level == null || entry.pos != null && !level.hasChunkAt(entry.pos)) return true;
-            return entity instanceof ItemEntity item && !item.isRemoved() && item.getItem() != seen
-                    && entry.token.equals(item.getItem().get(D4CSaintCorpse.TOKEN.get()));
+            ItemStack there = id == null ? ItemStack.EMPTY : lyingIn(level.getEntity(id));
+            return there != seen && entry.token.equals(there.get(D4CSaintCorpse.TOKEN.get()));
         }
         return false;
+    }
+
+    // An item frame is booked like an item on the ground.
+    private static ItemStack lyingIn(@Nullable Entity entity) {
+        if (entity == null || entity.isRemoved()) return ItemStack.EMPTY;
+        return entity instanceof ItemEntity item ? item.getItem() : entity instanceof ItemFrame frame ? frame.getItem()
+                : ItemStack.EMPTY;
     }
 
     void leftHolder(Entry entry, ServerPlayer player) {
@@ -1000,6 +1036,7 @@ public final class D4CCorpseRegistry extends SavedData {
         if (recalled(stack)) return ItemStack.EMPTY;
         Verdict verdict = sight(stack, HolderKind.CONTAINER, container, level, pos);
         if (verdict == Verdict.REPLICA) return D4CCorpseEvents.replicaOf(stack);
+        if (verdict == Verdict.WAITS) return stack;
         Entry e = valid(stack);
         boolean eligiblePart = eligible && D4CSaintCorpse.isPart(stack.getItem());
         if (e != null && e.evidence != eligiblePart) {
@@ -1151,9 +1188,10 @@ public final class D4CCorpseRegistry extends SavedData {
                 || !stillHeldElsewhere(e, player.server, stack)) retire(stack.getItem(), e);
     }
 
-    void destroyed(ItemStack stack, UUID entity) {
+    void destroyed(ItemStack stack, UUID entity, MinecraftServer server) {
         Entry e = valid(stack);
-        if (e != null && (e.holderKind == HolderKind.ITEM_ENTITY && entity.equals(e.holder) || entity.equals(e.claimDrop))) {
+        if (e != null && (e.holderKind == HolderKind.ITEM_ENTITY && entity.equals(e.holder) || entity.equals(e.claimDrop)
+                || isSilent(e, server))) {
             retire(stack.getItem(), e);
         }
     }

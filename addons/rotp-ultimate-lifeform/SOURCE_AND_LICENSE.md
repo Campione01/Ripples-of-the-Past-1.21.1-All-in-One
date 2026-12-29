@@ -2,7 +2,7 @@
 
 ## Public release
 
-- Module: `rotp-ultimate-lifeform`, mod id `rotp_ul`, version `1.0.0-port.32`.
+- Module: `rotp-ultimate-lifeform`, mod id `rotp_ul`, version `1.0.0-port.33`.
 - Original 1.16.5 add-on: `RotP-UltimateLifeform-1.0.jar` (RotP Ultimate Lifeform, mod id `rotp_ul`), by HK47bot, StandoByte, hkelemei; declared license: GNU GPL v3.0; SHA-256 `671F002096136DA9A342CEC1DC3031D2E8A6F47CCDECAA028075F7625D5B3C17`.
 - This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-27 to 2026-12-28); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).

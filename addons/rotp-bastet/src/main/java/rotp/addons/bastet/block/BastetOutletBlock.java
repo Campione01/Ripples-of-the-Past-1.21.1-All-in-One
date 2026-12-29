@@ -12,6 +12,7 @@ import rotp.addons.bastet.BastetAddon;
 import net.neoforged.neoforge.event.EventHooks;
 import rotp.addons.bastet.magnet.MagnetizedData;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
@@ -219,7 +220,7 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
         BlockState state = BastetAddon.OUTLET_BLOCK.get().defaultBlockState().setValue(ON_FLOOR, true);
         for (int offset : new int[] {0, -1, 1}) {
             BlockPos pos = middle.above(offset);
-            if (server.hasChunkAt(pos) && server.isEmptyBlock(pos) && state.canSurvive(server, pos)
+            if (FinishedChunks.isReadyWithNeighbours(server, pos) && server.isEmptyBlock(pos) && state.canSurvive(server, pos)
                     && server.setBlockAndUpdate(pos, state)
                     && server.getBlockEntity(pos) instanceof BastetOutletBlockEntity outlet) {
                 outlet.setOwnerUUID(user.getUUID());
@@ -292,7 +293,7 @@ public final class BastetOutletBlock extends HorizontalDirectionalBlock implemen
             }
             ServerLevel world = level.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, dimension));
             BlockPos pos = BlockPos.of(entry.getLong("pos"));
-            if (world == null || !world.hasChunkAt(pos)) {
+            if (world == null || !FinishedChunks.isReady(world, pos)) {
                 retained.add(entry);
             }
             else if (user.getUUID().equals(getOwner(world, pos))) {

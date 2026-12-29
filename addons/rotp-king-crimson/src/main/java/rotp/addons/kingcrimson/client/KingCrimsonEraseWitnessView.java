@@ -27,7 +27,7 @@ final class KingCrimsonEraseWitnessView {
 
     /** Every client tick: the invisible flag the server gave an eraser is taken off him on a witness's client. */
     static void tick() {
-        if (!KingCrimsonTemporalState.anyErase()) {
+        if (!KingCrimsonTemporalState.anyErase(true)) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -45,7 +45,7 @@ final class KingCrimsonEraseWitnessView {
     /** The core draws no fully invisible entity (ClientTickHandler.onLivingRender); a witness is shown the eraser. */
     static void onRenderLiving(RenderLivingEvent.Pre<?, ?> event) {
         if (event.isCanceled()
-                && KingCrimsonTemporalState.anyErase()
+                && KingCrimsonTemporalState.anyErase(true)
                 && Minecraft.getInstance().player != null
                 && event.getEntity().hasEffect(ModStatusEffects.FULL_INVISIBILITY)
                 && seesThroughErase(Minecraft.getInstance().player, event.getEntity())) {

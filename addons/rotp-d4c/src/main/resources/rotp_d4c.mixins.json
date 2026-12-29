@@ -11,6 +11,8 @@
       "CorpseStorageMinecartItemMixin",
       "CorpseStorageHorseMixin",
       "CorpseStorageEntityMixin",
+      "CorpseConversionMixin",
+      "CorpseItemFrameMixin",
       "CorpseHistoryMixin",
       "CorpseMandomMixin",
       "CorpseStuckBlockMixin",

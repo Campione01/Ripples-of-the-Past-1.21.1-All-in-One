@@ -490,8 +490,11 @@ public final class ResolveDowned {
         boolean lastWords = qualifiesForLastWords(player);
         clearDowned(player, false);
         sync(player);
-        award(player, glorious, lastWords);
         Elements.hurtAs(player, DamageTypes.GENERIC, Float.MAX_VALUE, null, null);
+        // a totem or a part of the Saint's Corpse may have kept them alive
+        if (player.isDeadOrDying()) {
+            award(player, glorious, lastWords);
+        }
     }
 
     private static boolean qualifiesForGloriousDeath(ServerPlayer player) {

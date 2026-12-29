@@ -5,9 +5,11 @@ import org.jetbrains.annotations.Nullable;
 import rotp.addons.d4c.world.DevilPalmPiece;
 import rotp.core.api.loot.SuspiciousBlockLootEvent;
 import rotp.core.api.stand.StandAwakeningRolls;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.init.ModParticles;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
@@ -19,7 +21,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
@@ -60,9 +64,9 @@ public final class D4CDevilPalms {
         }
     }
 
-    /** The Palm the position stands in, as a key, or null. */
+    /** The Palm the position stands in, as a key, or null; asked of every player each second, so it waits for no land. */
     static String palmAt(ServerLevel level, BlockPos pos) {
-        StructureStart start = naturalPalmAt(level, pos);
+        StructureStart start = palmsAreMade(level, pos) ? naturalPalmAt(level, pos) : StructureStart.INVALID_START;
         if (start.isValid()) {
             return level.dimension().location() + "@" + start.getChunkPos().toLong();
         }
@@ -113,9 +117,25 @@ public final class D4CDevilPalms {
         }
     }
 
+    // This chunk and those in which the Palms that reach into it begin. Not getChunk without loading: it waits for a chunk
+    // that has a ticket already, as all those ahead of a fast flier have.
+    private static boolean palmsAreMade(ServerLevel level, BlockPos pos) {
+        LevelChunk chunk = level.getChunkSource().getChunkNow(
+                SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+        Structure palm = palm(level);
+        return chunk != null && palm != null && chunk.getReferencesForStructure(palm).longStream()
+                .allMatch(begin -> FinishedChunks.isReady(level, ChunkPos.getX(begin), ChunkPos.getZ(begin)));
+    }
+
+    // Loads what it needs: a brushed block is rolled once, a Palm missed here would lose its part for good.
     private static StructureStart naturalPalmAt(ServerLevel level, BlockPos pos) {
-        Structure palm = level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(STRUCTURE);
+        Structure palm = palm(level);
         return palm == null ? StructureStart.INVALID_START : level.structureManager().getStructureWithPieceAt(pos, palm);
+    }
+
+    @Nullable
+    private static Structure palm(ServerLevel level) {
+        return level.registryAccess().registryOrThrow(Registries.STRUCTURE).get(STRUCTURE);
     }
 
     @Nullable

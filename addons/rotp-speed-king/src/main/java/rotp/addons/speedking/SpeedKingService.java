@@ -12,6 +12,7 @@ import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.Elements;
 import rotp.core.api.stand.StandHeldItemLocks;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -146,7 +147,7 @@ public final class SpeedKingService {
             for (BlockPos pos : BlockPos.betweenClosed(
                     BlockPos.containing(area.minX, area.minY, area.minZ),
                     BlockPos.containing(Math.nextDown(area.maxX), Math.nextDown(area.maxY), Math.nextDown(area.maxZ)))) {
-                if (level.hasChunkAt(pos) && ElementBlocks.isFireTarget(level.getBlockState(pos))) {
+                if (FinishedChunks.isReady(level, pos) && ElementBlocks.isFireTarget(level.getBlockState(pos))) {
                     ElementBlocks.apply(level, pos, Element.FIRE, stand, 0);
                 }
             }
@@ -534,7 +535,10 @@ public final class SpeedKingService {
         boolean hadVision = state.heatVisionLeaseId() != null
                 || state.heatVisionExpiresAt() > 0L;
         holdPickaxe(player, false);
-        cleanupHeatVision(player);
+        // Every player without the Stand comes here each tick, and this goes through all entities of the server.
+        if (hadVision) {
+            cleanupHeatVision(player);
+        }
         if (state.clearTransient() || hadVision) {
             sync(player);
         }
