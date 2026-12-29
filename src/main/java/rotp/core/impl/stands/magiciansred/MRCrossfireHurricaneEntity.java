@@ -276,7 +276,7 @@ public class MRCrossfireHurricaneEntity extends ModdedProjectileEntity {
 		if (!level().isClientSide() && isAlive()) {
 			// The special shot has no melting pass.
 			if ((!special || !state.is(ElementTags.MELTS_BY_FIRE)) && partialBurns.add(pos)) {
-				ElementBlocks.apply(level(), pos, Element.FIRE, this, 0);
+				ElementBlocks.strike(level(), pos, Element.FIRE, this);
 			}
 			afterBlockHit(hit, false);
 		}

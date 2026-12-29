@@ -39,8 +39,10 @@ import rotp.core.util.functions.JojoModUtil;
 public final class ElementBlocks {
 	private ElementBlocks() {}
 
-	// All contacts in a dimension share both limits, including many single-block projectiles.
-	private static final Map<ServerLevel, Budget> BUDGETS = new WeakHashMap<>();
+	// All contacts in a dimension share both limits. The blocks that projectiles strike have limits of their own: a shot that
+	// is spent on its block must not find them used up by what others sweep over in the same tick.
+	private static final Map<ServerLevel, Budget> SWEPT = new WeakHashMap<>();
+	private static final Map<ServerLevel, Budget> STRUCK = new WeakHashMap<>();
 	private static final int MAX_VISITS = 4096;
 	private static final int MAX_CHANGES = 256;
 
@@ -62,20 +64,34 @@ public final class ElementBlocks {
 		return apply(level, pos, Element.WATER, source, 0) != 0;
 	}
 
+	/**
+	 * The one block a projectile has struck. For whatever goes over several blocks, a blast of the projectile among it, use
+	 * {@link #apply}: it is counted apart.
+	 *
+	 * @return whether the block changed; always false on the client
+	 */
+	public static boolean strike(Level level, BlockPos pos, Element element, Projectile projectile) {
+		return apply(level, pos, element, projectile, 0, STRUCK) != 0;
+	}
+
 	/** Radius zero contacts just the supplied position. Larger spheres visit the center first. */
 	public static int apply(Level level, BlockPos pos, Element element, Entity source, int radius) {
+		return apply(level, pos, element, source, radius, SWEPT);
+	}
+
+	private static int apply(Level level, BlockPos pos, Element element, Entity source, int radius, Map<ServerLevel, Budget> budgets) {
 		if (!(level instanceof ServerLevel server) || radius < 0 || source == null || source.level() != server
 				|| element != Element.FIRE && element != Element.COLD && element != Element.WATER) return 0;
 		Entity owner = source instanceof Projectile projectile ? projectile.getOwner() : source;
 		LivingEntity actor = owner instanceof LivingEntity living ? living : null;
 		if (actor != null && actor.level() != server) return 0;
-		return apply(server, pos, element, source, actor, radius);
+		return apply(server, pos, element, source, actor, radius, budgets);
 	}
 
 	/** For the old, ownerless MRFlameEntity entry point. Never lights or primes anything. */
 	public static boolean meltIceAndSnow(Level level, BlockState state, BlockPos pos) {
 		return level instanceof ServerLevel server && melts(state) && server.hasChunkAt(pos)
-				&& server.getBlockState(pos) == state && apply(server, pos, Element.FIRE, null, null, 0) == 1;
+				&& server.getBlockState(pos) == state && apply(server, pos, Element.FIRE, null, null, 0, SWEPT) == 1;
 	}
 
 	/** Test material before the ordinary projectile destruction or adjacent-fire path, even on a veto. */
@@ -95,10 +111,10 @@ public final class ElementBlocks {
 	}
 
 	private static int apply(ServerLevel level, BlockPos center, Element element, @Nullable Entity source,
-			@Nullable LivingEntity actor, int radius) {
+			@Nullable LivingEntity actor, int radius, Map<ServerLevel, Budget> budgets) {
 		if (!level.getServer().isSameThread() || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)
 				|| !JojoModUtil.breakingBlocksEnabled(level, actor)) return 0;
-		Budget budget = BUDGETS.computeIfAbsent(level, ignored -> new Budget());
+		Budget budget = budgets.computeIfAbsent(level, ignored -> new Budget());
 		long tick = level.getGameTime();
 		if (!budget.available(tick) || source != null && !EventHooks.canEntityGrief(level, source)) return 0;
 		if (radius == 0) return contact(level, center, element, actor, source, budget) ? 1 : 0;

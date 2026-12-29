@@ -1,6 +1,6 @@
 # Stand and vanilla interactions
 
-The fire contact on candles and campfires was inspired by Roundabout's PowersMagiciansRed. Ordinary water is explicit. Call `ElementBlocks.applyWater(level, pos, user)` to douse fire or lit devices, wet a sponge, start filling an empty cauldron or hydrate farmland. `Interplay.field(source, bottomCenter, radius, Element.WATER, ticks, height)` separately publishes an upright cylinder. Renewing it on the same source replaces its location and expiry. Call `Interplay.clearField(source, Element.WATER)` for immediate recall. The field itself does not place blocks or apply damage.
+The fire contact on candles and campfires was inspired by Roundabout's PowersMagiciansRed. Ordinary water is explicit. Call `ElementBlocks.applyWater(level, pos, user)` to douse fire or lit devices, wet a sponge, start filling an empty cauldron or hydrate farmland. A projectile that is spent on the block it strikes calls `ElementBlocks.strike(level, pos, element, projectile)`, which is counted apart from what others sweep over in the same tick. `Interplay.field(source, bottomCenter, radius, Element.WATER, ticks, height)` separately publishes an upright cylinder. Renewing it on the same source replaces its location and expiry. Call `Interplay.clearField(source, Element.WATER)` for immediate recall. The field itself does not place blocks or apply damage.
 
 ## Stand interactions with vanilla blocks and mobs
 

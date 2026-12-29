@@ -7,6 +7,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -14,6 +15,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.api.interplay.Element;
+import rotp.core.api.interplay.ElementBlocks;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.stands.crazydiamond.CrazyDRestoreTerrainAbility;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenBlocksChunkData;
@@ -42,16 +45,7 @@ public final class MagiciansRedElementGameTests {
 					for (boolean enabled : List.of(false, true)) {
 						rule.set(enabled, level.getServer());
 						level.setBlockAndUpdate(pos, unlit);
-						if (fireball) {
-							new MRFireballEntity(owner, level) {
-								void strike(BlockHitResult contact) { onHitBlock(contact); }
-							}.strike(hit);
-						}
-						else {
-							new MRFlameEntity(owner, level) {
-								void strike(BlockHitResult contact) { onHitBlock(contact); }
-							}.strike(hit);
-						}
+						strike(owner, hit, fireball);
 						helper.assertTrue(level.getBlockState(pos) == unlit.setValue(lit, enabled)
 								&& level.isEmptyBlock(pos.above()), "Wrong MR contact with " + block
 								+ ", fireball=" + fireball + ", mobGriefing=" + enabled);
@@ -70,5 +64,49 @@ public final class MagiciansRedElementGameTests {
 			level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
 		}
 		helper.succeed();
+	}
+
+	/** In a tick in which others have used up what may be swept over, a shot still does to its block what it is spent on. */
+	@GameTest(template = "empty", batch = "interplay_mr_struck")
+	public static void aStruckBlockIsLitWhateverElseIsSweptOver(GameTestHelper helper) {
+		var level = helper.getLevel();
+		var owner = EntityType.PIG.create(level);
+		var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+		var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+		var unlit = Blocks.CAMPFIRE.defaultBlockState().setValue(BlockStateProperties.LIT, false);
+		level.setBlockAndUpdate(pos.below(), Blocks.STONE.defaultBlockState());
+		try {
+			level.setBlockAndUpdate(pos, unlit);
+			for (int contact = 0; contact < 4096; contact++) {
+				ElementBlocks.apply(level, pos.below(), Element.FIRE, owner, 0);
+			}
+			helper.assertTrue(ElementBlocks.apply(level, pos, Element.FIRE, owner, 0) == 0 && level.getBlockState(pos) == unlit,
+					"Setup: the sweeps of this tick must be used up");
+			for (boolean fireball : List.of(false, true)) {
+				level.setBlockAndUpdate(pos, unlit);
+				strike(owner, hit, fireball);
+				helper.assertTrue(level.getBlockState(pos).getValue(BlockStateProperties.LIT),
+						"The shot was spent on the campfire for nothing, fireball=" + fireball);
+				CrazyDRestoreTerrainAbility.forgetBrokenBlocks(level, List.of(pos));
+			}
+		}
+		finally {
+			CrazyDRestoreTerrainAbility.forgetBrokenBlocks(level, List.of(pos));
+			level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
+		}
+		helper.succeed();
+	}
+
+	private static void strike(LivingEntity owner, BlockHitResult hit, boolean fireball) {
+		if (fireball) {
+			new MRFireballEntity(owner, owner.level()) {
+				void strike(BlockHitResult contact) { onHitBlock(contact); }
+			}.strike(hit);
+		}
+		else {
+			new MRFlameEntity(owner, owner.level()) {
+				void strike(BlockHitResult contact) { onHitBlock(contact); }
+			}.strike(hit);
+		}
 	}
 }
