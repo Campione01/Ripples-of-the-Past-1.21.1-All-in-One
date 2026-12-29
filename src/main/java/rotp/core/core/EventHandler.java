@@ -33,6 +33,7 @@ import rotp.core.network.s2c.TrRefreshMovementInTimeStopPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.EntityActionAbility;
+import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
@@ -1229,6 +1230,9 @@ public class EventHandler {
 	public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
 		ServerPlayer player = (ServerPlayer) event.getEntity();
 		clearTimeStopStateFromPreviousLevel(player, event.getFrom());
+		// The client's new player knows nothing of the keys still down, so their release never comes: Hamon breath went on for
+		// good. A Stand's held move goes with the Stand, or may be the one that has brought its user here.
+		AbilityInput.interruptHeldInputs(player, PowerClass.PLAYER_POWER);
 		syncAttachedData(player);
 		resendTimeStopState(player);
 	}
