@@ -11,6 +11,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
@@ -106,10 +107,14 @@ public interface FirstPersonModelLayer {
 		}
 	}
 
+	/**
+	 * An animation of the body leaves the player's own hand alone, as vanilla draws it: neither the hand nor what lies on it
+	 * moves with it. Somebody else through whose eyes the player looks has the hands of the animation.
+	 */
 	static void setupRipplesFirstPersonAnim(HumanoidModel<?> model, LivingEntity entity, float partialTick) {
 		if (model instanceof IHumanoidAnimModel humanoidModel) {
 			HumanoidRenderState renderState = new HumanoidRenderState();
-			if (!PlacedArm.drawing) {
+			if (!PlacedArm.drawing && !(entity instanceof LocalPlayer)) {
 				HumanoidRenderState.extractHumanoidRenderState(entity, renderState, partialTick);
 				RipplesPlayerRenderState.extract(entity, renderState, ((RipplesRenderStateExtensionMixin) renderState).get(), partialTick);
 			}
@@ -119,7 +124,6 @@ public interface FirstPersonModelLayer {
 
 	/** An arm that its own renderer draws at a place of its own is straight, so an animation of the body must not bend its layers. */
 	final class PlacedArm {
-		/** Also while the layers on vanilla's first-person hand are drawn, which is as straight. */
 		static boolean drawing;
 		/** The hurt tint the arm was drawn with: the layers over its skin flash with it, as they do on the body. */
 		static int overlay = OverlayTexture.NO_OVERLAY;
