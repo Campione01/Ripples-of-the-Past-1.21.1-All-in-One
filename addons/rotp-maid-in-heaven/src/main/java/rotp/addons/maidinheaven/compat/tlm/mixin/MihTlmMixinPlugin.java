@@ -20,6 +20,9 @@ public final class MihTlmMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".MihTaskNameMixin")) {
             return TlmHooks.mayApplyClientMixin(TlmHooks.TASK_NAME);
         }
+        if (mixinClassName.endsWith(".MihTaskRowNameMixin")) {
+            return TlmHooks.mayApplyClientMixin(TlmHooks.TASK_ROW_NAME);
+        }
         return TlmHooks.mayApplyMaidTaskMixin();
     }
 

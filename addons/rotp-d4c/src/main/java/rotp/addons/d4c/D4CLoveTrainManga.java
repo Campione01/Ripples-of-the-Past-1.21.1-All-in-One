@@ -535,6 +535,7 @@ public final class D4CLoveTrainManga {
             if (current.contains(key)) old.put(key, current.get(key).copy());
             else old.remove(key);
         }
+        D4CWholeCorpse.keepSavedAt(old, current);
         if (!old.isEmpty()) back.put(PERSISTENT, old);
     }
 

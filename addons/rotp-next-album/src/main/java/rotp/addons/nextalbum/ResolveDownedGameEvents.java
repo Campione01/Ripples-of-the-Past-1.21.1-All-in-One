@@ -27,20 +27,25 @@ public final class ResolveDownedGameEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onDeath(LivingDeathEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
-            if (ResolveDowned.isDowned(player)) {
-                ResolveDowned.onTrueDeath(player);
-            } else if (ResolveDowned.tryStart(player)) {
-                event.setCanceled(true);
-            }
+        if (event.getEntity() instanceof ServerPlayer player
+                && !ResolveDowned.isDowned(player)
+                && ResolveDowned.tryStart(player)) {
+            event.setCanceled(true);
         }
     }
 
-    // The core's own HIGHEST death listener registers first and would spawn
-    // the soul, drop the disc and end the Stand's effects before the veto
-    // above, so a lethal hit is caught where it lands, after the damage is
-    // taken and before vanilla's totem and death; the totem and the core's
-    // Cheat Death keep their turn, as 0.1.13's veto came after them.
+    // once every rescue has had its turn
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onTrueDeath(LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player
+                && ResolveDowned.isDowned(player)) {
+            ResolveDowned.onTrueDeath(player);
+        }
+    }
+
+    // A lethal hit is caught where it lands, after the damage is taken and
+    // before vanilla's totem and death; the totem and the core's Cheat Death
+    // keep their turn, as 0.1.13's veto came after them.
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLethalDamage(LivingDamageEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer player

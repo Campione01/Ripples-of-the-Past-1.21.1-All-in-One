@@ -22,6 +22,8 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.animal.horse.AbstractChestedHorse;
+import net.minecraft.world.entity.npc.InventoryCarrier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -29,6 +31,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
+import net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
@@ -106,7 +109,9 @@ public final class D4CCompanions {
         boolean original = D4CCorpseRegistry.enforced(owner.server) || registry.activeStack(stack);
         if (original) {
             if (!registry.absorbStack(owner, pet, stack)) return false;
-        } else if (stack.has(D4CSaintCorpse.SEALED_STAND.get()) && !D4CCompanionAwakening.grantSealed(pet, stack)) {
+        } else if (stack.has(D4CSaintCorpse.SEALED_STAND.get())
+                && (!D4CCorpseRegistry.untrackedEye(owner, stack)
+                        || !D4CCorpseAwakenings.acceptSeal(owner, pet, stack))) {
             return false;
         }
         if (payload != null) D4CNpcCustody.storeComponents(pet, item, payload, original);
@@ -122,17 +127,9 @@ public final class D4CCompanions {
     }
 
     static boolean extract(ServerPlayer owner, LivingEntity pet, Item item) {
-        if (!owns(owner, pet) || D4CLoveTrainManga.isCarrying(pet) || !D4CSaintCorpse.isPart(item)
-                || !D4CSaintCorpse.hasAbsorbed(pet, item)) return false;
-        var registry = D4CCorpseRegistry.get(owner.server);
-        var entry = registry.body(item, pet.getUUID());
-        if (entry == null ? D4CCorpseRegistry.enforced(owner.server)
-                : entry.state() != State.ABSORBED || entry.holderKind() != HolderKind.NPC
-                        || entry.pendingConfirmation()) return false;
-        ItemStack stack = D4CNpcCustody.fromBody(pet, item);
+        if (!owns(owner, pet) || D4CLoveTrainManga.isCarrying(pet)) return false;
+        ItemStack stack = D4CNpcCustody.takeOut(owner, pet, item);
         if (stack.isEmpty()) return false;
-        if (entry != null) registry.moveOriginal(entry, owner, stack);
-        D4CNpcCustody.removeBody(pet, item);
         D4CCorpseSlots.giveOrDrop(owner, stack);
         D4CCorpseEvents.refreshHeld(owner);
         return true;
@@ -165,9 +162,24 @@ public final class D4CCompanions {
     @SubscribeEvent
     public static void tick(EntityTickEvent.Post event) {
         if (!(event.getEntity() instanceof LivingEntity pet) || !(pet.level() instanceof ServerLevel)
-                || !pet.isAlive() || !isCompanion(pet)) return;
-        if (pet.tickCount % D4CCorpseEvents.SCAN_INTERVAL_TICKS == 0) scan(pet);
+                || !pet.isAlive() || pet instanceof Player) return;
+        boolean scanDue = pet.tickCount % D4CCorpseEvents.SCAN_INTERVAL_TICKS == 0;
+        if (isCompanion(pet)) {
+            if (scanDue) scan(pet);
+        } else if (!scanDue || !pet.hasData(D4CSaintCorpse.ABSORBED)
+                && !(pet instanceof InventoryCarrier || pet instanceof AbstractChestedHorse || pet instanceof net.minecraft.world.Container)) {
+            return;
+        }
         D4CCorpseService.tickCompanion(pet);
+    }
+
+    @SubscribeEvent
+    static void equipmentChanged(LivingEquipmentChangeEvent event) {
+        LivingEntity npc = event.getEntity();
+        if (npc.level() instanceof ServerLevel && !(npc instanceof Player) && npc.isAlive()
+                && (D4CSaintCorpse.isCorpse(event.getFrom()) || D4CSaintCorpse.isCorpse(event.getTo()))) {
+            D4CCorpseService.tickCompanion(npc);
+        }
     }
 
     static void scan(LivingEntity pet) {

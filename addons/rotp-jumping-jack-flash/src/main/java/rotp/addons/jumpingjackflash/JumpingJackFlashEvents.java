@@ -62,7 +62,7 @@ public final class JumpingJackFlashEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         Entity entity = event.getEntity();
         if (entity.level().isClientSide()) {

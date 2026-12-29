@@ -106,7 +106,10 @@ public final class GerDeathLoopEscapeGameTests {
         }
     }
 
-    /** A totem of undying in hand is never asked, in the loop or at its real last death. */
+    /**
+     * A totem of undying in hand is never asked, in the loop or at its real last death, and no part of the Saint's Corpse
+     * pays for one.
+     */
     @GameTest(template = "empty",
             timeoutTicks = GerMeleeGameTestScene.WAIT_TEST_TICKS + 900, batch = "ger_loop_totem")
     public static void aTotemDoesNotSaveALoopVictim(GameTestHelper helper) {
@@ -118,6 +121,9 @@ public final class GerDeathLoopEscapeGameTests {
             @Override
             void prepare() {
                 cow.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+                GerDisablerWindowGameTests.answerForTheCorpse();
+                GerDisablerWindowGameTests.WITH_A_PART.add(cow.getUUID());
+                scene.onClose(() -> GerDisablerWindowGameTests.WITH_A_PART.remove(cow.getUUID()));
                 scene.listen(LivingUseTotemEvent.class, event -> {
                     if (event.getEntity() == cow) {
                         totemsAsked++;
@@ -148,6 +154,8 @@ public final class GerDeathLoopEscapeGameTests {
                 helper.assertTrue(totemsAsked == 0 && !regenerated && cow.getHealth() <= 0,
                         scene.id + ": the totem was used (asked " + totemsAsked + " times, regeneration "
                                 + regenerated + ") or the cow lives at " + cow.getHealth());
+                helper.assertTrue(GerDisablerWindowGameTests.WITH_A_PART.contains(cow.getUUID()),
+                        scene.id + ": a part of the corpse paid for a loop death");
             }
         }.start();
     }

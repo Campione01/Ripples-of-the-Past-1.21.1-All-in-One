@@ -27,6 +27,7 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
@@ -78,15 +79,26 @@ public final class SpringRelicGameTests {
         var player = visitor(h, "ChestFirst");
         var registry = D4CCorpseRegistry.get(player.server);
         var issued = new ArrayList<ItemStack>();
-        var tables = List.of("minecraft:chests/simple_dungeon", "minecraft:chests/village/village_weaponsmith",
-                "rotp_d4c:chests/devil_palm");
+        var tables = List.of("minecraft:chests/ruined_portal", "minecraft:chests/ruined_portal",
+                "minecraft:chests/ancient_city", "minecraft:chests/bastion_treasure",
+                "minecraft:chests/pillager_outpost", "minecraft:chests/desert_pyramid",
+                "minecraft:chests/jungle_temple", "rotp_d4c:chests/devil_palm");
         try (var ignored = D4CCorpseRegistry.enforceForGameTest()) {
-            for (int i = 0; i < 8; i++) {
-                var loot = chest(player, tables.get(i % tables.size()));
-                h.assertTrue(loot.size() == 1, "An ordinary part was skipped");
-                issued.add(loot.getFirst());
+            var spring = TagKey.create(Registries.ITEM, D4CAddon.id("spring_relics"));
+            h.assertTrue(D4CAddon.SAINT_CORPSE_EARS.get().builtInRegistryHolder().is(spring)
+                            && D4CAddon.SAINT_CORPSE_RIGHT_ARM.get().builtInRegistryHolder().is(spring),
+                    "The spring must reserve both relics before any chest opens");
+            issued.addAll(chest(player, "minecraft:chests/ancient_city", 1));
+            h.assertTrue(issued.isEmpty(), "The city issued the spring's ears or substituted another part");
+            issued.addAll(chest(player, "minecraft:chests/trial_chambers/reward_rare", 0));
+            h.assertTrue(issued.isEmpty(), "The vault issued the spring's right arm or substituted another part");
+            for (int i = 0; i < tables.size(); i++) {
+                // Take the other eye on the second portal visit, and the head in the city.
+                var loot = chest(player, tables.get(i), i == 1 ? 1 : 0);
+                issued.addAll(loot);
+                h.assertTrue(loot.size() == 1, "An ordinary part was skipped at " + tables.get(i));
             }
-            issued.addAll(chest(player, tables.getLast()));
+            issued.addAll(chest(player, tables.getLast(), 0));
             h.assertTrue(issued.size() == 8, "The Palm could still take a spring part");
             answer(h, player, false, true);
             var treasure = player.getInventory().getItem(1);
@@ -154,13 +166,15 @@ public final class SpringRelicGameTests {
                 drop -> D4CSaintCorpse.isCorpse(drop.getItem()));
     }
 
-    private static List<ItemStack> chest(ServerPlayer player, String table) {
+    private static List<ItemStack> chest(ServerPlayer player, String table, int choice) {
         var loot = player.server.reloadableRegistries().getLootTable(ResourceKey.create(Registries.LOOT_TABLE,
                 ResourceLocation.parse(table)));
         var params = new LootParams.Builder(player.serverLevel()).withParameter(LootContextParams.ORIGIN, player.position())
-                .create(LootContextParamSets.CHEST);
+                .withParameter(LootContextParams.THIS_ENTITY, player)
+                .create(table.endsWith("/reward_rare") ? LootContextParamSets.VAULT : LootContextParamSets.CHEST);
         return loot.getRandomItems(params, new LegacyRandomSource(1L) {
             @Override public double nextDouble() { return 0; }
+            @Override public int nextInt(int bound) { return bound == 2 ? choice : super.nextInt(bound); }
         }).stream().filter(D4CSaintCorpse::isCorpse).toList();
     }
 
@@ -213,13 +227,13 @@ public final class SpringRelicGameTests {
             player.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
             D4CCorpseFinderService.requestGuidance(player);
             h.assertTrue(registry.instances(D4CAddon.SAINT_CORPSE_RIGHT_ARM.get()).isEmpty()
-                            && registry.entry(D4CAddon.SAINT_CORPSE_LEFT_EYE.get()).state() == D4CCorpseRegistry.State.RESERVED,
-                    "The finder must skip the Right Arm and reserve the Left Eye");
+                            && registry.entry(D4CAddon.SAINT_CORPSE_LEFT_ARM.get()).state() == D4CCorpseRegistry.State.RESERVED,
+                    "The finder must skip the Right Arm and reserve the Left Arm");
         }
         finally {
             field.set(generator, old);
             registry.release(D4CAddon.SAINT_CORPSE_HEART.get());
-            registry.release(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
+            registry.release(D4CAddon.SAINT_CORPSE_LEFT_ARM.get());
             player.discard();
         }
         h.succeed();

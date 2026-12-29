@@ -46,6 +46,7 @@ public final class RealFxBatch {
     public static final int SPRITE_FLAKE = 1;
     public static final int SPRITE_GLOW = 2;
     public static final int SPRITE_GLOW_FLAKE = 3;
+    public static final int SPRITE_BALL = 4;
     /** How far a glowing point's halo reaches, in its radii (sprite.vsh, sprite_glow.fsh). */
     public static final float GLOW_REACH = 4.0F;
     public static final int DISTORT_RING = 0;
@@ -203,7 +204,7 @@ public final class RealFxBatch {
 
     /**
      * A sprite. kind: {@link #SPRITE_SMOKE} or {@link #SPRITE_FLAKE} (albedo, opacity; into the volume layer) or
-     * {@link #SPRITE_GLOW} or {@link #SPRITE_GLOW_FLAKE} (rgb x intensity, a = 1; into the emission layer). slice: the
+     * {@link #SPRITE_GLOW}, {@link #SPRITE_GLOW_FLAKE} or {@link #SPRITE_BALL} (rgb x intensity, a = 1; into the emission layer). slice: the
      * puff (0-15); rot: radians; soft: blocks over which it fades into the scene; trail: world vector it smears back
      * along; lit: lit by the sky.
      */

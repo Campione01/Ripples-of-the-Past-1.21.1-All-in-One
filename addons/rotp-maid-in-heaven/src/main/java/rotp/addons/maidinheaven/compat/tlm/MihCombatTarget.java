@@ -19,9 +19,11 @@ import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 
 import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
+import rotp.addons.maidinheaven.ops.MihShowHold;
 import rotp.core.api.creature.CreatureBonds;
 import rotp.core.api.creature.MobStandAI;
 import rotp.core.api.creature.Relation;
+import rotp.core.api.stand.StandSummonCommandBlockers;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 final class MihCombatTarget {
@@ -33,6 +35,9 @@ final class MihCombatTarget {
     static void register(IEventBus game) {
         game.addListener(MihCombatTarget::onJoin);
         game.addListener(MihCombatTarget::onDamaged);
+        // MobStandAI#think answers HELD for her while MiH shows something with her Stand
+        StandSummonCommandBlockers.register(MaidInHeavenAddon.id("show"),
+                (user, power, summoning) -> summoning && MihShowHold.holds(user));
     }
 
     private static void onJoin(EntityJoinLevelEvent event) {
@@ -45,7 +50,8 @@ final class MihCombatTarget {
 
     static void updateUse(Mob maid) {
         if (maid instanceof EntityMaid && !maid.level().isClientSide()) {
-            MobStandAI.setUse(maid, POLICY, DiscBackpack.fight(maid) ? MobStandAI.Use.ALLOW : MobStandAI.Use.DENY);
+            MobStandAI.setUse(maid, POLICY, DiscBackpack.fight(maid) ? MobStandAI.Use.ALLOW
+                    : MihShowHold.holds(maid) ? MobStandAI.Use.PASS : MobStandAI.Use.DENY);
         }
     }
 
@@ -68,6 +74,10 @@ final class MihCombatTarget {
 
     @Nullable
     private static LivingEntity target(EntityMaid maid, @Nullable UUID attackerId, long expiresAt) {
+        if (MihShowHold.holds(maid)) {
+            // a show is no fight: her Whitesnake turns to whom it is shown to, not to who hit her
+            return null;
+        }
         LivingEntity brainTarget = maid.getTarget();
         if (maid.getTask() instanceof IAttackTask && valid(maid, brainTarget)) {
             return brainTarget;

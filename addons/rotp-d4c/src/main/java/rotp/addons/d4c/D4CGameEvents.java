@@ -22,7 +22,6 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
-import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
 import net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent;
 import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
@@ -290,13 +289,6 @@ public final class D4CGameEvents {
                         && living.hasEffect(D4CAddon.LOVE_TRAIN)
                         && !HitAnswerExemptions.isExempt(
                                 living, event.getExplosion().damageSource));
-    }
-
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onFall(LivingFallEvent event) {
-        if (D4CCorpseService.hasLegs(event.getEntity())) {
-            event.setCanceled(true);
-        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)

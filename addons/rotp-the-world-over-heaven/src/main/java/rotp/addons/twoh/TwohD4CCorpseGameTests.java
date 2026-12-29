@@ -23,6 +23,7 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.item.Item;
@@ -321,6 +322,12 @@ public final class TwohD4CCorpseGameTests {
         mob.setDropChance(EquipmentSlot.MAINHAND, 2.0F);
         helper.assertTrue(helper.getLevel().addFreshEntity(mob), "Could not place a fog witness");
         mob.removeFreeWill();
+        justSaved(mob);
+    }
+
+    /** As if a part of the Corpse had just saved this creature: the next deadly blow is a real death. */
+    static void justSaved(Mob mob) {
+        mob.getPersistentData().putLong("rotp_d4c:corpse_saved_at", mob.getServer().overworld().getGameTime());
     }
 
     private static void assertTouched(GameTestHelper helper, Zombie mob, ServerPlayer player, boolean d4c) {

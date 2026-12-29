@@ -252,6 +252,7 @@ public final class D4CCorpsePublicationGameTests {
                 prepareHolder(holder, carried, absorbed);
                 holder.forceAddEffect(new MobEffectInstance(D4CAddon.LOVE_TRAIN, 100), null);
                 writeClaim(holder, receiver.getUUID(), helper.getLevel().getGameTime() + 20);
+                D4CDeathRescueGameTests.savedAgo(holder, 0);
                 try {
                     NeoForge.EVENT_BUS.post(new LivingDeathEvent(holder, holder.damageSources().generic()));
                     helper.assertTrue(inventoryPart(holder, carried).is(carried)
@@ -416,7 +417,9 @@ public final class D4CCorpsePublicationGameTests {
         holder.getPersistentData().put("rotp_d4c:corpse_claim", claim);
     }
 
+    // A death no part pays for: the last one did a moment ago.
     private static void die(LivingEntity holder) {
+        D4CDeathRescueGameTests.savedAgo(holder, 0);
         holder.setHealth(0);
         holder.die(holder.damageSources().generic());
     }

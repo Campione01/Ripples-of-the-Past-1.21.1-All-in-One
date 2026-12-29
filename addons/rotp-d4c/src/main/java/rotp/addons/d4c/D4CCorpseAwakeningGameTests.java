@@ -1,7 +1,11 @@
 package rotp.addons.d4c;
 
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
+import rotp.addons.d4c.D4CCorpseRegistry.State;
+import rotp.addons.d4c.network.ReleasedStandPayload;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
@@ -9,11 +13,15 @@ import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
@@ -121,12 +129,11 @@ public final class D4CCorpseAwakeningGameTests {
             ServerPlayer owner = D4CCorpseTestPlayers.silent(helper, "d4c-seal-owner", new Vec3(3.5D, 2.0D, 1.5D));
             ServerPlayer taker = D4CCorpseTestPlayers.silent(helper, "d4c-seal-taker", new Vec3(5.5D, 2.0D, 1.5D));
             try {
-                give(owner, D4CAddon.D4C.getId());
-                ItemStack sealedEye = left.copy();
-                ItemStack refused = D4CCorpseEvents.absorb(owner, sealedEye);
-                helper.assertTrue(refused.getCount() == 1 && D4CSaintCorpse.absorbed(owner).isEmpty(),
-                        "a Stand user absorbed sealed eyes");
-                ItemStack taken = D4CCorpseEvents.absorb(taker, sealedEye);
+                give(owner, STAR_PLATINUM);
+                helper.assertTrue(D4CCorpseEvents.absorb(owner, left.copy()).isEmpty()
+                                && STAR_PLATINUM.equals(stand(owner)) && D4CSaintCorpse.hasAbsorbed(owner, left.getItem()),
+                        "a Stand user must absorb the eye and keep the original Stand");
+                ItemStack taken = D4CCorpseEvents.absorb(taker, left.copy());
                 helper.assertTrue(taken.isEmpty() && D4CAddon.D4C.getId().equals(stand(taker))
                                 && D4CSaintCorpse.absorbed(taker).contains(
                                         D4CSaintCorpse.id(left.getItem())),
@@ -141,6 +148,174 @@ public final class D4CCorpseAwakeningGameTests {
             carrier.discard();
         }
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "d4c_corpse_held_seal")
+    public static void aStandUserAbsorbsTheLeftEyeAndKeepsTheirStand(GameTestHelper helper) {
+        withSealedEye(helper, (holder, registry) -> {
+            give(holder.player, STAR_PLATINUM);
+            helper.assertTrue(STAR_PLATINUM.equals(stand(holder.player)), "Setup: the holder has no Star Platinum");
+            absorbEye(helper, holder, registry, STAR_PLATINUM, 1);
+        });
+    }
+
+    @GameTest(template = "empty", batch = "d4c_corpse_held_seal")
+    public static void aStandlessHolderTakesTheSealedStand(GameTestHelper helper) {
+        withSealedEye(helper, (holder, registry) -> absorbEye(helper, holder, registry, D4CAddon.D4C.getId(), 0));
+    }
+
+    private static void absorbEye(GameTestHelper helper, D4CRecordingServerPlayer holder, D4CCorpseRegistry registry,
+            ResourceLocation expected, int messages) {
+        ServerPlayer player = holder.player;
+        var token = player.getMainHandItem().get(D4CSaintCorpse.TOKEN.get());
+        holdToEnd(helper, holder, false, messages);
+        var left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
+        var body = registry.body(left, player.getUUID());
+        helper.assertTrue(player.getMainHandItem().isEmpty() && D4CSaintCorpse.hasAbsorbed(player, left)
+                        && body != null && body.state() == State.ABSORBED && token.equals(body.token())
+                        && !body.sealed() && body.sealPayload == null && expected.equals(stand(player)),
+                "The original eye must be absorbed unsealed with " + expected + " as the holder's Stand");
+    }
+
+    @GameTest(template = "empty", batch = "d4c_corpse_held_seal")
+    public static void sneakingReleasesTheStandAndTheEyeJoinsTheWholeCorpse(GameTestHelper helper) {
+        withSealedEye(helper, (holder, registry) -> {
+            releaseEye(helper, holder, registry);
+            D4CCorpseEyeCraftGameTests.completeWithReleasedEye(helper, registry, holder.player);
+        });
+    }
+
+    @GameTest(template = "empty", batch = "d4c_corpse_held_seal")
+    public static void anOldCopyCannotRestoreTheSealAndTheEyeCanSealAgain(GameTestHelper helper) {
+        withSealedEye(helper, (holder, registry) -> {
+            ItemStack stale = holder.player.getMainHandItem().copy();
+            releaseEye(helper, holder, registry);
+            var loaded = registry.roundTrip(helper.getLevel().registryAccess());
+            helper.assertTrue(!loaded.activeStack(stale) && loaded.activeStack(holder.player.getMainHandItem()),
+                    "The sealed copy must stay invalid after a registry save and load");
+            var other = D4CCorpseTestPlayers.silent(helper, "d4c-stale-eye", new Vec3(3.5D, 2.0D, 1.5D));
+            other.setItemInHand(InteractionHand.MAIN_HAND, stale);
+            D4CCorpseEvents.scan(other);
+            var eye = holder.player.getMainHandItem();
+            var entry = registry.observedStack(holder.player, eye);
+            helper.assertTrue(other.getMainHandItem().is(D4CAddon.SAINT_CORPSE_REPLICA.get()) && stand(other) == null
+                            && entry != null && !entry.sealed() && entry.sealPayload == null
+                            && !eye.has(D4CSaintCorpse.SEALED_STAND.get()),
+                    "An obsolete copy restored the discarded seal or displaced the original eye");
+            sealNearby(helper, registry, holder.player, ModStands.CRAZY_DIAMOND.getId());
+        });
+    }
+
+    private static void releaseEye(GameTestHelper helper, D4CRecordingServerPlayer holder, D4CCorpseRegistry registry) {
+        ServerPlayer player = holder.player;
+        var token = player.getMainHandItem().get(D4CSaintCorpse.TOKEN.get());
+        holdToEnd(helper, holder, true, 1);
+        ItemStack eye = player.getMainHandItem();
+        var entry = registry.observedStack(player, eye);
+        helper.assertTrue(eye.is(D4CAddon.SAINT_CORPSE_LEFT_EYE.get()) && eye.getCount() == 1
+                        && !eye.has(D4CSaintCorpse.SEALED_STAND.get()) && stand(player) == null
+                        && D4CSaintCorpse.absorbed(player).isEmpty() && entry != null && token.equals(entry.token())
+                        && entry.state() == State.STACK && !entry.sealed() && entry.sealPayload == null,
+                "Sneaking must leave the same clean left eye in the Standless holder's hand");
+    }
+
+    @GameTest(template = "empty", batch = "d4c_corpse_held_seal")
+    public static void changingSneakInEitherDirectionBreaksTheHold(GameTestHelper helper) {
+        withSealedEye(helper, (holder, registry) -> {
+            ServerPlayer player = holder.player;
+            ItemStack before = player.getMainHandItem().copy();
+            int half = D4CConfig.absorbTicks() / 2;
+            for (boolean sneak : new boolean[] {true, false}) {
+                startHold(helper, player, sneak);
+                D4CCorpseTestPlayers.ticks(player, half);
+                helper.assertTrue(player.isUsingItem(), "The hold ended before the sneak change");
+                player.setShiftKeyDown(!sneak);
+                D4CCorpseTestPlayers.ticks(player, 1);
+                helper.assertFalse(player.isUsingItem(), "Changing sneak did not interrupt the hold");
+                D4CCorpseTestPlayers.ticks(player, D4CConfig.absorbTicks() - half);
+                var entry = registry.observedStack(player, player.getMainHandItem());
+                helper.assertTrue(ItemStack.matches(before, player.getMainHandItem()) && entry != null && entry.sealed()
+                                && stand(player) == null && D4CSaintCorpse.absorbed(player).isEmpty()
+                                && holder.actionBarMessages().isEmpty() && holder.payloads(ReleasedStandPayload.class).isEmpty(),
+                        "The interrupted hold changed the seal, the holder or the action bar");
+            }
+        });
+    }
+
+    private static void startHold(GameTestHelper helper, ServerPlayer player, boolean sneak) {
+        player.setShiftKeyDown(sneak);
+        var result = player.gameMode.useItem(player, player.serverLevel(), player.getMainHandItem(),
+                InteractionHand.MAIN_HAND);
+        helper.assertTrue(result.consumesAction() && player.isUsingItem()
+                        && player.getUseItemRemainingTicks() == D4CConfig.absorbTicks(),
+                "Using the sealed eye did not start the configured hold");
+    }
+
+    private static void holdToEnd(GameTestHelper helper, D4CRecordingServerPlayer holder, boolean sneak, int messages) {
+        ServerPlayer player = holder.player;
+        var seal = player.getMainHandItem().get(D4CSaintCorpse.SEALED_STAND.get());
+        var before = stand(player);
+        holder.clear();
+        startHold(helper, player, sneak);
+        D4CCorpseTestPlayers.ticks(player, D4CConfig.absorbTicks() - 1);
+        helper.assertTrue(player.isUsingItem() && Objects.equals(before, stand(player))
+                        && seal.equals(player.getMainHandItem().get(D4CSaintCorpse.SEALED_STAND.get()))
+                        && D4CSaintCorpse.absorbed(player).isEmpty()
+                        && holder.actionBarMessages().isEmpty() && holder.payloads(ReleasedStandPayload.class).isEmpty(),
+                "The sealed eye took effect before the last tick");
+        D4CCorpseTestPlayers.ticks(player, 1);
+        player.setShiftKeyDown(false);
+        var lines = holder.payloads(ReleasedStandPayload.class);
+        helper.assertTrue(!player.isUsingItem() && holder.actionBarMessages().isEmpty() && lines.size() == messages
+                        && (messages == 0 || lines.getFirst().stand().equals(StandInstance.NetworkData.wrap(seal.getInstance()))
+                        && lines.getFirst().message(false).getContents() instanceof TranslatableContents line
+                        && line.getKey().equals("message.rotp_d4c.corpse.sealed_gone") && line.getArgs().length == 1
+                        && seal.getInstance().getStandName(false).equals(line.getArgs()[0])),
+                "The hold did not finish with the expected named release message count: " + lines);
+    }
+
+    private static void withSealedEye(GameTestHelper helper,
+            BiConsumer<D4CRecordingServerPlayer, D4CCorpseRegistry> test) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            double chance = D4CConfig.partAwakenChance();
+            int ticks = D4CConfig.absorbTicks();
+            var stands = PlayerStandRegistry.get(helper.getLevel().getServer());
+            CompoundTag saved = stands.save(new CompoundTag(), helper.getLevel().registryAccess());
+            try (var holder = new D4CRecordingServerPlayer(helper, "d4c-sealed-eye",
+                    helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)))) {
+                stands.readFrom(new CompoundTag());
+                D4CConfig.CORPSE_PART_AWAKEN_CHANCE.set(0.0D);
+                D4CConfig.CORPSE_ABSORB_TICKS.set(8);
+                holder.player.setItemInHand(InteractionHand.MAIN_HAND,
+                        new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_EYE.get()));
+                D4CCorpseEvents.scan(holder.player);
+                sealNearby(helper, registry, holder.player, D4CAddon.D4C.getId());
+                helper.assertTrue(stand(holder.player) == null, "Setup: the eye holder already has a Stand");
+                holder.clear();
+                test.accept(holder, registry);
+            } finally {
+                stands.readFrom(saved);
+                D4CConfig.CORPSE_ABSORB_TICKS.set(ticks);
+                D4CConfig.CORPSE_PART_AWAKEN_CHANCE.set(chance);
+            }
+        });
+        helper.succeed();
+    }
+
+    private static void sealNearby(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player,
+            ResourceLocation standId) {
+        Zombie donor = standZombie(helper, player, 2.0D, standId);
+        try {
+            donor.kill();
+            ItemStack eye = player.getMainHandItem();
+            var sealed = eye.get(D4CSaintCorpse.SEALED_STAND.get());
+            var entry = registry.observedStack(player, eye);
+            helper.assertTrue(!donor.isAlive() && sealed != null && standId.equals(sealed.getInstance().getStandId())
+                            && entry != null && entry.sealed() && entry.token() != null,
+                    "The nearby death did not seal " + standId + " in the genuine left eye");
+        } finally {
+            donor.discard();
+        }
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_awaken_seal_player")

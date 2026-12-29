@@ -14,8 +14,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 
 /**
- * A copy of a Saint Corpse part beyond the world's one real part (R773, the coordinator's ruling): it keeps the part's
- * look and is labelled, gives no effect, is in no corpse tag and crafts nothing. Players keep what they collected.
+ * A copy of a Saint Corpse part beyond the world's one real part (R773, the coordinator's ruling): it has the part's
+ * picture in grey and is labelled, gives no effect, is in no corpse tag and crafts nothing. Players keep what they collected.
  */
 public final class SaintCorpseReplicaItem extends Item {
     public SaintCorpseReplicaItem(Properties properties) {

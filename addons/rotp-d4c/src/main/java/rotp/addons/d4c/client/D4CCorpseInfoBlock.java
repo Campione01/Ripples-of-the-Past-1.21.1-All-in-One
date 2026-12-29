@@ -210,6 +210,8 @@ public final class D4CCorpseInfoBlock {
         if (D4CSaintCorpse.isEye(stack.getItem()) && sealed != null && sealed.isValid()) {
             lines.add(Component.translatable(stack.getItem().getDescriptionId() + ".sealed",
                     sealed.getInstance().getStandName(true)).withStyle(net.minecraft.ChatFormatting.LIGHT_PURPLE));
+            lines.add(Component.translatable("item.rotp_d4c.saint_corpse.release_hint")
+                    .withStyle(net.minecraft.ChatFormatting.AQUA));
         }
         return lines;
     }

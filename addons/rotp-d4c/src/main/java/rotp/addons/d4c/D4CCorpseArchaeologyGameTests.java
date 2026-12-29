@@ -59,6 +59,12 @@ public final class D4CCorpseArchaeologyGameTests {
                 assertGenuine(helper, registry, brushable);
                 helper.assertTrue(!JojoModLivingVariables.get(player).foundAnArrow,
                         "PALM_ARM_FIRST: the core arrow roll ran before the successful Palm roll");
+                var later = placePalmSite(level, pos.east());
+                seedArm(player, 0.0D, 0.01D);
+                later.unpackLootTable(player);
+                helper.assertTrue(!D4CCorpseUniquenessGameTests.isD4cLoot(later.getItem())
+                                && registry.unassigned(level.getGameTime()).size() == 9,
+                        "PALM_ARM_SPENT: a second brush gave another part or a replica");
             }
             finally {
                 chunk.setAllStarts(previousStarts);

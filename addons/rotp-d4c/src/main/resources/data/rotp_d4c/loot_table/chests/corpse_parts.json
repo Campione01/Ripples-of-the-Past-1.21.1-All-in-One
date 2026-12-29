@@ -6,52 +6,74 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "rotp_d4c:saint_corpse_ears",
-          "weight": 1
-        },
-        {
-          "type": "minecraft:item",
           "name": "rotp_d4c:saint_corpse_left_eye",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/ruined_portal" }
+          ],
           "weight": 1
         },
         {
           "type": "minecraft:item",
           "name": "rotp_d4c:saint_corpse_right_eye",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/ruined_portal" }
+          ],
           "weight": 1
         },
         {
           "type": "minecraft:item",
           "name": "rotp_d4c:saint_corpse_head",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/ancient_city" }
+          ],
           "weight": 1
         },
         {
           "type": "minecraft:item",
-          "name": "rotp_d4c:saint_corpse_heart",
-          "weight": 1
-        },
-        {
-          "type": "minecraft:item",
-          "name": "rotp_d4c:saint_corpse_left_arm",
-          "weight": 1
-        },
-        {
-          "type": "minecraft:item",
-          "name": "rotp_d4c:saint_corpse_right_arm",
-          "weight": 1
-        },
-        {
-          "type": "minecraft:item",
-          "name": "rotp_d4c:saint_corpse_legs",
+          "name": "rotp_d4c:saint_corpse_ears",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/ancient_city" }
+          ],
           "weight": 1
         },
         {
           "type": "minecraft:item",
           "name": "rotp_d4c:saint_corpse_thorax",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/bastion_treasure" }
+          ],
           "weight": 1
         },
         {
           "type": "minecraft:item",
           "name": "rotp_d4c:saint_corpse_spine",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/pillager_outpost" }
+          ],
+          "weight": 1
+        },
+        {
+          "type": "minecraft:item",
+          "name": "rotp_d4c:saint_corpse_heart",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/desert_pyramid" }
+          ],
+          "weight": 1
+        },
+        {
+          "type": "minecraft:item",
+          "name": "rotp_d4c:saint_corpse_legs",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/jungle_temple" }
+          ],
+          "weight": 1
+        },
+        {
+          "type": "minecraft:item",
+          "name": "rotp_d4c:saint_corpse_legs",
+          "conditions": [
+            { "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:chests/abandoned_mineshaft" }
+          ],
           "weight": 1
         }
       ],

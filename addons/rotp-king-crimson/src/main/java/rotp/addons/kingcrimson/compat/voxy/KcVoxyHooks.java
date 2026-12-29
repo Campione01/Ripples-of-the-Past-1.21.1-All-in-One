@@ -14,12 +14,20 @@ public final class KcVoxyHooks {
         return KcVoxyFar.live();
     }
 
+    public static boolean erasing() {
+        return KcVoxyFar.erasing();
+    }
+
     public static void bindBuffers() {
         KcVoxyFar.bindBuffers();
     }
 
     public static int shellEntityId(int id) {
         return KcVoxyFar.shellEntityId(id);
+    }
+
+    public static void opaqueReady(int source) {
+        KcVoxyDepth.opaqueReady(source);
     }
 
     public static Object compileGuarded(Object builder, java.util.Map<Object, String> sources) {

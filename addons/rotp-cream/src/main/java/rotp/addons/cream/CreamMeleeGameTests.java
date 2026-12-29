@@ -3622,14 +3622,14 @@ public final class CreamMeleeGameTests {
         });
     }
 
-    // The owner, R775: the void is an attack, so it costs a Stand user with the whole Saint's Corpse one part. Whoever it let
-    // go so lives through the same dash; with nine parts the next one takes them.
+    // The owner, R775 and R776: the void is an attack, so it costs whoever has a part of the Saint's Corpse one. Whoever it
+    // let go so lives through the same dash; the next one, which no part pays for, takes them.
     @GameTest(
             templateNamespace = TEMPLATE_NAMESPACE,
             template = "empty",
             timeoutTicks = 80,
             batch = "cream_whole_corpse")
-    public static void aDashCostsWhoeverHasTheWholeCorpseOnePart(
+    public static void aDashCostsWhoeverHasAPartOfTheCorpseOne(
             GameTestHelper helper) {
         TestContext context = prepareCream(helper, "whole-corpse");
         context.owner().setGameMode(GameType.SURVIVAL);
@@ -3638,16 +3638,16 @@ public final class CreamMeleeGameTests {
         PowerClass.STAND.attachGet(holder).setStand(CreamAddon.CREAM.get());
         holder.setPos(context.owner().position().add(0.5D, 0.0D, 0.0D));
         answerForTheCorpse();
-        WITH_THE_WHOLE_CORPSE.add(holder.getUUID());
+        WITH_A_PART.add(holder.getUUID());
         cream.beginVoidMode(CreamEntity.VoidMode.DASH);
         helper.runAfterDelay(CreamSpec.VOID_DASH_TICKS + 3, () -> {
             helper.assertTrue(!cream.isInVoidState(), "Fixture: the dash still runs");
             helper.assertTrue(holder.isAlive() && holder.getHealth() == holder.getMaxHealth(),
-                    "The dash took whoever has the whole corpse: health " + holder.getHealth());
-            helper.assertTrue(!WITH_THE_WHOLE_CORPSE.contains(holder.getUUID()), "The dash cost no part");
+                    "The dash took whoever has a part: health " + holder.getHealth());
+            helper.assertTrue(!WITH_A_PART.contains(holder.getUUID()), "The dash cost no part");
             cream.beginVoidMode(CreamEntity.VoidMode.DASH);
             helper.runAfterDelay(3, () -> {
-                helper.assertTrue(!holder.isAlive(), "The next dash spared whoever has nine parts");
+                helper.assertTrue(!holder.isAlive(), "The next dash spared whoever no part pays for");
                 cleanup(context, "Cream whole corpse GameTest done");
                 helper.succeed();
             });
@@ -3655,13 +3655,13 @@ public final class CreamMeleeGameTests {
     }
 
     // The ball stays on whoever the corpse saved: that is one blow, on them and on their Stand beside them. Once it has let
-    // go of them, the next time it reaches them is another, and with nine parts it kills.
+    // go of them, the next time it reaches them is another, which no part pays for.
     @GameTest(
             templateNamespace = TEMPLATE_NAMESPACE,
             template = "empty",
             timeoutTicks = 80,
             batch = "cream_whole_corpse_ball")
-    public static void aBallCostsWhoeverHasTheWholeCorpseOnePartUntilItLetsGoOfThem(
+    public static void aBallCostsWhoeverHasAPartOfTheCorpseOneUntilItLetsGoOfThem(
             GameTestHelper helper) {
         TestContext context = prepareCream(helper, "whole-corpse-ball");
         context.owner().setGameMode(GameType.SURVIVAL);
@@ -3676,15 +3676,15 @@ public final class CreamMeleeGameTests {
         StandEntity holderStand = holderPower.getSummonedStandEntity();
         holderStand.setPos(inReach);
         answerForTheCorpse();
-        WITH_THE_WHOLE_CORPSE.add(holder.getUUID());
+        WITH_A_PART.add(holder.getUUID());
         cream.beginVoidMode(CreamEntity.VoidMode.BALL);
         helper.runAfterDelay(6, () -> {
             helper.assertTrue(cream.getVoidMode() == CreamEntity.VoidMode.BALL
                             && holderStand.distanceTo(holder) < 1.5F,
                     "Fixture: the ball is over, or the holder's Stand is not beside them: " + holderStand.position());
             helper.assertTrue(holder.isAlive() && holder.getHealth() == holder.getMaxHealth(),
-                    "The ball that stays on whoever has the whole corpse took them: health " + holder.getHealth());
-            helper.assertTrue(!WITH_THE_WHOLE_CORPSE.contains(holder.getUUID()), "The ball cost no part");
+                    "The ball that stays on whoever has a part took them: health " + holder.getHealth());
+            helper.assertTrue(!WITH_A_PART.contains(holder.getUUID()), "The ball cost no part");
             Vec3 outOfReach = inReach.add(0.0D, 8.0D, 0.0D);
             holder.setPos(outOfReach);
             holderStand.setPos(outOfReach);
@@ -3694,7 +3694,7 @@ public final class CreamMeleeGameTests {
                 holderStand.setPos(inReach);
                 helper.runAfterDelay(3, () -> {
                     helper.assertTrue(cream.getVoidMode() == CreamEntity.VoidMode.BALL, "Fixture: the ball is over");
-                    helper.assertTrue(!holder.isAlive(), "The ball that came back spared whoever has nine parts");
+                    helper.assertTrue(!holder.isAlive(), "The ball that came back spared whoever no part pays for");
                     cleanup(context, "Cream whole corpse ball GameTest done");
                     helper.succeed();
                 });
@@ -3702,7 +3702,7 @@ public final class CreamMeleeGameTests {
         });
     }
 
-    private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    private static final Set<UUID> WITH_A_PART = new HashSet<>();
     private static boolean answersForTheCorpse;
 
     // D4C, whose the corpse is, is not in this module's test server, and there can be only one to answer.
@@ -3714,12 +3714,12 @@ public final class CreamMeleeGameTests {
         SaintCorpseHolders.register(CreamAddon.id("gametest_corpse"), new SaintCorpseHolders.Corpse() {
             @Override
             public boolean isWholeWith(LivingEntity body) {
-                return WITH_THE_WHOLE_CORPSE.contains(body.getUUID());
+                return false;
             }
 
             @Override
             public boolean dropOnePart(LivingEntity body) {
-                return WITH_THE_WHOLE_CORPSE.remove(body.getUUID());
+                return WITH_A_PART.remove(body.getUUID());
             }
         });
     }

@@ -217,6 +217,7 @@ public final class TwohErosionGameTests {
             stack.set(DataComponents.CUSTOM_NAME, Component.literal(CORPSE_NAME));
             victim.setItemSlot(EquipmentSlot.MAINHAND, stack);
             victim.setDropChance(EquipmentSlot.MAINHAND, 2.0F);
+            TwohD4CCorpseGameTests.justSaved(victim);
         }
         long startSouls = TwohSoulEnergy.get(caster);
         long killValue = TwohSoulEnergy.killValue(victim, false);

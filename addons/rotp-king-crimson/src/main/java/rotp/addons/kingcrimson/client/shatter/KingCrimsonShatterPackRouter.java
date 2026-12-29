@@ -6,6 +6,7 @@ import com.mojang.logging.LogUtils;
 
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.addons.kingcrimson.compat.voxy.KcVoxyFar;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPackRoute;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPlateLight;
 import rotp.core.client.cosmos.CosmosPackRoute;
@@ -24,7 +25,8 @@ public final class KingCrimsonShatterPackRouter {
             KingCrimsonShatterPackRoute.MARKER_ID,
             (declared, route, extras) -> LOGGER.info(
                     "King Crimson erased space: the shader pack declares {}, route {}, plate levels above {}: {}",
-                    declared, route, KingCrimsonShatterPlateLight.LAST_LEVEL, wide(route, extras[0])),
+                    declared, KcVoxyFar.usesOpaqueDepth() ? route + "_VOXY_DEPTH" : route,
+                    KingCrimsonShatterPlateLight.LAST_LEVEL, wide(route, extras[0])),
             new CosmosPackRouter.Marker(KingCrimsonShatterPackRoute.MARKER_NAMESPACE, KingCrimsonShatterPlateLight.WIDE_MARKER_PATH));
 
     private KingCrimsonShatterPackRouter() {}

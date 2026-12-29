@@ -28,12 +28,15 @@ import rotp.addons.twoh.client.canonfx.FxDraw;
 
 /**
  * Draws AscensionRelics' things: the parts of the corpse as their items' own models, for both looks; with the canon FX's
- * quads the halo and the press's star as camera-facing pixel sprites of added light (one quad per run of equal texels), and
- * the gold squares as added camera-facing squares.
+ * quads the balls round them in see-through gold over added light and the press's star in added light, both as camera-facing
+ * pixel sprites (one quad per run of equal texels), and the gold squares as added camera-facing squares.
  */
 @OnlyIn(Dist.CLIENT)
 public final class AscensionClassic {
-    private static final float[][] HALO = AscensionRelics.halo();
+    private static final float[][] BALL = AscensionRelics.ball(false, false);
+    private static final float[][] EYE_BALL = AscensionRelics.ball(true, false);
+    private static final float[][] BALL_LIGHT = AscensionRelics.ball(false, true);
+    private static final float[][] EYE_BALL_LIGHT = AscensionRelics.ball(true, true);
     private static final float[][] STAR = AscensionRelics.star();
     private static final Part[] PARTS = new Part[AscensionRelics.RELICS];
 
@@ -43,10 +46,15 @@ public final class AscensionClassic {
         VertexConsumer added = null;
         for (AscensionRelics.Prim p : prims) {
             switch (p.kind()) {
-                case HALO, STAR -> {
+                case STAR -> {
                     added = added != null ? added : ctx.additive();
-                    sprite(added, ctx, p.at(), (float) p.size(), p.kind() == AscensionRelics.Kind.HALO ? HALO : STAR,
-                            p.kind() == AscensionRelics.Kind.HALO ? 16 : 32, (float) p.amount());
+                    sprite(added, ctx, p.at(), (float) p.size(), STAR, 32, (float) p.amount(), false);
+                }
+                case BALL_LIGHT, EYE_BALL_LIGHT -> {
+                    added = added != null ? added : ctx.additive();
+                    sprite(added, ctx, p.at(), (float) p.size(),
+                            p.kind() == AscensionRelics.Kind.EYE_BALL_LIGHT ? EYE_BALL_LIGHT : BALL_LIGHT,
+                            AscensionRelics.BALL_TEXELS, (float) p.amount(), false);
                 }
                 case MOTE -> {
                     added = added != null ? added : ctx.additive();
@@ -58,10 +66,24 @@ public final class AscensionClassic {
                 default -> { }
             }
         }
+        // after the added light: another type ends the buffer that is being filled
+        VertexConsumer covering = null;
+        for (AscensionRelics.Prim p : prims) {
+            boolean ofEye = p.kind() == AscensionRelics.Kind.EYE_BALL;
+            if (ofEye || p.kind() == AscensionRelics.Kind.BALL) {
+                covering = covering != null ? covering : ctx.translucent();
+                sprite(covering, ctx, p.at(), (float) p.size(), ofEye ? EYE_BALL : BALL, AscensionRelics.BALL_TEXELS,
+                        (float) p.amount(), true);
+            }
+        }
     }
 
-    /** A camera-facing n x n sprite of size blocks at a world point; each texel's colour times its alpha and strength. */
-    static void sprite(VertexConsumer out, FxDraw.Ctx ctx, Vec3 at, float size, float[][] texels, int n, float strength) {
+    /**
+     * A camera-facing n x n sprite of size blocks at a world point; each texel's colour times its alpha and strength, or
+     * ({@code covers}) the colour itself, as much of it over the ground as its alpha times strength.
+     */
+    static void sprite(VertexConsumer out, FxDraw.Ctx ctx, Vec3 at, float size, float[][] texels, int n, float strength,
+                       boolean covers) {
         if (strength <= 0.0F || size <= 0.0F) {
             return;
         }
@@ -82,7 +104,8 @@ public final class AscensionClassic {
                 }
                 if (c[3] > 0.0F) {
                     float k = c[3] * strength;
-                    int argb = 0xFF000000 | clamp(c[0] * k) << 16 | clamp(c[1] * k) << 8 | clamp(c[2] * k);
+                    float of = covers ? 1.0F : k;
+                    int argb = (covers ? clamp(k) : 255) << 24 | clamp(c[0] * of) << 16 | clamp(c[1] * of) << 8 | clamp(c[2] * of);
                     float x0 = (i - n / 2.0F) * cell;
                     float x1 = (i1 - n / 2.0F) * cell;
                     float y0 = (n / 2.0F - j - 1) * cell;

@@ -448,10 +448,11 @@ public final class GerDisablerWindowGameTests {
     }
 
     private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    static final Set<UUID> WITH_A_PART = new HashSet<>();
     private static boolean answersForTheCorpse;
 
     // D4C, whose the corpse is, is not in this module's test server, and there can be only one to answer.
-    private static void answerForTheCorpse() {
+    static void answerForTheCorpse() {
         if (answersForTheCorpse) return;
         answersForTheCorpse = true;
         SaintCorpseHolders.register(GoldExperienceRequiemAddon.id("gametest_corpse"), new SaintCorpseHolders.Corpse() {
@@ -462,7 +463,7 @@ public final class GerDisablerWindowGameTests {
 
             @Override
             public boolean dropOnePart(LivingEntity body) {
-                return false;
+                return WITH_A_PART.remove(body.getUUID());
             }
         });
     }

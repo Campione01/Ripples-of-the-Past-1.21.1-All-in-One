@@ -11,6 +11,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.logging.LogUtils;
 
+import rotp.addons.kingcrimson.compat.voxy.KcVoxyDepth;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPackRoute;
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterProjection;
 import rotp.core.client.cosmos.CosmosCulling;
@@ -93,7 +94,12 @@ public final class KingCrimsonShatterIrisPresentation {
             }
         }
         // Keep the cube's rays, put its depth behind the world but below the pack's sky marker.
-        CosmosVoidShell.drawAtDepth(mesh, KingCrimsonShatterProjection.VOID_DEPTH);
+        boolean shielded = KcVoxyDepth.beforeShell();
+        try {
+            CosmosVoidShell.drawAtDepth(mesh, KingCrimsonShatterProjection.VOID_DEPTH);
+        } finally {
+            if (shielded) KcVoxyDepth.afterShell();
+        }
     }
 
     /**

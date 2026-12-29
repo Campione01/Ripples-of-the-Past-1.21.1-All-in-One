@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-d4c`, mod id `rotp_d4c`, version `0.8.65-port.35`.
+- Module: `rotp-d4c`, mod id `rotp_d4c`, version `0.8.65-port.36`.
 - Original 1.16.5 add-on: `RotP-d4c-0.8.65-Alpha.jar` (RotP D4C - 恶行易施, mod id `rotp_d4c`), by Core:LL,浪浪,ResSupport:Denis; declared license: LGPL3.0-only; SHA-256 `76F58BF70F15262697992DB25E9A60D5AC4FED690827A0683FCC7E84A770063C`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-27); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-07-26 to 2026-12-28); it is a modified version of the original add-on, not the original.
 - License of this module: LGPL-3.0-only (see `LICENSE` and `LICENSE-GPL-3.0.txt`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -38,7 +38,10 @@ grant.
 Every donor non-class entry has one exhaustive row in
 `META-INF/migration/d4c-resource-closure.json`.
 
-- `104` entries remain active at their original path with exact donor bytes.
+- `92` entries remain active at their original path with exact donor bytes.
+- `12` entries, the donor's ten item models of the Saint's Corpse and its two
+  golden pictures, are not shipped. Pictures drawn for this port took their
+  place (see "Pictures of the Saint's Corpse").
 - `67` positional recordings use mono Vorbis. The closure records both the
   donor and runtime sizes and hashes.
 - `32` entries remain active at legal modern paths with exact donor bytes.
@@ -172,6 +175,15 @@ dried Saint Corpse eye in the gold of `corpse_finder.png` and `corpse_extract.pn
 wall of Minecraft's stone bricks with a zombie seen through it as the game's white glowing outline.
 It replaces an icon made for this port from the Saint Corpse eyes item model, which read as two
 yellow cubes.
+
+### Pictures of the Saint's Corpse
+
+The 24 pictures `assets/rotp_d4c/textures/item/complete_saint_corpse.png` and
+`assets/rotp_d4c/textures/item/saint_corpse_*.png` (ten parts, the pair of eyes, the whole body, and
+the grey ones of the replicas) are 16 x 16 pixel art drawn for this port. Their manner, dried flesh on
+bone laid flat across the square, follows the sbraddon team's Steel Ball Run add-on; none of its files,
+outlines or colours is used. They replace the donor's models with their golden picture and an earlier
+eye model made for this port.
 
 ### NPC custody of the Saint's Corpse
 

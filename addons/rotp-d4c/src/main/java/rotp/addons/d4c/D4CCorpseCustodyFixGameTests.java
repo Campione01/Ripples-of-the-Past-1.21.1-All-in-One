@@ -16,6 +16,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Zombie;
@@ -440,10 +441,23 @@ public final class D4CCorpseCustodyFixGameTests {
         var speed = net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED;
         try {
             holder.addEffect(new net.minecraft.world.effect.MobEffectInstance(speed, 300, 1, true, true, true));
+            double safe = holder.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
+            Item legs = D4CAddon.SAINT_CORPSE_LEGS.get();
+            holder.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(legs));
+            helper.assertTrue(D4CNpcCustody.absorb(holder, holder.getMainHandItem()), "D4C_FIX_BEACON_ABSORB_LEGS");
+            D4CCorpseService.tickCompanion(holder);
+            helper.assertTrue(holder.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) == safe + 4
+                            && !holder.hasEffect(net.minecraft.world.effect.MobEffects.JUMP), "D4C_FIX_BEACON_LEGS_ACTIVE");
+            D4CNpcCustody.removeBody(holder, legs);
+            D4CCorpseService.tickCompanion(holder);
+            helper.assertTrue(holder.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) == safe,
+                    "D4C_FIX_BEACON_LEGS_RELEASE");
+            // An old Speed II entry with the same amplifier must not claim the beacon's visible effect.
             D4CCorpseService.refresh(holder, speed, 1);
             D4CCorpseService.releaseUnheld(holder, true);
             var kept = holder.getEffect(speed);
-            helper.assertTrue(kept != null && kept.getAmplifier() == 1 && kept.isVisible(),
+            helper.assertTrue(kept != null && kept.getAmplifier() == 1 && kept.getDuration() == 300
+                            && kept.isAmbient() && kept.isVisible() && kept.showIcon(),
                     "D4C_FIX_PART_RELEASE_TOOK_A_BEACON_EFFECT");
         } finally {
             holder.discard();

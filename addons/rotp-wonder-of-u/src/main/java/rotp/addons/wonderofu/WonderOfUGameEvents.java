@@ -331,7 +331,7 @@ public final class WonderOfUGameEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         clearStandState(
                 event.getEntity(), CarRemovalReason.OWNER_DEATH);

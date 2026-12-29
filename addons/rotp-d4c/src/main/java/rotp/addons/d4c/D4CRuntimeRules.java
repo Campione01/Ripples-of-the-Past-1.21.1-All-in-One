@@ -3,6 +3,15 @@ package rotp.addons.d4c;
 public final class D4CRuntimeRules {
     private D4CRuntimeRules() {}
 
+    static boolean absorbedAll(int mask, int partCount) {
+        int all = (1 << partCount) - 1;
+        return (mask & all) == all;
+    }
+
+    static boolean clientLoveTrainReady(boolean running, boolean manga, java.util.function.BooleanSupplier complete) {
+        return !running && (manga || complete.getAsBoolean());
+    }
+
     public static boolean hasOpposingConstraints(
             boolean east,
             boolean west,

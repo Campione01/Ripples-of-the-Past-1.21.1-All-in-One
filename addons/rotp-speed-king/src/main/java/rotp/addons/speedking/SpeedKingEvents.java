@@ -5,6 +5,7 @@ import rotp.addons.speedking.network.SpeedKingStatePayload;
 import rotp.addons.speedking.state.SpeedKingState;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
@@ -72,7 +73,7 @@ public final class SpeedKingEvents {
     // example_stand_block is the core guard (donor 099: a plain
     // StandEntityBlock); StandEntity blocks the hit and plays its block sound.
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
         SpeedKingService.clearHeatVisionTarget(event.getEntity());
         if (event.getEntity() instanceof ServerPlayer player) {

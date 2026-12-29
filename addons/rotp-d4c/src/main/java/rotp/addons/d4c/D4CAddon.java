@@ -65,6 +65,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
+import net.minecraft.world.level.storage.loot.entries.LootPoolEntryType;
 import net.minecraft.world.level.storage.loot.functions.LootItemFunctionType;
 import net.minecraft.world.level.levelgen.structure.StructureType;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceType;
@@ -82,6 +83,7 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
@@ -435,6 +437,10 @@ public final class D4CAddon {
                     "issue_corpse_part",
                     () -> new LootItemFunctionType<>(
                             D4CIssueCorpsePartFunction.CODEC));
+    private static final DeferredRegister<LootPoolEntryType> LOOT_ENTRIES =
+            DeferredRegister.create(Registries.LOOT_POOL_ENTRY_TYPE, MOD_ID);
+    static final DeferredHolder<LootPoolEntryType, LootPoolEntryType> TRIAL_ARM = LOOT_ENTRIES.register(
+            "trial_arm", () -> new LootPoolEntryType(D4CIssueCorpsePartFunction.TrialArm.CODEC));
 
     // R773: natural Devil's Palms
     public static final DeferredRegister<StructureType<?>> STRUCTURE_TYPES =
@@ -633,6 +639,8 @@ public final class D4CAddon {
         BLOCK_ENTITY_TYPES.register(modEventBus);
         BIOME_SOURCES.register(modEventBus);
         LOOT_FUNCTIONS.register(modEventBus);
+        LOOT_ENTRIES.register(modEventBus);
+        NeoForge.EVENT_BUS.addListener(D4CIssueCorpsePartFunction.TrialArm::addToRareReward);
         STRUCTURE_TYPES.register(modEventBus);
         STRUCTURE_PLACEMENTS.register(modEventBus);
         STRUCTURE_PIECES.register(modEventBus);

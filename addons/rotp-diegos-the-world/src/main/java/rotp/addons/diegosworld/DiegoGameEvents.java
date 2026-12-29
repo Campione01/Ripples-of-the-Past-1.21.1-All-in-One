@@ -271,7 +271,7 @@ public final class DiegoGameEvents {
         return LAST_RIDDEN_VEHICLE.containsKey(rider);
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         LivingEntity target = event.getEntity();
         Entity attacker = event.getSource().getEntity();

@@ -47,7 +47,7 @@ public final class WeatherReportEvents {
         clear(event.getEntity());
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         if (event.getEntity() instanceof Player player) {
             clear(player);

@@ -44,11 +44,9 @@ final class D4CCompanionAwakening {
     }
 
     /** Call after validating custody and the seal, before consuming either. Only the caller commits the item move. */
-    static boolean grantSealed(LivingEntity npc, ItemStack eye) {
+    static boolean grantSealed(LivingEntity npc, ItemStack eye, StandInstance stand) {
         return eye.getCount() == 1 && eye.is(D4CAddon.SAINT_CORPSE_LEFT_EYE.get())
-                && eligible(npc) && !D4CCorpseAwakenings.hasStand(npc)
-                && D4CCorpseAwakenings.grant(npc, D4CCorpseAwakenings.sealedIn(eye),
-                        D4CAddon.SAINT_CORPSE_LEFT_EYE.getId());
+                && eligible(npc) && D4CCorpseAwakenings.grant(npc, stand, D4CAddon.SAINT_CORPSE_LEFT_EYE.getId());
     }
 
     private static boolean eligible(LivingEntity npc) {

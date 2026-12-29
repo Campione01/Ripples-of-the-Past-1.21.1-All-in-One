@@ -114,7 +114,7 @@ public final class TwohClient {
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (rotp.core.api.client.render.WorldRenderBuffers.atSharedStage(event, RenderLevelStageEvent.Stage.AFTER_PARTICLES)) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES && !AscensionFx.overPack()) {
             AscensionFx.renderWorld(event.getPoseStack(), event.getCamera(),
                     event.getPartialTick().getGameTimeDeltaPartialTick(false));
         }

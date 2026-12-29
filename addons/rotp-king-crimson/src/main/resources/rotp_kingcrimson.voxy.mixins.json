@@ -6,8 +6,10 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "IrisEntityIdMixin",
+    "IrisVoxyOpaqueMixin",
     "ObserverPoliciesMixin",
     "SodiumChunkRendererMixin",
+    "VoxyDrawClampMixin",
     "VoxyRenderCountMixin",
     "VoxyShaderBuilderMixin",
     "VoxyShaderLoaderMixin"

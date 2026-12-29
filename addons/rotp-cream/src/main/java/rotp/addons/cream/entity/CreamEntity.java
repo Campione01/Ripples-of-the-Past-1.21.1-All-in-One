@@ -16,6 +16,7 @@ import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.api.stand.StandBlockBreaking;
 import rotp.core.api.stand.StandUserSize;
+import rotp.core.core.SaintCorpseRescue;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
@@ -626,8 +627,7 @@ public final class CreamEntity extends StandEntity {
                         || savedByCorpse.contains(struck.getUUID())) {
                     continue;
                 }
-                boolean hadTheCorpse =
-                        SaintCorpseHolders.isStandUserWithAll(struck);
+                var rescued = SaintCorpseRescue.watchRescue(struck);
                 boolean hit;
                 if (CreamConfig.VOID_INSTAKILLS.get()) {
                     hit = living.hurt(
@@ -652,8 +652,7 @@ public final class CreamEntity extends StandEntity {
                 else {
                     hit = false;
                 }
-                if (hadTheCorpse && struck.isAlive()
-                        && !SaintCorpseHolders.isStandUserWithAll(struck)) {
+                if (rescued.getAsBoolean() && struck.isAlive()) {
                     erasedEntities.remove(living.getUUID());
                     savedByCorpse.add(struck.getUUID());
                 }

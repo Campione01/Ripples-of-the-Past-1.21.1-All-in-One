@@ -7,7 +7,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
-/** Wire format kept so the optional packets sent by older servers can be discarded. */
+/** The ears use the existing private outline packet for one attacker. */
 public record SaintCorpseXrayGlowPayload(
         List<Integer> entityIds,
         boolean glowing) implements CustomPacketPayload {

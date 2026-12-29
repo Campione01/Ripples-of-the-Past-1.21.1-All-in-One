@@ -24,6 +24,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
@@ -203,6 +204,9 @@ public final class D4CSaintCorpse {
         }
         if (notifyHolder && changed && player instanceof ServerPlayer serverPlayer) {
             syncAbsorbedParts(serverPlayer);
+        }
+        if (changed && !(player instanceof Player) && player.isAlive() && !player.level().isClientSide()) {
+            D4CCorpseService.tickCompanion(player);
         }
     }
 

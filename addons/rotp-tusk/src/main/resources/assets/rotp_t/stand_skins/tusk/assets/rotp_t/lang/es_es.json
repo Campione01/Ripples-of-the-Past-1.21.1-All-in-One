@@ -71,7 +71,6 @@
   "effect.rotp_t.infinite_spin": "Rotación infinita",
   "death.attack.infinite_spin": "%1$s fue consumido por la rotación infinita",
   "death.attack.infinite_spin.player": "%1$s fue consumido por la rotación infinita de %2$s",
-  "key.rotp_t.select_act": "Tusk: mantén para elegir ACT",
   "gui.rotp_t.act_wheel.requires_resolve": "Requiere nivel de Resolución %s",
   "gui.rotp_t.act_wheel.requires_act2": "Requiere Lección 4 de Rotación",
   "gui.rotp_t.act_wheel.requires_act3": "Tras ACT 2, entra en Determinación llevando las piernas y columna del Cadáver del Santo, o un Cadáver del Santo completo",

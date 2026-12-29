@@ -13,8 +13,8 @@ import rotp.addons.twoh.client.canonfx.real.RealFxFrame;
 import rotp.addons.twoh.client.canonfx.real.RealFxItem;
 
 /**
- * The realistic version of the ascension (REALM-FX.md 11.5): the parts of the corpse with the world's solid things, the glows
- * behind them, the injected gold light (6 blocks in the hand, 12 at the press and the burst), the ribbons the orbiting ones
+ * The realistic version of the ascension (REALM-FX.md 11.5): the parts of the corpse with the world's solid things, the balls
+ * of light round them, the injected gold light (6 blocks in the hand, 12 at the press and the burst), the ribbons the orbiting ones
  * leave and the burst's embers through the shared pipeline (what and where: AscensionRelics.realistic), the rising
  * gold motes, and the user's aura as it breaks out.
  */
@@ -40,7 +40,7 @@ public final class RealAscension implements RealFxItem {
         return AscensionFx.running();
     }
 
-    /** The parts of the corpse, in the depth that is copied after this: what is behind them lights them no more. */
+    /** The parts of the corpse, in the depth that is copied after this: the light behind them stays off them. */
     @Override
     public void solids(FxDraw.Ctx ctx, ClientLevel level, float partial) {
         AscensionFx.renderRelics(ctx, partial, false);
@@ -72,6 +72,7 @@ public final class RealAscension implements RealFxItem {
         for (AscensionRelics.Prim p : prims) {
             switch (p.kind()) {
                 case GLOW -> f.glow(p.at(), (float) p.size(), linear(p.rgb()), (float) p.amount());
+                case BALL -> f.ball(p.at(), (float) p.size(), linear(p.rgb()), (float) p.amount());
                 case LIGHT -> f.light(p.at(), linear(p.rgb()), (float) p.amount(), (float) p.params()[0], (float) p.params()[1]);
                 case PATH -> {
                     float[] inten = new float[p.inten().length];

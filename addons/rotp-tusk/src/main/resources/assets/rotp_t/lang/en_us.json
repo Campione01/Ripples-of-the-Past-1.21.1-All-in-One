@@ -83,8 +83,6 @@
   "effect.rotp_t.infinite_spin": "Infinite Rotation",
   "death.attack.infinite_spin": "%1$s was consumed by infinite rotation",
   "death.attack.infinite_spin.player": "%1$s was consumed by %2$s\u0027s infinite rotation",
-  "key.categories.rotp_t": "Tusk",
-  "key.rotp_t.select_act": "Tusk: hold to select ACT",
   "gui.rotp_t.act_wheel.requires_resolve": "Requires Resolve level %s",
   "gui.rotp_t.act_wheel.requires_act2": "Requires Spin lesson 4",
   "gui.rotp_t.act_wheel.requires_act3": "After ACT 2, enter Resolve carrying the Saint Corpse legs and spine, or a Complete Saint Corpse",

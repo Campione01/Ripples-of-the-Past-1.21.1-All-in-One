@@ -18,7 +18,9 @@ import rotp.core.client.entityanim.AnimationSet;
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexSorting;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -32,6 +34,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -168,6 +171,17 @@ public final class AscensionFx {
         return !ACTIVE.isEmpty();
     }
 
+    /** Whether the rite of this user plays at this moment; not the awakening. */
+    public static boolean playsRite(int userId) {
+        for (Effect effect : ACTIVE) {
+            if (effect.userId() == userId && effect.rite()) {
+                float tick = effect.tick(0F);
+                return tick >= 0 && tick <= effect.duration();
+            }
+        }
+        return false;
+    }
+
     /** The last burst can outlive the clip. */
     public static List<Live> live(float partialTick) {
         Minecraft mc = Minecraft.getInstance();
@@ -295,10 +309,41 @@ public final class AscensionFx {
         for (Live live : live(partialTick)) {
             if (live.rite()) {
                 AscensionClassic.relics(WorldRenderBuffers.ordered(mc.renderBuffers().bufferSource()), ctx,
-                        AscensionRelics.relics(live.tick(), live.pose(), steps),
+                        AscensionRelics.relics(live.tick(), live.pose(), ctx.camera(), steps),
                         mc.getEntityRenderDispatcher().getPackedLightCoords(live.user(), partialTick));
             }
         }
+    }
+
+    /**
+     * Over a shader pack the classic light and motes come after its final picture and the realm's paint, where the realistic
+     * light comes too: before them the pack darkens added light, and the paint lies over what is left of it.
+     */
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public static void onRenderOverPack(RenderLevelStageEvent event) {
+        if (ACTIVE.isEmpty() || event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL || !overPack()
+                || ClientRenderCompatibility.isIrisShadowPass()) {
+            return;
+        }
+        Minecraft.getInstance().getMainRenderTarget().bindWrite(false);
+        var view = RenderSystem.getModelViewStack();
+        view.pushMatrix();
+        view.identity().mul(event.getModelViewMatrix());
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.backupProjectionMatrix();
+        RenderSystem.setProjectionMatrix(event.getProjectionMatrix(), VertexSorting.DISTANCE_TO_ORIGIN);
+        try {
+            renderWorld(new PoseStack(), event.getCamera(), event.getPartialTick().getGameTimeDeltaPartialTick(false));
+        }
+        finally {
+            RenderSystem.restoreProjectionMatrix();
+            view.popMatrix();
+            RenderSystem.applyModelViewMatrix();
+        }
+    }
+
+    public static boolean overPack() {
+        return ClientRenderCompatibility.snapshot().irisShaderPackInUse();
     }
 
     /** The classic light and motes after translucency. RealAscension draws them in the realistic style. */
@@ -307,7 +352,7 @@ public final class AscensionFx {
         if (ACTIVE.isEmpty() || mc.level == null || RealFx.draws(RealFx.Item.ASCENSION)) {
             return;
         }
-        MultiBufferSource.BufferSource buffers = mc.renderBuffers().bufferSource();
+        MultiBufferSource.BufferSource buffers = WorldRenderBuffers.ordered(mc.renderBuffers().bufferSource());
         Vec3 cam = camera.getPosition();
         FxDraw.Ctx ctx = FxDraw.Ctx.of(buffers, poseStack.last(), camera);
         for (Live live : live(partialTick)) {
@@ -319,6 +364,7 @@ public final class AscensionFx {
                     FxDraw.premultiply(MOTE_GOLD, Mth.ceil(mote.much() * 4) / 4F));
         }
         buffers.endBatch(RenderType.eyes(FxDraw.SOLID));
+        buffers.endBatch(ctx.glass());
     }
 
     /** The warm gold flash over the screen at the press: a GUI layer above everything. */

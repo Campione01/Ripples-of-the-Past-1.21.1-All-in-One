@@ -71,13 +71,18 @@ public final class D4CCorpseFinderGameTests {
             requestInDesert(player);
             BlockPos target = D4CCorpseFinderService.targetPos(player);
             helper.assertTrue(target != null && D4CCorpseFinderService.currentTarget(player)
-                    == D4CAddon.SAINT_CORPSE_HEART.get(), "no target for a part holder");
+                    == D4CAddon.SAINT_CORPSE_LEFT_ARM.get(), "no left arm target for a part holder");
             if (!otherStand) {
                 recording.clear();
                 request(player);
                 helper.assertTrue(target.equals(D4CCorpseFinderService.targetPos(player))
                         && received(recording, "message.rotp_d4c.corpse_finder_cooldown"), "cooldown bypassed");
             }
+            D4CCorpseFinderService.resetFinder(player);
+            player.getInventory().setItem(1, new ItemStack(D4CAddon.SAINT_CORPSE_LEFT_ARM.get()));
+            requestInDesert(player);
+            helper.assertTrue(D4CCorpseFinderService.currentTarget(player) == null,
+                    "a player with the left arm was sent to another part in a Palm");
         }
         helper.succeed();
     }
@@ -130,7 +135,8 @@ public final class D4CCorpseFinderGameTests {
         BlockPos target = new BlockPos(base.getX() + FAR, asked, base.getZ() + FAR);
         player.moveTo(target.getX() + 10.5D, player.getY(), target.getZ() + 10.5D);
         player.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_EARS.get()));
-        D4CCorpseFinderService.setTarget(player, D4CAddon.SAINT_CORPSE_HEART.get(), target);
+        var arm = D4CAddon.SAINT_CORPSE_LEFT_ARM.get();
+        D4CCorpseFinderService.setTarget(player, arm, target);
         helper.assertTrue(!D4CCorpseFinderService.footprintLoaded(helper.getLevel(), target),
                 "Setup: the Palm's ground far from the tests was already loaded");
         D4CCorpseFinderService.checkTarget(player);
@@ -152,18 +158,18 @@ public final class D4CCorpseFinderGameTests {
             BlockPos chestPos = D4CCorpseFinderService.filledChest(player);
             helper.assertTrue(chestPos != null
                             && helper.getLevel().getBlockEntity(chestPos) instanceof TrappedChestBlockEntity chest
-                            && holds(chest, D4CAddon.SAINT_CORPSE_HEART.get()),
-                    "the saved fill did not put the heart into the Palm's chest after the stop: " + chestPos);
+                            && holds(chest, arm),
+                    "the saved fill did not put the left arm into the Palm's chest after the stop: " + chestPos);
             TrappedChestBlockEntity chest = (TrappedChestBlockEntity) helper.getLevel().getBlockEntity(chestPos);
             D4CCorpseFinderService.requestGuidance(player);
-            helper.assertTrue(D4CCorpseFinderService.currentTarget(player) == D4CAddon.SAINT_CORPSE_HEART.get(),
+            helper.assertTrue(D4CCorpseFinderService.currentTarget(player) == arm,
                     "the target was dropped while its part still lay in the chest");
             chest.clearContent();
             D4CCorpseFinderService.clearCooldown(player);
             D4CCorpseFinderService.requestGuidance(player);
-            helper.assertTrue(D4CCorpseFinderService.currentTarget(player) != D4CAddon.SAINT_CORPSE_HEART.get()
+            helper.assertTrue(D4CCorpseFinderService.currentTarget(player) != arm
                             || !D4CCorpseFinderService.palmPlaced(player),
-                    "the finder stayed on a heart that had left its chest");
+                    "the finder stayed on a left arm that had left its chest");
             forceFootprint(helper, target, false);
             player.discard();
             helper.succeed();
@@ -183,6 +189,45 @@ public final class D4CCorpseFinderGameTests {
         helper.succeed();
     }
 
+    @GameTest(template = "empty", batch = "d4c_corpse_finder_old_palm")
+    public static void oldPalmsKeepIssuedPartsButCannotFillANewHeart(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            var player = D4CCorpseTestPlayers.silent(helper, "OldPalm", new Vec3(1.5D, 2.0D, 1.5D));
+            var heart = D4CAddon.SAINT_CORPSE_HEART.get();
+            var pos = helper.absolutePos(new BlockPos(2, 2, 2));
+            helper.assertTrue(registry.reserve(player, heart), "old Palm could not reserve a heart");
+            D4CCorpseFinderService.setTarget(player, heart, pos);
+            var saved = player.getPersistentData().getCompound(D4CCorpseFinderService.FINDER_TAG);
+            saved.putBoolean("ChestGenerated", true);
+            saved.putBoolean("ChestFilled", false);
+            D4CCorpseFinderService.checkTarget(player);
+            helper.assertTrue(D4CCorpseFinderService.currentTarget(player) == null && registry.instances(heart).isEmpty(),
+                    "an unfilled old Palm kept the heart from the pyramid");
+
+            helper.setBlock(new BlockPos(2, 2, 2), net.minecraft.world.level.block.Blocks.TRAPPED_CHEST);
+            var chest = (TrappedChestBlockEntity) helper.getLevel().getBlockEntity(pos);
+            helper.assertTrue(registry.reserve(player, heart), "old Palm could not restore its heart reservation");
+            var stack = registry.issueReserved(player, heart, helper.getLevel(), pos);
+            try {
+                chest.setItem(0, stack);
+                saved.putBoolean("ChestFilled", true);
+                saved.putInt("ChestPosX", pos.getX());
+                saved.putInt("ChestPosY", pos.getY());
+                saved.putInt("ChestPosZ", pos.getZ());
+                player.getPersistentData().put(D4CCorpseFinderService.FINDER_TAG, saved);
+                D4CCorpseFinderService.checkTarget(player);
+                helper.assertTrue(D4CCorpseFinderService.currentTarget(player) == heart
+                                && chest.getItem(0).is(heart) && registry.activeStack(chest.getItem(0)),
+                        "an already filled old Palm lost its heart");
+            }
+            finally {
+                chest.clearContent();
+                helper.setBlock(new BlockPos(2, 2, 2), net.minecraft.world.level.block.Blocks.AIR);
+            }
+        });
+        helper.succeed();
+    }
+
     // with uniqueness on: the reserved part goes into the chest as the real one, and nobody else can take it meanwhile
     @GameTest(template = "empty", timeoutTicks = 200, batch = "d4c_corpse_finder_reserved")
     public static void theFinderIssuesItsReservedPart(GameTestHelper helper) {
@@ -192,25 +237,26 @@ public final class D4CCorpseFinderGameTests {
         ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-finder-reserve", new Vec3(1.5D, 2.0D, 1.5D));
         ServerPlayer other = D4CCorpseTestPlayers.silent(helper, "d4c-finder-other", new Vec3(3.5D, 2.0D, 1.5D));
         BlockPos target = farTarget(helper, player, FAR + 300);
-        helper.assertTrue(registry.reserve(player, D4CAddon.SAINT_CORPSE_HEART.get())
-                        && !registry.reserve(other, D4CAddon.SAINT_CORPSE_HEART.get()),
-                "the reserved heart could be reserved twice");
-        D4CCorpseFinderService.setTarget(player, D4CAddon.SAINT_CORPSE_HEART.get(), target);
+        var arm = D4CAddon.SAINT_CORPSE_LEFT_ARM.get();
+        helper.assertTrue(registry.reserve(player, arm) && !registry.reserve(other, arm),
+                "the reserved left arm could be reserved twice");
+        D4CCorpseFinderService.setTarget(player, arm, target);
         forceFootprint(helper, target, true);
         D4CCorpseFinderService.checkTarget(player);
         helper.runAfterDelay(61, () -> {
             try {
                 D4CCorpseFinderService.checkTarget(player);
                 BlockPos chestPos = D4CCorpseFinderService.filledChest(player);
-                ItemStack heart = chestPos != null
+                ItemStack stack = chestPos != null
                         && helper.getLevel().getBlockEntity(chestPos) instanceof TrappedChestBlockEntity chest
-                        ? first(chest, D4CAddon.SAINT_CORPSE_HEART.get()) : ItemStack.EMPTY;
-                helper.assertTrue(!heart.isEmpty() && heart.has(D4CSaintCorpse.TOKEN.get())
-                                && heart.get(D4CSaintCorpse.TOKEN.get()).equals(
-                                        registry.entry(D4CAddon.SAINT_CORPSE_HEART.get()).token())
-                                && registry.entry(D4CAddon.SAINT_CORPSE_HEART.get()).state()
-                                        == D4CCorpseRegistry.State.STACK,
-                        "the chest did not get the registry's real heart: " + heart);
+                        ? first(chest, arm) : ItemStack.EMPTY;
+                helper.assertTrue(stack.is(arm) && stack.has(D4CSaintCorpse.TOKEN.get())
+                                && stack.get(D4CSaintCorpse.TOKEN.get()).equals(registry.entry(arm).token())
+                                && registry.entry(arm).state() == D4CCorpseRegistry.State.STACK,
+                        "the chest did not get the registry's real left arm: " + stack);
+                helper.assertTrue(D4CCorpseAttractionGameTests.roll(helper, D4CAddon.id("chests/devil_palm"),
+                                other, 0.0D).isEmpty() && registry.unassigned(helper.getLevel().getGameTime()).size() == 9,
+                        "a natural Palm issued another part after the Finder placed the left arm");
             }
             finally {
                 forceFootprint(helper, target, false);
@@ -233,22 +279,23 @@ public final class D4CCorpseFinderGameTests {
         ServerPlayer other = D4CCorpseTestPlayers.silent(helper, "d4c-finder-taker", new Vec3(3.5D, 2.0D, 1.5D));
         player.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_EARS.get()));
         BlockPos target = farTarget(helper, player, FAR + 600);
-        registry.reserve(player, D4CAddon.SAINT_CORPSE_SPINE.get());
-        D4CCorpseFinderService.setTarget(player, D4CAddon.SAINT_CORPSE_SPINE.get(), target);
+        var arm = D4CAddon.SAINT_CORPSE_LEFT_ARM.get();
+        registry.reserve(player, arm);
+        D4CCorpseFinderService.setTarget(player, arm, target);
         forceFootprint(helper, target, true);
         D4CCorpseFinderService.checkTarget(player);
         registry.dropReservations(player.getUUID());
-        helper.assertTrue(registry.reserve(other, D4CAddon.SAINT_CORPSE_SPINE.get()),
+        helper.assertTrue(registry.reserve(other, arm),
                 "Setup: the dropped reservation was not free for another");
         helper.runAfterDelay(61, () -> {
             try {
                 D4CCorpseFinderService.checkTarget(player);
                 helper.assertTrue(D4CCorpseFinderService.filledChest(player) == null,
-                        "a spine no longer reserved for him was put into his Palm");
+                        "a left arm no longer reserved for him was put into his Palm");
                 D4CCorpseFinderService.clearCooldown(player);
                 D4CCorpseFinderService.requestGuidance(player);
-                helper.assertTrue(D4CCorpseFinderService.currentTarget(player) != D4CAddon.SAINT_CORPSE_SPINE.get(),
-                        "the finder stayed on a spine that is someone else's now");
+                helper.assertTrue(D4CCorpseFinderService.currentTarget(player) == null,
+                        "the finder replaced a left arm that is someone else's now");
             }
             finally {
                 forceFootprint(helper, target, false);

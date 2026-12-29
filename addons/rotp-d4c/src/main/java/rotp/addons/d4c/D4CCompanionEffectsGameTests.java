@@ -12,6 +12,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -22,6 +23,7 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.api.timestop.TimeStopLifecycleEvent;
+import rotp.core.init.ModEntityAttributes;
 import rotp.core.init.power.ModStands;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -37,42 +39,51 @@ public final class D4CCompanionEffectsGameTests {
     public static void companionPassivesReleaseUnderSuppression(GameTestHelper helper) {
         withCompanion(helper, scene -> {
             Wolf wolf = scene.wolf();
+            double safe = wolf.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
+            double multiplier = wolf.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER);
             wolf.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 2_000, 0));
             scene.absorb(D4CAddon.SAINT_CORPSE_HEART.get());
             scene.absorb(D4CAddon.SAINT_CORPSE_LEGS.get());
             wolf.addEffect(new MobEffectInstance(MobEffects.POISON, 100));
             wolf.addEffect(new MobEffectInstance(MobEffects.WITHER, 100));
             scene.tick();
-            var healing = wolf.getEffect(MobEffects.REGENERATION);
-            helper.assertTrue(healing != null && healing.getAmplifier() == 2
-                            && !wolf.hasEffect(MobEffects.POISON) && !wolf.hasEffect(MobEffects.WITHER)
-                            && wolf.hasEffect(MobEffects.MOVEMENT_SPEED) && wolf.hasEffect(MobEffects.JUMP),
-                    "D4C_COMPANION_HEART_AND_LEGS");
+            assertHeartAndLegs(scene, safe, multiplier, true, "D4C_COMPANION_HEART_AND_LEGS");
             var suppression = scene.suppress();
             scene.tick();
-            var potion = wolf.getEffect(MobEffects.REGENERATION);
-            helper.assertTrue(potion != null && potion.getAmplifier() == 0 && potion.getDuration() > 1_000
-                            && !wolf.hasEffect(MobEffects.MOVEMENT_SPEED) && !wolf.hasEffect(MobEffects.JUMP),
-                    "D4C_COMPANION_SUPPRESSION_RESTORES_POTION");
+            assertHeartAndLegs(scene, safe, multiplier, false, "D4C_COMPANION_SUPPRESSION");
             helper.assertTrue(D4CNpcCustody.restore(scene.owner(), wolf, suppression), "Suppression did not revert");
             scene.tick();
-            var restored = wolf.getEffect(MobEffects.REGENERATION);
-            helper.assertTrue(wolf.hasEffect(MobEffects.JUMP) && restored != null && restored.getAmplifier() == 2,
-                    "D4C_COMPANION_PASSIVES_RESUME");
+            assertHeartAndLegs(scene, safe, multiplier, true, "D4C_COMPANION_PASSIVES_RESUME");
             helper.assertTrue(D4CCompanions.extract(scene.owner(), wolf, D4CAddon.SAINT_CORPSE_LEGS.get())
                             && D4CCompanions.extract(scene.owner(), wolf, D4CAddon.SAINT_CORPSE_HEART.get()),
                     "Could not take back both parts");
             scene.tick();
-            var remaining = wolf.getEffect(MobEffects.REGENERATION);
-            helper.assertTrue(!wolf.hasEffect(MobEffects.JUMP) && remaining != null && remaining.getAmplifier() == 0,
-                    "D4C_COMPANION_RELEASES_LAST_PART");
+            assertHeartAndLegs(scene, safe, multiplier, false, "D4C_COMPANION_RELEASES_LAST_PART");
         });
+    }
+
+    private static void assertHeartAndLegs(Scene scene, double safe, double multiplier, boolean active, String stage) {
+        Wolf wolf = scene.wolf();
+        var potion = wolf.getEffect(MobEffects.REGENERATION);
+        scene.helper().assertTrue(potion != null && potion.getAmplifier() == 0 && potion.getDuration() == 2_000
+                        && wolf.hasEffect(MobEffects.POISON) && wolf.hasEffect(MobEffects.WITHER)
+                        && !wolf.hasEffect(MobEffects.MOVEMENT_SPEED) && !wolf.hasEffect(MobEffects.JUMP),
+                stage + " changed the wolf's effects: " + wolf.getActiveEffects());
+        scene.helper().assertTrue(PowerClass.STAND.get(wolf).getAbilityCooldownShare(100) == (active ? 85 : 100)
+                        && wolf.getAttributeValue(Attributes.SAFE_FALL_DISTANCE) == (active ? safe + 4 : safe)
+                        && wolf.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER) == (active ? multiplier * 0.5 : multiplier),
+                stage + " did not update cooldowns and fall protection together");
     }
 
     @GameTest(template = "empty", batch = BATCH)
     public static void companionStandStaminaFollowsActiveParts(GameTestHelper helper) {
         withCompanion(helper, scene -> {
-            var power = PowerClass.STAND.attachGet(scene.wolf());
+            Wolf wolf = scene.wolf();
+            var power = PowerClass.STAND.attachGet(wolf);
+            wolf.getAttribute(Attributes.ARMOR).setBaseValue(8.0D);
+            wolf.getAttribute(Attributes.ARMOR_TOUGHNESS).setBaseValue(5.0D);
+            double resistance = wolf.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
+            double punchRate = wolf.getAttributeValue(ModEntityAttributes.STAND_PUNCH_RATE);
             float capacity = power.getMaxStamina();
             float gain = power.getStaminaTickGain();
             helper.assertTrue(capacity > 0 && gain > 0, "Stand stamina control");
@@ -80,9 +91,15 @@ public final class D4CCompanionEffectsGameTests {
             scene.absorb(D4CAddon.SAINT_CORPSE_RIGHT_ARM.get());
             helper.assertTrue(close(power.getMaxStamina(), capacity * 1.6F), "D4C_COMPANION_STAND_CAPACITY");
             helper.assertTrue(close(power.getStaminaTickGain(), gain * 1.3F), "D4C_COMPANION_STAND_GAIN");
+            scene.tick();
+            helper.assertTrue(Math.abs(wolf.getAttributeValue(ModEntityAttributes.STAND_PUNCH_RATE)
+                    - punchRate * 1.2D) < 0.0001D, "D4C_COMPANION_STAND_PUNCH_RATE");
             var suppression = scene.suppress();
             helper.assertTrue(close(power.getMaxStamina(), capacity) && close(power.getStaminaTickGain(), gain),
                     "D4C_COMPANION_STAND_SUPPRESSION");
+            scene.tick();
+            helper.assertTrue(wolf.getAttributeValue(ModEntityAttributes.STAND_PUNCH_RATE) == punchRate,
+                    "D4C_COMPANION_SUPPRESSED_PUNCH_RATE");
             helper.assertTrue(D4CNpcCustody.restore(scene.owner(), scene.wolf(), suppression), "Suppression did not revert");
             for (Item part : D4CSaintCorpse.parts()) {
                 if (!D4CSaintCorpse.hasAbsorbed(scene.wolf(), part)) scene.absorb(part);
@@ -91,12 +108,14 @@ public final class D4CCompanionEffectsGameTests {
                             && close(power.getStaminaTickGain(), gain * 2.5F),
                     "D4C_COMPANION_COMPLETE_STAMINA");
             scene.tick();
-            Wolf wolf = scene.wolf();
-            helper.assertTrue(wolf.hasEffect(MobEffects.WATER_BREATHING) && wolf.hasEffect(MobEffects.DOLPHINS_GRACE)
-                            && wolf.hasEffect(MobEffects.DAMAGE_BOOST) && wolf.hasEffect(MobEffects.DAMAGE_RESISTANCE)
-                            && wolf.hasEffect(MobEffects.DIG_SPEED) && wolf.hasEffect(MobEffects.FIRE_RESISTANCE)
-                            && !wolf.hasEffect(MobEffects.NIGHT_VISION),
-                    "D4C_COMPANION_COMPLETE_PASSIVES");
+            helper.assertTrue(wolf.getAttributeValue(Attributes.ARMOR) == 10.0D
+                            && Math.abs(wolf.getAttributeValue(Attributes.ARMOR_TOUGHNESS) - 6.0D) < 0.0001D
+                            && wolf.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) == resistance + 0.25D
+                            && Math.abs(wolf.getAttributeValue(ModEntityAttributes.STAND_PUNCH_RATE)
+                                    - punchRate * 1.2D) < 0.0001D
+                            && power.getAbilityCooldownShare(100) == 85, "D4C_COMPANION_COMPLETE_PASSIVES");
+            helper.assertTrue(wolf.getActiveEffects().stream().allMatch(effect -> effect.is(D4CAddon.SAINTS_CORPSE)),
+                    "The complete corpse gave the wolf potion effects: " + wolf.getActiveEffects());
         });
     }
 

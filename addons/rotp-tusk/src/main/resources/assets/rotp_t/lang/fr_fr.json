@@ -83,8 +83,6 @@
   "effect.rotp_t.infinite_spin": "Rotation infinie",
   "death.attack.infinite_spin": "%1$s a été consumé(e) par la rotation infinie",
   "death.attack.infinite_spin.player": "%1$s a été consumé(e) par la rotation infinie de %2$s",
-  "key.categories.rotp_t": "Tusk",
-  "key.rotp_t.select_act": "Tusk : maintenir pour choisir ACT",
   "gui.rotp_t.act_wheel.requires_resolve": "Requiert Détermination niveau %s",
   "gui.rotp_t.act_wheel.requires_act2": "Requiert la leçon 4 de Rotation",
   "gui.rotp_t.act_wheel.requires_act3": "Après ACT 2, entrez en Détermination avec les jambes et la colonne du Cadavre Saint, ou un Cadavre Saint complet",

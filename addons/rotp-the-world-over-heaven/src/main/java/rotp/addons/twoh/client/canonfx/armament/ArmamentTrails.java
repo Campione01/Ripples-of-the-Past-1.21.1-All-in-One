@@ -23,6 +23,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.addons.twoh.TheWorldOverHeavenAddon;
 import rotp.addons.twoh.client.canonfx.FxDraw;
+import rotp.addons.twoh.client.fx.AscensionFx;
 import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.EntityMaskPostEffect;
 import rotp.core.api.client.render.LivingEntityRenderLayerContext;
@@ -107,7 +108,9 @@ public final class ArmamentTrails implements LivingEntityRenderLayerProvider {
         }
         LivingEntity entity = context.entity();
         LivingEntity owner = entity instanceof StandEntity stand ? stand.getUser() : entity;
-        if (owner == null || !ArmamentFx.armed(owner.getId(), entity.level().getGameTime())) {
+        // the rite's quick crossing of the arms would hide face and breast behind them
+        if (owner == null || !ArmamentFx.armed(owner.getId(), entity.level().getGameTime())
+                || AscensionFx.playsRite(owner.getId())) {
             return;
         }
         EntityRenderer<?> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);

@@ -221,9 +221,16 @@ public final class MihDiscStands {
             PENDING.remove(maid.getUUID());
             return;
         }
+        if (WhitesnakeDiscShows.isPlaying(stand)) {
+            retry(maid, tries, owner);
+            return;
+        }
         boolean putAway = summoned;
-        if (WhitesnakeDiscShows.isPlaying(stand) || !WhitesnakeDiscShows.play(stand, maid, Kind.GIVE,
-                WhitesnakeDiscShows.DEFAULT_WINDUP_TICKS, outcome -> answered(maid, outcome, tries, putAway, owner))) {
+        StandEntity performer = stand;
+        MihShowHold.begin(maid, performer, summoned);
+        if (!WhitesnakeDiscShows.play(performer, maid, Kind.GIVE, WhitesnakeDiscShows.DEFAULT_WINDUP_TICKS,
+                outcome -> answered(maid, performer, outcome, tries, putAway, owner))) {
+            MihShowHold.end(maid, performer);
             if (summoned) {
                 MihOperations.putAway(maid);
             }
@@ -233,8 +240,10 @@ public final class MihDiscStands {
         SHOWING.add(maid.getUUID());
     }
 
-    private static void answered(Mob maid, Outcome outcome, int tries, boolean putAway, @Nullable ServerPlayer owner) {
+    private static void answered(Mob maid, StandEntity performer, Outcome outcome, int tries, boolean putAway,
+            @Nullable ServerPlayer owner) {
         SHOWING.remove(maid.getUUID());
+        MihShowHold.end(maid, performer);
         if (putAway) {
             MihScheduler.later(MihOperations.PUT_AWAY_TICKS, () -> MihOperations.putAway(maid));
         }

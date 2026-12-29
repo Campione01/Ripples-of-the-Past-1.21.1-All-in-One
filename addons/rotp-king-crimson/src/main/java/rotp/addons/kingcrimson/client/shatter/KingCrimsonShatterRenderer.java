@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 
 import rotp.addons.kingcrimson.shatter.KingCrimsonShatterPlan;
+import rotp.core.client.cosmos.CosmosEntityIds;
 import rotp.core.client.cosmos.CosmosPlateMesh;
 import rotp.core.client.cosmos.CosmosPlatePresentation;
 import rotp.core.client.cosmos.CosmosPlateRenderer;
@@ -53,6 +54,8 @@ final class KingCrimsonShatterRenderer implements CosmosPlatePresentation {
                     .setOverlayState(RenderStateShard.OVERLAY)
                     .createCompositeState(false));
     private static final RenderType FLAT = RenderType.entityCutoutNoCull(WHITE);
+    /** To the plate renderer: each block's own light, as without a shader pack. */
+    private static final int OWN_LIGHT = -1;
     private static final KingCrimsonShatterRenderer PRESENTATION = new KingCrimsonShatterRenderer();
 
     private KingCrimsonShatterRenderer() {}
@@ -79,7 +82,9 @@ final class KingCrimsonShatterRenderer implements CosmosPlatePresentation {
 
     @Override
     public <T> T withEntityId(int entityId, IntFunction<T> write) {
-        return KingCrimsonShatterIrisPresentation.withEntityId(entityId, write);
+        // In full block light the ground would turn dark at noon and glare at night, the moment its plates take over.
+        return KingCrimsonShatterIrisPresentation.withEntityId(entityId,
+                light -> write.apply(light == CosmosEntityIds.FALLBACK_LIGHT ? OWN_LIGHT : light));
     }
 
     @Override

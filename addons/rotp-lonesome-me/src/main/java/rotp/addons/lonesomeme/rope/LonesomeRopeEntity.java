@@ -60,6 +60,7 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
 
     private boolean bindMode;
     private int unresolvedOwnerTicks;
+    private @Nullable RopeCurve curve;
 
     // The attached phase has separate block and entity states, as in 1.0.
     public enum State { FLYING, ATTACHED_BLOCK, ATTACHED_ENTITY, DROPPED, LYING, RETRACTING }
@@ -166,6 +167,32 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
         return getStartPos(1.0F).distanceTo(position());
     }
 
+    /** How the rope hangs, on both sides; null before its first tick, and on the server for a rope no body could travel along. */
+    @Nullable
+    public RopeCurve getCurve() {
+        return curve;
+    }
+
+    /** Whether it is drawn out straight whatever its length: while it flies or is reeled in. Both sides. */
+    public boolean isPulledStraight() {
+        return getRopeState() == State.FLYING || isRetracting();
+    }
+
+    /** Where the rope lies now, from the hand to the hook: both ends alone while it is straight. Both sides. */
+    public Vec3[] getLine() {
+        Vec3 hand = getStartPos(1.0F);
+        Vec3 end = getEndPos(1.0F);
+        if (curve == null || curve.isStraight() || isPulledStraight()) return new Vec3[] {hand, end};
+        int tail = curve.nodes() - 1;
+        Vec3[] line = new Vec3[tail + 1];
+        for (int i = 1; i < tail; i++) {
+            line[i] = curve.node(tail - i, 1.0F);
+        }
+        line[0] = hand;
+        line[tail] = end;
+        return line;
+    }
+
     public boolean isAttached() {
         return getBlockPosAttachedTo().isPresent() || getEntityAttachedTo() != null;
     }
@@ -259,10 +286,21 @@ public final class LonesomeRopeEntity extends ModdedProjectileEntity {
             }
         }
         super.tick();
-        if (!level().isClientSide() && isAlive()) {
-            LivingEntity owner = getOwner();
-            if (owner != null) updateTension(owner);
+        LivingEntity owner = isAlive() ? getOwner() : null;
+        if (owner != null && !level().isClientSide()) updateTension(owner);
+        updateCurve(owner);
+    }
+
+    // The server asks for the curve only when a body sets off along the rope: that takes a hook, and a creature only dodges.
+    private void updateCurve(@Nullable LivingEntity owner) {
+        State state = getRopeState();
+        if (owner == null || !isAlive() || !level().isClientSide()
+                && (owner instanceof Mob || state != State.ATTACHED_BLOCK && state != State.ATTACHED_ENTITY)) {
+            curve = null;
+            return;
         }
+        if (curve == null) curve = new RopeCurve();
+        curve.tick(level(), getEndPos(1.0F), getStartPos(1.0F), getDeployedLength(), isPulledStraight());
     }
 
     private void updateTension(LivingEntity owner) {

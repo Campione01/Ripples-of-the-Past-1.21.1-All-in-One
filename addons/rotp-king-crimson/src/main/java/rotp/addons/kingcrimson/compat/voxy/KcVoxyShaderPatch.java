@@ -39,7 +39,7 @@ public final class KcVoxyShaderPatch {
             layout(binding = 14, std140) uniform KcFarScene {
                 uint kcActive;
                 uint kcCull;
-                uint kcLit;
+                uint kcLit;        // 1: the pack declares the far marker and lights the plates by id; else the ground keeps its own light
                 uint kcPlates;
                 ivec4 kcOrigin;    // xyz the erase's origin, w the look switches and (from bit 8) the last LOD level that splits
                 ivec4 kcFootprint; // min x, min z relative to the origin, side, first word
@@ -97,7 +97,7 @@ public final class KcVoxyShaderPatch {
             // The pieces inside a section's footprint, four at most: a section of LOD level 2 or finer lies in one square.
             uint kcSectionPieces(ivec3 lodPos, uint level, out uint ids[4], out ivec3 cells[4]) {
                 uint n = 0u;
-                if (kcActive == 0u || level > 2u) return 0u;
+                if ((kcActive | kcCull) == 0u || level > 2u) return 0u;
                 ivec2 corner = (lodPos.xz << level) << 5;
                 ivec2 square = corner >> 7;
                 uvec3 list = kcPieceSquare(square);
@@ -267,9 +267,11 @@ public final class KcVoxyShaderPatch {
 
             /** What the pack's far look reads: x 0, or 1 plus the face's mean radiance R when lit as the near plates; y water shown
                 as they show it; z a far plate; w the near plates' level for the face (KingCrimsonShatterPlateLight), which a pack
-                that lights the albedo once multiplies by R, and an older pack takes as it is. */
+                that lights the albedo once multiplies by R, and an older pack takes as it is. A pack can hold that look and not
+                declare the marker: then it shades ground and water as ever and is only told that they move. */
             vec4 kcFarState() {
                 if (kcActive == 0u) return vec4(0.0);
+                if (kcLit == 0u) return vec4(0.0, 0.0, 1.0, 0.0);
                 return vec4((kcOrigin.w & KC_LOOK_LIGHT) != 0 ? 1.0 + kcFaceRadiance : 0.0, (kcOrigin.w & KC_LOOK_WATER) != 0 ? 1.0 : 0.0,
                         1.0, kcEvenLevel);
             }
@@ -354,8 +356,10 @@ public final class KcVoxyShaderPatch {
             uint kcInstances = 1u;
 
             // One draw instance per plate met at nine points of the section (at most four): a section in one plate draws once.
+            // Voxy draws the list it built in the frame before, so the instances are counted as soon as the culling opens: the
+            // first frame in which the plates move already needs them. Until then they lie on each other.
             uint kcPlateInstances(ivec3 lodPos, uint level) {
-                if (kcActive == 0u || !kcSplits(level)) return 1u;
+                if ((kcActive | kcCull) == 0u || !kcSplits(level)) return 1u;
                 ivec2 lo = ((lodPos.xz << level) << 5) - kcOrigin.xz;
                 int mid = ((32 << level) - 1) >> 1;
                 uint ids[4];

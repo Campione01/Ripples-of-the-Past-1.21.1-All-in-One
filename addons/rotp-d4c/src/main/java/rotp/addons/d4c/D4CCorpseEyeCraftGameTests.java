@@ -216,11 +216,30 @@ public final class D4CCorpseEyeCraftGameTests {
         helper.setBlock(pos.west(), Blocks.AIR);
     }
 
+    static void completeWithReleasedEye(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {
+        CraftingMenu table = workbench(helper, player);
+        ItemStack left = player.getMainHandItem();
+        Map<Item, UUID> tokens = new LinkedHashMap<>();
+        tokens.put(left.getItem(), token(left));
+        player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        ItemStack bundle = makeBundle(helper, registry, player, table, tokens, left);
+        setInputs(table, completeIngredients(helper, registry, player, bundle, tokens));
+        table.clicked(0, 0, ClickType.PICKUP, player);
+        helper.assertTrue(emptyInputs(table) && holdsTen(registry, tokens, table.getCarried()),
+                "The released left eye did not join the whole corpse");
+        player.closeContainer();
+    }
+
     private static ItemStack makeBundle(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player,
             CraftingMenu table, Map<Item, UUID> tokens) {
+        ItemStack left = issued(helper, registry, player, D4CAddon.SAINT_CORPSE_LEFT_EYE.get(), tokens);
+        return makeBundle(helper, registry, player, table, tokens, left);
+    }
+
+    private static ItemStack makeBundle(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player,
+            CraftingMenu table, Map<Item, UUID> tokens, ItemStack leftStack) {
         Item left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
         Item right = D4CAddon.SAINT_CORPSE_RIGHT_EYE.get();
-        ItemStack leftStack = issued(helper, registry, player, left, tokens);
         ItemStack rightStack = issued(helper, registry, player, right, tokens);
         setInputs(table, List.of(leftStack, rightStack));
         table.clicked(0, 0, ClickType.PICKUP, player);

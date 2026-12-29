@@ -163,6 +163,11 @@ public final class D4CWholeCorpseHistoryGameTests {
         scene.note = note.id();
         husk.setHealth(0.0F);
         husk.die(husk.damageSources().generic());
+        helper.assertTrue(husk.isAlive() && husk.getHealth() == husk.getMaxHealth() / 2.0F,
+                "A death without a blow must leave the Standless husk at half health");
+        oneFell(helper, scene.registry, husk);
+        strike(husk, husk.damageSources().generic());
+        helper.assertTrue(husk.isDeadOrDying(), "Nine parts saved the husk a second time");
         husk.remove(Entity.RemovalReason.KILLED);
         scene.allFell(false);
         helper.assertTrue(WorldHistory.runAtSafePoint(server, () -> {
@@ -336,6 +341,8 @@ public final class D4CWholeCorpseHistoryGameTests {
                 LivingEntity returned = holder();
                 helper.assertTrue(rewound && returned != null && returned.getHealth() == health,
                         "setup: the holder did not go back to the mark: " + returned);
+                helper.assertTrue(D4CWholeCorpse.wasJustSaved(returned),
+                        "the part stayed on the ground, and the cooldown it began went back to the mark");
                 back.accept(returned);
                 oneFell(helper, registry, returned);
                 helper.succeed();

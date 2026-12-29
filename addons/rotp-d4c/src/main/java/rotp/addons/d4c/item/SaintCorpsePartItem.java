@@ -1,6 +1,8 @@
 package rotp.addons.d4c.item;
 
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 import rotp.addons.d4c.D4CConfig;
 import rotp.addons.d4c.D4CCorpseEvents;
@@ -23,8 +25,11 @@ import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 
 public final class SaintCorpsePartItem extends SaintCorpseItem {
+    private static final Map<ServerPlayer, Boolean> SEALED_USE = new WeakHashMap<>();
     private static final String ABSORB_HINT =
             "item.rotp_d4c.saint_corpse.absorb_hint";
+    private static final String RELEASE_HINT =
+            "item.rotp_d4c.saint_corpse.release_hint";
     private static final String GENERAL =
             "item.rotp_d4c.saint_corpse.tooltip.general";
 
@@ -49,6 +54,7 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
         if (D4CSaintCorpse.isEye(stack.getItem()) && sealed != null && sealed.isValid()) {
             tooltip.add(Component.translatable(getDescriptionId() + ".sealed",
                     sealed.getInstance().getStandName(true)).withStyle(ChatFormatting.LIGHT_PURPLE));
+            addRows(tooltip, RELEASE_HINT, ChatFormatting.AQUA);
         }
     }
 
@@ -79,7 +85,32 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
 
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
-        return startAbsorbing(player, hand);
+        boolean starting = !player.isUsingItem();
+        var result = startAbsorbing(player, hand);
+        if (player instanceof ServerPlayer server && starting && player.isUsingItem()) {
+            if (sealedEye(player.getUseItem())) SEALED_USE.put(server, player.isShiftKeyDown());
+            else SEALED_USE.remove(server);
+        }
+        return result;
+    }
+
+    private static boolean sealedEye(ItemStack stack) {
+        return stack.has(D4CSaintCorpse.SEALED_STAND.get()) && D4CSaintCorpse.isEye(stack.getItem());
+    }
+
+    @Override
+    public void onUseTick(Level level, LivingEntity entity, ItemStack stack, int remaining) {
+        if (entity instanceof ServerPlayer player) {
+            Boolean release = SEALED_USE.get(player);
+            if (sealedEye(stack) != (release != null) || release != null && release != player.isShiftKeyDown()) {
+                player.stopUsingItem();
+            }
+        }
+    }
+
+    @Override
+    public void onStopUsing(ItemStack stack, LivingEntity entity, int remaining) {
+        if (entity instanceof ServerPlayer player) SEALED_USE.remove(player);
     }
 
     @Override
@@ -94,6 +125,16 @@ public final class SaintCorpsePartItem extends SaintCorpseItem {
 
     @Override
     public ItemStack finishUsingItem(ItemStack stack, Level level, LivingEntity entity) {
+        if (entity instanceof ServerPlayer player) {
+            Boolean release = SEALED_USE.remove(player);
+            if (release != null) {
+                if (!sealedEye(stack) || release != player.isShiftKeyDown()) return stack;
+                if (release) {
+                    D4CCorpseEvents.releaseSeal(player, stack);
+                    return stack;
+                }
+            }
+        }
         return finishAbsorbing(stack, entity);
     }
 

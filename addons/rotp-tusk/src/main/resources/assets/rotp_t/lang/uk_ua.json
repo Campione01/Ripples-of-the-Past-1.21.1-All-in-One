@@ -83,8 +83,6 @@
   "effect.rotp_t.infinite_spin": "Нескінченне обертання",
   "death.attack.infinite_spin": "%1$s був поглинутий нескінченним обертанням",
   "death.attack.infinite_spin.player": "%1$s був поглинутий нескінченним обертанням %2$s",
-  "key.categories.rotp_t": "Tusk",
-  "key.rotp_t.select_act": "Tusk: утримуйте для вибору ACT",
   "gui.rotp_t.act_wheel.requires_resolve": "Потрібен рівень рішучості %s",
   "gui.rotp_t.act_wheel.requires_act2": "Потрібен 4-й урок Обертання",
   "gui.rotp_t.act_wheel.requires_act3": "Після ACT 2 увійдіть у Рішучість, маючи ноги та хребет Тіла Святого або повне Тіло Святого",

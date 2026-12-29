@@ -276,6 +276,12 @@ public final class D4CNpcCustody {
         return kinds;
     }
 
+    /** Whether anything of the corpse is in it or on it, an original or not. */
+    static boolean hasAny(LivingEntity npc) {
+        return !D4CSaintCorpse.absorbed(npc).isEmpty()
+                || slots(npc, true).stream().anyMatch(slot -> D4CSaintCorpse.isCorpse(slot.stack));
+    }
+
     public static int countParts(LivingEntity npc) {
         if (npc instanceof Player || !(npc.level() instanceof ServerLevel level)) return 0;
         return activeParts(npc, level).size();
@@ -367,6 +373,7 @@ public final class D4CNpcCustody {
         receipt.putLong("until", expiresAt);
         npc.getPersistentData().putLong(SILENCE_GENERATION, suppressionGeneration(npc) + 1);
         npc.getPersistentData().put(SILENCE, receipt.copy());
+        D4CCorpseService.refreshCompanion(npc, Set.of());
         return receipt;
     }
 
@@ -541,6 +548,29 @@ public final class D4CNpcCustody {
         return stack;
     }
 
+    static boolean canDraw(LivingEntity npc, Item item, @Nullable Entry entry) {
+        if (entry == null) {
+            // A saved original without its registry entry may have been recalled by the spring.
+            return !D4CCorpseRegistry.enforced(npc.getServer()) && !npc.getPersistentData().contains(components(item));
+        }
+        return entry.state == State.ABSORBED && entry.holderKind == HolderKind.NPC && !entry.pending;
+    }
+
+    static ItemStack takeOut(ServerPlayer receiver, LivingEntity npc, Item item) {
+        if (!D4CSaintCorpse.isPart(item) || !D4CSaintCorpse.hasAbsorbed(npc, item)) return ItemStack.EMPTY;
+        var registry = D4CCorpseRegistry.get(receiver.server);
+        Entry entry = registry.body(item, npc.getUUID());
+        if (!canDraw(npc, item, entry)) return ItemStack.EMPTY;
+        ItemStack stack = fromBody(npc, item);
+        if (stack.isEmpty()) return ItemStack.EMPTY;
+        if (entry != null) {
+            if (!registry.restoreSeal(entry, stack, receiver.serverLevel())) return ItemStack.EMPTY;
+            registry.moveOriginal(entry, receiver, stack);
+        }
+        removeBody(npc, item);
+        return stack;
+    }
+
     static void removeBody(LivingEntity npc, Item item) {
         var body = new LinkedHashSet<>(D4CSaintCorpse.absorbed(npc));
         body.remove(D4CSaintCorpse.id(item));
@@ -563,6 +593,7 @@ public final class D4CNpcCustody {
         if (receipt.hasUUID("record")) {
             if (!receipt.equals(target.getPersistentData().getCompound(SILENCE))) return false;
             target.getPersistentData().remove(SILENCE);
+            D4CCorpseService.tickCompanion(target);
             return true;
         }
         if (!receipt.hasUUID("token") || !target.isAlive() || !defeated && protectedHolder(target)) return false;

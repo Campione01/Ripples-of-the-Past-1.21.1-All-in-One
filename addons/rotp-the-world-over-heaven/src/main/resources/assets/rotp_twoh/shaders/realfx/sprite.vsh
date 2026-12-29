@@ -2,7 +2,7 @@
 // Soft sprites (CANON-FX.md 12.3; realfx.sprite), one instance each: a screen-aligned quad around the projected centre,
 // 1.2 times the sprite's radius in pixels (never under 0.6) plus its trail: a turned flake's corners reach 1.18 times
 // it, a turned puff's edge 1.175 times; a glowing point's halo is drawn out to 4 times it, where it has faded. Kinds: 0 a smoke puff, 1 a square flake
-// (both into the volume layer), 2 a glowing point, 3 a glowing flake (both into the emission layer).
+// (both into the volume layer), 2 a glowing point, 3 a glowing flake, 4 a ball of light (all into the emission layer).
 #include "realfx_common.glsl"
 
 in vec4 aPos;        // camera-relative centre, radius in blocks

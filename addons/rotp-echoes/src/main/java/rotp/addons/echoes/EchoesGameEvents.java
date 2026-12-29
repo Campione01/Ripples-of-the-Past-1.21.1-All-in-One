@@ -314,7 +314,7 @@ public final class EchoesGameEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         LivingEntity entity = event.getEntity();
         if (entity.hasData(EchoesAttachments.FREEZE_STATE)) {

@@ -79,8 +79,6 @@
   "effect.rotp_t.infinite_spin": "무한의 회전",
   "death.attack.infinite_spin": "%1$s이(가) 무한의 회전에 삼켜졌습니다",
   "death.attack.infinite_spin.player": "%1$s이(가) %2$s의 무한의 회전에 삼켜졌습니다",
-  "key.categories.rotp_t": "터스크",
-  "key.rotp_t.select_act": "터스크: 길게 눌러 ACT 선택",
   "gui.rotp_t.act_wheel.requires_resolve": "각오 %s레벨이 필요합니다",
   "gui.rotp_t.act_wheel.requires_act2": "회전 레슨 4 필요",
   "gui.rotp_t.act_wheel.requires_act3": "ACT 2 이후 성인의 유해 다리와 척추, 또는 완전한 성인의 유해를 지닌 채 각오 상태에 돌입하세요",

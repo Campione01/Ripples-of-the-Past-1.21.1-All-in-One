@@ -2,6 +2,7 @@ package rotp.addons.d4c;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -9,16 +10,16 @@ import java.util.function.Consumer;
 import rotp.addons.d4c.D4CCorpseRegistry.HolderKind;
 import rotp.addons.d4c.D4CCorpseRegistry.State;
 import rotp.addons.d4c.ability.D4CPhase2BAbility.Mode;
+import rotp.addons.d4c.world.DevilPalmPiece;
 
-import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
@@ -346,27 +347,43 @@ public final class D4CCorpseUniquenessGameTests {
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_unique_loot")
     public static void chestLootIssuesOnlyUnassignedParts(GameTestHelper helper) {
-        LootTable table = helper.getLevel().getServer().reloadableRegistries().getLootTable(
-                ResourceKey.create(Registries.LOOT_TABLE, D4CAddon.id("chests/corpse_parts")));
-        LootParams params = new LootParams.Builder(helper.getLevel())
-                .withParameter(LootContextParams.ORIGIN, helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)))
+        var level = helper.getLevel();
+        var tables = level.getServer().reloadableRegistries();
+        var chests = List.of(BuiltInLootTables.RUINED_PORTAL, BuiltInLootTables.ANCIENT_CITY,
+                BuiltInLootTables.BASTION_TREASURE, BuiltInLootTables.PILLAGER_OUTPOST, BuiltInLootTables.DESERT_PYRAMID,
+                BuiltInLootTables.JUNGLE_TEMPLE, BuiltInLootTables.ABANDONED_MINESHAFT).stream()
+                .map(tables::getLootTable).toList();
+        var pos = new Vec3(1.5D, 2.0D, 1.5D);
+        LootParams params = new LootParams.Builder(level)
+                .withParameter(LootContextParams.ORIGIN, helper.absoluteVec(pos))
                 .create(LootContextParamSets.CHEST);
-        int[] free = new int[1];
+        int free = 0;
         // an issued nothing is an empty stack in the list, which a chest skips
         for (int roll = 0; roll < 2000; roll++) {
-            free[0] += (int) table.getRandomItems(params).stream().filter(D4CCorpseUniquenessGameTests::isD4cLoot).count();
+            var table = chests.get(roll % chests.size());
+            free += (int) table.getRandomItems(params).stream().filter(stack -> isPartLoot(table, stack)).count();
         }
-        helper.assertTrue(free[0] > 20, "Setup: uniqueness off, 2000 rolls gave only " + free[0] + " parts");
+        helper.assertTrue(free > 20, "Setup: uniqueness off, 2000 rolls gave only " + free + " parts");
         enforced(helper, registry -> {
+            var opener = D4CCorpseTestPlayers.silent(helper, "LootVault", pos);
+            var vault = new LootParams.Builder(level).withParameter(LootContextParams.ORIGIN, opener.position())
+                    .withParameter(LootContextParams.THIS_ENTITY, opener).create(LootContextParamSets.VAULT);
+            LootTable rare = tables.getLootTable(BuiltInLootTables.TRIAL_CHAMBERS_REWARD_RARE);
+            LootTable palm = tables.getLootTable(DevilPalmPiece.LOOT);
+            var sources = new ArrayList<>(chests);
+            sources.add(rare);
+            sources.add(palm);
             Set<net.minecraft.world.item.Item> issued = new HashSet<>();
             int count = 0;
             for (int roll = 0; roll < 4000; roll++) {
-                for (ItemStack stack : table.getRandomItems(params)) {
-                    if (!isD4cLoot(stack)) {
+                var table = sources.get(roll % sources.size());
+                for (ItemStack stack : table.getRandomItems(table == rare ? vault : params)) {
+                    if (!isPartLoot(table, stack)) {
                         continue;
                     }
                     count++;
-                    helper.assertTrue(stack.has(D4CSaintCorpse.TOKEN.get()) && issued.add(stack.getItem()),
+                    helper.assertTrue(stack.has(D4CSaintCorpse.TOKEN.get()) && registry.activeStack(stack)
+                                    && issued.add(stack.getItem()),
                             "the loot issued an untokened or second " + stack);
                 }
             }
@@ -378,7 +395,12 @@ public final class D4CCorpseUniquenessGameTests {
         helper.succeed();
     }
 
-    // Global loot modifiers can add unrelated items. Keep every D4C result, including any unexpected replicas.
+    // A desert pyramid can add the independent rumor map. Keep every other D4C result, including unexpected replicas.
+    static boolean isPartLoot(LootTable table, ItemStack stack) {
+        return isD4cLoot(stack) && !(BuiltInLootTables.DESERT_PYRAMID.location().equals(table.getLootTableId())
+                && stack.is(D4CAddon.DESERT_RUMOR_MAP.get()));
+    }
+
     static boolean isD4cLoot(ItemStack stack) {
         return !stack.isEmpty() && D4CSaintCorpse.id(stack.getItem()).getNamespace().equals(D4CAddon.MOD_ID);
     }

@@ -5,6 +5,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.entity.LivingRevivalKind;
 import rotp.core.api.stand.SaintCorpseHolders;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.time.event.BitesTheDustDetonateEvent;
@@ -283,7 +284,14 @@ public final class GoldExperienceRequiemGameEvents {
         if (state.undieActive()
                 && state.tickRekillDelay()
                 && living.isAlive()) {
-            rekill(living, state);
+            LivingEntity outer = loopKills;
+            loopKills = living;
+            try {
+                rekill(living, state);
+            }
+            finally {
+                loopKills = outer;
+            }
         }
     }
 
@@ -291,7 +299,8 @@ public final class GoldExperienceRequiemGameEvents {
      * The owner, 2026-11-08: nothing saves a loop victim. The loop kills
      * with its own damage type, which passes invulnerability, armour, effects
      * and enchantments, and where a hook still keeps the hit from its victim
-     * the death is finished directly.
+     * the death is finished directly. No part of the Saint's Corpse pays for
+     * it either ({@link #loopRefusesRescue}).
      */
     private static void rekill(
             LivingEntity living, GerLivingState state) {
@@ -312,6 +321,13 @@ public final class GoldExperienceRequiemGameEvents {
             living.setHealth(0.0F);
             living.die(source);
         }
+    }
+
+    // Server thread only: whom the loop is killing at this moment. What others do to a loop victim is not the loop's.
+    @Nullable private static LivingEntity loopKills;
+
+    static boolean loopRefusesRescue(LivingEntity victim, LivingRevivalKind kind) {
+        return victim == loopKills && kind == LivingRevivalKind.LETHAL_DAMAGE_RESCUE;
     }
 
     private static DamageSource deathLoopSource(
@@ -778,14 +794,13 @@ public final class GoldExperienceRequiemGameEvents {
         if (living.level().isClientSide()) {
             return;
         }
-        if (living instanceof ServerPlayer player) {
-            GerEvolutionService.interrupt(player, Interruption.DEATH);
-        }
-
         GerLivingState state =
                 GoldExperienceRequiemAddon.livingState(living);
         if (!state.undieActive()) {
             return;
+        }
+        if (living instanceof ServerPlayer player) {
+            GerEvolutionService.interrupt(player, Interruption.DEATH);
         }
         if (state.undieDeaths() >= MAX_UNDIE_LOOPS) {
             state.markFinalDeath();
@@ -800,6 +815,14 @@ public final class GoldExperienceRequiemGameEvents {
         }
         if (state.undiePhase() == GerLivingState.UndiePhase.PENDING) {
             startUndieDying(living, state);
+        }
+    }
+
+    // outside the loop only a death that every rescue has let pass breaks an evolution off
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void breakOffEvolution(LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            GerEvolutionService.interrupt(player, Interruption.DEATH);
         }
     }
 

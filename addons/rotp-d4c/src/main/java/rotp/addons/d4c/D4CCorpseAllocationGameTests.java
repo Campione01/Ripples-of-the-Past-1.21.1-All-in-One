@@ -9,7 +9,6 @@ import java.util.function.Consumer;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
@@ -18,7 +17,6 @@ import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.network.protocol.game.ServerboundSetCreativeModeSlotPacket;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffects;
@@ -31,6 +29,7 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
@@ -509,8 +508,7 @@ public final class D4CCorpseAllocationGameTests {
             D4CCorpseEvents.scan(owner);
             store(helper, owner, chest, 0, owner.getInventory().getItem(0));
             helper.assertTrue(registry.mayIssue(legs, true, owner.server), "D4C_ALLOCATION_NATIVE_CHEST_CONTROL");
-            var table = owner.server.reloadableRegistries().getLootTable(
-                    ResourceKey.create(Registries.LOOT_TABLE, D4CAddon.id("chests/corpse_parts")));
+            var table = owner.server.reloadableRegistries().getLootTable(BuiltInLootTables.JUNGLE_TEMPLE);
             var params = new LootParams.Builder(level)
                     .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(unproven.getBlockPos()))
                     .create(LootContextParamSets.CHEST);

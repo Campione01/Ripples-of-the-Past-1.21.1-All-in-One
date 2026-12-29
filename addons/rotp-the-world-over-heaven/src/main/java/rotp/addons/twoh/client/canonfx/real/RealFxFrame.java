@@ -151,6 +151,12 @@ public final class RealFxFrame {
                 rgb[2] * intensity, 1, 0, 0, 0.05F, 0, 0, 0, false);
     }
 
+    /** A ball of light, the same from every side: rgb x intensity through its middle, thin before what is inside it. */
+    public void ball(Vec3 at, float radius, float[] rgb, float intensity) {
+        batch.sprite(RealFxBatch.SPRITE_BALL, rx(at.x), ry(at.y), rz(at.z), radius, rgb[0] * intensity, rgb[1] * intensity,
+                rgb[2] * intensity, 1, 0, 0, 0.05F, 0, 0, 0, false);
+    }
+
     /** A point light thrown on the scene (rgb x intensity, r0, the radius it ends at). */
     public void light(Vec3 at, float[] rgb, float intensity, float r0, float radius) {
         batch.light(rx(at.x), ry(at.y), rz(at.z), rgb[0] * intensity, rgb[1] * intensity, rgb[2] * intensity, r0, radius);

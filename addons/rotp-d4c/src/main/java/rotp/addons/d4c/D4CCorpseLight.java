@@ -58,7 +58,7 @@ public final class D4CCorpseLight {
         return cleared;
     }
 
-    private static boolean isAlly(ServerPlayer holder, LivingEntity target, long now) {
+    static boolean isAlly(ServerPlayer holder, LivingEntity target, long now) {
         UUID holderId = holder.getUUID();
         if (holder.isAlliedTo(target) || CreatureBonds.alliedByBond(holder, target)
                 || target instanceof OwnableEntity pet && holderId.equals(pet.getOwnerUUID())) {

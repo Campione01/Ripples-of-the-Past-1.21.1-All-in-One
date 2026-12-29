@@ -179,7 +179,6 @@ public final class KingCrimsonShatterClient {
         if (current == null) {
             return KingCrimsonTemporalClientState.localTimeErase() && irisCompositeUnavailable();
         }
-        if (!current.iris) current.pollBuild();
         return !current.ready() && !current.failed && current.heldTicks < MAX_TERRAIN_HOLD_TICKS;
     }
 
@@ -188,9 +187,12 @@ public final class KingCrimsonShatterClient {
         long previous = previousFrameStart;
         previousFrameStart = start;
         advanceIrisWarmUp();
-        if (session == null || !session.iris) return;
+        if (session == null) return;
         Session current = sync();
-        if (current != null && current.iris) current.beginIrisFrame(start, previous);
+        if (current == null) return;
+        if (current.iris) current.beginIrisFrame(start, previous);
+        // Publish before Voxy reads the session. The terrain policy must not finish a build later in the same frame.
+        else current.pollBuild();
     }
 
     public static void onRenderFrameEnd() {

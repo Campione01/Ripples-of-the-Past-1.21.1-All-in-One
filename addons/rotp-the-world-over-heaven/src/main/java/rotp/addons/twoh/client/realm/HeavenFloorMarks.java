@@ -8,13 +8,23 @@ import org.jetbrains.annotations.Nullable;
 
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
+import rotp.addons.twoh.TwohUtilityAbilities.AscensionAbility;
 import rotp.addons.twoh.client.overwrite.looks.LookRenderer;
+import rotp.core.client.entityanim.pose.AnimFramePose;
+import rotp.core.client.entityanim.pose.AnimFramePose.ModelPartFrame;
+import rotp.core.client.entityanim.pose.AnimatedEntity;
+import rotp.core.client.standskin.StandSkin;
+import rotp.core.client.standskin.StandSkinsLoader;
+import rotp.core.powersystem.entityaction.EntityActionInstance;
+import rotp.core.powersystem.standpower.entity.StandEntity;
+import virtuoel.pehkui.util.ScaleUtils;
 
 /**
  * The marks on the realm's glass that come from the world: contact shades under bodies, ripples of footsteps, arrivals and
@@ -34,6 +44,8 @@ public final class HeavenFloorMarks {
     private static final float STREAK_MIN = 6.0F;
     private static final float STREAK_TICKS = 6.0F;
     private static final float ARRIVAL_WINDOW_TICKS = 60.0F;
+    /** The bone by which a clip carries the whole Stand. */
+    private static final String STAND_ROOT = "body_rot";
 
     private record Ripple(double x, double z, double startTicks, int kind) {}
 
@@ -164,7 +176,7 @@ public final class HeavenFloorMarks {
         int nb = Math.min(MAX_BODIES, bodies.size());
         for (int i = 0; i < nb; i++) {
             LivingEntity e = bodies.get(i);
-            Vec3 p = e.getPosition(partial);
+            Vec3 p = e.getPosition(partial).add(carriedInTheRite(e, partial));
             put(data, 24 + i, (float) (p.x - origin.x), (float) (p.z - origin.z), Math.max(0.3F, e.getBbWidth() * 0.75F),
                     (float) Math.max(0.0, p.y - HeavenRealm.FLOOR_TOP));
         }
@@ -178,6 +190,24 @@ public final class HeavenFloorMarks {
             ns++;
         }
         return new int[] {nr, nb, ns};
+    }
+
+    /**
+     * In the rite of the Corpse the Stand's clip moves its model to the side and back while its body stays: how far, level,
+     * in blocks, by the pose the model was last drawn in. Zero for everybody else and at every other time.
+     */
+    private static Vec3 carriedInTheRite(LivingEntity body, float partial) {
+        EntityActionInstance action = body instanceof StandEntity stand ? stand.getCurStandAction() : null;
+        if (action == null || !(action.ability instanceof AscensionAbility)) return Vec3.ZERO;
+        AnimFramePose pose = ((AnimatedEntity) body).jojo_ripples$getModelPose(AnimatedEntity.PoseType.FINAL);
+        ModelPartFrame root = pose == null ? null : pose.getIfPresent(STAND_ROOT);
+        if (root == null) return Vec3.ZERO;
+        StandSkin skin = StandSkinsLoader.getInstance().getSkin((StandEntity) body);
+        double blocks = (skin == null ? 1.0F : skin.getModelScale()[0]) * body.getScale()
+                * ScaleUtils.getModelWidthScale(body, partial) / 16.0;
+        // the model's x is to its left, its z behind it
+        return new Vec3(root.positionOffset.x * blocks, 0.0, -root.positionOffset.z * blocks)
+                .yRot(-Mth.rotLerp(partial, body.yBodyRotO, body.yBodyRot) * Mth.DEG_TO_RAD);
     }
 
     private static double life(int kind) {

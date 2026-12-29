@@ -17,10 +17,15 @@ import org.slf4j.Logger;
 public final class TlmHooks {
     /** TLM's maid screens: the job's whole name in the task switch, where TLM draws only its first 42 px. */
     public static final String TASK_NAME = "maid-screen-task-name";
-    // the mixin's target and selector; the manifest's mixin hook of TASK_NAME names the same (MihTlmStubContract)
+    // each mixin's target and selector; the manifest's mixin hook of its branch names the same (MihTlmStubContract)
     public static final String MAID_SCREEN =
             "com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.AbstractMaidContainerGui";
     public static final String TASK_NAME_SELECTOR = "drawCurrentTaskText(Lnet/minecraft/client/gui/GuiGraphics;)V";
+    /** TLM's list of jobs: the job's whole name in its row, whose edge TLM lets a long name run over. */
+    public static final String TASK_ROW_NAME = "maid-task-row-name";
+    public static final String TASK_ROW =
+            "com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.TaskButton";
+    public static final String TASK_ROW_SELECTOR = "renderWidget(Lnet/minecraft/client/gui/GuiGraphics;IIF)V";
 
     private static final String MANIFEST = "/META-INF/hooks/rotp_maid_in_heaven.json";
     private static final String TLM_PACKAGE = "com/github/tartaricacid/touhoulittlemaid/";

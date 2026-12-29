@@ -457,6 +457,7 @@ public final class D4CCorpseEvents {
                 refreshHeld(player);
             }
             D4CSaintCorpse.syncAbsorbedParts(player);
+            D4CCorpseAttributes.apply(player, D4CCorpseAttributes.parts(player));
         }
     }
 
@@ -465,6 +466,7 @@ public final class D4CCorpseEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             deliverCorpseReturns(player);
             D4CSaintCorpse.syncAbsorbedParts(player);
+            D4CCorpseAttributes.apply(player, D4CCorpseAttributes.parts(player));
         }
     }
 
@@ -507,7 +509,10 @@ public final class D4CCorpseEvents {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) D4CSaintCorpse.syncAbsorbedParts(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            D4CSaintCorpse.syncAbsorbedParts(player);
+            D4CCorpseAttributes.apply(player, D4CCorpseAttributes.parts(player));
+        }
     }
 
     @SubscribeEvent
@@ -530,6 +535,7 @@ public final class D4CCorpseEvents {
         if (!(dying.level() instanceof ServerLevel level) || event.isCanceled()) {
             return;
         }
+        D4CCorpseAttributes.apply(dying, Set.of());
         // Asked before the left eye may take the Stand out of the dying user.
         boolean staysWithUser = dying instanceof ServerPlayer player && staysThroughDeath(player);
         Set<ResourceLocation> originalBody = D4CSaintCorpse.absorbed(dying);
@@ -711,6 +717,13 @@ public final class D4CCorpseEvents {
 
     // ------------------------------------------------------------------ absorption
 
+    public static void releaseSeal(ServerPlayer player, ItemStack eye) {
+        var stand = D4CCorpseAwakenings.sealedIn(eye);
+        if (D4CCorpseRegistry.get(player.server).releaseSeal(player, eye)) {
+            D4CCorpseAwakenings.released(player, player, stand);
+        }
+    }
+
     /** Absorbs every represented part into the player and returns what is left in hand. */
     public static ItemStack absorb(ServerPlayer player, ItemStack stack) {
         if (!D4CSaintCorpse.isCorpse(stack)) {
@@ -726,12 +739,9 @@ public final class D4CCorpseEvents {
             return replicaOf(stack);
         }
         List<Item> into = partsIn(stack);
-        rotp.core.powersystem.standpower.StandInstance sealed = D4CCorpseAwakenings.sealedIn(stack);
-        if (stack.has(D4CSaintCorpse.SEALED_STAND.get())
-                && (!D4CSaintCorpse.isEye(stack.getItem()) || sealed == null || D4CCorpseAwakenings.hasStand(player))) {
-            player.displayClientMessage(Component.translatable("message.rotp_d4c.corpse.sealed_refused"), true);
-            return stack;
-        }
+        var seal = stack.get(D4CSaintCorpse.SEALED_STAND.get());
+        if (seal != null && !D4CSaintCorpse.isEye(stack.getItem())) return stack;
+        boolean dissolving = seal != null && (!seal.isValid() || D4CCorpseAwakenings.hasStand(player));
         Set<ResourceLocation> absorbed = D4CSaintCorpse.absorbed(player);
         for (Item part : into) {
             if (absorbed.contains(D4CSaintCorpse.id(part))) {
@@ -742,10 +752,11 @@ public final class D4CCorpseEvents {
         }
         if (enforced || registry.activeStack(stack)) {
             if (!registry.absorbStack(player, stack)) return stack;
-        } else if (sealed != null && !D4CCorpseAwakenings.grant(player, sealed, D4CSaintCorpse.id(stack.getItem()))) {
+        } else if (seal != null && (!D4CCorpseRegistry.untrackedEye(player, stack)
+                || !D4CCorpseAwakenings.acceptSeal(player, player, stack))) {
             return stack;
         }
-        finishAbsorption(player, List.of(stack), into, false);
+        finishAbsorption(player, List.of(stack), into, dissolving);
         return stack;
     }
 

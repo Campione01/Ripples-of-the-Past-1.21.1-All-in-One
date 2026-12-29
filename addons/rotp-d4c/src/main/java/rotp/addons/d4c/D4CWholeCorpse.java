@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Set;
 
 import net.minecraft.Util;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,14 +24,16 @@ import rotp.core.api.stand.StandSlots;
 import rotp.core.powersystem.standpower.StandInstance;
 
 /**
- * Tells the core who has the whole corpse, carried or taken in, and lets one part of it fall where they would have died
- * (owner, R775). What a Love Train runs with is still the corpse of whoever it was taken from, its user or its vessel, and of
- * nobody else; it comes back to them first, as at a death.
+ * Tells the core who has the whole corpse, carried or taken in (owner, R775), and lets one part fall where whoever has any
+ * would have died, once in {@link D4CConfig#rescueCooldownTicks} (owner, R776). What a Love Train runs with is still the
+ * corpse of whoever it was taken from, its user or its vessel, and of nobody else; it comes back to them first, as at a death.
  */
 final class D4CWholeCorpse implements SaintCorpseHolders.Corpse {
     static final double FALL_RADIUS_BLOCKS = 2.0D;
     // half an item's width, and a little
     private static final double WALL_GAP_BLOCKS = 0.2D;
+    /** The overworld's game time at the last rescue; never saved, never there. */
+    static final String SAVED_AT = "rotp_d4c:corpse_saved_at";
 
     private D4CWholeCorpse() {}
 
@@ -54,14 +58,59 @@ final class D4CWholeCorpse implements SaintCorpseHolders.Corpse {
 
     @Override
     public boolean dropOnePart(LivingEntity body) {
-        // The owner, R775: it saves no user of The World Over Heaven, and they lose no part by it.
-        if (holdsTheWorldOverHeaven(body)) return false;
         ServerPlayer train = D4CLoveTrainManga.runsWithCorpseOf(body);
+        // Every creature that dies comes here: whoever has nothing goes first.
+        if (train == null && !(body instanceof Player) && !D4CNpcCustody.hasAny(body)) return false;
+        // The owner, R775: it saves no user of The World Over Heaven, and they lose no part by it.
+        if (holdsTheWorldOverHeaven(body) || wasJustSaved(body)) return false;
         if (train != null) D4CPhase2BService.endMangaLoveTrain(train, null, true);
         Vec3 at = placeAround(body);
-        // One the registry does not let go of must not cost the life the nine others could save.
-        return Util.toShuffledList(D4CSaintCorpse.parts().stream(), body.getRandom()).stream().anyMatch(part ->
+        // One the registry does not let go of must not cost the life the others could save.
+        boolean fallen = Util.toShuffledList(D4CSaintCorpse.parts().stream(), body.getRandom()).stream().anyMatch(part ->
                 body instanceof ServerPlayer player ? dropFrom(player, part, at) : D4CNpcCustody.dropPart(body, part, at));
+        if (fallen) noteSaved(body);
+        return fallen;
+    }
+
+    static boolean wasJustSaved(LivingEntity body) {
+        CompoundTag clock = clock(body);
+        return clock.contains(SAVED_AT, Tag.TAG_LONG)
+                && now(body) - clock.getLong(SAVED_AT) < D4CConfig.rescueCooldownTicks();
+    }
+
+    static void noteSaved(LivingEntity body) {
+        CompoundTag clock = clock(body);
+        clock.putLong(SAVED_AT, now(body));
+        if (body instanceof Player) body.getPersistentData().put(Player.PERSISTED_NBT_TAG, clock);
+    }
+
+    // A player's outlives their death.
+    private static CompoundTag clock(LivingEntity body) {
+        CompoundTag data = body.getPersistentData();
+        return body instanceof Player ? data.getCompound(Player.PERSISTED_NBT_TAG) : data;
+    }
+
+    /**
+     * No rewind takes the fallen part up again, so none takes the note of it back.
+     *
+     * @param back the persistent data the body goes back to
+     * @param now  what it has at this moment
+     */
+    static void keepSavedAt(CompoundTag back, CompoundTag now) {
+        keep(back, now);
+        if (!back.contains(Player.PERSISTED_NBT_TAG) && !now.contains(Player.PERSISTED_NBT_TAG)) return;
+        CompoundTag persisted = back.getCompound(Player.PERSISTED_NBT_TAG);
+        keep(persisted, now.getCompound(Player.PERSISTED_NBT_TAG));
+        back.put(Player.PERSISTED_NBT_TAG, persisted);
+    }
+
+    private static void keep(CompoundTag back, CompoundTag now) {
+        if (now.contains(SAVED_AT)) back.put(SAVED_AT, now.get(SAVED_AT).copy());
+    }
+
+    // One clock for all dimensions, and none /time set can move.
+    private static long now(LivingEntity body) {
+        return body.getServer().overworld().getGameTime();
     }
 
     static boolean holdsTheWorldOverHeaven(LivingEntity body) {

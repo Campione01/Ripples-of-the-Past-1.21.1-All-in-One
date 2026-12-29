@@ -28,6 +28,10 @@ final class KcVoxyHostHooks {
     static final String FAR = "far-terrain";
     static final String TIMING = "render-timing";
     static final String PROBE = "depth-probe";
+    static final String SHELL = "far-shell-depth";
+    static final String PIPELINE = "me/cortex/voxy/client/core/IrisVoxyRenderPipeline";
+    static final String SYSTEM = "me/cortex/voxy/client/core/IGetVoxyRenderSystem";
+    static final String AFTER_OPAQUE = "(Lme/cortex/voxy/client/core/rendering/Viewport;I)V";
     static final String LOOK = "shader-pack-look";
     static final String LOADER = "me/cortex/voxy/client/core/gl/shader/ShaderLoader";
     static final String PARSE = "(Ljava/lang/String;)Ljava/lang/String;";
@@ -53,7 +57,8 @@ final class KcVoxyHostHooks {
             "static", Opcodes.ACC_STATIC, "final", Opcodes.ACC_FINAL);
     private static final Map<String, String> FAR_MIXINS = Map.of(
             "VoxyShaderLoaderMixin", LOADER, "VoxyShaderBuilderMixin", BUILDER,
-            "SodiumChunkRendererMixin", SODIUM, "IrisEntityIdMixin", IRIS, "ObserverPoliciesMixin", OBSERVER);
+            "SodiumChunkRendererMixin", SODIUM, "IrisEntityIdMixin", IRIS, "ObserverPoliciesMixin", OBSERVER,
+            "VoxyDrawClampMixin", "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer");
 
     private KcVoxyHostHooks() {}
 
@@ -62,10 +67,13 @@ final class KcVoxyHostHooks {
         byte[] read(String modId, String entry) throws IOException;
     }
 
-    record Routes(boolean installed, boolean far, boolean timing, boolean probe) {
-        static final Routes ABSENT = new Routes(false, false, false, false);
+    record Routes(boolean installed, boolean far, boolean timing, boolean probe, boolean shell) {
+        static final Routes ABSENT = new Routes(false, false, false, false, false);
 
         boolean applies(String target, String mixin) {
+            if (mixin.equals("IrisVoxyOpaqueMixin")) {
+                return shell && PIPELINE.equals(target);
+            }
             if (mixin.equals("VoxyRenderCountMixin")) {
                 return timing && RENDER.equals(target);
             }
@@ -111,7 +119,7 @@ final class KcVoxyHostHooks {
             }
         } catch (IOException | RuntimeException failure) {
             warn.accept(new Problem(FAR, LOADER, "parse", PARSE, failure.toString()));
-            return new Routes(true, false, false, false);
+            return new Routes(true, false, false, false, false);
         }
 
         ClassFiles files = new ClassFiles(source);
@@ -122,7 +130,8 @@ final class KcVoxyHostHooks {
         }
         boolean timing = (trace || probe) && check(TIMING, manifest, files, warn);
         boolean depth = probe && timing && check(PROBE, manifest, files, warn);
-        return new Routes(true, far, timing && (trace || depth), depth);
+        boolean shell = far && check(SHELL, manifest, files, warn);
+        return new Routes(true, far, timing && (trace || depth), depth, shell);
     }
 
     private static boolean check(String branch, Manifest manifest, ClassFiles files, Consumer<Problem> warn) {
@@ -165,7 +174,8 @@ final class KcVoxyHostHooks {
             if (kind.equals("mixin") && (code == null || code.instructions.size() == 0)) {
                 return missing("method body");
             }
-            int exit = owner.equals(LOADER) ? Opcodes.ARETURN : branch.equals(TIMING) ? Opcodes.RETURN : -1;
+            int exit = owner.equals(LOADER) ? Opcodes.ARETURN
+                    : (branch.equals(TIMING) || owner.equals(PIPELINE)) ? Opcodes.RETURN : -1;
             if (exit != -1 && firstOpcode(code, exit) == null) {
                 return missing("RETURN injection point");
             }

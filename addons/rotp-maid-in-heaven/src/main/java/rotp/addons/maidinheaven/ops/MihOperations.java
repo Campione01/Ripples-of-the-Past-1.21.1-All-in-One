@@ -12,7 +12,6 @@ import javax.annotation.Nullable;
 import rotp.addons.maidinheaven.MaidInHeavenAddon;
 import rotp.addons.maidinheaven.backpack.DiscBackpack;
 import rotp.addons.maidinheaven.backpack.DiscBackpack.Entry;
-import rotp.addons.maidinheaven.compat.tlm.MihMaidFight;
 import rotp.addons.maidinheaven.compat.tlm.MihTask;
 import rotp.addons.maidinheaven.compat.tlm.hooks.TlmHooks;
 import rotp.addons.maidinheaven.config.MihConfig;
@@ -311,7 +310,7 @@ public final class MihOperations {
         }
         boolean fight = !DiscBackpack.fight(maid);
         DiscBackpack.setFight(maid, fight);
-        MihMaidFight.updateUse(maid);
+        MihShowHold.switched(maid);
         if (!fight) {
             MihCombatTake.cancel(maid);
         }
@@ -421,13 +420,18 @@ public final class MihOperations {
         if (stand != null && WhitesnakeDiscShows.isPlaying(stand)) {
             return refuse(report, Refusal.BUSY);
         }
+        if (stand != null) {
+            MihShowHold.begin(maid, stand, summoned);
+        }
         if (stand != null && WhitesnakeDiscShows.canPlay(stand)) {
             UUID maidId = maid.getUUID();
             boolean putAway = summoned;
+            StandEntity performer = stand;
             BUSY.add(maidId);
-            boolean started = WhitesnakeDiscShows.play(stand, target, kind, WhitesnakeDiscShows.DEFAULT_WINDUP_TICKS,
+            boolean started = WhitesnakeDiscShows.play(performer, target, kind, WhitesnakeDiscShows.DEFAULT_WINDUP_TICKS,
                     outcome -> {
                         BUSY.remove(maidId);
+                        MihShowHold.end(maid, performer);
                         if (outcome == Outcome.PERFORMED) {
                             move.run();
                         }
@@ -442,12 +446,14 @@ public final class MihOperations {
                 return true;
             }
             BUSY.remove(maidId);
+            MihShowHold.end(maid, performer);
             if (summoned) {
                 putAway(maid);
             }
             return refuse(report, Refusal.TOO_FAR);
         }
         move.run();
+        MihShowHold.end(maid, stand);
         if (summoned) {
             putAway(maid);
         }

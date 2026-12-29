@@ -79,7 +79,7 @@ public final class RhcpEvents {
         // cost is RhcpStandEntity.standDamageResistance.
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             RhcpService.cleanupTransient(player);

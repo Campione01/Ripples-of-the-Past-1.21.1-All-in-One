@@ -1,5 +1,6 @@
 package rotp.addons.d4c;
 
+import java.util.ArrayList;
 import java.util.UUID;
 
 import net.minecraft.nbt.CompoundTag;
@@ -8,19 +9,27 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.INBTSerializable;
 import net.neoforged.neoforge.items.ItemStackHandler;
 import net.neoforged.neoforge.registries.NeoForgeRegistries;
 import rotp.addons.d4c.network.D4CPayloads;
+import rotp.core.api.stand.StandSlots;
+import rotp.core.init.SimpleTagKey;
+import rotp.core.powersystem.standpower.StandInstance;
+import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.timestop.TimeStopState;
 import top.theillusivec4.curios.api.CuriosApi;
 
 /** Server actions for the absorbed-parts figure. The figure owns no item stacks. */
 public final class D4CCorpseSlots {
     private static final String MESSAGE = "message.rotp_d4c.corpse.companion.";
+    /** Every Requiem. A list for packs and add-ons: data/rotp_d4c/ripples_tags/stands/requiems.json. */
+    private static final SimpleTagKey<StandType> REQUIEMS = SimpleTagKey.create(StandType.class, D4CAddon.id("requiems"));
 
     private D4CCorpseSlots() {}
 
@@ -36,9 +45,42 @@ public final class D4CCorpseSlots {
         return true;
     }
 
-    private static boolean protectedByTrain(LivingEntity holder) {
+    public static boolean protectedByTrain(LivingEntity holder) {
         return holder.hasEffect(D4CAddon.LOVE_TRAIN) || D4CLoveTrainManga.isCarrying(holder)
                 || holder instanceof ServerPlayer player && D4CPhase2BService.ownsLoveTrainCorpse(player);
+    }
+
+    /** The owner, R776: D4C draws nothing out of whoever has a Requiem or The World Over Heaven. */
+    public static boolean keptByStand(LivingEntity holder) {
+        return D4CWholeCorpse.holdsTheWorldOverHeaven(holder) || StandSlots.powers(holder).stream().anyMatch(power ->
+                power.getStandInstance().map(StandInstance::getStandId).filter(id -> REQUIEMS.contains(id)).isPresent());
+    }
+
+    /** D4C draws from the same body as the figure. Equipment and the creature's pack stay out of the draw. */
+    public static ItemStack extractRandom(ServerPlayer user, LivingEntity target) {
+        if (target == user || !target.isAlive() || user.serverLevel().getEntity(target.getUUID()) != target
+                || protectedByTrain(target) || keptByStand(target)) return ItemStack.EMPTY;
+        var registry = D4CCorpseRegistry.get(user.server);
+        var parts = new ArrayList<Item>();
+        for (var id : D4CSaintCorpse.absorbed(target)) {
+            Item part = D4CSaintCorpse.part(id);
+            if (part != null && (target instanceof ServerPlayer
+                    || D4CNpcCustody.canDraw(target, part, registry.body(part, target.getUUID())))) {
+                parts.add(part);
+            }
+        }
+        if (parts.isEmpty()) return ItemStack.EMPTY;
+        Item part = parts.get(user.getRandom().nextInt(parts.size()));
+        ItemStack stack = target instanceof ServerPlayer player
+                ? D4CCorpseEvents.takeOut(user.serverLevel(), player.getUUID(), player, part, user, user.blockPosition())
+                : D4CNpcCustody.takeOut(user, target, part);
+        if (stack.isEmpty()) return ItemStack.EMPTY;
+        giveOrDrop(user, stack);
+        D4CCorpseEvents.refreshHeld(user);
+        if (target instanceof OwnableEntity owned && owned.getOwner() instanceof ServerPlayer owner) {
+            D4CPayloads.refreshCompanionCorpse(owner, target);
+        }
+        return stack;
     }
 
     public static void requestPanel(ServerPlayer owner, int targetId) {

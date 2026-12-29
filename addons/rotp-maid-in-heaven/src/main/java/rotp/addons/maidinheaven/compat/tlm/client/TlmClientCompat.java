@@ -32,8 +32,9 @@ public final class TlmClientCompat {
         NeoForge.EVENT_BUS.addListener(MihGiftCue::onClientTick);
         NeoForge.EVENT_BUS.addListener(MihGiftCue::onLoggingOut);
         NeoForge.EVENT_BUS.addListener(MihGiftCue::onTooltip);
-        // the whole job name is a mixin its plugin already guarded; this only writes the branch's WARN when it is off
+        // the whole job name is two mixins their plugin already guarded; this only writes a branch's WARN when it is off
         TlmHooks.clientReady(TlmHooks.TASK_NAME);
+        TlmHooks.clientReady(TlmHooks.TASK_ROW_NAME);
     }
 
     static boolean canShowBackpack() {

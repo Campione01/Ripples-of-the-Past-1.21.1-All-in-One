@@ -80,23 +80,25 @@ public final class TwohFormReachGameTests {
         var scene = new TwohPageAnswersGameTests.Scene(helper);
         var player = scene.player;
         TwohMaterialAreaRuntimeGameTests.giveFullCorpse(player);
+        // the Corpse's left arm lengthens his reach
+        double blocks = player.blockInteractionRange(), beings = player.entityInteractionRange();
         double[] stand = new double[3];
         var sequence = helper.startSequence();
         writes(sequence, scene, () -> scene.operation("attr/interaction_range", TargetMode.SELF, 50), () -> {
-            near(helper, player.blockInteractionRange(), BLOCK_REACH * 1.5, "What he wrote on his reach");
+            near(helper, player.blockInteractionRange(), blocks * 1.5, "What he wrote on his reach");
             System.arraycopy(ofStand(scene), 0, stand, 0, stand.length);
         });
         for (var type : new EntityType<?>[] {EntityType.GIANT, EntityType.ENDER_DRAGON}) {
             writes(sequence, scene, () -> himselfAs(scene, type), () -> {
                 double extra = toGround(type.getDimensions()) - toGround(EntityType.PLAYER.getDimensions());
-                near(helper, player.blockInteractionRange(), (BLOCK_REACH + extra) * 1.5, type + ", blocks");
-                near(helper, player.entityInteractionRange(), (ENTITY_REACH + extra) * 1.5, type + ", beings");
+                near(helper, player.blockInteractionRange(), (blocks + extra) * 1.5, type + ", blocks");
+                near(helper, player.entityInteractionRange(), (beings + extra) * 1.5, type + ", beings");
                 helper.assertTrue(Arrays.equals(stand, ofStand(scene)), type + " gave its reach to the Stand");
                 helper.assertTrue(player.mayFly() == (type == EntityType.ENDER_DRAGON), type + " flies or not: " + player.mayFly());
                 var written = ConversionService.recordsFor(player).getFirst();
                 helper.assertTrue(ConversionService.restore(player, written.id(), () -> true).success(), type + " could not be undone");
-                near(helper, player.blockInteractionRange(), BLOCK_REACH * 1.5, "After " + type + ", blocks");
-                near(helper, player.entityInteractionRange(), ENTITY_REACH * 1.5, "After " + type + ", beings");
+                near(helper, player.blockInteractionRange(), blocks * 1.5, "After " + type + ", blocks");
+                near(helper, player.entityInteractionRange(), beings * 1.5, "After " + type + ", beings");
             });
         }
         sequence.thenSucceed();

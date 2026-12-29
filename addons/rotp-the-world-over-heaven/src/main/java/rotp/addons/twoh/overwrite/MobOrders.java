@@ -16,6 +16,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import rotp.addons.twoh.overwrite.OverwriteOperationDefinition.Handler;
 
@@ -40,6 +41,10 @@ public final class MobOrders {
         gameBus.addListener(MobOrders::onExplosion);
         gameBus.addListener(MobOrders::onLeaderTick);
         gameBus.addListener(MobOrders::onTickEnd);
+        gameBus.addListener(ServerStoppedEvent.class, event -> {
+            LED.clear();
+            HELD.clear();
+        });
     }
 
     /** Pacified, or forbidden to attack. */

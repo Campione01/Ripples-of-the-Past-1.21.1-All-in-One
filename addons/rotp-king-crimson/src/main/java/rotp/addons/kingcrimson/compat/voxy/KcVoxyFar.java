@@ -24,6 +24,7 @@ import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.objects.Object2IntFunction;
 import net.minecraft.Util;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import rotp.addons.kingcrimson.client.shatter.KingCrimsonShatterClient;
 import rotp.core.client.cosmos.CosmosFarTerrain;
 import rotp.core.client.cosmos.CosmosNearFootprint;
 import rotp.core.client.cosmos.CosmosPlatePlan;
@@ -45,7 +46,7 @@ public final class KcVoxyFar {
     // its tick 85, but a plate seen edge-on at the horizon is a line that holes hardly thin, so it seems to stay the longest.
     static volatile float marginDegrees = 40.0F;
     private static final float PLANE_SLACK_BLOCKS = 64.0F;
-    // A pack shows the far ground only if it leaves the void off LOD pixels: it says so with this entity id.
+    // A pack with this id leaves the void off LOD pixels itself.
     private static final String PACK_MARKER_NAMESPACE = "rotp_kingcrimson";
     private static final String PACK_MARKER_NAME = "time_erase_far";
 
@@ -69,7 +70,7 @@ public final class KcVoxyFar {
     private static ByteBuffer sceneBytes;
     private static boolean sceneIdle;
     private static boolean packKnown;
-    private static boolean packSupports;
+    private static boolean packMarked;
     private static int packMarkerId;
     private static MethodHandle entityIds;
     private static Object markerKey;
@@ -82,16 +83,21 @@ public final class KcVoxyFar {
         return live && KcVoxyShaderPatch.approved();
     }
 
+    /** Whether an erase is on that has far ground. Until the near plates are ready Voxy goes on drawing that ground at rest. */
+    static boolean erasing() {
+        return far != null && KcVoxyShaderPatch.approved();
+    }
+
     /**
-     * While Voxy runs for the erase the void shell draws under the pack's id for it, and only that id keeps off Voxy's pixels.
-     * With any other id the void covers everything: Voxy's depth is stale whenever the guard stops it.
+     * Only a pack that declares the far marker gets its id. Voxy's depth is stale whenever the guard stops it.
      */
     public static int shellEntityId(int id) {
-        return live() && id == shellId ? packMarkerId : id;
+        return live() && far.iris && packMarked && id == shellId ? packMarkerId : id;
     }
 
     /** At the start of a frame, after King Crimson's client has moved its own session on. */
     static void onFrameStart() {
+        KcVoxyDepth.startFrame();
         long now = System.nanoTime();
         KcVoxyWords.tick();
         boolean approved = KcVoxyShaderPatch.approved();
@@ -108,11 +114,11 @@ public final class KcVoxyFar {
             if (trace) {
                 KcVoxyTrace.framePre(session, now);
             }
-            if (session == null) {
+            if (session == null || !session.iris()) {
                 packKnown = false;
             }
             KcVoxyTrace.mark(0);
-            if (!approved || session == null || stage == 0 || !session.iris() || !packSupportsFar()
+            if (!approved || session == null || stage == 0 || (session.iris() && !packSupportsFar())
                     || !KcVoxySodium.prepare()) {
                 live = false;
                 closeFar();
@@ -120,16 +126,17 @@ public final class KcVoxyFar {
             }
             KcVoxyTrace.mark(1);
             long startedAt = session.startedAt();
-            if (far == null || far.startedAt != startedAt) {
+            if (far == null || far.startedAt != startedAt || far.iris != session.iris()) {
                 closeFar();
-                far = new Far(startedAt, session.originX(), session.originY(), session.originZ(), session.createdAt());
+                far = new Far(startedAt, session.originX(), session.originY(), session.originZ(), session.createdAt(), session.iris());
                 shellId = session.shellEntityId();
             }
             KcVoxyTrace.mark(2);
             far.advance(session);
             KcVoxyTrace.mark(3);
             boolean ready = session.ready();
-            live = !session.failed() && ready;
+            // Without a pack, keep CUTOUT even when the terrain hold expires before the near mesh arrives.
+            live = session.iris() ? !session.failed() && ready : !KingCrimsonShatterClient.holdsTerrain();
             if (trace) {
                 traceFlags |= (ready ? KcVoxyTrace.FLAG_READY : 0) | (live ? KcVoxyTrace.FLAG_LIVE : 0)
                         | (far.job != null ? KcVoxyTrace.FLAG_JOB : 0) | (far.planned != null ? KcVoxyTrace.FLAG_PLANNED : 0);
@@ -146,8 +153,17 @@ public final class KcVoxyFar {
         }
     }
 
-    // Read again at each erase, but only the map's identity is looked at unless Iris has loaded a pack since: the press frame is busy.
     private static boolean packSupportsFar() {
+        return markedPack() || KcVoxyDepth.available();
+    }
+
+    /** For the pack route log. The void and the far terrain have separate declarations. */
+    public static boolean usesOpaqueDepth() {
+        return KcVoxyStatus.shell() && !markedPack() && KcVoxyDepth.available();
+    }
+
+    // Read again at each erase, but only the map's identity is looked at unless Iris has loaded a pack since: the press frame is busy.
+    static boolean markedPack() {
         if (!packKnown) {
             packKnown = true;
             try {
@@ -165,17 +181,17 @@ public final class KcVoxyFar {
                 if (ids != lastEntityIds || ids == null) {
                     lastEntityIds = ids;
                     int id = ids == null ? -1 : ids.getInt(markerKey);
-                    packSupports = id > 0;
+                    packMarked = id > 0;
                     packMarkerId = id;
                 }
             } catch (Throwable failure) {
                 rethrowFatal(failure);
-                packSupports = false;
+                packMarked = false;
                 KcVoxyStatus.unavailable(new KcVoxyHostHooks.Problem(KcVoxyHostHooks.FAR, KcVoxyHostHooks.MATERIAL,
                         "getEntityIds", KcVoxyHostHooks.ENTITY_IDS, "material map unavailable: " + failure));
             }
         }
-        return packSupports;
+        return packMarked;
     }
 
     /** At AFTER_SKY: before Voxy's call in the terrain pass, after the camera of this frame is known. */
@@ -194,13 +210,17 @@ public final class KcVoxyFar {
 
     private static int writeScene(RenderLevelStageEvent event) {
         Far current = far;
-        if (!live() || current == null) {
+        if (!erasing()) {
             writeIdle();
             return 0;
         }
+        // Voxy loads a section some frames after it is first wanted. So the culling opens before the near plates take over, while
+        // everything still stands: what the ground and the water hid is there when it shows.
         int level = stage;
-        boolean moving = level >= 2 && current.uploaded;
-        boolean opened = level >= 3 && moving;
+        boolean live = live();
+        boolean opened = level >= 3 && current.uploaded;
+        // Without a pack the near bake finishes at once. Let Voxy count the extra instances before it moves them.
+        boolean moving = live && level >= 2 && current.uploaded && (current.iris || !opened || current.counted);
         try {
             if (moving) {
                 current.writePoses(tickOf(event));
@@ -208,14 +228,15 @@ public final class KcVoxyFar {
         } catch (Throwable failure) {
             rethrowFatal(failure);
             KcVoxyStatus.fail("pose upload failed: " + failure);
-            live = false;
+            KcVoxyFar.live = false;
             closeFar();
             writeIdle();
             return 0;
         }
         ByteBuffer scene = sceneBytes;
         scene.clear();
-        scene.putInt(moving ? 1 : 0).putInt(opened ? 1 : 0).putInt(1).putInt(current.planned == null ? 0 : current.planned.plates);
+        scene.putInt(moving ? 1 : 0).putInt(opened ? 1 : 0).putInt(live && current.iris && packMarked ? 1 : 0)
+                .putInt(current.planned == null ? 0 : current.planned.plates);
         scene.putInt(current.originX).putInt(current.originY).putInt(current.originZ).putInt(look | splitLevel << 8);
         KcVoxyPlan plan = current.planned;
         scene.putInt(plan == null ? 0 : plan.footprintMinX).putInt(plan == null ? 0 : plan.footprintMinZ)
@@ -228,6 +249,7 @@ public final class KcVoxyFar {
                 .putInt(pieces ? plan.plates + plan.outerRimPlate.length : 0);
         scene.flip();
         GL45C.glNamedBufferSubData(sceneBuffer, 0L, scene);
+        current.counted = opened;
         sceneIdle = false;
         return (moving ? KcVoxyTrace.FLAG_MOVING : 0) | (opened ? KcVoxyTrace.FLAG_OPEN : 0);
     }
@@ -295,7 +317,7 @@ public final class KcVoxyFar {
             sceneIdle = false;
             writeIdle();
         }
-        if (!live()) {
+        if (!erasing()) {
             writeIdle();
         }
         GL30C.glBindBufferBase(GL31C.GL_UNIFORM_BUFFER, KcVoxyShaderPatch.UBO_BINDING, sceneBuffer);
@@ -305,6 +327,7 @@ public final class KcVoxyFar {
 
     static void onLogout() {
         live = false;
+        KcVoxyDepth.close();
         closeFar();
         KcVoxyWords.close();
     }
@@ -323,7 +346,7 @@ public final class KcVoxyFar {
         return "live=" + live + " stage=" + stage + " frozen=" + frozenTick
                 + " status=" + (KcVoxyStatus.reason() == null ? "ok" : KcVoxyStatus.reason())
                 + " approved=" + KcVoxyShaderPatch.approved()
-                + " packSupports=" + packSupports
+                + " packSupports=" + (packMarked || live())
                 + " far=" + (current == null ? "none" : current.describe());
     }
 
@@ -343,6 +366,8 @@ public final class KcVoxyFar {
         private final int originY;
         private final int originZ;
         private final long sessionCreatedAt;
+        private final boolean iris;
+        private boolean counted;
         private CompletableFuture<KcVoxyPlan> job;
         private KcVoxyPlan planned;
         private boolean planFailed;
@@ -358,12 +383,13 @@ public final class KcVoxyFar {
         private long poseMax;
         private boolean closed;
 
-        private Far(long startedAt, int originX, int originY, int originZ, long sessionCreatedAt) {
+        private Far(long startedAt, int originX, int originY, int originZ, long sessionCreatedAt, boolean iris) {
             this.startedAt = startedAt;
             this.originX = originX;
             this.originY = originY;
             this.originZ = originZ;
             this.sessionCreatedAt = sessionCreatedAt;
+            this.iris = iris;
         }
 
         private void advance(CosmosFarTerrain.Source session) {

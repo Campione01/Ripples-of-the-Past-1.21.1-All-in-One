@@ -5,9 +5,11 @@ import com.cheaptrick.addon.config.CheapTrickConfig;
 import com.cheaptrick.addon.data.CheapTrickData;
 import com.cheaptrick.addon.net.CheapTrickNetwork;
 import com.cheaptrick.addon.util.CheapTrickDamage;
+import java.util.Optional;
 import java.util.UUID;
 import javax.annotation.Nullable;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -125,7 +127,18 @@ public final class CheapTrickManager {
             PowerClass.STAND.attachPower(carrier);
             protect(server, carrier, now(server) + CheapTrickConfig.transferGraceTicks());
         }
-        CheapTrickNetwork.sendToAll(server, newId);
+        CheapTrickNetwork.sendToAll(server);
+    }
+
+    /** Puts the look the carrier picked on Cheap Trick, for everybody; a request of anybody else changes nothing. */
+    public static void chooseLook(ServerPlayer player, Optional<ResourceLocation> look) {
+        CheapTrickData data = CheapTrickData.get(player.server);
+        if (!data.isCarrier(player.getUUID())) {
+            CheapTrickAddon.debug("{} asked for a look without carrying Cheap Trick", player.getGameProfile().getName());
+        }
+        else if (data.setLook(look)) {
+            CheapTrickNetwork.sendToAll(player.server);
+        }
     }
 
     public static boolean vetoGrant(MutationQuery query) {

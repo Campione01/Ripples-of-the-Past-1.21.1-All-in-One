@@ -1,83 +1,83 @@
 {
-  "parent": "rotp_d4c:item/saint_corpse_heart",
+  "parent": "rotp_d4c:item/saint_corpse_heart_replica",
   "overrides": [
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.05
       },
-      "model": "rotp_d4c:item/saint_corpse_ears"
+      "model": "rotp_d4c:item/saint_corpse_ears_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.15
       },
-      "model": "rotp_d4c:item/saint_corpse_eyes"
+      "model": "rotp_d4c:item/saint_corpse_eye_bundle_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.205
       },
-      "model": "rotp_d4c:item/saint_corpse_left_eye"
+      "model": "rotp_d4c:item/saint_corpse_left_eye_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.215
       },
-      "model": "rotp_d4c:item/saint_corpse_right_eye"
+      "model": "rotp_d4c:item/saint_corpse_right_eye_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.225
       },
-      "model": "rotp_d4c:item/saint_corpse_eye_bundle"
+      "model": "rotp_d4c:item/saint_corpse_eye_bundle_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.25
       },
-      "model": "rotp_d4c:item/saint_corpse_head"
+      "model": "rotp_d4c:item/saint_corpse_head_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.35
       },
-      "model": "rotp_d4c:item/saint_corpse_heart"
+      "model": "rotp_d4c:item/saint_corpse_heart_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.45
       },
-      "model": "rotp_d4c:item/saint_corpse_left_arm"
+      "model": "rotp_d4c:item/saint_corpse_left_arm_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.55
       },
-      "model": "rotp_d4c:item/saint_corpse_right_arm"
+      "model": "rotp_d4c:item/saint_corpse_right_arm_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.65
       },
-      "model": "rotp_d4c:item/saint_corpse_legs"
+      "model": "rotp_d4c:item/saint_corpse_legs_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.75
       },
-      "model": "rotp_d4c:item/saint_corpse_thorax"
+      "model": "rotp_d4c:item/saint_corpse_thorax_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.85
       },
-      "model": "rotp_d4c:item/saint_corpse_spine"
+      "model": "rotp_d4c:item/saint_corpse_spine_replica"
     },
     {
       "predicate": {
         "rotp_d4c:replica_part": 0.95
       },
-      "model": "rotp_d4c:item/complete_saint_corpse"
+      "model": "rotp_d4c:item/complete_saint_corpse_replica"
     }
   ]
 }

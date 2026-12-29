@@ -31,6 +31,7 @@ import rotp.addons.maidinheaven.ops.MihDiscStands;
 import rotp.addons.maidinheaven.ops.MihMaids;
 import rotp.addons.maidinheaven.ops.MihOperations;
 import rotp.addons.maidinheaven.ops.MihScheduler;
+import rotp.addons.maidinheaven.ops.MihShowHold;
 import rotp.core.api.stand.StandVirusMobGivers;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.standarrow.StandArrowItem;
@@ -74,6 +75,7 @@ public final class TlmCompat {
             MihMaidEvents.register(game);
         }
         MihMaidFight.register(game);
+        game.addListener(MihShowHold::onEntityLeave);
         game.addListener(TlmCompat::restoreDiscStands);
         game.addListener(TlmCompat::useArrowOnMaid);
         game.addListener(TlmCompat::feedApple);
@@ -160,6 +162,7 @@ public final class TlmCompat {
         MihOperations.reset();
         MihCombatTake.reset();
         MihDiscStands.reset();
+        MihShowHold.reset();
     }
 
     @Nullable

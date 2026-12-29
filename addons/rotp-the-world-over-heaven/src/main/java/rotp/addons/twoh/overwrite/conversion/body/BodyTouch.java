@@ -29,7 +29,9 @@ public final class BodyTouch {
 
     /** The blocks of the world have just touched this entity. */
     public static void touch(Entity entity) {
-        for (WalkingBody body : Walkers.in(entity.level())) {
+        var bodies = Walkers.in(entity.level());
+        if (bodies.isEmpty()) return;
+        for (WalkingBody body : bodies) {
             if (body.being != entity && body.isThere() && !body.isInWorld() && entity.isAlive() && !entity.isPassengerOfSameVehicle(body.being)
                     && body.fills().intersects(entity.getBoundingBox().deflate(MERELY_BESIDE)) && !isSentBy(body.being, entity)) {
                 touch(body, entity);

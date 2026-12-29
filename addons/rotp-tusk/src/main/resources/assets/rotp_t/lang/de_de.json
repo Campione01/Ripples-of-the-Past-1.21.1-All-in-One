@@ -83,8 +83,6 @@
   "effect.rotp_t.infinite_spin": "Unendliche Rotation",
   "death.attack.infinite_spin": "%1$s wurde von unendlicher Rotation verzehrt",
   "death.attack.infinite_spin.player": "%1$s wurde von %2$ss unendlicher Rotation verzehrt",
-  "key.categories.rotp_t": "Tusk",
-  "key.rotp_t.select_act": "Tusk: halten für ACT-Wahl",
   "gui.rotp_t.act_wheel.requires_resolve": "Erfordert Entschlossenheitsstufe %s",
   "gui.rotp_t.act_wheel.requires_act2": "Erfordert Spin-Lektion 4",
   "gui.rotp_t.act_wheel.requires_act3": "Nach ACT 2: Entschlossenheit mit Beinen und Wirbelsäule oder komplettem Heiligen Leichnam",

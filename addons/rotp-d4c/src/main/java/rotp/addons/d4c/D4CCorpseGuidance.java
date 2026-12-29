@@ -23,7 +23,8 @@ import net.minecraft.world.phys.Vec3;
  * Parts pull toward each other (R773 corpse design, section 4): a holder of a part (carried, worn or absorbed) feels a
  * faint heartbeat, and reads on the action bar the direction and distance band of the nearest other known part when one
  * of the two has changed.
- * A non-Spin Right Eye holder also feels a directional pulse and gets a distance and height within 48 blocks.
+ * A non-Spin Right Eye holder also feels a directional pulse and gets a distance and height within 48 blocks,
+ * extended like the distance bands by the heart and ears.
  */
 final class D4CCorpseGuidance {
     private static final Map<UUID, Shown> SHOWN = new ConcurrentHashMap<>();
@@ -160,10 +161,14 @@ final class D4CCorpseGuidance {
         if (nearest == null) {
             return null;
         }
-        int band = best < 64.0D ? 0 : best < 256.0D ? 1 : best < 2048.0D ? 2 : 3;
+        double factor = 1.0D;
+        if (D4CCorpseService.holdsPart(player, D4CAddon.SAINT_CORPSE_HEART.get())) factor += 0.5D;
+        if (D4CCorpseService.holdsPart(player, D4CAddon.SAINT_CORPSE_EARS.get())) factor += 0.5D;
+        double perceived = best / factor;
+        int band = perceived < 64.0D ? 0 : perceived < 256.0D ? 1 : perceived < 2048.0D ? 2 : 3;
         String direction = D4CCorpseFinderService.horizontalDirection(
                 nearest.getX() - from.getX(), nearest.getZ() - from.getZ());
-        return new Pull(direction, band, best, nearest, rightEye && best <= RIGHT_EYE_RANGE);
+        return new Pull(direction, band, best, nearest, rightEye && perceived <= RIGHT_EYE_RANGE);
     }
 
     static void forget(UUID player) {

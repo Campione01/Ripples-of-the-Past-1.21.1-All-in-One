@@ -180,12 +180,9 @@ public final class D4CPhase2BService {
                         clientPlayer, D4CPhase2BSpec.MINION_AI_CONTROL_RANGE)
                         .isEmpty();
                 // manga mode: the vessel and its corpse are the server's to see
-                case LOVE_TRAIN ->
-                        !user.hasEffect(D4CAddon.LOVE_TRAIN)
-                                && (D4CLoveTrainManga.active()
-                                        || hasCorpseItem(
-                                                user,
-                                                D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+                case LOVE_TRAIN -> D4CRuntimeRules.clientLoveTrainReady(
+                        user.hasEffect(D4CAddon.LOVE_TRAIN), D4CLoveTrainManga.active(),
+                        () -> hasCorpseItem(user, D4CAddon.COMPLETE_SAINT_CORPSE.get()));
                 case LOVE_TRAIN_DEACTIVATE ->
                         user.hasEffect(D4CAddon.LOVE_TRAIN);
                 case LIGHT_WALL ->
@@ -1003,6 +1000,16 @@ public final class D4CPhase2BService {
 
     public static boolean hasCorpseItem(LivingEntity entity, net.minecraft.world.item.Item item) {
         if (entity instanceof net.minecraft.world.entity.player.Player player) {
+            if (player.level().isClientSide()) {
+                int mask = rotp.addons.d4c.client.D4CCorpsePartsClient.absorbedMask(player);
+                var parts = D4CSaintCorpse.parts();
+                if (D4CSaintCorpse.isComplete(item)) {
+                    if (D4CRuntimeRules.absorbedAll(mask, parts.size())) return true;
+                } else {
+                    int bit = parts.indexOf(item);
+                    if (bit >= 0 && (mask & (1 << bit)) != 0) return true;
+                }
+            }
             ItemStack cursor = player.containerMenu.getCarried();
             // Curios extends Inventory.contains to include accessories. Only vanilla inventory slots count here.
             var inventory = player.getInventory();
@@ -1011,6 +1018,7 @@ public final class D4CPhase2BService {
                 if (stack.is(item) && countsAsRealCorpse(entity, stack)) return true;
             }
             if (D4CSaintCorpse.isPart(item) && cursor.is(item) && countsAsRealCorpse(entity, cursor)) return true;
+            if (player.level().isClientSide()) return false;
         }
         else if (D4CNpcCustody.hasCarriedItem(entity, item)) return true;
         return D4CSaintCorpse.hasAbsorbed(entity, item);

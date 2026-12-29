@@ -1,1 +1,49 @@
-{"format_version":"1.8.0","animations":{"idle":{"loop":true,"animation_length":3,"bones":{"stand_pos":{"rotation":{"0.0":[0,-15,0],"1.4167":[0,-15,0],"3.0":[0,-15,0]},"position":{"0.0":[3,11,1],"1.4167":[3,12,1],"3.0":[3,11,1]}},"body_rot":{"position":{"0.0":[-7,0,-1],"1.4167":[-7,0,-1],"3.0":[-7,0,-1]}},"torso_bend":{"rotation":{"0.0":[37.5,0,0],"1.4167":[37.5,0,0],"3.0":[37.5,0,0]}},"head_rot":{"rotation":{"0.0":["query.head_x_rotation","query.head_y_rotation",0],"1.4167":["query.head_x_rotation","query.head_y_rotation",0],"3.0":["query.head_x_rotation","query.head_y_rotation",0]}},"head":{"rotation":{"0.0":[-42.5104,6.1132,-27.6056],"1.4167":[-42.5104,6.1132,-27.6056],"3.0":[-42.5104,6.1132,-27.6056]}},"left_arm":{"rotation":{"0.0":[-75,0,0],"1.4167":[-72.8078,-28.8793,-8.4988],"3.0":[-75,0,0]}},"left_arm_bend":{"rotation":{"0.0":[-92.5,0,0],"1.4167":[-92.5,0,0],"3.0":[-92.5,0,0]}},"right_arm":{"rotation":{"0.0":[-135.2603,24.8991,-8.1897],"1.4167":[-139.2246,31.7014,-16.5255],"3.0":[-135.2603,24.8991,-8.1897]}},"right_arm_bend":{"rotation":{"0.0":[0,0,-22.5],"1.4167":[0,0,-37.5],"3.0":[0,0,-22.5]}},"torso_lower":{"rotation":{"0.0":[-2.5,0,0],"1.4167":[-2.5,0,0],"3.0":[-2.5,0,0]}},"left_leg":{"rotation":{"0.0":[-139.7678,-24.4048,32.7323],"1.4167":[-125.9073,-43.4336,8.4836],"3.0":[-139.7678,-24.4048,32.7323]}},"left_leg_bend":{"rotation":{"0.0":[92.5,0,0],"1.4167":[92.5,0,0],"3.0":[92.5,0,0]}},"right_leg":{"rotation":{"0.0":[-109.3995,19.8432,6.6724],"1.4167":[-110.0891,24.5497,4.8486],"3.0":[-109.3995,19.8432,6.6724]}},"right_leg_bend":{"rotation":{"0.0":[85,0,0],"1.4167":[85,0,0],"3.0":[85,0,0]}}}}}}
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"idle": {
+			"loop": true,
+			"animation_length": 31.41593,
+			"bones": {
+				"base": {
+					"rotation": [-6, 0, 18],
+					"position": [2.7, 9.9, 2.5],
+					"scale": [0.8, 0.8, 0.8]
+				},
+				"body": {
+					"rotation": [0, 0, 4]
+				},
+				"upperBody": {
+					"rotation": [3, 3, 0]
+				},
+				"head": {
+					"rotation": ["15 + 2.292 * math.sin(query.anim_time * 91.673)", 18, "-13 + 1.719 * math.sin(query.anim_time * 57.2958 + 57.2958)"]
+				},
+				"armRight": {
+					"rotation": [-25, 77, 19]
+				},
+				"lower_armRight": {
+					"rotation": [-13, 0, 0]
+				},
+				"armLeft": {
+					"rotation": [-68, 17, -34]
+				},
+				"lower_armLeft": {
+					"rotation": [-60, 0, 0]
+				},
+				"legRight": {
+					"rotation": [-80, 80, -6]
+				},
+				"lower_legRight": {
+					"rotation": [60, 0, 0]
+				},
+				"legLeft": {
+					"rotation": [-88, -73, 39]
+				},
+				"lower_legLeft": {
+					"rotation": [101, 0, 0]
+				}
+			}
+		}
+	}
+}

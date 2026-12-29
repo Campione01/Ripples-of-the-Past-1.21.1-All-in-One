@@ -149,6 +149,32 @@ public final class D4CCompanionAwakeningGameTests {
     }
 
     @GameTest(template = "empty", batch = BATCH)
+    public static void aCompanionWithAStandAbsorbsTheEyeAndKeepsItsOwnStand(GameTestHelper helper) {
+        withWolf(helper, scene -> {
+            Item left = D4CAddon.SAINT_CORPSE_LEFT_EYE.get();
+            ItemStack eye = scene.issue(left);
+            var token = eye.get(D4CSaintCorpse.TOKEN.get());
+            StandPower donor = PowerClass.STAND.attachGet(scene.owner);
+            StandPower recipient = PowerClass.STAND.attachGet(scene.wolf);
+            helper.assertTrue(StandPowerTransitions.insert(donor, new StandInstance(D4CAddon.D4C.get())).applied()
+                            && D4CCorpseAwakenings.seal(donor, scene.owner, eye)
+                            && StandPowerTransitions.insert(recipient, StandInstance.fromExistingStandId(DIAMOND)).applied(),
+                    "Could not set up the original seal and occupied recipient");
+            helper.assertTrue(D4CCompanions.absorb(scene.owner, scene.wolf, eye) && scene.owner.getMainHandItem().isEmpty()
+                            && D4CSaintCorpse.hasAbsorbed(scene.wolf, left)
+                            && recipient.getStandInstance().map(StandInstance::getStandId).filter(DIAMOND::equals).isPresent(),
+                    "The wolf refused the eye or lost Crazy Diamond");
+            var body = scene.registry.body(left, scene.wolf.getUUID());
+            helper.assertTrue(body != null && token != null && token.equals(body.token()) && !body.sealed()
+                            && body.sealPayload == null && D4CCompanions.extract(scene.owner, scene.wolf, left)
+                            && scene.registry.activeStack(scene.owner.getMainHandItem())
+                            && token.equals(scene.owner.getMainHandItem().get(D4CSaintCorpse.TOKEN.get()))
+                            && !scene.owner.getMainHandItem().has(D4CSaintCorpse.SEALED_STAND.get()),
+                    "The original eye must come back clean after the companion dissolves its seal");
+        });
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
     public static void aCompanionTakesTheSealedStandOnlyOnce(GameTestHelper helper) {
         withWolf(helper, scene -> {
             ItemStack eye = scene.issue(D4CAddon.SAINT_CORPSE_LEFT_EYE.get());
@@ -161,10 +187,6 @@ public final class D4CCompanionAwakeningGameTests {
                             && StandPowerTransitions.insert(recipient, StandInstance.fromExistingStandId(DIAMOND)).applied(),
                     "Could not set up the original seal and occupied recipient");
             ItemStack before = eye.copy();
-            helper.assertTrue(!D4CCompanions.absorb(scene.owner, scene.wolf, eye)
-                            && ItemStack.matches(before, scene.owner.getMainHandItem())
-                            && scene.registry.activeStack(eye) && D4CSaintCorpse.absorbed(scene.wolf).isEmpty(),
-                    "Refusing the seal changed the original or the companion's body");
             helper.assertTrue(StandPowerTransitions.extract(recipient, DIAMOND).applied(),
                     "Could not clear the recipient's previous Stand");
             scene.whileD4CIsHeldOffline(() -> {

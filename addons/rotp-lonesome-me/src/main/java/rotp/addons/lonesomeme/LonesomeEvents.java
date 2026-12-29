@@ -121,7 +121,7 @@ public final class LonesomeEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void death(LivingDeathEvent event) {
         BodyTravelEffect.end(event.getEntity());
         RopeArmEntity.end(event.getEntity());

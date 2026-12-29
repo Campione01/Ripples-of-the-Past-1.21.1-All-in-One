@@ -4,6 +4,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 
 import rotp.addons.littlefeet.scale.LittleFeetScaleService;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
@@ -51,7 +52,7 @@ public final class LittleFeetEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         if (!event.getEntity().level().isClientSide()) {
             LittleFeetScaleService.clearEntity(event.getEntity());

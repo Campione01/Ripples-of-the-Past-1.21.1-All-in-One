@@ -23,14 +23,16 @@ import org.slf4j.Logger;
 public final class FormBodies {
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    /** The one that is being fitted out. */
-    private static @Nullable Mob dressed;
+    /** The one that is being fitted out. Others come into their worlds on other threads meanwhile. */
+    private static final ThreadLocal<Mob> DRESSED = new ThreadLocal<>();
 
     private FormBodies() {}
 
     /** Whoever its kind brings along has no part in the change, and no undo would know of him: he does not come. */
     public static void register(IEventBus bus) {
         bus.addListener(EventPriority.HIGHEST, EntityJoinLevelEvent.class, event -> {
+            if (event.getLevel().isClientSide()) return;
+            var dressed = DRESSED.get();
             if (dressed != null && event.getLevel() == dressed.level()) event.setCanceled(true);
         });
     }
@@ -49,11 +51,11 @@ public final class FormBodies {
         Entity plain = bare(level, type, at, yaw, pitch);
         if (!(plain instanceof Mob mob)) return plain;
         try {
-            dressed = mob;
+            DRESSED.set(mob);
             try {
                 dress(level, mob);
             } finally {
-                dressed = null;
+                DRESSED.remove();
             }
             alone(mob);
             // He picked a grown one, as he sees it in the list.

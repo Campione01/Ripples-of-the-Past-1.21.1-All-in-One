@@ -269,15 +269,14 @@ public final class LonesomeMeAddon {
             case BODY_TRAVEL -> {
                 var rope = LonesomeRopeEntity.getAttachedRope(user);
                 if (rope == null || rope.getRopeLength() < MIN_TRAVEL_ROPE) yield false;
-                var hand = rope.getStartPos(1);
-                var tip = rope.getEndPos(1);
+                var line = rope.getLine();
                 var target = rope.getEntityAttachedTo();
                 var block = rope.getBlockPosAttachedTo();
                 var face = rope.getAttachFace();
                 ConditionCheck admission;
-                if (target != null) admission = BodyTravelEffect.begin(user, hand, tip, target, bodyTravelSpeed());
+                if (target != null) admission = BodyTravelEffect.begin(user, line, target, bodyTravelSpeed());
                 else if (block.isPresent() && face != null) {
-                    admission = BodyTravelEffect.begin(user, hand, tip, block.get(), face, bodyTravelSpeed());
+                    admission = BodyTravelEffect.begin(user, line, block.get(), face, bodyTravelSpeed());
                 }
                 else yield false;
                 if (!admission.isPositive()) {

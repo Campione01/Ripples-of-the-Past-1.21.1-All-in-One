@@ -322,6 +322,7 @@ public final class D4CMaidBaubleGameTests {
                             && registry.activeStack(D4CMaidBaubles.storage(maid).getFirst().getStackInSlot(0))
                             && level.getEntitiesOfClass(ItemEntity.class, site).isEmpty(),
                     "TLM's totem must avert death before a single part moves");
+            D4CDeathRescueGameTests.savedAgo(maid, 0);
             maid.setHealth(0.0F);
             maid.die(maid.damageSources().generic());
             var drops = level.getEntitiesOfClass(ItemEntity.class, site,

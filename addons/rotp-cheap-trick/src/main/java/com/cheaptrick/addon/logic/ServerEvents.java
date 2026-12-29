@@ -99,7 +99,7 @@ public final class ServerEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             CheapTrickChat.forgetPlayer(player.getUUID());
             CheapTrickManager.reconcilePlayer(player.server, player);
-            CheapTrickNetwork.sendTo(player, CheapTrickData.get(player.server).getCarrier());
+            CheapTrickNetwork.sendTo(player);
         }
     }
 
@@ -116,14 +116,14 @@ public final class ServerEvents {
                 CheapTrickManager.protect(player.server, player,
                         CheapTrickManager.now(player.server) + CheapTrickConfig.respawnGraceTicks());
             }
-            CheapTrickNetwork.sendToAll(player.server, CheapTrickData.get(player.server).getCarrier());
+            CheapTrickNetwork.sendToAll(player.server);
         }
     }
 
     @SubscribeEvent
     public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            CheapTrickNetwork.sendTo(player, CheapTrickData.get(player.server).getCarrier());
+            CheapTrickNetwork.sendTo(player);
         }
     }
 

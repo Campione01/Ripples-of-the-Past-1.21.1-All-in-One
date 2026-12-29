@@ -22,6 +22,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import rotp.addons.twoh.RealityOverwriteEvent;
@@ -258,6 +259,12 @@ public final class OverwriteRewind {
             }
         }
         server.getPlayerList().getPlayers().forEach(DisplacedPlayers::refreshRows);
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        REWINDS.clear();
+        zeroed = null;
     }
 
     @SubscribeEvent

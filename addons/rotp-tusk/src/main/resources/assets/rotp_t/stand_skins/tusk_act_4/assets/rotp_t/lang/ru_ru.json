@@ -138,7 +138,5 @@
   "rotp_t.hud_layout.element.hole_hint": "Клавиши управления дырой",
   "effect.rotp_t.infinite_spin": "Бесконечное Вращение",
   "death.attack.infinite_spin": "%1$s был поглощён бесконечным вращением",
-  "death.attack.infinite_spin.player": "%1$s был поглощён бесконечным вращением игрока %2$s",
-  "key.categories.rotp_t": "Tusk",
-  "key.rotp_t.select_act": "Tusk: удерживайте для выбора ACT"
+  "death.attack.infinite_spin.player": "%1$s был поглощён бесконечным вращением игрока %2$s"
 }

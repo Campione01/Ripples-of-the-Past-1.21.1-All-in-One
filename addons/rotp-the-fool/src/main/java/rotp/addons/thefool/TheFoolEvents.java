@@ -215,7 +215,7 @@ public final class TheFoolEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
         LivingEntity e = event.getEntity();
         if (e.level() instanceof ServerLevel level) {

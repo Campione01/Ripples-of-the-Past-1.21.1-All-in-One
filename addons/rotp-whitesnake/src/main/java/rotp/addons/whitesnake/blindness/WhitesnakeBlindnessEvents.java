@@ -2,6 +2,7 @@ package rotp.addons.whitesnake.blindness;
 
 import rotp.addons.whitesnake.WhitesnakeAddon;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
@@ -33,7 +34,7 @@ public final class WhitesnakeBlindnessEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         clear(event.getEntity());
     }

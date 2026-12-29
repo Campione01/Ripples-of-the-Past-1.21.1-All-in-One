@@ -12,40 +12,37 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/**
- * UC-D28: the corpse holder's one hit in ten deals half as much again. A killing blow in his name is Float.MAX_VALUE
- * (the core's fated death, a held Bites the Dust death), and half as much again of that is Infinity, which the game's
- * armour step turns into NaN health: the struck one then neither lives nor dies.
- */
+/** The old one-in-ten roll must change neither an ordinary hit nor a Float.MAX_VALUE killing blow (UC-D28). */
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class D4CCorpseBonusGameTests {
     private D4CCorpseBonusGameTests() {}
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_bonus_killing_blow")
-    public static void theBonusLeavesAKillingBlowANumber(GameTestHelper helper) {
+    public static void theCorpseAddsNoDamageEvenOnTheOldBonusRoll(GameTestHelper helper) {
         ServerPlayer holder = D4CCorpseTestPlayers.silent(helper, "d4c-bonus-holder", new Vec3(1.5D, 2.0D, 1.5D));
         holder.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
+        holder.doTick();
+        helper.assertTrue(holder.hasEffect(D4CAddon.SAINTS_CORPSE), "The attacker must hold the complete corpse");
         Cow struck = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(3, 2, 1));
         Cow killed = helper.spawnWithNoFreeWill(EntityType.COW, new BlockPos(3, 2, 3));
         float before = struck.getHealth();
-        nextHitHasTheBonus(holder);
+        primeOldBonusRoll(holder);
         struck.hurt(holder.damageSources().playerAttack(holder), 2.0F);
-        float afterBonus = struck.getHealth();
-        nextHitHasTheBonus(holder);
+        float after = struck.getHealth();
+        primeOldBonusRoll(holder);
         killed.hurt(holder.damageSources().playerAttack(holder), Float.MAX_VALUE);
         float health = killed.getHealth();
         boolean dead = killed.isDeadOrDying();
         holder.discard();
-        helper.assertTrue(afterBonus == before - 3.0F,
-                "Setup: the holder's hit of 2 did not deal 3: " + before + " to " + afterBonus);
+        helper.assertTrue(after == before - 2.0F,
+                "The holder's hit of 2 changed on the old bonus roll: " + before + " to " + after);
         helper.assertTrue(Float.isFinite(health) && dead,
                 "UC-D28: the holder's killing blow left health " + health + ", dead " + dead);
         helper.succeed();
     }
 
-    // the roll for the bonus is the holder's own next random float under 0.1
-    private static void nextHitHasTheBonus(ServerPlayer holder) {
+    private static void primeOldBonusRoll(ServerPlayer holder) {
         long seed = 0L;
         while (RandomSource.create(seed).nextFloat() >= 0.1F) {
             seed++;

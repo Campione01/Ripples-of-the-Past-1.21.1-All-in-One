@@ -155,7 +155,7 @@ public final class StoneFreeGameEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeath(LivingDeathEvent event) {
         LivingEntity living = event.getEntity();
         if (!living.level().isClientSide()

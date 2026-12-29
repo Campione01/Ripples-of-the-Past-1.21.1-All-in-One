@@ -755,7 +755,10 @@ public final class D4CCorpseRegistry extends SavedData {
     ItemStack issueRandom(ServerLevel level, @Nullable BlockPos at, RandomSource random) {
         List<Item> free = discoverable(level);
         if (free.isEmpty()) return ItemStack.EMPTY;
-        ItemStack stack = new ItemStack(free.get(random.nextInt(free.size())));
+        return issueChest(new ItemStack(free.get(random.nextInt(free.size()))), level, at);
+    }
+
+    ItemStack issueChest(ItemStack stack, ServerLevel level, @Nullable BlockPos at) {
         return issueStack(stack, true, HolderKind.NONE, null, level, at) ? stack : ItemStack.EMPTY;
     }
 
@@ -1087,6 +1090,40 @@ public final class D4CCorpseRegistry extends SavedData {
             changed();
             stamp(eyes, e);
         }
+    }
+
+    static boolean untrackedEye(ServerPlayer player, ItemStack eye) {
+        return !enforced(player.server) && D4CSaintCorpse.isEye(eye.getItem())
+                && eye.getCount() == 1 && !eye.has(D4CSaintCorpse.TOKEN.get());
+    }
+
+    boolean releaseSeal(ServerPlayer player, ItemStack eye) {
+        if (eye != player.getMainHandItem() && eye != player.getOffhandItem()
+                || !D4CSaintCorpse.isEye(eye.getItem()) || !eye.has(D4CSaintCorpse.SEALED_STAND.get())
+                || recalled(eye)) return false;
+        Entry entry = valid(eye);
+        if (entry == null) {
+            if (!untrackedEye(player, eye)) return false;
+        } else {
+            if (!craftInputIsAvailable(entry, eye, player, player.serverLevel(), player.blockPosition())
+                    || !canConsumeSeal(entry, eye, player.serverLevel())) return false;
+            clearSeal(entry);
+            moveOriginal(entry, player, eye);
+        }
+        eye.remove(D4CSaintCorpse.SEALED_STAND.get());
+        return true;
+    }
+
+    private static void clearSeal(Entry entry) {
+        entry.sealed = false;
+        entry.sealPayload = null;
+    }
+
+    private boolean canConsumeSeal(Entry entry, ItemStack eye, ServerLevel level) {
+        // An unreadable seal can only be dissolved, never granted.
+        var stand = eye.get(D4CSaintCorpse.SEALED_STAND.get());
+        if (stand != null && !stand.isValid()) return entry.sealed;
+        return sealMatches(entry, eye, level);
     }
 
     private static @Nullable Tag encodeSeal(StandWrittenOnDisc stand, ServerLevel level) {
@@ -1453,12 +1490,8 @@ public final class D4CCorpseRegistry extends SavedData {
         if (entry == null) return false;
         Runnable take = prepareAbsorption(player, holder, stack, entry);
         if (take == null) return false;
-        if (!isWrapper(stack.getItem()) && entry.sealed) {
-            if (holder == player) {
-                var stand = D4CCorpseAwakenings.sealedIn(stack);
-                if (!D4CCorpseAwakenings.grant(player, stand, D4CSaintCorpse.id(stack.getItem()))) return false;
-            } else if (!D4CCompanionAwakening.grantSealed(holder, stack)) return false;
-        }
+        if (!isWrapper(stack.getItem()) && entry.sealed
+                && !D4CCorpseAwakenings.acceptSeal(player, holder, stack)) return false;
         take.run();
         return true;
     }
@@ -1466,8 +1499,10 @@ public final class D4CCorpseRegistry extends SavedData {
     // The Stand user takes one of each kind in the same server call. Even a first sight must wait for all ten.
     @Nullable
     Runnable prepareUnsealedAbsorption(ServerPlayer player, ItemStack stack) {
-        if (recalled(stack) || stack.has(D4CSaintCorpse.SEALED_STAND.get())) return null;
+        if (recalled(stack)) return null;
         Entry entry = valid(stack);
+        if (stack.has(D4CSaintCorpse.SEALED_STAND.get())
+                && (entry == null ? !untrackedEye(player, stack) : !D4CSaintCorpse.isEye(stack.getItem()))) return null;
         if (entry != null) return prepareAbsorption(player, player, stack, entry);
         if (!enforced(player.server)) return () -> {};
         Item item = stack.getItem();
@@ -1487,13 +1522,10 @@ public final class D4CCorpseRegistry extends SavedData {
         Item item = stack.getItem();
         if (isWrapper(item)) return prepareWrapper(holder, item, entry);
         if (!D4CSaintCorpse.isPart(item) || body(item, holder.getUUID()) != null
-                || D4CSaintCorpse.isEye(item) && !sealMatches(entry, stack, player.serverLevel())) return null;
+                || D4CSaintCorpse.isEye(item) && !canConsumeSeal(entry, stack, player.serverLevel())) return null;
         return () -> {
+            if (D4CSaintCorpse.isEye(item)) clearSeal(entry);
             absorbEntry(item, entry, holder);
-            if (D4CSaintCorpse.isEye(item)) {
-                entry.sealed = false;
-                entry.sealPayload = null;
-            }
         };
     }
 
@@ -1518,13 +1550,23 @@ public final class D4CCorpseRegistry extends SavedData {
         };
     }
 
+    // A seal still recorded on a body travels with its eye. Absorption normally consumes the seal.
+    boolean restoreSeal(Entry entry, ItemStack stack, ServerLevel level) {
+        if (!entry.sealed) return true;
+        if (entry.sealPayload == null) return false;
+        var stand = StandWrittenOnDisc.CODEC.parse(RegistryOps.create(NbtOps.INSTANCE, level.registryAccess()),
+                entry.sealPayload).result();
+        stand.ifPresent(value -> stack.set(D4CSaintCorpse.SEALED_STAND.get(), value));
+        return stand.isPresent();
+    }
+
     ItemStack drawnOut(Item item, ServerLevel level, UUID owner, @Nullable ServerPlayer receiver, BlockPos at) {
         ItemStack stack = new ItemStack(item);
         Entry e = body(item, owner);
         // A part tracked while uniqueness was on leaves the body with its entry, even with uniqueness now off;
         // otherwise turning it back on would return the original to the body and demote this stack.
         if (!enforced(level.getServer()) && (e == null || e.state != State.ABSORBED)) return stack;
-        if (e == null || e.state != State.ABSORBED) return ItemStack.EMPTY;
+        if (e == null || e.state != State.ABSORBED || !restoreSeal(e, stack, level)) return ItemStack.EMPTY;
         e.state = State.STACK;
         e.version++;
         hold(e, receiver == null ? HolderKind.NONE : HolderKind.PLAYER, receiver == null ? null : receiver.getUUID(), level, at);
@@ -1675,9 +1717,13 @@ public final class D4CCorpseRegistry extends SavedData {
         // known entry, while an unrestricted first claim assigns a new token without applying quota.
         if (entry == null && !enforced(to.server)) {
             var stand = stack.get(D4CSaintCorpse.SEALED_STAND.get());
-            Tag seal = stand != null && D4CSaintCorpse.isEye(item) ? encodeSeal(stand, level) : null;
-            // A sealed eye's first token carries its seal, or the stamped eye could never be absorbed again.
-            if (stand != null && D4CSaintCorpse.isEye(item) && seal == null) return false;
+            Tag seal = null;
+            if (stand != null && D4CSaintCorpse.isEye(item)) {
+                // A first claim keeps the seal, but cannot give an obsolete copy a fresh token.
+                if (!untrackedEye(to, stack)) return false;
+                seal = encodeSeal(stand, level);
+                if (seal == null) return false;
+            }
             entry = create(item, State.STACK);
             if (seal != null) {
                 entry.eyeKnown = true;

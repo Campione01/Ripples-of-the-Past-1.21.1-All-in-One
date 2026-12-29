@@ -89,8 +89,6 @@
   "effect.rotp_t.infinite_spin": "无限回转",
   "death.attack.infinite_spin": "%1$s 被无限回转吞噬了",
   "death.attack.infinite_spin.player": "%1$s 被 %2$s 的无限回转吞噬了",
-  "key.categories.rotp_t": "牙",
-  "key.rotp_t.select_act": "牙：按住选择 ACT",
   "gui.rotp_t.act_wheel.locked": "『牙』ACT%s：未解锁",
   "rotp_t.ability.tusk_advance": "无限回转·追击连打",
   "rotp_t.ability.tusk_mounted_assault": "完美黄金回旋·连击",

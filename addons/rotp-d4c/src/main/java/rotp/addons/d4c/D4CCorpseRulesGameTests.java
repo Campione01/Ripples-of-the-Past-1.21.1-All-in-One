@@ -11,6 +11,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -98,10 +99,16 @@ public final class D4CCorpseRulesGameTests {
             try (var owner = recording(helper, "CorpseDrop", OWNER)) {
                 ServerPlayer player = owner.player;
                 Item part = D4CAddon.SAINT_CORPSE_THORAX.get();
+                double before = player.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
                 D4CCorpseEvents.absorb(player, new ItemStack(part));
                 UUID token = registry.body(part, player.getUUID()).token();
                 try {
+                    D4CCorpseService.tickPlayer(player);
+                    helper.assertTrue(player.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) == before + 0.25,
+                            "The absorbed thorax gave no resistance");
                     die(player);
+                    helper.assertTrue(player.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) == before,
+                            "Death left the thorax modifier on the former holder");
                     NeoForge.EVENT_BUS.post(new LivingDeathEvent(player, player.damageSources().generic()));
                     var drops = corpseDrops(player);
                     helper.assertTrue(drops.size() == 1 && drops.getFirst().getItem().is(part)
@@ -369,7 +376,9 @@ public final class D4CCorpseRulesGameTests {
         player.getPersistentData().put(D4CSaintCorpse.CLAIM_KEY, claim);
     }
 
+    // A death no part pays for: the last one did a moment ago.
     private static void die(ServerPlayer player) {
+        D4CDeathRescueGameTests.savedAgo(player, 0);
         player.setHealth(0.0F);
         player.die(player.damageSources().generic());
     }

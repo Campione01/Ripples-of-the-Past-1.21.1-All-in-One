@@ -90,14 +90,95 @@ public final class D4CCorpseEyeGameTests {
                                 && detailed.distanceInBlocks() == 12
                                 && detailed.target().getY() - player.getBlockY() == 3,
                         "The right eye must give the nearby holder's precise distance and height");
-                holder.player.setPos(player.getX() + 49, player.getY(), player.getZ());
-                var far = D4CCorpseGuidance.nearestPull(player);
-                helper.assertTrue(far != null && !far.detailed(), "A holder outside 48 blocks must use coarse guidance");
+                assertPullRanges(helper, player, holder.player, 72, 96, 384, 3072);
+                player.getInventory().setItem(0, ItemStack.EMPTY);
+                assertPullRanges(helper, player, holder.player, 48, 64, 256, 2048);
             } finally {
                 D4CCorpseGuidance.forget(player.getUUID());
             }
         });
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void heartAndEarsExtendThePullOnceEach(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "PullGuide", SELF);
+            try (var holder = new D4CRecordingServerPlayer(helper, "PullTarget",
+                    helper.absoluteVec(SELF.add(2, 0, 0)))) {
+                holder.player.getInventory().setItem(0, new ItemStack(D4CAddon.SAINT_CORPSE_HEAD.get()));
+                D4CCorpseEvents.scan(holder.player);
+                ItemStack bundle = new ItemStack(D4CAddon.SAINT_CORPSE_EYE_BUNDLE.get());
+                var heart = D4CAddon.SAINT_CORPSE_HEART.get();
+                helper.assertTrue(registry.allocateFromExternal(bundle, player) && registry.setLimit(heart, 2),
+                        "The fixture needs a genuine eye bundle and two distinct hearts");
+                player.getInventory().setItem(0, bundle);
+                ItemStack firstHeart = new ItemStack(heart);
+                player.setItemInHand(InteractionHand.OFF_HAND, firstHeart);
+                D4CCorpseEvents.scan(player);
+                assertPullRanges(helper, player, holder.player, 72, 96, 384, 3072);
+                player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+                assertPull(helper, player, holder.player, 49, 0, false);
+                player.setItemInHand(InteractionHand.OFF_HAND, firstHeart);
+                helper.assertTrue(D4CCorpseEvents.absorb(player, player.getOffhandItem()).isEmpty()
+                                && D4CSaintCorpse.hasAbsorbed(player, heart), "The first heart must be absorbed");
+                player.getInventory().setItem(1, new ItemStack(heart));
+                D4CCorpseEvents.scan(player);
+                helper.assertTrue(registry.activeStack(player.getInventory().getItem(1)),
+                        "The second heart must remain a genuine carried part");
+                assertPull(helper, player, holder.player, 72, 0, true);
+                assertPull(helper, player, holder.player, 73, 0, false);
+                player.getInventory().setItem(1, ItemStack.EMPTY);
+                player.getInventory().setItem(2, new ItemStack(D4CAddon.SAINT_CORPSE_EARS.get()));
+                D4CCorpseEvents.scan(player);
+                assertPullRanges(helper, player, holder.player, 96, 128, 512, 4096);
+                player.getInventory().setItem(2, ItemStack.EMPTY);
+                assertPull(helper, player, holder.player, 96, 1, false);
+            }
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = BATCH)
+    public static void wholeCorpseIncludesBothPullBonusesAndTheRightEye(GameTestHelper helper) {
+        D4CCorpseUniquenessGameTests.enforced(helper, registry -> {
+            ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "WholeGuide", SELF);
+            try (var holder = new D4CRecordingServerPlayer(helper, "WholeTarget",
+                    helper.absoluteVec(SELF.add(2, 0, 0)))) {
+                ItemStack whole = new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get());
+                var head = D4CAddon.SAINT_CORPSE_HEAD.get();
+                helper.assertTrue(registry.setLimit(head, 2) && registry.allocateFromExternal(whole, player),
+                        "The fixture needs a genuine whole corpse and space for a distant second head");
+                player.getInventory().setItem(0, whole);
+                holder.player.getInventory().setItem(0, new ItemStack(head));
+                D4CCorpseEvents.scan(player);
+                D4CCorpseEvents.scan(holder.player);
+                assertPull(helper, player, holder.player, 96, 0, true);
+                assertPull(helper, player, holder.player, 127, 0, false);
+                assertPull(helper, player, holder.player, 128, 1, false);
+            }
+        });
+        helper.succeed();
+    }
+
+    private static void assertPullRanges(GameTestHelper helper, ServerPlayer player, ServerPlayer target,
+            int eyeLimit, int firstBand, int secondBand, int thirdBand) {
+        assertPull(helper, player, target, eyeLimit, 0, true);
+        assertPull(helper, player, target, eyeLimit + 1, 0, false);
+        int[] boundaries = {firstBand, secondBand, thirdBand};
+        for (int band = 0; band < boundaries.length; band++) {
+            assertPull(helper, player, target, boundaries[band] - 1, band, false);
+            assertPull(helper, player, target, boundaries[band], band + 1, false);
+        }
+    }
+
+    private static void assertPull(GameTestHelper helper, ServerPlayer player, ServerPlayer target,
+            int distance, int band, boolean detailed) {
+        target.setPos(player.getX() + distance, player.getY(), player.getZ());
+        var pull = D4CCorpseGuidance.nearestPull(player);
+        helper.assertTrue(pull != null && pull.target().equals(target.blockPosition()) && pull.distance() == distance
+                        && pull.band() == band && pull.detailed() == detailed,
+                "Expected band " + band + " and detailed=" + detailed + " at " + distance + " blocks, got " + pull);
     }
 
     @GameTest(template = "empty", batch = BATCH)

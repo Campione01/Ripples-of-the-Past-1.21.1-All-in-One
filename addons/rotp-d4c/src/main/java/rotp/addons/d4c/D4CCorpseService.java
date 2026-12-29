@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -19,6 +18,7 @@ import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
 import rotp.core.api.stand.HitAnswerExemptions;
+import rotp.core.api.stand.StandStaminaCostFactors;
 import rotp.core.api.stand.StandStaminaModifiers;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.powersystem.PowerClass;
@@ -26,6 +26,7 @@ import rotp.core.powersystem.standpower.StandDamageContext;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
+import rotp.core.subsystems.entity_playerwrapper.ServerPlayerLivingWrapper;
 
 import rotp.addons.d4c.entity.D4CMinionEntity;
 import net.minecraft.core.BlockPos;
@@ -68,8 +69,11 @@ public final class D4CCorpseService {
     private D4CCorpseService() {}
 
     public static void tickPlayer(ServerPlayer player) {
-        boolean complete = has(player, D4CAddon.COMPLETE_SAINT_CORPSE.get());
-        tickPartEffects(player, item -> complete || has(player, item));
+        // A borrowed player's attributes are its body's. The body has its own custody tick.
+        if (player instanceof ServerPlayerLivingWrapper) return;
+        Set<Item> parts = D4CCorpseAttributes.parts(player);
+        D4CCorpseAttributes.apply(player, parts);
+        if (parts.contains(D4CAddon.SAINT_CORPSE_EARS.get())) D4CCorpseMalice.tick(player);
         // 1.16 af.ab: Love Train grants Night Vision too; the owned-corpse
         // check keeps it through the expiry tick until the corpse returns
         boolean loveTrainSight = player.hasEffect(D4CAddon.LOVE_TRAIN)
@@ -94,61 +98,26 @@ public final class D4CCorpseService {
                     D4CPhase2BService.MSG_LOVE_TRAIN_EXPIRE_RETURN_CORPSE);
         }
         releaseUnheld(player, false);
-        markCorpse(player);
+        markCorpse(player, !parts.isEmpty());
     }
 
     static void tickCompanion(LivingEntity companion) {
         // One custody lookup covers the carried and absorbed parts, including wrapped parts.
-        refreshCompanion(companion, D4CNpcCustody.passiveParts(companion), true);
+        refreshCompanion(companion, D4CNpcCustody.passiveParts(companion));
     }
 
     static void refreshCompanion(LivingEntity companion, Set<Item> parts) {
-        // During a reversible commit refresh only the modifiers. The ordinary tick owns irreversible cures.
-        refreshCompanion(companion, parts, false);
-    }
-
-    private static void refreshCompanion(LivingEntity companion, Set<Item> parts, boolean cleanse) {
-        if (!parts.isEmpty()) {
-            tickPartEffects(companion, parts::contains, cleanse);
-        }
-        // Suppression or removal may happen in the same tick as the last refresh.
+        D4CCorpseAttributes.apply(companion, parts);
+        // Old saves can still carry the potions the parts used to give.
         releaseUnheld(companion, parts.isEmpty());
     }
 
-    private static void tickPartEffects(LivingEntity holder, Predicate<Item> holds) {
-        tickPartEffects(holder, holds, true);
-    }
-
-    private static void tickPartEffects(LivingEntity holder, Predicate<Item> holds, boolean cleanse) {
-        if (holds.test(D4CAddon.SAINT_CORPSE_HEART.get())) {
-            refresh(holder, MobEffects.REGENERATION, 2);
-            if (cleanse) {
-                holder.removeEffect(MobEffects.POISON);
-                holder.removeEffect(MobEffects.WITHER);
-            }
+    static boolean holdsPart(LivingEntity holder, Item part) {
+        if (holder instanceof ServerPlayerLivingWrapper) return false;
+        if (holder instanceof Player) {
+            return D4CSaintCorpse.hasPart(holder, D4CSaintCorpse.id(part));
         }
-        if (holds.test(D4CAddon.SAINT_CORPSE_RIGHT_ARM.get())) {
-            refresh(holder, MobEffects.DAMAGE_BOOST, 1);
-        }
-        if (holds.test(D4CAddon.SAINT_CORPSE_EARS.get())) {
-            // 1.16 ao: Water Breathing + Dolphin's Grace
-            refresh(holder, MobEffects.WATER_BREATHING, 0);
-            refresh(holder, MobEffects.DOLPHINS_GRACE, 0);
-        }
-        if (holds.test(D4CAddon.SAINT_CORPSE_LEGS.get())) {
-            refresh(holder, MobEffects.MOVEMENT_SPEED, 1);
-            refresh(holder, MobEffects.JUMP, 1);
-        }
-        if (holds.test(D4CAddon.SAINT_CORPSE_THORAX.get())) {
-            refresh(holder, MobEffects.DAMAGE_RESISTANCE, 1);
-        }
-        if (holds.test(D4CAddon.SAINT_CORPSE_HEAD.get())) {
-            if (holder instanceof Player) {
-                refresh(holder, MobEffects.SATURATION, 0);
-            }
-            refresh(holder, MobEffects.DIG_SPEED, 1);
-            refresh(holder, MobEffects.FIRE_RESISTANCE, 0);
-        }
+        return D4CNpcCustody.hasPassive(holder, part);
     }
 
     private static void tickLoveTrain(ServerPlayer player) {
@@ -571,20 +540,6 @@ public final class D4CCorpseService {
         }
 
         LivingEntity attacker = resolveAttacker(event.getSource());
-        if (attacker != null
-                && (has(attacker, D4CAddon.SAINT_CORPSE_LEFT_ARM.get())
-                        || has(
-                                attacker,
-                                D4CAddon.COMPLETE_SAINT_CORPSE.get()))
-                && attacker.getRandom().nextFloat() < 0.1F) {
-            // a killing blow is Float.MAX_VALUE: half as much again is Infinity, and the armour step turns
-            // that into NaN health
-            float boosted = event.getAmount() * 1.5F;
-            if (Float.isFinite(boosted)) {
-                event.setAmount(boosted);
-            }
-        }
-
         if (target.hasEffect(D4CAddon.LOVE_TRAIN)) {
             if (HitAnswerExemptions.isExempt(target, event.getSource())) {
                 return;
@@ -651,11 +606,6 @@ public final class D4CCorpseService {
         return redirected;
     }
 
-    public static boolean hasLegs(LivingEntity entity) {
-        return has(entity, D4CAddon.SAINT_CORPSE_LEGS.get())
-                || has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get());
-    }
-
     public static boolean hasHeartOrComplete(LivingEntity entity) {
         return has(entity, D4CAddon.SAINT_CORPSE_HEART.get())
                 || has(entity, D4CAddon.COMPLETE_SAINT_CORPSE.get());
@@ -695,6 +645,9 @@ public final class D4CCorpseService {
         StandStaminaModifiers.registerTickGain(
                 D4CAddon.id("saint_corpse_stamina"),
                 power -> staminaRegenerationMultiplier(power.getUser()));
+        StandStaminaCostFactors.register(D4CAddon.id("corpse/head_stamina"),
+                (ability, power, base, ticking) -> power.getUser() != null
+                        && holdsPart(power.getUser(), D4CAddon.SAINT_CORPSE_HEAD.get()) ? 0.8F : 1.0F);
     }
 
     private static int componentCount(LivingEntity entity) {
@@ -787,10 +740,7 @@ public final class D4CCorpseService {
         }
     }
 
-    // A long ambient instance renewed only near its end: a 40-tick instance renewed every tick sent one packet per effect
-    // per tick and kept Regeneration's 12-tick heal from ever landing. An equal or stronger instance is left alone; a
-    // weaker one waits underneath ours as vanilla's hidden effect. Ours has no HUD icon: the corpse shows one of its own
-    // (markCorpse), and its tooltip in the inventory names these.
+    // Love Train renews its ambient effects only near expiry. Preserve any weaker instance underneath.
     static void refresh(
             LivingEntity entity,
             net.minecraft.core.Holder<
@@ -871,9 +821,9 @@ public final class D4CCorpseService {
 
     // One HUD icon for everything the corpse's parts grant (owner's call, 2026-12-03, G6-D10): it stays while any part
     // effect does, and goes with the last one. It changes nothing but what the HUD shows.
-    private static void markCorpse(ServerPlayer player) {
+    private static void markCorpse(ServerPlayer player, boolean hasParts) {
         CompoundTag data = player.getPersistentData();
-        boolean held = data.contains(PART_EFFECTS) || data.getBoolean(EYES_NIGHT_VISION);
+        boolean held = hasParts || data.contains(PART_EFFECTS) || data.getBoolean(EYES_NIGHT_VISION);
         MobEffectInstance mark = player.getEffect(D4CAddon.SAINTS_CORPSE);
         if (held) {
             if (mark == null || (!mark.isInfiniteDuration()

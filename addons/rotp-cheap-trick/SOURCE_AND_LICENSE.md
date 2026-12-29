@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-cheap-trick`, mod id `cheaptrickaddon`, version `1.0.0-port.2`.
+- Module: `rotp-cheap-trick`, mod id `cheaptrickaddon`, version `1.0.0-port.3`.
 - Original 1.16.5 add-on: `Rotp-廉价把戏-1.16.5-1.0.0.jar` (Cheap Trick Addon (Ripples of the Past), mod id `cheaptrickaddon`), by Gocimenya; declared license: GNU GPL v3.0; SHA-256 `744862A88BAD3399E5A8006B15B2FE510B69242FCC54558AB33611C962F3721A`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-21 to 2026-12-27); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-21 to 2026-12-28); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -42,9 +42,9 @@ translations of all of it, with the Stand name 『廉价把戏』 / 『便宜把
   server-side grant veto and carrier record enforce the curse's one-holder
   rule. An equipped different Stand stays in the slot if coexistence is allowed.
 - The core now takes Stand color and story part from skin metadata.
-  `stand_skins/cheap_trick/skin.json` supplies donor color `#6E5A7A` and Part 4.
-  The donor icon also serves as the core skin icon. Both original textures
-  remain at their donor paths.
+  `stand_skins/cheap_trick_original/skin.json` supplies donor color `#6E5A7A`
+  and Part 4. The donor icon also serves as the icon of that look. Both original
+  textures remain at their donor paths.
 - Forge config becomes a NeoForge COMMON spec under
   `cheaptrickaddon-common.toml`. Sections, keys, defaults and numeric ranges
   are kept. The MobCategory list accepts current enum names and an intentionally
@@ -75,8 +75,8 @@ translations of all of it, with the Stand name 『廉价把戏』 / 『便宜把
   Phrases, whispers, chat lines and command replies are sent as translatable
   components, so every client reads them in its own language.
 - The old Forge channel becomes a NeoForge clientbound play payload with the
-  same `cheaptrickaddon:main` ID and presence-bit/UUID encoding. The common
-  packet-state holder tracks the current carrier UUID. The port rebuilds
+  same `cheaptrickaddon:main` ID and presence-bit/UUID encoding, followed by the
+  look the carrier picked. The common packet-state holder tracks both. The port rebuilds
   the donor's CheapTrickLayer and CheapTrickModel to draw the model on the
   carrier's back for both default (wide) and slim players. The baked model
   keeps the original geometry, 64×64 UVs and head sway. The layer preserves
@@ -84,13 +84,28 @@ translations of all of it, with the Stand name 『廉价把戏』 / 『便宜把
   chest-armor offset and scale. The port adds a logout hook that clears
   the cached carrier.
 
+### The new model (R776)
+
+The default skin is a new model by Gocimenya, the author of the add-on, who sent
+it on 2026-12-28 as `cheap trick.bbmodel` (SHA-256
+`28021d8d70a4e4579d5f226de619c842fd421002b9aabe0b02f6642b06b7083c`): 15 bones,
+24 cubes and one 64x64 picture. `migration/author-model-r776/install_author_model.py`
+writes the geometry with every cube as sent and the picture byte for byte. The
+file holds no motion: the pose on the carrier's back is this port's, with the
+donor's sway of the head. The skin's icon is the EchoesTeam's, below.
+
+The 1.16.5 donor's model stays as the look "Cheap Trick (Original)",
+`stand_skins/cheap_trick_original`: `CheapTrickLayer` draws it with the donor's
+`CheapTrickModel`, texture, place and size.
+
 ### The EchoesTeam 1.21.1 model (R775 PFB-8)
 
-The default skin is the Cheap Trick of `RipplesofthePast-EchoesACT-1.21.1-1.0.0.jar`
+The look `stand_skins/cheap_trick_echoes`, the default skin of R775, is the
+Cheap Trick of `RipplesofthePast-EchoesACT-1.21.1-1.0.0.jar`
 by the EchoesTeam (the skin's own credit: "Eces - model, texture & code"):
 its model, texture, idle clip and Stand icon, read as data and installed by
 `migration/author-1211-skin/install_author_skin.py`, which records every input
 and output. The posing dummy the author hid in his renderer is left out, and
 the skin credits Eces. `CheapTrickLayer` draws the skin's model where the
-author placed it, on the carrier's back, and plays its idle; a skin without a
-model falls back to the 1.16 donor's model above. The mechanics are unchanged.
+author placed it, on the carrier's back, and plays its idle. The mechanics are
+unchanged.

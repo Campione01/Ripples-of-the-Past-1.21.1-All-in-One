@@ -2,6 +2,7 @@ package rotp.addons.d4c.network;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.function.Consumer;
 
 import javax.annotation.Nullable;
@@ -17,6 +18,7 @@ import rotp.addons.d4c.client.D4CCorpsePartsClient;
 import rotp.addons.d4c.client.D4CCustodyClient;
 import rotp.addons.d4c.client.D4CMummificationClient;
 import rotp.addons.d4c.travel.D4CDimensionTravelService;
+import rotp.core.subsystems.entityglow.EntityGlowChannel;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -72,11 +74,10 @@ public final class D4CPayloads {
                 SelectDimensionPayload.TYPE,
                 SelectDimensionPayload.STREAM_CODEC,
                 D4CPayloads::handleSelection);
-        // Older servers may still send this optional packet.
         registrar.playToClient(
                 SaintCorpseXrayGlowPayload.TYPE,
                 SaintCorpseXrayGlowPayload.STREAM_CODEC,
-                (payload, context) -> {});
+                D4CPayloads::handleMalice);
         registrar.playToClient(
                 DevilPalmMarkerPayload.TYPE,
                 DevilPalmMarkerPayload.STREAM_CODEC,
@@ -108,6 +109,8 @@ public final class D4CPayloads {
                 AbsorbedCorpsePartsPayload.TYPE,
                 AbsorbedCorpsePartsPayload.STREAM_CODEC,
                 D4CPayloads::handleAbsorbedCorpseParts);
+        registrar.playToClient(ReleasedStandPayload.TYPE, ReleasedStandPayload.STREAM_CODEC,
+                (payload, context) -> context.player().displayClientMessage(payload.message(true), true));
         registrar.playToServer(OpenCorpsePanelRequestPayload.TYPE, OpenCorpsePanelRequestPayload.STREAM_CODEC,
                 (payload, context) -> {
                     if (context.player() instanceof ServerPlayer player) {
@@ -155,6 +158,15 @@ public final class D4CPayloads {
             registrar.playToServer(CorpseLightUsePayload.TYPE, CorpseLightUsePayload.STREAM_CODEC, (payload, context) -> {
                 if (context.player() instanceof ServerPlayer player) D4CCorpseLight.trigger(player);
             });
+        }
+    }
+
+    private static void handleMalice(SaintCorpseXrayGlowPayload payload, IPayloadContext context) {
+        var level = context.player().level();
+        if (!level.isClientSide() || !payload.glowing()) return;
+        // The glow channel includes the tick of receipt and the last tick in its duration.
+        for (int id : payload.entityIds()) {
+            EntityGlowChannel.SENSED_THREAT.apply(level.getEntity(id), OptionalInt.empty(), 2 * 20 - 1);
         }
     }
 

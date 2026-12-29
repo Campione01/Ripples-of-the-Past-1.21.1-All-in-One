@@ -2,9 +2,9 @@
 
 ## Public release
 
-- Module: `rotp-lonesome-me`, mod id `rotp_lonesomeme`, version `1.0-port.3`.
+- Module: `rotp-lonesome-me`, mod id `rotp_lonesomeme`, version `1.0-port.4`.
 - Original 1.16.5 add-on: `RotP-OhLonesomeMe-1.0.jar` (Oh! Lonesome Me (RotP addon), mod id `rotp_lonesomeme`); author not stated in the original release; declared license: GNU GPL v3.0; SHA-256 `728105BC8A45EF02718FD0B082B6BC545438E2BA466AAF0710A4C9D04A0BB31F`.
-- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-27); it is a modified version of the original add-on, not the original.
+- This module was ported to NeoForge 1.21.1 and modified by Campione01 (port work dated 2026-11-19 to 2026-12-28); it is a modified version of the original add-on, not the original.
 - License of this module: GPL-3.0-only (see `LICENSE`).
 - The port record below is the one kept with the port; local file-system paths in it were reduced to file names, and links into the private port workspace to their titles.
 
@@ -33,6 +33,8 @@ Russian lang values, and its seven PNGs byte for byte. Simplified and Traditiona
 - Body Travel refuses an occupied or unloaded destination instead of moving into it, and on an abnormal end
   leaves the user at a safe position instead of snapping to the destination; gravity and physics are restored
   exactly once.
+- Body Travel follows a slack rope along its curve, where the donor flew straight to the hook; meanwhile the rope is
+  drawn where the body still has to go.
 - Ownership is kept by UUID (owner pointer `rotp_lonesomeme.active_rope`) instead of an area search on the server.
 - Bind stop no longer removes a short IMMOBILIZE it may not own; its own 3-tick refresh runs out.
 

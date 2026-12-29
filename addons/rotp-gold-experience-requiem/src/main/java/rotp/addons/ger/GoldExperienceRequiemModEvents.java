@@ -3,6 +3,7 @@ package rotp.addons.ger;
 import rotp.core.api.control.CreeperFuseSuppressionProviders;
 import rotp.core.api.damage.DefencePiercing;
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.entity.LivingRevivalBlockers;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.stand.ManualControlBlocker;
 import rotp.core.api.stand.ManualControlBlockers;
@@ -43,6 +44,9 @@ public final class GoldExperienceRequiemModEvents {
         AbilityRefusals.register(
                 GoldExperienceRequiemAddon.id("disabler"),
                 GoldExperienceRequiemGameEvents::refuseWhileDisabled);
+        LivingRevivalBlockers.register(
+                GoldExperienceRequiemAddon.id("death_loop"),
+                GoldExperienceRequiemGameEvents::loopRefusesRescue);
         ResourceLocation evolution = GoldExperienceRequiemAddon.id("evolution");
         Component evolving = ConditionCheck.message("ger_evolving");
         AbilityRefusals.register(evolution, (ability, power, user) ->

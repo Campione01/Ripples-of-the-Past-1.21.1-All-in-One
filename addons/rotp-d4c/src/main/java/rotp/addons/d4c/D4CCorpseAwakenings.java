@@ -10,6 +10,8 @@ import javax.annotation.Nullable;
 
 import com.mojang.logging.LogUtils;
 
+import rotp.addons.d4c.network.D4CPayloads;
+import rotp.addons.d4c.network.ReleasedStandPayload;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.init.ModParticles;
 import rotp.core.mechanics.standdisc.StandWrittenOnDisc;
@@ -32,6 +34,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * Stands awakened by the Saint's Corpse in a Standless player or companion. The left arm with the Spin power gives
@@ -181,10 +184,32 @@ public final class D4CCorpseAwakenings {
         var disc = new StandWrittenOnDisc(sealed.get());
         registry.sealed(eyes, disc, level);
         eyes.set(D4CSaintCorpse.SEALED_STAND.get(), disc);
+        sealEffects(level, from, 1.2F);
+        return true;
+    }
+
+    private static void sealEffects(ServerLevel level, LivingEntity from, float volume) {
         level.sendParticles(D4CAddon.GOLD_LIGHT.get(), from.getX(), from.getY(0.6D), from.getZ(),
                 40, 0.4D, 0.8D, 0.4D, 0.05D);
         level.playSound(null, from.getX(), from.getY(), from.getZ(), SoundEvents.SOUL_ESCAPE.value(),
-                SoundSource.PLAYERS, 1.2F, 0.6F);
+                SoundSource.PLAYERS, volume, 0.6F);
+    }
+
+    static void released(ServerPlayer player, LivingEntity holder, @Nullable StandInstance stand) {
+        sealEffects(player.serverLevel(), holder, 0.6F);
+        if (stand != null && D4CPayloads.canReceive(player, ReleasedStandPayload.TYPE)) {
+            PacketDistributor.sendToPlayer(player, new ReleasedStandPayload(StandInstance.NetworkData.wrap(stand)));
+        }
+    }
+
+    // Custody and space in the body have already been checked. A failed grant keeps the seal intact.
+    static boolean acceptSeal(ServerPlayer player, LivingEntity holder, ItemStack eye) {
+        StandInstance stand = sealedIn(eye);
+        if (stand != null && !hasStand(holder)) {
+            return holder == player ? grant(player, stand, D4CSaintCorpse.id(eye.getItem()))
+                    : D4CCompanionAwakening.grantSealed(holder, eye, stand);
+        }
+        released(player, holder, stand);
         return true;
     }
 

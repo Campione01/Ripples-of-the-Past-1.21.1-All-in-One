@@ -5,15 +5,19 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 import com.cheaptrick.addon.CheapTrickAddon;
 import com.cheaptrick.addon.config.CheapTrickConfig;
 import com.cheaptrick.addon.data.CheapTrickData;
+import com.cheaptrick.addon.net.CheapTrickNetwork.CarrierPacket;
+import com.cheaptrick.addon.net.CheapTrickNetwork.LookPacket;
 import com.cheaptrick.addon.util.CheapTrickDamage;
 import com.mojang.authlib.GameProfile;
 
+import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
@@ -23,7 +27,10 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.TestFunction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -65,6 +72,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 @PrefixGameTestTemplate(false)
 public final class CheapTrickGameTests {
     private static final ResourceLocation DISPEL = CheapTrickAddon.id("gametest_dispel");
+    private static final Optional<ResourceLocation> ORIGINAL_LOOK = Optional.of(CheapTrickAddon.id("cheap_trick_original"));
 
     private CheapTrickGameTests() {}
 
@@ -148,6 +156,64 @@ public final class CheapTrickGameTests {
                             && reloaded.getGraceUntil() == deadline,
                     "Logging back in right after a transfer lost the protection from the next one: "
                             + returning.getData(CheapTrickAddon.RIDER) + " instead of " + deadline);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_look")
+    public static void theCarriersLookIsKeptSavedAndSentToEverybody(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            GameProfile profile = profile("CTLookCarrier");
+            ServerPlayer carrier = scene.player(profile, 0);
+            ServerPlayer watcher = scene.player(profile("CTLookWatcher"), 4);
+            CheapTrickManager.assign(scene.server, carrier);
+            scene.sentCarriers(carrier);
+            scene.sentCarriers(watcher);
+
+            CarrierPacket worn = new CarrierPacket(carrier.getUUID(), ORIGINAL_LOOK);
+            scene.askLook(carrier, ORIGINAL_LOOK);
+            helper.assertTrue(scene.data.getLook().equals(ORIGINAL_LOOK), "The carrier's look was not kept");
+            helper.assertTrue(scene.sentCarriers(carrier).equals(List.of(worn)) && scene.sentCarriers(watcher).equals(List.of(worn)),
+                    "The carrier's look was not sent once to everybody");
+            scene.askLook(carrier, ORIGINAL_LOOK);
+            helper.assertTrue(scene.sentCarriers(watcher).isEmpty(), "The look that is worn already was sent again");
+            helper.assertTrue(CheapTrickData.load(scene.data.save(new CompoundTag(), scene.level.registryAccess()),
+                    scene.level.registryAccess()).getLook().equals(ORIGINAL_LOOK), "The carrier's look was not saved");
+
+            scene.disconnect(carrier);
+            ServerPlayer returning = scene.player(profile, 0);
+            helper.assertTrue(scene.sentCarriers(returning).contains(worn), "Whoever logs in is not told the carrier's look");
+            scene.askLook(returning, Optional.empty());
+            helper.assertTrue(scene.data.getLook().isEmpty()
+                            && scene.sentCarriers(watcher).equals(List.of(new CarrierPacket(returning.getUUID(), Optional.empty()))),
+                    "The carrier cannot go back to the default look");
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", templateNamespace = CheapTrickAddon.MOD_ID, batch = "cheaptrick_look_owner")
+    public static void onlyTheCarrierPicksTheLookAndANewCarrierBeginsWithoutIt(GameTestHelper helper) {
+        try (Scene scene = new Scene(helper)) {
+            ServerPlayer carrier = scene.player(profile("CTLookOld"), 0);
+            ServerPlayer observer = scene.player(profile("CTLookNew"), -4);
+            scene.askLook(observer, ORIGINAL_LOOK);
+            helper.assertTrue(scene.data.getLook().isEmpty(), "A look was kept while nobody carries Cheap Trick");
+            scene.seedCarrier(carrier);
+            scene.sentCarriers(carrier);
+            scene.askLook(observer, ORIGINAL_LOOK);
+            helper.assertTrue(scene.data.getLook().isEmpty() && scene.sentCarriers(carrier).isEmpty(),
+                    "Somebody who does not carry Cheap Trick changed its look");
+
+            scene.askLook(carrier, ORIGINAL_LOOK);
+            helper.assertTrue(scene.data.getLook().equals(ORIGINAL_LOOK), "setup: the carrier's look was not kept");
+            scene.sentCarriers(observer);
+            observer.lookAt(EntityAnchorArgument.Anchor.EYES, scene.back());
+            ServerEvents.checkGaze(scene.server, carrier);
+            helper.assertTrue(scene.data.isCarrier(observer.getUUID()) && scene.data.getLook().isEmpty()
+                            && scene.sentCarriers(observer).equals(List.of(new CarrierPacket(observer.getUUID(), Optional.empty()))),
+                    "The old carrier's look went over to the new one");
+            scene.askLook(carrier, ORIGINAL_LOOK);
+            helper.assertTrue(scene.data.getLook().isEmpty(), "A late request of the old carrier changed the new one's look");
         }
         helper.succeed();
     }
@@ -528,6 +594,28 @@ public final class CheapTrickGameTests {
             CheapTrickManager.reconcilePlayer(server, player);
             helper.assertTrue(!PowerClass.STAND.attachGet(player).hasPower() && CheapTrickManager.isCarrier(player),
                     "Could not restore the seeded carrier's Cheap Trick attachment");
+        }
+
+        /** The request as the player's client sends it, through its codec and the registered handler. */
+        void askLook(ServerPlayer player, Optional<ResourceLocation> look) {
+            FriendlyByteBuf wire = new FriendlyByteBuf(Unpooled.buffer());
+            LookPacket.CODEC.encode(wire, new LookPacket(look));
+            NetworkRegistry.handleModdedPayload(player.connection, new ServerboundCustomPayloadPacket(LookPacket.CODEC.decode(wire)));
+        }
+
+        /** What the player's client was told of the carrier since the last call, read back through the codec. */
+        List<CarrierPacket> sentCarriers(ServerPlayer player) {
+            EmbeddedChannel channel = channels.get(player);
+            channel.runPendingTasks();
+            List<CarrierPacket> told = new ArrayList<>();
+            for (Object sent = channel.readOutbound(); sent != null; sent = channel.readOutbound()) {
+                if (sent instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof CarrierPacket packet) {
+                    FriendlyByteBuf wire = new FriendlyByteBuf(Unpooled.buffer());
+                    CarrierPacket.CODEC.encode(wire, packet);
+                    told.add(CarrierPacket.CODEC.decode(wire));
+                }
+            }
+            return told;
         }
 
         void run(ServerPlayer player, String command) {

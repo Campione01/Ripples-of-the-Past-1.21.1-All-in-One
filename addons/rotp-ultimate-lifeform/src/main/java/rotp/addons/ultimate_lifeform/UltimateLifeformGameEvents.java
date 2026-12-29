@@ -651,7 +651,7 @@ public final class UltimateLifeformGameEvents {
         });
     }
 
-    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
         LivingEntity user = event.getEntity();
         UltimateLifeformData data = data(user);

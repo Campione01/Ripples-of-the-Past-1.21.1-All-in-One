@@ -78,8 +78,10 @@ public final class BodyFooting {
 
     /** Whether a walking block holds this one or stands beside it, as it sees it: then it does not hang in empty air. Server side. */
     public static boolean isBeside(Entity entity) {
+        List<WalkingBody> bodies = Walkers.in(entity.level());
+        if (bodies.isEmpty()) return false;
         AABB box = entity.getBoundingBox();
-        return Walkers.in(entity.level()).stream()
+        return bodies.stream()
                 .anyMatch(body -> body.being != entity && body.holdsOthersUp() && body.touchedLately(box, AROUND));
     }
 

@@ -43,7 +43,9 @@ public final class Walkers {
     /** What this entity is to those around it while it walks about as a block other than a portal, else null. */
     @Nullable
     public static WalkingBody bodyOf(Entity entity) {
-        for (WalkingBody body : in(entity.level())) {
+        var bodies = in(entity.level());
+        if (bodies.isEmpty()) return null;
+        for (WalkingBody body : bodies) {
             if (body.being == entity) return body;
         }
         return null;
@@ -67,7 +69,9 @@ public final class Walkers {
     /** The settled block out of which this entity sees, reaches and shoots: its own, or that of the being that has sent it. Else null. */
     @Nullable
     public static WalkingBody settledAround(Entity entity) {
-        for (WalkingBody body : in(entity.level())) {
+        var bodies = in(entity.level());
+        if (bodies.isEmpty()) return null;
+        for (WalkingBody body : bodies) {
             if (body.settled() != null && (body.being == entity || BodyTouch.isSentBy(body.being, entity))) return body;
         }
         return null;

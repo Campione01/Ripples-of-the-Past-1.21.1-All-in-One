@@ -30,6 +30,7 @@ public final class D4CConfig {
     public static final ModConfigSpec.IntValue CORPSE_ABSORB_TICKS;
     public static final ModConfigSpec.BooleanValue EROSION_OVERRIDES_KEEP_INVENTORY;
     public static final ModConfigSpec.BooleanValue THE_WORLD_OVER_HEAVEN_DROPS_PARTS;
+    public static final ModConfigSpec.IntValue CORPSE_RESCUE_COOLDOWN_TICKS;
     public static final ModConfigSpec.IntValue CORPSE_EXTRACT_HOLD_TICKS;
     public static final ModConfigSpec.DoubleValue CORPSE_EXTRACT_RANGE;
     public static final ModConfigSpec.DoubleValue CORPSE_EXTRACT_DAMAGE;
@@ -110,6 +111,10 @@ public final class D4CConfig {
                         + "have them after the respawn. A hardcore world always drops them.")
                 .translation("rotp_d4c.configuration.saintCorpseTheWorldOverHeavenDropsParts")
                 .define("theWorldOverHeavenDropsParts", false);
+        CORPSE_RESCUE_COOLDOWN_TICKS = builder
+                .comment("Whoever has a corpse part drops one instead of dying: ticks until that can save them again.")
+                .translation("rotp_d4c.configuration.saintCorpseRescueCooldownTicks")
+                .defineInRange("rescueCooldownTicks", 30000, 0, 720000);
         CORPSE_EXTRACT_HOLD_TICKS = builder
                 .comment("D4C's corpse_extract: ticks the button is held before one part is pulled out.")
                 .translation("rotp_d4c.configuration.saintCorpseExtractHoldTicks")
@@ -119,7 +124,7 @@ public final class D4CConfig {
                 .translation("rotp_d4c.configuration.saintCorpseExtractRange")
                 .defineInRange("extractRange", 4.0D, 1.0D, 16.0D);
         CORPSE_EXTRACT_DAMAGE = builder
-                .comment("D4C's corpse_extract: magic damage dealt to the player a part is pulled from.")
+                .comment("D4C's corpse_extract: magic damage dealt to the body a part is pulled from.")
                 .translation("rotp_d4c.configuration.saintCorpseExtractDamage")
                 .defineInRange("extractDamage", 4.0D, 0.0D, 100.0D);
         CORPSE_EXTRACT_COOLDOWN_TICKS = builder
@@ -174,7 +179,7 @@ public final class D4CConfig {
                 .comment("Guarantee the unissued Left Arm on the last unbrushed suspicious block of a Devil's Palm.")
                 .define("devilPalmLeftArmPity", true);
         CORPSE_CHEST_PART_CHANCE = builder
-                .comment("Chance of a corpse part in a dungeon or village weaponsmith chest, before corpse attraction.")
+                .comment("Chance of a corpse part in a chest of the structures that hold one, before corpse attraction.")
                 .translation("rotp_d4c.configuration.saintCorpseChestPartChance")
                 .defineInRange("chestPartChance", 0.09D, 0.0D, 1.0D);
         builder.pop();
@@ -305,6 +310,10 @@ public final class D4CConfig {
 
     static boolean theWorldOverHeavenDropsParts() {
         return get(THE_WORLD_OVER_HEAVEN_DROPS_PARTS, false);
+    }
+
+    static int rescueCooldownTicks() {
+        return get(CORPSE_RESCUE_COOLDOWN_TICKS, 30000);
     }
 
     public static int extractHoldTicks() {

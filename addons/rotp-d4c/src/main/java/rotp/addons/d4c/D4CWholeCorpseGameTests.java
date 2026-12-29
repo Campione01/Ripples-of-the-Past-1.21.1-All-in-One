@@ -4,6 +4,7 @@ import static rotp.addons.d4c.D4CCorpseUniquenessGameTests.enforced;
 
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -15,6 +16,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -28,6 +30,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DispenserBlock;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
@@ -46,6 +49,7 @@ import rotp.core.api.stand.StandNullificationEvent;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.Status;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
+import rotp.core.api.stand.StandSlots;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft.StolenRef;
 import rotp.core.init.ModItems;
@@ -55,9 +59,10 @@ import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 
 /**
- * The owner's rule for a Stand user with the whole corpse (R775): the blow that would kill them costs one part, by chance,
- * and has not been; with nine the next one kills. With all ten their Stand is neither nullified nor taken. The spine's own
- * rescue comes first and costs no part, so the tests spend it before.
+ * The whole corpse saves a body with or without a Stand at the cost of one part. The next blow, within the cooldown, kills.
+ * The World Over Heaven is exempt. A Stand user with all ten also keeps their Stand against theft and nullification.
+ * The spine's own rescue comes first and costs no part, so the tests spend it before. Fewer parts and the cooldown:
+ * {@link D4CDeathRescueGameTests}.
  */
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -101,6 +106,99 @@ public final class D4CWholeCorpseGameTests {
             }
         });
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "d4c_whole_corpse_standless_player")
+    public static void aPlayerWithoutAStandSurvivesOneBlow(GameTestHelper helper) {
+        enforced(helper, registry -> {
+            ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-no-stand", HOLDER);
+            try {
+                carryAndSpendTheSpine(helper, registry, player);
+                twoBlowsWithoutAStand(helper, registry, player);
+            }
+            finally {
+                clear(player);
+            }
+        });
+        helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "d4c_whole_corpse_standless_husk")
+    public static void aHuskWithoutAStandSurvivesOneBlow(GameTestHelper helper) {
+        enforced(helper, registry -> {
+            var giver = D4CCorpseTestPlayers.silent(helper, "d4c-husk-giver", new Vec3(4.5D, 2.0D, 1.5D));
+            var husk = helper.spawnWithNoFreeWill(EntityType.HUSK, HOLDER);
+            try {
+                ItemStack corpse = issued(helper, registry, giver);
+                registry.moveOriginal(registry.completeEntry(), husk, corpse);
+                husk.setItemInHand(InteractionHand.MAIN_HAND, corpse);
+                helper.assertTrue(D4CNpcCustody.absorb(husk, husk.getMainHandItem()) && D4CSaintCorpse.absorbedAll(husk)
+                                && D4CNpcCustody.countParts(husk) == 10, "setup: the husk did not take in all ten parts");
+                twoBlowsWithoutAStand(helper, registry, husk);
+            }
+            finally {
+                clear(husk);
+                husk.discard();
+            }
+        });
+        helper.succeed();
+    }
+
+    private static void twoBlowsWithoutAStand(GameTestHelper helper, D4CCorpseRegistry registry, LivingEntity body) {
+        body.setHealth(7.0F);
+        helper.assertTrue(!StandSlots.holdsAnyStand(body) && !SaintCorpseHolders.isStandUserWithAll(body),
+                "a body without a Stand counted as a Stand user");
+        strike(body, body.damageSources().generic());
+        helper.assertTrue(body.isAlive() && body.getHealth() == 7.0F && !StandSlots.holdsAnyStand(body),
+                "the first blow left the Standless holder with " + body.getHealth() + " health");
+        oneFell(helper, registry, body);
+        strike(body, body.damageSources().generic());
+        helper.assertTrue(body.isDeadOrDying(), "nine parts still saved the Standless holder");
+    }
+
+    @GameTest(template = "empty", batch = "d4c_whole_corpse_over_heaven")
+    public static void aUserOfTheWorldOverHeavenDiesAndKeepsTheWholeCorpse(GameTestHelper helper) {
+        enforced(helper, registry -> {
+            ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-whole-twoh", HOLDER);
+            var keep = player.level().getGameRules().getRule(GameRules.RULE_KEEPINVENTORY);
+            boolean before = keep.get();
+            try {
+                keep.set(false, player.server);
+                // The saved Stand retains its id even when the optional add-on is absent from this server.
+                CompoundTag saved = new CompoundTag();
+                saved.putString("stand_type", D4CCompanionAwakening.TWOH.toString());
+                var stand = StandInstance.CODEC.parse(NbtOps.INSTANCE, saved).getOrThrow();
+                PowerClass.STAND.attachGet(player).setStandInstance(Optional.of(stand));
+                carryAndSpendTheSpine(helper, registry, player);
+                helper.assertTrue(D4CWholeCorpse.holdsTheWorldOverHeaven(player) && !player.server.isHardcore()
+                                && !D4CConfig.theWorldOverHeavenDropsParts(), "setup: the retention rule does not apply");
+                var token = registry.completeEntry().token();
+                strike(player, player.damageSources().generic());
+                var kept = D4CCorpseEvents.corpseReturns(player);
+                helper.assertTrue(player.isDeadOrDying() && fallen(player).isEmpty() && kept.size() == 1
+                                && kept.getFirst().is(D4CAddon.COMPLETE_SAINT_CORPSE.get())
+                                && token.equals(kept.getFirst().get(D4CSaintCorpse.TOKEN.get()))
+                                && registry.activeStack(kept.getFirst()) && registry.completeEntry().holderKind() == HolderKind.PLAYER
+                                && player.getUUID().equals(registry.completeEntry().holder()),
+                        "The World Over Heaven: dead " + player.isDeadOrDying() + ", kept " + kept + ", fallen " + fallen(player));
+            }
+            finally {
+                keep.set(before, player.server);
+                clear(player);
+            }
+        });
+        helper.succeed();
+    }
+
+    private static void carryAndSpendTheSpine(GameTestHelper helper, D4CCorpseRegistry registry, ServerPlayer player) {
+        ItemStack corpse = issued(helper, registry, player);
+        player.getInventory().setItem(9, corpse);
+        // The command delivery is immediate. The first inventory scan would awaken a random Stand.
+        D4CCorpseEvents.reconcileGivenCorpse(player);
+        strike(player, player.damageSources().generic());
+        helper.assertTrue(player.isAlive() && player.getHealth() == 1.0F && fallen(player).isEmpty()
+                        && player.getInventory().getItem(9) == corpse && registry.activeStack(corpse),
+                "setup: the spine did not save the player with the finished corpse intact");
     }
 
     @GameTest(template = "empty", batch = "d4c_whole_corpse_full_bag")
@@ -149,6 +247,7 @@ public final class D4CWholeCorpseGameTests {
                 drop.playerTouch(player);
                 helper.assertTrue(drop.isRemoved() && SaintCorpseHolders.isStandUserWithAll(player)
                         && D4CCorpseEvents.corpseReturns(player).size() == 8, "the eight waiting parts did not count");
+                D4CDeathRescueGameTests.savedAgo(player, D4CConfig.rescueCooldownTicks());
                 strike(player, player.damageSources().generic());
                 helper.assertTrue(player.isAlive() && fallen(player).size() == 1
                         && !SaintCorpseHolders.isStandUserWithAll(player), "the next blow did not cost exactly one part");
@@ -546,6 +645,8 @@ public final class D4CWholeCorpseGameTests {
             player.setAbsorptionAmount(0.0F);
             player.setHealth(1.0F);
             player.invulnerableTime = 0;
+            // whoever comes from another test may have been saved a moment ago
+            D4CDeathRescueGameTests.savedAgo(player, D4CConfig.rescueCooldownTicks());
             hit.run();
             helper.assertTrue(player.isAlive() && player.getHealth() == 1.0F && fallen(player).size() == 1
                             && registry.instances(D4CAddon.COMPLETE_SAINT_CORPSE.get()).size() == 1

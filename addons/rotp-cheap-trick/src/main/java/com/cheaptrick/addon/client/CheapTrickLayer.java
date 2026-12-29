@@ -18,7 +18,6 @@ import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.player.Player;
 import rotp.core.api.client.render.BodyJoints;
 import rotp.core.client.entityanim.RotpAnimDefinition;
 import rotp.core.client.entityanim.molang.AnimMolangQuery.AnimMolangVariables;
@@ -28,15 +27,14 @@ import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
 import rotp.core.powersystem.entityaction.ActionAnimIdentifier;
-import rotp.core.powersystem.standpower.StandPower;
 
 /**
- * Cheap Trick on its host's back: the skin's model (the EchoesTeam 1.21.1 model on the default skin) in the host's body frame,
- * where its author placed it behind a player standing at the origin, with the skin's idle. A skin without a model of its
- * own falls back to the 1.16 donor's model.
+ * Cheap Trick on its host's back: the skin's model in the host's body frame, where the skin's idle places it behind a player
+ * standing at the origin. The look "Original" is the 1.16 donor's model, which is posed in code.
  */
 public final class CheapTrickLayer<T extends LivingEntity, M extends EntityModel<T>> extends RenderLayer<T, M> {
     static final ResourceLocation STAND = CheapTrickAddon.id("cheap_trick");
+    static final ResourceLocation ORIGINAL_SKIN = CheapTrickAddon.id("cheap_trick_original");
     private static final ResourceLocation TEXTURE = CheapTrickAddon.id("textures/entity/cheap_trick.png");
     private static final ActionAnimIdentifier IDLE = ActionAnimIdentifier.getOrCreate("idle", true);
     private static final float DONOR_SCALE = 0.7F;
@@ -63,8 +61,9 @@ public final class CheapTrickLayer<T extends LivingEntity, M extends EntityModel
                 || host.isInvisible() || host.isSpectator()) {
             return;
         }
-        StandSkin skin = skinOf(host);
-        SimpleEntityModel<LivingEntity> model = skin != null ? skin.getModel(STAND, CheapTrickLayer::bake) : null;
+        StandSkin skin = carriedSkin();
+        SimpleEntityModel<LivingEntity> model = skin != null && !ORIGINAL_SKIN.equals(skin.skinId)
+                ? skin.getModel(STAND, CheapTrickLayer::bake) : null;
         poseStack.pushPose();
         try {
             if (model != null) {
@@ -83,15 +82,11 @@ public final class CheapTrickLayer<T extends LivingEntity, M extends EntityModel
         }
     }
 
+    /** The look the carrier picked; the default without a pick, or when this client does not have that skin. */
     @Nullable
-    private static StandSkin skinOf(LivingEntity host) {
+    private static StandSkin carriedSkin() {
         StandSkinsLoader loader = StandSkinsLoader.getInstance();
-        if (loader == null) {
-            return null;
-        }
-        // A carrier whose Stand slot holds the mirror shows the skin picked for it; anyone else, the default skin.
-        StandSkin skin = host instanceof Player ? loader.getSkin(StandPower.get(host)) : null;
-        return skin != null && STAND.equals(skin.standTypeId) ? skin : loader.getDefaultSkin(STAND);
+        return loader != null ? loader.getSkinFromId(STAND, ClientState.look()) : null;
     }
 
     private static SimpleEntityModel<LivingEntity> bake(LayerDefinition layer) {

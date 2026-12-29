@@ -66,9 +66,9 @@ public final class IndividualTimeOverwrite {
 
     /** NaN means there is no individual override. Only the server can read the authoritative record. */
     public static float nominalRate(Entity entity) {
-        if (!(entity.level() instanceof ServerLevel) || !TwohConfig.enabled()) return Float.NaN;
+        if (!(entity.level() instanceof ServerLevel)) return Float.NaN;
         StateRecord record = state(entity);
-        return record != null && valid(entity, record) ? (float) record.magnitude() : Float.NaN;
+        return record != null && TwohConfig.enabled() && valid(entity, record) ? (float) record.magnitude() : Float.NaN;
     }
 
     private static boolean valid(Entity target, StateRecord record) {
@@ -80,7 +80,9 @@ public final class IndividualTimeOverwrite {
     }
 
     public static @Nullable StateRecord state(Entity target) {
-        for (StateRecord record : OverwriteStates.records(target)) {
+        var records = OverwriteStates.records(target);
+        if (records.isEmpty()) return null;
+        for (StateRecord record : records) {
             if (record.handler() == Handler.INDIVIDUAL_TIME) return record;
         }
         return null;

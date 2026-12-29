@@ -54,7 +54,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
  * through a private Ctrl+R binding. The same key now starts unbound and remains independent of the player's Stand.
  *
  * <p>A player holding at least one Saint Corpse part is pointed at a desert location 5000-25000 blocks away for
- * the next part they neither hold nor have already obtained through the finder. Within 200 blocks of that
+ * the left arm if they neither hold it nor have already obtained it through the finder. Within 200 blocks of that
  * location the {@code rotp_d4c:devil_palm} structure is placed on the ground and, three seconds later, the part is
  * put into one of its trapped chests (tagged {@code from_finder_system}). Once every part has been obtained through
  * the finder the system closes for that player.</p>
@@ -164,7 +164,7 @@ public final class D4CCorpseFinderService {
             return;
         }
         Item currentTarget = currentTarget(player);
-        if (currentTarget != null) {
+        if (currentTarget != null && !retireUnfilledTarget(player, currentTarget)) {
             if (D4CCorpseRegistry.springOnly(currentTarget) || has(player, currentTarget)) {
                 clearTarget(player);
             }
@@ -181,9 +181,9 @@ public final class D4CCorpseFinderService {
             }
         }
         Item next = nextPart(player);
-        if (next == null && D4CCorpseRegistry.enforced(player.server) && !allHeldOrObtained(player)) {
-            // every part is out in the world: the finder points at the nearest one someone else holds
-            D4CCorpseGuidance.Pull pull = D4CCorpseGuidance.nearestPull(player);
+        if (next == null && !allHeldOrObtained(player)) {
+            D4CCorpseGuidance.Pull pull = D4CCorpseRegistry.enforced(player.server)
+                    ? D4CCorpseGuidance.nearestPull(player) : null;
             message(player, pull != null
                     ? Component.translatable("message.rotp_d4c.corpse_finder.all_out",
                             Component.translatable("direction.rotp_d4c." + pull.direction()),
@@ -217,20 +217,21 @@ public final class D4CCorpseFinderService {
         return D4CSaintCorpse.hasPart(player, D4CSaintCorpse.id(item));
     }
 
-    // with uniqueness on, only a part that is free (or already the player's reservation) can be pointed at
     @Nullable
     private static Item nextPart(ServerPlayer player) {
-        boolean enforced = D4CCorpseRegistry.enforced(player.server);
-        D4CCorpseRegistry registry = enforced ? D4CCorpseRegistry.get(player.server) : null;
-        List<Item> free = enforced ? registry.discoverable(player.serverLevel()) : List.of();
-        for (Item item : parts()) {
-            if (!D4CCorpseRegistry.springOnly(item) && !has(player, item)
-                    && !hasObtainedThroughFinder(player, item)
-                    && (!enforced || free.contains(item) || registry.reservedFor(player, item))) {
-                return item;
-            }
-        }
-        return null;
+        Item arm = D4CAddon.SAINT_CORPSE_LEFT_ARM.get();
+        if (has(player, arm) || hasObtainedThroughFinder(player, arm)) return null;
+        if (!D4CCorpseRegistry.enforced(player.server)) return arm;
+        D4CCorpseRegistry registry = D4CCorpseRegistry.get(player.server);
+        return registry.discoverable(player.serverLevel()).contains(arm) || registry.reservedFor(player, arm) ? arm : null;
+    }
+
+    // Old chests keep their part and guidance. Only a pending fill can still create a part at a Palm.
+    private static boolean retireUnfilledTarget(ServerPlayer player, Item part) {
+        if (part == D4CAddon.SAINT_CORPSE_LEFT_ARM.get()) return false;
+        CompoundTag finder = player.getPersistentData().getCompound(FINDER_TAG);
+        if (finder.getBoolean(PALM_PLACED) && (!finder.contains(FILLED) || finder.getBoolean(FILLED))) return false;
+        return resetFinder(player);
     }
 
     private static boolean allHeldOrObtained(ServerPlayer player) {
@@ -477,6 +478,7 @@ public final class D4CCorpseFinderService {
         }
         String partKey = finder.getString(CURRENT_TARGET);
         Item part = partFromNameKey(partKey);
+        if (part != null && retireUnfilledTarget(player, part)) return;
         if (part == null || D4CCorpseRegistry.springOnly(part)) {
             clearTarget(player);
             return;

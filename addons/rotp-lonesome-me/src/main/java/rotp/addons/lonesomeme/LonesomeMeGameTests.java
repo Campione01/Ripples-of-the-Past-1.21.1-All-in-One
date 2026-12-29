@@ -653,7 +653,7 @@ public final class LonesomeMeGameTests {
         }
     }
 
-    private static final class Scene implements GameTestListener {
+    static final class Scene implements GameTestListener {
         final GameTestHelper helper;
         final ServerLevel level;
         final Vec3 origin;

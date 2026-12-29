@@ -44,8 +44,8 @@ final class FormWatch {
 
     private static final Map<UUID, Watched> WATCHED = new HashMap<>();
     private static final List<Lost> LOST = new ArrayList<>();
-    /** The watched one whose own tick is running. */
-    private static @Nullable Entity ticking;
+    /** The watched one whose own tick is running. The events come on other threads too: the client's, and those that generate a world. */
+    private static final ThreadLocal<Entity> TICKING = new ThreadLocal<>();
     /** What came into the world in that tick. */
     private static final List<Entity> CAME = new ArrayList<>();
 
@@ -53,20 +53,21 @@ final class FormWatch {
 
     static void register(IEventBus bus) {
         bus.addListener(EntityTickEvent.Pre.class, event -> {
-            if (!WATCHED.isEmpty() && WATCHED.containsKey(event.getEntity().getUUID()) && !event.getEntity().level().isClientSide) {
-                ticking = event.getEntity();
-            }
+            if (event.getEntity().level().isClientSide) return;
+            if (!WATCHED.isEmpty() && WATCHED.containsKey(event.getEntity().getUUID())) TICKING.set(event.getEntity());
         });
         bus.addListener(EntityTickEvent.Post.class, event -> {
-            if (event.getEntity() != ticking) return;
-            if (ticking.tickCount >= WATCHED_TICKS) WATCHED.remove(ticking.getUUID());
+            if (event.getEntity().level().isClientSide || event.getEntity() != TICKING.get()) return;
+            TICKING.remove();
+            var ticked = event.getEntity().getUUID();
+            if (event.getEntity().tickCount >= WATCHED_TICKS) WATCHED.remove(ticked);
             // What it left in its place would be there beside what it is made of.
-            var gone = ticking.getUUID();
-            ticking = null;
-            if (LOST.stream().anyMatch(one -> one.body().equals(gone))) CAME.forEach(Entity::discard);
+            if (LOST.stream().anyMatch(one -> one.body().equals(ticked))) CAME.forEach(Entity::discard);
             CAME.clear();
         });
         bus.addListener(EntityJoinLevelEvent.class, event -> {
+            if (event.getLevel().isClientSide()) return;
+            var ticking = TICKING.get();
             if (ticking != null && ticking.level() == event.getLevel()) CAME.add(event.getEntity());
         });
         // Before anybody takes the going of a thing for the end of the being in it.
@@ -83,7 +84,7 @@ final class FormWatch {
             WATCHED.clear();
             LOST.clear();
             CAME.clear();
-            ticking = null;
+            TICKING.remove();
         });
     }
 
@@ -100,7 +101,7 @@ final class FormWatch {
         if (WATCHED.isEmpty() || event.getLevel().isClientSide()) return;
         var change = WATCHED.remove(gone.getUUID());
         // Whoever else takes it away has his reason, and what dies has lived.
-        boolean byItself = gone == ticking && gone.isRemoved() && gone.getRemovalReason().shouldDestroy()
+        boolean byItself = gone == TICKING.get() && gone.isRemoved() && gone.getRemovalReason().shouldDestroy()
                 && !(gone instanceof LivingEntity living && living.isDeadOrDying());
         if (change == null || !byItself) return;
         ConversionEvents.isTakenBack(gone);
@@ -110,7 +111,7 @@ final class FormWatch {
     /** One that kills itself in its own tick, as the game's own command does it, is as good as gone. It lives until the tick is over. */
     private static void dies(LivingDeathEvent event) {
         var body = event.getEntity();
-        if (body != ticking || !event.getSource().is(DamageTypes.GENERIC_KILL)) return;
+        if (body != TICKING.get() || !event.getSource().is(DamageTypes.GENERIC_KILL)) return;
         var change = WATCHED.remove(body.getUUID());
         if (change == null) return;
         event.setCanceled(true);

@@ -7,15 +7,16 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import rotp.core.init.power.ModStands;
+import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.standpower.StandPower;
 
-/**
- * The parts' own effects (R773 corpse A1, A6): the heart's Regeneration III heals, adds to a weaker Regeneration and to
- * the spine's rescue, leaves what waited under it when the heart goes, and the held effects are no packet stream.
- */
+/** The heart changes Stand cooldowns without changing healing. The legs soften falls and the marker stays quiet. */
 @GameTestHolder(D4CAddon.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class D4CCorpsePassiveGameTests {
@@ -47,23 +48,30 @@ public final class D4CCorpsePassiveGameTests {
         helper.succeed();
     }
 
-    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_heart_heals")
-    public static void theHeartHealsItsHolder(GameTestHelper helper) {
-        ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-heart-heals", new Vec3(1.5D, 2.0D, 1.5D));
+    @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_heart_cooldown")
+    public static void theHeartShortensCooldownsWithoutHealing(GameTestHelper helper) {
+        ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-heart-cd", new Vec3(1.5D, 2.0D, 1.5D));
+        StandPower power = attachStand(player);
+        int before = power.getAbilityCooldownShare(100);
         D4CCorpseTestPlayers.hungry(player);
         player.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
         player.setHealth(10.0F);
         D4CCorpseTestPlayers.ticks(player, 100);
         float health = player.getHealth();
+        boolean regenerating = player.hasEffect(MobEffects.REGENERATION);
+        int held = power.getAbilityCooldownShare(100);
         player.discard();
-        helper.assertTrue(health >= 14.0F, "the heart healed 10 to " + health + " in 100 ticks");
+        helper.assertTrue(before == 100 && held == 85, "The heart changed the cooldown from " + before + " to " + held);
+        helper.assertTrue(health == 10.0F && !regenerating, "The heart healed 10 to " + health + " in 100 ticks");
         helper.succeed();
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_heart_with_potion")
-    public static void theHeartAddsToARegenerationPotion(GameTestHelper helper) {
+    public static void theHeartLeavesARegenerationPotionUnchanged(GameTestHelper helper) {
         ServerPlayer alone = D4CCorpseTestPlayers.silent(helper, "d4c-potion-alone", new Vec3(1.5D, 2.0D, 1.5D));
         ServerPlayer both = D4CCorpseTestPlayers.silent(helper, "d4c-potion-heart", new Vec3(3.5D, 2.0D, 1.5D));
+        StandPower alonePower = attachStand(alone);
+        StandPower bothPower = attachStand(both);
         both.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
         for (ServerPlayer player : new ServerPlayer[] {alone, both}) {
             D4CCorpseTestPlayers.hungry(player);
@@ -74,17 +82,21 @@ public final class D4CCorpsePassiveGameTests {
         D4CCorpseTestPlayers.ticks(both, 100);
         float potion = alone.getHealth();
         float heart = both.getHealth();
+        int aloneCooldown = alonePower.getAbilityCooldownShare(100);
+        int bothCooldown = bothPower.getAbilityCooldownShare(100);
         alone.discard();
         both.discard();
         helper.assertTrue(potion >= 9.0F, "Setup: Regeneration II alone healed 6 to " + potion);
-        helper.assertTrue(heart >= potion + 2.0F,
+        helper.assertTrue(aloneCooldown == 100 && bothCooldown == 85, "Only the heart should shorten the cooldown");
+        helper.assertTrue(heart == potion,
                 "the heart with Regeneration II healed 6 to " + heart + ", the potion alone to " + potion);
         helper.succeed();
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_heart_after_spine")
-    public static void theHeartHealsAfterTheSpineRescue(GameTestHelper helper) {
+    public static void theHeartLeavesTheSpineRescueIntact(GameTestHelper helper) {
         ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-heart-spine", new Vec3(1.5D, 2.0D, 1.5D));
+        StandPower power = attachStand(player);
         D4CCorpseTestPlayers.hungry(player);
         player.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
         player.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_SPINE.get()));
@@ -94,44 +106,57 @@ public final class D4CCorpsePassiveGameTests {
                 "Setup: the spine did not rescue: alive " + player.isAlive() + ", health " + player.getHealth());
         D4CCorpseTestPlayers.ticks(player, 100);
         float health = player.getHealth();
+        MobEffectInstance rescue = player.getEffect(MobEffects.REGENERATION);
+        int cooldown = power.getAbilityCooldownShare(100);
         player.discard();
-        helper.assertTrue(health >= 7.0F, "after the spine's rescue the heart healed 1 to " + health + " in 100 ticks");
+        helper.assertTrue(cooldown == 85, "The heart stopped shortening cooldowns after rescue");
+        helper.assertTrue(health == 5.0F && rescue != null && rescue.getAmplifier() == 1 && rescue.getDuration() == 800,
+                "Expected only the spine's Regeneration II after 100 ticks: " + health + ", " + rescue);
         helper.succeed();
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_heart_leaves_potion")
-    public static void losingTheHeartLeavesThePotionBeneath(GameTestHelper helper) {
+    public static void losingTheHeartRestoresCooldownsAndLeavesThePotion(GameTestHelper helper) {
         ServerPlayer player = D4CCorpseTestPlayers.silent(helper, "d4c-heart-leaves", new Vec3(1.5D, 2.0D, 1.5D));
+        StandPower power = attachStand(player);
         player.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 2_000, 0));
         player.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_HEART.get()));
         player.doTick();
         MobEffectInstance held = player.getEffect(MobEffects.REGENERATION);
-        helper.assertTrue(held != null && held.getAmplifier() == 2,
-                "Setup: the heart's Regeneration III is not on top: " + held);
+        helper.assertTrue(power.getAbilityCooldownShare(100) == 85 && held != null
+                        && held.getAmplifier() == 0 && held.getDuration() == 1_999,
+                "The heart should shorten cooldowns and leave Regeneration I alone: " + held);
         player.getInventory().clearContent();
         helper.runAfterDelay(1, () -> {
             player.doTick();
             MobEffectInstance left = player.getEffect(MobEffects.REGENERATION);
+            int cooldown = power.getAbilityCooldownShare(100);
             player.discard();
-            helper.assertTrue(left != null && left.getAmplifier() == 0 && left.getDuration() > 1_000,
+            helper.assertTrue(cooldown == 100, "The heart's cooldown reduction stayed after removal");
+            helper.assertTrue(left != null && left.getAmplifier() == 0 && left.getDuration() == 1_998,
                     "losing the heart did not leave the potion's Regeneration I: " + left);
             helper.succeed();
         });
     }
 
     @GameTest(template = "empty", timeoutTicks = 20, batch = "d4c_corpse_legs_fall")
-    public static void theLegsTakeNoFallDamage(GameTestHelper helper) {
+    public static void theLegsSoftenALongFall(GameTestHelper helper) {
         ServerPlayer legs = D4CCorpseTestPlayers.silent(helper, "d4c-legs-fall", new Vec3(1.5D, 2.0D, 1.5D));
         ServerPlayer none = D4CCorpseTestPlayers.silent(helper, "d4c-no-legs-fall", new Vec3(3.5D, 2.0D, 1.5D));
         legs.getInventory().add(new ItemStack(D4CAddon.SAINT_CORPSE_LEGS.get()));
+        legs.doTick();
+        none.doTick();
+        double safe = legs.getAttributeValue(Attributes.SAFE_FALL_DISTANCE);
+        double multiplier = legs.getAttributeValue(Attributes.FALL_DAMAGE_MULTIPLIER);
         legs.causeFallDamage(12.0F, 1.0F, legs.damageSources().fall());
         none.causeFallDamage(12.0F, 1.0F, none.damageSources().fall());
         float withLegs = legs.getHealth();
         float without = none.getHealth();
         legs.discard();
         none.discard();
-        helper.assertTrue(without < 20.0F, "Setup: a 12-block fall did not hurt: " + without);
-        helper.assertTrue(withLegs == 20.0F, "the legs' holder took fall damage: " + withLegs);
+        helper.assertTrue(without == 11.0F, "Expected 9 damage from an ordinary 12-block fall: " + without);
+        helper.assertTrue(safe == 7.0D && multiplier == 0.5D && withLegs == 17.0F,
+                "The legs should leave 3 damage from a 12-block fall: " + safe + ", " + multiplier + ", " + withLegs);
         helper.succeed();
     }
 
@@ -140,15 +165,24 @@ public final class D4CCorpsePassiveGameTests {
         try (D4CRecordingServerPlayer recording = new D4CRecordingServerPlayer(
                 helper, "d4c-corpse-packets", helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)))) {
             ServerPlayer player = recording.player;
+            attachStand(player);
             player.getInventory().add(new ItemStack(D4CAddon.COMPLETE_SAINT_CORPSE.get()));
             player.doTick();
-            helper.assertTrue(player.hasEffect(MobEffects.REGENERATION) && player.hasEffect(MobEffects.DAMAGE_RESISTANCE),
-                    "Setup: the complete corpse gave no effects: " + player.getActiveEffects());
+            helper.assertTrue(player.hasEffect(D4CAddon.SAINTS_CORPSE) && player.getActiveEffects().size() == 1,
+                    "Expected only the complete corpse's marker: " + player.getActiveEffects());
             recording.clear();
             D4CCorpseTestPlayers.ticks(player, 200);
             int updates = recording.count(ClientboundUpdateMobEffectPacket.class);
+            helper.assertTrue(player.hasEffect(D4CAddon.SAINTS_CORPSE) && player.getActiveEffects().size() == 1,
+                    "Expected only the marker after 200 ticks: " + player.getActiveEffects());
             helper.assertTrue(updates <= 4, "the held corpse effects sent " + updates + " effect packets in 200 ticks");
         }
         helper.succeed();
+    }
+
+    private static StandPower attachStand(ServerPlayer player) {
+        StandPower power = PowerClass.STAND.attachGet(player);
+        power.setStand(ModStands.STAR_PLATINUM.get());
+        return power;
     }
 }

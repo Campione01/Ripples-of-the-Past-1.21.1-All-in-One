@@ -2,6 +2,7 @@ package rotp.addons.d4c;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
@@ -14,21 +15,26 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.level.storage.loot.LootContext;
+import net.minecraft.world.level.storage.loot.LootPool;
+import net.minecraft.world.level.storage.loot.entries.LootPoolEntryType;
+import net.minecraft.world.level.storage.loot.entries.LootPoolSingletonContainer;
 import net.minecraft.world.level.storage.loot.functions.LootItemConditionalFunction;
+import net.minecraft.world.level.storage.loot.functions.LootItemFunction;
 import net.minecraft.world.level.storage.loot.functions.LootItemFunctionType;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.event.LootTableLoadEvent;
 import rotp.addons.d4c.world.DevilPalmPiece;
 import rotp.core.api.loot.LootChanceSettings;
 
 /**
  * {@code rotp_d4c:issue_corpse_part}: a corpse part in a loot table comes from the world registry (R773 corpse design,
  * section 1). A source with a base chance rolls it for the player or companion in the loot context; {@code setting} names
- * the {@link LootChanceSettings} entry that takes its place once the player has changed it. While uniqueness is on a
- * successful roll issues a random unassigned part with its token, or nothing when every part is out. All issuance
- * runs on the server thread.
+ * the {@link LootChanceSettings} entry that takes its place once the player has changed it. Only the part chosen by
+ * this table can be issued. An unavailable part leaves the roll empty.
  */
 public final class D4CIssueCorpsePartFunction extends LootItemConditionalFunction {
     public static final MapCodec<D4CIssueCorpsePartFunction> CODEC = RecordCodecBuilder.mapCodec(
@@ -75,14 +81,11 @@ public final class D4CIssueCorpsePartFunction extends LootItemConditionalFunctio
         if (base < 1.0D && context.getRandom().nextDouble() >= attracted(context, base)) {
             return ItemStack.EMPTY;
         }
-        if (D4CCorpseRegistry.enforced(level.getServer())) {
-            stack = D4CCorpseRegistry.get(level.getServer()).issueRandom(level, at, context.getRandom());
+        if (D4CCorpseRegistry.springOnly(stack.getItem())) {
+            return ItemStack.EMPTY;
         }
-        else if (D4CCorpseRegistry.springOnly(stack.getItem())) {
-            var parts = D4CSaintCorpse.parts().stream().filter(item -> !D4CCorpseRegistry.springOnly(item)).toList();
-            stack = new ItemStack(parts.get(context.getRandom().nextInt(parts.size())));
-        }
-        return stack;
+        return D4CCorpseRegistry.enforced(level.getServer())
+                ? D4CCorpseRegistry.get(level.getServer()).issueChest(stack, level, at) : stack;
     }
 
     private static double attracted(LootContext context, double base) {
@@ -97,5 +100,37 @@ public final class D4CIssueCorpsePartFunction extends LootItemConditionalFunctio
         double multiplier = Math.min(D4CConfig.corpseAttractionMaxMultiplier(),
                 1.0D + held * D4CConfig.corpseAttractionBonusPerPart());
         return Math.min(1.0D, base * multiplier);
+    }
+
+    // A vault rolls reward_rare as a nested table, so global loot modifiers see only the outer reward.
+    static final class TrialArm extends LootPoolSingletonContainer {
+        static final MapCodec<TrialArm> CODEC = RecordCodecBuilder.mapCodec(
+                instance -> singletonFields(instance).apply(instance, TrialArm::new));
+        private static final D4CIssueCorpsePartFunction ISSUE = new D4CIssueCorpsePartFunction(
+                List.of(), 0.09D, Optional.of(D4CAddon.id("chest_corpse_parts")));
+
+        private TrialArm(int weight, int quality, List<LootItemCondition> conditions, List<LootItemFunction> functions) {
+            super(weight, quality, conditions, functions);
+        }
+
+        static void addToRareReward(LootTableLoadEvent event) {
+            if (event.getKey().equals(BuiltInLootTables.TRIAL_CHAMBERS_REWARD_RARE)) {
+                event.getTable().addPool(LootPool.lootPool().name("rotp_d4c:trial_arm")
+                        .add(simpleBuilder(TrialArm::new)).build());
+            }
+        }
+
+        @Override
+        public LootPoolEntryType getType() {
+            return D4CAddon.TRIAL_ARM.get();
+        }
+
+        @Override
+        protected void createItemStack(Consumer<ItemStack> output, LootContext context) {
+            // Display cycles have no opener. An empty stack would still consume a vault ejection.
+            if (!context.hasParam(LootContextParams.THIS_ENTITY)) return;
+            ItemStack arm = ISSUE.apply(new ItemStack(D4CAddon.SAINT_CORPSE_RIGHT_ARM.get()), context);
+            if (!arm.isEmpty()) output.accept(arm);
+        }
     }
 }

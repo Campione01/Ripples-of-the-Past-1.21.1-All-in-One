@@ -1505,8 +1505,12 @@ public final class WhitesnakeStaminaGameTests {
     }
 
     private static ItemStack corpse() {
+        return part("complete_saint_corpse");
+    }
+
+    private static ItemStack part(String name) {
         return new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.get(
-                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("rotp_d4c", "complete_saint_corpse")));
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("rotp_d4c", name)));
     }
 
     private static void giveCorpse(GameTestHelper helper, Recorder user) {
@@ -1530,6 +1534,34 @@ public final class WhitesnakeStaminaGameTests {
             assertSaved(helper, user);
             helper.succeed();
         } finally {
+            clearCorpse(user);
+        }
+    }
+
+    // The owner, R776: any part pays for a death. The disc on the Stand must not force the death it has just paid for.
+    @GameTest(template = "empty", templateNamespace = "rotp_ws_memory", batch = "ws_kill_disc_stand_one_part")
+    public static void aKillDiscOnTheStandSparesAUserWithASinglePart(GameTestHelper helper)
+            throws ReflectiveOperationException {
+        Recorder user = player(helper, "ws-disc-part");
+        boolean d4c = ModList.get().isLoaded("rotp_d4c");
+        try {
+            unprotect(user);
+            StandEntity stand = summon(helper, user);
+            if (d4c) {
+                user.containerMenu.setCarried(part("saint_corpse_legs"));
+            } else {
+                answerForTheCorpse();
+                WITH_A_PART.add(user.getUUID());
+            }
+            float health = user.getHealth();
+            DiscItem.applyEffectTo(stand, DiscItem.createEffect(DiscEffectData.INSTANT_KILL, 0, 0));
+            helper.assertTrue(user.isAlive() && user.getHealth() == health,
+                    "the part paid and the user was struck down all the same: health " + user.getHealth());
+            helper.assertTrue(d4c ? discsAround(user).size() == 1 && user.containerMenu.getCarried().isEmpty()
+                    : !WITH_A_PART.contains(user.getUUID()), "the disc cost no part");
+            helper.succeed();
+        } finally {
+            WITH_A_PART.remove(user.getUUID());
             clearCorpse(user);
         }
     }
@@ -1604,6 +1636,7 @@ public final class WhitesnakeStaminaGameTests {
     }
 
     private static final Set<UUID> WITH_THE_WHOLE_CORPSE = new HashSet<>();
+    private static final Set<UUID> WITH_A_PART = new HashSet<>();
     private static boolean answersForTheCorpse;
 
     private static void answerForTheCorpse() {
@@ -1619,7 +1652,7 @@ public final class WhitesnakeStaminaGameTests {
 
             @Override
             public boolean dropOnePart(LivingEntity body) {
-                return WITH_THE_WHOLE_CORPSE.remove(body.getUUID());
+                return WITH_THE_WHOLE_CORPSE.remove(body.getUUID()) || WITH_A_PART.remove(body.getUUID());
             }
         });
     }

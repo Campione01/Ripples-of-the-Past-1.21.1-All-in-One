@@ -83,8 +83,6 @@
   "effect.rotp_t.infinite_spin": "無限の回転",
   "death.attack.infinite_spin": "%1$sは無限の回転に飲み込まれた",
   "death.attack.infinite_spin.player": "%1$sは%2$sの無限の回転に飲み込まれた",
-  "key.categories.rotp_t": "タスク",
-  "key.rotp_t.select_act": "タスク：長押しで ACT を選択",
   "gui.rotp_t.act_wheel.requires_resolve": "覚悟レベル %s が必要です",
   "gui.rotp_t.act_wheel.requires_act2": "回転レッスン4が必要",
   "gui.rotp_t.act_wheel.requires_act3": "ACT2 のあと、聖人の遺体の両脚と脊椎、または完全な聖人の遺体を持って覚悟状態に入る",

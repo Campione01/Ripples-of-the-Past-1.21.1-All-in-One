@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "addon": "rotp_kingcrimson",
-  "addonVersion": "1.0.3-port.35",
+  "addonVersion": "1.0.3-port.36",
   "hosts": [
     {
       "modId": "iris",
@@ -330,6 +330,91 @@
               "owner": "me/cortex/voxy/client/core/VoxyRenderSystem",
               "name": "renderOpaque",
               "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;)V"
+            }
+          ]
+        },
+        {
+          "branch": "far-draw-clamp",
+          "kind": "mixin",
+          "class": "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer",
+          "method": "clampMaxDraws",
+          "desc": "(II)I",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer",
+              "name": "clampMaxDraws",
+              "desc": "(II)I",
+              "access": ["!static"]
+            }
+          ]
+        },
+        {
+          "branch": "far-draw-clamp",
+          "kind": "mixin",
+          "class": "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer",
+          "method": "onDrawCountsRead",
+          "desc": "(III)V",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/rendering/section/backend/mdic/MDICSectionRenderer",
+              "name": "onDrawCountsRead",
+              "desc": "(III)V",
+              "access": ["!static"]
+            }
+          ]
+        },
+        {
+          "branch": "far-shell-depth",
+          "kind": "mixin",
+          "class": "me/cortex/voxy/client/core/IrisVoxyRenderPipeline",
+          "method": "postOpaquePreTranslucent",
+          "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;I)V",
+          "anchors": [
+            {
+              "type": "INVOKE",
+              "owner": "me/cortex/voxy/client/core/rendering/util/DepthFramebuffer",
+              "name": "bind",
+              "desc": "()V"
+            },
+            {
+              "type": "INVOKE",
+              "owner": "org/lwjgl/opengl/GL45C",
+              "name": "glBlitNamedFramebuffer",
+              "desc": "(IIIIIIIIIIII)V"
+            }
+          ],
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/IrisVoxyRenderPipeline",
+              "name": "postOpaquePreTranslucent",
+              "desc": "(Lme/cortex/voxy/client/core/rendering/Viewport;I)V",
+              "access": ["!static"]
+            }
+          ]
+        },
+        {
+          "branch": "far-shell-depth",
+          "kind": "api",
+          "class": "me/cortex/voxy/client/core/IGetVoxyRenderSystem",
+          "method": "getNullable",
+          "desc": "()Lme/cortex/voxy/client/core/VoxyRenderSystem;",
+          "members": [
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/IGetVoxyRenderSystem",
+              "name": "getNullable",
+              "desc": "()Lme/cortex/voxy/client/core/VoxyRenderSystem;",
+              "access": ["public", "static"]
+            },
+            {
+              "kind": "method",
+              "owner": "me/cortex/voxy/client/core/VoxyRenderSystem",
+              "name": "isIrisPipeline",
+              "desc": "()Z",
+              "access": ["public", "!static"]
             }
           ]
         },

@@ -1193,7 +1193,7 @@ public final class MihGameTests {
     /** A mock player that records what reaches its connection and its action bar. */
     public static final class Recorder extends ServerPlayer {
         private final List<Packet<?>> sent = new ArrayList<>();
-        final List<String> actionBar = new ArrayList<>();
+        public final List<String> actionBar = new ArrayList<>();
         public Component awakening;
 
         private Recorder(ServerLevel level, GameProfile profile, CommonListenerCookie cookie) {

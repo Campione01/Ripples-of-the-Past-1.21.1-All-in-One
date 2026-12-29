@@ -194,7 +194,8 @@ public final class DiscItem extends Item {
             boolean whole = SaintCorpseHolders.isStandUserWithAll(target);
             LivingEntity struck = whole ? StandUtil.getStandUser(target) : target;
             DamageSource source = SaintCorpseHolders.asAttack(struck.damageSources().fellOutOfWorld());
-            var rescued = SaintCorpseRescue.watchRescue(struck);
+            // a Stand's harm is its user's, and so is the part that paid for it
+            var rescued = SaintCorpseRescue.watchRescue(StandUtil.getStandUser(target));
             struck.hurt(source, Float.MAX_VALUE);
             if (struck.isAlive() && !rescued.getAsBoolean()) {
                 // PATCH1 forced the kill when the damage did not take
