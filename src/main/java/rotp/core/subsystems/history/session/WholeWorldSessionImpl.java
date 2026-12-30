@@ -830,6 +830,14 @@ public final class WholeWorldSessionImpl extends AbstractSession implements Whol
 		}
 	}
 
+	/** Keep his pre-publication image. Only entering the square adds him to its reach. */
+	public void displacedPlayer(UUID uuid, EntityImage image) {
+		if (recording() && !players.containsKey(uuid)) {
+			players.put(uuid, retain(image));
+			grow(56L);
+		}
+	}
+
 	/** A player who was offline at the mark: what he logs in with is what he was then, and so is what he rides. */
 	public void playerLoggedIn(ServerPlayer player) {
 		if (!recording() || players.containsKey(player.getUUID())) {

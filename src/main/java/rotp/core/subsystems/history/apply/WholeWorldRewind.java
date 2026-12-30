@@ -41,6 +41,7 @@ import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.AttachmentHistory;
@@ -65,8 +66,10 @@ import rotp.core.subsystems.uniqueness.StandUniqueness;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -352,9 +355,15 @@ public final class WholeWorldRewind implements RewindTransaction {
 			UUID uuid = entry.getKey();
 			if (server.getPlayerList().getPlayer(uuid) == null && !request.untouched().contains(uuid)) {
 				Supplier<CompoundTag> now = () -> PendingWork.dataOfAbsentPlayer(server, uuid);
-				if (session.request().survivesRewinds() && session.ofSquare()) {
+				List<WholeWorldSessionImpl> missing = runtime.wholeWorldSessions().stream()
+						.filter(mark -> follows(mark) && mark.ofSquare() && !mark.players.containsKey(uuid)).toList();
+				boolean countDiscs = session.request().survivesRewinds() && session.ofSquare();
+				if (countDiscs || !missing.isEmpty()) {
 					CompoundTag before = now.get();
-					if (before != null) displacedData.add(before);
+					if (before != null) {
+						if (countDiscs) displacedData.add(before);
+						if (!missing.isEmpty()) rememberAbsentPlayer(uuid, before, missing);
+					}
 					now = () -> before != null ? before.copy() : null;
 				}
 				offline.add(Map.entry(uuid, asAsked(request, uuid, kept.without(entry.getValue(), now), now)));
@@ -671,6 +680,25 @@ public final class WholeWorldRewind implements RewindTransaction {
 	private boolean follows(WholeWorldSessionImpl mark) {
 		return mark != session && mark.recording()
 				&& (mark.request().survivesRewinds() || session.request().survivesRewinds());
+	}
+
+	/** A later login will see the publication instead of the file the player left at the square mark. */
+	private void rememberAbsentPlayer(UUID uuid, CompoundTag before, List<WholeWorldSessionImpl> marks) {
+		PendingStore store = PendingStore.existingGlobal(runtime.server);
+		EntityImage waiting = store != null ? store.player(uuid) : null;
+		if (waiting != null) {
+			deferredChanges.add(() -> marks.forEach(mark -> mark.displacedPlayer(uuid, waiting)));
+			return;
+		}
+		CompoundTag saved = AttachmentHistory.playerSnapshot(before.copy());
+		CompoundTag root = saved.getCompound("RootVehicle");
+		UUID vehicle = root.hasUUID("Attach") ? root.getUUID("Attach") : null;
+		saved.remove("RootVehicle");
+		saved.remove("recipeBook");
+		ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(saved.getString("Dimension")));
+		EntityImage displaced = new EntityImage(TagBytes.of(saved), dimension, vehicle,
+				ChunkPos.asLong(BlockPos.containing(EntityCopies.positionOf(saved))));
+		deferredChanges.add(() -> marks.forEach(mark -> mark.displacedPlayer(uuid, displaced)));
 	}
 
 	private void rememberStoredEntities() {

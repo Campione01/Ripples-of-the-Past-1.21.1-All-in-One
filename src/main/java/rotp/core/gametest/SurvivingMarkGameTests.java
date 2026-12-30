@@ -268,6 +268,56 @@ public final class SurvivingMarkGameTests {
 		});
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "away_put")
+	public static void aPlayerAwayAtTheMarkHadFilledTheChest(GameTestHelper helper) {
+		away(helper, true);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "away_took")
+	public static void aPlayerAwayAtTheMarkHadEmptiedTheChest(GameTestHelper helper) {
+		away(helper, false);
+	}
+
+	private static void away(GameTestHelper helper, boolean put) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(1.5, 2, 2.5);
+		player.setGameMode(GameType.SURVIVAL);
+		UUID id = player.getUUID();
+		BlockPos chest = scene.at(1, 2, 3);
+		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		Container source = put ? player.getInventory() : (Container) scene.level.getBlockEntity(chest);
+		source.setItem(0, new ItemStack(Items.DIAMOND));
+		WholeWorldSession early = scene.open("before_logout");
+		WholeWorldSession[] mark = new WholeWorldSession[1];
+		helper.runAfterDelay(1, () -> carry(scene, player, chest));
+		helper.runAfterDelay(2, () -> scene.server.getPlayerList().remove(player));
+		helper.runAfterDelay(3, () -> {
+			helper.assertTrue(scene.server.getPlayerList().getPlayer(id) == null, "still online at the square mark");
+			mark[0] = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_away"), null,
+					new WholeWorldRequest.Square(scene.level.dimension(), new ChunkPos(chest), 1)).surviveRewinds());
+			scene.rewind(early, RewindRequest.EVERYTHING);
+		});
+		helper.runAfterDelay(4, () -> {
+			scene.rewound();
+			helper.assertTrue(PendingStore.global(scene.server).player(id) != null, "no queued player");
+			scene.login(player.getGameProfile());
+		});
+		helper.runAfterDelay(6, () -> {
+			helper.assertTrue(scene.online(id).getInventory().countItem(Items.DIAMOND) == (put ? 1 : 0)
+					&& ((Container) scene.level.getBlockEntity(chest)).countItem(Items.DIAMOND) == (put ? 0 : 1)
+					&& scene.itemsAround() == 0, "one diamond, as before the trade");
+			scene.rewind(mark[0], RewindRequest.EVERYTHING.withoutWhatOthersGot());
+		});
+		helper.runAfterDelay(7, () -> {
+			scene.rewound();
+			helper.assertTrue(scene.online(id).getInventory().countItem(Items.DIAMOND) == (put ? 0 : 1)
+					&& ((Container) scene.level.getBlockEntity(chest)).countItem(Items.DIAMOND) == (put ? 1 : 0)
+					&& scene.itemsAround() == 0, "one diamond, as at logout");
+			helper.succeed();
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "carried")
 	public static void theDiamondIsTakenFromItsLastHolder(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
