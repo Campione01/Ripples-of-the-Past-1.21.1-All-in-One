@@ -9,6 +9,7 @@
   ],
   "uniforms": [
     { "name": "TranslucentCover", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "MovedShellDepth", "type": "float", "count": 1, "values": [ -1.0 ] },
     { "name": "DepthWriteAlpha", "type": "float", "count": 1, "values": [ 0.1 ] }
   ]
 }

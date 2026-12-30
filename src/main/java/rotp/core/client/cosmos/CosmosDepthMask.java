@@ -13,6 +13,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
 import rotp.core.client.cosmos.CosmosGlSupport.Feature;
+import rotp.core.client.shader.ModShaders;
 
 /**
  * Where an effect's void shell shows, kept before the shell's depth is moved. A pack takes what lies at the far plane for its sky,
@@ -151,7 +152,10 @@ public final class CosmosDepthMask {
             IntBuffer viewport, MemoryStack stack) {
         int format = sizedFormat(depth);
         ensureCopy(width, height, format);
-        if (rewriting) ensureDrawResources();
+        if (rewriting) {
+            ensureDrawResources();
+            tellStandQueue(replacement);
+        }
         clearCopy(format);
         glCopyImageSubData(depth, GL_TEXTURE_2D, 0, x, y, 0, copy, GL_TEXTURE_2D, 0, 0, 0, 0, width, height, 1);
         if (rewriting) {
@@ -160,6 +164,13 @@ public final class CosmosDepthMask {
                 throw new IllegalStateException("Void depth framebuffer incomplete");
             }
             draw(x, y, width, height, replacement, viewport, stack);
+        }
+    }
+
+    private static void tellStandQueue(float movedTo) {
+        ModShaders shaders = ModShaders.getInstance();
+        if (shaders != null && shaders.standTranslucencyFramebuffer != null) {
+            shaders.standTranslucencyFramebuffer.beforeShellDepthMoves(movedTo);
         }
     }
 
