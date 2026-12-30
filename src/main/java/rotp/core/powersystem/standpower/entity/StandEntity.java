@@ -91,6 +91,7 @@ import rotp.core.subsystems.entity_externalcontainer.PlayerExternalContainers;
 import rotp.core.subsystems.entity_externalcontainer._stand.StandHandsContainerMenu;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
@@ -4091,7 +4092,6 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 					return;
 				}
 	
-				// Make a copy of the original stack for use in ItemEntityPickupEvent.Post
 				ItemStack originalCopy = itemStack.copy();
 				// Subvert the vanilla conditions (pickup delay and target check) if the result is true.
 				if ((itemEntity.getOwner() != this || !itemEntity.hasPickUpDelay() && itemEntity.tickCount > 40)
@@ -4101,11 +4101,9 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				if (result.isTrue()) {
 					boolean tookEntireStack = this.addItem(itemStack);
 					if (tookEntireStack) {
-						// Fire ItemEntityPickupEvent.Post
-//						EventHooks.fireItemPickupPost(itemEntity, this, originalCopy);
 						// Update `i` to reflect the actual pickup amount. Vanilla is wrong here and always reports the whole stack.
 						count = originalCopy.getCount() - itemStack.getCount();
-
+						ItemWatcher.took(this, itemEntity, count, originalCopy);
 						this.take(itemEntity, count);
 						if (itemStack.isEmpty()) {
 							itemEntity.discard();

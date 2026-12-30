@@ -9,6 +9,7 @@ import rotp.core.init.ModItems;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.item.ClackersItem;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.ActionTarget.TargetType;
 import rotp.core.subsystems.target.HitResultUtil;
@@ -399,11 +400,17 @@ public class ClackersEntity extends ModdedProjectileEntity {
 			return;
 		}
 		// LivingEntity.take sends the collect packet for items, arrows and orbs only; the 1.16 Clackers were arrows
+		ItemWatcher.took(player, this, 1, null);
 		((ServerLevel) level()).getChunkSource().broadcast(this, new ClientboundTakeItemEntityPacket(getId(), player.getId(), 1));
 		if (ownPickup && boomerangHit) {
 			JojoModUtil.sayVoiceLine(player, ModSoundEvents.JOSEPH_CLACKER_BOOMERANG);
 		}
 		discard();
+	}
+
+	@Nullable
+	public ItemStack pickupStack() {
+		return pickup == AbstractArrow.Pickup.ALLOWED ? getPickupItem() : null;
 	}
 
 	private ItemStack getPickupItem() {

@@ -130,8 +130,8 @@ public final class MoveList {
 
 	// ---- for the sessions
 
-	/** What is older than the oldest mark is let go of. */
-	void keepFor(Collection<WholeWorldSessionImpl> sessions) {
+	/** Let go of entries older than the oldest mark. Return whether any mark needs origins, even during a rewind. */
+	boolean keepFor(Collection<WholeWorldSessionImpl> sessions) {
 		beforeCut.keySet().removeIf(mark -> !sessions.contains(mark));
 		kept = !sessions.isEmpty();
 		notesOrigins = sessions.stream().anyMatch(WholeWorldSessionImpl::ofSquare);
@@ -152,6 +152,7 @@ public final class MoveList {
 		if (!ItemWatcher.surviving) {
 			routes.clear();
 		}
+		return notesOrigins;
 	}
 
 	boolean isKept() {

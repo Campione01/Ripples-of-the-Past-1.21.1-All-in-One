@@ -33,6 +33,7 @@ import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.mixin.history.CompoundContainerHistoryAccessor;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_playerwrapper.ServerPlayerLivingWrapper;
 import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
@@ -54,6 +55,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Fox;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -266,6 +268,7 @@ public final class ItemWatcher {
 	private final Map<List<ItemStack>, Map<ItemForm, Long>> alreadyMoved = new IdentityHashMap<>();
 	/** Like watching, refreshed only when sessions change. The machine hooks need this before looking at a slot. */
 	public static volatile boolean surviving;
+	private static volatile boolean notingOrigins;
 	private final Map<UUID, Bag> bags = new HashMap<>();
 	private final Map<UUID, Thing> things = new HashMap<>();
 	private final List<OpenMenu> menus = new ArrayList<>();
@@ -291,6 +294,7 @@ public final class ItemWatcher {
 	public static void resetFlags() {
 		watching = false;
 		surviving = false;
+		notingOrigins = false;
 	}
 
 	// ---- who needs it
@@ -309,7 +313,7 @@ public final class ItemWatcher {
 	/** Told whenever a whole-world session is opened, marked or closed. */
 	public void keepMovesFor(Collection<WholeWorldSessionImpl> sessions) {
 		surviving = sessions.stream().anyMatch(mark -> mark.request().survivesRewinds());
-		moves.keepFor(sessions);
+		notingOrigins = moves.keepFor(sessions);
 		refresh();
 	}
 
@@ -498,8 +502,34 @@ public final class ItemWatcher {
 	}
 
 	/** @param before what it was until the player took from it; one that is followed is known better than that */
-	void pickedUp(ItemEntity item, ItemStack before) {
+	void pickedUp(Entity item, ItemStack before) {
 		things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, before));
+	}
+
+	/** A take outside the player's usual pickup event. Pass the original stack for a hand that emptied it
+	 * or for a direct transfer with no take packet. */
+	public static void took(LivingEntity taker, Entity loose, int amount, @Nullable ItemStack original) {
+		if (!notingOrigins || !(loose.level() instanceof ServerLevel level)) return;
+		// The player's event and Stand.touch already supplied the stack before LivingEntity.take.
+		if (original == null && loose instanceof ItemEntity && (taker instanceof ServerPlayer || taker instanceof StandEntity)) return;
+		ItemWatcher watcher = origins(level.getServer());
+		if (watcher == null) return;
+		ItemStack stack = original != null ? original : HeldItems.itself(loose);
+		if (stack == null) return;
+		if (taker instanceof StandEntity || taker instanceof ServerPlayer && !(loose instanceof ItemEntity)) {
+			// The user's bag includes both hands of the Stand. The next comparison sees the gain.
+			watcher.pickedUp(loose, stack.copy());
+			return;
+		}
+		// A fox takes one and reports what is left after moving it to its mouth.
+		ItemStack taken = taker instanceof Fox && amount == 0 ? taker.getMainHandItem() : stack.copyWithCount(amount);
+		Holder from = holderOf(loose);
+		Holder to = holderOf(taker);
+		ItemForm.forEach(taken, level.registryAccess(), (form, count) -> {
+			watcher.moves.born(from, to, form, count, How.TRANSFER);
+			watcher.observed(from, form, -count);
+			if (!(taker instanceof ServerPlayer)) watcher.observed(to, form, count);
+		});
 	}
 
 	/** One result per take, even when a quick move repeats the recipe. The grid still holds the ingredients. */
@@ -516,13 +546,27 @@ public final class ItemWatcher {
 		}
 	}
 
+	@Nullable
+	private static Entity userOf(@Nullable Entity by) {
+		if (by instanceof ServerPlayerLivingWrapper wrapper && wrapper.getEntity() instanceof StandEntity stand) {
+			return stand.getUser();
+		}
+		return by instanceof StandEntity stand ? stand.getUser() : by;
+	}
+
+	@Nullable
+	private static UUID userId(ServerPlayer player) {
+		Entity user = userOf(player);
+		return user != null ? user.getUUID() : null;
+	}
+
 	void used(ServerPlayer player, Entity being) {
-		reach(holderOf(being), player.getUUID(), () -> HeldItems.of(being), null);
+		reach(holderOf(being), userId(player), () -> HeldItems.of(being), null);
 	}
 
 	void used(ServerPlayer player, ServerLevel level, BlockPos pos) {
 		Holder place = place(level, pos);
-		reach(place, player.getUUID(), () -> HeldItems.of(level, place.pos()), level.getBlockState(pos));
+		reach(place, userId(player), () -> HeldItems.of(level, place.pos()), level.getBlockState(pos));
 	}
 
 	private void reach(Holder holder, @Nullable UUID by, Supplier<List<ItemStack>> contents,
@@ -536,7 +580,7 @@ public final class ItemWatcher {
 
 	/** @param by the player, or their Stand */
 	void placed(@Nullable Entity by, ServerLevel level, BlockPos pos) {
-		Entity user = by instanceof StandEntity stand ? stand.getUser() : by;
+		Entity user = userOf(by);
 		if (user instanceof ServerPlayer player) {
 			Holder place = place(level, pos);
 			BlockState state = level.getBlockState(pos);
@@ -1164,7 +1208,7 @@ public final class ItemWatcher {
 	 */
 	@Nullable
 	private Holder usedOn(ServerPlayer player) {
-		UUID uuid = player.getUUID();
+		UUID uuid = userId(player);
 		for (Placed one : placed) {
 			if (one.by().equals(uuid)) {
 				return one.place();
