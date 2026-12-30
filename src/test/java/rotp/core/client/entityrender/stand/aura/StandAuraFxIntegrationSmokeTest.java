@@ -455,6 +455,15 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(requests, "return new Decision(true, request.color(), request.style(), request.strength());");
         requireOrder(layer, "alpha *= decision.strength();", "if (alpha <= 0.0F) {", "StandAuraMaskCompositor.queue(");
         requireOrder(livingLayer, "float strength = decision.strength();", "strength <= 0.0F", "StandAuraMaskCompositor.queue(");
+        // A pack's shadow map also draws the viewer's own body and whoever is behind the camera: no aura is asked for there,
+        // nor for the body the camera looks out of, and the request is not taken from the real pass.
+        requireOrder(requests, "static boolean drawnForTheEye(Entity entity) {",
+                "if (ClientRenderCompatibility.isIrisShadowPass()) {",
+                "return camera.isDetached() || camera.getEntity() != entity;");
+        for (String asker : new String[] {layer, livingLayer, shell}) {
+            requireOrder(asker, "|| !StandAuraRenderRequests.drawnForTheEye(entity)) {", "return;",
+                    "StandAuraRenderRequests.decisionFor(entity");
+        }
         require(requests, "StandAuraMist.endFrame();");
         require(requests, "StandAuraMist.clear();");
         requireOrder(compositor, "boolean mist = style == StandAuraFx.Style.MIST;",

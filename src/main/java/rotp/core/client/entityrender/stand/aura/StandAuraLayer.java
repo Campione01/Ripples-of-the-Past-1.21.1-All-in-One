@@ -55,7 +55,8 @@ public final class StandAuraLayer<
                 || state.drawsArmsAlone()
                 || state.alpha <= 0.0F
                 || state.isInvisibleToPlayer
-                        && !state.visibleForSpectator) {
+                        && !state.visibleForSpectator
+                || !StandAuraRenderRequests.drawnForTheEye(entity)) {
             return;
         }
 

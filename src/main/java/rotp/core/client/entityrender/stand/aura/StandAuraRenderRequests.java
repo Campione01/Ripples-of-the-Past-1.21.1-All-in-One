@@ -1,5 +1,6 @@
 package rotp.core.client.entityrender.stand.aura;
 
+import rotp.core.api.client.render.ClientRenderCompatibility;
 import rotp.core.api.client.render.StandAuraFx;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
@@ -7,6 +8,8 @@ import rotp.core.mechanics.resolve.ResolveModeEffect;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -19,6 +22,19 @@ final class StandAuraRenderRequests {
 
     static void queue(Entity entity, Integer color, StandAuraFx.Style style, float strength) {
         REQUESTS.queue(entity, color, style, strength);
+    }
+
+    /**
+     * Whether what is being drawn is drawn for the eye. A shader pack's shadow map also holds the viewer's own body and
+     * whoever is behind the camera, and a screen's figure the body the camera looks out of: an aura asked for there fills
+     * the whole screen unseen. Asked before {@link #decisionFor}, so that a request is still there for the real pass.
+     */
+    static boolean drawnForTheEye(Entity entity) {
+        if (ClientRenderCompatibility.isIrisShadowPass()) {
+            return false;
+        }
+        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+        return camera.isDetached() || camera.getEntity() != entity;
     }
 
     static Decision decisionFor(Entity entity) {

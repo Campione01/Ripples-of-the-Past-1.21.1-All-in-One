@@ -27,7 +27,8 @@ final class LivingAuraLayer
         if (!settings.enabled
                 || EntityMaskPostEffect.isCapturePass()
                 || entity instanceof StandEntity
-                || isInvisibleToLocalPlayer(entity)) {
+                || isInvisibleToLocalPlayer(entity)
+                || !StandAuraRenderRequests.drawnForTheEye(entity)) {
             return;
         }
         StandAuraRenderRequests.Decision decision =
