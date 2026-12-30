@@ -58,8 +58,21 @@ public final class ObserverWorldRenderPolicies {
 				: Set.of());
 	}
 
+	/**
+	 * Render thread: whether the vanilla draw of this pass is to be skipped now. An add-on may answer no while the pass
+	 * is hidden, to keep a renderer that hangs on it running (King Crimson, for Voxy's far terrain).
+	 */
 	@ApiStatus.Internal
 	public static boolean suppresses(Pass pass) {
+		return hiddenInFrame(pass);
+	}
+
+	/**
+	 * Render thread: whether the frame being drawn hides this pass from the observer; false outside a frame and for null.
+	 * For what lies on a hidden pass and has to go with it.
+	 */
+	@ApiStatus.Internal
+	public static boolean hiddenInFrame(Pass pass) {
 		if (pass == null) {
 			return false;
 		}

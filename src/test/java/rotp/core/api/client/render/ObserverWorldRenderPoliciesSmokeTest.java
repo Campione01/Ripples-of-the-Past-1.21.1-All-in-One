@@ -139,13 +139,19 @@ public final class ObserverWorldRenderPoliciesSmokeTest {
 			}
 			check(ObserverWorldRenderPolicies
 						.suppresses(Pass.TERRAIN)
+					&& ObserverWorldRenderPolicies
+							.hiddenInFrame(Pass.TERRAIN)
 					&& !ObserverWorldRenderPolicies
-							.suppresses(Pass.WEATHER),
+							.suppresses(Pass.WEATHER)
+					&& !ObserverWorldRenderPolicies
+							.hiddenInFrame(Pass.WEATHER),
 					"nested frame did not restore its parent");
 			outer.close();
 		}
 		check(!ObserverWorldRenderPolicies
-						.suppresses(Pass.TERRAIN),
+						.suppresses(Pass.TERRAIN)
+				&& !ObserverWorldRenderPolicies
+						.hiddenInFrame(Pass.TERRAIN),
 				"closed frame leaked into a later world");
 
 		try {
@@ -252,7 +258,8 @@ public final class ObserverWorldRenderPoliciesSmokeTest {
 				+ "client/render/"
 				+ "ObserverWorldRenderShadowMixin.java"));
 		check(shadows.contains("method = \"renderShadow\"")
-				&& shadows.contains("suppresses(Pass.TERRAIN)"),
+				&& shadows.contains("ObserverWorldRenderPolicies.hiddenInFrame(Pass.TERRAIN)")
+				&& !shadows.contains("ObserverWorldRenderPolicies.suppresses("),
 				"an entity's round shadow does not go with the terrain it lies on");
 		check(levelMixin.contains("method = \"tickRain\"")
 				&& levelMixin.contains("suppressedInLastFrame(Pass.WEATHER)"),
