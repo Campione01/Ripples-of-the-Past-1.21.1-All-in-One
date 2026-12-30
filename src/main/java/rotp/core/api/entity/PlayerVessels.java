@@ -26,6 +26,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.StringRepresentable;
@@ -35,6 +36,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
@@ -59,6 +61,7 @@ import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class PlayerVessels {
     private static final int RELEASE_DROP_BLOCKS = 3;
+    private static final TicketType<UUID> RELEASE_TICKET = TicketType.create("rotp_vessel_release", UUID::compareTo, 100);
     private static final Set<RelativeMovement> KEEP_LOOK = Set.of(RelativeMovement.Y_ROT, RelativeMovement.X_ROT);
     private static final Map<ResourceLocation, BiPredicate<ServerPlayer, DamageSource>> LETHAL_HIT_HANDLERS =
             new LinkedHashMap<>();
@@ -284,6 +287,7 @@ public final class PlayerVessels {
             }
             return;
         }
+        if (entry.release.findSafePlace && data.waitForGround(player, entry.release.location)) return;
         player.setGameMode(entry.binding.savedMode);
         if (player.gameMode.getGameModeForPlayer() != entry.binding.savedMode) return;
         data.remove(player.getUUID());
@@ -296,6 +300,11 @@ public final class PlayerVessels {
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) recover(player);
+    }
+
+    @SubscribeEvent
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) Data.get(player.server).dropTickets(player.getUUID());
     }
 
     @SubscribeEvent
@@ -437,6 +446,26 @@ public final class PlayerVessels {
         private static final Codec<Map<UUID, Entry>> CODEC = Codec.unboundedMap(UUIDUtil.STRING_CODEC, Entry.CODEC);
         private static final Factory<Data> FACTORY = new Factory<>(Data::new, Data::load, null);
         private final Map<UUID, Entry> entries = new LinkedHashMap<>();
+        private record Arrival(ServerLevel level, List<ChunkPos> chunks, long deadline) {}
+        private final Map<UUID, Arrival> arrivals = new LinkedHashMap<>();
+
+        private boolean waitForGround(ServerPlayer player, Location at) {
+            ServerLevel level = player.server.getLevel(at.dimension);
+            AABB box = player.getDimensions(Pose.STANDING).makeBoundingBox(at.position);
+            if (level == null || FinishedChunks.areReadyForCollision(level,
+                    BlockPos.containing(box.minX, 0, box.minZ), BlockPos.containing(box.maxX, 0, box.maxZ))) return false;
+            Arrival pending = arrivals.computeIfAbsent(player.getUUID(), id -> {
+                var chunks = BlockPos.betweenClosedStream(box.inflate(1, 0, 1)).map(ChunkPos::new).distinct().toList();
+                chunks.forEach(chunk -> level.getChunkSource().addRegionTicket(RELEASE_TICKET, chunk, 0, id));
+                return new Arrival(level, chunks, player.server.getTickCount() + RELEASE_TICKET.timeout());
+            });
+            return player.server.getTickCount() < pending.deadline;
+        }
+
+        private void dropTickets(UUID id) {
+            Arrival job = arrivals.remove(id);
+            if (job != null) job.chunks.forEach(chunk -> job.level.getChunkSource().removeRegionTicket(RELEASE_TICKET, chunk, 0, id));
+        }
 
         private static Data get(MinecraftServer server) {
             return server.overworld().getDataStorage().computeIfAbsent(FACTORY, "jojo_ripples_player_vessels");
@@ -448,6 +477,7 @@ public final class PlayerVessels {
         }
 
         private void remove(UUID player) {
+            dropTickets(player);
             entries.remove(player);
             setDirty();
         }

@@ -882,8 +882,12 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		if (target == null || !(entity instanceof LivingEntity)) return target;
 		Entity owner = findLiveTurtle(server, record.turtleUuid());
 		Vec3 center = new Vec3(target.x(), target.y(), target.z());
-		if (owner instanceof CocoJumboTurtleEntity
-				&& StandingPlaces.isClear(target.level(), entity, exitSize(entity), center, center.y)) return target;
+		if (owner instanceof CocoJumboTurtleEntity) {
+			AABB box = exitSize(entity).makeBoundingBox(center);
+			if (StandingPlaces.withinBounds(target.level(), box, center.y) && target.level().noBlockCollision(entity, box)) {
+				return target;
+			}
+		}
 		Entity avoid = owner instanceof Player && owner != entity && owner.level() == target.level() ? owner : null;
 		Vec3 spot = freeStandingSpotNear(target.level(), entity, center, avoid);
 		if (spot == null) return spawnTarget(server, entity);
