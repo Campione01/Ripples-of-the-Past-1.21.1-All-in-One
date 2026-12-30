@@ -613,13 +613,13 @@ public final class AreaOwnersGameTests {
 				+ looseIn(scene, Entity.class));
 	}
 
-	private static final class Maker {
+	static final class Maker {
 		private static final String CHICKEN = "minecraft:chicken";
 
 		private final WorldHistoryScene scene;
 		private final UUID id;
 
-		private Maker(WorldHistoryScene scene, double x, double z) {
+		Maker(WorldHistoryScene scene, double x, double z) {
 			this.scene = scene;
 			ServerPlayer player = stayer(scene, x, z);
 			id = player.getUUID();
@@ -629,16 +629,16 @@ public final class AreaOwnersGameTests {
 			GoldExperienceLifeformState.get(player).learnLifeformsForEntity(EntityType.CHICKEN.create(scene.level), scene.level);
 		}
 
-		private ServerPlayer player() {
+		ServerPlayer player() {
 			return scene.online(id);
 		}
 
 		/** The game ticks what a user's Stand does with its user, and nobody's connection ticks those of a scene. */
-		private void tick() {
+		void tick() {
 			StandPower.get(player()).userStandEffects.tick();
 		}
 
-		private List<GECreatedLifeformEffect> work() {
+		List<GECreatedLifeformEffect> work() {
 			return StandPower.get(player()).userStandEffects
 					.getEffectsOfType(ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get()).toList();
 		}
@@ -656,7 +656,7 @@ public final class AreaOwnersGameTests {
 		 * @param source empty for what they have in their other hand
 		 * @return who begins to form at that place
 		 */
-		private UUID giveLife(ActionTarget source, BlockPos at) {
+		UUID giveLife(ActionTarget source, BlockPos at) {
 			int before = work().size();
 			LivingComponentAction.getComponent(player()).entityAim.setTarget(source);
 			FriendlyByteBuf input = new FriendlyByteBuf(Unpooled.buffer());
@@ -673,7 +673,7 @@ public final class AreaOwnersGameTests {
 			return chicken.getUUID();
 		}
 
-		private void takeLifeBack(UUID lifeform) {
+		void takeLifeBack(UUID lifeform) {
 			GECreatedLifeformEffect record = work().stream().filter(work -> lifeform.equals(work.getTargetUUID())).findFirst()
 					.orElseThrow();
 			press("revert_lifeform", new FriendlyByteBuf(Unpooled.buffer()).writeVarInt(record.getId()));

@@ -1,0 +1,8 @@
+{
+  "vertex": "jojo_ripples:cosmos_picture",
+  "fragment": "jojo_ripples:cosmos_picture",
+  "samplers": [
+    { "name": "Sampler0" }
+  ],
+  "uniforms": []
+}

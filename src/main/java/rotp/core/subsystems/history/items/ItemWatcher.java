@@ -35,6 +35,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LooseStacks;
 import rotp.core.subsystems.history.items.Difference.Became;
 import rotp.core.subsystems.history.items.MoveList.How;
@@ -42,11 +43,13 @@ import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -594,6 +597,40 @@ public final class ItemWatcher {
 	public void forget(UUID player) {
 		bags.remove(player);
 		menus.removeIf(open -> open.player.equals(player));
+	}
+
+	/** A mark taken during the return sees the source in the shell. Earlier marks see the old stack or its maker. */
+	public static void returning(Entity shell, @Nullable LivingEntity maker, ItemStack source, @Nullable CompoundTag saved) {
+		HistoryRuntime runtime = watching ? HistoryRuntime.of(shell.getServer()) : null;
+		if (runtime == null || !runtime.items.moves.notesOrigins()) return;
+		Holder to = holderOf(shell);
+		Holder from;
+		if (saved != null) {
+			UUID id = EntityImages.uuidOf(saved);
+			if (id == null || EntityType.by(saved).orElse(null) != EntityType.ITEM) return;
+			// The same loose stack comes back under its own id. Its picture shows only one item.
+			from = new Holder(Kind.ITEM, id, to.level(), to.pos());
+			source = ItemStack.parseOptional(shell.registryAccess(), saved.getCompound("Item"));
+		}
+		else {
+			if (maker == null || source.isEmpty()) return;
+			from = holderOf(maker);
+		}
+		ItemForm.forEach(source, shell.registryAccess(), (form, count) ->
+				runtime.items.moves.born(from, to, form, count, How.TRANSFER));
+	}
+
+	/** Start with the returned stack already there, even if somebody picks it up in this tick. */
+	public static void returned(ItemEntity item, @Nullable Entity from) {
+		HistoryRuntime runtime = watching ? HistoryRuntime.of(item.getServer()) : null;
+		if (runtime == null || !runtime.items.moves.notesOrigins()) return;
+		ItemWatcher watcher = runtime.items;
+		if (from == null) {
+			watcher.things.put(item.getUUID(), new Thing(item, item.getItem().copy()));
+		}
+		else {
+			watcher.laid(watcher.moves.sideOf(holderOf(from)), item);
+		}
 	}
 
 	/** What a rewind gave back and nobody had room for: the list goes on following it. */

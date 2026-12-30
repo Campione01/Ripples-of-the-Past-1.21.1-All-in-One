@@ -17,6 +17,7 @@ import rotp.core.init.ModSoundEvents;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.mechanics.BleedingEffect;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
 import rotp.core.util.functions.NBTUtil;
 import rotp.core.util.functions.DamageUtil;
@@ -498,6 +499,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             if (owner != null) {
                 restoreOwnerId = owner.getUUID();
             }
+            if (!isTurningBack()) ItemWatcher.returning(this, owner, sourceItem, sourceEntityNbt);
             beginTurningBack();
         }
     }
@@ -552,6 +554,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                 reverse.moveTo(entity.getX(), entity.getY(), entity.getZ(), entity.getYRot(), entity.getXRot());
                 reverse.beginTurningBack();
                 if (entity.level().addFreshEntity(reverse)) {
+                    ItemWatcher.returning(reverse, owner, reverse.sourceItem, reverse.sourceEntityNbt);
                     AreaHistory.turnedInto(entity, reverse);
                     dropRevertedEntityContents(entity);
                     entity.discard();
@@ -628,7 +631,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             sourceRestored = true;
         }
         else if (!sourceItem.isEmpty()) {
-            dropSourceItem(this, sourceItem, keepReturnDropOutOfFire);
+            dropSourceItem(this, sourceItem, keepReturnDropOutOfFire, this);
             sourceRestored = true;
         }
         else if (sourceBlock != null) {
@@ -654,7 +657,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             restoreSourceEntity(entity, sourceEntityNbt);
         }
         else if (!sourceItem.isEmpty()) {
-            dropSourceItem(entity, sourceItem, keepDropOutOfFire);
+            dropSourceItem(entity, sourceItem, keepDropOutOfFire, owner);
         }
         else if (sourceBlock != null) {
             restoreSourceBlock(owner != null ? owner : entity, entity.level(), entity.blockPosition(), sourceBlock, sourceBlockEntityNbt);
@@ -682,7 +685,8 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                 || state.is(BlockTags.CAMPFIRES) && state.getOptionalValue(BlockStateProperties.LIT).orElse(false);
     }
 
-    private static void dropSourceItem(Entity currentEntity, ItemStack sourceItem, boolean keepDropOutOfFire) {
+    private static void dropSourceItem(Entity currentEntity, ItemStack sourceItem, boolean keepDropOutOfFire,
+            @Nullable Entity from) {
         Level level = currentEntity.level();
         Vec3 origin = currentEntity.position();
         Vec3 drop = keepDropOutOfFire ? safeReturnDrop(level, origin) : origin;
@@ -692,6 +696,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         }
         itemEntity.setNoPickUpDelay();
         if (level.addFreshEntity(itemEntity)) {
+            ItemWatcher.returned(itemEntity, from);
             AreaHistory.turnedInto(currentEntity, itemEntity);
         }
     }
@@ -709,6 +714,9 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                 currentEntity.getYRot(), currentEntity.getXRot());
         if (!currentEntity.level().addFreshEntity(sourceEntity)) {
             return false;
+        }
+        if (sourceEntity instanceof ItemEntity item) {
+            ItemWatcher.returned(item, currentEntity instanceof GETransformationEntity ? currentEntity : null);
         }
         AreaHistory.turnedInto(currentEntity, sourceEntity);
         return true;
