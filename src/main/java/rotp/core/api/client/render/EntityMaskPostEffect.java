@@ -34,6 +34,7 @@ import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
@@ -108,6 +109,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	 */
 	private static final int ROOM_TEXELS = 3;
 	private static final OutlineField OUTLINE_FIELD = new OutlineField();
+	private static final Matrix4f CLIP_SPACE = new Matrix4f();
 
 	private final ResourceLocation id;
 	private final int order;
@@ -798,11 +800,21 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	/** @return the texture {@link EntityMaskCompositeContext#findOutline} promises */
 	static int findOutline(EntityMaskCompositeContext context) {
 		return OUTLINE_FIELD.find(
-				context.maskTarget(),
-				context.width(),
-				context.height(),
-				new ScreenRect(context.minU(), context.minV(), context.maxU(), context.maxV()),
-				Mth.ceil(Math.min(context.reach() * 0.5F, 1.0F) * context.height()) + ROOM_TEXELS);
+				context.maskTarget(), context.width(), context.height(), part(context), reachTexels(context));
+	}
+
+	/** See {@link EntityMaskCompositeContext#outlinePays}. */
+	static boolean outlinePays(EntityMaskCompositeContext context, int readsOtherwise) {
+		return OutlineField.pays(
+				context.width(), context.height(), part(context), reachTexels(context), readsOtherwise);
+	}
+
+	private static ScreenRect part(EntityMaskCompositeContext context) {
+		return new ScreenRect(context.minU(), context.minV(), context.maxU(), context.maxV());
+	}
+
+	private static int reachTexels(EntityMaskCompositeContext context) {
+		return Mth.ceil(Math.min(context.reach() * 0.5F, 1.0F) * context.height()) + ROOM_TEXELS;
 	}
 
 	static void drawComposite(
@@ -843,9 +855,9 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				"uEntityDepthTex", mask.getDepthTextureId());
 		shader.setSampler(
 				"uSceneDepthTex", scene.getDepthTextureId());
-		if (context.outlineTexture() != 0) {
-			shader.setSampler("uNearestTex", context.outlineTexture());
-		}
+		// A shader keeps its samplers from draw to draw, and an outline of long ago may have been deleted.
+		shader.setSampler(
+				"uNearestTex", context.outlineTexture() != 0 ? context.outlineTexture() : mask.getColorTextureId());
 		shader.safeGetUniform("uMaskSize").set((float) mask.viewWidth, (float) mask.viewHeight);
 		shader.safeGetUniform("uTexelSize").set(
 				1.0F / Math.max(mask.viewWidth, 1),
@@ -966,55 +978,34 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			float minV,
 			float maxU,
 			float maxV) {
-		Matrix4f projection =
-				new Matrix4f(RenderSystem.getProjectionMatrix());
-		VertexSorting sorting = RenderSystem.getVertexSorting();
-		Matrix4fStack modelView =
-				RenderSystem.getModelViewStack();
-		modelView.pushMatrix();
+		float minX = clipCoordinate(minU);
+		float minY = clipCoordinate(minV);
+		float maxX = clipCoordinate(maxU);
+		float maxY = clipCoordinate(maxV);
+		// The corners are in clip space: the shader is handed identities, and the game's own matrices are left alone.
+		shader.setDefaultUniforms(
+				VertexFormat.Mode.QUADS,
+				CLIP_SPACE,
+				CLIP_SPACE,
+				Minecraft.getInstance().getWindow());
+		shader.apply();
 		try {
-			modelView.identity();
-			RenderSystem.applyModelViewMatrix();
-			RenderSystem.setProjectionMatrix(
-					new Matrix4f(), VertexSorting.ORTHOGRAPHIC_Z);
-			float minX = clipCoordinate(minU);
-			float minY = clipCoordinate(minV);
-			float maxX = clipCoordinate(maxU);
-			float maxY = clipCoordinate(maxV);
-			try (ByteBufferBuilder storage =
-					new ByteBufferBuilder(256)) {
-				BufferBuilder builder = new BufferBuilder(
-						storage,
-						VertexFormat.Mode.QUADS,
-						DefaultVertexFormat.POSITION_TEX);
-				builder.addVertex(minX, minY, 0.0F)
-						.setUv(minU, minV);
-				builder.addVertex(maxX, minY, 0.0F)
-						.setUv(maxU, minV);
-				builder.addVertex(maxX, maxY, 0.0F)
-						.setUv(maxU, maxV);
-				builder.addVertex(minX, maxY, 0.0F)
-						.setUv(minU, maxV);
-				shader.setDefaultUniforms(
-						VertexFormat.Mode.QUADS,
-						RenderSystem.getModelViewMatrix(),
-						RenderSystem.getProjectionMatrix(),
-						Minecraft.getInstance().getWindow());
-				shader.apply();
-				try {
-					bindDrawTarget.run();
-					BufferUploader.draw(builder.buildOrThrow());
-				}
-				finally {
-					shader.clear();
-				}
-			}
+			bindDrawTarget.run();
+			BufferBuilder builder = Tesselator.getInstance().begin(
+					VertexFormat.Mode.QUADS,
+					DefaultVertexFormat.POSITION_TEX);
+			builder.addVertex(minX, minY, 0.0F)
+					.setUv(minU, minV);
+			builder.addVertex(maxX, minY, 0.0F)
+					.setUv(maxU, minV);
+			builder.addVertex(maxX, maxY, 0.0F)
+					.setUv(maxU, maxV);
+			builder.addVertex(minX, maxY, 0.0F)
+					.setUv(minU, maxV);
+			BufferUploader.draw(builder.buildOrThrow());
 		}
 		finally {
-			RenderSystem.setProjectionMatrix(
-					projection, sorting);
-			modelView.popMatrix();
-			RenderSystem.applyModelViewMatrix();
+			shader.clear();
 		}
 	}
 

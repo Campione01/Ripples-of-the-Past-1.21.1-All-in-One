@@ -15,6 +15,10 @@ final class StandAuraMaskCompositor {
     /** stand_aura_composite.fsh's WIDEST and OUTLINE_LEAD, in shape units; the smoke test holds them together. */
     static final float WIDEST = 0.5F;
     static final float OUTLINE_LEAD = 0.00158F;
+    /** Its rays: farther than this they leave notches one sees, and take more reads than the outline's passes. */
+    static final float RAYS_FARTHEST = 0.16F;
+    static final float RAY_STEP = 0.16F / 48.0F;
+    static final int RAYS = 16;
 
     private static EntityMaskPostEffect effect;
 
@@ -71,7 +75,8 @@ final class StandAuraMaskCompositor {
         if (shader == null) {
             return;
         }
-        if (!mist) {
+        float raysReach = mist ? 0.0F : raysReach(context);
+        if (!mist && raysReach <= 0.0F) {
             context.findOutline();
         }
         context.draw(
@@ -89,9 +94,20 @@ final class StandAuraMaskCompositor {
                                 activeShader,
                                 activeContext,
                                 group.color(),
-                                group.alpha());
+                                group.alpha(),
+                                raysReach);
                     }
                 });
+    }
+
+    /**
+     * How far the band's shader is to look for the outline by itself, in shape units, for a body too small to be worth the
+     * passes of {@link EntityMaskCompositeContext#findOutline}; 0 for any other. Both give the same band but for small
+     * notches at thin parts.
+     */
+    private static float raysReach(EntityMaskCompositeContext context) {
+        float reach = bandReach(settings(), context.auraThicknessScale());
+        return reach > RAYS_FARTHEST || context.outlinePays(RAYS * Mth.ceil(reach / RAY_STEP)) ? 0.0F : reach;
     }
 
     /**

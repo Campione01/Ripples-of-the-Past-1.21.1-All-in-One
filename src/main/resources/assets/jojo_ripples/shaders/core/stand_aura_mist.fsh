@@ -36,8 +36,7 @@ const int DIRECTION_COUNT = 16;
 const int STEP_COUNT = 20;
 const int BISECTIONS = 4;
 // As in stand_aura_composite.
-const float DEPTH_BIAS = 0.00035;
-const float DEPTH_BIAS_BLOCKS = 0.25;
+const float HIDDEN_FROM_BLOCKS = 0.25;
 const float MASK_THRESHOLD = 0.05;
 const float VALID_DEPTH_MAX = 0.99999;
 
@@ -214,12 +213,12 @@ void main() {
         uSceneDepthTex,
         mix(uMaskUvMin, uMaskUvMax, vUv)
     );
-    if (nearestEntityDepth < VALID_DEPTH_MAX
-            && (sceneDepth
-                < nearestEntityDepth - DEPTH_BIAS
-                || blocksAway(sceneDepth)
-                    < blocksAway(nearestEntityDepth) - DEPTH_BIAS_BLOCKS)) {
-        discard;
+    if (nearestEntityDepth < VALID_DEPTH_MAX) {
+        alpha *= 1.0 - smoothstep(
+            0.0,
+            HIDDEN_FROM_BLOCKS,
+            blocksAway(nearestEntityDepth) - blocksAway(sceneDepth)
+        );
     }
     if (alpha <= 0.001) {
         discard;

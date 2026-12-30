@@ -242,7 +242,9 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(fragment, "constfloatWIDEST=" + StandAuraMaskCompositor.WIDEST + ";");
         require(fragment, "constfloatOUTLINE_LEAD=0.00158;");
         check(StandAuraMaskCompositor.OUTLINE_LEAD == 0.00158F, "the band's reach leaves out what its shader takes off the distance");
-        require(fragment, "if(nearestPlace.x<0.5||sampleMask(vUv)>=MASK_THRESHOLD){discard;}");
+        require(fragment, "if(sampleMask(vUv)>=MASK_THRESHOLD){discard;}floatdistanceToMask=NONE;");
+        require(fragment, "constintRAYS=" + StandAuraMaskCompositor.RAYS + ";constfloatRAY_STEP=0.16/48.0;");
+        check(StandAuraMaskCompositor.RAY_STEP == 0.16F / 48.0F, "the reads along rays are reckoned with another step");
         require(fragment, "if(distanceToMask>WIDEST){discard;}");
         require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,WIDEST-antiAlias);");
         require(fragment, "floatspikePulse=(mix(0.012,0.020,chaos)*tongue1+mix(0.010,0.018,chaos)*tongue2"
@@ -597,11 +599,11 @@ public final class StandAuraFxIntegrationSmokeTest {
         // Both styles let the scene be as much nearer than the body, in blocks, before it hides the aura.
         String band = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh");
         for (String shader : new String[] {fragment, band}) {
-            require(shader, "const float DEPTH_BIAS_BLOCKS = 0.25;");
+            require(shader, "const float HIDDEN_FROM_BLOCKS = 0.25;");
             require(compact(shader), "floatblocksAway(floatdepth){return"
                     + "uDepthRange.x/((1.0-depth)+depth*uDepthRange.y);}");
-            require(compact(shader), "&&(sceneDepth<nearestEntityDepth-DEPTH_BIAS"
-                    + "||blocksAway(sceneDepth)<blocksAway(nearestEntityDepth)-DEPTH_BIAS_BLOCKS)){discard;}");
+            require(compact(shader), "if(nearestEntityDepth<VALID_DEPTH_MAX){alpha*=1.0-smoothstep(0.0,HIDDEN_FROM_BLOCKS,"
+                    + "blocksAway(nearestEntityDepth)-blocksAway(sceneDepth));}if(alpha<=0.001){discard;}");
         }
         require(fragment, "gl_FragDepth = alpha >= max(uDepthWriteAlpha, uDepthWriteFloor)");
         // No bright outer edge: nothing here brightens the outside of the band.
@@ -859,7 +861,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         // The band gets its outline from EntityMaskCompositeContext.findOutline; without it the shells are drawn.
         require(fragment, "uniform sampler2D uNearestTex;");
         require(compact(compositor), "||!mist&&!EntityMaskCompositeContext.canFindOutline()");
-        require(compact(compositor), "if(!mist){context.findOutline();}context.draw(");
+        require(compact(compositor), "if(!mist&&raysReach<=0.0F){context.findOutline();}context.draw(");
         require(fragment, "uniform sampler2D uSceneDepthTex;");
         require(fragment,
                 "vec2 relativeScale = max(");
