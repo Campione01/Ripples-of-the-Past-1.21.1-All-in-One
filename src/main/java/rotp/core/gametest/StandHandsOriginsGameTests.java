@@ -65,6 +65,68 @@ public final class StandHandsOriginsGameTests {
 		test.pickUp(stack, Items.EMERALD, 5);
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "partial_bag")
+	public static void aNearlyFullBagTakesOnlyTwentyFour(GameTestHelper helper) {
+		new StandHandsOriginsGameTests(helper).fillLastSlot(false, 64);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "full_bag")
+	public static void aWholeStackFillingTheLastSlotCountsOnce(GameTestHelper helper) {
+		new StandHandsOriginsGameTests(helper).fillLastSlot(false, 24);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "partial_hands")
+	public static void aStandWithOneBusyHandTakesOnlyTwentyFour(GameTestHelper helper) {
+		new StandHandsOriginsGameTests(helper).fillLastSlot(true, 64);
+	}
+
+	private void fillLastSlot(boolean byStand, int offered) {
+		if (byStand) {
+			stand.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.EMERALD, 40));
+			stand.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.STONE));
+		}
+		else {
+			for (int slot = 1; slot < user.getInventory().items.size(); slot++) {
+				user.getInventory().setItem(slot, new ItemStack(Items.STONE, 64));
+			}
+			user.getInventory().setItem(0, new ItemStack(Items.EMERALD, 40));
+		}
+		Vec3 at = target.getBottomCenter();
+		ItemEntity stack = new ItemEntity(scene.level, at.x, at.y, at.z, new ItemStack(Items.EMERALD, offered));
+		stack.setDeltaMovement(Vec3.ZERO);
+		stack.setNoPickUpDelay();
+		scene.helper.assertTrue(scene.level.addFreshEntity(stack), "could not lay down the stack");
+		count("at the mark", Items.EMERALD, byStand ? 0 : 40, byStand ? 40 : 0, offered, 0);
+		WholeWorldSession mark = WorldHistorySquareGameTests.open(scene, "last_slot");
+		scene.helper.runAfterDelay(2, () -> {
+			if (byStand) {
+				stand.setManuallyControlled(true);
+				stand.setPos(at);
+			}
+			else {
+				Vec3 start = user.position();
+				user.moveTo(at);
+				stack.playerTouch(user);
+				user.moveTo(start);
+			}
+			scene.when(() -> stack.isRemoved() || stack.getItem().getCount() < offered, 8, "pickup", () -> {
+				if (byStand) stand.setManuallyControlled(false);
+				Runnable check = () -> count("after pickup", Items.EMERALD, byStand ? 0 : 64,
+						byStand ? 64 : 0, offered - 24, 0);
+				check.run();
+				scene.rewind(mark, RewindRequest.EVERYTHING.leaving(user.getUUID()).withoutWhatOthersGot());
+				scene.helper.runAfterDelay(1, () -> {
+					scene.rewound();
+					check.run();
+				});
+				scene.helper.runAfterDelay(3, () -> {
+					check.run();
+					scene.helper.succeed();
+				});
+			});
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "arrow")
 	public static void aSteeredStandKeepsTheOnlyArrow(GameTestHelper helper) {
 		var test = new StandHandsOriginsGameTests(helper);

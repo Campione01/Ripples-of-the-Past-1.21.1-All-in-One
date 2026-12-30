@@ -34,12 +34,17 @@ public final class BlastOriginsGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "ore")
 	public static void aDiamondFromTntDoesNotComeBackAsOre(GameTestHelper helper) {
-		new BlastOriginsGameTests(helper, false).blast();
+		new BlastOriginsGameTests(helper, false).blast(false);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "lit")
+	public static void theOreStillPaysWhenTheFuseWasLitAtTheMark(GameTestHelper helper) {
+		new BlastOriginsGameTests(helper, false).blast(true);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 50, batch = BATCH + "chest")
 	public static void theChestPaysForEverySwordTheBlastThrewOut(GameTestHelper helper) {
-		new BlastOriginsGameTests(helper, true).blast();
+		new BlastOriginsGameTests(helper, true).blast(false);
 	}
 
 	private BlastOriginsGameTests(GameTestHelper helper, boolean chest) {
@@ -61,16 +66,19 @@ public final class BlastOriginsGameTests {
 		}
 	}
 
-	private void blast() {
+	private void light(int fuse) {
+		Vec3 here = at.above().getBottomCenter();
+		PrimedTnt tnt = new PrimedTnt(scene.level, here.x, here.y, here.z, user);
+		tnt.setDeltaMovement(Vec3.ZERO);
+		tnt.setFuse(fuse);
+		scene.helper.assertTrue(scene.level.addFreshEntity(tnt), "TNT must enter the level");
+	}
+
+	private void blast(boolean alreadyLit) {
 		check(count, 0, 0);
+		if (alreadyLit) light(4);
 		var mark = WorldHistorySquareGameTests.open(scene, "tnt");
-		scene.helper.runAfterDelay(2, () -> {
-			Vec3 here = at.above().getBottomCenter();
-			PrimedTnt tnt = new PrimedTnt(scene.level, here.x, here.y, here.z, user);
-			tnt.setDeltaMovement(Vec3.ZERO);
-			tnt.setFuse(2);
-			scene.helper.assertTrue(scene.level.addFreshEntity(tnt), "TNT must enter the level after the mark");
-		});
+		if (!alreadyLit) scene.helper.runAfterDelay(2, () -> light(2));
 		scene.helper.runAfterDelay(17, () -> {
 			check(0, count, 0);
 			user.moveTo(at.getBottomCenter());
@@ -83,7 +91,11 @@ public final class BlastOriginsGameTests {
 				scene.helper.assertTrue(item == Items.DIAMOND ? scene.level.isEmptyBlock(at)
 						: scene.level.getBlockEntity(at) instanceof Container chest && chest.isEmpty(),
 						"only the empty chest should return");
-				scene.helper.succeed();
+				if (alreadyLit) scene.helper.runAfterDelay(2, () -> {
+					check(0, 0, count);
+					scene.helper.succeed();
+				});
+				else scene.helper.succeed();
 			});
 		});
 	}
