@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
@@ -32,13 +33,38 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.util.functions.JojoModUtil;
 
-/** Admission for a registered zeroing ability while its user is an erased or bound spectator. */
+/**
+ * Admission for a registered zeroing ability while its user is an erased or bound spectator, and for the one move with
+ * which a user leaves a spectator mode their own Stand put them in.
+ */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class ZeroingSpectatorAccess {
 	private static final Map<ResourceLocation, Rule> RULES = new LinkedHashMap<>();
 	private static volatile List<Rule> rules = List.of();
+	private static final Map<OwnModeMove, Predicate<LivingEntity>> OWN_MODES = new ConcurrentHashMap<>();
 
 	private ZeroingSpectatorAccess() {}
+
+	/**
+	 * Registers the move that ends a spectator mode this Stand itself puts its user in. While the user is in it, that move
+	 * alone is shown and can be pressed; its own conditions are still asked. It is no zeroing ability
+	 * ({@link #isZeroingAbility}): a stop of time holds it as any other move.
+	 *
+	 * @param standId     the Stand type's id
+	 * @param abilityName the exact name of the move in the Stand's moveset
+	 * @param inOwnMode   whether the user is in that mode now; asked on both sides and every tick, so the client must know too
+	 * @throws IllegalArgumentException if that move is registered already
+	 */
+	public static Registration registerOwnMode(ResourceLocation standId, String abilityName, Predicate<LivingEntity> inOwnMode) {
+		OwnModeMove move = new OwnModeMove(Objects.requireNonNull(standId, "standId"),
+				Objects.requireNonNull(abilityName, "abilityName"));
+		if (OWN_MODES.putIfAbsent(move, Objects.requireNonNull(inOwnMode, "inOwnMode")) != null) {
+			throw new IllegalArgumentException("Duplicate spectator mode move: " + move);
+		}
+		return () -> OWN_MODES.remove(move, inOwnMode);
+	}
+
+	private record OwnModeMove(ResourceLocation standId, String abilityName) {}
 
 	/**
 	 * Registers a server-thread lookup of a live TWOH erasure record belonging to this player.
@@ -85,13 +111,35 @@ public final class ZeroingSpectatorAccess {
 				&& power.getAbility(ability.name()) == ability;
 	}
 
+	/** Whether a spectator has a move left to press: a zeroing one, or the one that ends their Stand's own mode. */
 	public static boolean canShow(@Nullable StandPower power) {
+		return canShowZeroing(power) || power != null && !OWN_MODES.isEmpty()
+				&& power.getMoveset().abilities.values().stream().anyMatch(ability -> endsOwnMode(power, ability));
+	}
+
+	private static boolean canShowZeroing(@Nullable StandPower power) {
 		return power != null && eligible(power.getUser()) && power.getMoveset().abilities.values().stream()
 				.anyMatch(ability -> isZeroingAbility(power, ability));
 	}
 
+	/** Whether a spectator may press this move, see {@link #canShow}. */
 	public static boolean allows(@Nullable StandPower power, @Nullable Ability ability) {
+		return allowsZeroing(power, ability) || power != null && endsOwnMode(power, ability);
+	}
+
+	private static boolean allowsZeroing(@Nullable StandPower power, @Nullable Ability ability) {
 		return power != null && isZeroingAbility(power, ability) && eligible(power.getUser());
+	}
+
+	private static boolean endsOwnMode(StandPower power, @Nullable Ability ability) {
+		var stand = power.getPowerType();
+		if (ability == null || stand == null || ability.abilityId.powerClass() != PowerClass.STAND) {
+			return false;
+		}
+		Predicate<LivingEntity> inOwnMode = OWN_MODES.get(new OwnModeMove(stand.getId(), ability.name()));
+		LivingEntity user = power.getUser();
+		return inOwnMode != null && power.getAbility(ability.name()) == ability && user.isAlive()
+				&& isRestricted(user) && !PlayerVessels.isBound(user) && inOwnMode.test(user);
 	}
 
 	@ApiStatus.Internal
@@ -147,7 +195,7 @@ public final class ZeroingSpectatorAccess {
 
 	private static boolean isLiveZeroing(StandPower power, @Nullable EntityActionInstance action) {
 		return action != null && !action.isOver() && action.getPowerUser() == power.getUser()
-				&& action.ability instanceof Ability ability && allows(power, ability)
+				&& action.ability instanceof Ability ability && allowsZeroing(power, ability)
 				&& AbilityRefusals.refusal(ability, power) == null;
 	}
 
@@ -169,7 +217,7 @@ public final class ZeroingSpectatorAccess {
 		var attachment = ModDataAttachmentTypes.ZEROING_SPECTATOR_ACCESS.get();
 		boolean previous = player.getExistingData(attachment).orElse(false);
 		// A vessel already syncs its own status to the bound player.
-		boolean allowed = !PlayerVessels.isBound(player) && canShow(power);
+		boolean allowed = !PlayerVessels.isBound(player) && canShowZeroing(power);
 		if (allowed != previous || newLevel && allowed) {
 			player.setData(attachment, allowed);
 			PacketDistributor.sendToPlayer(player, new TrZeroingSpectatorAccessPacket(allowed, player.level().dimension()));

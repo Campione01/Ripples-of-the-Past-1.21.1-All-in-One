@@ -633,7 +633,7 @@ public class InputHandler {
 
 		Moveset moveset = power.getMoveset();
 		List<Ability> zeroingAbilities = moveset.abilities.values().stream()
-				.filter(ability -> ZeroingSpectatorAccess.isZeroingAbility(power, ability))
+				.filter(ability -> ZeroingSpectatorAccess.allows(power, ability))
 				.toList();
 		if (spectatorZeroingControls != null && zeroingAbilities.equals(spectatorZeroingControls.abilities())) {
 			return spectatorZeroingControls.scheme();
