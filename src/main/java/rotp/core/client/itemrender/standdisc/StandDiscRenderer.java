@@ -3,6 +3,7 @@ package rotp.core.client.itemrender.standdisc;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import rotp.core.client.rendertype.CustomRenderType;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.utils.GuiIcon;
@@ -60,8 +61,10 @@ public class StandDiscRenderer extends BlockEntityWithoutLevelRenderer {
 		if (standSkin != null) {
 			GuiIcon icon = standSkin.getStandIcon();
 
+			// The disc is drawn after its icon, and the icon stands 0.002 px off it: less than a depth step of the GUI
+			// once enough HUD layers are registered (GuiDepthHeadroom), where only the bias keeps it in front.
 			VertexConsumer vertexBuilder = ItemRenderer.getFoilBufferDirect(
-					buffer, RenderType.entityTranslucent(icon.file), 
+					buffer, CustomRenderType.skinOverlay(icon.file),
 					false, discItem.hasFoil());
 
 			renderIconQuad(poseStack.last(), QUAD_FRONT, vertexBuilder, light, overlay, color);
