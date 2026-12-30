@@ -11,6 +11,8 @@ import rotp.core.powersystem.ability.controls.InputMethod;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.Item;
@@ -82,6 +84,12 @@ public final class GoldExperienceEmptyBarGameTests {
 					helper.assertTrue(!scene.pressOnBar(move, InputMethod.CLICK, bar)
 									&& scene.user.getOffhandItem().is(kept),
 							move + " took " + kept + " to plug a wound");
+					// Heal Other with nobody in view stands for the body tissue
+					Component refusal = scene.power.recomputeAvailableMoves()
+							.getContextVariationContainer(scene.power.getAbility(move)).conditionCheck.getWarning();
+					helper.assertTrue(refusal != null && refusal.getContents() instanceof TranslatableContents line
+									&& line.getKey().equals("jojo.message.action_condition.ge_heal_item"),
+							move + " refused " + kept + " with " + refusal);
 				}
 			}
 			scene.user.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.COBBLESTONE, 2));

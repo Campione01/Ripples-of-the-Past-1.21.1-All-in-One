@@ -165,7 +165,8 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 			return ConditionCheck.createNegative("ge_lifeform_material_only_item");
 		}
 		if (!GoldExperienceCreateLifeformAbility.canPlugWoundWith(offHandItem)) {
-			return ConditionCheck.createNegative("ge_lifeform_material_item");
+			return ConditionCheck.createNegative(GoldExperienceCreateLifeformAbility.canGiveLifeTo(offHandItem)
+					? "ge_heal_item" : "ge_lifeform_material_item");
 		}
 		return ConditionCheck.POSITIVE;
 	}
