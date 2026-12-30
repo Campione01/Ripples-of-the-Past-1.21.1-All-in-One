@@ -43,6 +43,7 @@ import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.itemtracking.ItemTracker;
 import rotp.core.subsystems.itemtracking.ItemTracking;
 import rotp.core.subsystems.itemtracking.KnownItemState;
@@ -340,6 +341,7 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             createdEntity.discard();
             return;
         }
+        source.givenLife(serverLevel, user, geneMaterial);
         if (source.takenEntity() != null) {
             AreaHistory.turnedInto(source.takenEntity(), transformation);
         }
@@ -1183,6 +1185,20 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                         && GEContainerDropGuard.removeBlockKeepingContainerItems(level, sourceBlockPos,
                                 level.getBlockEntity(sourceBlockPos));
             };
+        }
+
+        // A material from the user's own hand is already theirs, as it is for Life Shot.
+        void givenLife(ServerLevel level, LivingEntity user, ItemStack geneMaterial) {
+            if (takenEntity() instanceof ItemEntity drop) {
+                ItemWatcher.givenLife(user, drop, null, drop.getItem());
+            }
+            else if (type == SourceType.MARKED_ITEM) {
+                ItemWatcher.givenLife(user, markedItemHolder(level), markedItemBlockPos(),
+                        geneMaterial.isEmpty() ? sourceItem : geneMaterial);
+            }
+            else if (type == SourceType.BLOCK) {
+                ItemWatcher.lifeformBlock(level, sourceBlockPos, sourceBlock, sourceBlockEntityNbt, user.getUUID(), false);
+            }
         }
 
         @Nullable

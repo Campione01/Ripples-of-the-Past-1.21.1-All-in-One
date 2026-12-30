@@ -698,7 +698,7 @@ public class GECreatedLifeformEffect extends StandEffectInstance {
             cancelReturnCast();
             Entity target = getTarget();
             if (isGeneCopy() && getTargetUUID() != null) {
-                LifeformCopyReturns.restore(serverLevel, getTargetUUID(), target, sourceItem);
+                LifeformCopyReturns.restore(serverLevel, getTargetUUID(), target, sourceItem, getStandUser());
             }
             else if (target != null && !forgotten && !usingReturnSource && !returnedByOrder
                     && countsTowardLimit(level.getGameTime())) {

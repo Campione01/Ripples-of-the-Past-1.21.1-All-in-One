@@ -33,10 +33,12 @@ import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.mixin.history.CompoundContainerHistoryAccessor;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LooseStacks;
+import rotp.core.subsystems.history.image.StackForms;
 import rotp.core.subsystems.history.items.Difference.Became;
 import rotp.core.subsystems.history.items.MoveList.How;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
@@ -599,17 +601,68 @@ public final class ItemWatcher {
 		menus.removeIf(open -> open.player.equals(player));
 	}
 
-	/** A mark taken during the return sees the source in the shell. Earlier marks see the old stack or its maker. */
+	@Nullable
+	private static ItemWatcher origins(MinecraftServer server) {
+		HistoryRuntime runtime = watching ? HistoryRuntime.of(server) : null;
+		return runtime != null && runtime.items.moves.notesOrigins() ? runtime.items : null;
+	}
+
+	/** The maker's record holds the material until the return, even when the material was a loose stack. */
+	public static void givenLife(LivingEntity maker, @Nullable Entity holder, @Nullable BlockPos pos, ItemStack material) {
+		ItemWatcher watcher = origins(maker.getServer());
+		if (watcher == null || holder == maker || holder == null && pos == null) return;
+		Holder to = holderOf(maker);
+		Holder from = holder != null ? holderOf(holder) : place(to.level(), pos);
+		ItemForm.forEach(material, maker.registryAccess(), (form, count) -> {
+			watcher.moves.born(from, to, form, count, How.TRANSFER);
+			watcher.observed(from, form, -count);
+		});
+	}
+
+	/** Only the block itself is placed. Its inventory travels with it. */
+	public static void lifeformBlock(ServerLevel level, BlockPos pos, BlockState block, @Nullable CompoundTag contents,
+			UUID maker, boolean returned) {
+		ItemWatcher watcher = origins(level.getServer());
+		if (watcher == null) return;
+		Holder place = place(level, pos);
+		Entity user = level.getEntity(maker);
+		Holder owner = user != null ? holderOf(user) : new Holder(Kind.PLAYER, maker, level, pos);
+		Holder from = returned ? owner : place;
+		Holder to = returned ? place : owner;
+		ItemForm.forEach(new ItemStack(block.getBlock()), level.registryAccess(),
+				(form, count) -> watcher.moves.born(from, to, form, count, How.SET));
+		if (contents != null) {
+			Map<ItemForm, Long> inventory = new HashMap<>();
+			BlockCopies.forEachStack(contents, (stack, size) -> StackForms.forEach(stack, size, level.registryAccess(),
+					(form, count) -> HeldItems.add(inventory, form, count)));
+			inventory.forEach((form, count) -> {
+				watcher.moves.born(from, to, form, count, How.TRANSFER);
+				watcher.observed(place, form, returned ? count : -count);
+			});
+		}
+	}
+
+	/** A copy out of memory keeps its material under its own id until it next joins. */
+	public static void awaitingReturn(Entity maker, UUID copy, ItemStack source) {
+		ItemWatcher watcher = origins(maker.getServer());
+		if (watcher == null) return;
+		Holder from = holderOf(maker);
+		Holder to = new Holder(Kind.BEING, copy, from.level(), from.pos());
+		ItemForm.forEach(source, maker.registryAccess(), (form, count) ->
+				watcher.moves.born(from, to, form, count, How.TRANSFER));
+	}
+
+	/** During reversal the shell holds what the maker's record held until then. */
 	public static void returning(Entity shell, @Nullable LivingEntity maker, ItemStack source, @Nullable CompoundTag saved) {
-		HistoryRuntime runtime = watching ? HistoryRuntime.of(shell.getServer()) : null;
-		if (runtime == null || !runtime.items.moves.notesOrigins()) return;
+		ItemWatcher watcher = origins(shell.getServer());
+		if (watcher == null) return;
 		Holder to = holderOf(shell);
 		Holder from;
 		if (saved != null) {
 			UUID id = EntityImages.uuidOf(saved);
-			if (id == null || EntityType.by(saved).orElse(null) != EntityType.ITEM) return;
+			if (EntityType.by(saved).orElse(null) != EntityType.ITEM || maker == null && id == null) return;
 			// The same loose stack comes back under its own id. Its picture shows only one item.
-			from = new Holder(Kind.ITEM, id, to.level(), to.pos());
+			from = maker != null ? holderOf(maker) : new Holder(Kind.ITEM, id, to.level(), to.pos());
 			source = ItemStack.parseOptional(shell.registryAccess(), saved.getCompound("Item"));
 		}
 		else {
@@ -617,14 +670,13 @@ public final class ItemWatcher {
 			from = holderOf(maker);
 		}
 		ItemForm.forEach(source, shell.registryAccess(), (form, count) ->
-				runtime.items.moves.born(from, to, form, count, How.TRANSFER));
+				watcher.moves.born(from, to, form, count, How.TRANSFER));
 	}
 
 	/** Start with the returned stack already there, even if somebody picks it up in this tick. */
 	public static void returned(ItemEntity item, @Nullable Entity from) {
-		HistoryRuntime runtime = watching ? HistoryRuntime.of(item.getServer()) : null;
-		if (runtime == null || !runtime.items.moves.notesOrigins()) return;
-		ItemWatcher watcher = runtime.items;
+		ItemWatcher watcher = origins(item.getServer());
+		if (watcher == null) return;
 		if (from == null) {
 			watcher.things.put(item.getUUID(), new Thing(item, item.getItem().copy()));
 		}
