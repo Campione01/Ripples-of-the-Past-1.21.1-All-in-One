@@ -780,7 +780,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         BlockState currentState = level.getBlockState(blockPos);
         if ((currentState.isAir() || currentState.canBeReplaced()) && sourceBlock.canSurvive(level, blockPos)) {
             if (!EventHooks.onBlockPlace(eventEntity, BlockSnapshot.create(level.dimension(), level, blockPos), Direction.UP)) {
-                if (eventEntity != null && eventEntity.isOnFire()) {
+                if (shell.isOnFire()) {
                     sourceBlock.onCaughtFire(level, blockPos, Direction.UP,
                             eventEntity instanceof LivingEntity living ? living : null);
                 }
