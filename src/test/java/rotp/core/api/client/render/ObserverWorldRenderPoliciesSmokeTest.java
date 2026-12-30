@@ -22,6 +22,7 @@ public final class ObserverWorldRenderPoliciesSmokeTest {
 	public static void run() {
 		verifyRegistryUnionAndFailureIsolation();
 		verifyStackedImmutableScopes();
+		verifyTickSeesLastFrame();
 		verifyGuardCallPathsAndClientOnlyLoading();
 	}
 
@@ -163,6 +164,22 @@ public final class ObserverWorldRenderPoliciesSmokeTest {
 		ObserverWorldRenderPolicies.resetForTests();
 	}
 
+	/** Between two frames the tick asks what the last one left out. */
+	private static void verifyTickSeesLastFrame() {
+		ObserverWorldRenderPolicies.resetForTests();
+		check(!ObserverWorldRenderPolicies.suppressedInLastFrame(Pass.WEATHER),
+				"weather was suppressed before any frame");
+		ObserverWorldRenderPolicies.pushSnapshot(Set.of(Pass.WEATHER)).close();
+		check(ObserverWorldRenderPolicies.suppressedInLastFrame(Pass.WEATHER)
+				&& !ObserverWorldRenderPolicies.suppressedInLastFrame(Pass.TERRAIN)
+				&& !ObserverWorldRenderPolicies.suppresses(Pass.WEATHER),
+				"the tick after a frame without weather does not see it");
+		ObserverWorldRenderPolicies.beginFrame(null).close();
+		check(!ObserverWorldRenderPolicies.suppressedInLastFrame(Pass.WEATHER),
+				"the weather stayed away after the frame that left it out");
+		ObserverWorldRenderPolicies.resetForTests();
+	}
+
 	private static void verifyGuardCallPathsAndClientOnlyLoading() {
 		Path root = Path.of(System.getProperty("user.dir"));
 		String registry = read(root.resolve(
@@ -230,6 +247,17 @@ public final class ObserverWorldRenderPoliciesSmokeTest {
 				&& !blockEntities.contains("renderItem"),
 				"block-entity guard affects the wrong render path");
 
+		String shadows = read(root.resolve(
+				"src/main/java/rotp/core/mixin/"
+				+ "client/render/"
+				+ "ObserverWorldRenderShadowMixin.java"));
+		check(shadows.contains("method = \"renderShadow\"")
+				&& shadows.contains("suppresses(Pass.TERRAIN)"),
+				"an entity's round shadow does not go with the terrain it lies on");
+		check(levelMixin.contains("method = \"tickRain\"")
+				&& levelMixin.contains("suppressedInLastFrame(Pass.WEATHER)"),
+				"the rain's splashes do not go with the weather");
+
 		verifyClientOnlyMixinRouting(root);
 		verifyMainSourceReferenceBoundary(root);
 	}
@@ -243,7 +271,8 @@ public final class ObserverWorldRenderPoliciesSmokeTest {
 		for (String name : List.of(
 				"client.render.ObserverWorldRenderLevelMixin",
 				"client.render.ObserverWorldRenderParticleMixin",
-				"client.render.ObserverWorldRenderBlockEntityMixin")) {
+				"client.render.ObserverWorldRenderBlockEntityMixin",
+				"client.render.ObserverWorldRenderShadowMixin")) {
 			check(contains(client, name),
 					name + " is not client-scoped");
 			check(!contains(common, name),

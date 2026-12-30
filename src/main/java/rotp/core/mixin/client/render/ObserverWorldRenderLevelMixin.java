@@ -14,6 +14,7 @@ import rotp.core.api.client.render.ObserverWorldRenderPolicies;
 import rotp.core.api.client.render.ObserverWorldRenderPolicies.FrameScope;
 import rotp.core.api.client.render.ObserverWorldRenderPolicyProvider.Context;
 import rotp.core.api.client.render.ObserverWorldRenderPolicyProvider.Pass;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 
@@ -25,6 +26,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.particles.ParticleOptions;
 
 @Mixin(LevelRenderer.class)
 public abstract class ObserverWorldRenderLevelMixin {
@@ -98,5 +100,24 @@ public abstract class ObserverWorldRenderLevelMixin {
 		if (ObserverWorldRenderPolicies.suppresses(Pass.WEATHER)) {
 			ci.cancel();
 		}
+	}
+
+	// The drops that burst on the ground are particles, made on the tick; the rain's sound stays.
+	@WrapWithCondition(
+			method = "tickRain",
+			at = @At(
+					value = "INVOKE",
+					target = "Lnet/minecraft/client/multiplayer/ClientLevel;addParticle("
+							+ "Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)V"))
+	private boolean jojo_ripples$suppressRainSplash(
+			ClientLevel rainedOn,
+			ParticleOptions particle,
+			double x,
+			double y,
+			double z,
+			double xSpeed,
+			double ySpeed,
+			double zSpeed) {
+		return !ObserverWorldRenderPolicies.suppressedInLastFrame(Pass.WEATHER);
 	}
 }
