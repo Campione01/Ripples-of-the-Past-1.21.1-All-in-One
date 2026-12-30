@@ -579,9 +579,8 @@ public class CrazyDHealAbility extends StandEntityAbility {
 			if (!level.isClientSide() || !(performer instanceof StandEntity standEntity) || !ClientGlobals.canHearStand(standEntity)) {
 				return;
 			}
-			ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
-					ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), standEntity),
-					standEntity.getSoundSource(), 1, 1, standEntity, level));
+			ClientsideSoundsHelper.playStandActionClip(ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), standEntity,
+					this, ActionPhase.PERFORM, 1, 1);
 
 			ClientsideSoundsHelper.playNonVanillaClassSound(new EntityStoppableSoundInstance(ClientsideSoundsHelper.withStandSkin(
 					ModSoundEvents.CRAZY_DIAMOND_FIX_LOOP.get(), standEntity),

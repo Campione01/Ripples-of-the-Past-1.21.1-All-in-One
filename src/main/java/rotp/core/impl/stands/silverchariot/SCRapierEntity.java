@@ -217,6 +217,8 @@ public class SCRapierEntity extends ModdedProjectileEntity {
 		}
 		LivingEntity user = stand.getUser();
 		if (user != null) {
+			// 1.16: the Stand picks it up, so it is heard as the Stand's sounds are
+			stand.playSound(SoundEvents.ITEM_PICKUP, 1.0F, 1.0F);
 			takeRapier(user);
 			stand.refreshSilverChariotStateAfterMutation(user);
 		}
@@ -233,8 +235,6 @@ public class SCRapierEntity extends ModdedProjectileEntity {
 				power.setAbilityCooldown("rapier_launch", 0);
 			}
 		}
-		level().playSound(null, getX(), getY(), getZ(),
-				SoundEvents.ITEM_PICKUP, SoundSource.PLAYERS, 1.0F, 1.0F);
 		discard();
 	}
 

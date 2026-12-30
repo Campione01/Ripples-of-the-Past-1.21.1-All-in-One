@@ -1261,7 +1261,15 @@ public class EntityActionInstance implements HeldInput {
 	public boolean isOver() {
 		return phase == null;
 	}
-	
+
+	/**
+	 * Whether the action has ended, been broken off or gone on from this phase: the stop condition of whatever is bound
+	 * to the phase, a move's sound for one. Either side.
+	 */
+	public boolean hasLeftPhase(ActionPhase boundPhase) {
+		return isOver() || phase != boundPhase;
+	}
+
 	
 	/** The slot of its performer this action is set in (LivingComponentAction#slotId). */
 	@ApiStatus.Internal

@@ -100,9 +100,8 @@ public class CrazyDBloodCutterAbility extends StandEntityAbility {
 			if (level.isClientSide() && performer instanceof StandEntity stand && ClientGlobals.canHearStand(stand)) {
 				switch (newPhase) {
 					case WINDUP -> {
-						ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
-								ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), stand), 
-								stand.getSoundSource(), 1, 1, stand, level));
+						ClientsideSoundsHelper.playStandActionClip(ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), stand,
+								this, ActionPhase.WINDUP, 1, 1);
 						if (!stand.isArmsOnlyMode()) {
 							ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
 									ModSoundEvents.CRAZY_DIAMOND_DORA.get(), stand), 
