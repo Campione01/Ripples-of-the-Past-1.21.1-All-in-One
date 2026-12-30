@@ -33,13 +33,21 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChiseledBookShelfBlock;
+import net.minecraft.world.level.block.JukeboxBlock;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -54,6 +62,21 @@ public final class CrazyDiamondShulkerAnchorGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 80)
 	public static void filledShulkerSurvivesBothAnchorPresses(GameTestHelper helper) {
+		roundTrip(helper, Blocks.SHULKER_BOX.defaultBlockState(), Items.DIAMOND);
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 80)
+	public static void anchorLeavesEjectedDiscAndBooksOutside(GameTestHelper helper) {
+		roundTrip(helper, Blocks.JUKEBOX.defaultBlockState(), Items.MUSIC_DISC_CAT);
+		roundTrip(helper, Blocks.CHISELED_BOOKSHELF.defaultBlockState()
+				.setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.EAST), Items.BOOK);
+		helper.succeed();
+	}
+
+	private static void roundTrip(GameTestHelper helper, BlockState empty, Item content) {
+		boolean shulker = empty.is(Blocks.SHULKER_BOX);
+		Item blockItem = empty.getBlock().asItem();
 		ServerLevel level = helper.getLevel();
 		BlockPos pos = helper.absolutePos(new BlockPos(2, 3, 4));
 		AABB area = new AABB(pos).inflate(3);
@@ -83,9 +106,20 @@ public final class CrazyDiamondShulkerAnchorGameTests {
 			power.setStamina(power.getMaxStamina());
 			LivingComponentAction actions = LivingComponentAction.getComponent(stand);
 
-			level.setBlockAndUpdate(pos, Blocks.SHULKER_BOX.defaultBlockState());
-			ShulkerBoxBlockEntity box = (ShulkerBoxBlockEntity) level.getBlockEntity(pos);
-			box.setItem(17, new ItemStack(Items.DIAMOND, 7));
+			level.setBlockAndUpdate(pos, empty);
+			Container container = (Container) level.getBlockEntity(pos);
+			if (shulker) {
+				container.setItem(17, new ItemStack(Items.DIAMOND, 7));
+			}
+			else {
+				for (int slot = 0; slot < container.getContainerSize(); slot++) {
+					container.setItem(slot, new ItemStack(content));
+				}
+				BlockState full = level.getBlockState(pos);
+				helper.assertTrue(empty.is(Blocks.JUKEBOX) ? full.getValue(JukeboxBlock.HAS_RECORD)
+						: ChiseledBookShelfBlock.SLOT_OCCUPIED_PROPERTIES.stream().allMatch(full::getValue),
+						"Expected a full container before anchoring " + full);
+			}
 			user.lookAt(EntityAnchorArgument.Anchor.EYES, Vec3.atCenterOf(pos));
 			user.setYHeadRot(user.getYRot());
 			LivingComponentAction.getComponent(user).entityAim.setTarget(new ActionTarget(pos, Direction.NORTH));
@@ -97,16 +131,30 @@ public final class CrazyDiamondShulkerAnchorGameTests {
 			ItemStack anchor = user.getMainHandItem();
 			tracker = anchor.get(ModItemDataComponents.TRACKER_ID);
 			helper.assertTrue(actions.getAction() == null && level.getBlockState(pos).isAir()
-					&& anchor.is(Items.SHULKER_BOX) && anchor.has(ModItemDataComponents.ORIGINAL_POS),
-					"Crazy Diamond did not turn the box into a held anchor");
+					&& anchor.is(blockItem) && anchor.has(ModItemDataComponents.ORIGINAL_POS),
+					"Crazy Diamond did not turn " + blockItem + " into a held anchor");
 			int carried = anchor.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).nonEmptyStream()
-					.filter(stack -> stack.is(Items.DIAMOND)).mapToInt(ItemStack::getCount).sum();
-			checkOutsideBox(helper, user, area, before, 1);
+					.filter(stack -> stack.is(content)).mapToInt(ItemStack::getCount).sum();
+			if (shulker) checkOutsideBox(helper, user, area, before, 1);
 
 			LivingComponentAction.getComponent(user).entityAim.setTarget(ActionTarget.EMPTY);
 			press(helper, user, power, actions, "block_anchor", InputMethod.HOLD);
 			actions.tick();
 			AbilityInput.keyRelease(KEY, user);
+			if (!shulker) {
+				int dropped = newDrops(level, area, before, blockItem, content).stream().map(ItemEntity::getItem)
+						.filter(stack -> stack.is(content)).mapToInt(ItemStack::getCount).sum();
+				helper.assertTrue(carried == 0 && dropped == container.getContainerSize() && user.getMainHandItem().isEmpty(),
+						"Expected all " + content + " on the ground, carried " + carried + ", dropped " + dropped);
+				helper.assertTrue(level.getBlockState(pos) == empty && level.getBlockEntity(pos) instanceof Container restored
+						&& restored.isEmpty(), "Anchor left stale occupancy or changed facing " + level.getBlockState(pos));
+				user.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(content));
+				BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos).add(0.5, 0.25, 0), Direction.EAST, pos, false);
+				level.getBlockState(pos).useItemOn(user.getMainHandItem(), level, user, InteractionHand.MAIN_HAND, hit);
+				helper.assertTrue(((Container) level.getBlockEntity(pos)).countItem(content) == 1 && user.getMainHandItem().isEmpty(),
+						"Restored " + blockItem + " did not accept " + content);
+				return;
+			}
 			helper.assertTrue(level.getBlockEntity(pos) instanceof ShulkerBoxBlockEntity,
 					"The original anchor did not place its shulker box");
 			ShulkerBoxBlockEntity restored = (ShulkerBoxBlockEntity) level.getBlockEntity(pos);
@@ -125,12 +173,11 @@ public final class CrazyDiamondShulkerAnchorGameTests {
 			level.setBlockAndUpdate(pos, Blocks.AIR.defaultBlockState());
 			BrokenBlocksChunkData data = BrokenBlocksChunkData.getExistingData(level, pos);
 			if (data != null) data.removeBrokenBlock(pos);
-			newDrops(level, area, before).forEach(ItemEntity::discard);
+			newDrops(level, area, before, blockItem, content).forEach(ItemEntity::discard);
 			level.getGameRules().getRule(ModGamerules.BREAK_BLOCKS).set(breaking, level.getServer());
 			user.getInventory().clearContent();
 			user.discard();
 		}
-		helper.succeed();
 	}
 
 	private static void press(GameTestHelper helper, FakePlayer user, StandPower power, LivingComponentAction actions,
@@ -147,15 +194,16 @@ public final class CrazyDiamondShulkerAnchorGameTests {
 	}
 
 	private static void checkOutsideBox(GameTestHelper helper, FakePlayer user, AABB area, List<ItemEntity> before, int boxes) {
-		int ground = newDrops(helper.getLevel(), area, before).stream().mapToInt(item -> item.getItem().getCount()).sum();
+		int ground = newDrops(helper.getLevel(), area, before, Items.SHULKER_BOX, Items.DIAMOND).stream()
+				.mapToInt(item -> item.getItem().getCount()).sum();
 		int loose = user.getInventory().countItem(Items.DIAMOND);
 		int bag = user.getInventory().countItem(Items.SHULKER_BOX);
 		helper.assertTrue(ground == 0 && loose == 0 && bag == boxes,
 				"Expected " + boxes + " boxed anchors, found " + bag + ", loose diamonds " + loose + ", ground items " + ground);
 	}
 
-	private static List<ItemEntity> newDrops(ServerLevel level, AABB area, List<ItemEntity> before) {
+	private static List<ItemEntity> newDrops(ServerLevel level, AABB area, List<ItemEntity> before, Item blockItem, Item content) {
 		return level.getEntitiesOfClass(ItemEntity.class, area, item -> !before.contains(item)
-				&& (item.getItem().is(Items.DIAMOND) || item.getItem().is(Items.SHULKER_BOX)));
+				&& (item.getItem().is(content) || item.getItem().is(blockItem)));
 	}
 }
