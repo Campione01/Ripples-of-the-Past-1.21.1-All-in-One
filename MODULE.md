@@ -92,7 +92,7 @@ Pitfalls:
 - Star Platinum, The World, Hierophant Green, Magician's Red, Silver Chariot, Crazy Diamond, Gold Experience, Boy II Man, Mr. President: one "StandInit" class each builds the moveset.
 - `GoldExperienceLifeforms`, `GECreatedLifeformEffect`: what Gold Experience has made, followed through unloaded chunks and other dimensions.
 - `HierophantPuppetEffect`: Hierophant Green in a body, from going in until it is out again.
-- `MrPresidentRoomStateOwner`: rooms and who is in them.
+- `MrPresidentRoomStateOwner`: rooms and who is in them. A room's chunk stays loaded without a player only for somebody kidnapped, 30 seconds at most.
 
 Saved: "ge_" attachments on the being; "jojo_ripples_lifeform_born_with_ability" and "jojo_ripples_gene_returns"; the rooms in "jojo_ripples-mr_president_room_state".
 
@@ -153,6 +153,8 @@ Pitfalls:
 - An entity that differs is taken out and made again from its data. A reference to the old object leads nowhere; keep its UUID.
 - State in memory that has to agree with the world needs a `HistoryParticipant`; saved data and attachments need none.
 - Terrain generated after the mark stays.
+- Before a surviving mark, the history of moves cannot follow items transformed by a furnace, crafter or another mod's machine.
+- It also misses earlier moves by hopper minecarts under chests, through other mods' pipes or in unloaded chunks. In either case a zero across another rewind can duplicate items.
 - A block set back the usual way drops its contents a second time. Use `SilentBlocks`, wake the surroundings afterwards, and tell the accounts of items with `WorldHistory.tellWritten` what was filled; otherwise what is taken out later counts as gone.
 - Reading a creature on trial can put players on its boss bar. A trial object has to stop being seen before it is thrown away.
 - An area write that a crash interrupts is finished at the next start, but for containers the crash has brought back with something in them. A write is several steps in one tick; a new step needs its inverse beside it.

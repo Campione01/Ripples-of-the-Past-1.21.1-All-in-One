@@ -32,7 +32,7 @@ public final class EntityLedger {
 	public static final int BYTES_PER_PLACE = 72;
 
 	/** A chunk of a level. */
-	public record Place(ResourceKey<Level> dimension, long chunk) {}
+	public record Place(ResourceKey<Level> dimension, long chunk, long stamp) {}
 
 	/** Beside an image whose data is not enough to bring its entity back: the entity itself. */
 	public static final class Living {
@@ -93,11 +93,12 @@ public final class EntityLedger {
 	 */
 	public final Set<UUID> storedAsMarked = new HashSet<>();
 	/**
-	 * Where a followed entity was when it went out of memory or was destroyed; gone again when it comes back. Kept
-	 * only by a session whose rewind has a range: it is how the rewind tells whether an entity it cannot see is its
-	 * business.
+	 * Where a followed entity went out of memory, or was destroyed under a range. A later square may need to
+	 * identify the stored copy even when the session replacing it reaches the whole world.
 	 */
 	public final Map<UUID, Place> lastPlace = new HashMap<>();
+	/** At this mark already on disk, and invalidated since without ever loading. */
+	public final Map<UUID, Long> displaced = new HashMap<>();
 	/** Current values of kept attachments for marked entities that are no longer in memory. */
 	public final Map<UUID, TagBytes> keptAttachments = new HashMap<>();
 	/** Only for the entities in {@link #marked} whose saved data is not enough. In memory alone. */
@@ -111,6 +112,7 @@ public final class EntityLedger {
 		destroyed.clear();
 		storedAsMarked.clear();
 		lastPlace.clear();
+		displaced.clear();
 		keptAttachments.clear();
 		living.clear();
 		betweenLevels.clear();

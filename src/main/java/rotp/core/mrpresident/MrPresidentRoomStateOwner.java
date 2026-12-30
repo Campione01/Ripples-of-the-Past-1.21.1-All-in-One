@@ -70,6 +70,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	private static final int BLOCKS_PER_TICK = 512;
 	private static final int RETURNS_PER_TICK = 64;
 	private static final int ENTITY_TICKET_RADIUS = 2;
+	// a kidnapping's own time, and what the place of return may take to load
+	static final int KIDNAP_HOLD_TICKS = MrPresidentPlayerRooms.KIDNAP_TICKS + 200;
 	static final TicketType<UUID> ROOM_WORK_TICKET =
 			TicketType.create("jojo_ripples_room_work", Comparator.<UUID>naturalOrder());
 
@@ -83,7 +85,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	private final Map<UUID, PendingExit> pendingExits = new HashMap<>();
 	// a player owner's room (the player's UUID in the turtle's place): who he kidnapped, the ticks until each goes back,
 	// and the key marker he left where he went in (the rotp_mrpresident add-on)
-	private final Map<UUID, Map<UUID, Integer>> kidnappedByOwner = new HashMap<>();
+	private final Map<UUID, Kidnappings> kidnappedByOwner = new HashMap<>();
 	private final Map<UUID, UUID> markerByOwner = new HashMap<>();
 
 	public MrPresidentRoomStateOwner() {
@@ -144,8 +146,10 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		for (Tag element : nbt.getList("Kidnapped", Tag.TAG_COMPOUND)) {
 			if (element instanceof CompoundTag entry && entry.hasUUID("Owner") && entry.hasUUID("Id")) {
-				data.kidnappedByOwner.computeIfAbsent(entry.getUUID("Owner"), owner -> new HashMap<>())
-						.put(entry.getUUID("Id"), entry.getInt("Ticks"));
+				Kidnappings kidnapped = data.kidnappedByOwner.computeIfAbsent(entry.getUUID("Owner"), owner -> new Kidnappings());
+				kidnapped.ticksLeft.put(entry.getUUID("Id"), entry.getInt("Ticks"));
+				if (entry.getBoolean("Player")) kidnapped.players.add(entry.getUUID("Id"));
+				if (entry.getBoolean("OwnerIsCreature")) kidnapped.ownedByCreature = true;
 			}
 		}
 		for (Tag element : nbt.getList("Markers", Tag.TAG_COMPOUND)) {
@@ -211,11 +215,13 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		nbt.put("Rooms", rooms);
 		ListTag kidnapped = new ListTag();
-		kidnappedByOwner.forEach((owner, entries) -> entries.forEach((id, ticks) -> {
+		kidnappedByOwner.forEach((owner, held) -> held.ticksLeft.forEach((id, ticks) -> {
 			CompoundTag entry = new CompoundTag();
 			entry.putUUID("Owner", owner);
 			entry.putUUID("Id", id);
 			entry.putInt("Ticks", ticks);
+			if (held.players.contains(id)) entry.putBoolean("Player", true);
+			if (held.ownedByCreature) entry.putBoolean("OwnerIsCreature", true);
 			kidnapped.add(entry);
 		}));
 		if (!kidnapped.isEmpty()) {
@@ -335,68 +341,162 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	public void addKidnapped(UUID ownerUuid, UUID victimUuid, int ticks) {
-		kidnappedByOwner.computeIfAbsent(ownerUuid, owner -> new HashMap<>()).put(victimUuid, ticks);
+		Kidnappings kidnapped = kidnappedByOwner.computeIfAbsent(ownerUuid, owner -> new Kidnappings());
+		kidnapped.ticksLeft.put(victimUuid, ticks);
+		kidnapped.holdTicksLeft = KIDNAP_HOLD_TICKS;
 		setDirty();
 	}
 
 	public int kidnapTicksLeft(UUID ownerUuid, UUID victimUuid) {
-		Map<UUID, Integer> entries = kidnappedByOwner.get(ownerUuid);
-		Integer ticks = entries != null ? entries.get(victimUuid) : null;
+		Kidnappings kidnapped = kidnappedByOwner.get(ownerUuid);
+		Integer ticks = kidnapped != null ? kidnapped.ticksLeft.get(victimUuid) : null;
 		return ticks != null ? ticks : 0;
+	}
+
+	/** Whether the record knows of somebody kidnapped in the owner's room whom nobody can reach, its land not loaded. */
+	public boolean holdsUnreachedKidnapped(MinecraftServer server, UUID ownerUuid) {
+		Kidnappings kidnapped = kidnappedByOwner.get(ownerUuid);
+		RoomRecord room = roomsByTurtle.get(ownerUuid);
+		return kidnapped != null && kidnapped.ticksLeft.keySet().stream().anyMatch(victim -> isNamedIn(room, victim)
+				&& !kidnapped.players.contains(victim) && findLiveEntity(server, victim) == null);
 	}
 
 	public void endKidnapping(MinecraftServer server, UUID owner, UUID victim) {
 		Entity inside = findLiveEntity(server, victim);
 		if (inside != null && isInRoom(server, owner, inside) && returnEntity(server, owner, inside)) {
-			Map<UUID, Integer> entries = kidnappedByOwner.get(owner);
-			if (entries != null) {
-				entries.remove(victim);
-				if (entries.isEmpty()) kidnappedByOwner.remove(owner);
+			if (pendingExits.containsKey(victim)) {
+				addKidnapped(owner, victim, 1);
+				return;
+			}
+			Kidnappings kidnapped = kidnappedByOwner.get(owner);
+			if (kidnapped != null) {
+				kidnapped.end(victim);
+				if (kidnapped.ticksLeft.isEmpty()) forgetKidnapped(owner);
 			}
 			setDirty();
 		}
-		else if (inside == null) addKidnapped(owner, victim, 1);
+		else if (inside == null && isNamedIn(roomsByTurtle.get(owner), victim)) addKidnapped(owner, victim, 1);
 	}
 
-	/** One tick of every kidnapping: whoever's time is up and is still in the room goes back. */
+	/**
+	 * One tick of every kidnapping: whoever's time is up and is still in the room goes back. Alone in the room they are
+	 * found only while its chunks are held, so these are held for them, and for nobody else in there. The time of a
+	 * player who is away stands still, with nothing held.
+	 */
 	public void tickKidnapped(MinecraftServer server) {
 		if (kidnappedByOwner.isEmpty()) {
 			return;
 		}
 		for (UUID owner : List.copyOf(kidnappedByOwner.keySet())) {
-			Map<UUID, Integer> entries = kidnappedByOwner.get(owner);
-			for (UUID victim : List.copyOf(entries.keySet())) {
-				int left = entries.get(victim) - 1;
-				if (left > 0) {
-					entries.put(victim, left);
-					continue;
+			Kidnappings kidnapped = kidnappedByOwner.get(owner);
+			if (isOwnerHere(server, owner, kidnapped)) {
+				boolean needsRoom = false;
+				for (UUID victim : List.copyOf(kidnapped.ticksLeft.keySet())) {
+					needsRoom |= tickKidnapped(server, owner, kidnapped, victim);
 				}
-				Entity inside = findLiveEntity(server, victim);
-				if (inside == null && roomsByTurtle.containsKey(owner)) {
-					entries.put(victim, 1);
-					continue;
-				}
-				if (inside != null && retiringCopyRooms.contains(owner) && isInRoom(server, owner, inside)) {
-					RoomRecord room = roomsByTurtle.get(owner);
-					if (findReturnTarget(server, room) != null) queueRoomWork(owner, RoomWorkKind.RETURN_RETIRED);
-					entries.put(victim, 1);
-					continue;
-				}
-				entries.remove(victim);
-				if (inside != null && isInRoom(server, owner, inside)) {
-					returnEntity(server, owner, inside);
-				}
-				else if (inside != null && retiringCopyRooms.contains(owner)) {
-					// back online outside: the retired room waits for them no longer
-					RoomRecord room = roomsByTurtle.get(owner);
-					if (room != null) markEntityReturned(room, victim);
-				}
+				if (needsRoom && kidnapped.holdTicksLeft > 0) holdRoom(server, owner, kidnapped);
+				else kidnapped.letGoOfRoom();
 			}
-			if (entries.isEmpty()) {
-				kidnappedByOwner.remove(owner);
+			else {
+				kidnapped.letGoOfRoom();
+				kidnapped.holdTicksLeft = KIDNAP_HOLD_TICKS;
+			}
+			if (kidnapped.ticksLeft.isEmpty()) {
+				forgetKidnapped(owner);
 			}
 		}
 		setDirty();
+	}
+
+	private boolean isOwnerHere(MinecraftServer server, UUID owner, Kidnappings kidnapped) {
+		Entity body = findLiveEntity(server, owner);
+		if (body != null && !(body instanceof Player)) kidnapped.ownedByCreature = true;
+		// a creature never logs out: one that is gone leaves nobody in the room for good
+		return body != null || kidnapped.ownedByCreature || server.getPlayerList().getPlayer(owner) != null
+				|| retiringCopyRooms.contains(owner);
+	}
+
+	/** @return whether the room must stay loaded for this one: in it as far as the record knows, and soon to go back */
+	private boolean tickKidnapped(MinecraftServer server, UUID owner, Kidnappings kidnapped, UUID victim) {
+		Integer ticksLeft = kidnapped.ticksLeft.get(victim);
+		if (ticksLeft == null) {
+			return false;
+		}
+		RoomRecord room = roomsByTurtle.get(owner);
+		boolean retiring = retiringCopyRooms.contains(owner);
+		Entity body = findLiveEntity(server, victim);
+		if (body instanceof Player) kidnapped.players.add(victim);
+		// sent back another way or gone; a dead body would wait for its last ticks in a dimension without players
+		if (!isNamedIn(room, victim) || !retiring && body instanceof LivingEntity living && living.isDeadOrDying()) {
+			kidnapped.end(victim);
+			return false;
+		}
+		boolean inRoom = body != null && isInRoom(server, owner, body);
+		// a retired room has its own work for this, and a player who is not found is offline
+		boolean needsRoom = !retiring && (inRoom || body == null && !kidnapped.players.contains(victim));
+		if (ticksLeft > 1) {
+			kidnapped.ticksLeft.put(victim, ticksLeft - 1);
+			return needsRoom && ticksLeft - 1 <= MrPresidentPlayerRooms.KIDNAP_TICKS;
+		}
+		if (body == null) {
+			return needsRoom;
+		}
+		if (inRoom && retiring) {
+			if (findReturnTarget(server, room) != null) queueRoomWork(owner, RoomWorkKind.RETURN_RETIRED);
+			return false;
+		}
+		if (inRoom) {
+			if (!pendingExits.containsKey(victim)) returnEntity(server, owner, body);
+			if (pendingExits.containsKey(victim)) return true;
+		}
+		kidnapped.end(victim);
+		if (!inRoom && retiring) {
+			// back online outside: the retired room waits for them no longer
+			markEntityReturned(room, victim);
+		}
+		return false;
+	}
+
+	private void holdRoom(MinecraftServer server, UUID owner, Kidnappings kidnapped) {
+		kidnapped.holdTicksLeft--;
+		if (kidnapped.roomLease == null) {
+			RoomRecord room = roomsByTurtle.get(owner);
+			ServerLevel roomLevel = findRoomLevel(server, room);
+			if (roomLevel != null) {
+				kidnapped.roomLease = new RoomChunkLease(roomLevel, roomChunks(roomLowerCornerFor(room), 0));
+			}
+		}
+	}
+
+	private void forgetKidnapped(UUID owner) {
+		Kidnappings kidnapped = kidnappedByOwner.remove(owner);
+		if (kidnapped != null) kidnapped.letGoOfRoom();
+	}
+
+	private static boolean isNamedIn(@javax.annotation.Nullable RoomRecord room, UUID entityUuid) {
+		return room != null && (entityUuid.equals(room.occupyingPlayer()) || room.enteredEntities().contains(entityUuid));
+	}
+
+	/** Whom one owner holds for a time, and the room's chunks while they are held for them. */
+	private static final class Kidnappings {
+		private final Map<UUID, Integer> ticksLeft = new HashMap<>();
+		private final Set<UUID> players = new HashSet<>();
+		private boolean ownedByCreature;
+		// never saved
+		private RoomChunkLease roomLease;
+		private int holdTicksLeft = KIDNAP_HOLD_TICKS;
+
+		private void end(UUID victim) {
+			ticksLeft.remove(victim);
+			players.remove(victim);
+		}
+
+		private void letGoOfRoom() {
+			if (roomLease != null) {
+				roomLease.close();
+				roomLease = null;
+			}
+		}
 	}
 
 	public void setMarker(UUID ownerUuid, @javax.annotation.Nullable UUID markerUuid) {
@@ -771,6 +871,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	void stopRoomWork() {
 		pendingExits.values().forEach(exit -> exit.lease().close());
 		pendingExits.clear();
+		kidnappedByOwner.values().forEach(Kidnappings::letGoOfRoom);
 		stopActiveRoomWork();
 	}
 
@@ -787,7 +888,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 				&& retiringCopyRooms.remove(owner)) {
 			roomsByTurtle.remove(owner);
 			lockedRooms.remove(owner);
-			kidnappedByOwner.remove(owner);
+			forgetKidnapped(owner);
 			markerByOwner.remove(owner);
 			setDirty();
 		}
@@ -920,12 +1021,14 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		Vec3 spot = StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS, FREE_SPOT_RADIUS, FREE_SPOT_RADIUS);
 		if (spot != null) return spot;
-		AABB box = size.makeBoundingBox(center);
-		if (StandingPlaces.withinBounds(level, box, center.y) && level.noBlockCollision(entity, box)) return center;
-		// A wall can fill the entire entrance. Look above and below it before using the room's spawn fallback.
+		if (StandingPlaces.freeWithoutLava(level, entity, size, center, center.y)) return center;
+		// A wall or a pool of lava can fill the entire entrance.
 		int y = Mth.floor(center.y);
-		return StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS,
+		spot = StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS,
 				Math.max(0, y - level.getMinBuildHeight()), Math.max(0, StandingPlaces.ceiling(level, center.y) - y));
+		if (spot != null) return spot;
+		AABB box = size.makeBoundingBox(center);
+		return StandingPlaces.withinBounds(level, box, center.y) && level.noBlockCollision(entity, box) ? center : null;
 	}
 
 	private void markEntityReturned(RoomRecord record, UUID entityUuid) {

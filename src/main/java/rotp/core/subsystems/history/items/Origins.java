@@ -109,7 +109,7 @@ public final class Origins {
 	private Settlement settlement;
 
 	public Origins(ServerLevel level, WholeWorldSessionImpl session, MoveList moves, Map<UUID, Entity> live,
-			Set<GlobalPos> protectedPlaces, Predicate<Side> stays) {
+			Set<GlobalPos> protectedPlaces, Predicate<Side> stays, @Nullable ReturnedItems returned) {
 		this.level = level;
 		this.session = session;
 		this.moves = moves;
@@ -155,6 +155,7 @@ public final class Origins {
 			mined.clear();
 			spent = new long[entries.size()];
 			settlement = new Settlement(entries, session.markGameTime(), this::stays, level.registryAccess(), true);
+			if (returned != null) settlement.reclaim(returned);
 			settlement.got().forEach(piece -> trace(piece.from(), piece.form(), piece.count(), piece.entry(), piece.at().pos()));
 			if (staying.size() == before) accountForContainers(lastSet);
 		}
@@ -566,7 +567,9 @@ public final class Origins {
 	public Side container(Parted parted) {
 		Side owner = parted.owner();
 		if (owner.kind() == Kind.PLACE || live.get(owner.who()) instanceof ContainerEntity) {
-			return session.reaches(owner.at().dimension(), ChunkPos.asLong(owner.at().pos())) ? owner : null;
+			return session.reaches(owner.at().dimension(), ChunkPos.asLong(owner.at().pos()))
+					|| entries.get(parted.entry()) instanceof Move move && (move.how() == How.REWIND
+							|| move.how() == How.HOPPER) ? owner : null;
 		}
 		if (entries.get(parted.entry()) instanceof Move move && move.how() == How.TRANSFER) {
 			Side to = move.to();

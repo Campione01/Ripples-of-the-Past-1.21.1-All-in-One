@@ -30,9 +30,11 @@ import rotp.core.api.history.ItemWatch;
 import rotp.core.api.history.ItemWatch.Holder;
 import rotp.core.api.history.ItemWatch.Kind;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.mixin.history.CompoundContainerHistoryAccessor;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.copy.ForeignCode;
+import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.LooseStacks;
 import rotp.core.subsystems.history.items.Difference.Became;
 import rotp.core.subsystems.history.items.MoveList.How;
@@ -253,6 +255,11 @@ public final class ItemWatcher {
 	private final List<Watch> watches = new ArrayList<>();
 	/** For the whole-world sessions. */
 	public final MoveList moves = new MoveList();
+	private record HopperMove(Holder from, Holder to, ItemForm form, long count) {}
+	private final List<HopperMove> hopperMoves = new ArrayList<>();
+	private final Map<List<ItemStack>, Map<ItemForm, Long>> alreadyMoved = new IdentityHashMap<>();
+	/** Like watching, refreshed only when sessions change. The machine hooks need this before looking at a slot. */
+	public static volatile boolean surviving;
 	private final Map<UUID, Bag> bags = new HashMap<>();
 	private final Map<UUID, Thing> things = new HashMap<>();
 	private final List<OpenMenu> menus = new ArrayList<>();
@@ -277,6 +284,7 @@ public final class ItemWatcher {
 	/** No server runs, or another one. */
 	public static void resetFlags() {
 		watching = false;
+		surviving = false;
 	}
 
 	// ---- who needs it
@@ -294,6 +302,7 @@ public final class ItemWatcher {
 
 	/** Told whenever a whole-world session is opened, marked or closed. */
 	public void keepMovesFor(Collection<WholeWorldSessionImpl> sessions) {
+		surviving = sessions.stream().anyMatch(mark -> mark.request().survivesRewinds());
 		moves.keepFor(sessions);
 		refresh();
 	}
@@ -314,6 +323,8 @@ public final class ItemWatcher {
 	}
 
 	private void clearReached() {
+		hopperMoves.clear();
+		alreadyMoved.clear();
 		reached.clear();
 		placed.clear();
 		arrived.clear();
@@ -346,6 +357,67 @@ public final class ItemWatcher {
 	}
 
 	// ---- what the game tells
+
+	@Nullable
+	private static Holder storage(Object object, int slot) {
+		if (object instanceof CompoundContainerHistoryAccessor pair) {
+			int first = pair.jojo_ripples$first().getContainerSize();
+			return slot < first ? storage(pair.jojo_ripples$first(), slot) : storage(pair.jojo_ripples$second(), slot - first);
+		}
+		if (object instanceof Entity entity && entity.level() instanceof ServerLevel) return holderOf(entity);
+		return object instanceof BlockEntity block && block.getLevel() instanceof ServerLevel level
+				? place(level, block.getBlockPos()) : null;
+	}
+
+	public static void hopper(Object source, int sourceSlot, Object destination, int slot, ItemStack stack, int count) {
+		if (!surviving) return;
+		Holder from = storage(source, sourceSlot);
+		Holder to = storage(destination, slot);
+		if (from == null || to == null) return;
+		HistoryRuntime runtime = HistoryRuntime.of(to.level().getServer());
+		if (runtime == null || !runtime.items.followsRewinds()) return;
+		ItemWatcher watcher = runtime.items;
+		ItemForm.forEach(stack.copyWithCount(count), to.level().registryAccess(), (form, amount) -> {
+			watcher.hopperMoves.add(new HopperMove(from, to, form, amount));
+			watcher.observed(from, form, -amount);
+			watcher.observed(to, form, amount);
+		});
+	}
+
+	/** A rewind with its own book of transfers has committed. Its matched changes must not be counted a second time. */
+	public boolean followsRewinds() {
+		return surviving && !moves.isDeaf();
+	}
+
+	public void reversed(Holder from, Holder to, ItemForm form, ItemForm back, long count) {
+		if (!followsRewinds()) return;
+		if (!from.equals(to)) moves.moved(from, to, form, count, How.REWIND);
+		if (!form.equals(back)) moves.changed(moves.sideOf(to), form, back, count);
+		observed(from, form, -count);
+		observed(to, back, count);
+	}
+
+	/** Only discount the move from comparisons already open at the time of the transfer. */
+	private void observed(Holder holder, ItemForm form, long count) {
+		Bag bag = bags.get(holder.being());
+		if (bag != null) discount(bag.last, form, count);
+		Thing thing = things.get(holder.being());
+		if (thing != null) {
+			thing.listed = true;
+			discount(thing.last, form, count);
+		}
+		Reached one = reached.get(holder.being() != null ? holder.being() : holder);
+		if (one != null) discount(one.last(), form, count);
+		for (OpenMenu open : menus) {
+			if (open.atClose == null && moves.sideOf(open.holder).equals(moves.sideOf(holder))) {
+				discount(open.last, form, count);
+			}
+		}
+	}
+
+	private void discount(List<ItemStack> last, ItemForm form, long count) {
+		HeldItems.add(alreadyMoved.computeIfAbsent(last, ignored -> new HashMap<>()), form, -count);
+	}
 
 	void joined(Entity entity, boolean fromDisk) {
 		UUID uuid = entity.getUUID();
@@ -604,6 +676,10 @@ public final class ItemWatcher {
 		bookPutOut(parties);
 		if (!parties.isEmpty()) {
 			booking.accept(parties);
+		}
+		for (HopperMove move : hopperMoves) {
+			tell(account -> account.moved(move.from(), move.to(), move.form(), move.count()));
+			moves.moved(move.from(), move.to(), move.form(), move.count(), How.HOPPER);
 		}
 
 		things.values().removeIf(thing -> HeldItems.hasEnded(thing.entity) || !thing.listed && watches.isEmpty());
@@ -1059,7 +1135,12 @@ public final class ItemWatcher {
 
 	@Nullable
 	private Difference difference(List<ItemStack> last, List<ItemStack> now) {
-		return Difference.since(last, now, server.registryAccess());
+		Difference difference = Difference.since(last, now, server.registryAccess());
+		Map<ItemForm, Long> booked = alreadyMoved.remove(last);
+		if (booked == null) return difference;
+		Difference rest = difference == null ? new Difference() : difference;
+		booked.forEach((form, count) -> HeldItems.add(rest.change, form, count));
+		return rest.change.isEmpty() ? null : rest;
 	}
 
 	/** The bodies in the levels: the player list does not hold every one of them. */
@@ -1082,7 +1163,7 @@ public final class ItemWatcher {
 		return new Holder(kind, entity.getUUID(), (ServerLevel) entity.level(), entity.blockPosition());
 	}
 
-	private static Holder place(ServerLevel level, BlockPos pos) {
+	static Holder place(ServerLevel level, BlockPos pos) {
 		return new Holder(Kind.PLACE, null, level, pos.immutable());
 	}
 }
