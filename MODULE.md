@@ -92,7 +92,7 @@ Pitfalls:
 - Star Platinum, The World, Hierophant Green, Magician's Red, Silver Chariot, Crazy Diamond, Gold Experience, Boy II Man, Mr. President: one "StandInit" class each builds the moveset.
 - `GoldExperienceLifeforms`, `GECreatedLifeformEffect`: what Gold Experience has made, followed through unloaded chunks and other dimensions.
 - `HierophantPuppetEffect`: Hierophant Green in a body, from going in until it is out again.
-- `MrPresidentRoomStateOwner`: rooms and who is in them.
+- `MrPresidentRoomStateOwner`: rooms and who is in them. A room's chunk stays loaded without a player only for somebody kidnapped, 30 seconds at most.
 
 Saved: "ge_" attachments on the being; "jojo_ripples_lifeform_born_with_ability" and "jojo_ripples_gene_returns"; the rooms in "jojo_ripples-mr_president_room_state".
 
