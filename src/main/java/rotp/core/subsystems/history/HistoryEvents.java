@@ -146,6 +146,7 @@ public final class HistoryEvents {
 		// The patch first: a session that samples the chunk has to see it as the rewind left it. While the server stops no
 		// tick comes that could finish a patch, so the chunk goes on waiting for it.
 		if (PendingStore.anyPatch && runtime != null && level.getServer().isRunning()) {
+			if (HistoryRuntime.anySession) runtime.beforePatch(level, chunk);
 			PendingWork.chunkLoaded(level, chunk, runtime::journalOf, runtime::finishThisTick);
 		}
 		if (runtime != null && HistoryRuntime.anySession) {
@@ -200,6 +201,8 @@ public final class HistoryEvents {
 			return;
 		}
 		if (PendingStore.anyTombstone && event.loadedFromDisk() && PendingWork.isStaleCopy(level.getServer(), entity)) {
+			HistoryRuntime runtime = runtimeOf(level);
+			if (runtime != null && HistoryRuntime.anySession) runtime.staleCopy(entity);
 			event.setCanceled(true);
 			// so that what rode it or what it rode does not wait for it
 			entity.setRemoved(Entity.RemovalReason.DISCARDED);

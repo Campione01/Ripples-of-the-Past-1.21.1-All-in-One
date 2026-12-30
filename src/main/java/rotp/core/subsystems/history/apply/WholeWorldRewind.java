@@ -41,6 +41,7 @@ import rotp.core.api.time.TimeImmunities.Rewinder;
 import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.subsystems.fate.FateRuntime;
 import rotp.core.subsystems.history.HistoryRuntime;
+import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.ChunkImage;
 import rotp.core.subsystems.history.image.AttachmentHistory;
@@ -53,8 +54,10 @@ import rotp.core.subsystems.history.image.Sampler;
 import rotp.core.subsystems.history.journal.BlockJournal;
 import rotp.core.subsystems.history.journal.ChunkPage;
 import rotp.core.subsystems.history.pending.ChunkPatch;
+import rotp.core.subsystems.history.area.SingleStacks;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.pending.PendingWork;
+import rotp.core.subsystems.history.session.EntityLedger;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.LoadedChunks;
 import rotp.core.subsystems.timestop.TimeStopState;
@@ -63,8 +66,10 @@ import rotp.core.subsystems.uniqueness.StandUniqueness;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -73,6 +78,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
@@ -120,6 +126,8 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	private final List<ChunkWork> loaded = new ArrayList<>();
 	private final List<PatchWork> later = new ArrayList<>();
+	private final List<Runnable> deferredChanges = new ArrayList<>();
+	private final List<CompoundTag> displacedData = new ArrayList<>();
 	private EntityWork.Plan entities = new EntityWork.Plan();
 	private final List<PlayerStep> players = new ArrayList<>();
 	private final List<Map.Entry<UUID, EntityImage>> offline = new ArrayList<>();
@@ -304,11 +312,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 				staying.add(player.getUUID());
 			}
 		}
-		giveBack = new GiveBack(runtime, session, request, rewinder, staying, live);
+		giveBack = new GiveBack(runtime, session, request, rewinder, staying, live, named);
 		if (giveBack.origins != null) {
 			request = request.leaving(giveBack.origins.beings());
 		}
-		kept = new KeptStands(runtime, session, named, giveBack.origins);
+		kept = new KeptStands(runtime, session, named, giveBack.origins, giveBack.returned);
 		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
 		giveBack.placesLeft().forEach(kept::stays);
 		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
@@ -322,6 +330,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		entities = EntityWork.stage(session, request, live, held, kept, server.registryAccess(),
 				PendingStore.tombstoneAdmission(PendingStore.existingGlobal(server)));
+		rememberStoredEntities();
 		entities.goesOn = true;
 		entities.mountsAnywhere = !session.ofSquare();
 		for (ServerPlayer player : server.getPlayerList().getPlayers()) {
@@ -346,6 +355,17 @@ public final class WholeWorldRewind implements RewindTransaction {
 			UUID uuid = entry.getKey();
 			if (server.getPlayerList().getPlayer(uuid) == null && !request.untouched().contains(uuid)) {
 				Supplier<CompoundTag> now = () -> PendingWork.dataOfAbsentPlayer(server, uuid);
+				List<WholeWorldSessionImpl> missing = runtime.wholeWorldSessions().stream()
+						.filter(mark -> follows(mark) && mark.ofSquare() && !mark.players.containsKey(uuid)).toList();
+				boolean countDiscs = session.request().survivesRewinds() && session.ofSquare();
+				if (countDiscs || !missing.isEmpty()) {
+					CompoundTag before = now.get();
+					if (before != null) {
+						if (countDiscs) displacedData.add(before);
+						if (!missing.isEmpty()) rememberAbsentPlayer(uuid, before, missing);
+					}
+					now = () -> before != null ? before.copy() : null;
+				}
 				offline.add(Map.entry(uuid, asAsked(request, uuid, kept.without(entry.getValue(), now), now)));
 			}
 		}
@@ -587,6 +607,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 					playerStandsCalledBack.put(step.uuid(), held);
 				}
 			}
+			if (giveBack.returned != null) giveBack.returned.apply();
 			applyChunks();
 			PendingStore.Publication global = publication(PendingStore.global(server));
 			recordRiders(server);
@@ -605,6 +626,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			WorldDataWork.apply(worldData);
 			kept.correctTheRecord();
 			preparePending(global);
+			giveBack.prepareCut(entities, blockUndo, blockEntityUndo);
 			applied = true;
 		}
 		finally {
@@ -655,18 +677,107 @@ public final class WholeWorldRewind implements RewindTransaction {
 		return pending.computeIfAbsent(store, PendingStore::preparePublication);
 	}
 
+	private boolean follows(WholeWorldSessionImpl mark) {
+		return mark != session && mark.recording()
+				&& (mark.request().survivesRewinds() || session.request().survivesRewinds());
+	}
+
+	/** A later login will see the publication instead of the file the player left at the square mark. */
+	private void rememberAbsentPlayer(UUID uuid, CompoundTag before, List<WholeWorldSessionImpl> marks) {
+		PendingStore store = PendingStore.existingGlobal(runtime.server);
+		EntityImage waiting = store != null ? store.player(uuid) : null;
+		if (waiting != null) {
+			deferredChanges.add(() -> marks.forEach(mark -> mark.displacedPlayer(uuid, waiting)));
+			return;
+		}
+		CompoundTag saved = AttachmentHistory.playerSnapshot(before.copy());
+		CompoundTag root = saved.getCompound("RootVehicle");
+		UUID vehicle = root.hasUUID("Attach") ? root.getUUID("Attach") : null;
+		saved.remove("RootVehicle");
+		saved.remove("recipeBook");
+		ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(saved.getString("Dimension")));
+		EntityImage displaced = new EntityImage(TagBytes.of(saved), dimension, vehicle,
+				ChunkPos.asLong(BlockPos.containing(EntityCopies.positionOf(saved))));
+		deferredChanges.add(() -> marks.forEach(mark -> mark.displacedPlayer(uuid, displaced)));
+	}
+
+	private void rememberStoredEntities() {
+		if (entities.tombstones.isEmpty()) return;
+		for (WholeWorldSessionImpl mark : runtime.wholeWorldSessions()) {
+			if (!follows(mark)) continue;
+			for (UUID uuid : entities.tombstones) {
+				EntityLedger.Place place = session.ledger.lastPlace.get(uuid);
+				boolean known = mark.ledger.marked.containsKey(uuid) || mark.ledger.created.contains(uuid);
+				if (!known && (place == null || !mark.reaches(place.dimension(), place.chunk()))) continue;
+				deferredChanges.add(() -> {
+					if (entities.settled.contains(uuid)) {
+						mark.displacedEntity(uuid, known ? null : place, entities.stamped.contains(uuid));
+					}
+				});
+			}
+		}
+	}
+
 	private void preparePending(PendingStore.Publication global) {
+		if (giveBack.returned != null) giveBack.returned.prepare(this::publication);
 		for (PatchWork work : later) {
-			PendingStore.Publication store = publication(PendingStore.of(work.level()));
-			store.patch(work.pos(), ChunkPatch.of(store.reserveSequence(), session.id(),
-					work.level().getMinBuildHeight(), work.page(), work.image()));
+			preparePatch(work);
 		}
 		for (UUID uuid : entities.tombstones) {
 			global.tombstone(uuid);
+			kept.displacedDiscs.putAll(session.carriedDiscs.getOrDefault(uuid, Map.of()));
 		}
 		entities.stamped.forEach(global::renew);
+		session.ledger.displaced.forEach((uuid, stamp) -> {
+			if (!request.untouched().contains(uuid)
+					&& (!session.ledger.created.contains(uuid) || entities.settled.contains(uuid))) {
+				global.reinstate(uuid, stamp);
+				deferredChanges.add(() -> session.forgetDisplaced(uuid));
+			}
+		});
 		for (Map.Entry<UUID, EntityImage> player : offline) {
 			global.player(player.getKey(), player.getValue());
+		}
+	}
+
+	private void preparePatch(PatchWork work) {
+		ServerLevel level = work.level();
+		long pos = work.pos();
+		LevelImage image = session.levels.get(level.dimension());
+		PendingStore queue = PendingStore.of(level);
+		ChunkPatch current = queue.patch(pos);
+		PendingStore.Publication store = publication(queue);
+		ChunkPatch fresh = ChunkPatch.of(store.reserveSequence(), session.id(), level.getMinBuildHeight(),
+				work.page(), work.image());
+		if (image.beforePatch.containsKey(pos)) {
+			ChunkPatch prior = image.beforePatch.get(pos);
+			if (!image.seen.contains(pos)) fresh.fromDisk(prior);
+			else if (prior != null) fresh.fillFrom(prior);
+			ChunkPatch left = current == null || !leavesBlocks() ? null
+					: current.keeping(new ChunkPos(pos), at -> isLeft(level, at, image.gameTime));
+			store.replace(pos, fresh, left);
+			deferredChanges.add(() -> session.forgetPatch(image, pos));
+		}
+		else {
+			store.patch(pos, fresh);
+		}
+		if (session.ofSquare() && session.request().survivesRewinds()) {
+			if (current != null) current.forEachBlockEntity(data -> {
+				if (!leavesBlocks() || !isLeft(level, BlockEntity.getPosFromTag(data), image.gameTime)) displacedData.add(data);
+			});
+			fresh.forEachBlockEntity(data -> kept.returningDiscs.putAll(SingleStacks.discs(data, level.registryAccess())));
+			session.storedDiscs.forEach((place, discs) -> {
+				if (place.dimension().equals(level.dimension()) && new ChunkPos(place.pos()).toLong() == pos
+						&& (!leavesBlocks() || !isLeft(level, place.pos(), image.gameTime))) {
+					if (image.seen.contains(pos)) kept.displacedDiscs.putAll(discs);
+					else if (image.beforePatch.get(pos) == null) kept.returningDiscs.putAll(discs);
+				}
+			});
+		}
+		for (WholeWorldSessionImpl mark : runtime.wholeWorldSessions()) {
+			if (follows(mark) && mark.reaches(level.dimension(), pos)) {
+				deferredChanges.add(() -> mark.displacedPatch(level.dimension(), pos, current));
+			}
 		}
 	}
 
@@ -798,6 +909,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			attachmentUndo.clear();
 			recovery.attempt(() -> BlockWork.undoBlockEntities(blockEntityUndo));
 			recovery.attempt(() -> BlockWork.undo(blockUndo, session));
+			if (giveBack.returned != null) giveBack.returned.undo(recovery::attempt);
 		}
 		finally {
 			session.rewinding = false;
@@ -871,7 +983,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 
 	/** What there was of all that this rewind replaced or took away, as saved. Known until the inverse is let go of. */
 	private List<CompoundTag> dataBefore() {
-		List<CompoundTag> before = new ArrayList<>();
+		List<CompoundTag> before = new ArrayList<>(displacedData);
 		blockUndo.stream().map(BlockWork.Undo::previousBlockEntity).filter(Objects::nonNull).forEach(before::add);
 		blockEntityUndo.stream().map(BlockWork.BlockEntityUndo::previous).filter(Objects::nonNull).forEach(before::add);
 		Stream.of(entities.removals.stream().map(EntityWork.Removal::before),
@@ -899,6 +1011,10 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		pending.clear();
 		committed = true;
+		giveBack.commitCut();
+		deferredChanges.forEach(Runnable::run);
+		deferredChanges.clear();
+		if (session.request().survivesRewinds() && !later.isEmpty()) PendingStore.refreshFlags(server);
 		for (PatchWork work : later) {
 			if (!leavesBlocks()) {
 				session.dropPage(work.level().dimension(), work.pos());
@@ -934,14 +1050,15 @@ public final class WholeWorldRewind implements RewindTransaction {
 		if (session.ofSquare()) {
 			Set<UUID> wentBack = new HashSet<>(session.playersReached());
 			wentBack.removeAll(request.untouched());
-			runtime.closeMarksAfter(session, mark -> mark.owner() != null && wentBack.contains(mark.owner()));
+			runtime.closeMarksAfter(session, request.rewinder(), mark -> mark.owner() != null && wentBack.contains(mark.owner()));
 		}
 		else {
 			runtime.rewoundTo(session);
-			runtime.closeMarksAfter(session, mark -> true);
+			runtime.closeMarksAfter(session, request.rewinder(), mark -> true);
 		}
 
 		// the rewind stands from here on: what follows may fail without taking it back
+		if (giveBack.returned != null) safely("settling the returned stacks", giveBack.returned::finish);
 		for (Map.Entry<ServerLevel, List<BlockPos>> written : restored.entrySet()) {
 			safely("waking the restored blocks", () -> BlockWork.wake(written.getKey(), written.getValue()));
 		}
@@ -1008,7 +1125,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				safely("holding a restored player in stopped time", () -> TimeStopState.repinOrReleaseOnServer(player));
 			}
 		}
-		safely("giving back what those who stay had parted with", () -> giveBack.pay(entities, kept));
+		safely("giving back what those who stay had parted with", () -> giveBack.pay(kept));
 		RewindSummary summary = summary();
 		if (session.ofSquare()) {
 			FateRuntime fate = FateRuntime.of(server);

@@ -33,6 +33,7 @@ import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.items.MoveList;
 import rotp.core.subsystems.history.items.MoveList.Side;
 import rotp.core.subsystems.history.items.Origins;
+import rotp.core.subsystems.history.items.ReturnedItems;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.subsystems.uniqueness.StandFamilies;
@@ -72,6 +73,7 @@ final class KeptStands {
 	private final MinecraftServer server;
 	private final MoveList moves;
 	@Nullable private final Origins origins;
+	@Nullable private final ReturnedItems returned;
 	private final HolderLookup.Provider registries;
 	/** Whom the caller named, without those added since: who was never in the square, or is proof against the rewind. */
 	private final Set<UUID> named;
@@ -85,6 +87,8 @@ final class KeptStands {
 
 	/** The discs that somebody or something that stays has, by id, with the Stand on each. */
 	private final Map<UUID, ResourceLocation> discs = new HashMap<>();
+	final Map<UUID, ResourceLocation> displacedDiscs = new HashMap<>();
+	final Map<UUID, ResourceLocation> returningDiscs = new HashMap<>();
 	/** How many Stands of a family those who stay have got since the mark, less those already left out for them. */
 	private final Map<ResourceLocation, Integer> got = new HashMap<>();
 	/** The same of strangers, where nobody goes without theirs for it. */
@@ -94,11 +98,13 @@ final class KeptStands {
 	/** The discs of the mark that were used since and come back with nobody. */
 	private final Map<UUID, ResourceLocation> usedUp = new HashMap<>();
 
-	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named, @Nullable Origins origins) {
+	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named, @Nullable Origins origins,
+			@Nullable ReturnedItems returned) {
+		this.returned = returned;
 		this.origins = origins;
 		this.session = session;
 		this.server = runtime.server;
-		this.moves = runtime.items.moves;
+		this.moves = runtime.items.moves.forMark(session);
 		this.named = named;
 		this.registries = server.registryAccess();
 		this.recordNow = StandHolders.get(server);
@@ -156,7 +162,8 @@ final class KeptStands {
 	void liesThere(Entity entity) {
 		UUID disc = entity instanceof ItemEntity item ? StandDiscItem.discId(item.getItem()) : null;
 		StandInstance stand = disc != null ? StandDiscItem.getStandInstance(((ItemEntity) entity).getItem()) : null;
-		if (stand != null && isStranger(entity) && !discs.containsKey(disc) && !recordThen.get().isOnRecord(disc)
+		if (stand != null && (returned == null || !returned.returnsDisc(disc))
+				&& isStranger(entity) && !discs.containsKey(disc) && !recordThen.get().isOnRecord(disc)
 				&& !wentOnto(disc, stand.getStandId())) {
 			hasGot(StandFamilies.identityOf(stand.getStandId()), 1, true);
 		}
@@ -204,6 +211,7 @@ final class KeptStands {
 			boolean stranger) {
 		if (now != null) {
 			SingleStacks.discs(now, registries).forEach((disc, stand) -> {
+				if (returned != null && returned.returnsDisc(disc)) return;
 				if (discs.put(disc, stand) == null && !recordThen.get().isOnRecord(disc)
 						&& !(stranger && wentOnto(disc, stand))) {
 					add(more, stand, 1);
@@ -385,8 +393,7 @@ final class KeptStands {
 
 	/**
 	 * Under a square the record did not go back: takes off it the discs that went with what was taken back, and puts on
-	 * it those that came with the mark. A disc made since that lies in a chunk out of memory, or with somebody who is
-	 * away, stays on it: nobody knows it is there.
+	 * it those that came with the mark. Surviving marks also follow discs into storage.
 	 *
 	 * @param before all that was there and has gone or been replaced, as saved
 	 * @param after  all that came in its place, or was as at the mark
@@ -397,14 +404,15 @@ final class KeptStands {
 		if (record.standsByDisc().equals(then)) {
 			return;
 		}
-		Map<UUID, ResourceLocation> back = new HashMap<>();
+		Map<UUID, ResourceLocation> back = new HashMap<>(returningDiscs);
 		after.get().stream().filter(data -> data.contains(DISCS_ID))
 				.forEach(data -> back.putAll(SingleStacks.discs(data.decode(), registries)));
-		before.get().forEach(saved -> SingleStacks.discs(saved, registries).forEach((disc, stand) -> {
+		before.get().forEach(saved -> displacedDiscs.putAll(SingleStacks.discs(saved, registries)));
+		displacedDiscs.forEach((disc, stand) -> {
 			if (!back.containsKey(disc) && !discs.containsKey(disc)) {
 				record.takeFromDisc(disc, stand);
 			}
-		}));
+		});
 		back.keySet().retainAll(then.keySet());
 		back.forEach(record::putOnDisc);
 	}

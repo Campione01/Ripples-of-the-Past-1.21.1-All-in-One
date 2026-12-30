@@ -23,6 +23,7 @@ import net.minecraft.world.level.Level;
  *                            ending.
  * @param range               which chunks, with what stands in them, a rewind of this session puts back
  * @param square              the chunks of {@link Range#SQUARE}; null for every other range
+ * @param survivesRewinds     whether somebody else's rewind leaves this mark standing
  */
 public record WholeWorldRequest(
 		ResourceLocation source,
@@ -30,7 +31,8 @@ public record WholeWorldRequest(
 		boolean closeOnOwnerLogout,
 		Set<String> keptSavedData,
 		Range range,
-		@Nullable Square square) {
+		@Nullable Square square,
+		boolean survivesRewinds) {
 
 	/**
 	 * How far a rewind reaches into the levels. Players, day time, weather, level attachments and world saved data
@@ -56,7 +58,7 @@ public record WholeWorldRequest(
 		 * {@link HistoryParticipant#afterPlayerRestored}. Day time, weather, level attachments and world saved data stay;
 		 * the core keeps its records of Stands and discs true by itself. Whoever rewinds sets the day time if they want to
 		 * and posts the {@link rotp.core.api.time.event.RewindAppliedEvent} for the square, right after the commit. A time
-		 * stop keeps nobody out of it. Marks set later by somebody who went back are closed, those of others go on.</p>
+		 * stop keeps nobody out of it. Later marks of somebody who went back close unless they survive this rewind.</p>
 		 *
 		 * <p>Such a session does not count towards the server's limit of whole-world sessions, and the setting that turns
 		 * the whole-world rewind off does not concern it; it shares their memory cap.</p>
@@ -89,6 +91,11 @@ public record WholeWorldRequest(
 	}
 
 	public WholeWorldRequest(ResourceLocation source, @Nullable UUID owner, boolean closeOnOwnerLogout,
+			Set<String> keptSavedData, Range range, @Nullable Square square) {
+		this(source, owner, closeOnOwnerLogout, keptSavedData, range, square, false);
+	}
+
+	public WholeWorldRequest(ResourceLocation source, @Nullable UUID owner, boolean closeOnOwnerLogout,
 			Set<String> keptSavedData, Range range) {
 		this(source, owner, closeOnOwnerLogout, keptSavedData, range, null);
 	}
@@ -107,15 +114,20 @@ public record WholeWorldRequest(
 		for (String name : names) {
 			kept.add(Objects.requireNonNull(name, "name"));
 		}
-		return new WholeWorldRequest(source, owner, closeOnOwnerLogout, kept, range, square);
+		return new WholeWorldRequest(source, owner, closeOnOwnerLogout, kept, range, square, survivesRewinds);
+	}
+
+	/** Keep the mark across another's rewind. All other reasons for closing it, including barriers, still apply. */
+	public WholeWorldRequest surviveRewinds() {
+		return new WholeWorldRequest(source, owner, closeOnOwnerLogout, keptSavedData, range, square, true);
 	}
 
 	public WholeWorldRequest withCloseOnOwnerLogout(boolean close) {
-		return new WholeWorldRequest(source, owner, close, keptSavedData, range, square);
+		return new WholeWorldRequest(source, owner, close, keptSavedData, range, square, survivesRewinds);
 	}
 
 	/** @param reach not {@link Range#SQUARE}, which needs its square */
 	public WholeWorldRequest withRange(Range reach) {
-		return new WholeWorldRequest(source, owner, closeOnOwnerLogout, keptSavedData, reach);
+		return new WholeWorldRequest(source, owner, closeOnOwnerLogout, keptSavedData, reach, null, survivesRewinds);
 	}
 }
