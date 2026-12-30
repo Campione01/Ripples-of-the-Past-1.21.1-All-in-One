@@ -84,7 +84,8 @@ final class GiveBack {
 				placesLeft.add(place);
 			}
 		}
-		Predicate<Side> outside = side -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos()))
+		Predicate<Side> outside = side -> playersLeft.contains(side.who())
+				|| !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos()))
 				&& !named.contains(side.who());
 		returned = session.ofSquare() && session.request().survivesRewinds()
 				? new ReturnedItems(runtime.server, live, outside, moves) : null;

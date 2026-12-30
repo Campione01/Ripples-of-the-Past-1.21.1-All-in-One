@@ -37,6 +37,7 @@ import rotp.core.api.history.HistorySession;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
+import rotp.core.api.time.TimeImmunities;
 import rotp.core.api.time.event.RewindStartEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStands;
@@ -52,6 +53,12 @@ import rotp.core.subsystems.history.world.LoadedChunks;
 @PrefixGameTestTemplate(false)
 public final class SurvivingMarkGameTests {
 	private static final String BATCH = "jojo_ripples_surviving_mark_";
+	private static UUID immune;
+
+	static {
+		TimeImmunities.register(JojoMod.resLoc("gametest_surviving_mark"), (entity, question, point, rewinder) ->
+				question == TimeImmunities.Question.EXEMPT_FROM_REWIND && entity.getUUID().equals(immune));
+	}
 
 	private SurvivingMarkGameTests() {}
 
@@ -210,6 +217,55 @@ public final class SurvivingMarkGameTests {
 		player.containerMenu.clicked(from.index, 0, ClickType.QUICK_MOVE, player);
 		scene.helper.assertTrue(!from.hasItem(), "the diamond did not move");
 		player.closeContainer();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "paid_before")
+	public static void whatTheImmunePlayerPutInBeforeTheMarkReturnsOnce(GameTestHelper helper) {
+		paid(helper, true);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "paid_after")
+	public static void whatTheImmunePlayerPutInAfterTheMarkIsPaidOnce(GameTestHelper helper) {
+		paid(helper, false);
+	}
+
+	private static void paid(GameTestHelper helper, boolean before) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		scene.floor(2);
+		ServerPlayer player = scene.player(1.5, 2, 2.5);
+		player.setGameMode(GameType.SURVIVAL);
+		immune = player.getUUID();
+		scene.afterTest(() -> immune = null);
+		player.getInventory().setItem(0, new ItemStack(Items.DIAMOND));
+		BlockPos chest = scene.at(1, 2, 3);
+		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		WholeWorldSession early = scene.open("before_the_gift");
+		WholeWorldSession[] mark = new WholeWorldSession[1];
+		helper.runAfterDelay(1, () -> {
+			if (before) carry(scene, player, chest);
+		});
+		helper.runAfterDelay(2, () -> mark[0] = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_gift"), null,
+				new WholeWorldRequest.Square(scene.level.dimension(), new ChunkPos(chest), 1)).surviveRewinds()));
+		helper.runAfterDelay(3, () -> {
+			if (!before) carry(scene, player, chest);
+			helper.assertTrue(((Container) scene.level.getBlockEntity(chest)).countItem(Items.DIAMOND) == 1
+					&& player.getInventory().countItem(Items.DIAMOND) == 0, "one diamond given");
+			scene.rewind(early, RewindRequest.EVERYTHING.respectingTimeImmunities());
+		});
+		helper.runAfterDelay(4, () -> {
+			scene.rewound();
+			helper.assertTrue(scene.online(immune) == player && player.getInventory().countItem(Items.DIAMOND) == 1
+					&& ((Container) scene.level.getBlockEntity(chest)).isEmpty() && scene.itemsAround() == 0,
+					"the immune giver must be paid once");
+			scene.rewind(mark[0], RewindRequest.EVERYTHING.respectingTimeImmunities().withoutWhatOthersGot());
+		});
+		helper.runAfterDelay(5, () -> {
+			scene.rewound();
+			helper.assertTrue(scene.online(immune) == player && player.getInventory().countItem(Items.DIAMOND) == (before ? 0 : 1)
+					&& ((Container) scene.level.getBlockEntity(chest)).countItem(Items.DIAMOND) == (before ? 1 : 0)
+					&& scene.itemsAround() == 0, "the gift and its repayment must account for exactly one diamond");
+			helper.succeed();
+		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "carried")

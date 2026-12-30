@@ -195,6 +195,14 @@ public final class MoveList {
 					&& !target.request().survivesRewinds() && !beforeCut.containsKey(mark)) continue;
 			List<Entry> own = forMark(mark).since(mark.movesAtMark());
 			List<Entry> after = afterReturn(own, changes, stays, now);
+			// GiveBack pays those who stayed. Put the return before any further transfer to a bag or the ground.
+			for (Parted paid : settlement.parted()) {
+				Entry entry = changes.get(paid.entry());
+				if (entry instanceof Move move) {
+					HeldItems.counted(paid.stack(), registries).forEach((form, count) ->
+							after.add(new Move(move.to(), move.from(), form, count, now, How.REWIND)));
+				}
+			}
 			if (returned != null) after.addAll(returned.transfers());
 			holding.put(mark, after);
 		}
