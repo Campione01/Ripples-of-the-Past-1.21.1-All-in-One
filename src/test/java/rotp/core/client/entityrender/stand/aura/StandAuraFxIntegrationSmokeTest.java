@@ -599,11 +599,11 @@ public final class StandAuraFxIntegrationSmokeTest {
         // Both styles let the scene be as much nearer than the body, in blocks, before it hides the aura.
         String band = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh");
         for (String shader : new String[] {fragment, band}) {
-            require(shader, "const float DEPTH_BIAS_BLOCKS = 0.25;");
+            require(shader, "const float HIDDEN_FROM_BLOCKS = 0.25;");
             require(compact(shader), "floatblocksAway(floatdepth){return"
                     + "uDepthRange.x/((1.0-depth)+depth*uDepthRange.y);}");
-            require(compact(shader), "&&(sceneDepth<nearestEntityDepth-DEPTH_BIAS"
-                    + "||blocksAway(sceneDepth)<blocksAway(nearestEntityDepth)-DEPTH_BIAS_BLOCKS)){discard;}");
+            require(compact(shader), "if(nearestEntityDepth<VALID_DEPTH_MAX){alpha*=1.0-smoothstep(0.0,HIDDEN_FROM_BLOCKS,"
+                    + "blocksAway(nearestEntityDepth)-blocksAway(sceneDepth));}if(alpha<=0.001){discard;}");
         }
         require(fragment, "gl_FragDepth = alpha >= max(uDepthWriteAlpha, uDepthWriteFloor)");
         // No bright outer edge: nothing here brightens the outside of the band.

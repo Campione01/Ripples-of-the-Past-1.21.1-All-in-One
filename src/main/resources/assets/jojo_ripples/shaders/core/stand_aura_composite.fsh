@@ -56,10 +56,9 @@ const float RAY_STEP = 0.16 / 48.0;
 // Rays find the outline this much too near (half a step), and a quarter of a pixel besides. The widths are set for that.
 const float OUTLINE_LEAD = 0.00158;
 const float OUTLINE_LEAD_PIXELS = 0.25;
-// How much nearer than the body the scene may be without hiding its aura. The depth bias alone is 0.06 blocks at 3
-// blocks, but 2.5 at 20 and 9 at 40: walls no longer hid anything.
-const float DEPTH_BIAS = 0.00035;
-const float DEPTH_BIAS_BLOCKS = 0.25;
+// How much nearer than the body the scene is where it hides the aura wholly. Up to there the aura goes little by little: the
+// ground before the feet would cut it off in a straight line. In blocks, so that a wall hides it at every distance.
+const float HIDDEN_FROM_BLOCKS = 0.25;
 const float MASK_THRESHOLD = 0.05;
 const float VALID_DEPTH_MAX = 0.99999;
 
@@ -396,12 +395,12 @@ void main() {
         uSceneDepthTex,
         mix(uMaskUvMin, uMaskUvMax, vUv)
     );
-    if (nearestEntityDepth < VALID_DEPTH_MAX
-            && (sceneDepth
-                < nearestEntityDepth - DEPTH_BIAS
-                || blocksAway(sceneDepth)
-                    < blocksAway(nearestEntityDepth) - DEPTH_BIAS_BLOCKS)) {
-        discard;
+    if (nearestEntityDepth < VALID_DEPTH_MAX) {
+        alpha *= 1.0 - smoothstep(
+            0.0,
+            HIDDEN_FROM_BLOCKS,
+            blocksAway(nearestEntityDepth) - blocksAway(sceneDepth)
+        );
     }
     if (alpha <= 0.001) {
         discard;

@@ -288,7 +288,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		String aura = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh"));
 		check(aura.contains("gl_FragDepth = alpha >= uDepthWriteAlpha && nearestEntityDepth < VALID_DEPTH_MAX")
 						&& aura.contains("? nearestEntityDepth\n        : 1.0;")
-						&& aura.contains("sceneDepth\n                < nearestEntityDepth - DEPTH_BIAS"),
+						&& aura.contains("blocksAway(nearestEntityDepth) - blocksAway(sceneDepth)\n"),
 				"the aura must keep its entity's depth and still yield to nearer scene depth");
 		check(read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.json"))
 						.contains("{ \"name\": \"uDepthWriteAlpha\", \"type\": \"float\", \"count\": 1, \"values\": [ 2.0 ] }"),
