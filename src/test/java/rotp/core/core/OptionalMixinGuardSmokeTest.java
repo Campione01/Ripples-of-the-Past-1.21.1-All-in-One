@@ -48,6 +48,7 @@ public final class OptionalMixinGuardSmokeTest {
 	private static final String MIXINS = "rotp.core.mixin.";
 	private static final List<String> NO_MOD = List.of("net.minecraft.", "com.mojang.", "net.neoforged.", "rotp.");
 	private static final Map<String, String> MODS = Map.of(
+			"net.caffeinemc.mods.lithium.", "lithium",
 			"com.github.alexmodguy.alexscaves.", "alexscaves",
 			"org.confluence.mod.", "confluence",
 			"dev.xkmc.youkaishomecoming.", "youkaishomecoming",
@@ -58,6 +59,7 @@ public final class OptionalMixinGuardSmokeTest {
 			"net.irisshaders.iris.", "iris");
 	/** One of the two alone would leave the boss or the sky half changed. */
 	private static final List<Set<String>> TOGETHER = List.of(
+			Set.of("history.LithiumHopperMixin", "history.LithiumHopperHelperMixin"),
 			Set.of("modcompat.WinefoxBossMixin", "modcompat.WinefoxHealthMixin"),
 			Set.of("client.render.IrisCelestialSkyPresentationMixin", "client.render.IrisWorldTimeSkyPresentationMixin"));
 	/** One handler serves both classes of the ship, and each class has only its own method for it. */
@@ -234,6 +236,14 @@ public final class OptionalMixinGuardSmokeTest {
 		// The composite needs more than the mixin names: the pack's own draw, over which it is laid.
 		PLACES.add(new Place("client.render.CosmosIrisCompositeMixin", "net.irisshaders.iris.pipeline.IrisRenderingPipeline",
 				"finalizeLevelRendering", "()V", false, "Lnet/irisshaders/iris/pipeline/CompositeRenderer;renderAll()V"));
+		// The hopper frame and the slot callback stand or fall together.
+		String helper = "net.caffeinemc.mods.lithium.common.hopper.HopperHelper";
+		String mixin = "history.LithiumHopperHelperMixin";
+		String slot = "(Lnet/minecraft/world/Container;Lnet/minecraft/world/WorldlyContainer;Lnet/minecraft/world/item/ItemStack;"
+				+ "Lnet/minecraft/world/item/ItemStack;ILnet/minecraft/core/Direction;)Z";
+		PLACES.add(new Place("history.LithiumHopperMixin", helper, "tryMoveSingleItem", slot, true, null));
+		PLACES.add(new Place(mixin, helper, "tryMoveSingleItem", slot, true, "Lnet/minecraft/world/Container;setItem(ILnet/minecraft/world/item/ItemStack;)V"));
+		PLACES.add(new Place(mixin, helper, "tryMoveSingleItem", slot, true, "Lnet/minecraft/world/item/ItemStack;grow(I)V"));
 	}
 
 	private static void readMixin(String mixin) throws IOException {
