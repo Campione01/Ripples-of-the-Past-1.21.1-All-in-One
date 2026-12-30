@@ -504,6 +504,8 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(shaders, "JojoMod.resLoc(\"stand_aura_mist\")");
         require(shaders, "StandAuraMist.widthBlocks(settings) * blockScale);");
         require(shaders, "StandAuraMist.ALPHA * settings.globalAlpha * alpha);");
+        require(compact(shaders), "shader.safeGetUniform(\"uTime\").set(StandAuraMist.noiseTime("
+                + "context.primaryEntity().tickCount,context.partialTick())*0.05F);");
     }
 
     private static void verifyMistShaderContract(Path root) throws Exception {
