@@ -266,7 +266,7 @@ public final class EntityMaskPostEffectSmokeTest {
 						+ "else{blitAuraToMain(currentAuraTarget,mainTarget);}"),
 				"an in-world aura must keep its depth when it reaches the world");
 		int blit = source.indexOf("privatestaticvoidblitAuraIntoWorld(");
-		int blitEnd = source.indexOf("privatestaticvoiddrawClipQuad(", blit);
+		int blitEnd = source.indexOf("staticvoiddrawClipQuad(", blit);
 		check(blit >= 0 && blitEnd > blit, "the in-world aura blit is missing");
 		String intoWorld = source.substring(blit, blitEnd);
 		int slot = intoWorld.indexOf("RenderSystem.setShaderTexture(0,aura.getColorTextureId());");
