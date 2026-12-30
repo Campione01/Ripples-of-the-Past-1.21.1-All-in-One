@@ -54,6 +54,7 @@ import rotp.core.subsystems.ServerBlockDestroyTracker;
 import rotp.core.subsystems.itemtracking.ItemTracker;
 import rotp.core.subsystems.itemtracking.ItemTracking;
 import rotp.core.util.OOPMoment;
+import rotp.core.util.functions.ItemUtil;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.util.functions.XpFormulas;
 import rotp.core.util.functions_network.PacketDistributor2;
@@ -679,7 +680,16 @@ public class CrazyDRestoreTerrainAbility extends NoPoseStandEntityAbility {
 				consumeXpFrom.giveExperiencePoints(-xpCost);
 			}
 			blockState = Block.updateFromNeighbourShapes(blockState, level, blockPos);
-			level.setBlockAndUpdate(blockPos, blockState);
+			ItemStack placedItem = ItemStack.EMPTY;
+			if (blockState.hasBlockEntity()) {
+				for (ItemStack cost : restorationCost) {
+					if (cost.is(blockState.getBlock().asItem())) {
+						placedItem = cost;
+						break;
+					}
+				}
+			}
+			ItemUtil.placeRestoredBlock(level, blockPos, blockState, consumeXpFrom, placedItem);
 			return true;
 		}
 		else {
