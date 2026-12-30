@@ -1127,7 +1127,8 @@ public class EventHandler {
 				for (int z = pos1.getZ(); z <= pos2.getZ(); ++z) {
 					blockPos.set(x, y, z);
 					BlockState blockState = level.getBlockState(blockPos);
-					if (!blockState.isAir() && blockState.getBlock() instanceof BaseFireBlock) {
+					if (!blockState.isAir() && blockState.getBlock() instanceof BaseFireBlock
+							&& FinishedChunks.isReadyWithNeighbours(level, blockPos)) {
 						JojoModUtil.destroyBlock(level, blockPos, false, null);
 					}
 				}

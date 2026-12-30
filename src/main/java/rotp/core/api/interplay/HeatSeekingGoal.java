@@ -105,8 +105,7 @@ public final class HeatSeekingGoal extends Goal {
 		BlockPos to = source.pos();
 		if (Math.max(from.getY(), to.getY()) < mob.level().getMinBuildHeight()
 				|| Math.min(from.getY(), to.getY()) >= mob.level().getMaxBuildHeight()
-				|| !FinishedChunks.areReady(mob.level(), BlockPos.min(from, to).offset(-1, 0, -1),
-						BlockPos.max(from, to).offset(1, 0, 1))) {
+				|| !FinishedChunks.areReady(mob.level(), from, to)) {
 			return false;
 		}
 		if (source.entity() != null) {

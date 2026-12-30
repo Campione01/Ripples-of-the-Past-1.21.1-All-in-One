@@ -69,4 +69,37 @@ public final class FinishedChunksGameTests {
 		}
 		helper.succeed();
 	}
+
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void aCollisionQuestionGoesByTheLandBesideIt(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		ServerChunkCache chunks = level.getChunkSource();
+		BlockPos here = helper.absolutePos(BlockPos.ZERO);
+		ChunkPos land = new ChunkPos(here.offset(0, 0, -65536));
+		ChunkPos beside = new ChunkPos(land.x + 1, land.z);
+		level.getChunk(land.x, land.z);
+		BlockPos edge = land.getBlockAt(15, here.getY(), 8);
+		helper.assertTrue(!chunks.hasChunk(beside.x, beside.z), "Setup: nobody must have asked for the land beside");
+		helper.assertTrue(FinishedChunks.areReadyForCollision(level, edge, edge),
+				"Land nobody asked for holds a collision question up");
+		chunks.addRegionTicket(ASKED_FOR, beside, 0, beside);
+		try {
+			Method update = ServerChunkCache.class.getDeclaredMethod("runDistanceManagerUpdates");
+			update.setAccessible(true);
+			update.invoke(chunks);
+			helper.assertTrue(chunks.hasChunk(beside.x, beside.z) && chunks.getChunkNow(beside.x, beside.z) == null,
+					"Setup: the land beside must be asked for and not there yet");
+			helper.assertTrue(FinishedChunks.areReady(level, edge, edge)
+					&& !FinishedChunks.areReadyForCollision(level, edge, edge), "The block past the box is not looked after");
+			helper.assertTrue(FinishedChunks.areReadyForCollision(level, edge.west(), edge.west()),
+					"A box away from the edge goes by the land beside");
+		}
+		catch (ReflectiveOperationException e) {
+			throw new IllegalStateException("ServerChunkCache.runDistanceManagerUpdates is not reachable", e);
+		}
+		finally {
+			chunks.removeRegionTicket(ASKED_FOR, beside, 0, beside);
+		}
+		helper.succeed();
+	}
 }
