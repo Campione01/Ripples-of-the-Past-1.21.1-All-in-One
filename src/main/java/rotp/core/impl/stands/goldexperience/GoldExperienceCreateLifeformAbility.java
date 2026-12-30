@@ -1192,12 +1192,15 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
             if (takenEntity() instanceof ItemEntity drop) {
                 ItemWatcher.givenLife(user, drop, null, drop.getItem());
             }
+            else if (sourceEntity != null && sourceEntityNbt != null) {
+                ItemWatcher.lifeformEntity(sourceEntity, user, sourceEntityItemView, sourceEntityNbt);
+            }
             else if (type == SourceType.MARKED_ITEM) {
                 ItemWatcher.givenLife(user, markedItemHolder(level), markedItemBlockPos(),
                         geneMaterial.isEmpty() ? sourceItem : geneMaterial);
             }
             else if (type == SourceType.BLOCK) {
-                ItemWatcher.lifeformBlock(level, sourceBlockPos, sourceBlock, sourceBlockEntityNbt, user.getUUID(), false);
+                ItemWatcher.lifeformBlock(level, sourceBlockPos, sourceBlock, sourceBlockEntityNbt, user.getUUID(), false, null);
             }
         }
 

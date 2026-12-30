@@ -375,7 +375,10 @@ public final class Origins {
 				EntityImage marked = session.ledger.marked.get(origin.who());
 				EntityType<?> type = here != null ? here.getType()
 						: marked != null ? EntityType.by(marked.data().decode()).orElse(null) : null;
-				if (type != null && (type == EntityType.ARMOR_STAND || !DefaultAttributes.hasSupplier(type))) {
+				if (type == null) {
+					fromGround(form, count, at);
+				}
+				else if (type == EntityType.ARMOR_STAND || !DefaultAttributes.hasSupplier(type)) {
 					staying.add(origin.who());
 					if (here instanceof ContainerEntity) leaveMachines();
 				}

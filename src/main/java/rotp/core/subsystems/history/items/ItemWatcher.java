@@ -34,6 +34,7 @@ import rotp.core.mixin.history.CompoundContainerHistoryAccessor;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.EntityImages;
@@ -619,25 +620,43 @@ public final class ItemWatcher {
 		});
 	}
 
-	/** Only the block itself is placed. Its inventory travels with it. */
+	/** A loose projectile already saves its own item. A boat saves only the cargo. */
+	public static void lifeformEntity(Entity before, Entity after, ItemStack own, CompoundTag saved) {
+		ItemWatcher watcher = origins(before.getServer());
+		if (watcher == null) return;
+		Holder from = holderOf(before);
+		Holder to = holderOf(after);
+		Map<ItemForm, Long> inventory = new HashMap<>();
+		EntityCopies.forEachStackAnywhere(saved, (stack, size) -> StackForms.forEach(stack, size, before.registryAccess(),
+				(form, count) -> HeldItems.add(inventory, form, count)));
+		if (!saved.contains("HasBeenShot") || inventory.isEmpty()) {
+			ItemForm.forEach(own, before.registryAccess(), (form, count) -> HeldItems.add(inventory, form, count));
+		}
+		inventory.forEach((form, count) -> {
+			watcher.moves.born(from, to, form, count, How.TRANSFER);
+			if (!(before instanceof LivingEntity)) watcher.observed(from, form, -count);
+		});
+	}
+
+	/** Only the block itself is placed. Without room even that goes through the shell as a drop. */
 	public static void lifeformBlock(ServerLevel level, BlockPos pos, BlockState block, @Nullable CompoundTag contents,
-			UUID maker, boolean returned) {
+			UUID maker, boolean returned, @Nullable Entity dropping) {
 		ItemWatcher watcher = origins(level.getServer());
 		if (watcher == null) return;
 		Holder place = place(level, pos);
 		Entity user = level.getEntity(maker);
 		Holder owner = user != null ? holderOf(user) : new Holder(Kind.PLAYER, maker, level, pos);
 		Holder from = returned ? owner : place;
-		Holder to = returned ? place : owner;
+		Holder to = dropping != null ? holderOf(dropping) : returned ? place : owner;
 		ItemForm.forEach(new ItemStack(block.getBlock()), level.registryAccess(),
-				(form, count) -> watcher.moves.born(from, to, form, count, How.SET));
+				(form, count) -> watcher.moves.born(from, to, form, count, dropping == null ? How.SET : How.TRANSFER));
 		if (contents != null) {
 			Map<ItemForm, Long> inventory = new HashMap<>();
 			BlockCopies.forEachStack(contents, (stack, size) -> StackForms.forEach(stack, size, level.registryAccess(),
 					(form, count) -> HeldItems.add(inventory, form, count)));
 			inventory.forEach((form, count) -> {
 				watcher.moves.born(from, to, form, count, How.TRANSFER);
-				watcher.observed(place, form, returned ? count : -count);
+				if (dropping == null) watcher.observed(place, form, returned ? count : -count);
 			});
 		}
 	}
@@ -660,7 +679,11 @@ public final class ItemWatcher {
 		Holder from;
 		if (saved != null) {
 			UUID id = EntityImages.uuidOf(saved);
-			if (EntityType.by(saved).orElse(null) != EntityType.ITEM || maker == null && id == null) return;
+			if (EntityType.by(saved).orElse(null) != EntityType.ITEM) {
+				if (maker != null) lifeformEntity(maker, shell, source, saved);
+				return;
+			}
+			if (maker == null && id == null) return;
 			// The same loose stack comes back under its own id. Its picture shows only one item.
 			from = maker != null ? holderOf(maker) : new Holder(Kind.ITEM, id, to.level(), to.pos());
 			source = ItemStack.parseOptional(shell.registryAccess(), saved.getCompound("Item"));
@@ -1019,7 +1042,7 @@ public final class ItemWatcher {
 		Holder holder = party.holder();
 		Holder place = place(holder.level(), holder.pos());
 		if (party.thing() != null) {
-			Holder source = party.thing().cameJustNow ? sourceOf(party) : null;
+			Holder source = party.thing().cameJustNow && party.thing().bornOf == null ? sourceOf(party) : null;
 			if (source != null) {
 				book(party, source, null);
 			}
