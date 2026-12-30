@@ -17,11 +17,22 @@ import net.neoforged.neoforge.event.PlayLevelSoundEvent;
  */
 public class StandHearersSoundEvent extends PlayLevelSoundEvent.AtPosition {
 	@Nullable private final Entity emitter;
+	private final boolean standSkinSound;
 
 	public StandHearersSoundEvent(Level level, @Nullable Entity emitter, Vec3 position, Holder<SoundEvent> sound,
-			SoundSource source, float volume, float pitch) {
+			SoundSource source, float volume, float pitch, boolean standSkinSound) {
 		super(level, position, sound, source, volume, pitch);
 		this.emitter = emitter;
+		this.standSkinSound = standSkinSound;
+	}
+
+	/**
+	 * Whether it goes out as the core's Stand-skin sound packet (StandUtil.broadcastSound), rather than the game's plain
+	 * sound packet in place of Level.playSound (StandUtil.playSoundToStandHearers, a Stand's playSound): what stands in for
+	 * Level.playSound on the server has to take the second kind itself.
+	 */
+	public boolean isStandSkinSound() {
+		return standSkinSound;
 	}
 
 	/** The entity making the sound; null for a sound of a place alone. */
