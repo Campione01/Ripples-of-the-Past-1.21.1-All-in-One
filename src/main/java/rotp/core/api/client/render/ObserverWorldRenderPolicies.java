@@ -35,6 +35,7 @@ public final class ObserverWorldRenderPolicies {
 					new LinkedHashMap<>();
 	private static final ThreadLocal<Deque<FrameScope>> ACTIVE_FRAMES =
 			ThreadLocal.withInitial(ArrayDeque::new);
+	private static volatile Set<Pass> lastFrame = Set.of();
 
 	private ObserverWorldRenderPolicies() {}
 
@@ -64,6 +65,12 @@ public final class ObserverWorldRenderPolicies {
 		}
 		FrameScope active = ACTIVE_FRAMES.get().peek();
 		return active != null && active.suppressedPasses.contains(pass);
+	}
+
+	/** Client tick, where no frame is being drawn: whether the last one left this pass out. */
+	@ApiStatus.Internal
+	public static boolean suppressedInLastFrame(Pass pass) {
+		return pass != null && lastFrame.contains(pass);
 	}
 
 	static Set<Pass> resolve(@Nullable Context context) {
@@ -99,6 +106,7 @@ public final class ObserverWorldRenderPolicies {
 	static FrameScope pushSnapshot(Set<Pass> suppressedPasses) {
 		FrameScope scope = new FrameScope(
 				immutableSnapshot(suppressedPasses));
+		lastFrame = scope.suppressedPasses;
 		ACTIVE_FRAMES.get().push(scope);
 		return scope;
 	}
@@ -126,6 +134,7 @@ public final class ObserverWorldRenderPolicies {
 	static synchronized void resetForTests() {
 		PROVIDERS.clear();
 		ACTIVE_FRAMES.remove();
+		lastFrame = Set.of();
 	}
 
 	public static final class FrameScope implements AutoCloseable {

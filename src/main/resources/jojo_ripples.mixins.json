@@ -308,6 +308,7 @@
 	"client.render.ObserverWorldRenderLevelMixin",
 	"client.render.ObserverWorldRenderParticleMixin",
 	"client.render.ObserverWorldRenderBlockEntityMixin",
+	"client.render.ObserverWorldRenderShadowMixin",
 	"client.render.HumanoidArmorLayerAddonVisibilityMixin",
 	"client.render.PlayerBaseModelVisibilityMixin",
 	"client.render.EntityRenderDispatcherExtensionMixin",
