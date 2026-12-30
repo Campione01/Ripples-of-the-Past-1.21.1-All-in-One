@@ -37,6 +37,7 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 	private final UUID guest;
 	private final CompoundTag before;
 	private boolean retires;
+	private boolean roomLetGo;
 	private boolean closed;
 
 	static MrPresidentRoomFixture reserved(GameTestHelper helper, UUID owner, UUID guest, int slot) {
@@ -117,7 +118,13 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 		}
 	}
 
-	private void stopRoomWork() {
+	/** From here on nobody but the product holds the room's chunk; the fixture takes it again to clear it. */
+	void letGoOfRoom() {
+		roomLetGo = true;
+		tickets.release();
+	}
+
+	static void stopRoomWork(MrPresidentRoomStateOwner rooms) {
 		try {
 			var stop = MrPresidentRoomStateOwner.class.getDeclaredMethod("stopRoomWork");
 			stop.setAccessible(true);
@@ -176,6 +183,7 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 		if (closed) return;
 		closed = true;
 		try {
+			if (roomLetGo) tickets.holdChunk(new ChunkPos(corner));
 			for (ServerLevel world : level.getServer().getAllLevels()) {
 				Entity victim = world.getEntity(guest);
 				if (victim != null) victim.discard();
@@ -187,7 +195,7 @@ final class MrPresidentRoomFixture implements AutoCloseable {
 		finally {
 			storage.set(FILE, original);
 			tickets.release();
-			stopRoomWork();
+			stopRoomWork(rooms);
 		}
 		helper.assertTrue(MrPresidentRoomStateOwner.get(level.getServer()) == original
 				&& before.equals(original.save(new CompoundTag(), level.registryAccess())), "Room fixture leaked its saved state");

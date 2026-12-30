@@ -91,10 +91,17 @@ public abstract class MrPresidentAbility extends Ability {
 		return MrPresidentPlayerRooms.isLocked(user) ? ConditionCheck.createNegative("mr_president_room_locked") : ConditionCheck.POSITIVE;
 	}
 
-	/** Only the server knows who is in the room; it refuses before anything is paid. */
+	/**
+	 * Only the server knows who is in the room; it refuses before anything is paid. It says nothing while the room of
+	 * somebody kidnapped still loads: it is not empty.
+	 */
 	protected static ConditionCheck requireOccupied(LivingEntity user) {
-		return user.level() instanceof ServerLevel level && MrPresidentPlayerRooms.occupants(level.getServer(), user.getUUID()).isEmpty()
-				? ConditionCheck.createNegative("mr_president_room_empty") : ConditionCheck.POSITIVE;
+		if (!(user.level() instanceof ServerLevel level)
+				|| !MrPresidentPlayerRooms.occupants(level.getServer(), user.getUUID()).isEmpty()) {
+			return ConditionCheck.POSITIVE;
+		}
+		return MrPresidentPlayerRooms.rooms(level.getServer()).holdsUnreachedKidnapped(level.getServer(), user.getUUID())
+				? ConditionCheck.NEGATIVE : ConditionCheck.createNegative("mr_president_room_empty");
 	}
 
 	protected static void sound(LivingEntity user, net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound, float volume, float pitch) {
