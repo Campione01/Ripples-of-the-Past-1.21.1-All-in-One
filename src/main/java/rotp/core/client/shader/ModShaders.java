@@ -64,6 +64,7 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 	private ShaderInstance privateTargetEntityMask;
 	private ShaderInstance privateTargetSwirl;
 	private ShaderInstance privateTargetDepthResolve;
+	private ShaderInstance maskOutline;
 
 	private void init() {
 		Minecraft mc = Minecraft.getInstance();
@@ -144,6 +145,8 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 				DefaultVertexFormat.NEW_ENTITY, shader -> instance.privateTargetSwirl = shader);
 		loadPrivateTargetCoreShader(event, JojoMod.resLoc("private_target_depth_resolve"),
 				DefaultVertexFormat.POSITION_TEX, shader -> instance.privateTargetDepthResolve = shader);
+		loadPrivateTargetCoreShader(event, JojoMod.resLoc("mask_outline"),
+				DefaultVertexFormat.POSITION_TEX, shader -> instance.maskOutline = shader);
 		StandAuraShaders.loadCoreShader(event);
 		CoolingIcon.loadCoreShader(event);
 	}
@@ -151,6 +154,11 @@ public class ModShaders implements ResourceManagerReloadListener, AutoCloseable 
 	/** Writes a private target's depth where it holds one (below 1.0); colour writes are the caller's to mask. */
 	public static ShaderInstance privateTargetDepthResolve() {
 		return instance != null ? instance.privateTargetDepthResolve : null;
+	}
+
+	/** Finds, for every texel, the nearest pixel of an entity mask (EntityMaskCompositeContext.findOutline). */
+	public static ShaderInstance maskOutline() {
+		return instance != null ? instance.maskOutline : null;
 	}
 
 	public static ShaderInstance privateTargetBlit() {

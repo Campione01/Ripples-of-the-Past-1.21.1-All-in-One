@@ -239,9 +239,12 @@ public final class StandAuraFxIntegrationSmokeTest {
     private static void verifyBandReach(Path root) throws Exception {
         String fragment = compact(read(root,
                 "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh"));
-        require(fragment, "constfloatSDF_SEARCH_RADIUS=" + StandAuraMaskCompositor.SEARCH_RADIUS + ";");
-        require(fragment, "constintSTEP_COUNT=" + StandAuraMaskCompositor.SEARCH_STEPS + ";");
-        require(fragment, "if(distanceToMask<0.0||distanceToMask>1.0){discard;}");
+        require(fragment, "constfloatWIDEST=" + StandAuraMaskCompositor.WIDEST + ";");
+        require(fragment, "constfloatOUTLINE_LEAD=0.00158;");
+        check(StandAuraMaskCompositor.OUTLINE_LEAD == 0.00158F, "the band's reach leaves out what its shader takes off the distance");
+        require(fragment, "if(nearestPlace.x<0.5||sampleMask(vUv)>=MASK_THRESHOLD){discard;}");
+        require(fragment, "if(distanceToMask>WIDEST){discard;}");
+        require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,WIDEST-antiAlias);");
         require(fragment, "floatspikePulse=(mix(0.012,0.020,chaos)*tongue1+mix(0.010,0.018,chaos)*tongue2"
                 + "+mix(0.008,0.016,chaos)*tongue3)*uAuraThickness;");
         require(fragment, "floatauraWidth=mix(uBaseAuraWidth,uBaseAuraWidth*0.80,chaos)"
@@ -250,7 +253,6 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(fragment, "floatedgeWarp=mix(0.000,uEdgeWarpStrength,chaos)*(n4-0.5)"
                 + "+mix(0.000,uEdgeWarpStrength*0.8,chaos)*(tongue-0.5);");
         require(fragment, "floatouterMask=1.0-smoothstep(shellPosition-antiAlias,shellPosition+antiAlias,distanceToMask);");
-        float step = StandAuraMaskCompositor.SEARCH_RADIUS / StandAuraMaskCompositor.SEARCH_STEPS;
         for (float chaos : new float[] {0.0F, 0.2F, 0.5F, 1.0F}) {
             for (float share : new float[] {0.0F, 0.1F, 0.5F, 1.0F}) {
                 for (float scale : new float[] {0.18F, 1.0F, 2.6F}) {
@@ -266,7 +268,7 @@ public final class StandAuraFxIntegrationSmokeTest {
                             + 0.030F + 0.024F * chaos
                             + settings.auraWidthChaos * 0.36F * chaos
                             + settings.edgeWarpStrength * chaos * 0.9F);
-                    float needed = Math.min(widest + step, StandAuraMaskCompositor.SEARCH_RADIUS);
+                    float needed = Math.min(widest, StandAuraMaskCompositor.WIDEST) + StandAuraMaskCompositor.OUTLINE_LEAD;
                     check(close(StandAuraMaskCompositor.bandReach(settings, scale), needed, 1.0E-6F),
                             "the band's reach at chaos " + chaos + ", settings at " + share + ", scale " + scale
                                     + " is not what the shader can draw: " + needed);
@@ -854,10 +856,11 @@ public final class StandAuraFxIntegrationSmokeTest {
         check(!livingLayer.contains("RenderType.entityTranslucent(")
                         && !layer.contains("RenderType.entityTranslucent("),
                 "an aura shell went back to the shader pack's entity program");
-        require(fragment, "const int DIRECTION_COUNT = 16;");
-        require(fragment, "const int STEP_COUNT = 48;");
+        // The band gets its outline from EntityMaskCompositeContext.findOutline; without it the shells are drawn.
+        require(fragment, "uniform sampler2D uNearestTex;");
+        require(compact(compositor), "||!mist&&!EntityMaskCompositeContext.canFindOutline()");
+        require(compact(compositor), "if(!mist){context.findOutline();}context.draw(");
         require(fragment, "uniform sampler2D uSceneDepthTex;");
-        require(fragment, "vec2 maskUv(vec2 p)");
         require(fragment,
                 "vec2 relativeScale = max(");
         require(fragment,

@@ -14,7 +14,9 @@ terms under which the relevant code was received.
   configuration defaults, color treatment, animated 16-direction by 48-step
   mask SDF, and scene-depth-aware compositor were adapted into the core on
   2026-08-23 and changed there since then, last on 2026-12-29. Rendering now uses the existing core-owned exact-entity mask,
-  Stand lifecycle opacity, and Stand translucent fallback material.
+  Stand lifecycle opacity, and Stand translucent fallback material. The
+  band's 16-direction by 48-step search has been replaced by the core's own
+  jump flooding search; the mist keeps a search in 16 directions.
 
 The upstream root `LICENSE` is GPLv3. Its legacy `mods.toml` still says
 `All Rights Reserved`; this integration relies on the repository-level GPLv3

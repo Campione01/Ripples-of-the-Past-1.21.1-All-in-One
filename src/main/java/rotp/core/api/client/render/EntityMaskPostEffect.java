@@ -100,11 +100,14 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	private static int auraTargetHeight = -1;
 	/** Of the group whose mask was drawn last. */
 	private static final MaskExtent MASK_EXTENT = new MaskExtent();
+	/** Where the mask holds the group drawn last; null when that is not known, and all of it has to be cleared. */
+	@Nullable private static ScreenRect maskUsed;
 	/**
 	 * Room past an effect's reach, in texels of the aura target: one for the soft edge ({@code uAntiAlias} is a texel's
 	 * height), one for a texel whose middle lies outside the quad, one for the mask's own pixels.
 	 */
-	private static final float ROOM_TEXELS = 3.0F;
+	private static final int ROOM_TEXELS = 3;
+	private static final OutlineField OUTLINE_FIELD = new OutlineField();
 
 	private final ResourceLocation id;
 	private final int order;
@@ -491,6 +494,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		float aspect = (float) mainTarget.viewWidth
 				/ Math.max(mainTarget.viewHeight, 1);
 		DepthRange depthRange = DepthRange.of(event.getProjectionMatrix());
+		maskUsed = null;
 		for (RenderGroup group : groups.values()) {
 			attemptedGroup = true;
 			try {
@@ -500,11 +504,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						event,
 						group.requests(),
 						maskModelView);
+				maskUsed = MASK_EXTENT.around(
+						0.0F,
+						aspect,
+						1.0F / Math.max(maskTargetWidth, 1),
+						1.0F / Math.max(maskTargetHeight, 1));
 				ScreenRect bounds = MASK_EXTENT.around(
 						group.reach(),
 						aspect,
-						ROOM_TEXELS / currentAuraTarget.viewWidth,
-						ROOM_TEXELS / currentAuraTarget.viewHeight);
+						(float) ROOM_TEXELS / currentAuraTarget.viewWidth,
+						(float) ROOM_TEXELS / currentAuraTarget.viewHeight);
 				if (bounds.isEmpty()) {
 					continue;
 				}
@@ -528,7 +537,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 								Objects.requireNonNull(maskTarget),
 								currentAuraTarget,
 								sceneTarget,
-								depthRange);
+								depthRange,
+								group.reach());
 				frameEffect.effect().compositor.composite(context);
 				renderedAny |= context.drewComposite();
 			}
@@ -653,7 +663,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		currentMaskTarget.setClearColor(
 				0.0F, 0.0F, 0.0F, 0.0F);
 		currentMaskTarget.bindWrite(true);
-		currentMaskTarget.clear(Minecraft.ON_OSX);
+		clearUsedMask(currentMaskTarget);
 
 		RenderType maskRenderType =
 				MaskRenderTypeHolder.MASK_RENDER_TYPE;
@@ -701,6 +711,35 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				}
 			});
 			delegate.endBatch();
+		}
+	}
+
+	/**
+	 * Clears what the last group left: with a group for each body, the whole mask each time would be most of the work. What
+	 * is used is not known again until the next group has been drawn whole.
+	 */
+	private static void clearUsedMask(TextureTarget mask) {
+		ScreenRect used = maskUsed;
+		maskUsed = null;
+		if (used == null) {
+			mask.clear(Minecraft.ON_OSX);
+			return;
+		}
+		if (used.isEmpty()) {
+			return;
+		}
+		int left = Mth.floor(used.minU() * mask.viewWidth);
+		int bottom = Mth.floor(used.minV() * mask.viewHeight);
+		RenderSystem.enableScissor(
+				left,
+				bottom,
+				Mth.ceil(used.maxU() * mask.viewWidth) - left,
+				Mth.ceil(used.maxV() * mask.viewHeight) - bottom);
+		try {
+			mask.clear(Minecraft.ON_OSX);
+		}
+		finally {
+			RenderSystem.disableScissor();
 		}
 	}
 
@@ -756,6 +795,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return copy;
 	}
 
+	/** @return the texture {@link EntityMaskCompositeContext#findOutline} promises */
+	static int findOutline(EntityMaskCompositeContext context) {
+		return OUTLINE_FIELD.find(
+				context.maskTarget(),
+				context.width(),
+				context.height(),
+				new ScreenRect(context.minU(), context.minV(), context.maxU(), context.maxV()),
+				Mth.ceil(Math.min(context.reach() * 0.5F, 1.0F) * context.height()) + ROOM_TEXELS);
+	}
+
 	static void drawComposite(
 			EntityMaskCompositeContext context,
 			ShaderInstance shader,
@@ -794,6 +843,10 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				"uEntityDepthTex", mask.getDepthTextureId());
 		shader.setSampler(
 				"uSceneDepthTex", scene.getDepthTextureId());
+		if (context.outlineTexture() != 0) {
+			shader.setSampler("uNearestTex", context.outlineTexture());
+		}
+		shader.safeGetUniform("uMaskSize").set((float) mask.viewWidth, (float) mask.viewHeight);
 		shader.safeGetUniform("uTexelSize").set(
 				1.0F / Math.max(mask.viewWidth, 1),
 				1.0F / Math.max(mask.viewHeight, 1));
@@ -906,7 +959,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
 	}
 
-	private static void drawClipQuad(
+	static void drawClipQuad(
 			ShaderInstance shader,
 			Runnable bindDrawTarget,
 			float minU,
@@ -1178,6 +1231,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			packSceneDepth.destroyBuffers();
 			packSceneDepth = null;
 		}
+		OUTLINE_FIELD.release();
 		maskTargetWidth = -1;
 		maskTargetHeight = -1;
 		auraTargetWidth = -1;

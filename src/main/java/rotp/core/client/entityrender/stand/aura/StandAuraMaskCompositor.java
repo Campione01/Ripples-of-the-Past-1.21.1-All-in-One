@@ -12,9 +12,9 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 
 final class StandAuraMaskCompositor {
-    /** stand_aura_composite.fsh's SDF_SEARCH_RADIUS (shape units) and STEP_COUNT; the smoke test holds them together. */
-    static final float SEARCH_RADIUS = 0.16F;
-    static final int SEARCH_STEPS = 48;
+    /** stand_aura_composite.fsh's WIDEST and OUTLINE_LEAD, in shape units; the smoke test holds them together. */
+    static final float WIDEST = 0.5F;
+    static final float OUTLINE_LEAD = 0.00158F;
 
     private static EntityMaskPostEffect effect;
 
@@ -40,6 +40,7 @@ final class StandAuraMaskCompositor {
         if (!settings.enabled
                 || shader == null
                 || current == null
+                || !mist && !EntityMaskCompositeContext.canFindOutline()
                 || alpha <= 0.0F) {
             return false;
         }
@@ -70,6 +71,9 @@ final class StandAuraMaskCompositor {
         if (shader == null) {
             return;
         }
+        if (!mist) {
+            context.findOutline();
+        }
         context.draw(
                 shader,
                 (activeShader, activeContext) -> {
@@ -92,8 +96,7 @@ final class StandAuraMaskCompositor {
 
     /**
      * How far stand_aura_composite.fsh's band can go past the silhouette, in shape units: its auraWidth and edgeWarp with
-     * every pattern at its peak, and the one step by which its search can find the outline too near, but never past the
-     * search's end, where the shader draws nothing.
+     * every pattern at its peak, never more than its widest, and what it takes off the distance first.
      */
     static float bandReach(StandAuraSettings settings, float auraThicknessScale) {
         float chaos = settings.chaos;
@@ -102,7 +105,7 @@ final class StandAuraMaskCompositor {
                 + Mth.lerp(chaos, 0.012F + 0.010F + 0.008F, 0.020F + 0.018F + 0.016F)
                 + settings.edgeWarpStrength * chaos * (0.5F + 0.8F * 0.5F);
         float reach = width * auraThicknessScale * settings.auraThickness;
-        return Math.min(reach + SEARCH_RADIUS / SEARCH_STEPS, SEARCH_RADIUS);
+        return Math.min(reach, WIDEST) + OUTLINE_LEAD;
     }
 
     private static StandAuraSettings settings() {

@@ -7,6 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -37,6 +39,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyBlockScale();
 		verifyMaskExtent();
 		verifyDepthRange();
+		verifyOutlineField();
 		verifySourceBoundary();
 		verifyStateNeutralPrivateCaptureBoundary();
 	}
@@ -199,11 +202,19 @@ public final class EntityMaskPostEffectSmokeTest {
 				"mask geometry capture boundary is missing");
 		String capture = source.substring(captureStart, captureEnd);
 		int writesEnabled = capture.indexOf("RenderSystem.depthMask(true);");
-		int depthClear = capture.indexOf("currentMaskTarget.clear(Minecraft.ON_OSX);");
+		int depthClear = capture.indexOf("clearUsedMask(currentMaskTarget);");
 		int draw = capture.indexOf("delegate.endBatch();");
 		check(writesEnabled >= 0 && writesEnabled < depthClear && depthClear < draw
 				&& !capture.substring(writesEnabled, draw).contains("RenderSystem.depthMask(false)"),
 				"each mask group must enable depth writes before clearing and drawing, even after a composite");
+		// Only what the last group covered is cleared; all of it for a frame's first group and after a failed one.
+		check(capture.contains("ScreenRectused=maskUsed;maskUsed=null;"
+						+ "if(used==null){mask.clear(Minecraft.ON_OSX);return;}if(used.isEmpty()){return;}")
+						&& capture.contains("RenderSystem.enableScissor(")
+						&& capture.contains("try{mask.clear(Minecraft.ON_OSX);}finally{RenderSystem.disableScissor();}")
+						&& source.contains("maskUsed=null;for(RenderGroupgroup:groups.values()){")
+						&& source.contains("group.requests(),maskModelView);maskUsed=MASK_EXTENT.around(0.0F,aspect,"),
+				"a mask group can be drawn over what an earlier one left");
 		int composite = source.indexOf("staticvoiddrawComposite(");
 		int compositeEnd = source.indexOf("privatestaticvoidblitAuraToMain(", composite);
 		String drawComposite = source.substring(composite, compositeEnd);
@@ -468,6 +479,40 @@ public final class EntityMaskPostEffectSmokeTest {
 				"the composites do not get the world's depth range");
 	}
 
+	// The jumps have to carry a mask pixel's place as far as the band reaches: one power of two too few and it ends early.
+	static void verifyOutlineField() {
+		for (int reach = 1; reach <= 1100; reach++) {
+			int[] jumps = OutlineField.jumps(reach);
+			int carried = 0;
+			for (int pass = 0; pass < jumps.length; pass++) {
+				carried += jumps[pass];
+				check(pass == 0 || jumps[pass] == Math.max(jumps[pass - 1] / 2, 1), "the jumps for " + reach + " are not halved");
+			}
+			check(jumps[0] <= reach && carried > reach && jumps[jumps.length - 1] == 1 && jumps[jumps.length - 2] == 1,
+					"the jumps for a reach of " + reach + " texels carry " + carried);
+		}
+		Path root = Path.of(System.getProperty("user.dir"));
+		String source = compact(read(root.resolve(
+				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
+		check(source.contains("shader.setSampler(\"uNearestTex\",context.outlineTexture());")
+						&& source.contains("OUTLINE_FIELD.release();maskTargetWidth=-1;"),
+				"the composite does not get the outline, or its textures outlive the other targets");
+		String shaders = compact(read(root.resolve("src/main/java/rotp/core/client/shader/ModShaders.java")));
+		check(shaders.contains("loadPrivateTargetCoreShader(event,JojoMod.resLoc(\"mask_outline\"),"
+						+ "DefaultVertexFormat.POSITION_TEX,"),
+				"mask_outline is not loaded as a private shader: Iris would draw it into the world");
+		String fragment = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/mask_outline.fsh"));
+		Matcher declared = Pattern.compile("\"name\": \"(u[A-Za-z]+)\"").matcher(
+				read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/mask_outline.json")));
+		int inputs = 0;
+		while (declared.find()) {
+			inputs++;
+			check(Pattern.compile("uniform \\w+ " + declared.group(1) + ";").matcher(fragment).find(),
+					"mask_outline does not take " + declared.group(1));
+		}
+		check(inputs == count(fragment, "\nuniform "), "mask_outline has an input its JSON lacks");
+	}
+
 	/** One face in view space, written as the mask's vertices are: in the frame before the view, among other elements. */
 	private static void addFace(MaskExtent extent, Matrix4f back, float[][] corners) {
 		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
@@ -583,8 +628,8 @@ public final class EntityMaskPostEffectSmokeTest {
 				&& compactSource.contains("MASK_EXTENT.begin(maskModelView,event.getProjectionMatrix());renderGroupMask(")
 				&& compactSource.contains("publicvoiddraw(MeshDatamesh){MASK_EXTENT.add(mesh);super.draw(mesh);}")
 				&& compactSource.contains("returnnewMaskRedirectRenderType(RenderType.create(")
-				&& compactSource.contains("MASK_EXTENT.around(group.reach(),aspect,ROOM_TEXELS/currentAuraTarget.viewWidth,"
-						+ "ROOM_TEXELS/currentAuraTarget.viewHeight);if(bounds.isEmpty()){continue;}")
+				&& compactSource.contains("MASK_EXTENT.around(group.reach(),aspect,(float)ROOM_TEXELS/currentAuraTarget.viewWidth,"
+						+ "(float)ROOM_TEXELS/currentAuraTarget.viewHeight);if(bounds.isEmpty()){continue;}")
 				&& compactSource.contains("tracker.getGameTimeDeltaPartialTick(!entityFrozen)")
 				&& count(compactSource, "floatpartialTick=request.partialTick();") == 2
 				&& count(compactSource, "entity.xOld") == 2
