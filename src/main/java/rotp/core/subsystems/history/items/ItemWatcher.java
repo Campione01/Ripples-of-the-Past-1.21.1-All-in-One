@@ -10,6 +10,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -47,6 +48,7 @@ import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -60,6 +62,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
@@ -121,6 +124,7 @@ public final class ItemWatcher {
 		/** Another object once it went through a portal, or its chunk was at rest. */
 		private Entity entity;
 		private final List<ItemStack> last = new ArrayList<>();
+		@Nullable private ItemStack atPickup;
 		private boolean cameJustNow;
 		@Nullable private Holder bornOf;
 		/** Whether the list of moves names it. What the world let fall is followed for a {@link Watch} only. */
@@ -239,6 +243,26 @@ public final class ItemWatcher {
 	}
 
 	private record Pair(Party from, Party to, ItemForm form, double distance) {}
+	private record Throw(Party from, Party to, ItemForm hand, ItemForm out, int changes, int wear, double distance) {
+		/** A toss may wear a tool or close a cylinder. It cannot rename or enchant the item. */
+		private static int changesBetween(ItemForm hand, ItemForm out) {
+			var a = hand.components();
+			var b = out.components();
+			if (!Objects.equals(a.get(DataComponents.CUSTOM_NAME), b.get(DataComponents.CUSTOM_NAME))
+					|| !Objects.equals(a.get(DataComponents.ITEM_NAME), b.get(DataComponents.ITEM_NAME))
+					|| !Objects.equals(a.get(DataComponents.ENCHANTMENTS), b.get(DataComponents.ENCHANTMENTS))
+					|| !Objects.equals(a.get(DataComponents.STORED_ENCHANTMENTS), b.get(DataComponents.STORED_ENCHANTMENTS))) {
+				return -1;
+			}
+			int changes = b.size();
+			for (var part : a.entrySet()) {
+				var other = b.get(part.getKey());
+				if (other == null) changes++;
+				else if (other.equals(part.getValue())) changes--;
+			}
+			return changes;
+		}
+	}
 
 	/**
 	 * Somebody has just turned the world back: whom that reached used nothing up and made nothing, and what they have
@@ -501,9 +525,40 @@ public final class ItemWatcher {
 		}
 	}
 
-	/** @param before what it was until the player took from it; one that is followed is known better than that */
+	/** A projectile can take wear and be picked up between two looks. */
 	void pickedUp(Entity item, ItemStack before) {
-		things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, before));
+		things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, before)).atPickup = before;
+	}
+
+	/** Only the outer stack changes form under this UUID. Its contents and any difference in count still move. */
+	private void followForm(Thing thing, ItemStack was, ItemStack now, Difference difference) {
+		if (was.isEmpty() || now.isEmpty() || !ItemStack.isSameItem(was, now)
+				|| ItemStack.isSameItemSameComponents(was, now)) return;
+		ItemForm from = outerForm(was);
+		ItemForm to = outerForm(now);
+		if (from == null || to == null || from.equals(to)) return;
+		moves.changed(moves.sideOf(holderOf(thing.entity)), from, to, was.getCount());
+		HeldItems.add(difference.change, from, was.getCount());
+		HeldItems.add(difference.change, to, -was.getCount());
+	}
+
+	@Nullable
+	private ItemForm outerForm(ItemStack stack) {
+		List<ItemForm> forms = new ArrayList<>();
+		ItemForm.forEach(stack, server.registryAccess(), (form, count) -> forms.add(form));
+		return forms.isEmpty() ? null : forms.getFirst();
+	}
+
+	/** A creature hands over an item it stored as a flag, so only the player's gain is visible. */
+	public static void handed(LivingEntity giver, ServerPlayer player, ItemStack stack) {
+		ItemWatcher watcher = origins(player.getServer());
+		if (watcher == null) return;
+		Holder from = holderOf(giver);
+		Holder to = holderOf(player);
+		ItemForm.forEach(stack, player.registryAccess(), (form, count) -> {
+			watcher.moves.born(from, to, form, count, How.TRANSFER);
+			watcher.observed(to, form, count);
+		});
 	}
 
 	/** A take outside the player's usual pickup event. Pass the original stack for a hand that emptied it
@@ -822,8 +877,15 @@ public final class ItemWatcher {
 			addPlace(parties, menu.holder, Set.of(menu.player), difference(menu.last, menu.now()));
 		}
 		for (Thing thing : things.values()) {
-			Difference difference = difference(thing.last, thing.now());
+			ItemStack was = thing.last.getFirst();
+			List<ItemStack> now = thing.now();
+			Difference difference = difference(thing.last, now);
+			ItemStack atPickup = thing.atPickup;
+			thing.atPickup = null;
 			if (difference != null) {
+				if (moves.notesOrigins() && (atPickup != null || !now.isEmpty())) {
+					followForm(thing, was, atPickup != null ? atPickup : now.getFirst(), difference);
+				}
 				parties.add(new Party(holderOf(thing.entity), List.of(thing.entity.position()), Set.of(), difference,
 						null, thing));
 			}
@@ -954,6 +1016,7 @@ public final class ItemWatcher {
 		bookPairs(known, false);
 		parties.stream().filter(party -> party.holder().kind() == Kind.ELSEWHERE).forEach(known::add);
 		bookPairs(known, false);
+		if (moves.notesOrigins()) bookThrows(known);
 	}
 
 	private void bookRest(List<Party> parties, boolean turnedBack) {
@@ -1021,6 +1084,58 @@ public final class ItemWatcher {
 		return null;
 	}
 
+	/** Keep a known thrower's projectile out of another player's pairs, even when its new wear matches exactly. */
+	private static boolean theirThrow(Party from, Party to) {
+		if (from.player() == null || to.thing() == null || !to.thing().cameJustNow) return true;
+		Entity owner = switch (to.thing().entity) {
+			case Projectile shot -> shot.getOwner();
+			case ItemEntity drop -> drop.getOwner();
+			default -> null;
+		};
+		return !(owner instanceof ServerPlayer player) || player == from.player();
+	}
+
+	/** Match only the remainder after every exact pair, including the wardrobe and open menus. */
+	private void bookThrows(List<Party> parties) {
+		List<Party> players = parties.stream().filter(one -> one.player() != null
+				&& one.change().values().stream().anyMatch(count -> count < 0)).toList();
+		if (players.isEmpty()) return;
+		List<Throw> pairs = new ArrayList<>();
+		for (Party to : parties) {
+			if (to.thing() == null || !to.thing().cameJustNow || to.change().isEmpty()) continue;
+			ItemStack stack = HeldItems.itself(to.thing().entity);
+			if (stack == null || stack.isEmpty()) continue;
+			for (Party from : players) {
+				if (!theirThrow(from, to)) continue;
+				double distance = from.distanceTo(to);
+				if (distance > REACH_BLOCKS) continue;
+				to.change().forEach((out, gain) -> {
+					if (gain <= 0 || out.item() != stack.getItem()) return;
+					from.change().forEach((hand, loss) -> {
+						if (loss >= 0 || hand.item() != out.item() || hand.equals(out)) return;
+						int changes = Throw.changesBetween(hand, out);
+						if (changes < 0) return;
+						int wear = Math.abs(hand.stack(1).getDamageValue() - stack.getDamageValue());
+						pairs.add(new Throw(from, to, hand, out, changes, wear, distance));
+					});
+				});
+			}
+		}
+		pairs.sort(Comparator.comparingInt(Throw::changes).thenComparingInt(Throw::wear).thenComparingDouble(Throw::distance));
+		for (Throw pair : pairs) {
+			long count = Math.min(-pair.from().change().getOrDefault(pair.hand(), 0L),
+					pair.to().change().getOrDefault(pair.out(), 0L));
+			if (count <= 0) continue;
+			// Move first. Settlement remembers the hand form, then follows the changed form under the loose UUID.
+			Holder to = pair.to().holder();
+			moves.moved(pair.from().holder(), to, pair.hand(), count, How.THROWN);
+			moves.changed(moves.sideOf(to), pair.hand(), pair.out(), count);
+			pair.to().thing().listed = true;
+			HeldItems.add(pair.from().change(), pair.hand(), count);
+			HeldItems.add(pair.to().change(), pair.out(), -count);
+		}
+	}
+
 	/** @param undone out of a record, for which it does not matter how far apart the two are by now */
 	private void bookPairs(List<Party> parties, boolean undone) {
 		List<Pair> pairs = new ArrayList<>();
@@ -1028,6 +1143,7 @@ public final class ItemWatcher {
 			from.change().forEach((form, count) -> {
 				if (count < 0L) {
 					parties.stream().filter(to -> to.change().getOrDefault(form, 0L) > 0L)
+							.filter(to -> undone || !moves.notesOrigins() || theirThrow(from, to))
 							.map(to -> new Pair(from, to, form, from.distanceTo(to)))
 							.filter(pair -> undone || pair.distance() <= REACH_BLOCKS).forEach(pairs::add);
 				}

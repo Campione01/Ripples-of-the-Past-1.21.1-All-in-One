@@ -251,7 +251,7 @@ public final class Origins {
 			if (entry instanceof Poured poured && stays.test(poured.who()) && poured.who().at().dimension() == level.dimension()) {
 				leavePoured(poured.who().at().pos(), poured.emptied(), poured.filled());
 			}
-			else if (entry instanceof Move move && move.to().kind() != Kind.PLACE
+			else if (entry instanceof Move move && move.to().kind() != Kind.PLACE && move.how() != How.THROWN
 					&& (move.from().kind() == Kind.PLAYER || move.from().kind() == Kind.WORN
 					|| live.get(move.from().who()) instanceof LivingEntity) && stays.test(move.from())) {
 				Entity drop = live.get(move.to().who());
@@ -291,7 +291,8 @@ public final class Origins {
 		long left = count;
 		for (int index = before - 1; index >= 0 && left > 0L; index--) {
 			Entry entry = entries.get(index);
-			if (entry instanceof Move move && move.to().equals(holder) && move.form().equals(form) && !stays(move.from())) {
+			if (entry instanceof Move move && move.to().equals(holder) && !stays(move.from())
+					&& (move.form().equals(form) || holder.kind() == Kind.ITEM && move.form().item() == form.item())) {
 				long part = Math.min(left, move.count() - spent[index]);
 				if (part > 0L) {
 					spent[index] += part;
@@ -300,7 +301,7 @@ public final class Origins {
 						staying.add(move.from().who());
 					}
 					else if (move.how() != How.BARTER) {
-						trace(move.from(), form, part, index, at);
+						trace(move.from(), move.form(), part, index, at);
 					}
 				}
 			}
@@ -324,21 +325,21 @@ public final class Origins {
 			}
 		}
 		if (left > 0L) {
-			left -= lessen(holder.who(), form, left);
+			left -= lessen(holder.who(), form, left, holder.kind() == Kind.ITEM);
 		}
 		if (left > 0L) {
 			leaveMaker(holder, form, left, at);
 		}
 	}
 
-	private long lessen(Object who, ItemForm form, long count) {
+	private long lessen(Object who, ItemForm form, long count, boolean loose) {
 		long left = count;
 		for (Object holder : who instanceof GlobalPos place ? halves(place) : List.of(who)) {
 			Map<ItemForm, Long> then = had.computeIfAbsent(holder, this::then);
 			Map<ItemForm, Long> gone = less.computeIfAbsent(holder, key -> new HashMap<>());
-			// Something that does not stack may have been worn or renamed.
+			// Only a loose thing has its own UUID even when a whole stack changes form.
 			Stream<ItemForm> worn = holder instanceof GlobalPos || form.item() instanceof StandDiscItem
-					? Stream.empty() : then.keySet().stream().filter(form::standsFor);
+					? Stream.empty() : then.keySet().stream().filter(one -> loose ? form.item() == one.item() : form.standsFor(one));
 			for (ItemForm one : Stream.concat(Stream.of(form), worn).distinct().toList()) {
 				long part = Math.min(left, then.getOrDefault(one, 0L) - gone.getOrDefault(one, 0L));
 				HeldItems.add(gone, one, part);
@@ -357,7 +358,7 @@ public final class Origins {
 		long left = count - settlement.takeSwept(this::gone, form, count);
 		for (UUID thing : stacksGone) {
 			if (left == 0L) break;
-			left -= lessen(thing, form, left);
+			left -= lessen(thing, form, left, false);
 		}
 		return left > 0L ? leaveMined(form.item(), left, at) : 0L;
 	}
