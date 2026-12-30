@@ -33,6 +33,7 @@ import rotp.core.subsystems.history.image.TagBytes;
 import rotp.core.subsystems.history.items.MoveList;
 import rotp.core.subsystems.history.items.MoveList.Side;
 import rotp.core.subsystems.history.items.Origins;
+import rotp.core.subsystems.history.items.ReturnedItems;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.uniqueness.PlayerStandRegistry;
 import rotp.core.subsystems.uniqueness.StandFamilies;
@@ -72,6 +73,7 @@ final class KeptStands {
 	private final MinecraftServer server;
 	private final MoveList moves;
 	@Nullable private final Origins origins;
+	@Nullable private final ReturnedItems returned;
 	private final HolderLookup.Provider registries;
 	/** Whom the caller named, without those added since: who was never in the square, or is proof against the rewind. */
 	private final Set<UUID> named;
@@ -96,11 +98,13 @@ final class KeptStands {
 	/** The discs of the mark that were used since and come back with nobody. */
 	private final Map<UUID, ResourceLocation> usedUp = new HashMap<>();
 
-	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named, @Nullable Origins origins) {
+	KeptStands(HistoryRuntime runtime, WholeWorldSessionImpl session, Set<UUID> named, @Nullable Origins origins,
+			@Nullable ReturnedItems returned) {
+		this.returned = returned;
 		this.origins = origins;
 		this.session = session;
 		this.server = runtime.server;
-		this.moves = runtime.items.moves;
+		this.moves = runtime.items.moves.forMark(session);
 		this.named = named;
 		this.registries = server.registryAccess();
 		this.recordNow = StandHolders.get(server);
@@ -158,7 +162,8 @@ final class KeptStands {
 	void liesThere(Entity entity) {
 		UUID disc = entity instanceof ItemEntity item ? StandDiscItem.discId(item.getItem()) : null;
 		StandInstance stand = disc != null ? StandDiscItem.getStandInstance(((ItemEntity) entity).getItem()) : null;
-		if (stand != null && isStranger(entity) && !discs.containsKey(disc) && !recordThen.get().isOnRecord(disc)
+		if (stand != null && (returned == null || !returned.returnsDisc(disc))
+				&& isStranger(entity) && !discs.containsKey(disc) && !recordThen.get().isOnRecord(disc)
 				&& !wentOnto(disc, stand.getStandId())) {
 			hasGot(StandFamilies.identityOf(stand.getStandId()), 1, true);
 		}
@@ -206,6 +211,7 @@ final class KeptStands {
 			boolean stranger) {
 		if (now != null) {
 			SingleStacks.discs(now, registries).forEach((disc, stand) -> {
+				if (returned != null && returned.returnsDisc(disc)) return;
 				if (discs.put(disc, stand) == null && !recordThen.get().isOnRecord(disc)
 						&& !(stranger && wentOnto(disc, stand))) {
 					add(more, stand, 1);

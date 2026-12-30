@@ -134,6 +134,7 @@ final class Settlement {
 	}
 
 	private final long markTime;
+	private final List<Entry> entries;
 	private final boolean theirsForGood;
 	private int index;
 	private final Predicate<Side> stays;
@@ -150,6 +151,7 @@ final class Settlement {
 
 	/** @param markTime the game time of the mark, after which the entries begin */
 	Settlement(List<Entry> entries, long markTime, Predicate<Side> stays, HolderLookup.Provider registries, boolean theirsForGood) {
+		this.entries = entries;
 		this.theirsForGood = theirsForGood;
 		this.markTime = markTime;
 		this.stays = stays;
@@ -166,6 +168,24 @@ final class Settlement {
 			}
 			index++;
 		}
+	}
+
+	private boolean reversed(Piece piece) {
+		return entries.get(piece.entry()) instanceof Move move && move.how() == MoveList.How.REWIND;
+	}
+
+	void reclaim(ReturnedItems returned) {
+		returned.clear();
+		got.has.forEach((holder, forms) -> {
+			Map<ItemForm, Long> wanted = new LinkedHashMap<>();
+			forms.forEach((form, pieces) -> pieces.stream().filter(this::reversed)
+					.forEach(piece -> HeldItems.add(wanted, form, piece.count())));
+			if (wanted.isEmpty()) return;
+			Map<ItemForm, Long> left = new LinkedHashMap<>(wanted);
+			returned.find(holder, left);
+			wanted.forEach((form, count) -> got.take(holder, form, count - left.getOrDefault(form, 0L), this::reversed)
+					.forEach(piece -> returned.received(holder, form, piece)));
+		});
 	}
 
 	List<Piece> got() {
@@ -232,7 +252,7 @@ final class Settlement {
 		}
 		else if (giverStays) {
 			long own = move.count() - total(got.take(from, form, move.count(),
-					piece -> !theirsForGood || piece.from().equals(to)));
+					piece -> !theirsForGood || piece.from().equals(to) || reversed(piece)));
 			if (own > 0L) {
 				lent.add(to, form, new Piece(from, form, to.at(), own, move.time(), index));
 			}

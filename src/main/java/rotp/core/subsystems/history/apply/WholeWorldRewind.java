@@ -309,11 +309,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 				staying.add(player.getUUID());
 			}
 		}
-		giveBack = new GiveBack(runtime, session, request, rewinder, staying, live);
+		giveBack = new GiveBack(runtime, session, request, rewinder, staying, live, named);
 		if (giveBack.origins != null) {
 			request = request.leaving(giveBack.origins.beings());
 		}
-		kept = new KeptStands(runtime, session, named, giveBack.origins);
+		kept = new KeptStands(runtime, session, named, giveBack.origins, giveBack.returned);
 		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
 		giveBack.placesLeft().forEach(kept::stays);
 		live.values().stream().filter(entity -> request.untouched().contains(entity.getUUID())
@@ -598,6 +598,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 					playerStandsCalledBack.put(step.uuid(), held);
 				}
 			}
+			if (giveBack.returned != null) giveBack.returned.apply();
 			applyChunks();
 			PendingStore.Publication global = publication(PendingStore.global(server));
 			recordRiders(server);
@@ -616,6 +617,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			WorldDataWork.apply(worldData);
 			kept.correctTheRecord();
 			preparePending(global);
+			giveBack.prepareCut(entities);
 			applied = true;
 		}
 		finally {
@@ -689,6 +691,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 	}
 
 	private void preparePending(PendingStore.Publication global) {
+		if (giveBack.returned != null) giveBack.returned.prepare(this::publication);
 		for (PatchWork work : later) {
 			preparePatch(work);
 		}
@@ -878,6 +881,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			attachmentUndo.clear();
 			recovery.attempt(() -> BlockWork.undoBlockEntities(blockEntityUndo));
 			recovery.attempt(() -> BlockWork.undo(blockUndo, session));
+			if (giveBack.returned != null) giveBack.returned.undo(recovery::attempt);
 		}
 		finally {
 			session.rewinding = false;
@@ -979,6 +983,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 		pending.clear();
 		committed = true;
+		giveBack.commitCut();
 		deferredChanges.forEach(Runnable::run);
 		deferredChanges.clear();
 		if (session.request().survivesRewinds() && !later.isEmpty()) PendingStore.refreshFlags(server);
@@ -1025,6 +1030,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 		}
 
 		// the rewind stands from here on: what follows may fail without taking it back
+		if (giveBack.returned != null) safely("settling the returned stacks", giveBack.returned::finish);
 		for (Map.Entry<ServerLevel, List<BlockPos>> written : restored.entrySet()) {
 			safely("waking the restored blocks", () -> BlockWork.wake(written.getKey(), written.getValue()));
 		}
@@ -1091,7 +1097,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 				safely("holding a restored player in stopped time", () -> TimeStopState.repinOrReleaseOnServer(player));
 			}
 		}
-		safely("giving back what those who stay had parted with", () -> giveBack.pay(entities, kept));
+		safely("giving back what those who stay had parted with", () -> giveBack.pay(kept));
 		RewindSummary summary = summary();
 		if (session.ofSquare()) {
 			FateRuntime fate = FateRuntime.of(server);

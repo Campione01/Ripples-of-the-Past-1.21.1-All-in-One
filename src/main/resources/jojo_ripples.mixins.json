@@ -247,6 +247,8 @@
 	"debughelper.CodecErrorMessageMixin",
 
 	"history.LevelChunkHistoryMixin",
+	"history.CompoundContainerHistoryAccessor",
+	"history.HopperHistoryMixin",
 	"history.ChunkMapHistoryAccessor",
 	"history.ServerLevelHistoryMixin",
 	"history.ServerLevelHistoryAccessor",

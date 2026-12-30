@@ -26,9 +26,11 @@ import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.LevelImage;
+import rotp.core.subsystems.history.items.MoveList;
 import rotp.core.subsystems.history.items.MoveList.Parted;
 import rotp.core.subsystems.history.items.MoveList.Side;
 import rotp.core.subsystems.history.items.Origins;
+import rotp.core.subsystems.history.items.ReturnedItems;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 
 import net.minecraft.core.BlockPos;
@@ -56,18 +58,21 @@ final class GiveBack {
 	private final Set<UUID> playersLeft;
 	private final Set<GlobalPos> placesLeft = new HashSet<>();
 	@Nullable final Origins origins;
+	@Nullable final ReturnedItems returned;
 	private final Map<Object, Boolean> strangers = new HashMap<>();
+	private MoveList.Cut cut;
 
 	/** @param playersLeft those online who stay as they are, but not those who are as at the mark: they gave nothing */
 	GiveBack(HistoryRuntime runtime, WholeWorldSessionImpl session, RewindRequest request, Rewinder rewinder,
-			Set<UUID> playersLeft, Map<UUID, Entity> live) {
+			Set<UUID> playersLeft, Map<UUID, Entity> live, Set<UUID> named) {
 		this.runtime = runtime;
 		this.session = session;
 		this.request = request;
 		this.playersLeft = playersLeft;
 		// asked before the apply: what a rule goes by may go back with the world
 		boolean trace = request.nothingTwice() && session.ofSquare();
-		Set<GlobalPos> places = runtime.items.moves.placesSince(session.movesAtMark(), trace);
+		MoveList moves = runtime.items.moves.forMark(session);
+		Set<GlobalPos> places = moves.placesSince(session.movesAtMark(), trace);
 		if (trace && request.respectsTimeImmunities()) {
 			// A hopper can fill a protected inventory without any recorded interaction with that place.
 			session.levels.forEach((dimension, image) -> image.chunks.values().forEach(chunk -> {
@@ -79,9 +84,15 @@ final class GiveBack {
 				placesLeft.add(place);
 			}
 		}
+		Predicate<Side> outside = side -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos()))
+				&& !named.contains(side.who());
+		returned = session.ofSquare() && session.request().survivesRewinds()
+				? new ReturnedItems(runtime.server, live, outside, moves) : null;
+		Predicate<Side> stays = side -> stays(side, uuid -> session.ledger.created.contains(uuid)
+				&& !EntityWork.reachesNow(session, uuid, live.get(uuid), false));
 		origins = !trace ? null : new Origins(runtime.server.getLevel(session.levels.keySet().iterator().next()),
-				session, runtime.items.moves, live, placesLeft, side -> stays(side, uuid -> session.ledger.created.contains(uuid)
-						&& !EntityWork.reachesNow(session, uuid, live.get(uuid), false)));
+				session, moves, live, placesLeft, stays, returned);
+		if (!trace && returned != null) moves.reclaim(session, stays, runtime.server.registryAccess(), returned);
 		if (origins != null) {
 			placesLeft.addAll(origins.places());
 		}
@@ -120,12 +131,19 @@ final class GiveBack {
 				who -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos())));
 	}
 
-	/** Once the rewind stands. */
-	void pay(EntityWork.Plan entities, KeptStands kept) {
-		List<Parted> parting = runtime.items.moves.takeBack(session.movesAtMark(), session.markGameTime(),
-				side -> stays(side, entities.leftAlone::contains), runtime.server.registryAccess(), origins);
+	void prepareCut(EntityWork.Plan entities) {
+		cut = runtime.items.moves.prepareCut(session, runtime.wholeWorldSessions(), runtime.server.overworld().getGameTime(),
+				side -> stays(side, entities.leftAlone::contains), runtime.server.registryAccess(), origins, returned);
+	}
+
+	void commitCut() {
+		cut.commit().run();
 		runtime.movesCutAt(session);
-		for (Parted parted : parting) {
+	}
+
+	/** Once the rewind stands. */
+	void pay(KeptStands kept) {
+		for (Parted parted : cut.parted()) {
 			ForeignCode.run(() -> give(parted, putBack(parted, kept.without(parted.stack()))), failure -> LOGGER.error(
 					"World history: after a rewind, {} could not be given back", parted, failure));
 		}

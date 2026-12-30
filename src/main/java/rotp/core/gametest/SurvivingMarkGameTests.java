@@ -5,19 +5,29 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.HopperBlock;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -187,6 +197,142 @@ public final class SurvivingMarkGameTests {
 								});
 							});
 						});
+			});
+		});
+	}
+
+	private static void carry(WorldHistoryScene scene, ServerPlayer player, BlockPos chest) {
+		player.gameMode.useItemOn(player, scene.level, player.getMainHandItem(), InteractionHand.MAIN_HAND,
+				new BlockHitResult(chest.getCenter().add(0, 0.5, 0), Direction.UP, chest, false));
+		scene.helper.assertTrue(player.containerMenu != player.inventoryMenu, "could not open the chest");
+		Slot from = player.containerMenu.slots.stream().filter(slot -> slot.getItem().is(Items.DIAMOND)).findFirst().orElseThrow();
+		player.containerMenu.clicked(from.index, 0, ClickType.QUICK_MOVE, player);
+		scene.helper.assertTrue(!from.hasItem(), "the diamond did not move");
+		player.closeContainer();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "carried")
+	public static void theDiamondIsTakenFromItsLastHolder(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 47));
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		tickets.holdChunk(chunk).holdChunk(new ChunkPos(chunk.x - 1, chunk.z));
+		BlockPos inside = WorldHistorySquareGameTests.in(scene, chunk, 1, 6);
+		BlockPos outside = inside.west(3);
+		BlockPos last = outside.north(3);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk, inside, outside, last));
+		for (BlockPos pos : List.of(inside, outside, last)) scene.level.setBlockAndUpdate(pos, Blocks.CHEST.defaultBlockState());
+		((Container) scene.level.getBlockEntity(outside)).setItem(0, new ItemStack(Items.DIAMOND));
+		ServerPlayer carrier = scene.player(1.5, 2, 1.5);
+		ServerPlayer stranger = scene.player(2.5, 2, 2.5);
+		carrier.setGameMode(GameType.SURVIVAL);
+		stranger.setGameMode(GameType.SURVIVAL);
+		WorldHistorySquareGameTests.send(carrier, inside.west().south());
+		WorldHistorySquareGameTests.send(stranger, outside.north());
+		WholeWorldSession early = scene.open("outside_diamond");
+		WholeWorldSession[] mark = new WholeWorldSession[1];
+		helper.runAfterDelay(1, () -> carry(scene, carrier, outside));
+		helper.runAfterDelay(2, () -> {
+			carry(scene, carrier, inside);
+			mark[0] = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_inside"), carrier.getUUID(),
+					new WholeWorldRequest.Square(scene.level.dimension(), chunk, 0)).surviveRewinds());
+			scene.rewind(early, RewindRequest.by(stranger.getUUID()));
+		});
+		helper.runAfterDelay(3, () -> {
+			scene.rewound();
+			helper.assertTrue(((Container) scene.level.getBlockEntity(inside)).isEmpty(), "the diamond stayed inside");
+			carry(scene, scene.online(stranger.getUUID()), outside);
+		});
+		helper.runAfterDelay(4, () -> carry(scene, scene.online(stranger.getUUID()), last));
+		helper.runAfterDelay(5, () -> scene.rewind(mark[0], RewindRequest.by(carrier.getUUID()).withoutWhatOthersGot()));
+		helper.runAfterDelay(6, () -> {
+			scene.rewound();
+			helper.assertTrue(((Container) scene.level.getBlockEntity(inside)).countItem(Items.DIAMOND) == 1
+					&& ((Container) scene.level.getBlockEntity(outside)).isEmpty()
+					&& ((Container) scene.level.getBlockEntity(last)).isEmpty()
+					&& scene.online(stranger.getUUID()).getInventory().countItem(Items.DIAMOND) == 0
+					&& scene.online(carrier.getUUID()).getInventory().countItem(Items.DIAMOND) == 0,
+					"only the inside chest must have the diamond");
+			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "hopper")
+	public static void aHopperPutsOneAcrossTheBoundary(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 48));
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		tickets.holdChunk(chunk).holdChunk(new ChunkPos(chunk.x - 1, chunk.z));
+		BlockPos inside = WorldHistorySquareGameTests.in(scene, chunk, 0, 6);
+		BlockPos outside = inside.west();
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk, inside, outside));
+		scene.level.setBlockAndUpdate(inside, Blocks.CHEST.defaultBlockState());
+		scene.level.setBlockAndUpdate(outside, Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.EAST));
+		HopperBlockEntity hopper = (HopperBlockEntity) scene.level.getBlockEntity(outside);
+		hopper.setItem(0, new ItemStack(Items.DIAMOND, 2));
+		hopper.setCooldown(30);
+		WholeWorldSession early = scene.open("before_hopper");
+		helper.runAfterDelay(1, () -> {
+			hopper.setCooldown(0);
+			scene.when(() -> ((Container) scene.level.getBlockEntity(inside)).countItem(Items.DIAMOND) == 1, 8,
+					"hopper pushes one", () -> {
+						WholeWorldSession mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_hopper"), null,
+								new WholeWorldRequest.Square(scene.level.dimension(), chunk, 0)).surviveRewinds());
+						scene.rewind(early, RewindRequest.EVERYTHING);
+						helper.runAfterDelay(1, () -> {
+							scene.rewound();
+							helper.assertTrue(((Container) scene.level.getBlockEntity(outside)).countItem(Items.DIAMOND) == 2,
+									"the earlier rewind did not refill the hopper");
+							scene.rewind(mark, RewindRequest.EVERYTHING.withoutWhatOthersGot());
+						});
+						helper.runAfterDelay(2, () -> {
+							scene.rewound();
+							helper.assertTrue(((Container) scene.level.getBlockEntity(inside)).countItem(Items.DIAMOND) == 1
+									&& ((Container) scene.level.getBlockEntity(outside)).countItem(Items.DIAMOND) == 1,
+									"the hopper and chest must have one each");
+							helper.succeed();
+						});
+					});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "partial")
+	public static void aHopperTakesOnlyPartOfALooseStack(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 49));
+		new GameTestChunkTickets(helper).holdChunk(chunk).holdChunk(new ChunkPos(chunk.x - 1, chunk.z));
+		BlockPos inside = WorldHistorySquareGameTests.in(scene, chunk, 0, 6);
+		scene.afterTest(() -> {
+			WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk, inside);
+			WorldHistoryDataGameTests.clearFarPlace(scene.level, new ChunkPos(inside.west()));
+		});
+		scene.level.setBlockAndUpdate(inside, Blocks.HOPPER.defaultBlockState());
+		HopperBlockEntity hopper = (HopperBlockEntity) scene.level.getBlockEntity(inside);
+		hopper.setCooldown(30);
+		for (int slot = 0; slot < 5; slot++) hopper.setItem(slot, new ItemStack(Items.DIAMOND, slot == 0 ? 63 : 64));
+		ItemEntity stack = new ItemEntity(scene.level, inside.getX() - 0.05, inside.getY() + 1, inside.getZ() + 0.5,
+				new ItemStack(Items.DIAMOND, 2));
+		stack.setNoGravity(true);
+		stack.setDeltaMovement(Vec3.ZERO);
+		scene.level.addFreshEntity(stack);
+		WholeWorldSession early = scene.open("before_sweep");
+		helper.runAfterDelay(1, () -> {
+			helper.assertTrue(!HopperBlockEntity.addItem(hopper, stack) && stack.getItem().getCount() == 1, "one must fit");
+			WholeWorldSession mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_swept"), null,
+					new WholeWorldRequest.Square(scene.level.dimension(), chunk, 0)).surviveRewinds());
+			scene.rewind(early, RewindRequest.EVERYTHING);
+			helper.runAfterDelay(1, () -> {
+				scene.rewound();
+				helper.assertTrue(((ItemEntity) scene.level.getEntity(stack.getUUID())).getItem().getCount() == 2,
+						"the loose stack was not restored");
+				scene.rewind(mark, RewindRequest.EVERYTHING.withoutWhatOthersGot());
+			});
+			helper.runAfterDelay(2, () -> {
+				scene.rewound();
+				helper.assertTrue(((Container) scene.level.getBlockEntity(inside)).countItem(Items.DIAMOND) == 320
+						&& ((ItemEntity) scene.level.getEntity(stack.getUUID())).getItem().getCount() == 1,
+						"the hopper must get exactly one back from the loose stack");
+				helper.succeed();
 			});
 		});
 	}

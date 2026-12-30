@@ -172,6 +172,20 @@ public final class ChunkPatch {
 		if (attachmentsKnown) image.attachments = attachments == null ? null : TagBytes.of(attachments);
 	}
 
+	/** Only the contents change. The same queued write still owns the chunk's replay stamp. */
+	public ChunkPatch mapContents(BlockPos pos, java.util.function.UnaryOperator<CompoundTag> update) {
+		for (int index = 0; index < blockEntities.size(); index++) {
+			CompoundTag old = blockEntities.get(index);
+			if (!pos.equals(BlockEntity.getPosFromTag(old))) continue;
+			CompoundTag next = update.apply(old);
+			if (old == next) break;
+			List<CompoundTag> changed = new ArrayList<>(blockEntities);
+			changed.set(index, next);
+			return new ChunkPatch(sequence, session, minY, positions, states, changed, attachmentsKnown, attachments);
+		}
+		return this;
+	}
+
 	public void forEachBlockEntity(Consumer<CompoundTag> accept) {
 		blockEntities.forEach(accept);
 	}

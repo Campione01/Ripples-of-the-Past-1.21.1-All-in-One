@@ -458,7 +458,8 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/** The list of moves was cut at the mark of a session that rewound: where the later marks that stand begin in it now. */
 	public void movesCutAt(WholeWorldSessionImpl rewound) {
 		List<WholeWorldSessionImpl> later = wholeWorld.stream().filter(session -> session != rewound
-				&& session.state() == HistorySession.State.OPEN && session.movesAtMark() > rewound.movesAtMark()).toList();
+				&& session.state() == HistorySession.State.OPEN && !items.moves.hasOwnHistory(session)
+				&& session.movesAtMark() > rewound.movesAtMark()).toList();
 		if (!later.isEmpty()) {
 			items.moves.sortSince(rewound.movesAtMark());
 			later.forEach(session -> session.movesAtMark(

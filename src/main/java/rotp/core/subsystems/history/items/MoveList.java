@@ -2,9 +2,11 @@ package rotp.core.subsystems.history.items;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,7 +63,7 @@ public final class MoveList {
 
 	sealed interface Entry permits Move, Change, Box, TurnedBack, Born, Poured, Crafted {}
 
-	enum How { TRANSFER, SET, DROP, BARTER }
+	enum How { TRANSFER, SET, DROP, BARTER, REWIND }
 
 	/** @param time the game time */
 	record Move(Side from, Side to, ItemForm form, long count, long time, How how) implements Entry {
@@ -103,6 +105,8 @@ public final class MoveList {
 	}
 
 	private final List<Entry> entries = new ArrayList<>();
+	/** Only where another rewind cut the shared list. New transfers still go into the same tail for everybody. */
+	private final Map<WholeWorldSessionImpl, List<Entry>> beforeCut = new IdentityHashMap<>();
 	/** The number of the first entry that is still kept. They are numbered through while the server runs. */
 	private long first;
 	private long bytes;
@@ -120,6 +124,7 @@ public final class MoveList {
 
 	/** What is older than the oldest mark is let go of. */
 	void keepFor(Collection<WholeWorldSessionImpl> sessions) {
+		beforeCut.keySet().removeIf(mark -> !sessions.contains(mark));
 		kept = !sessions.isEmpty();
 		notesOrigins = sessions.stream().anyMatch(WholeWorldSessionImpl::ofSquare);
 		if (!notesOrigins) {
@@ -154,6 +159,98 @@ public final class MoveList {
 
 	public long bytes() {
 		return bytes;
+	}
+
+	/** A private prefix and the still shared entries, in insertion order even in the tick of the mark. */
+	public MoveList forMark(WholeWorldSessionImpl mark) {
+		List<Entry> prefix = beforeCut.get(mark);
+		if (prefix == null) return this;
+		MoveList view = new MoveList();
+		view.first = mark.movesAtMark();
+		view.entries.addAll(prefix);
+		view.entries.addAll(since(view.first));
+		view.halves.putAll(halves);
+		return view;
+	}
+
+	private void prefix(WholeWorldSessionImpl mark, List<Entry> held) {
+		List<Entry> old = held.isEmpty() ? beforeCut.remove(mark) : beforeCut.put(mark, held);
+		long was = old == null ? 0L : old.stream().mapToLong(MoveList::bytesOf).sum();
+		mark.grow(held.stream().mapToLong(MoveList::bytesOf).sum() - was);
+	}
+
+	/** Provisioned with the transaction. No cursor or entry is changed until commit. */
+	public record Cut(List<Parted> parted, Runnable commit) {}
+
+	public Cut prepareCut(WholeWorldSessionImpl target, Collection<WholeWorldSessionImpl> sessions, long now,
+			Predicate<Side> stays, HolderLookup.Provider registries, @Nullable Origins origins, @Nullable ReturnedItems returned) {
+		long at = target.movesAtMark();
+		List<Entry> changes = forMark(target).since(at);
+		Settlement settlement = origins != null ? origins.settlement()
+				: new Settlement(changes, target.markGameTime(), stays, registries, false);
+		settlement.settle();
+		Map<WholeWorldSessionImpl, List<Entry>> holding = new IdentityHashMap<>();
+		for (WholeWorldSessionImpl mark : sessions) {
+			if (mark == target || !mark.recording() || !mark.request().survivesRewinds()
+					&& !target.request().survivesRewinds() && !beforeCut.containsKey(mark)) continue;
+			List<Entry> own = forMark(mark).since(mark.movesAtMark());
+			List<Entry> after = afterReturn(own, changes, stays, now);
+			if (returned != null) after.addAll(returned.transfers());
+			holding.put(mark, after);
+		}
+		return new Cut(settlement.parted(), () -> {
+			List<Entry> cut = since(at);
+			cut.forEach(entry -> bytes -= bytesOf(entry));
+			cut.clear();
+			lastChanges.clear();
+			settlement.remains().forEach(this::add);
+			if (beforeCut.containsKey(target)) prefix(target, List.of());
+			holding.forEach((mark, held) -> {
+				if (mark.recording()) {
+					mark.movesAtMark(end());
+					prefix(mark, held);
+				}
+			});
+		});
+	}
+
+	/** A transfer after both marks cancels in place. One before this mark now runs the other way. */
+	private static List<Entry> afterReturn(List<Entry> own, List<Entry> changes, Predicate<Side> stays, long now) {
+		Set<Entry> common = Collections.newSetFromMap(new IdentityHashMap<>());
+		common.addAll(own);
+		List<Entry> reverse = new ArrayList<>();
+		for (Entry entry : changes.reversed()) {
+			Entry actual = entry instanceof Born born ? born.move() : entry;
+			if (actual instanceof Move move && !stays.test(move.from()) && !stays.test(move.to())) {
+				if (!common.remove(entry)) {
+					reverse.add(new Move(move.to(), move.from(), move.form(), move.count(), now, How.REWIND));
+				}
+			}
+			else if (actual instanceof Change change && !stays.test(change.who())) {
+				if (!common.remove(entry)) {
+					reverse.add(new Change(change.who(), change.to(), change.from(), change.count()));
+				}
+			}
+			else if (actual instanceof Box box && !stays.test(box.who())
+					|| actual instanceof Crafted craft && !stays.test(craft.who())
+					|| actual instanceof Poured poured && !stays.test(poured.who())
+					|| actual instanceof TurnedBack back && !stays.test(back.who())) {
+				common.remove(entry);
+			}
+		}
+		List<Entry> kept = new ArrayList<>(common.size() + reverse.size());
+		own.stream().filter(common::contains).forEach(kept::add);
+		kept.addAll(reverse);
+		return kept;
+	}
+
+	public void reclaim(WholeWorldSessionImpl session, Predicate<Side> stays, HolderLookup.Provider registries,
+			ReturnedItems returned) {
+		new Settlement(since(session.movesAtMark()), session.markGameTime(), stays, registries, false).reclaim(returned);
+	}
+
+	public boolean hasOwnHistory(WholeWorldSessionImpl mark) {
+		return mark.request().survivesRewinds() || beforeCut.containsKey(mark);
 	}
 
 	private static long bytesOf(Entry entry) {
@@ -341,7 +438,7 @@ public final class MoveList {
 		add(new Born(new Move(sideOf(from), sideOf(to), form, count, from.level().getGameTime(), how)));
 	}
 
-	private void changed(Side who, ItemForm from, ItemForm to, long count) {
+	void changed(Side who, ItemForm from, ItemForm to, long count) {
 		Map<ItemForm, Long> last = lastChanges.computeIfAbsent(who.who(), key -> new HashMap<>());
 		Long number = last.remove(from);
 		if (number != null && entries.get((int) (number - first)) instanceof Change before && before.count() == count) {
@@ -377,7 +474,7 @@ public final class MoveList {
 		bytes += bytesOf(entry);
 	}
 
-	private Side sideOf(Holder holder) {
+	Side sideOf(Holder holder) {
 		Kind kind = holder.kind();
 		BlockPos pos = kind == Kind.PLACE ? oneOfTwo(holder.level(), holder.pos()) : holder.pos();
 		GlobalPos at = GlobalPos.of(holder.level().dimension(), pos);
