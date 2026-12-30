@@ -3,7 +3,6 @@ package rotp.core.client.itemrender.standdisc;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
-import rotp.core.client.rendertype.CustomRenderType;
 import rotp.core.client.standskin.StandSkin;
 import rotp.core.client.standskin.StandSkinsLoader;
 import rotp.core.client.ui.utils.GuiIcon;
@@ -27,6 +26,13 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.RenderTypeHelper;
 
 public class StandDiscRenderer extends BlockEntityWithoutLevelRenderer {
+	/**
+	 * How far the icon stands off the disc, in pixels of the model. The disc is drawn after the icon and covers it once
+	 * both fall on one step of the depth buffer, and the GUI's steps grow with the number of HUD layers
+	 * ({@link rotp.core.client.ui.GuiDepthHeadroom}). A depth bias would lose the enchantment glint, which vanilla draws
+	 * at exactly equal depth without one.
+	 */
+	public static final float ICON_OFFSET = 0.05F;
 
 	public StandDiscRenderer(Minecraft mc) {
 		super(mc.getBlockEntityRenderDispatcher(), mc.getEntityModels());
@@ -61,10 +67,8 @@ public class StandDiscRenderer extends BlockEntityWithoutLevelRenderer {
 		if (standSkin != null) {
 			GuiIcon icon = standSkin.getStandIcon();
 
-			// The disc is drawn after its icon, and the icon stands 0.002 px off it: less than a depth step of the GUI
-			// once enough HUD layers are registered (GuiDepthHeadroom), where only the bias keeps it in front.
 			VertexConsumer vertexBuilder = ItemRenderer.getFoilBufferDirect(
-					buffer, CustomRenderType.skinOverlay(icon.file),
+					buffer, RenderType.entityTranslucent(icon.file), 
 					false, discItem.hasFoil());
 
 			renderIconQuad(poseStack.last(), QUAD_FRONT, vertexBuilder, light, overlay, color);
@@ -78,8 +82,8 @@ public class StandDiscRenderer extends BlockEntityWithoutLevelRenderer {
 		float x1 = 7;
 		float y0 = 5;
 		float y1 = 11;
-		float z0 = 7.498F;
-		float z1 = 8.502F;
+		float z0 = 7.5F - ICON_OFFSET;
+		float z1 = 8.5F + ICON_OFFSET;
 		ModelPart.Vertex vertex7 = new ModelPart.Vertex(
 				x0, y0, z0, 0.0F, 0.0F);
 		ModelPart.Vertex vertex = new ModelPart.Vertex(

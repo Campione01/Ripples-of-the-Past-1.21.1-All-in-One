@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import rotp.core.client.itemrender.standdisc.StandDiscRenderer;
+
 public final class GuiDepthHeadroomSmokeTest {
 	/** Room the top HUD layer must keep above its base, whatever the layer count. */
 	private static final float REQUIRED_TOP_ROOM = 10_000.0F;
@@ -97,6 +99,9 @@ public final class GuiDepthHeadroomSmokeTest {
 			float neoForge = neoForgeFarPlane(0, layers, true);
 			check(Math.ulp(GuiDepthHeadroom.farPlane(neoForge)) <= 2.0F * Math.ulp(neoForge),
 					"the headroom costs more than one bit of precision at " + layers + " layers");
+			double step = (GuiDepthHeadroom.farPlane(neoForge) - GuiDepthHeadroom.NEAR_PLANE) / (double) (1 << 24);
+			check(StandDiscRenderer.ICON_OFFSET >= 3.0 * step,
+					"a Stand disc covers its icon at " + layers + " layers, a depth step is " + step);
 		}
 	}
 
