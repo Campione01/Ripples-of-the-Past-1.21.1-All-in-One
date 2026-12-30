@@ -268,6 +268,8 @@ public final class EntityMaskPostEffectSmokeTest {
 						&& intoWorld.contains("RenderSystem.depthFunc(GL11.GL_LEQUAL);")
 						&& intoWorld.contains("blendPremultiplied();"),
 				"the in-world aura blit must lay its colour, premultiplied in the item-entity layer, then its depth");
+		check(source.contains("auraTarget.setFilterMode(GL11.GL_LINEAR);"),
+				"the aura target, half the screen's size, is enlarged without smoothing");
 		check(source.contains("auraTarget=newTextureTarget(width,height,true,Minecraft.ON_OSX);")
 						&& source.contains("RenderSystem.depthMask(true);currentAuraTarget.clear(Minecraft.ON_OSX);"),
 				"the aura target must hold and clear a depth");

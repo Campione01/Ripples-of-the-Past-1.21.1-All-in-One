@@ -1159,6 +1159,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		// The depth holds each aura texel's entity depth when the aura joins the world before translucent terrain.
 		auraTarget = new TextureTarget(
 				width, height, true, Minecraft.ON_OSX);
+		// It is smaller than the screen: enlarged texel by texel its edges would be stairs.
+		auraTarget.setFilterMode(GL11.GL_LINEAR);
 		auraTargetWidth = width;
 		auraTargetHeight = height;
 	}
