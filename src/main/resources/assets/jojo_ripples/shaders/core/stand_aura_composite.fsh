@@ -5,6 +5,9 @@
 uniform sampler2D uMaskTex;
 uniform sampler2D uEntityDepthTex;
 uniform sampler2D uSceneDepthTex;
+// EntityMaskCompositeContext.findOutline: the mask pixel nearest to this texel.
+uniform sampler2D uNearestTex;
+uniform vec2 uMaskSize;
 uniform vec2 uMaskUvMin;
 uniform vec2 uMaskUvMax;
 
@@ -38,17 +41,23 @@ uniform float uOuterHighlightBase;
 uniform float uOuterHighlightFlow;
 uniform float uEdgeHighlightStrength;
 uniform float uDepthWriteAlpha;
+uniform vec2 uDepthRange;
 
 in vec2 vUv;
 out vec4 fragColor;
 
-const float PI = 3.14159265358979323846;
-const int DIRECTION_COUNT = 16;
-const int STEP_COUNT = 48;
-const float SDF_SEARCH_RADIUS = 0.16;
+// The widest a band can be, in halves of the screen's height.
+const float WIDEST = 0.5;
+// The original looks along rays and finds the outline this much too near (half of its steps of 0.16 / 48), and a quarter
+// of a pixel besides. The widths are set for that.
+const float OUTLINE_LEAD = 0.00158;
+const float OUTLINE_LEAD_PIXELS = 0.25;
+// How much nearer than the body the scene may be without hiding its aura. The depth bias alone is 0.06 blocks at 3
+// blocks, but 2.5 at 20 and 9 at 40: walls no longer hid anything.
 const float DEPTH_BIAS = 0.00035;
+const float DEPTH_BIAS_BLOCKS = 0.25;
 const float MASK_THRESHOLD = 0.05;
-const float VALID_DEPTH_MAX = 0.9995;
+const float VALID_DEPTH_MAX = 0.99999;
 
 float hashValue(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -100,12 +109,9 @@ float sampleDepth(sampler2D depthTexture, vec2 uv) {
     return texture(depthTexture, uv).r;
 }
 
-vec2 maskUv(vec2 p) {
-    vec2 localUv = vec2(
-        (p.x / max(uAspect, 0.0001)) * 0.5 + 0.5,
-        p.y * 0.5 + 0.5
-    );
-    return mix(uMaskUvMin, uMaskUvMax, localUv);
+// The distance a depth stands for (EntityMaskPostEffect.DepthRange).
+float blocksAway(float depth) {
+    return uDepthRange.x / ((1.0 - depth) + depth * uDepthRange.y);
 }
 
 vec2 effectCoordinates(vec2 p) {
@@ -118,112 +124,25 @@ vec2 effectCoordinates(vec2 p) {
     return (p - relativeOffset) / relativeScale;
 }
 
-float sampleEntityDepthAtShape(vec2 p) {
-    vec2 uv = maskUv(p);
-    float depth = sampleDepth(uEntityDepthTex, uv);
-    if (depth < VALID_DEPTH_MAX) {
-        return depth;
-    }
-
-    float best = 1.0;
-    for (int directionIndex = 0;
-            directionIndex < DIRECTION_COUNT;
-            directionIndex++) {
-        float angle = 2.0 * PI
-            * (float(directionIndex) / float(DIRECTION_COUNT));
-        vec2 direction = vec2(cos(angle), sin(angle));
-        for (int stepIndex = 1; stepIndex <= 4; stepIndex++) {
-            float shapeDistance =
-                0.012 * (float(stepIndex) / 4.0);
-            float nearbyDepth = sampleDepth(
-                uEntityDepthTex,
-                maskUv(p + direction * shapeDistance)
-            );
-            best = min(best, nearbyDepth);
-        }
-    }
-    return best;
-}
-
-float sampleMaskAtShape(vec2 p) {
-    return sampleMask(maskUv(p));
-}
-
-float standAuraSdf(vec2 p, out float nearestEntityDepth) {
-    float centerMask = sampleMaskAtShape(p);
-    float inside = step(MASK_THRESHOLD, centerMask);
-    float best = 1000.0;
-    nearestEntityDepth = inside > 0.5
-        ? sampleEntityDepthAtShape(p)
-        : 1.0;
-
-    for (int directionIndex = 0;
-            directionIndex < DIRECTION_COUNT;
-            directionIndex++) {
-        float angle = 2.0 * PI
-            * (float(directionIndex) / float(DIRECTION_COUNT));
-        vec2 direction = vec2(cos(angle), sin(angle));
-        float previousDistance = 0.0;
-        float previousMask = centerMask;
-
-        for (int stepIndex = 1;
-                stepIndex <= STEP_COUNT;
-                stepIndex++) {
-            float shapeDistance = SDF_SEARCH_RADIUS
-                * (float(stepIndex) / float(STEP_COUNT));
-            vec2 samplePoint =
-                p + direction * shapeDistance;
-            float maskValue = sampleMaskAtShape(samplePoint);
-            float sampleInside =
-                step(MASK_THRESHOLD, maskValue);
-
-            if (abs(sampleInside - inside) > 0.5) {
-                float denominator = max(
-                    abs(maskValue - previousMask),
-                    0.0001
-                );
-                float amount = clamp(
-                    abs(MASK_THRESHOLD - previousMask)
-                        / denominator,
-                    0.0,
-                    1.0
-                );
-                float hitDistance = mix(
-                    previousDistance,
-                    shapeDistance,
-                    amount
-                );
-                vec2 hitPoint =
-                    p + direction * hitDistance;
-                if (hitDistance < best) {
-                    best = hitDistance;
-                    nearestEntityDepth =
-                        sampleInside > 0.5
-                        ? sampleEntityDepthAtShape(hitPoint)
-                        : sampleEntityDepthAtShape(p);
-                }
-                break;
-            }
-
-            previousDistance = shapeDistance;
-            previousMask = maskValue;
-        }
-    }
-
-    if (best > 999.0) {
-        best = 2.0;
-    }
-    return inside > 0.5 ? -best : best;
-}
-
 void main() {
     float chaos = clamp(uChaos, 0.0, 1.0);
     vec2 p = vUv * 2.0 - 1.0;
     p.x *= uAspect;
 
-    float nearestEntityDepth;
-    float distanceToMask =
-        standAuraSdf(p, nearestEntityDepth);
+    // The nearest pixel's index + 1, 0 where there is none within reach. There, and on the body, there is no band.
+    vec2 nearestPlace = floor(texelFetch(uNearestTex, ivec2(gl_FragCoord.xy), 0).rg * 65535.0 + 0.5);
+    if (nearestPlace.x < 0.5 || sampleMask(vUv) >= MASK_THRESHOLD) {
+        discard;
+    }
+    float pixelsAway = distance(vUv * uMaskSize, nearestPlace - 0.5);
+    float distanceToMask = max(
+        (pixelsAway - OUTLINE_LEAD_PIXELS) * 2.0 / uMaskSize.y - OUTLINE_LEAD,
+        0.0
+    );
+    if (distanceToMask > WIDEST) {
+        discard;
+    }
+    float nearestEntityDepth = texelFetch(uEntityDepthTex, ivec2(nearestPlace) - 1, 0).r;
     float antiAlias = max(uAntiAlias, 0.0001);
     vec2 q = effectCoordinates(p) * mix(
         uNoiseScale,
@@ -326,7 +245,7 @@ void main() {
             uEdgeWarpStrength * 0.8,
             chaos
         ) * (tongue - 0.5);
-    float shellPosition = auraWidth + edgeWarp;
+    float shellPosition = min(auraWidth + edgeWarp, WIDEST - antiAlias);
 
     float outerMask = 1.0 - smoothstep(
         shellPosition - antiAlias,
@@ -433,8 +352,10 @@ void main() {
         mix(uMaskUvMin, uMaskUvMax, vUv)
     );
     if (nearestEntityDepth < VALID_DEPTH_MAX
-            && sceneDepth
-                < nearestEntityDepth - DEPTH_BIAS) {
+            && (sceneDepth
+                < nearestEntityDepth - DEPTH_BIAS
+                || blocksAway(sceneDepth)
+                    < blocksAway(nearestEntityDepth) - DEPTH_BIAS_BLOCKS)) {
         discard;
     }
     if (alpha <= 0.001) {

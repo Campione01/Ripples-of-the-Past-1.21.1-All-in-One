@@ -36,6 +36,9 @@ public final class EntityMaskCompositeContext {
 	private final RenderTarget maskTarget;
 	private final RenderTarget auraTarget;
 	private final RenderTarget sceneTarget;
+	private final EntityMaskPostEffect.DepthRange depthRange;
+	private final float reach;
+	private int outlineTexture;
 	private boolean drewComposite;
 
 	EntityMaskCompositeContext(
@@ -56,7 +59,9 @@ public final class EntityMaskCompositeContext {
 			int sourceHeight,
 			RenderTarget maskTarget,
 			RenderTarget auraTarget,
-			RenderTarget sceneTarget) {
+			RenderTarget sceneTarget,
+			EntityMaskPostEffect.DepthRange depthRange,
+			float reach) {
 		this.groupKey = Objects.requireNonNull(groupKey, "groupKey");
 		this.entities = List.copyOf(entities);
 		this.partialTick = partialTick;
@@ -75,6 +80,8 @@ public final class EntityMaskCompositeContext {
 		this.maskTarget = maskTarget;
 		this.auraTarget = auraTarget;
 		this.sceneTarget = sceneTarget;
+		this.depthRange = depthRange;
+		this.reach = reach;
 	}
 
 	public Object groupKey() {
@@ -130,6 +137,31 @@ public final class EntityMaskCompositeContext {
 		return sourceHeight;
 	}
 
+	/** Whether {@link #findOutline} can be used: false while its shaders are not loaded. Client, render thread. */
+	public static boolean canFindOutline() {
+		return OutlineField.ready();
+	}
+
+	/**
+	 * Finds the pixel of the group's mask nearest to each texel, as far as the group's reach, for the shader that
+	 * {@link #draw} draws after it. That shader reads it with {@code texelFetch} from {@code uNearestTex} at its own texel:
+	 * the pixel's index + 1 in red and green, times 65535, or 0 where there is none within reach. {@code uMaskSize} is the
+	 * mask's size in pixels. Client, render thread, in the compositor; at most once a group.
+	 */
+	public void findOutline() {
+		outlineTexture = EntityMaskPostEffect.findOutline(this);
+	}
+
+	/** 0 where {@link #findOutline} was not called. */
+	int outlineTexture() {
+		return outlineTexture;
+	}
+
+	/** {@link EntityMaskPostEffect.Reach} of the group, in shape units. */
+	float reach() {
+		return reach;
+	}
+
 	/**
 	 * Draws the clipped group into the core-owned transparent aura target.
 	 */
@@ -153,6 +185,11 @@ public final class EntityMaskCompositeContext {
 
 	RenderTarget sceneTarget() {
 		return sceneTarget;
+	}
+
+	/** Of the projection the world, the mask and their depths were drawn with. */
+	EntityMaskPostEffect.DepthRange depthRange() {
+		return depthRange;
 	}
 
 	float minU() {

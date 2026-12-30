@@ -192,6 +192,11 @@ public final class StandTranslucencyFramebuffer extends RotpShader {
 		restoreIrisWorldTarget = false;
 	}
 
+	/** Whether the level is being drawn, a shader pack's shadow map within it too, and not a figure on a screen. */
+	public boolean drawsLevel() {
+		return acceptingSurfaceDraws;
+	}
+
 	public boolean canResolveBodySurface() {
 		return acceptingSurfaceDraws && compositeShader != null && surfaceResolveShader != null;
 	}

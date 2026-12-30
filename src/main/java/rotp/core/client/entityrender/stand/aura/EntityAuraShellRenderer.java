@@ -17,10 +17,11 @@ final class EntityAuraShellRenderer
         StandAuraSettings settings =
                 ClientModSettings.getSettingsReadOnly().standAura;
         Entity entity = context.entity();
-        if (!settings.enabled
+        if (!settings.visible()
                 || EntityMaskPostEffect.isCapturePass()
                 || entity instanceof LivingEntity
-                || isInvisibleToLocalPlayer(entity)) {
+                || isInvisibleToLocalPlayer(entity)
+                || !StandAuraRenderRequests.inTheWorldsPass()) {
             return;
         }
         StandAuraRenderRequests.Decision decision =

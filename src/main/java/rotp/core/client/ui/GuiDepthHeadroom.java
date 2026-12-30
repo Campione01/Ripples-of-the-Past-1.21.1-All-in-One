@@ -8,8 +8,8 @@ package rotp.core.client.ui;
  * clipped whole. A fixed headroom on that value gives every layer this much more room; the translation moves with the
  * far plane, so whatever draws today keeps its place on screen and its depth order.
  *
- * <p>The price is a coarser depth step, about 0.004 at 214 layers. What lies on something else by less than 0.01 in the
- * GUI needs a depth bias of its own, as a Stand disc's icon has.
+ * <p>The price is a coarser depth step, about 0.004 at 214 layers: what is drawn before the thing it lies on has to
+ * stand off it by several of them, as a Stand disc's icon does.
  */
 public final class GuiDepthHeadroom {
 	public static final float HEADROOM = 10_000.0F;

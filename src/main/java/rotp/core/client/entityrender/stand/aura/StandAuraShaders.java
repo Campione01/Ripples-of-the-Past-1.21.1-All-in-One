@@ -91,9 +91,10 @@ public final class StandAuraShaders {
         float[] outerB = mix(base, SILVER, 0.48F);
         float[] edge = mix(base, SILVER, 0.62F);
 
-        shader.safeGetUniform("uTime").set(
-                (context.primaryEntity().tickCount
-                        + context.partialTick()) * 0.05F);
+        // In seconds, wrapped as the mist's is: a player's ticks go on for hours, and past half an hour the shader's hash
+        // had so few values left that the pattern stood in upright stripes.
+        shader.safeGetUniform("uTime").set(StandAuraMist.noiseTime(
+                context.primaryEntity().tickCount, context.partialTick()) * 0.05F);
         shader.safeGetUniform("uChaos").set(settings.chaos);
         shader.safeGetUniform("uGlobalAlpha").set(
                 settings.globalAlpha * alpha);

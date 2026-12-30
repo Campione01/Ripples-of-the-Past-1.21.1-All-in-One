@@ -7,15 +7,15 @@ import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.core.JojoMod;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.Vec3;
 
 final class StandAuraMaskCompositor {
+    /** stand_aura_composite.fsh's WIDEST and OUTLINE_LEAD, in shape units; the smoke test holds them together. */
+    static final float WIDEST = 0.5F;
+    static final float OUTLINE_LEAD = 0.00158F;
+
     private static EntityMaskPostEffect effect;
 
     private StandAuraMaskCompositor() {}
@@ -40,18 +40,23 @@ final class StandAuraMaskCompositor {
         if (!settings.enabled
                 || shader == null
                 || current == null
+                || !mist && !EntityMaskCompositeContext.canFindOutline()
                 || alpha <= 0.0F) {
             return false;
         }
         current.setOutputScale(settings.framebufferScale);
+        EntityMaskPostEffect.Reach reach = mist
+                ? (auraThicknessScale, blockScale) -> StandAuraMist.reachBlocks(settings) * blockScale
+                : (auraThicknessScale, blockScale) -> bandReach(settings, auraThicknessScale);
         return current.queue(
                 entity,
                 new AuraGroup(
+                        entity.getId(),
                         color & 0xFFFFFF,
                         Float.floatToIntBits(
                                 Mth.clamp(alpha, 0.0F, 1.0F)),
                         mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),
-                mist ? mistPadding(entity, settings) : shapePadding(settings));
+                reach);
     }
 
     private static void composite(
@@ -65,6 +70,9 @@ final class StandAuraMaskCompositor {
                 : StandAuraShaders.composite();
         if (shader == null) {
             return;
+        }
+        if (!mist) {
+            context.findOutline();
         }
         context.draw(
                 shader,
@@ -86,36 +94,26 @@ final class StandAuraMaskCompositor {
                 });
     }
 
-    /** The mist reaches further than the band: its padding follows its reach in blocks at the entity's distance. */
-    private static float mistPadding(
-            Entity entity, StandAuraSettings settings) {
-        Vec3 camera = Minecraft.getInstance().gameRenderer
-                .getMainCamera().getPosition();
-        float distance = (float) Math.sqrt(entity.getBoundingBox()
-                .getCenter().distanceToSqr(camera));
-        return StandAuraMist.shapePadding(
-                distance,
-                RenderSystem.getProjectionMatrix().m11(),
-                settings);
-    }
-
-    private static float shapePadding(
-            StandAuraSettings settings) {
-        float width = (settings.baseAuraWidth
-                + settings.auraWidthChaos * 1.9F
-                + settings.edgeWarpStrength * 2.0F
-                + 0.07F) * settings.auraThickness;
-        return Mth.clamp(
-                Math.max(width * 2.6F, 0.18F),
-                0.08F,
-                0.75F);
+    /**
+     * How far stand_aura_composite.fsh's band can go past the silhouette, in shape units: its auraWidth and edgeWarp with
+     * every pattern at its peak, never more than its widest, and what it takes off the distance first.
+     */
+    static float bandReach(StandAuraSettings settings, float auraThicknessScale) {
+        float chaos = settings.chaos;
+        float width = Mth.lerp(chaos, settings.baseAuraWidth, settings.baseAuraWidth * 0.80F)
+                + settings.auraWidthChaos * (Mth.lerp(chaos, 0.54F, 1.0F) + chaos * 0.36F)
+                + Mth.lerp(chaos, 0.012F + 0.010F + 0.008F, 0.020F + 0.018F + 0.016F)
+                + settings.edgeWarpStrength * chaos * (0.5F + 0.8F * 0.5F);
+        float reach = width * auraThicknessScale * settings.auraThickness;
+        return Math.min(reach, WIDEST) + OUTLINE_LEAD;
     }
 
     private static StandAuraSettings settings() {
         return ClientModSettings.getSettingsReadOnly().standAura;
     }
 
-    private record AuraGroup(int color, int alphaBits, StandAuraFx.Style style) {
+    /** A group for each body: in a shared one the farther body got the nearer one's thickness, and one's clock ran both. */
+    private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style) {
         private float alpha() {
             return Float.intBitsToFloat(alphaBits);
         }

@@ -31,6 +31,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         verifyProductionWiring(root);
         verifyMistWiring(root);
         verifyMistShaderContract(root);
+        verifyBandReach(root);
         System.out.println(
                 "Stand Aura FX integration smoke test passed: "
                         + "upstreamMode=AUTO, parameters=23, "
@@ -97,6 +98,12 @@ public final class StandAuraFxIntegrationSmokeTest {
         settings.enabled = false;
         check(!settings.automaticAura(true, true),
                 "disabled aura retained visual behavior");
+        check(!settings.visible(), "a disabled aura counts as visible");
+        settings.enabled = true;
+        check(settings.visible(), "the aura at its default opacity counts as invisible");
+        settings.globalAlpha = 0.0F;
+        check(!settings.visible(), "an aura at opacity 0 is still drawn");
+        settings.enabled = false;
 
         settings.chaos = Float.NaN;
         settings.globalAlpha = 99.0F;
@@ -214,12 +221,6 @@ public final class StandAuraFxIntegrationSmokeTest {
         check(close(StandAuraMist.widthBlocks(settings), 0.60F, 1.0E-6F),
                 "the mist does not follow the aura thickness setting");
         settings.auraThickness = 0.45F;
-        check(close(StandAuraMist.shapePadding(5.0F, 1.4281F, settings), 0.69F * 1.4281F / 5.0F + 0.02F, 1.0E-6F)
-                        && StandAuraMist.shapePadding(0.1F, 1.4281F, settings) == 1.0F
-                        && StandAuraMist.shapePadding(200.0F, 1.4281F, settings) == 0.08F
-                        && StandAuraMist.shapePadding(5.0F, Float.NaN, settings)
-                                == StandAuraMist.shapePadding(5.0F, 1.4281F, settings),
-                "the mist's clip padding does not follow its reach at the entity's distance");
         check(StandAuraMist.noiseTime(12000 + 7, 0.25F) == 7.25F
                         && StandAuraMist.noiseTime(-3, 0.5F) == 11997.5F,
                 "the mist's noise time does not wrap");
@@ -229,6 +230,55 @@ public final class StandAuraFxIntegrationSmokeTest {
                         && StandAuraMist.PUFF_ALPHA == 0.1F && StandAuraMist.PUFF_RISE == 0.011F
                         && StandAuraMist.PUFF_TOP_DAMPING == 0.7F,
                 "the shader-pack mist drifted from gate A's ruling (smaller, more, fainter, nearer)");
+    }
+
+    /**
+     * The band's reach against the shader's own width, evaluated with its patterns at every corner of their range: what is
+     * cut off past the reach would be seen as a straight edge.
+     */
+    private static void verifyBandReach(Path root) throws Exception {
+        String fragment = compact(read(root,
+                "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh"));
+        require(fragment, "constfloatWIDEST=" + StandAuraMaskCompositor.WIDEST + ";");
+        require(fragment, "constfloatOUTLINE_LEAD=0.00158;");
+        check(StandAuraMaskCompositor.OUTLINE_LEAD == 0.00158F, "the band's reach leaves out what its shader takes off the distance");
+        require(fragment, "if(nearestPlace.x<0.5||sampleMask(vUv)>=MASK_THRESHOLD){discard;}");
+        require(fragment, "if(distanceToMask>WIDEST){discard;}");
+        require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,WIDEST-antiAlias);");
+        require(fragment, "floatspikePulse=(mix(0.012,0.020,chaos)*tongue1+mix(0.010,0.018,chaos)*tongue2"
+                + "+mix(0.008,0.016,chaos)*tongue3)*uAuraThickness;");
+        require(fragment, "floatauraWidth=mix(uBaseAuraWidth,uBaseAuraWidth*0.80,chaos)"
+                + "+mix(uAuraWidthChaos*0.54,uAuraWidthChaos,chaos)*jagged+spikePulse"
+                + "+mix(0.000,uAuraWidthChaos*0.36,chaos)*smoothstep(0.55,0.95,n4);");
+        require(fragment, "floatedgeWarp=mix(0.000,uEdgeWarpStrength,chaos)*(n4-0.5)"
+                + "+mix(0.000,uEdgeWarpStrength*0.8,chaos)*(tongue-0.5);");
+        require(fragment, "floatouterMask=1.0-smoothstep(shellPosition-antiAlias,shellPosition+antiAlias,distanceToMask);");
+        for (float chaos : new float[] {0.0F, 0.2F, 0.5F, 1.0F}) {
+            for (float share : new float[] {0.0F, 0.1F, 0.5F, 1.0F}) {
+                for (float scale : new float[] {0.18F, 1.0F, 2.6F}) {
+                    StandAuraSettings settings = new StandAuraSettings();
+                    settings.chaos = chaos;
+                    settings.baseAuraWidth = 0.5F * share;
+                    settings.auraWidthChaos = 0.5F * share;
+                    settings.edgeWarpStrength = 0.2F * share;
+                    settings.auraThickness = 2.0F * share;
+                    float thickness = scale * settings.auraThickness;
+                    float widest = thickness * (settings.baseAuraWidth * (1.0F - 0.2F * chaos)
+                            + settings.auraWidthChaos * (0.54F + 0.46F * chaos)
+                            + 0.030F + 0.024F * chaos
+                            + settings.auraWidthChaos * 0.36F * chaos
+                            + settings.edgeWarpStrength * chaos * 0.9F);
+                    float needed = Math.min(widest, StandAuraMaskCompositor.WIDEST) + StandAuraMaskCompositor.OUTLINE_LEAD;
+                    check(close(StandAuraMaskCompositor.bandReach(settings, scale), needed, 1.0E-6F),
+                            "the band's reach at chaos " + chaos + ", settings at " + share + ", scale " + scale
+                                    + " is not what the shader can draw: " + needed);
+                }
+            }
+        }
+        StandAuraSettings usual = new StandAuraSettings();
+        check(StandAuraMaskCompositor.bandReach(usual, 0.18F) < 0.013F
+                        && StandAuraMaskCompositor.bandReach(usual, 2.6F) < 0.13F,
+                "the usual band asks for more of the screen than it can fill");
     }
 
     // The puffs are the gated prototype's (realm work realfx lane-electric tools/core_aura.py puffs, PUFF after ruling
@@ -455,12 +505,27 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(requests, "return new Decision(true, request.color(), request.style(), request.strength());");
         requireOrder(layer, "alpha *= decision.strength();", "if (alpha <= 0.0F) {", "StandAuraMaskCompositor.queue(");
         requireOrder(livingLayer, "float strength = decision.strength();", "strength <= 0.0F", "StandAuraMaskCompositor.queue(");
+        // A pack's shadow map also draws the viewer's own body and whoever is behind the camera, and a screen its figures: no
+        // aura is asked for there, and the request is not taken from the world's pass.
+        require(compact(requests), "staticbooleaninTheWorldsPass(){ModShadersshaders=ModShaders.getInstance();"
+                + "returnshaders!=null&&shaders.standTranslucencyFramebuffer!=null"
+                + "&&shaders.standTranslucencyFramebuffer.drawsLevel()&&!ClientRenderCompatibility.isIrisShadowPass();}");
+        require(compact(read(root, "src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java")),
+                "publicbooleandrawsLevel(){returnacceptingSurfaceDraws;}");
+        for (String asker : new String[] {layer, livingLayer, shell}) {
+            requireOrder(asker, "if (!settings.visible()", "return;", "StandAuraRenderRequests.decisionFor(entity");
+            requireOrder(asker, "|| !StandAuraRenderRequests.inTheWorldsPass()) {", "return;",
+                    "StandAuraRenderRequests.decisionFor(entity");
+        }
         require(requests, "StandAuraMist.endFrame();");
         require(requests, "StandAuraMist.clear();");
         requireOrder(compositor, "boolean mist = style == StandAuraFx.Style.MIST;",
                 "? StandAuraShaders.mist()", "mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),");
-        require(compositor, "mist ? mistPadding(entity, settings) : shapePadding(settings));");
-        require(compositor, "private record AuraGroup(int color, int alphaBits, StandAuraFx.Style style)");
+        // The shader's own uniforms: uWidth is widthBlocks x blockScale and the search ends at uWidth x (1 + uPlume).
+        require(compact(compositor), "Reachreach=mist?(auraThicknessScale,blockScale)->StandAuraMist.reachBlocks(settings)*blockScale"
+                + ":(auraThicknessScale,blockScale)->bandReach(settings,auraThicknessScale);");
+        require(compositor, "private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style)");
+        require(compact(compositor), "newAuraGroup(entity.getId(),color&0xFFFFFF,");
         requireOrder(compositor, "boolean mist = group.style() == StandAuraFx.Style.MIST;",
                 "StandAuraShaders.applyMistUniforms(", "StandAuraShaders.applyCompositeUniforms(");
         require(compact(compositor), "if(mist){StandAuraShaders.applyMistUniforms(activeShader,activeContext,"
@@ -488,6 +553,8 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(shaders, "JojoMod.resLoc(\"stand_aura_mist\")");
         require(shaders, "StandAuraMist.widthBlocks(settings) * blockScale);");
         require(shaders, "StandAuraMist.ALPHA * settings.globalAlpha * alpha);");
+        require(compact(shaders), "shader.safeGetUniform(\"uTime\").set(StandAuraMist.noiseTime("
+                + "context.primaryEntity().tickCount,context.partialTick())*0.05F);");
     }
 
     private static void verifyMistShaderContract(Path root) throws Exception {
@@ -501,7 +568,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         while (declared.find()) {
             names.add(declared.group(1));
         }
-        check(names.size() == 19, "the mist shader declares " + names.size() + " samplers and uniforms, not 19");
+        check(names.size() == 20, "the mist shader declares " + names.size() + " samplers and uniforms, not 20");
         for (String name : names) {
             check(Pattern.compile("uniform \\w+ " + name + ";").matcher(fragment).find()
                             && fragment.split("\\b" + name + "\\b", -1).length > 2,
@@ -527,7 +594,15 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(fragment, "? exp(-1.8 * outward) * (1.0 - smoothstep(0.55, 1.0, outward))");
         require(fragment, ": smoothstep(-uInner, 0.0, u);");
         require(fragment, "coverage * (0.22 + 0.78 * smoothstep(0.25, 0.85, flow)) * uAlpha,");
-        require(fragment, "&& sceneDepth\n                < nearestEntityDepth - DEPTH_BIAS) {\n        discard;");
+        // Both styles let the scene be as much nearer than the body, in blocks, before it hides the aura.
+        String band = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh");
+        for (String shader : new String[] {fragment, band}) {
+            require(shader, "const float DEPTH_BIAS_BLOCKS = 0.25;");
+            require(compact(shader), "floatblocksAway(floatdepth){return"
+                    + "uDepthRange.x/((1.0-depth)+depth*uDepthRange.y);}");
+            require(compact(shader), "&&(sceneDepth<nearestEntityDepth-DEPTH_BIAS"
+                    + "||blocksAway(sceneDepth)<blocksAway(nearestEntityDepth)-DEPTH_BIAS_BLOCKS)){discard;}");
+        }
         require(fragment, "gl_FragDepth = alpha >= max(uDepthWriteAlpha, uDepthWriteFloor)");
         // No bright outer edge: nothing here brightens the outside of the band.
         check(!fragment.contains("uEdge") && !fragment.contains("uRim") && !fragment.contains("tongue"),
@@ -781,10 +856,11 @@ public final class StandAuraFxIntegrationSmokeTest {
         check(!livingLayer.contains("RenderType.entityTranslucent(")
                         && !layer.contains("RenderType.entityTranslucent("),
                 "an aura shell went back to the shader pack's entity program");
-        require(fragment, "const int DIRECTION_COUNT = 16;");
-        require(fragment, "const int STEP_COUNT = 48;");
+        // The band gets its outline from EntityMaskCompositeContext.findOutline; without it the shells are drawn.
+        require(fragment, "uniform sampler2D uNearestTex;");
+        require(compact(compositor), "||!mist&&!EntityMaskCompositeContext.canFindOutline()");
+        require(compact(compositor), "if(!mist){context.findOutline();}context.draw(");
         require(fragment, "uniform sampler2D uSceneDepthTex;");
-        require(fragment, "vec2 maskUv(vec2 p)");
         require(fragment,
                 "vec2 relativeScale = max(");
         require(fragment,
