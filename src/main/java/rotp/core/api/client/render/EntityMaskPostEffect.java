@@ -1660,6 +1660,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	private static final class RenderStateScope {
 		private final RenderTargetState targetState;
 		private final GlStateBackup glState;
+		/** The backup keeps the scissor's switch alone. */
+		private final int[] scissorBox;
 		private final float[] shaderColor;
 		@Nullable private final ShaderInstance shader;
 		private final Matrix4f projection;
@@ -1672,6 +1674,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		private RenderStateScope(
 				RenderTargetState targetState,
 				GlStateBackup glState,
+				int[] scissorBox,
 				float[] shaderColor,
 				@Nullable ShaderInstance shader,
 				Matrix4f projection,
@@ -1682,6 +1685,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				int[] shaderTextures) {
 			this.targetState = targetState;
 			this.glState = glState;
+			this.scissorBox = scissorBox;
 			this.shaderColor = shaderColor;
 			this.shader = shader;
 			this.projection = projection;
@@ -1724,9 +1728,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			GlStateManager._activeTexture(activeTexture);
 			targetState.capture();
 			RenderSystem.backupGlState(glState);
+			int[] scissorBox = new int[4];
+			GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBox);
 			return new RenderStateScope(
 					targetState,
 					glState,
+					scissorBox,
 					shaderColor,
 					shader,
 					projection,
@@ -1751,6 +1758,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				targetState.restore();
 			}
 			RenderSystem.restoreGlState(glState);
+			GlStateManager._scissorBox(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);
 			RenderSystem.setProjectionMatrix(
 					projection, vertexSorting);
 			RenderSystem.getModelViewStack().set(modelView);

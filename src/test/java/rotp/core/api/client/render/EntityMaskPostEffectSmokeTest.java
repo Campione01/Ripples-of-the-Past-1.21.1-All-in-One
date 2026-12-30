@@ -678,6 +678,10 @@ public final class EntityMaskPostEffectSmokeTest {
 						&& source.contains(
 								"RenderSystem.restoreGlState(glState)")
 						&& source.contains(
+								"GL11.glGetIntegerv(GL11.GL_SCISSOR_BOX, scissorBox);")
+						&& source.contains(
+								"GlStateManager._scissorBox(scissorBox[0], scissorBox[1], scissorBox[2], scissorBox[3]);")
+						&& source.contains(
 								"RenderSystem.setShader(() -> shader)"),
 				"mask state restoration coverage drifted");
 		check(source.contains(
