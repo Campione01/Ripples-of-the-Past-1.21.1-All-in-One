@@ -12,6 +12,7 @@ import rotp.core.api.interplay.Element;
 import rotp.core.api.interplay.ElementTags;
 import rotp.core.api.interplay.InterplayRules;
 import rotp.core.api.time.event.RewindAppliedEvent;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.JojoModConfig;
 import rotp.core.entityattachment.DataEventListeners;
 import rotp.core.init.ModDataAttachmentTypes;
@@ -1118,7 +1119,7 @@ public class EventHandler {
 		BlockPos pos1 = BlockPos.containing(hitbox.minX + 0.001D, hitbox.minY + 0.001D, hitbox.minZ + 0.001D);
 		BlockPos pos2 = BlockPos.containing(hitbox.maxX - 0.001D, hitbox.maxY - 0.001D, hitbox.maxZ - 0.001D);
 		BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
-		if (!level.hasChunksAt(pos1, pos2)) {
+		if (!FinishedChunks.areReady(level, pos1, pos2)) {
 			return;
 		}
 		for (int x = pos1.getX(); x <= pos2.getX(); ++x) {

@@ -2,6 +2,7 @@ package rotp.core.impl.powers.hamon.abilities;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityId;
@@ -121,7 +122,7 @@ public class HamonProtectionAbility extends Ability {
 		BlockPos posMin = BlockPos.containing(hitbox.minX + 0.001D, hitbox.minY + 0.001D, hitbox.minZ + 0.001D);
 		BlockPos posMax = BlockPos.containing(hitbox.maxX - 0.001D, hitbox.maxY - 0.001D, hitbox.maxZ - 0.001D);
 		BlockPos.MutableBlockPos blockPos = new BlockPos.MutableBlockPos();
-		if (level.hasChunksAt(posMin, posMax)) {
+		if (FinishedChunks.areReady(level, posMin, posMax)) {
 			for (int x = posMin.getX(); x <= posMax.getX() && protectedFromDamage; ++x) {
 				for (int y = posMin.getY(); y <= posMax.getY() && protectedFromDamage; ++y) {
 					for (int z = posMin.getZ(); z <= posMax.getZ() && protectedFromDamage; ++z) {

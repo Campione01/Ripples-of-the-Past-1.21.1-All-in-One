@@ -41,6 +41,7 @@ import rotp.core.api.stand.StandManualMovementObservers;
 import rotp.core.api.stand.StandManualMovementObservers.LogicalSide;
 import rotp.core.api.stand.StandManualMovementObservers.MovePath;
 import rotp.core.api.stand.StandWeaponProfiles;
+import rotp.core.api.world.FinishedChunks;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientProxy;
 import rotp.core.config.client.PlayerClientBroadcastedSettings;
@@ -2555,7 +2556,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	void placeBesideUserForSummon(LivingEntity user) {
 		// its place's collision check must not load chunks: around an unloaded user its first tick places it as before
 		BlockPos at = user != null ? user.blockPosition() : null;
-		if (at == null || !isFollowingUser() || !level().hasChunksAt(at.offset(-SUMMON_PLACE_CHUNK_MARGIN, -2, -SUMMON_PLACE_CHUNK_MARGIN),
+		if (at == null || !isFollowingUser() || !FinishedChunks.areReady(level(), at.offset(-SUMMON_PLACE_CHUNK_MARGIN, -2, -SUMMON_PLACE_CHUNK_MARGIN),
 				at.offset(SUMMON_PLACE_CHUNK_MARGIN, 2, SUMMON_PLACE_CHUNK_MARGIN))) {
 			return;
 		}
