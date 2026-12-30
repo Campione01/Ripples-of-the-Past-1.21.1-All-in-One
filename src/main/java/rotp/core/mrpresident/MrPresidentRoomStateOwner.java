@@ -920,12 +920,13 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		Vec3 spot = StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS, FREE_SPOT_RADIUS, FREE_SPOT_RADIUS);
 		if (spot != null) return spot;
-		AABB box = size.makeBoundingBox(center);
-		if (StandingPlaces.withinBounds(level, box, center.y) && level.noBlockCollision(entity, box)) return center;
-		// A wall can fill the entire entrance. Look above and below it before using the room's spawn fallback.
+		// A wall or a pool of lava can fill the entire entrance.
 		int y = Mth.floor(center.y);
-		return StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS,
+		spot = StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS,
 				Math.max(0, y - level.getMinBuildHeight()), Math.max(0, StandingPlaces.ceiling(level, center.y) - y));
+		if (spot != null) return spot;
+		AABB box = size.makeBoundingBox(center);
+		return StandingPlaces.withinBounds(level, box, center.y) && level.noBlockCollision(entity, box) ? center : null;
 	}
 
 	private void markEntityReturned(RoomRecord record, UUID entityUuid) {
