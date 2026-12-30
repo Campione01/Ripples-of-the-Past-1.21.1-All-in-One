@@ -32,6 +32,7 @@ import rotp.core.subsystems.history.apply.BlockWork;
 import rotp.core.subsystems.history.apply.EntityWork;
 import rotp.core.subsystems.history.copy.BlockCopies;
 import rotp.core.subsystems.history.copy.EntityCopies;
+import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.image.EntityImage;
 import rotp.core.subsystems.history.image.StackForms;
 import rotp.core.subsystems.history.items.MoveList.Entry;
@@ -51,17 +52,17 @@ public final class MachineReturns {
 	private final Map<GlobalPos, List<Side>> occupants = new HashMap<>();
 	private final Map<Side, Set<GlobalPos>> cells = new HashMap<>();
 
-	public MachineReturns(MinecraftServer server, List<BlockWork.Undo> blocks, List<BlockWork.BlockEntityUndo> inventories,
-			EntityWork.Plan entities) {
+	public MachineReturns(MinecraftServer server, MoveList moves, List<BlockWork.Undo> blocks,
+			List<BlockWork.BlockEntityUndo> inventories, EntityWork.Plan entities) {
 		this.server = server;
 		for (BlockWork.Undo block : blocks) {
 			if (!block.previous().hasBlockEntity() && !block.chunk().getBlockState(block.pos()).hasBlockEntity()) continue;
 			previous.put(GlobalPos.of(block.level().dimension(), block.pos()), block.previous());
-			block(block.level(), block.chunk(), block.pos(), block.previousBlockEntity());
+			block(moves, block.level(), block.chunk(), block.pos(), block.previousBlockEntity());
 		}
 		for (BlockWork.BlockEntityUndo inventory : inventories) {
 			if (!previous.containsKey(GlobalPos.of(inventory.level().dimension(), inventory.pos()))) {
-				block(inventory.level(), inventory.chunk(), inventory.pos(), inventory.previous());
+				block(moves, inventory.level(), inventory.chunk(), inventory.pos(), inventory.previous());
 			}
 		}
 		for (EntityWork.Removal removed : entities.removals) entity(removed.entity().getUUID(), removed.before(), 1);
@@ -75,9 +76,13 @@ public final class MachineReturns {
 		}
 	}
 
-	private void block(ServerLevel level, LevelChunk chunk, BlockPos pos, @Nullable CompoundTag before) {
-		GlobalPos at = GlobalPos.of(level.dimension(), pos);
-		Side side = new Side(Kind.PLACE, at, at);
+	private void block(MoveList moves, ServerLevel level, LevelChunk chunk, BlockPos pos, @Nullable CompoundTag before) {
+		Side side = moves.sideOf(ItemWatcher.place(level, pos));
+		// The unchanged half may be the only one touching the hopper.
+		BlockPos other = Halves.other(pos, chunk.getBlockState(pos));
+		if (other != null) {
+			cells.put(side, Set.of(GlobalPos.of(level.dimension(), pos), GlobalPos.of(level.dimension(), other)));
+		}
 		if (before != null) BlockCopies.forEachStack(before, count(side, 1));
 		CompoundTag after = BlockCopies.take(chunk, pos);
 		if (after != null) BlockCopies.forEachStack(after, count(side, -1));

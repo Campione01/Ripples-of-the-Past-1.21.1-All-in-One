@@ -1163,7 +1163,7 @@ public final class ItemWatcher {
 		return new Holder(kind, entity.getUUID(), (ServerLevel) entity.level(), entity.blockPosition());
 	}
 
-	private static Holder place(ServerLevel level, BlockPos pos) {
+	static Holder place(ServerLevel level, BlockPos pos) {
 		return new Holder(Kind.PLACE, null, level, pos.immutable());
 	}
 }

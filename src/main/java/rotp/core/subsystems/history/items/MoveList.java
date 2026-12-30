@@ -119,14 +119,12 @@ public final class MoveList {
 	 * change.
 	 */
 	private final Map<Object, Map<ItemForm, Long>> lastChanges = new HashMap<>();
-	/** Stable routes between marks. A different source, destination or hand transfer ends the run at that end. */
-	private record Route(Side holder, ItemForm form) {}
-	private final Map<Route, Integer> outgoing = new HashMap<>();
-	private final Map<Route, Integer> incoming = new HashMap<>();
+	/** Each machine route keeps its count between marks, even when several machines share one chest. */
+	private record Route(Side from, Side to, ItemForm form) {}
+	private final Map<Route, Integer> routes = new HashMap<>();
 
 	private void endRuns() {
-		outgoing.clear();
-		incoming.clear();
+		routes.clear();
 		lastChanges.clear();
 	}
 
@@ -152,8 +150,7 @@ public final class MoveList {
 			endRuns();
 		}
 		if (!ItemWatcher.surviving) {
-			outgoing.clear();
-			incoming.clear();
+			routes.clear();
 		}
 	}
 
@@ -172,8 +169,8 @@ public final class MoveList {
 	}
 
 	public long bytes() {
-		// One route key, index and map entry per end, only for the current runs.
-		return bytes + 96L * (outgoing.size() + incoming.size());
+		// One route key, index and map entry per active run.
+		return bytes + 96L * routes.size();
 	}
 
 	/** A private prefix and the still shared entries, in insertion order even in the tick of the mark. */
@@ -498,10 +495,9 @@ public final class MoveList {
 
 	private void add(Entry entry) {
 		if (entry instanceof Move move && move.how() == How.HOPPER) {
-			Route from = new Route(move.from(), move.form());
-			Route to = new Route(move.to(), move.form());
-			Integer index = outgoing.get(from);
-			if (index != null && index.equals(incoming.get(to))) {
+			Route route = new Route(move.from(), move.to(), move.form());
+			Integer index = routes.get(route);
+			if (index != null) {
 				Move old = (Move) entries.get(index);
 				if (old.from().at().equals(move.from().at()) && old.to().at().equals(move.to().at())) {
 					entries.set(index, new Move(old.from(), old.to(), old.form(), old.count() + move.count(),
@@ -509,10 +505,9 @@ public final class MoveList {
 					return;
 				}
 			}
-			outgoing.put(from, entries.size());
-			incoming.put(to, entries.size());
+			routes.put(route, entries.size());
 		}
-		else if (!outgoing.isEmpty() || !incoming.isEmpty()) {
+		else if (!routes.isEmpty()) {
 			switch (entry) {
 				case Move move -> {
 					endRun(move.from(), move.form());
@@ -537,9 +532,10 @@ public final class MoveList {
 	}
 
 	private void endRun(Side holder, ItemForm form) {
-		Route route = new Route(holder, form);
-		outgoing.remove(route);
-		incoming.remove(route);
+		if (holder.kind() == Kind.PLACE || holder.kind() == Kind.BEING || holder.kind() == Kind.ITEM) {
+			routes.keySet().removeIf(route -> route.form().equals(form)
+					&& (route.from().equals(holder) || route.to().equals(holder)));
+		}
 	}
 
 	Side sideOf(Holder holder) {

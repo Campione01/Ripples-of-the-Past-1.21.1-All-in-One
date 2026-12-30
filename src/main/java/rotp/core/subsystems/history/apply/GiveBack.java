@@ -136,7 +136,7 @@ final class GiveBack {
 
 	void prepareCut(EntityWork.Plan entities, List<BlockWork.Undo> blocks, List<BlockWork.BlockEntityUndo> inventories) {
 		MachineReturns machines = ItemWatcher.surviving && !session.request().survivesRewinds()
-				? new MachineReturns(runtime.server, blocks, inventories, entities) : null;
+				? new MachineReturns(runtime.server, runtime.items.moves, blocks, inventories, entities) : null;
 		cut = runtime.items.moves.prepareCut(session, runtime.wholeWorldSessions(), runtime.server.overworld().getGameTime(),
 				side -> stays(side, entities.leftAlone::contains), runtime.server.registryAccess(), origins, returned, machines);
 	}

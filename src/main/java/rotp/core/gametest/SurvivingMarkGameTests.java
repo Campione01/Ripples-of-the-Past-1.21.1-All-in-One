@@ -23,9 +23,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -412,6 +415,66 @@ public final class SurvivingMarkGameTests {
 						});
 					});
 		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 65, batch = BATCH + "hopper_double_out")
+	public static void aHopperPushesIntoTheLeftHalfAndFillsTheRight(GameTestHelper helper) {
+		doubleChest(helper, false);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 65, batch = BATCH + "hopper_double_under")
+	public static void aHopperUnderTheLeftHalfDrawsFromTheRight(GameTestHelper helper) {
+		doubleChest(helper, true);
+	}
+
+	private static void doubleChest(GameTestHelper helper, boolean draw) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 52));
+		ChunkPos square = new ChunkPos(chunk.x - 1, chunk.z);
+		new GameTestChunkTickets(helper).holdChunk(chunk).holdChunk(square);
+		BlockPos left = WorldHistorySquareGameTests.in(scene, chunk, 0, 6);
+		BlockPos right = left.east();
+		BlockPos machine = draw ? left.below() : left.west();
+		BlockPos across = draw ? machine.west() : machine;
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk, left, right, machine, across));
+		var half = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.NORTH);
+		int flags = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
+		scene.level.setBlock(left, half.setValue(ChestBlock.TYPE, ChestType.LEFT), flags);
+		scene.level.setBlock(right, half.setValue(ChestBlock.TYPE, ChestType.RIGHT), flags);
+		if (draw) scene.level.setBlockAndUpdate(across, Blocks.BARREL.defaultBlockState());
+		scene.level.setBlockAndUpdate(machine, Blocks.HOPPER.defaultBlockState()
+				.setValue(HopperBlock.FACING, draw ? Direction.WEST : Direction.EAST));
+		HopperBlockEntity hopper = (HopperBlockEntity) scene.level.getBlockEntity(machine);
+		hopper.setCooldown(30);
+		((Container) scene.level.getBlockEntity(draw ? right : machine)).setItem(0, new ItemStack(Items.DIAMOND));
+		WholeWorldSession early = scene.open("before_double_chest");
+		helper.runAfterDelay(1, () -> {
+			hopper.setCooldown(0);
+			scene.when(() -> diamonds(scene, draw ? across : right) == 1, 18, "the transfer through the left half", () -> {
+				helper.assertTrue(diamonds(scene, left) == 0 && diamonds(scene, machine) == 0
+						&& diamonds(scene, right) == (draw ? 0 : 1), "the right half alone must change");
+				WholeWorldSession mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_double_chest"), null,
+						new WholeWorldRequest.Square(scene.level.dimension(), square, 0)).surviveRewinds());
+				scene.rewind(early, RewindRequest.EVERYTHING);
+				helper.runAfterDelay(1, () -> {
+					scene.rewound();
+					helper.assertTrue(diamonds(scene, left) == 0 && diamonds(scene, right) == (draw ? 1 : 0)
+							&& diamonds(scene, across) == (draw ? 0 : 1), "the older rewind must undo the transfer");
+					scene.rewind(mark, RewindRequest.EVERYTHING.withoutWhatOthersGot());
+				});
+				helper.runAfterDelay(2, () -> {
+					scene.rewound();
+					helper.assertTrue(diamonds(scene, left) + diamonds(scene, right) == (draw ? 0 : 1)
+							&& diamonds(scene, machine) == 0 && diamonds(scene, across) == (draw ? 1 : 0),
+							"one diamond between both halves, the hopper and its destination");
+					helper.succeed();
+				});
+			});
+		});
+	}
+
+	private static int diamonds(WorldHistoryScene scene, BlockPos pos) {
+		return ((Container) scene.level.getBlockEntity(pos)).countItem(Items.DIAMOND);
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "hopper_cart")
