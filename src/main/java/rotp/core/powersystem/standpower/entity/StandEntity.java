@@ -2141,7 +2141,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			super.playSound(sound, volume, pitch);
 		}
 		else if (!isSilent()) {
-			StandUtil.playSoundToStandHearers(serverLevel, position(), BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
+			StandUtil.playSoundToStandHearers(serverLevel, this, position(), BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
 					getSoundSource(), volume, pitch);
 		}
 	}

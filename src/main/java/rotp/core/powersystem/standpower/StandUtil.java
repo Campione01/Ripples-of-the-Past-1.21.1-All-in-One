@@ -423,7 +423,7 @@ public class StandUtil {
 	public static void broadcastSound(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound, 
 			boolean onlyForStandUsers, StandPower userPower,
 			SoundSource category, float volume, float pitch) {
-		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, pos, sound, category, volume, pitch, onlyForStandUsers);
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, null, pos, sound, category, volume, pitch, onlyForStandUsers);
 		if (event.isCanceled() || event.getSound() == null) return;
 
 		sound = event.getSound();
@@ -452,7 +452,7 @@ public class StandUtil {
 	public static void broadcastSoundWithCondition(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound,
 			boolean onlyForStandUsers, StandPower userPower,
 			SoundSource category, float volume, float pitch, Predicate<ServerPlayer> playerFilter) {
-		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, pos, sound, category, volume, pitch, onlyForStandUsers);
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, null, pos, sound, category, volume, pitch, onlyForStandUsers);
 		if (event.isCanceled() || event.getSound() == null) return;
 		
 		sound = event.getSound();
@@ -476,11 +476,12 @@ public class StandUtil {
 	/**
 	 * A plain positional sound for those who can hear Stands alone, as 1.16's MCUtil.playSound with playerCanHearStands: what
 	 * Level.playSound sends, to the players of the level in its range who can hear Stands. Server side. Posts a
-	 * {@link StandHearersSoundEvent}, which a listener may cancel or change.
+	 * {@link StandHearersSoundEvent}, which a listener may cancel or change; emitter is the entity it names as making the
+	 * sound, null for a sound of a place.
 	 */
-	public static void playSoundToStandHearers(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound, SoundSource source,
-			float volume, float pitch) {
-		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, pos, sound, source, volume, pitch, true);
+	public static void playSoundToStandHearers(ServerLevel level, @Nullable Entity emitter, Vec3 pos, Holder<SoundEvent> sound,
+			SoundSource source, float volume, float pitch) {
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, emitter, pos, sound, source, volume, pitch, true);
 		if (event.isCanceled() || event.getSound() == null) return;
 		ClientboundSoundPacket packet = new ClientboundSoundPacket(event.getSound(), event.getSource(), pos.x, pos.y, pos.z,
 				event.getNewVolume(), event.getNewPitch(), level.getRandom().nextLong());
@@ -492,10 +493,10 @@ public class StandUtil {
 		}
 	}
 
-	private static PlayLevelSoundEvent.AtPosition postPositionSound(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound,
-			SoundSource source, float volume, float pitch, boolean standHearersOnly) {
+	private static PlayLevelSoundEvent.AtPosition postPositionSound(ServerLevel level, @Nullable Entity emitter, Vec3 pos,
+			Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, boolean standHearersOnly) {
 		return standHearersOnly
-				? NeoForge.EVENT_BUS.post(new StandHearersSoundEvent(level, pos, sound, source, volume, pitch))
+				? NeoForge.EVENT_BUS.post(new StandHearersSoundEvent(level, emitter, pos, sound, source, volume, pitch))
 				: EventHooks.onPlaySoundAtPosition(level, pos.x, pos.y, pos.z, sound, source, volume, pitch);
 	}
 
