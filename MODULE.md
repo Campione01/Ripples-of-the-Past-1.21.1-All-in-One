@@ -203,6 +203,7 @@ Pitfalls:
 - `StandEntityRenderer`, `PreFrameEntityAnimCalc`, `AnimationLoader`, `RotpAnimDefinition`: the Stand's body and its clips. `StandWeaponHolds`: a weapon in its hand, and `held_size`, the size of all it holds, for a Stand whose shape `StandEntityModel.heldSize` cannot read.
 - `ModShaders`, `StandSurfaceDraw`, `EntityMaskPostEffect`, `PostFxGl`: shaders and passes of our own.
 - `WornPose` ("api/client/render"): lays a suit, a glove or a disguise on the wearer as drawn. A worn model that calls `setupAnim` in its layer comes apart from a body in a clip. `BodyJoints` beside it: the way to head, trunk, arm or leg for what a layer hangs there.
+- `CosmosVoidShell`, `CosmosWall` ("client/cosmos"): the box a cosmos stands on under a shader pack. `CosmosWall` is that box as a pack may measure it: a dark one opens the pack's exposure until every creature is white. Only for a frame whose own paint is sure to cover it.
 - `SceneDepth`: the scene's depth, copied twice a frame for passes over the finished picture. `OpaqueScene` ("api/client/render"): when blocks and bodies are in the depth and water and glass are not, for an add-on's own copy.
 
 Saved: nothing in the world; see the settings below.
