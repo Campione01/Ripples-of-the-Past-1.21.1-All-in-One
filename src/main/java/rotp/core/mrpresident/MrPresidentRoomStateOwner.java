@@ -12,6 +12,8 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 import rotp.core.api.entity.TargetContacts;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModBlocks;
 import rotp.core.init.ModCriteriaTriggers;
@@ -37,6 +39,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityDimensions;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
@@ -77,6 +80,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	private final Map<UUID, Long> roomWorkRetryAfter = new HashMap<>();
 	private final Set<UUID> retiringCopyRooms = new HashSet<>();
 	private ActiveRoomWork activeRoomWork;
+	private final Map<UUID, PendingExit> pendingExits = new HashMap<>();
 	// a player owner's room (the player's UUID in the turtle's place): who he kidnapped, the ticks until each goes back,
 	// and the key marker he left where he went in (the rotp_mrpresident add-on)
 	private final Map<UUID, Map<UUID, Integer>> kidnappedByOwner = new HashMap<>();
@@ -615,15 +619,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	private boolean returnPlayerFromRecord(ServerPlayer player, RoomRecord record) {
-		ReturnTarget target = besideOwner(player.server, record, player, findReturnTarget(player.server, record));
-		if (target == null) {
-			return false;
-		}
-		if (!teleportEntityToTarget(player, target)) {
-			return false;
-		}
-		markEntityReturned(record, player.getUUID());
-		return true;
+		return returnEntityFromRoom(player.server, record, player);
 	}
 
 	public boolean ejectLockedRoom(MinecraftServer server, UUID turtleUuid) {
@@ -672,7 +668,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		Set<Entity> occupants = collectRoomEntities(server, record, entity -> kind.includes(owner, entity));
 		ReturnTarget target = findReturnTarget(server, record);
-		if (target != null && !chunksReady(target.level(), returnChunks(server, owner, target, occupants))) {
+		if (target != null && !chunksReady(target.level(), returnChunks(target, occupants))) {
 			queueRoomWork(owner, kind);
 			return;
 		}
@@ -713,7 +709,8 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	void tickRoomWork(MinecraftServer server, long tick) {
-		if (activeRoomWork != null && !activeRoomWork.stillQueued()) stopRoomWork();
+		finishExits(server);
+		if (activeRoomWork != null && !activeRoomWork.stillQueued()) stopActiveRoomWork();
 		if (activeRoomWork == null) startNextRoomWork(server, tick);
 		ActiveRoomWork work = activeRoomWork;
 		if (work == null) return;
@@ -738,7 +735,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 						}
 					}
 					setDirty();
-					stopRoomWork();
+					stopActiveRoomWork();
 				}
 			}
 		}
@@ -768,10 +765,16 @@ public class MrPresidentRoomStateOwner extends SavedData {
 
 	private void deferRoomWork(ActiveRoomWork work, long tick) {
 		roomWorkRetryAfter.put(work.owner, tick + ROOM_WORK_WAIT_TICKS);
-		stopRoomWork();
+		stopActiveRoomWork();
 	}
 
 	void stopRoomWork() {
+		pendingExits.values().forEach(exit -> exit.lease().close());
+		pendingExits.clear();
+		stopActiveRoomWork();
+	}
+
+	private void stopActiveRoomWork() {
 		if (activeRoomWork != null) {
 			activeRoomWork.close();
 			activeRoomWork = null;
@@ -835,7 +838,34 @@ public class MrPresidentRoomStateOwner extends SavedData {
 	}
 
 	private boolean returnEntityFromRoom(MinecraftServer server, RoomRecord record, Entity entity) {
-		return returnEntityFromRoom(server, record, entity, findReturnTarget(server, record));
+		ReturnTarget target = findReturnTarget(server, record);
+		// An individual exit, unlike Empty Room, has no room job holding the outside open.
+		if (target != null && entity instanceof LivingEntity) {
+			AABB box = exitSize(entity).makeBoundingBox(target.x(), target.y(), target.z());
+			if (!FinishedChunks.areReadyForCollision(target.level(), BlockPos.containing(box.minX, box.minY, box.minZ),
+					BlockPos.containing(box.maxX, box.maxY, box.maxZ))) {
+				pendingExits.computeIfAbsent(entity.getUUID(), id -> new PendingExit(record.turtleUuid(), record.roomId(),
+						target, new RoomChunkLease(target.level(), returnChunks(target, List.of(entity)))));
+				return true;
+			}
+		}
+		return returnEntityFromRoom(server, record, entity, target);
+	}
+
+	private record PendingExit(UUID owner, UUID room, ReturnTarget target, RoomChunkLease lease) {}
+
+	private void finishExits(MinecraftServer server) {
+		for (UUID id : List.copyOf(pendingExits.keySet())) {
+			PendingExit exit = pendingExits.get(id);
+			RoomRecord room = roomsByTurtle.get(exit.owner());
+			Entity body = findLiveEntity(server, id);
+			boolean inside = room != null && room.roomId().equals(exit.room()) && body != null && isInRoom(server, exit.owner(), body);
+			if (inside && !exit.lease().ready()) continue;
+			pendingExits.remove(id);
+			try (RoomChunkLease lease = exit.lease()) {
+				if (inside) returnEntityFromRoom(server, room, body, exit.target());
+			}
+		}
 	}
 
 	private boolean returnEntityFromRoom(MinecraftServer server, RoomRecord record, Entity entity, ReturnTarget base) {
@@ -847,51 +877,55 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return true;
 	}
 
-	/**
-	 * Out of a player's room next to him, not inside him: the nearest free spot he could stand on, his own only when there is
-	 * none. A turtle's guests come out on its shell, as the 1.16 rooms did.
-	 */
+	/** Keep a clear shell landing. A player's guests prefer a spot beside him to sharing the only dry floor. */
 	private static ReturnTarget besideOwner(MinecraftServer server, RoomRecord record, Entity entity, ReturnTarget target) {
-		if (target == null || entity.getUUID().equals(record.turtleUuid())
-				|| !(findLiveTurtle(server, record.turtleUuid()) instanceof Player owner) || owner.level() != target.level()) {
-			return target;
+		if (target == null || !(entity instanceof LivingEntity)) return target;
+		Entity owner = findLiveTurtle(server, record.turtleUuid());
+		Vec3 center = new Vec3(target.x(), target.y(), target.z());
+		if (owner instanceof CocoJumboTurtleEntity) {
+			AABB box = exitSize(entity).makeBoundingBox(center);
+			if (StandingPlaces.withinBounds(target.level(), box, center.y) && target.level().noBlockCollision(entity, box)) {
+				return target;
+			}
 		}
-		Vec3 spot = freeStandingSpotNear(target.level(), entity, new Vec3(target.x(), target.y(), target.z()), owner);
+		Entity avoid = owner instanceof Player && owner != entity && owner.level() == target.level() ? owner : null;
+		Vec3 spot = freeStandingSpotNear(target.level(), entity, center, avoid);
+		if (spot == null) return spawnTarget(server, entity);
 		return new ReturnTarget(target.level(), target.levelId(), spot.x, spot.y, spot.z);
+	}
+
+	private static ReturnTarget spawnTarget(MinecraftServer server, Entity entity) {
+		ServerLevel level = server.overworld();
+		Vec3 spot = freeStandingSpotNear(level, entity, Vec3.atBottomCenterOf(level.getSharedSpawnPos()), null);
+		return spot == null ? null : new ReturnTarget(level, level.dimension().location().toString(), spot.x, spot.y, spot.z);
 	}
 
 	private static final int FREE_SPOT_RADIUS = 3;
 
-	/** The nearest block cell around the center where the entity fits, stands on something and meets nobody. */
+	private static EntityDimensions exitSize(Entity entity) {
+		return entity.getDimensions(entity instanceof Player ? Pose.STANDING : entity.getPose());
+	}
+
+	/** Prefer an unoccupied floor, then share a dry place. Null means even the old exit would put the body in a wall. */
+	@javax.annotation.Nullable
 	public static Vec3 freeStandingSpotNear(ServerLevel level, Entity entity, Vec3 center, @javax.annotation.Nullable Entity avoid) {
-		BlockPos origin = BlockPos.containing(center);
-		EntityDimensions size = entity.getDimensions(entity.getPose());
-		List<BlockPos> cells = new ArrayList<>();
-		for (int dy : new int[] { 0, 1, -1 }) {
-			for (int dx = -FREE_SPOT_RADIUS; dx <= FREE_SPOT_RADIUS; dx++) {
-				for (int dz = -FREE_SPOT_RADIUS; dz <= FREE_SPOT_RADIUS; dz++) {
-					if (dx != 0 || dz != 0) {
-						cells.add(origin.offset(dx, dy, dz));
-					}
-				}
-			}
+		EntityDimensions size = exitSize(entity);
+		if (avoid != null) {
+			Vec3 beside = StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS, 1, 1, feet -> {
+				AABB box = size.makeBoundingBox(feet);
+				return !avoid.getBoundingBox().intersects(box) && level.getEntities(entity, box,
+						other -> other instanceof LivingEntity && other.isAlive() && !other.isSpectator()).isEmpty();
+			});
+			if (beside != null) return beside;
 		}
-		cells.sort(java.util.Comparator.comparingDouble((BlockPos cell) -> {
-			double dx = cell.getX() + 0.5 - center.x;
-			double dz = cell.getZ() + 0.5 - center.z;
-			return dx * dx + dz * dz;
-		}).thenComparingInt(cell -> Math.abs(cell.getY() - origin.getY())));
-		for (BlockPos cell : cells) {
-			Vec3 feet = new Vec3(cell.getX() + 0.5, cell.getY(), cell.getZ() + 0.5);
-			AABB box = size.makeBoundingBox(feet);
-			BlockPos below = cell.below();
-			if (level.noCollision(entity, box) && !level.getBlockState(below).getCollisionShape(level, below).isEmpty()
-					&& (avoid == null || !avoid.getBoundingBox().intersects(box))
-					&& level.getEntities(entity, box, other -> other instanceof LivingEntity && other.isAlive() && !other.isSpectator()).isEmpty()) {
-				return feet;
-			}
-		}
-		return center;
+		Vec3 spot = StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS, FREE_SPOT_RADIUS, FREE_SPOT_RADIUS);
+		if (spot != null) return spot;
+		AABB box = size.makeBoundingBox(center);
+		if (StandingPlaces.withinBounds(level, box, center.y) && level.noBlockCollision(entity, box)) return center;
+		// A wall can fill the entire entrance. Look above and below it before using the room's spawn fallback.
+		int y = Mth.floor(center.y);
+		return StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS,
+				Math.max(0, y - level.getMinBuildHeight()), Math.max(0, StandingPlaces.ceiling(level, center.y) - y));
 	}
 
 	private void markEntityReturned(RoomRecord record, UUID entityUuid) {
@@ -932,16 +966,14 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		return chunks;
 	}
 
-	private static List<ChunkPos> returnChunks(MinecraftServer server, UUID owner, ReturnTarget target, Iterable<Entity> entities) {
-		if (findLiveTurtle(server, owner) instanceof Player) {
-			// Include the candidate cells beside the owner and the collision query's boundary.
-			double halfWidth = 0;
-			for (Entity entity : entities) halfWidth = Math.max(halfWidth, entity.getBbWidth() / 2.0D);
-			BlockPos at = BlockPos.containing(target.x(), target.y(), target.z());
-			int radius = FREE_SPOT_RADIUS + Mth.ceil(halfWidth) + 1;
-			return chunkRange(at.getX() - radius, at.getZ() - radius, at.getX() + radius, at.getZ() + radius);
+	private static List<ChunkPos> returnChunks(ReturnTarget target, Iterable<Entity> entities) {
+		double halfWidth = 0;
+		for (Entity entity : entities) {
+			if (entity instanceof LivingEntity) halfWidth = Math.max(halfWidth, exitSize(entity).width() / 2.0D);
 		}
-		return List.of(new ChunkPos(BlockPos.containing(target.x(), target.y(), target.z())));
+		BlockPos at = BlockPos.containing(target.x(), target.y(), target.z());
+		int radius = halfWidth == 0 ? 0 : FREE_SPOT_RADIUS + Mth.ceil(halfWidth) + 1;
+		return chunkRange(at.getX() - radius, at.getZ() - radius, at.getX() + radius, at.getZ() + radius);
 	}
 
 	private static boolean chunksReady(ServerLevel level, List<ChunkPos> chunks) {
@@ -1056,7 +1088,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 				returning = new ArrayList<>(collectRoomEntities(server, room, entity -> kind.includes(owner, entity)));
 				target = findReturnTarget(server, room);
 				if (target != null && !returning.isEmpty()) {
-					returnLease = new RoomChunkLease(target.level(), returnChunks(server, owner, target, returning));
+					returnLease = new RoomChunkLease(target.level(), returnChunks(target, returning));
 				}
 			}
 			if (returnLease != null && !returnLease.ready()) return WorkStep.WAITING;

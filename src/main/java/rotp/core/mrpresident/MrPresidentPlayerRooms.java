@@ -84,7 +84,8 @@ public final class MrPresidentPlayerRooms {
 			// a room nobody records: the world's spawn, as the add-on fell back to
 			ServerLevel overworld = player.server.overworld();
 			BlockPos spawn = overworld.getSharedSpawnPos();
-			left = player.teleportTo(overworld, spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, java.util.Set.of(),
+			Vec3 exit = MrPresidentRoomStateOwner.freeStandingSpotNear(overworld, player, Vec3.atBottomCenterOf(spawn), null);
+			left = exit != null && player.teleportTo(overworld, exit.x, exit.y, exit.z, java.util.Set.of(),
 					player.getYRot(), player.getXRot());
 		}
 		return left;
