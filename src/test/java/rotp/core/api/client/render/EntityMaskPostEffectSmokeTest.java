@@ -500,7 +500,7 @@ public final class EntityMaskPostEffectSmokeTest {
 				"a far body gets the outline's passes, or a near one all the reads along rays");
 		check(source.contains("shader.setSampler(\"uNearestTex\",context.outlineTexture()!=0?context.outlineTexture()"
 						+ ":mask.getColorTextureId());")
-						&& source.contains("OUTLINE_FIELD.release();maskTargetWidth=-1;"),
+						&& source.contains("ROUGH_OUTLINE_FIELD.release();OUTLINE_FIELD.release();maskTargetWidth=-1;"),
 				"the composite does not get the outline, or its textures outlive the other targets");
 		String shaders = compact(read(root.resolve("src/main/java/rotp/core/client/shader/ModShaders.java")));
 		check(shaders.contains("loadPrivateTargetCoreShader(event,JojoMod.resLoc(\"mask_outline\"),"

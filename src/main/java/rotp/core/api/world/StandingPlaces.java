@@ -30,7 +30,7 @@ public final class StandingPlaces {
 
 	/** Server side. Upper bound in blocks for the top of a body starting at startY, including starts above a roof. */
 	public static int ceiling(Level level, double startY) {
-		int roof = level.getMinBuildHeight() + level.getLogicalHeight();
+		int roof = level.getMinBuildHeight() + level.dimensionType().logicalHeight();
 		return startY < roof ? roof : level.getMaxBuildHeight();
 	}
 

@@ -28,7 +28,7 @@ public final class StandingPlacesGameTests {
 		var level = scene.level;
 		var small = EntityDimensions.scalable(0.6F, 1.8F);
 		var large = small.scale(2.0F);
-		BlockPos cell = scene.at(2, 2, 2);
+		BlockPos cell = scene.at(3, 2, 3);   // the template's own barriers reach to 2
 		Vec3 feet = Vec3.atBottomCenterOf(cell);
 		scene.floor(2);
 		for (var size : List.of(small, large)) {
