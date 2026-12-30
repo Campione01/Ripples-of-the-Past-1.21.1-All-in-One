@@ -28,6 +28,7 @@ import net.neoforged.neoforge.event.level.ExplosionEvent;
 import rotp.core.api.creature.LifeformCopies;
 import rotp.core.core.JojoMod;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner;
+import rotp.core.subsystems.history.items.ItemWatcher;
 
 /** A copy can expire while its chunk is unloaded. Its source is returned when the entity next loads. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
@@ -40,19 +41,23 @@ public final class LifeformCopyReturns extends SavedData {
 		return level.getServer().overworld().getDataStorage().computeIfAbsent(FACTORY, FILE);
 	}
 
-	static void restore(ServerLevel level, UUID id, @Nullable Entity target, ItemStack source) {
+	static void restore(ServerLevel level, UUID id, @Nullable Entity target, ItemStack source, Entity maker) {
 		if (source.isEmpty()) return;
-		if (target != null && release(target, source)) return;
+		if (target != null && release(target, source, maker)) return;
 		LifeformCopyReturns data = get(level);
-		if (data.pending.putIfAbsent(id, source.copy()) == null) data.setDirty();
+		if (data.pending.putIfAbsent(id, source.copy()) == null) {
+			ItemWatcher.awaitingReturn(maker, id, source);
+			data.setDirty();
+		}
 		if (target instanceof Mob mob) mob.setNoAi(true);
 	}
 
-	private static boolean release(Entity target, ItemStack source) {
+	private static boolean release(Entity target, ItemStack source, Entity from) {
 		if (!(target.level() instanceof ServerLevel level)) return false;
 		ItemEntity item = new ItemEntity(level, target.getX(), target.getY(), target.getZ(), source.copy());
 		item.setDefaultPickUpDelay();
 		if (!level.addFreshEntity(item)) return false;
+		ItemWatcher.returned(item, from);
 		Entity body = target instanceof GETransformationEntity transformation ? transformation.getTransformationTarget() : target;
 		if (body instanceof Mob mob) {
 			MrPresidentRoomStateOwner.get(level.getServer()).retireLifeformCopyRoom(level.getServer(), mob.getUUID());
@@ -65,7 +70,7 @@ public final class LifeformCopyReturns extends SavedData {
 
 	private boolean releasePending(Entity entity) {
 		ItemStack item = pending.get(entity.getUUID());
-		if (item == null || !release(entity, item)) return false;
+		if (item == null || !release(entity, item, entity)) return false;
 		pending.remove(entity.getUUID());
 		setDirty();
 		return true;

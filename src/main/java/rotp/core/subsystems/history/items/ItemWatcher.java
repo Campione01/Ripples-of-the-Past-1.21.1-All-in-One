@@ -33,10 +33,14 @@ import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.mixin.history.CompoundContainerHistoryAccessor;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.entity_playerwrapper.ServerPlayerLivingWrapper;
+import rotp.core.subsystems.history.copy.BlockCopies;
+import rotp.core.subsystems.history.copy.EntityCopies;
 import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.image.EntityImages;
 import rotp.core.subsystems.history.image.LooseStacks;
+import rotp.core.subsystems.history.image.StackForms;
 import rotp.core.subsystems.history.items.Difference.Became;
 import rotp.core.subsystems.history.items.MoveList.How;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
@@ -51,6 +55,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.animal.Fox;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -263,6 +268,7 @@ public final class ItemWatcher {
 	private final Map<List<ItemStack>, Map<ItemForm, Long>> alreadyMoved = new IdentityHashMap<>();
 	/** Like watching, refreshed only when sessions change. The machine hooks need this before looking at a slot. */
 	public static volatile boolean surviving;
+	private static volatile boolean notingOrigins;
 	private final Map<UUID, Bag> bags = new HashMap<>();
 	private final Map<UUID, Thing> things = new HashMap<>();
 	private final List<OpenMenu> menus = new ArrayList<>();
@@ -288,6 +294,7 @@ public final class ItemWatcher {
 	public static void resetFlags() {
 		watching = false;
 		surviving = false;
+		notingOrigins = false;
 	}
 
 	// ---- who needs it
@@ -306,7 +313,7 @@ public final class ItemWatcher {
 	/** Told whenever a whole-world session is opened, marked or closed. */
 	public void keepMovesFor(Collection<WholeWorldSessionImpl> sessions) {
 		surviving = sessions.stream().anyMatch(mark -> mark.request().survivesRewinds());
-		moves.keepFor(sessions);
+		notingOrigins = moves.keepFor(sessions);
 		refresh();
 	}
 
@@ -495,8 +502,34 @@ public final class ItemWatcher {
 	}
 
 	/** @param before what it was until the player took from it; one that is followed is known better than that */
-	void pickedUp(ItemEntity item, ItemStack before) {
+	void pickedUp(Entity item, ItemStack before) {
 		things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, before));
+	}
+
+	/** A take outside the player's usual pickup event. Pass the original stack for a hand that emptied it
+	 * or for a direct transfer with no take packet. */
+	public static void took(LivingEntity taker, Entity loose, int amount, @Nullable ItemStack original) {
+		if (!notingOrigins || !(loose.level() instanceof ServerLevel level)) return;
+		// The player's event and Stand.touch already supplied the stack before LivingEntity.take.
+		if (original == null && loose instanceof ItemEntity && (taker instanceof ServerPlayer || taker instanceof StandEntity)) return;
+		ItemWatcher watcher = origins(level.getServer());
+		if (watcher == null) return;
+		ItemStack stack = original != null ? original : HeldItems.itself(loose);
+		if (stack == null) return;
+		if (taker instanceof StandEntity || taker instanceof ServerPlayer && !(loose instanceof ItemEntity)) {
+			// The user's bag includes both hands of the Stand. The next comparison sees the gain.
+			watcher.pickedUp(loose, stack.copy());
+			return;
+		}
+		// A fox takes one and reports what is left after moving it to its mouth.
+		ItemStack taken = taker instanceof Fox && amount == 0 ? taker.getMainHandItem() : stack.copyWithCount(amount);
+		Holder from = holderOf(loose);
+		Holder to = holderOf(taker);
+		ItemForm.forEach(taken, level.registryAccess(), (form, count) -> {
+			watcher.moves.born(from, to, form, count, How.TRANSFER);
+			watcher.observed(from, form, -count);
+			if (!(taker instanceof ServerPlayer)) watcher.observed(to, form, count);
+		});
 	}
 
 	/** One result per take, even when a quick move repeats the recipe. The grid still holds the ingredients. */
@@ -513,13 +546,27 @@ public final class ItemWatcher {
 		}
 	}
 
+	@Nullable
+	private static Entity userOf(@Nullable Entity by) {
+		if (by instanceof ServerPlayerLivingWrapper wrapper && wrapper.getEntity() instanceof StandEntity stand) {
+			return stand.getUser();
+		}
+		return by instanceof StandEntity stand ? stand.getUser() : by;
+	}
+
+	@Nullable
+	private static UUID userId(ServerPlayer player) {
+		Entity user = userOf(player);
+		return user != null ? user.getUUID() : null;
+	}
+
 	void used(ServerPlayer player, Entity being) {
-		reach(holderOf(being), player.getUUID(), () -> HeldItems.of(being), null);
+		reach(holderOf(being), userId(player), () -> HeldItems.of(being), null);
 	}
 
 	void used(ServerPlayer player, ServerLevel level, BlockPos pos) {
 		Holder place = place(level, pos);
-		reach(place, player.getUUID(), () -> HeldItems.of(level, place.pos()), level.getBlockState(pos));
+		reach(place, userId(player), () -> HeldItems.of(level, place.pos()), level.getBlockState(pos));
 	}
 
 	private void reach(Holder holder, @Nullable UUID by, Supplier<List<ItemStack>> contents,
@@ -533,7 +580,7 @@ public final class ItemWatcher {
 
 	/** @param by the player, or their Stand */
 	void placed(@Nullable Entity by, ServerLevel level, BlockPos pos) {
-		Entity user = by instanceof StandEntity stand ? stand.getUser() : by;
+		Entity user = userOf(by);
 		if (user instanceof ServerPlayer player) {
 			Holder place = place(level, pos);
 			BlockState state = level.getBlockState(pos);
@@ -599,17 +646,90 @@ public final class ItemWatcher {
 		menus.removeIf(open -> open.player.equals(player));
 	}
 
-	/** A mark taken during the return sees the source in the shell. Earlier marks see the old stack or its maker. */
+	@Nullable
+	private static ItemWatcher origins(MinecraftServer server) {
+		HistoryRuntime runtime = watching ? HistoryRuntime.of(server) : null;
+		return runtime != null && runtime.items.moves.notesOrigins() ? runtime.items : null;
+	}
+
+	/** The maker's record holds the material until the return, even when the material was a loose stack. */
+	public static void givenLife(LivingEntity maker, @Nullable Entity holder, @Nullable BlockPos pos, ItemStack material) {
+		ItemWatcher watcher = origins(maker.getServer());
+		if (watcher == null || holder == maker || holder == null && pos == null) return;
+		Holder to = holderOf(maker);
+		Holder from = holder != null ? holderOf(holder) : place(to.level(), pos);
+		ItemForm.forEach(material, maker.registryAccess(), (form, count) -> {
+			watcher.moves.born(from, to, form, count, How.TRANSFER);
+			watcher.observed(from, form, -count);
+		});
+	}
+
+	/** A loose projectile already saves its own item. A boat saves only the cargo. */
+	public static void lifeformEntity(Entity before, Entity after, ItemStack own, CompoundTag saved) {
+		ItemWatcher watcher = origins(before.getServer());
+		if (watcher == null) return;
+		Holder from = holderOf(before);
+		Holder to = holderOf(after);
+		Map<ItemForm, Long> inventory = new HashMap<>();
+		EntityCopies.forEachStackAnywhere(saved, (stack, size) -> StackForms.forEach(stack, size, before.registryAccess(),
+				(form, count) -> HeldItems.add(inventory, form, count)));
+		if (!saved.contains("HasBeenShot") || inventory.isEmpty()) {
+			ItemForm.forEach(own, before.registryAccess(), (form, count) -> HeldItems.add(inventory, form, count));
+		}
+		inventory.forEach((form, count) -> {
+			watcher.moves.born(from, to, form, count, How.TRANSFER);
+			if (!(before instanceof LivingEntity)) watcher.observed(from, form, -count);
+		});
+	}
+
+	/** Only the block itself is placed. Without room even that goes through the shell as a drop. */
+	public static void lifeformBlock(ServerLevel level, BlockPos pos, BlockState block, @Nullable CompoundTag contents,
+			UUID maker, boolean returned, @Nullable Entity dropping) {
+		ItemWatcher watcher = origins(level.getServer());
+		if (watcher == null) return;
+		Holder place = place(level, pos);
+		Entity user = level.getEntity(maker);
+		Holder owner = user != null ? holderOf(user) : new Holder(Kind.PLAYER, maker, level, pos);
+		Holder from = returned ? owner : place;
+		Holder to = dropping != null ? holderOf(dropping) : returned ? place : owner;
+		ItemForm.forEach(new ItemStack(block.getBlock()), level.registryAccess(),
+				(form, count) -> watcher.moves.born(from, to, form, count, dropping == null ? How.SET : How.TRANSFER));
+		if (contents != null) {
+			Map<ItemForm, Long> inventory = new HashMap<>();
+			BlockCopies.forEachStack(contents, (stack, size) -> StackForms.forEach(stack, size, level.registryAccess(),
+					(form, count) -> HeldItems.add(inventory, form, count)));
+			inventory.forEach((form, count) -> {
+				watcher.moves.born(from, to, form, count, How.TRANSFER);
+				if (dropping == null) watcher.observed(place, form, returned ? count : -count);
+			});
+		}
+	}
+
+	/** A copy out of memory keeps its material under its own id until it next joins. */
+	public static void awaitingReturn(Entity maker, UUID copy, ItemStack source) {
+		ItemWatcher watcher = origins(maker.getServer());
+		if (watcher == null) return;
+		Holder from = holderOf(maker);
+		Holder to = new Holder(Kind.BEING, copy, from.level(), from.pos());
+		ItemForm.forEach(source, maker.registryAccess(), (form, count) ->
+				watcher.moves.born(from, to, form, count, How.TRANSFER));
+	}
+
+	/** During reversal the shell holds what the maker's record held until then. */
 	public static void returning(Entity shell, @Nullable LivingEntity maker, ItemStack source, @Nullable CompoundTag saved) {
-		HistoryRuntime runtime = watching ? HistoryRuntime.of(shell.getServer()) : null;
-		if (runtime == null || !runtime.items.moves.notesOrigins()) return;
+		ItemWatcher watcher = origins(shell.getServer());
+		if (watcher == null) return;
 		Holder to = holderOf(shell);
 		Holder from;
 		if (saved != null) {
 			UUID id = EntityImages.uuidOf(saved);
-			if (id == null || EntityType.by(saved).orElse(null) != EntityType.ITEM) return;
+			if (EntityType.by(saved).orElse(null) != EntityType.ITEM) {
+				if (maker != null) lifeformEntity(maker, shell, source, saved);
+				return;
+			}
+			if (maker == null && id == null) return;
 			// The same loose stack comes back under its own id. Its picture shows only one item.
-			from = new Holder(Kind.ITEM, id, to.level(), to.pos());
+			from = maker != null ? holderOf(maker) : new Holder(Kind.ITEM, id, to.level(), to.pos());
 			source = ItemStack.parseOptional(shell.registryAccess(), saved.getCompound("Item"));
 		}
 		else {
@@ -617,14 +737,13 @@ public final class ItemWatcher {
 			from = holderOf(maker);
 		}
 		ItemForm.forEach(source, shell.registryAccess(), (form, count) ->
-				runtime.items.moves.born(from, to, form, count, How.TRANSFER));
+				watcher.moves.born(from, to, form, count, How.TRANSFER));
 	}
 
 	/** Start with the returned stack already there, even if somebody picks it up in this tick. */
 	public static void returned(ItemEntity item, @Nullable Entity from) {
-		HistoryRuntime runtime = watching ? HistoryRuntime.of(item.getServer()) : null;
-		if (runtime == null || !runtime.items.moves.notesOrigins()) return;
-		ItemWatcher watcher = runtime.items;
+		ItemWatcher watcher = origins(item.getServer());
+		if (watcher == null) return;
 		if (from == null) {
 			watcher.things.put(item.getUUID(), new Thing(item, item.getItem().copy()));
 		}
@@ -967,7 +1086,7 @@ public final class ItemWatcher {
 		Holder holder = party.holder();
 		Holder place = place(holder.level(), holder.pos());
 		if (party.thing() != null) {
-			Holder source = party.thing().cameJustNow ? sourceOf(party) : null;
+			Holder source = party.thing().cameJustNow && party.thing().bornOf == null ? sourceOf(party) : null;
 			if (source != null) {
 				book(party, source, null);
 			}
@@ -1089,7 +1208,7 @@ public final class ItemWatcher {
 	 */
 	@Nullable
 	private Holder usedOn(ServerPlayer player) {
-		UUID uuid = player.getUUID();
+		UUID uuid = userId(player);
 		for (Placed one : placed) {
 			if (one.by().equals(uuid)) {
 				return one.place();

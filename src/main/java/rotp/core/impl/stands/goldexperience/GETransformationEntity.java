@@ -95,6 +95,8 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
     @Nullable private UUID hostId;
     @Nullable private UUID hostEffectOwner;
     @Nullable private UUID restoreOwnerId;
+    // A return from a living creature still posts its placement event as the shell.
+    @Nullable private UUID blockMaker;
     @Nullable private Vec3 hostFollowOffset;
     private boolean sourceRestored;
     private boolean keepReturnDropOutOfFire;
@@ -499,9 +501,13 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             if (owner != null) {
                 restoreOwnerId = owner.getUUID();
             }
-            if (!isTurningBack()) ItemWatcher.returning(this, owner, sourceItem, sourceEntityNbt);
+            if (!isTurningBack()) returning(owner);
             beginTurningBack();
         }
+    }
+
+    private void returning(@Nullable LivingEntity owner) {
+        ItemWatcher.returning(this, owner, sourceEntityNbt == null ? sourceItem : sourceEntityItemView, sourceEntityNbt);
     }
 
     public static void turnEntityBack(net.minecraft.world.entity.Entity entity, @Nullable LivingEntity owner) {
@@ -549,12 +555,13 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                 }
                 if (sourceBlock != null) {
                     reverse.withSourceBlock(rotateDirectionalBlockToward(sourceBlock, entity), sourceBlockEntityNbt);
+                    if (owner != null) reverse.blockMaker = owner.getUUID();
                 }
                 copyStatus(entity, reverse);
                 reverse.moveTo(entity.getX(), entity.getY(), entity.getZ(), entity.getYRot(), entity.getXRot());
                 reverse.beginTurningBack();
                 if (entity.level().addFreshEntity(reverse)) {
-                    ItemWatcher.returning(reverse, owner, reverse.sourceItem, reverse.sourceEntityNbt);
+                    reverse.returning(owner);
                     AreaHistory.turnedInto(entity, reverse);
                     dropRevertedEntityContents(entity);
                     entity.discard();
@@ -627,7 +634,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         if (sourceRestored) {
             return;
         }
-        if (sourceEntityNbt != null && restoreSourceEntity(this, sourceEntityNbt)) {
+        if (sourceEntityNbt != null && restoreSourceEntity(this, sourceEntityNbt, this)) {
             sourceRestored = true;
         }
         else if (!sourceItem.isEmpty()) {
@@ -635,7 +642,8 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             sourceRestored = true;
         }
         else if (sourceBlock != null) {
-            restoreSourceBlock(getRestoreEventEntity(), level(), blockPosition(), sourceBlock, sourceBlockEntityNbt);
+            restoreSourceBlock(getRestoreEventEntity(), this, sourceBlock, sourceBlockEntityNbt,
+                    blockMaker != null ? blockMaker : restoreOwnerId);
             sourceRestored = true;
         }
     }
@@ -654,13 +662,14 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             @Nullable BlockState sourceBlock, @Nullable CompoundTag sourceBlockEntityNbt,
             @Nullable CompoundTag sourceEntityNbt, boolean keepDropOutOfFire) {
         if (sourceEntityNbt != null) {
-            restoreSourceEntity(entity, sourceEntityNbt);
+            restoreSourceEntity(entity, sourceEntityNbt, owner);
         }
         else if (!sourceItem.isEmpty()) {
             dropSourceItem(entity, sourceItem, keepDropOutOfFire, owner);
         }
         else if (sourceBlock != null) {
-            restoreSourceBlock(owner != null ? owner : entity, entity.level(), entity.blockPosition(), sourceBlock, sourceBlockEntityNbt);
+            restoreSourceBlock(owner != null ? owner : entity, entity, sourceBlock,
+                    sourceBlockEntityNbt, owner != null ? owner.getUUID() : null);
         }
     }
 
@@ -701,7 +710,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         }
     }
 
-    private static boolean restoreSourceEntity(Entity currentEntity, CompoundTag sourceEntityNbt) {
+    private static boolean restoreSourceEntity(Entity currentEntity, CompoundTag sourceEntityNbt, @Nullable Entity from) {
         Entity sourceEntity = EntityType.create(sourceEntityNbt, currentEntity.level()).orElse(null);
         if (sourceEntity == null) {
             return false;
@@ -716,7 +725,11 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
             return false;
         }
         if (sourceEntity instanceof ItemEntity item) {
-            ItemWatcher.returned(item, currentEntity instanceof GETransformationEntity ? currentEntity : null);
+            ItemWatcher.returned(item, from);
+        }
+        else if (from != null) {
+            ItemWatcher.lifeformEntity(from, sourceEntity, GoldExperienceCreateLifeformAbility.sourceEntityItemView(sourceEntity),
+                    sourceEntityNbt);
         }
         AreaHistory.turnedInto(currentEntity, sourceEntity);
         return true;
@@ -759,23 +772,28 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         return state;
     }
 
-    private static void restoreSourceBlock(@Nullable Entity eventEntity, Level level, BlockPos blockPos, BlockState sourceBlock,
-            @Nullable CompoundTag sourceBlockEntityNbt) {
+    private static void restoreSourceBlock(Entity eventEntity, Entity shell, BlockState sourceBlock,
+            @Nullable CompoundTag sourceBlockEntityNbt, @Nullable UUID maker) {
+        Level level = shell.level();
+        BlockPos blockPos = shell.blockPosition();
         sourceBlock = Block.updateFromNeighbourShapes(sourceBlock, level, blockPos);
         BlockState currentState = level.getBlockState(blockPos);
         if ((currentState.isAir() || currentState.canBeReplaced()) && sourceBlock.canSurvive(level, blockPos)) {
             if (!EventHooks.onBlockPlace(eventEntity, BlockSnapshot.create(level.dimension(), level, blockPos), Direction.UP)) {
-                if (eventEntity != null && eventEntity.isOnFire()) {
+                if (shell.isOnFire()) {
                     sourceBlock.onCaughtFire(level, blockPos, Direction.UP,
                             eventEntity instanceof LivingEntity living ? living : null);
                 }
                 else {
-                    level.setBlock(blockPos, sourceBlock, Block.UPDATE_ALL);
+                    boolean placed = level.setBlock(blockPos, sourceBlock, Block.UPDATE_ALL);
                     if (sourceBlockEntityNbt != null) {
                         BlockEntity blockEntity = BlockEntity.loadStatic(blockPos, sourceBlock, sourceBlockEntityNbt, level.registryAccess());
                         if (blockEntity != null) {
                             level.setBlockEntity(blockEntity);
                         }
+                    }
+                    if (placed && maker != null && level instanceof ServerLevel serverLevel) {
+                        ItemWatcher.lifeformBlock(serverLevel, blockPos, sourceBlock, sourceBlockEntityNbt, maker, true, null);
                     }
                 }
             }
@@ -787,6 +805,9 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
                 : null;
         if (!(sourceBlock.getBlock() instanceof BaseFireBlock)) {
             level.levelEvent(2001, blockPos, Block.getId(sourceBlock));
+        }
+        if (maker != null && level instanceof ServerLevel serverLevel) {
+            ItemWatcher.lifeformBlock(serverLevel, blockPos, sourceBlock, sourceBlockEntityNbt, maker, true, shell);
         }
         Block.dropResources(sourceBlock, level, blockPos, sourceBlockEntity);
         if (sourceBlockEntity instanceof Container container) {
@@ -1014,6 +1035,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         if (restoreOwnerId != null) {
             nbt.putUUID("GERestoreOwner", restoreOwnerId);
         }
+        if (blockMaker != null) nbt.putUUID("GEBlockMaker", blockMaker);
         if (transformationTarget != null && !targetSpawned) {
             CompoundTag targetTag = writeTransformationTargetNbt();
             if (targetTag != null) nbt.put(TARGET, targetTag);
@@ -1061,6 +1083,7 @@ public class GETransformationEntity extends Entity implements IEntityWithComplex
         hostFollowOffset = hostId != null && nbt.contains("GEHostOffsetY", Tag.TAG_DOUBLE)
                 ? new Vec3(0.0D, nbt.getDouble("GEHostOffsetY"), 0.0D) : null;
         restoreOwnerId = nbt.hasUUID("GERestoreOwner") ? nbt.getUUID("GERestoreOwner") : null;
+        blockMaker = nbt.hasUUID("GEBlockMaker") ? nbt.getUUID("GEBlockMaker") : null;
         if (nbt.contains(TARGET, Tag.TAG_COMPOUND)) {
             transformationTarget = EntityType.create(nbt.getCompound(TARGET), level()).orElse(null);
         }

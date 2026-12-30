@@ -643,7 +643,7 @@ public final class AreaOwnersGameTests {
 					.getEffectsOfType(ModStandAbilities.EFFECT_GE_CREATED_LIFEFORM.get()).toList();
 		}
 
-		private void press(String ability, FriendlyByteBuf input) {
+		void press(String ability, FriendlyByteBuf input) {
 			try {
 				StandPower.get(player()).getAbility(ability).onClick(scene.level, player(), input);
 			}
@@ -657,10 +657,15 @@ public final class AreaOwnersGameTests {
 		 * @return who begins to form at that place
 		 */
 		UUID giveLife(ActionTarget source, BlockPos at) {
+			return giveLife(source, at, null);
+		}
+
+		UUID giveLife(ActionTarget source, BlockPos at, UUID tracker) {
 			int before = work().size();
 			LivingComponentAction.getComponent(player()).entityAim.setTarget(source);
 			FriendlyByteBuf input = new FriendlyByteBuf(Unpooled.buffer());
-			input.writeBoolean(true).writeUtf(CHICKEN).writeBoolean(false);
+			input.writeBoolean(true).writeUtf(CHICKEN).writeBoolean(tracker != null);
+			if (tracker != null) input.writeUUID(tracker);
 			// what forms out of a hand begins in front of them, or where they stand if they look down
 			player().setXRot(90.0F);
 			goInside(player(), at, () -> press("create_lifeform", input));

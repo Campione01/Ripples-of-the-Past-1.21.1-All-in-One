@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.mixin.entity_like_player.npc.InventoryAccessor;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.subsystems.itemtracking.ItemTracker;
 import rotp.core.subsystems.itemtracking.ItemTracking;
 import rotp.core.subsystems.itemtracking.KnownItemState;
@@ -71,6 +72,7 @@ public abstract class LivingEntityEquipMixin extends Entity {
 
 	@Inject(method = "take", at = @At("HEAD"))
 	public void jojo_ripples$onTakeWithoutEquipping(Entity entity, int amount, CallbackInfo ci) {
+		ItemWatcher.took((LivingEntity) (Entity) this, entity, amount, null);
 		Level level = level();
 		if (!level.isClientSide() && amount == 1 && (entity instanceof ItemEntity || entity instanceof AbstractArrow)) {
 			ItemStack oldItem = switch (entity) {
