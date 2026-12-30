@@ -59,13 +59,13 @@ public final class OptionalMixinGuardSmokeTest {
 			"net.irisshaders.iris.", "iris");
 	/** One of the two alone would leave the boss or the sky half changed. */
 	private static final List<Set<String>> TOGETHER = List.of(
+			Set.of("history.LithiumHopperMixin", "history.LithiumHopperHelperMixin"),
 			Set.of("modcompat.WinefoxBossMixin", "modcompat.WinefoxHealthMixin"),
 			Set.of("client.render.IrisCelestialSkyPresentationMixin", "client.render.IrisWorldTimeSkyPresentationMixin"));
 	/** One handler serves both classes of the ship, and each class has only its own method for it. */
 	private static final Set<String> NOT_NEEDED = Set.of("server.ghostship.AnchorEntity#hurtThroughAnchor", "server.ghostship.ShipEntity#hurt");
 	/** The calls made without an object, which the annotations do not say. */
-	private static final Set<String> STATIC_CALLS = Set.of("basicDamageCap", "wouldBlockHitInterval", "isWithinHitInterval", "restore",
-			"tryMoveSingleItem");
+	private static final Set<String> STATIC_CALLS = Set.of("basicDamageCap", "wouldBlockHitInterval", "isWithinHitInterval", "restore");
 
 	private static final List<Place> PLACES = new ArrayList<>();
 	private static final List<String> SAID = new ArrayList<>();
@@ -236,14 +236,12 @@ public final class OptionalMixinGuardSmokeTest {
 		// The composite needs more than the mixin names: the pack's own draw, over which it is laid.
 		PLACES.add(new Place("client.render.CosmosIrisCompositeMixin", "net.irisshaders.iris.pipeline.IrisRenderingPipeline",
 				"finalizeLevelRendering", "()V", false, "Lnet/irisshaders/iris/pipeline/CompositeRenderer;renderAll()V"));
-		// The hopper calls the outer helper. Its two insertion paths must both report the accepted slot.
+		// The hopper frame and the slot callback stand or fall together.
 		String helper = "net.caffeinemc.mods.lithium.common.hopper.HopperHelper";
 		String mixin = "history.LithiumHopperHelperMixin";
 		String slot = "(Lnet/minecraft/world/Container;Lnet/minecraft/world/WorldlyContainer;Lnet/minecraft/world/item/ItemStack;"
 				+ "Lnet/minecraft/world/item/ItemStack;ILnet/minecraft/core/Direction;)Z";
-		PLACES.add(new Place(mixin, helper, "tryMoveSingleItem",
-				"(Lnet/minecraft/world/Container;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/core/Direction;)Z", true,
-				"L" + helper.replace('.', '/') + ";tryMoveSingleItem" + slot));
+		PLACES.add(new Place("history.LithiumHopperMixin", helper, "tryMoveSingleItem", slot, true, null));
 		PLACES.add(new Place(mixin, helper, "tryMoveSingleItem", slot, true, "Lnet/minecraft/world/Container;setItem(ILnet/minecraft/world/item/ItemStack;)V"));
 		PLACES.add(new Place(mixin, helper, "tryMoveSingleItem", slot, true, "Lnet/minecraft/world/item/ItemStack;grow(I)V"));
 	}

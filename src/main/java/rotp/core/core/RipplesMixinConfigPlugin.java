@@ -30,7 +30,9 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
 		String mixinName = mixinClassName.substring(PACKAGE_NAME_LENGTH);
-		if (mixinName.equals("history.LithiumHopperHelperMixin")) return hoppers.available();
+		if (mixinName.equals("history.LithiumHopperHelperMixin") || mixinName.equals("history.LithiumHopperMixin")) {
+			return hoppers.available();
+		}
 		if (!ENABLE_DEBUG_MIXINS && mixinName.startsWith("debughelper.")) {
 			return false;
 		}
@@ -63,9 +65,6 @@ public class RipplesMixinConfigPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {
-		if (mixinClassName.equals("rotp.core.mixin.history.HopperHistoryMixin")) {
-			hoppers.postApply(targetClass);
-		}
 		if (mixinClassName.equals("rotp.core.mixin.client.render.SodiumVertexWriterMixin")) {
 			sodiumWriter.postApply(targetClass);
 		}

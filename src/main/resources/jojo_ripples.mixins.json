@@ -249,6 +249,7 @@
 	"history.LevelChunkHistoryMixin",
 	"history.CompoundContainerHistoryAccessor",
 	"history.HopperHistoryMixin",
+	"history.LithiumHopperMixin",
 	"history.LithiumHopperHelperMixin",
 	"history.InventoryHooksHistoryMixin",
 	"history.ChunkMapHistoryAccessor",

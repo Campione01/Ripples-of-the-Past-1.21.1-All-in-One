@@ -1,60 +1,57 @@
 package rotp.core.subsystems.history.items;
 
-import java.lang.invoke.MethodHandle;
+import javax.annotation.Nullable;
 
-import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.Hopper;
 import rotp.core.api.history.ItemWatch.HopperLinks;
 
-/** The hopper knows the source slot. Only the helper knows which destination slot accepted the item. */
-public final class LithiumHopperMove {
-	// Confined to the server thread, like the item watcher. A nested transfer has its own call.
+/** The hopper looks up the containers. Only Lithium's helper knows the slot that accepted an item. */
+public final class LithiumHopperMove implements AutoCloseable {
 	private static LithiumHopperMove current;
 
-	private final Container destination;
-	private final ItemStack offered;
-	private int slot = -1;
+	private final LithiumHopperMove outer = current;
+	private final Hopper hopper;
+	private final boolean watch;
+	private final HopperLinks links;
+	private Container from;
+	private Container to;
 
-	private LithiumHopperMove(Container destination, ItemStack offered) {
-		this.destination = destination;
-		this.offered = offered;
+	private LithiumHopperMove(Hopper hopper, boolean watch, HopperLinks links) {
+		this.hopper = hopper;
+		this.watch = watch;
+		this.links = links;
+		current = this;
 	}
 
-	/** Called in place of the three-argument helper by the two hopper callbacks only. */
-	public static boolean transfer(Container to, ItemStack stack, Direction face, Container from, int sourceSlot,
-			MethodHandle original) throws Throwable {
+	@Nullable
+	public static LithiumHopperMove open(Level level, Hopper hopper) {
 		boolean watch = ItemWatcher.surviving;
-		var level = from instanceof HopperBlockEntity source ? source.getLevel()
-				: to instanceof HopperBlockEntity destination ? destination.getLevel() : null;
 		HopperLinks links = level instanceof HopperLinks listener && listener.jojo_ripples$watchHoppers() ? listener : null;
-		if ((!watch && links == null) || !(level instanceof ServerLevel server) || !server.getServer().isSameThread()) {
-			return (boolean) original.invokeExact(to, stack, face);
-		}
-
-		ItemStack one = watch ? stack.copyWithCount(1) : ItemStack.EMPTY;
-		LithiumHopperMove outer = current;
-		var move = new LithiumHopperMove(to, stack);
-		current = move;
-		boolean moved;
-		try {
-			moved = (boolean) original.invokeExact(to, stack, face);
-		}
-		finally {
-			current = outer;
-		}
-		if (moved && move.slot >= 0) {
-			if (watch) ItemWatcher.hopper(from, sourceSlot, to, move.slot, one, 1);
-			if (links != null) links.jojo_ripples$hopperMoved(from, sourceSlot, to, move.slot);
-		}
-		return moved;
+		if ((!watch && links == null) || !(level instanceof ServerLevel server) || !server.getServer().isSameThread()) return null;
+		return new LithiumHopperMove(hopper, watch, links);
 	}
 
-	/** The helper can also be called on its own. Only its offer, never the one-item test copy, identifies a call. */
-	public static void accepted(Container to, ItemStack stack, int slot) {
+	public static void between(Hopper hopper, Container from, Container to) {
+		if (current != null && current.hopper == hopper) {
+			current.from = from;
+			current.to = to;
+		}
+	}
+
+	public static void accepted(Container to, int slot) {
 		LithiumHopperMove move = current;
-		if (move != null && move.destination == to && move.offered == stack) move.slot = slot;
+		if (move == null || move.to != to || move.from == null) return;
+		Container from = move.from;
+		move.from = null;
+		if (move.watch) ItemWatcher.hopper(from, 0, to, slot, to.getItem(slot), 1);
+		if (move.links != null) move.links.jojo_ripples$hopperMoved(from, to, slot);
+	}
+
+	@Override
+	public void close() {
+		current = outer;
 	}
 }

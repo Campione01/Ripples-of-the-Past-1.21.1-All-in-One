@@ -18,7 +18,7 @@ abstract class LithiumHopperHelperMixin {
 			at = @At("RETURN"))
 	private static boolean jojo_ripples$accepted(boolean moved, Container to, WorldlyContainer sided, ItemStack offered,
 			ItemStack checked, int slot, Direction face) {
-		if (moved) LithiumHopperMove.accepted(to, offered, slot);
+		if (moved) LithiumHopperMove.accepted(to, slot);
 		return moved;
 	}
 }

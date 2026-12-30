@@ -102,19 +102,6 @@
           "kind": "mixin",
           "class": "net/caffeinemc/mods/lithium/common/hopper/HopperHelper",
           "method": "tryMoveSingleItem",
-          "desc": "(Lnet/minecraft/world/Container;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/core/Direction;)Z",
-          "anchors": [
-            {"type": "INVOKE", "owner": "net/caffeinemc/mods/lithium/common/hopper/HopperHelper", "name": "tryMoveSingleItem", "desc": "(Lnet/minecraft/world/Container;Lnet/minecraft/world/WorldlyContainer;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;ILnet/minecraft/core/Direction;)Z"}
-          ],
-          "members": [
-            {"kind": "method", "owner": "net/caffeinemc/mods/lithium/common/hopper/HopperHelper", "name": "tryMoveSingleItem", "desc": "(Lnet/minecraft/world/Container;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/core/Direction;)Z", "access": ["public", "static"]}
-          ]
-        },
-        {
-          "branch": "lithium-hopper-transfer",
-          "kind": "mixin",
-          "class": "net/caffeinemc/mods/lithium/common/hopper/HopperHelper",
-          "method": "tryMoveSingleItem",
           "desc": "(Lnet/minecraft/world/Container;Lnet/minecraft/world/WorldlyContainer;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;ILnet/minecraft/core/Direction;)Z",
           "anchors": [
             {"type": "INVOKE", "owner": "net/minecraft/world/Container", "name": "setItem", "desc": "(ILnet/minecraft/world/item/ItemStack;)V"},

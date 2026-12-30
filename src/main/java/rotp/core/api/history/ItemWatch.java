@@ -28,7 +28,7 @@ public interface ItemWatch {
 	interface HopperLinks {
 		boolean jojo_ripples$watchHoppers();
 
-		void jojo_ripples$hopperMoved(Container from, int sourceSlot, Container to, int slot);
+		void jojo_ripples$hopperMoved(Container from, Container to, int slot);
 	}
 
 	enum Kind {
