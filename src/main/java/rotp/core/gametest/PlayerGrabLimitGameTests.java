@@ -41,7 +41,7 @@ public final class PlayerGrabLimitGameTests {
 
 	private PlayerGrabLimitGameTests() {}
 
-	@GameTest(template = "empty", timeoutTicks = 160)
+	@GameTest(template = "empty", timeoutTicks = 160, batch = "player_grab_limit")
 	public static void aGrabbedPlayerIsLetGoAndACreatureIsNot(GameTestHelper helper) {
 		Grabber onPlayer = new Grabber(helper, new BlockPos(1, 2, 1));
 		Grabber onCow = new Grabber(helper, new BlockPos(6, 2, 1));
@@ -49,8 +49,10 @@ public final class PlayerGrabLimitGameTests {
 		Cow cow = EntityType.COW.create(helper.getLevel());
 		onPlayer.grabByTheMove(player);
 		onCow.grabByTheMove(cow);
-		helper.runAfterDelay(LIMIT - 10, () -> helper.assertTrue(onPlayer.holds(player) && onCow.holds(cow),
-				"The player or the cow was let go before the limit"));
+		helper.runAfterDelay(LIMIT - 10, () -> {
+			helper.assertTrue(onPlayer.holds(player), "The player was let go before the limit: " + player + ", " + onPlayer.stand);
+			helper.assertTrue(onCow.holds(cow), "The cow was let go: " + cow + ", " + onCow.stand);
+		});
 		helper.runAfterDelay(LIMIT + 10, () -> {
 			boolean free = !onPlayer.holds(player) && LivingComponentGrab.getEntityGrabbing(player) == null;
 			boolean held = onCow.holds(cow);
