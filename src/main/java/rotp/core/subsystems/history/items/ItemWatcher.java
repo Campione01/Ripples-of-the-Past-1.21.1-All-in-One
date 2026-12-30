@@ -62,6 +62,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
@@ -476,8 +477,8 @@ public final class ItemWatcher {
 	/** During an explosion the block entity is still there when its contents fall out. */
 	@Nullable
 	private static Holder bornOf(ItemEntity item) {
-		if (item.getOwner() instanceof Piglin piglin) {
-			return holderOf(piglin);
+		if (item.getOwner() instanceof LivingEntity thrower && !(thrower instanceof Player) && !(thrower instanceof StandEntity)) {
+			return holderOf(thrower);
 		}
 		ServerLevel level = (ServerLevel) item.level();
 		for (ItemFrame frame : level.getEntitiesOfClass(ItemFrame.class, new AABB(item.blockPosition()))) {

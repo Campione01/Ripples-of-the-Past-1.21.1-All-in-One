@@ -13,6 +13,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.behavior.BehaviorUtils;
 import net.minecraft.world.entity.animal.Fox;
 import net.minecraft.world.entity.animal.allay.Allay;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -73,6 +74,37 @@ public final class CreaturePickupOriginsGameTests {
 						"after the first zero " + first + ", after the second " + second + ", expected " + collected);
 				helper.succeed();
 			});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40, batch = BATCH + "allay_throw")
+	public static void theDiamondAnAllayThrewBackStaysOnTheGround(GameTestHelper helper) {
+		var test = new CreaturePickupOriginsGameTests(helper);
+		Allay allay = helper.spawnWithNoFreeWill(EntityType.ALLAY, 3, 2, 2);
+		test.holder.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND));
+		helper.assertTrue(test.holder.interactOn(allay, InteractionHand.MAIN_HAND).consumesAction(),
+				"the allay must accept one diamond to match");
+		ItemEntity diamond = helper.spawnItem(Items.DIAMOND, 3.5F, 2, 2.5F);
+		diamond.setPickUpDelay(40);
+		Diamonds onGround = new Diamonds(0, 1, 1, 0);
+		test.expect(allay, onGround);
+		WholeWorldSession mark = WorldHistorySquareGameTests.open(test.scene, "allay_throw");
+		helper.runAfterDelay(2, diamond::setNoPickUpDelay);
+		helper.runAfterDelay(5, () -> {
+			test.expect(allay, new Diamonds(0, 0, 1, 1));
+			BehaviorUtils.throwItem(allay, allay.getInventory().removeItem(0, 1), test.holder.position());
+		});
+		helper.runAfterDelay(7, () -> {
+			test.expect(allay, onGround);
+			test.zero(mark, allay);
+		});
+		helper.runAfterDelay(8, () -> {
+			test.scene.rewound();
+			test.expect(allay, onGround);
+		});
+		helper.runAfterDelay(10, () -> {
+			test.expect(allay, onGround);
+			helper.succeed();
 		});
 	}
 
