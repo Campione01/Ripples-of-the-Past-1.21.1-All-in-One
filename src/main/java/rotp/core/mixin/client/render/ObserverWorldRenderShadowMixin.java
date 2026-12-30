@@ -30,7 +30,8 @@ public abstract class ObserverWorldRenderShadowMixin {
 			LevelReader level,
 			float size,
 			CallbackInfo ci) {
-		if (ObserverWorldRenderPolicies.suppresses(Pass.TERRAIN)) {
+		// not suppresses(): that one keeps the terrain pass running for Voxy while the blocks are hidden
+		if (ObserverWorldRenderPolicies.hiddenInFrame(Pass.TERRAIN)) {
 			ci.cancel();
 		}
 	}
