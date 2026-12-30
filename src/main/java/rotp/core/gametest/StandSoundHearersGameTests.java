@@ -81,6 +81,12 @@ public final class StandSoundHearersGameTests {
 					"A Stand user beside the guard did not hear the block");
 			helper.assertTrue(!deaf.heard(ModSoundEvents.STAND_DAMAGE_BLOCK.get()),
 					"A player without a Stand heard the Stand block");
+
+			// what a sound bound to the guard asks each tick: go on while it is held, stop once the phase is over
+			EntityActionInstance guard = LivingComponentAction.getCurEntityAction(stand);
+			helper.assertTrue(guard != null && !guard.hasLeftPhase(ActionPhase.PERFORM), "The held guard has left its phase");
+			guard.setPhaseStart(ActionPhase.RECOVERY);
+			helper.assertTrue(guard.hasLeftPhase(ActionPhase.PERFORM), "A sound bound to the finished phase would go on");
 		}
 		finally {
 			if (power != null && power.isSummoned()) type.forceUnsummon(user, power);

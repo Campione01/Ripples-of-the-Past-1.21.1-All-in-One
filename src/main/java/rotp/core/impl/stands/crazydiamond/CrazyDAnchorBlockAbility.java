@@ -10,7 +10,6 @@ import javax.annotation.Nullable;
 import rotp.core.client.ClientGlobals;
 import rotp.core.client.particle.CustomParticlesHelper;
 import rotp.core.client.sound.ClientsideSoundsHelper;
-import rotp.core.client.sound.sounds.EntityLingeringSoundInstance;
 import rotp.core.client.sound.sounds.EntityStoppableSoundInstance;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.init.ModSoundEvents;
@@ -171,9 +170,8 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 			}
 			Level level = level();
 			clientMoveEffectsStarted = true;
-			ClientsideSoundsHelper.playNonVanillaClassSound(new EntityLingeringSoundInstance(ClientsideSoundsHelper.withStandSkin(
-					ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), standEntity),
-					standEntity.getSoundSource(), 1, 1, standEntity, level));
+			ClientsideSoundsHelper.playStandActionClip(ModSoundEvents.CRAZY_DIAMOND_FIX_STARTED.get(), standEntity,
+					this, ActionPhase.PERFORM, 1, 1);
 			ClientsideSoundsHelper.playNonVanillaClassSound(new EntityStoppableSoundInstance(ClientsideSoundsHelper.withStandSkin(
 					ModSoundEvents.CRAZY_DIAMOND_FIX_LOOP.get(), standEntity),
 					standEntity.getSoundSource(), 1, 1, true, standEntity, level.random.nextLong(),
