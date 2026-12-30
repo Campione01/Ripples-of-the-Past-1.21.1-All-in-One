@@ -18,7 +18,7 @@ import net.minecraft.server.Bootstrap;
 import net.neoforged.fml.loading.LoadingModList;
 
 /**
- * The stone form, the zombie skin and the vampire's eyes draw on the player's own model after the clothes, and so do the
+ * The stone form, the zombie skin, the frost and the vampire's eyes draw on the player's own model after the clothes, and so do the
  * wind cloak and the Hamon protection on the first-person arm. Flat clothes stand two depth steps off the skin, so an
  * overlay without a bias of its own vanished behind them; a slope bias would pull it through raised clothes. The add-ons
  * draw theirs through SkinOverlays. rotp-d4c finds the overlay and the clothes type by their names for its dried textures.
@@ -45,6 +45,11 @@ public final class SkinOverlayRenderTypeSmokeTest {
 			check(layer.contains("bufferSource.getBuffer(CustomRenderType.skinOverlay(TEXTURE))") && !layer.contains("RenderType.entity"),
 					eyes + " must cover clothes lying flat on the face");
 		}
+		String frost = code(main.resolve("client/layer/FrozenLayer.java"));
+		check(frost.contains("buffer.getBuffer(CustomRenderType.skinOverlay(texture))")
+				&& frost.contains("model, CustomRenderType.skinOverlay(texture), partialTick, 0xFFFFFFFF);")
+				&& !frost.contains("RenderType.entity"),
+				"the frost, drawn after the stone form and the zombie skin, must cover them and flat clothes, on the arm too");
 		for (String cloak : new String[] {"hamon/client/HamonProtectionLayer", "pillarman/client/WindCloakLayer"}) {
 			String layer = code(main.resolve("impl/powers/" + cloak + ".java"));
 			check(layer.substring(layer.indexOf("public void renderHandFirstPerson("))

@@ -8,13 +8,13 @@ import rotp.core.client.firstperson.FirstPersonModelLayer;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
 import rotp.core.client.layer.HamonBurnLayer.TextureSize;
+import rotp.core.client.rendertype.CustomRenderType;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
@@ -46,7 +46,7 @@ public class FrozenLayer<T extends LivingEntity, M extends EntityModel<T>>
 		if (texture == null) {
 			return;
 		}
-		VertexConsumer vertexBuilder = buffer.getBuffer(RenderType.entityTranslucent(texture));
+		VertexConsumer vertexBuilder = buffer.getBuffer(CustomRenderType.skinOverlay(texture));
 		getParentModel().renderToBuffer(poseStack, vertexBuilder, packedLight,
 				LivingEntityRenderer.getOverlayCoords(entity, 0.0F));
 	}
@@ -66,8 +66,12 @@ public class FrozenLayer<T extends LivingEntity, M extends EntityModel<T>>
 	public void renderHandFirstPerson(HumanoidArm side, PoseStack poseStack, MultiBufferSource buffer, int light,
 			LivingEntity entity, LivingEntityRenderer<?, ?> entityRenderer, float partialTick) {
 		if (entityRenderer.getModel() instanceof HumanoidModel<?> model) {
-			FirstPersonModelLayer.defaultRender(side, poseStack, buffer, light, entity, entityRenderer,
-					model, getTexture(model, entity), partialTick);
+			ResourceLocation texture = getTexture(model, entity);
+			if (texture == null) {
+				return;
+			}
+			FirstPersonModelLayer.defaultRender(side, poseStack, buffer, light, entity,
+					model, CustomRenderType.skinOverlay(texture), partialTick, 0xFFFFFFFF);
 		}
 	}
 }
