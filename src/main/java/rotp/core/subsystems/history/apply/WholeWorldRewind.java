@@ -934,11 +934,11 @@ public final class WholeWorldRewind implements RewindTransaction {
 		if (session.ofSquare()) {
 			Set<UUID> wentBack = new HashSet<>(session.playersReached());
 			wentBack.removeAll(request.untouched());
-			runtime.closeMarksAfter(session, mark -> mark.owner() != null && wentBack.contains(mark.owner()));
+			runtime.closeMarksAfter(session, request.rewinder(), mark -> mark.owner() != null && wentBack.contains(mark.owner()));
 		}
 		else {
 			runtime.rewoundTo(session);
-			runtime.closeMarksAfter(session, mark -> true);
+			runtime.closeMarksAfter(session, request.rewinder(), mark -> true);
 		}
 
 		// the rewind stands from here on: what follows may fail without taking it back

@@ -440,10 +440,15 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 	/**
 	 * After a session rewound: a mark set later lies in a future that is gone.
 	 *
+	 * @param rewinder who is turning time back
 	 * @param whose which of the later marks
 	 */
-	public void closeMarksAfter(AbstractSession rewound, Predicate<HistorySession> whose) {
+	public void closeMarksAfter(AbstractSession rewound, @Nullable UUID rewinder, Predicate<HistorySession> whose) {
 		for (AbstractSession session : sessions()) {
+			if (session instanceof WholeWorldSessionImpl mark && mark.request().survivesRewinds()
+					&& (rewinder == null || !rewinder.equals(mark.owner()))) {
+				continue;
+			}
 			if (session != rewound && session.markGameTime() > rewound.markGameTime() && whose.test(session)) {
 				close(session, HistoryCloseReason.MARK_UNDONE);
 			}
