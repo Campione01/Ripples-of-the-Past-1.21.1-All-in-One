@@ -6,9 +6,11 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -33,14 +35,24 @@ public final class StandingPlacesGameTests {
 			helper.assertTrue(feet.equals(StandingPlaces.find(level, null, size, feet, feet.y, 1, 1, 1)),
 					"An open floor moved a body of size " + size);
 		}
+		level.setBlock(cell, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 4), 2);
+		helper.assertTrue(StandingPlaces.canStand(level, null, small, feet, feet.y), "Shallow water blocked a wader");
+		var fish = EntityType.COD.create(level);
+		helper.assertTrue(fish != null, "Missing cod");
 		for (var liquid : List.of(Blocks.WATER, Blocks.LAVA)) {
 			level.setBlock(cell, liquid.defaultBlockState(), 2);
+			if (liquid == Blocks.WATER) {
+				level.setBlock(cell.above(), Blocks.WATER.defaultBlockState(), 2);
+				helper.assertTrue(StandingPlaces.canStand(level, fish, fish.getDimensions(fish.getPose()), feet, feet.y),
+						"A fish could not stand under water");
+			}
 			helper.assertTrue(StandingPlaces.find(level, null, small, feet, feet.y, 0, 0, 0) == null,
 					"Accepted " + liquid + " at the feet");
 			Vec3 dry = StandingPlaces.find(level, null, small, feet, feet.y, 2, 0, 0);
 			helper.assertTrue(dry != null && feet.distanceToSqr(dry) == 1,
 					"Skipped the nearest dry block");
 			level.setBlock(cell, Blocks.AIR.defaultBlockState(), 2);
+			level.setBlock(cell.above(), Blocks.AIR.defaultBlockState(), 2);
 		}
 		level.setBlock(cell.above(), Blocks.STONE.defaultBlockState(), 2);
 		helper.assertFalse(StandingPlaces.canStand(level, null, small, feet, feet.y), "One block of headroom");
