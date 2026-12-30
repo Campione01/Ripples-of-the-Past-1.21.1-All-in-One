@@ -5,6 +5,7 @@
 // between two texels.
 // uJump k: of what the nine texels k apart have found, this one among them. With k = 1 the pixels under the texel found
 // are looked at again from here: it has kept the one nearest to itself, which may lie on the far side of the outline.
+// uJump -k: as k, without that second look, for a rough field whose reader leaves room for it.
 
 uniform sampler2D uMaskTex;
 uniform sampler2D uNearestTex;
@@ -22,7 +23,7 @@ void main() {
     vec2 pixels = uMaskSize / uFieldSize;
     vec2 middle = gl_FragCoord.xy * pixels;
     ivec2 texel = ivec2(gl_FragCoord.xy);
-    int jump = int(uJump);
+    int jump = int(abs(uJump));
     // A pixel's index + 1; 0 is none.
     vec2 place = vec2(0.0);
     float best = 1.0e12;
@@ -51,7 +52,7 @@ void main() {
         }
     }
 
-    if (jump == 0 || jump == 1 && place.x > 0.5) {
+    if (jump == 0 || jump == 1 && uJump > 0.0 && place.x > 0.5) {
         ivec2 first = ivec2(floor(vec2(texel) * pixels));
         ivec2 last = min(ivec2(ceil(vec2(texel + 1) * pixels)), ivec2(uMaskSize)) - 1;
         for (int y = first.y; y <= last.y; y++) {

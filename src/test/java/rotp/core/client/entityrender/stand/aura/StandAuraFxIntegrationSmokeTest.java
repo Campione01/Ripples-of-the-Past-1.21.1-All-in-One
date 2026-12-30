@@ -531,7 +531,11 @@ public final class StandAuraFxIntegrationSmokeTest {
         requireOrder(compositor, "boolean mist = group.style() == StandAuraFx.Style.MIST;",
                 "StandAuraShaders.applyMistUniforms(", "StandAuraShaders.applyCompositeUniforms(");
         require(compact(compositor), "if(mist){StandAuraShaders.applyMistUniforms(activeShader,activeContext,"
-                + "group.color(),group.alpha());}else{StandAuraShaders.applyCompositeUniforms(");
+                + "group.color(),group.alpha(),roughOutline);}else{StandAuraShaders.applyCompositeUniforms(");
+        // Told that it has the outline without having it, the mist's shader would begin its rays anywhere.
+        require(compact(compositor), "booleanroughOutline=mist&&EntityMaskCompositeContext.canFindOutline()"
+                + "&&context.roughOutlinePays(MIST_READS_SAVED);if(roughOutline){context.findRoughOutline();}");
+        require(shaders, "shader.safeGetUniform(\"uRoughOutline\").set(roughOutline ? 1.0F : 0.0F);");
         require(compact(compositor), "ShaderInstanceshader=mist?StandAuraShaders.mist():StandAuraShaders.composite();"
                 + "if(shader==null){return;}");
         require(shell, "StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision.style());");
@@ -570,7 +574,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         while (declared.find()) {
             names.add(declared.group(1));
         }
-        check(names.size() == 20, "the mist shader declares " + names.size() + " samplers and uniforms, not 20");
+        check(names.size() == 23, "the mist shader declares " + names.size() + " samplers and uniforms, not 23");
         for (String name : names) {
             check(Pattern.compile("uniform \\w+ " + name + ";").matcher(fragment).find()
                             && fragment.split("\\b" + name + "\\b", -1).length > 2,
@@ -586,12 +590,19 @@ public final class StandAuraFxIntegrationSmokeTest {
             setCount++;
             check(names.contains(set.group(1)), "the mist sets uniform " + set.group(1) + " that its JSON lacks");
         }
-        check(setCount == 12, "the mist sets " + setCount + " of its own uniforms, not 12");
+        check(setCount == 13, "the mist sets " + setCount + " of its own uniforms, not 13");
         require(fragment, "const int DIRECTION_COUNT = 16;");
         require(fragment, "const int STEP_COUNT = 20;");
         require(fragment, "const int BISECTIONS = 4;");
         require(fragment, "float limit = inside ? width * uInner * 1.2 : width * (1.0 + uPlume);");
         require(fragment, "((float(directionIndex) + turn) / float(DIRECTION_COUNT))");
+        // Begun later, in another order and given up early, the rays have to find what they found when each was cast whole:
+        // half a texel's diagonal and a whole one is the most the rough field can be off, and of two hits as near the lower wins.
+        Matcher margin = Pattern.compile("const float ROUGH_MARGIN = ([0-9.]+);").matcher(fragment);
+        check(margin.find() && Float.parseFloat(margin.group(1)) > 1.5F * (float) Math.sqrt(2.0D),
+                "the mist's rays begin beyond where the rough outline can still be off");
+        require(compact(fragment), "hitDistance<best||hitDistance==best&&directionIndex<bestIndex");
+        require(compact(fragment), "stepIndex<=STEP_COUNT&&previousDistance<best;");
         require(fragment, "(blocks.y - uTime * uRise) * uFreq");
         require(fragment, "? exp(-1.8 * outward) * (1.0 - smoothstep(0.55, 1.0, outward))");
         require(fragment, ": smoothstep(-uInner, 0.0, u);");

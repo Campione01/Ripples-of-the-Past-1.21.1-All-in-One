@@ -44,12 +44,18 @@ public final class StandAuraShaders {
         return mist;
     }
 
-    /** The mist style: its width and noise in world blocks through the group's unclamped block scale. */
+    /**
+     * The mist style: its width and noise in world blocks through the group's unclamped block scale.
+     *
+     * @param roughOutline whether the group has {@link EntityMaskCompositeContext#findRoughOutline}; the picture is the same
+     */
     static void applyMistUniforms(
             ShaderInstance shader,
             EntityMaskCompositeContext context,
             int color,
-            float alpha) {
+            float alpha,
+            boolean roughOutline) {
+        shader.safeGetUniform("uRoughOutline").set(roughOutline ? 1.0F : 0.0F);
         StandAuraSettings settings =
                 ClientModSettings.getSettingsReadOnly().standAura;
         float blockScale = context.blockScale();

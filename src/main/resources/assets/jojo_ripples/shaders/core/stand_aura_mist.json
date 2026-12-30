@@ -4,9 +4,12 @@
   "samplers": [
     { "name": "uMaskTex" },
     { "name": "uEntityDepthTex" },
-    { "name": "uSceneDepthTex" }
+    { "name": "uSceneDepthTex" },
+    { "name": "uNearestTex" }
   ],
   "uniforms": [
+    { "name": "uMaskSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+    { "name": "uRoughOutline", "type": "float", "count": 1, "values": [ 0.0 ] },
     { "name": "uMaskUvMin", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
     { "name": "uMaskUvMax", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
     { "name": "uAspect", "type": "float", "count": 1, "values": [ 1.0 ] },
