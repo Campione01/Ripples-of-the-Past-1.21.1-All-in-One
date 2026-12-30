@@ -1,5 +1,7 @@
 package rotp.core.client;
 
+import javax.annotation.Nullable;
+
 import rotp.core.client.shader.ModShaders;
 import rotp.core.mixin.client.timestop.MinecraftTimeStopAccessor;
 import rotp.core.subsystems.timestop.TimeStopClientAwareness;
@@ -38,7 +40,11 @@ public final class ClientTimeStopHandler {
 			return;
 		}
 
-		tickEndFade();
+		// Restricted sight sets the client's pause flag itself later in this tick.
+		boolean paused = mc.isPaused();
+		if (!paused) {
+			tickEndFade();
+		}
 		boolean active = isTimeStoppedAtClientPlayer(mc);
 		Boolean absoluteMove = mc.player != null ? TimeStopState.absoluteClientMovement(mc.player) : null;
 		boolean canMove = absoluteMove != null ? absoluteMove : TimeStopClientAwareness.canMove();
@@ -56,22 +62,31 @@ public final class ClientTimeStopHandler {
 			timeStopped = false;
 			lastCanMove = canMove;
 			partialTickStoppedAt = 0.0F;
-			TimeStopState.tickClientInstances();
+		}
+		else {
+			if (!timeStopped || lastCanMove != canMove) {
+				partialTickStoppedAt = canMove ? mc.getTimer().getGameTimeDeltaPartialTick(true) : 0.0F;
+			}
+			if (!timeStopped) {
+				timeStopTicks = 0;
+				updateTimeStopTicksLeft();
+			}
+			timeStopped = true;
+			lastCanMove = canMove;
+			pauseClientIfVisionRestricted(mc);
+		}
+		tickClock(paused, active ? mc.player.chunkPosition() : null);
+	}
+
+	static void tickClock(boolean paused, @Nullable ChunkPos stoppedAt) {
+		if (paused) {
 			return;
 		}
-		if (!timeStopped || lastCanMove != canMove) {
-			partialTickStoppedAt = canMove ? mc.getTimer().getGameTimeDeltaPartialTick(true) : 0.0F;
-		}
-		if (!timeStopped) {
-			timeStopTicks = 0;
-			updateTimeStopTicksLeft();
-		}
-		timeStopped = true;
-		lastCanMove = canMove;
-		pauseClientIfVisionRestricted(mc);
 		TimeStopState.tickClientInstances();
-		timeStopTicks++;
-		updateTimeStopTicksLeft();
+		if (stoppedAt != null) {
+			timeStopTicks++;
+			updateTimeStopTicksLeft(stoppedAt);
+		}
 	}
 
 	private static void tickEndFade() {
@@ -94,14 +109,18 @@ public final class ClientTimeStopHandler {
 	public static void updateTimeStopTicksLeft() {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level != null && mc.player != null) {
-			int ticksLeft = TimeStopState.getClientDisplayInstance(new ChunkPos(mc.player.blockPosition()))
-					.map(TimeStopState.Instance::ticksLeft)
-					.orElse(0);
-			timeStopLength = timeStopTicks + ticksLeft;
+			updateTimeStopTicksLeft(mc.player.chunkPosition());
 		}
 		else {
 			timeStopLength = 0;
 		}
+	}
+
+	private static void updateTimeStopTicksLeft(ChunkPos chunk) {
+		int ticksLeft = TimeStopState.getClientDisplayInstance(chunk)
+				.map(TimeStopState.Instance::ticksLeft)
+				.orElse(0);
+		timeStopLength = timeStopTicks + ticksLeft;
 	}
 
 	public static int getTimeStopTicks() {

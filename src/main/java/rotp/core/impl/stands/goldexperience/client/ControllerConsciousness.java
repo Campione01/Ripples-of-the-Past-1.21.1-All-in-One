@@ -65,8 +65,10 @@ public final class ControllerConsciousness {
 			if (mc.getCameraEntity() != consciousnessEntity) {
 				ClientUtil.setCameraEntityPreventShaderSwitch(consciousnessEntity);
 			}
-			consciousnessEntity.travelWithInput(leftImpulse, forwardImpulse, jumping, shiftKeyDown);
-			ClientEntityController.sendLocalPlayerPosition(player);
+			if (!mc.isPaused()) {
+				consciousnessEntity.travelWithInput(leftImpulse, forwardImpulse, jumping, shiftKeyDown);
+				ClientEntityController.sendLocalPlayerPosition(player);
+			}
 		}
 	}
 

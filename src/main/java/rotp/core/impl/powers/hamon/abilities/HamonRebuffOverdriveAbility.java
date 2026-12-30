@@ -102,6 +102,10 @@ public class HamonRebuffOverdriveAbility extends HamonActionRuntimeAbility {
 		if (!check.isPositive()) {
 			return check;
 		}
+		HamonData hamon = getHamonData(context);
+		if (!isCreative(context) && !hamon.hasEnergy(ENERGY_COST, user)) {
+			return ConditionCheck.createNegative("no_energy_hamon");
+		}
 		return user != null && hasFreeHands(user) ? ConditionCheck.POSITIVE : ConditionCheck.createNegative("hands");
 	}
 

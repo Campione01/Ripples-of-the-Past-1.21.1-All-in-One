@@ -360,7 +360,7 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 
 	protected float getHamonEnergyNeeded(Power<?> context, int ticksHeld) {
 		float cost = energyCost;
-		if (isHamonHoldToFire()) {
+		if (isHamonHoldToFire() || isHoldAction()) {
 			cost += getHeldTickEnergyCost(context, ticksHeld) * Math.max(getHamonHoldToFireTicks() - ticksHeld, 1);
 		}
 		return cost;
@@ -496,6 +496,10 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 			super(ability);
 		}
 
+		boolean payHeldTick(HamonActionRuntimeAbility technique, LivingEntity user, HamonData hamon) {
+			return level().isClientSide() || technique.consumeHeldRuntimeTick(user, ticksHeld);
+		}
+
 		@Override
 		public void onSetPhase(ActionPhase newPhase) {
 			HamonActionRuntimeAbility hamonAbility = hamonAbility();
@@ -525,13 +529,13 @@ public class HamonActionRuntimeAbility extends EntityActionAbility {
 					syncPhaseChanges();
 					return;
 				}
-				if (!hamonAbility.consumeHeldRuntimeTick(user, ticksHeld)) {
+			}
+			if (user != null && hamon != null) {
+				if (!payHeldTick(hamonAbility, user, hamon)) {
 					forceStop();
 					syncPhaseChanges();
 					return;
 				}
-			}
-			if (user != null && hamon != null) {
 				hamonAbility.onHeldTick(this, user, context, hamon, ticksHeld);
 				if (!level().isClientSide()) {
 					hamonAbility.syncHeldRuntimeTick(user, hamon, ticksHeld);

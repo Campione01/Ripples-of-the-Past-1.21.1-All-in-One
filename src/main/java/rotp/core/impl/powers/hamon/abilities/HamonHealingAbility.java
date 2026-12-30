@@ -66,7 +66,7 @@ public class HamonHealingAbility extends HamonActionRuntimeAbility {
 		// 1.16 getHeldTickEnergyCost(power): the configured cost in every game mode, a Creative user's included.
 		float tickEnergyCost = getConfiguredHeldTickEnergyCost();
 		float hamonControl = hamon.getHamonControlLevel() / (float) HamonData.MAX_STAT_LEVEL;
-		float hamonEfficiency = hamon.getActionEfficiency(tickEnergyCost, false, ModHamonSkills.HEALING.get(), user);
+		float hamonEfficiency = ((HealingInstance) action).efficiency;
 		LivingEntity entityToHeal = selectEntityToHeal(user, hamon);
 		if (hamonEfficiency <= 0.0F) {
 			return;
@@ -282,7 +282,16 @@ public class HamonHealingAbility extends HamonActionRuntimeAbility {
 	}
 
 	public static class HealingInstance extends HamonActionRuntimeAbility.HamonHeldActionInstance {
+		private float efficiency;
+
 		public HealingInstance(EntityActionType ability) { super(ability); }
+
+		@Override
+		boolean payHeldTick(HamonActionRuntimeAbility technique, LivingEntity user, HamonData hamon) {
+			// 1.16 Healing used the efficiency of the breath about to be spent, even on its last tick.
+			efficiency = hamon.getActionEfficiency(technique.getConfiguredHeldTickEnergyCost(), false, ModHamonSkills.HEALING.get(), user);
+			return super.payHeldTick(technique, user, hamon);
+		}
 
 		@Override
 		public void onSetPhase(ActionPhase newPhase) {

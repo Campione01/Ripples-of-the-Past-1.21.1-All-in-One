@@ -16,15 +16,15 @@ import net.minecraft.resources.ResourceLocation;
  * Owner-keyed factors on the stamina a Stand ability costs its user (Next Album 0.1.13's aging: non-melee skills cost
  * more for an aged user), as 0.1.13's StandActionStaminaAgingMixin scaled StandAction.getStaminaCost and
  * getStaminaCostTicking. The core multiplies what a use pays (StandAbilityStamina.consume: its single cost and each
- * tick of a ticking one) by every factor given, and its stamina checks by the factors given without an ability (the
- * ability is null there, as a check is asked with an amount only). A factor of 1, NaN or a negative value counts as
+ * tick of a ticking one) by every factor given. Admission uses the same ability and payment kind as the debit.
+ * Only payments without an ability pass null. A factor of 1, NaN or a negative value counts as
  * none. Without a provider every cost is as before.
  */
 public final class StandStaminaCostFactors {
 	@FunctionalInterface
 	public interface Provider {
 		/**
-		 * @param ability the ability that pays, null for a stamina check that knows only the amount
+		 * @param ability the ability that pays, null for a cost without an ability
 		 * @param ticking whether the cost is one tick of a ticking cost
 		 */
 		float factor(@Nullable Ability ability, StandPower power, float baseCost, boolean ticking);

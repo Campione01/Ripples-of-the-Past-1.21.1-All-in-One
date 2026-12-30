@@ -261,10 +261,10 @@ public class ClientTickHandler {
 		}
 
 		float tickDelta = mc.getTimer().getGameTimeDeltaTicks();
-		float renderTicks = ClientUtil.getTime(false);
+		boolean paused = mc.isPaused();
 		for (Entity entity : mc.level.entitiesForRendering()) {
-			if (entity instanceof StandEntity stand && stand.clientStuff != null) {
-				stand.clientStuff.barrageHitSounds.playSound(stand, renderTicks);
+			if (!paused && entity instanceof StandEntity stand && stand.clientStuff != null) {
+				stand.clientStuff.barrageHitSounds.playSound(stand, stand.tickCount + ClientUtil.partialTick(stand));
 			}
 			if (entity instanceof LivingEntity living) {
 				StandPower standPower = entity == mc.player ? ClientPowerCache.getPower(PowerClass.STAND) : StandPower.get(living);
