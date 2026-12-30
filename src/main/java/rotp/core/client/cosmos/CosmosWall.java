@@ -22,8 +22,9 @@ import net.neoforged.api.distmarker.OnlyIn;
  * about as bright as the land that stood there. A pack measures it for its auto exposure before that paint; over a black shell the
  * exposure opened within a second or two until every creature before it was white, and the world flashed when it came back.
  *
- * <p>Only for a frame whose paint is sure to come: without it the wall itself is seen. A pack that declares the effect's marker gets
- * the shell it knows. Client, render thread.</p>
+ * <p>Only for a frame whose paint is sure to come, and before opaque bodies: without the paint the wall itself is seen, and through
+ * half transparent bodies it is seen in any case. A pack that declares the effect's marker gets the shell it knows. Client, render
+ * thread.</p>
  */
 @OnlyIn(Dist.CLIENT)
 public final class CosmosWall {
