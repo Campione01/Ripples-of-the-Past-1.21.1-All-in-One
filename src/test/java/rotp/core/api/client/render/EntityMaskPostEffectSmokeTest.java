@@ -36,6 +36,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyAuraOverAnIrisPack();
 		verifyBlockScale();
 		verifyMaskExtent();
+		verifyDepthRange();
 		verifySourceBoundary();
 		verifyStateNeutralPrivateCaptureBoundary();
 	}
@@ -437,6 +438,32 @@ public final class EntityMaskPostEffectSmokeTest {
 		check(extent.around(0.1F, aspect, 0.01F, 0.01F).isEmpty(), "a body wholly behind the eye claims a part of the screen");
 		addFace(extent, back, new float[][] {{40, -1, -3}, {41, -1, -3}, {41, 1, -3}, {40, 1, -3}});
 		check(extent.around(0.1F, aspect, 0.01F, 0.01F).isEmpty(), "a body far off the screen claims a part of it");
+	}
+
+	// The aura tells what hides it by distance in blocks: a depth of the world's projection has to give its distance back,
+	// also with view bobbing and a hurt tilt in the matrix.
+	static void verifyDepthRange() {
+		for (float far : new float[] {128.0F, 768.0F, 2048.0F}) {
+			for (float tilt : new float[] {0.0F, 14.0F}) {
+				Matrix4f sway = new Matrix4f().translation(0.03F, -0.05F, 0.0F)
+						.rotateZ((float) Math.toRadians(tilt)).rotateX((float) Math.toRadians(tilt / 3.0F));
+				Matrix4f projection = new Matrix4f().perspective((float) Math.toRadians(70), 16F / 9F, 0.05F, far).mul(sway);
+				EntityMaskPostEffect.DepthRange range = EntityMaskPostEffect.DepthRange.of(projection);
+				for (float distance : new float[] {0.5F, 3.0F, 20.0F, 40.0F, 100.0F}) {
+					Vector4f at = sway.invert(new Matrix4f()).transform(new Vector4f(0.4F, -0.3F, -distance, 1.0F));
+					projection.transform(at);
+					float depth = at.z / at.w * 0.5F + 0.5F;
+					float blocks = range.near() / ((1.0F - depth) + depth * range.nearOverFar());
+					check(Math.abs(blocks - distance) < 0.0002F * distance * distance + 0.001F,
+							"a depth " + distance + " blocks away reads as " + blocks + " (far " + far + ", tilt " + tilt + ")");
+				}
+			}
+		}
+		check(compact(read(Path.of(System.getProperty("user.dir")).resolve(
+						"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")))
+						.contains("shader.safeGetUniform(\"uDepthRange\").set("
+								+ "context.depthRange().near(),context.depthRange().nearOverFar());"),
+				"the composites do not get the world's depth range");
 	}
 
 	/** One face in view space, written as the mask's vertices are: in the frame before the view, among other elements. */

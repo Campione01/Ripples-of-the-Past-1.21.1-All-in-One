@@ -490,6 +490,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		boolean groupFailed = false;
 		float aspect = (float) mainTarget.viewWidth
 				/ Math.max(mainTarget.viewHeight, 1);
+		DepthRange depthRange = DepthRange.of(event.getProjectionMatrix());
 		for (RenderGroup group : groups.values()) {
 			attemptedGroup = true;
 			try {
@@ -526,7 +527,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 								mainTarget.viewHeight,
 								Objects.requireNonNull(maskTarget),
 								currentAuraTarget,
-								sceneTarget);
+								sceneTarget,
+								depthRange);
 				frameEffect.effect().compositor.composite(context);
 				renderedAny |= context.drewComposite();
 			}
@@ -783,6 +785,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		RenderSystem.colorMask(true, true, true, true);
 		shader.safeGetUniform("uDepthWriteAlpha").set(
 				worldTarget != null ? worldTarget.depthWriteAlpha() : 2.0F);
+		shader.safeGetUniform("uDepthRange").set(
+				context.depthRange().near(), context.depthRange().nearOverFar());
 
 		shader.setSampler(
 				"uMaskTex", mask.getColorTextureId());
@@ -1051,6 +1055,24 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	 */
 	static float shapeUnitsPerBlock(Matrix4f projection, float clipW) {
 		return projection.m11() / Math.max(clipW, 0.05F);
+	}
+
+	/**
+	 * What turns a depth into a distance: a depth d lies near / ((1 - d) + d x nearOverFar) blocks before the eye.
+	 *
+	 * @param near        the near plane, in blocks
+	 * @param nearOverFar the near plane over the far one, 0 without a far one
+	 */
+	record DepthRange(float near, float nearOverFar) {
+		/** Of a perspective projection, also one that view bobbing or a hurt tilt has been multiplied into. */
+		static DepthRange of(Matrix4f projection) {
+			float length = projection.m03() * projection.m03() + projection.m13() * projection.m13()
+					+ projection.m23() * projection.m23();
+			float scale = -(projection.m02() * projection.m03() + projection.m12() * projection.m13()
+					+ projection.m22() * projection.m23()) / length;
+			float offset = projection.m32() + scale * projection.m33();
+			return new DepthRange(offset / (scale - 1.0F), Math.max((scale + 1.0F) / (scale - 1.0F), 0.0F));
+		}
 	}
 
 	private static boolean projectCorner(

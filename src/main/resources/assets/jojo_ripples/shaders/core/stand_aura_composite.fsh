@@ -38,6 +38,7 @@ uniform float uOuterHighlightBase;
 uniform float uOuterHighlightFlow;
 uniform float uEdgeHighlightStrength;
 uniform float uDepthWriteAlpha;
+uniform vec2 uDepthRange;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -46,9 +47,12 @@ const float PI = 3.14159265358979323846;
 const int DIRECTION_COUNT = 16;
 const int STEP_COUNT = 48;
 const float SDF_SEARCH_RADIUS = 0.16;
+// How much nearer than the body the scene may be without hiding its aura. The depth bias alone is 0.06 blocks at 3
+// blocks, but 2.5 at 20 and 9 at 40: walls no longer hid anything.
 const float DEPTH_BIAS = 0.00035;
+const float DEPTH_BIAS_BLOCKS = 0.25;
 const float MASK_THRESHOLD = 0.05;
-const float VALID_DEPTH_MAX = 0.9995;
+const float VALID_DEPTH_MAX = 0.99999;
 
 float hashValue(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -98,6 +102,11 @@ float sampleDepth(sampler2D depthTexture, vec2 uv) {
         return 1.0;
     }
     return texture(depthTexture, uv).r;
+}
+
+// The distance a depth stands for (EntityMaskPostEffect.DepthRange).
+float blocksAway(float depth) {
+    return uDepthRange.x / ((1.0 - depth) + depth * uDepthRange.y);
 }
 
 vec2 maskUv(vec2 p) {
@@ -437,8 +446,10 @@ void main() {
         mix(uMaskUvMin, uMaskUvMax, vUv)
     );
     if (nearestEntityDepth < VALID_DEPTH_MAX
-            && sceneDepth
-                < nearestEntityDepth - DEPTH_BIAS) {
+            && (sceneDepth
+                < nearestEntityDepth - DEPTH_BIAS
+                || blocksAway(sceneDepth)
+                    < blocksAway(nearestEntityDepth) - DEPTH_BIAS_BLOCKS)) {
         discard;
     }
     if (alpha <= 0.001) {

@@ -36,6 +36,7 @@ public final class EntityMaskCompositeContext {
 	private final RenderTarget maskTarget;
 	private final RenderTarget auraTarget;
 	private final RenderTarget sceneTarget;
+	private final EntityMaskPostEffect.DepthRange depthRange;
 	private boolean drewComposite;
 
 	EntityMaskCompositeContext(
@@ -56,7 +57,8 @@ public final class EntityMaskCompositeContext {
 			int sourceHeight,
 			RenderTarget maskTarget,
 			RenderTarget auraTarget,
-			RenderTarget sceneTarget) {
+			RenderTarget sceneTarget,
+			EntityMaskPostEffect.DepthRange depthRange) {
 		this.groupKey = Objects.requireNonNull(groupKey, "groupKey");
 		this.entities = List.copyOf(entities);
 		this.partialTick = partialTick;
@@ -75,6 +77,7 @@ public final class EntityMaskCompositeContext {
 		this.maskTarget = maskTarget;
 		this.auraTarget = auraTarget;
 		this.sceneTarget = sceneTarget;
+		this.depthRange = depthRange;
 	}
 
 	public Object groupKey() {
@@ -153,6 +156,11 @@ public final class EntityMaskCompositeContext {
 
 	RenderTarget sceneTarget() {
 		return sceneTarget;
+	}
+
+	/** Of the projection the world, the mask and their depths were drawn with. */
+	EntityMaskPostEffect.DepthRange depthRange() {
+		return depthRange;
 	}
 
 	float minU() {

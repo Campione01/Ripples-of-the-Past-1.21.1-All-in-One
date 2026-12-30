@@ -566,7 +566,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         while (declared.find()) {
             names.add(declared.group(1));
         }
-        check(names.size() == 19, "the mist shader declares " + names.size() + " samplers and uniforms, not 19");
+        check(names.size() == 20, "the mist shader declares " + names.size() + " samplers and uniforms, not 20");
         for (String name : names) {
             check(Pattern.compile("uniform \\w+ " + name + ";").matcher(fragment).find()
                             && fragment.split("\\b" + name + "\\b", -1).length > 2,
@@ -592,7 +592,15 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(fragment, "? exp(-1.8 * outward) * (1.0 - smoothstep(0.55, 1.0, outward))");
         require(fragment, ": smoothstep(-uInner, 0.0, u);");
         require(fragment, "coverage * (0.22 + 0.78 * smoothstep(0.25, 0.85, flow)) * uAlpha,");
-        require(fragment, "&& sceneDepth\n                < nearestEntityDepth - DEPTH_BIAS) {\n        discard;");
+        // Both styles let the scene be as much nearer than the body, in blocks, before it hides the aura.
+        String band = read(root, "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh");
+        for (String shader : new String[] {fragment, band}) {
+            require(shader, "const float DEPTH_BIAS_BLOCKS = 0.25;");
+            require(compact(shader), "floatblocksAway(floatdepth){return"
+                    + "uDepthRange.x/((1.0-depth)+depth*uDepthRange.y);}");
+            require(compact(shader), "&&(sceneDepth<nearestEntityDepth-DEPTH_BIAS"
+                    + "||blocksAway(sceneDepth)<blocksAway(nearestEntityDepth)-DEPTH_BIAS_BLOCKS)){discard;}");
+        }
         require(fragment, "gl_FragDepth = alpha >= max(uDepthWriteAlpha, uDepthWriteFloor)");
         // No bright outer edge: nothing here brightens the outside of the band.
         check(!fragment.contains("uEdge") && !fragment.contains("uRim") && !fragment.contains("tongue"),
