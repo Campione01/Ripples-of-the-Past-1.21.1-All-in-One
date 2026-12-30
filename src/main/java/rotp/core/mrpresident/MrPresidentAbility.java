@@ -57,7 +57,7 @@ public abstract class MrPresidentAbility extends Ability {
 			return stun;
 		}
 		if (staminaCost > 0) {
-			ConditionCheck stamina = StandAbilityStamina.check(context, staminaCost);
+			ConditionCheck stamina = StandAbilityStamina.check(this, context, staminaCost, false);
 			if (!stamina.isPositive()) {
 				return stamina;
 			}
