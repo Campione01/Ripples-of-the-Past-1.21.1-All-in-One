@@ -57,6 +57,7 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.TraceableEntity;
 import net.minecraft.world.entity.animal.Fox;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
@@ -1104,10 +1105,13 @@ public final class ItemWatcher {
 		List<Throw> pairs = new ArrayList<>();
 		for (Party to : parties) {
 			if (to.thing() == null || !to.thing().cameJustNow || to.change().isEmpty()) continue;
+			// A disc swap can drop a different disc in the same tick. Only a named thrower can account for a change of form.
+			if (!(to.thing().entity instanceof TraceableEntity thrown)
+					|| !(userOf(thrown.getOwner()) instanceof ServerPlayer thrower)) continue;
 			ItemStack stack = HeldItems.itself(to.thing().entity);
 			if (stack == null || stack.isEmpty()) continue;
 			for (Party from : players) {
-				if (!theirThrow(from, to)) continue;
+				if (from.player() != thrower) continue;
 				double distance = from.distanceTo(to);
 				if (distance > REACH_BLOCKS) continue;
 				to.change().forEach((out, gain) -> {
