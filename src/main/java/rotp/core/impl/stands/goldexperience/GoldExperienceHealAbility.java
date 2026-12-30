@@ -164,7 +164,7 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 		if (offHandItem.isEmpty()) {
 			return ConditionCheck.createNegative("ge_lifeform_material_only_item");
 		}
-		if (!GoldExperienceCreateLifeformAbility.canGiveLifeTo(offHandItem)) {
+		if (!GoldExperienceCreateLifeformAbility.canPlugWoundWith(offHandItem)) {
 			return ConditionCheck.createNegative("ge_lifeform_material_item");
 		}
 		return ConditionCheck.POSITIVE;
@@ -273,7 +273,7 @@ public class GoldExperienceHealAbility extends NoPoseStandEntityAbility {
 
 	static boolean spendHealingMaterial(LivingEntity user) {
 		ItemStack offHandItem = user.getOffhandItem();
-		if (offHandItem.isEmpty() || !GoldExperienceCreateLifeformAbility.canGiveLifeTo(offHandItem)) {
+		if (offHandItem.isEmpty() || !GoldExperienceCreateLifeformAbility.canPlugWoundWith(offHandItem)) {
 			return false;
 		}
 		if (offHandItem.getItem() instanceof BucketItem bucketItem) {

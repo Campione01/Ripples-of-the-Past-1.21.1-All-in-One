@@ -13,6 +13,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -54,6 +55,41 @@ public final class GoldExperienceEmptyBarGameTests {
 					helper.assertTrue(holdsTissue(scene), "The body tissue must be made on an empty bar");
 					helper.assertTrue(staminaWhenSpent.size() == 1 && staminaWhenSpent.get(0) == 0,
 							"The 40 cost paid on an empty bar keeps it at 0: " + staminaWhenSpent);
+				}
+				finally {
+					scene.close();
+				}
+				helper.succeed();
+			});
+		}
+		catch (RuntimeException | Error failure) {
+			scene.close();
+			throw failure;
+		}
+	}
+
+	// The material never comes back, so what wears out or does not stack is no material (R778)
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aWoundIsPluggedWithNothingThatIsMissedAfterwards(GameTestHelper helper) {
+		EmptyStaminaBarScene scene = new EmptyStaminaBarScene(helper);
+		try {
+			scene.start("gold_experience", -90, 3, "heal", "heal_other");
+			scene.user.setHealth(5);
+			float bar = scene.power.getMaxStamina();
+			for (Item kept : List.of(Items.SHIELD, Items.TOTEM_OF_UNDYING, Items.ELYTRA, Items.IRON_PICKAXE)) {
+				for (String move : List.of("heal", "heal_other")) {
+					scene.user.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(kept));
+					helper.assertTrue(!scene.pressOnBar(move, InputMethod.CLICK, bar)
+									&& scene.user.getOffhandItem().is(kept),
+							move + " took " + kept + " to plug a wound");
+				}
+			}
+			scene.user.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.COBBLESTONE, 2));
+			helper.assertTrue(scene.pressOnBar("heal", InputMethod.CLICK, bar), "Cobblestone no longer plugs a wound");
+			helper.runAfterDelay(25, () -> {
+				try {
+					helper.assertTrue(scene.user.getOffhandItem().getCount() == 1,
+							"One cobblestone must be spent: " + scene.user.getOffhandItem());
 				}
 				finally {
 					scene.close();
