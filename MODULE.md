@@ -197,7 +197,7 @@ Pitfalls:
 ## Client, HUD and animation ("client")
 - `ClientSetup`: the start on the client. `ClientProxy`: the player, camera and screens for code that runs on both sides. `ClientGlobals`, `ClientPowerCache`: what the local player sees, hears and can use.
 - `PowerHud`, `PowerHudControlsElement`, `AbilitySelectionWheel`: bars, skill bar, wheel. An add-on's row of slots (`SkillBarExtraRow`) stands under the bar and in an arc of the wheel, or, joined, as the next slots of the Stand's bar and ring.
-- `HudLayout`, `HudSpec`, `CoreHudSpecs`: where each HUD part stands. `HudFrame` is all the packing may read.
+- `HudLayout`, `HudSpec`, `CoreHudSpecs`: where each HUD part stands. `HudFrame` is all the packing may read. An entity in a HUD layer is drawn through `HudEntityDepth`, or its armour sinks behind its body.
 - `UiLook`, `ClassicLook`: the two looks. `JojoMenuTabs`: the pages of the menu.
 - `StandEntityRenderer`, `PreFrameEntityAnimCalc`, `AnimationLoader`, `RotpAnimDefinition`: the Stand's body and its clips. `StandWeaponHolds`: a weapon in its hand, and `held_size`, the size of all it holds, for a Stand whose shape `StandEntityModel.heldSize` cannot read.
 - `ModShaders`, `StandSurfaceDraw`, `EntityMaskPostEffect`, `PostFxGl`: shaders and passes of our own.
