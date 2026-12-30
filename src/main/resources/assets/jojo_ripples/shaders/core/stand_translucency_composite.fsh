@@ -6,6 +6,11 @@ uniform sampler2D SceneDepthSampler;
 uniform sampler2D TranslucentDepthSampler;
 uniform float TranslucentCover;
 uniform float DepthWriteAlpha;
+// Below 0 when no shell was moved.
+uniform float MovedShellDepth;
+
+// Two steps of a 24-bit depth.
+const float SAME_DEPTH = 1.2e-7;
 
 in vec2 texCoord;
 
@@ -19,7 +24,9 @@ void main() {
         discard;
     }
     // Late composite under a shader pack: translucent terrain lies between the camera and the Stand.
-    if (standDepth > texture(TranslucentDepthSampler, texCoord).r + 0.000001) {
+    // Not a void shell: it was moved nearer for the pack's sake alone.
+    float translucentDepth = texture(TranslucentDepthSampler, texCoord).r;
+    if (standDepth > translucentDepth + 0.000001 && abs(translucentDepth - MovedShellDepth) > SAME_DEPTH) {
         standColor *= TranslucentCover;
     }
     fragColor = standColor;

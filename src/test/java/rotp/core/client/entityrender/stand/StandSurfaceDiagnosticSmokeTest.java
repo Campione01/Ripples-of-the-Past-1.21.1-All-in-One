@@ -586,7 +586,13 @@ public final class StandSurfaceDiagnosticSmokeTest {
 
 		String shader = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_translucency_composite.fsh"));
 		require(shader, "if (standColor.a <= 0.0 || standDepth > sceneDepth + 0.000001) {");
-		require(shader, "if (standDepth > texture(TranslucentDepthSampler, texCoord).r + 0.000001) {");
+		// A void shell is moved from the far plane to 32 blocks for the pack: what stands beyond is not behind water.
+		require(shader, "if (standDepth > translucentDepth + 0.000001 && abs(translucentDepth - MovedShellDepth) > SAME_DEPTH) {");
+		require(framebuffer.substring(frameStart, beforeStart), "movedShellDepth = NO_SHELL_MOVED;");
+		String mask = read(root.resolve("src/main/java/rotp/core/client/cosmos/CosmosDepthMask.java"));
+		check(mask.indexOf("tellStandQueue(replacement);") >= 0
+				&& mask.indexOf("tellStandQueue(replacement);") < mask.indexOf("draw(x, y, width, height, replacement"),
+				"the Stand queue must keep the depth before a shell is moved in it");
 		require(shader, "standColor *= TranslucentCover;");
 		require(shader, "gl_FragDepth = standColor.a >= DepthWriteAlpha ? standDepth : sceneDepth;");
 		String program = read(root.resolve("src/main/resources/assets/jojo_ripples/shaders/core/stand_translucency_composite.json"));

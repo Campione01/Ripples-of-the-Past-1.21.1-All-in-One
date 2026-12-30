@@ -34,6 +34,26 @@ public final class CosmosFinalPaint {
      * @param texture what the program's sampler 0 reads: a mask, or 0 for none
      */
     public static void draw(ShaderInstance shader, int texture, float opacity, Consumer<ShaderInstance> uniforms) {
+        drawPass(shader, texture, opacity, uniforms);
+    }
+
+    /**
+     * The same at full opacity for a program that also reads the picture it is drawn over (jojo_ripples:cosmos_edge.glsl).
+     *
+     * @param mask    what the program's sampler 0 reads
+     * @param picture what its sampler 1 reads: a {@link CosmosPicture}'s texture
+     */
+    public static void drawOver(ShaderInstance shader, int mask, int picture, Consumer<ShaderInstance> uniforms) {
+        int previousTexture = RenderSystem.getShaderTexture(1);
+        RenderSystem.setShaderTexture(1, picture);
+        try {
+            drawPass(shader, mask, 1.0F, uniforms);
+        } finally {
+            RenderSystem.setShaderTexture(1, previousTexture);
+        }
+    }
+
+    private static void drawPass(ShaderInstance shader, int texture, float opacity, Consumer<ShaderInstance> uniforms) {
         boolean depthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
         boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
         int previousTexture = RenderSystem.getShaderTexture(0);
