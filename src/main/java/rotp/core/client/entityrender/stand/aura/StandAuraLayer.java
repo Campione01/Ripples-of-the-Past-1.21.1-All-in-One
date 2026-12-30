@@ -49,7 +49,7 @@ public final class StandAuraLayer<
                 ClientModSettings.getSettingsReadOnly().standAura;
         StandEntityRenderState state =
                 RenderStateCrutches.currentStandEntityRenderState;
-        if (!settings.enabled
+        if (!settings.visible()
                 || EntityMaskPostEffect.isCapturePass()
                 || state == null
                 || state.drawsArmsAlone()

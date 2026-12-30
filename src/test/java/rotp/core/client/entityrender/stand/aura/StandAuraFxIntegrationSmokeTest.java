@@ -97,6 +97,12 @@ public final class StandAuraFxIntegrationSmokeTest {
         settings.enabled = false;
         check(!settings.automaticAura(true, true),
                 "disabled aura retained visual behavior");
+        check(!settings.visible(), "a disabled aura counts as visible");
+        settings.enabled = true;
+        check(settings.visible(), "the aura at its default opacity counts as invisible");
+        settings.globalAlpha = 0.0F;
+        check(!settings.visible(), "an aura at opacity 0 is still drawn");
+        settings.enabled = false;
 
         settings.chaos = Float.NaN;
         settings.globalAlpha = 99.0F;
@@ -461,6 +467,7 @@ public final class StandAuraFxIntegrationSmokeTest {
                 "if (ClientRenderCompatibility.isIrisShadowPass()) {",
                 "return camera.isDetached() || camera.getEntity() != entity;");
         for (String asker : new String[] {layer, livingLayer, shell}) {
+            requireOrder(asker, "if (!settings.visible()", "return;", "StandAuraRenderRequests.decisionFor(entity");
             requireOrder(asker, "|| !StandAuraRenderRequests.drawnForTheEye(entity)) {", "return;",
                     "StandAuraRenderRequests.decisionFor(entity");
         }

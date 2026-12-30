@@ -115,6 +115,11 @@ public final class StandAuraSettings {
         PARAMETERS.forEach(parameter -> parameter.sanitize(this));
     }
 
+    /** Whether an aura can be seen at all: switched on, and not at an opacity of 0. */
+    public boolean visible() {
+        return enabled && globalAlpha > 0.0F;
+    }
+
     public boolean automaticAura(
             boolean hasResolveEffect, boolean hasStandPower) {
         if (!enabled) {

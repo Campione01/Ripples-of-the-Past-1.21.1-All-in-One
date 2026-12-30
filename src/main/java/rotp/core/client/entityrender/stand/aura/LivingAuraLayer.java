@@ -24,7 +24,7 @@ final class LivingAuraLayer
         StandAuraSettings settings =
                 ClientModSettings.getSettingsReadOnly().standAura;
         LivingEntity entity = context.entity();
-        if (!settings.enabled
+        if (!settings.visible()
                 || EntityMaskPostEffect.isCapturePass()
                 || entity instanceof StandEntity
                 || isInvisibleToLocalPlayer(entity)
