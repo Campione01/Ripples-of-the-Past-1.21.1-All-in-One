@@ -626,7 +626,7 @@ public final class WholeWorldRewind implements RewindTransaction {
 			WorldDataWork.apply(worldData);
 			kept.correctTheRecord();
 			preparePending(global);
-			giveBack.prepareCut(entities);
+			giveBack.prepareCut(entities, blockUndo, blockEntityUndo);
 			applied = true;
 		}
 		finally {

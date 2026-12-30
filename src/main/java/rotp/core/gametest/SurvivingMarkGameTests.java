@@ -46,6 +46,7 @@ import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.pending.PendingStore;
 import rotp.core.subsystems.history.world.LoadedChunks;
 
@@ -411,6 +412,47 @@ public final class SurvivingMarkGameTests {
 							helper.succeed();
 						});
 					});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 100, batch = BATCH + "busy_hopper")
+	public static void aBusyHopperKeepsOneCountAcrossTheEdge(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 51));
+		new GameTestChunkTickets(helper).holdChunk(chunk).holdChunk(new ChunkPos(chunk.x - 1, chunk.z));
+		BlockPos inside = WorldHistorySquareGameTests.in(scene, chunk, 0, 6);
+		BlockPos outside = inside.west();
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk, inside, outside));
+		scene.level.setBlockAndUpdate(inside, Blocks.CHEST.defaultBlockState());
+		scene.level.setBlockAndUpdate(outside, Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING, Direction.EAST));
+		HopperBlockEntity hopper = (HopperBlockEntity) scene.level.getBlockEntity(outside);
+		hopper.setItem(0, new ItemStack(Items.DIAMOND, 6));
+		hopper.setCooldown(30);
+		var moves = HistoryRuntime.of(scene.server).items.moves;
+		scene.open("plain_mark");
+		helper.runAfterDelay(1, () -> {
+			long plain = moves.bytes();
+			hopper.setCooldown(0);
+			Container chest = (Container) scene.level.getBlockEntity(inside);
+			scene.when(() -> chest.countItem(Items.DIAMOND) == 1, 8, "first push", () -> {
+				helper.assertTrue(moves.bytes() == plain, "a plain mark recorded the hopper");
+				WholeWorldSession mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_repeated"), null,
+						new WholeWorldRequest.Square(scene.level.dimension(), chunk, 0)).surviveRewinds());
+				scene.when(() -> chest.countItem(Items.DIAMOND) == 2, 12, "first recorded push", () -> {
+					long one = moves.bytes();
+					scene.when(() -> chest.countItem(Items.DIAMOND) == 6, 40, "five pushes", () -> {
+						helper.assertTrue(one > plain && moves.bytes() == one && hopper.isEmpty(), "equal pushes grew the list");
+						hopper.setCooldown(30);
+						scene.rewind(mark, RewindRequest.EVERYTHING.withoutWhatOthersGot());
+						helper.runAfterDelay(1, () -> {
+							scene.rewound();
+							helper.assertTrue(((Container) scene.level.getBlockEntity(inside)).countItem(Items.DIAMOND) == 1
+									&& hopper.countItem(Items.DIAMOND) == 5, "the other five must be back in the hopper");
+							helper.succeed();
+						});
+					});
+				});
+			});
 		});
 	}
 

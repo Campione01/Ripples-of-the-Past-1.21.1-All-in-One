@@ -258,7 +258,8 @@ public final class ItemWatcher {
 	private record HopperMove(Holder from, Holder to, ItemForm form, long count) {}
 	private final List<HopperMove> hopperMoves = new ArrayList<>();
 	private final Map<List<ItemStack>, Map<ItemForm, Long>> alreadyMoved = new IdentityHashMap<>();
-	private boolean surviving;
+	/** Like watching, refreshed only when sessions change. The machine hooks need this before looking at a slot. */
+	public static volatile boolean surviving;
 	private final Map<UUID, Bag> bags = new HashMap<>();
 	private final Map<UUID, Thing> things = new HashMap<>();
 	private final List<OpenMenu> menus = new ArrayList<>();
@@ -283,6 +284,7 @@ public final class ItemWatcher {
 	/** No server runs, or another one. */
 	public static void resetFlags() {
 		watching = false;
+		surviving = false;
 	}
 
 	// ---- who needs it
@@ -368,11 +370,12 @@ public final class ItemWatcher {
 	}
 
 	public static void hopper(Object source, int sourceSlot, Object destination, int slot, ItemStack stack, int count) {
+		if (!surviving) return;
 		Holder from = storage(source, sourceSlot);
 		Holder to = storage(destination, slot);
 		if (from == null || to == null) return;
 		HistoryRuntime runtime = HistoryRuntime.of(to.level().getServer());
-		if (runtime == null || !runtime.items.moves.isKept() || runtime.items.moves.isDeaf()) return;
+		if (runtime == null || !runtime.items.followsRewinds()) return;
 		ItemWatcher watcher = runtime.items;
 		ItemForm.forEach(stack.copyWithCount(count), to.level().registryAccess(), (form, amount) -> {
 			watcher.hopperMoves.add(new HopperMove(from, to, form, amount));

@@ -26,6 +26,8 @@ import rotp.core.subsystems.history.copy.ForeignCode;
 import rotp.core.subsystems.history.copy.Halves;
 import rotp.core.subsystems.history.copy.Leftovers;
 import rotp.core.subsystems.history.image.LevelImage;
+import rotp.core.subsystems.history.items.ItemWatcher;
+import rotp.core.subsystems.history.items.MachineReturns;
 import rotp.core.subsystems.history.items.MoveList;
 import rotp.core.subsystems.history.items.MoveList.Parted;
 import rotp.core.subsystems.history.items.MoveList.Side;
@@ -132,9 +134,11 @@ final class GiveBack {
 				who -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos())));
 	}
 
-	void prepareCut(EntityWork.Plan entities) {
+	void prepareCut(EntityWork.Plan entities, List<BlockWork.Undo> blocks, List<BlockWork.BlockEntityUndo> inventories) {
+		MachineReturns machines = ItemWatcher.surviving && !session.request().survivesRewinds()
+				? new MachineReturns(runtime.server, blocks, inventories, entities) : null;
 		cut = runtime.items.moves.prepareCut(session, runtime.wholeWorldSessions(), runtime.server.overworld().getGameTime(),
-				side -> stays(side, entities.leftAlone::contains), runtime.server.registryAccess(), origins, returned);
+				side -> stays(side, entities.leftAlone::contains), runtime.server.registryAccess(), origins, returned, machines);
 	}
 
 	void commitCut() {

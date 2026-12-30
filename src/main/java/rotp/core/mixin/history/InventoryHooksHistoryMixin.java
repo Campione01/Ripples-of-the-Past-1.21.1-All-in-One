@@ -15,7 +15,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import rotp.core.subsystems.history.HistoryRuntime;
 import rotp.core.subsystems.history.items.ItemWatcher;
 
 /** The capability path performs the transfer itself. Use the chosen inventory and never repeat the simulation. */
@@ -25,7 +24,7 @@ abstract class InventoryHooksHistoryMixin {
 			target = "Lnet/minecraft/world/level/block/entity/Hopper;setChanged()V"))
 	private static void jojo_ripples$pull(Hopper hopper, Pair<IItemHandler, Object> selected,
 			CallbackInfoReturnable<Boolean> result, @Local(ordinal = 0) int slot, @Local(ordinal = 0) ItemStack taken) {
-		if (HistoryRuntime.anySession && !taken.isEmpty()) {
+		if (ItemWatcher.surviving && !taken.isEmpty()) {
 			Object source = selected.getKey() instanceof InvWrapper wrapper ? wrapper.getInv() : selected.getValue();
 			ItemWatcher.hopper(source, slot, hopper, 0, taken, taken.getCount());
 		}
@@ -37,7 +36,7 @@ abstract class InventoryHooksHistoryMixin {
 					+ "ILnet/minecraft/world/item/ItemStack;Z)Lnet/minecraft/world/item/ItemStack;"))
 	private static ItemStack jojo_ripples$push(IItemHandler handler, int slot, ItemStack stack, boolean simulate,
 			Operation<ItemStack> insert, BlockEntity source, Object destination) {
-		if (!HistoryRuntime.anySession || simulate) return insert.call(handler, slot, stack, simulate);
+		if (!ItemWatcher.surviving || simulate) return insert.call(handler, slot, stack, simulate);
 		int before = stack.getCount();
 		ItemStack left = insert.call(handler, slot, stack, simulate);
 		if (before > left.getCount()) {

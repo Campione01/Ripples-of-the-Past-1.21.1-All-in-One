@@ -119,6 +119,16 @@ public final class MoveList {
 	 * change.
 	 */
 	private final Map<Object, Map<ItemForm, Long>> lastChanges = new HashMap<>();
+	/** Stable routes between marks. A different source, destination or hand transfer ends the run at that end. */
+	private record Route(Side holder, ItemForm form) {}
+	private final Map<Route, Integer> outgoing = new HashMap<>();
+	private final Map<Route, Integer> incoming = new HashMap<>();
+
+	private void endRuns() {
+		outgoing.clear();
+		incoming.clear();
+		lastChanges.clear();
+	}
 
 	// ---- for the sessions
 
@@ -139,7 +149,11 @@ public final class MoveList {
 			older.forEach(entry -> bytes -= bytesOf(entry));
 			older.clear();
 			first = oldest;
-			lastChanges.clear();
+			endRuns();
+		}
+		if (!ItemWatcher.surviving) {
+			outgoing.clear();
+			incoming.clear();
 		}
 	}
 
@@ -149,7 +163,7 @@ public final class MoveList {
 
 	/** The number of the first entry that comes after a mark taken now. */
 	public long mark() {
-		lastChanges.clear();
+		endRuns();
 		return end();
 	}
 
@@ -158,7 +172,8 @@ public final class MoveList {
 	}
 
 	public long bytes() {
-		return bytes;
+		// One route key, index and map entry per end, only for the current runs.
+		return bytes + 96L * (outgoing.size() + incoming.size());
 	}
 
 	/** A private prefix and the still shared entries, in insertion order even in the tick of the mark. */
@@ -183,18 +198,21 @@ public final class MoveList {
 	public record Cut(List<Parted> parted, Runnable commit) {}
 
 	public Cut prepareCut(WholeWorldSessionImpl target, Collection<WholeWorldSessionImpl> sessions, long now,
-			Predicate<Side> stays, HolderLookup.Provider registries, @Nullable Origins origins, @Nullable ReturnedItems returned) {
+			Predicate<Side> stays, HolderLookup.Provider registries, @Nullable Origins origins, @Nullable ReturnedItems returned,
+			@Nullable MachineReturns machines) {
 		long at = target.movesAtMark();
 		List<Entry> changes = forMark(target).since(at);
 		Settlement settlement = origins != null ? origins.settlement()
 				: new Settlement(changes, target.markGameTime(), stays, registries, false);
 		settlement.settle();
+		List<Entry> earlier = machines == null ? List.of() : machines.reversed(changes, now);
 		Map<WholeWorldSessionImpl, List<Entry>> holding = new IdentityHashMap<>();
 		for (WholeWorldSessionImpl mark : sessions) {
 			if (mark == target || !mark.recording() || !mark.request().survivesRewinds()
 					&& !target.request().survivesRewinds() && !beforeCut.containsKey(mark)) continue;
 			List<Entry> own = forMark(mark).since(mark.movesAtMark());
 			List<Entry> after = afterReturn(own, changes, stays, now);
+			after.addAll(earlier);
 			// GiveBack pays those who stayed. Put the return before any further transfer to a bag or the ground.
 			for (Parted paid : settlement.parted()) {
 				Entry entry = changes.get(paid.entry());
@@ -210,7 +228,7 @@ public final class MoveList {
 			List<Entry> cut = since(at);
 			cut.forEach(entry -> bytes -= bytesOf(entry));
 			cut.clear();
-			lastChanges.clear();
+			endRuns();
 			settlement.remains().forEach(this::add);
 			if (beforeCut.containsKey(target)) prefix(target, List.of());
 			holding.forEach((mark, held) -> {
@@ -341,7 +359,7 @@ public final class MoveList {
 		settlement.settle();
 		undone.forEach(entry -> bytes -= bytesOf(entry));
 		undone.clear();
-		lastChanges.clear();
+		endRuns();
 		settlement.remains().forEach(this::add);
 		return settlement.parted();
 	}
@@ -351,6 +369,7 @@ public final class MoveList {
 	 * stands last, whenever they got it. A change or a box stays behind what came before it.
 	 */
 	public void sortSince(long mark) {
+		endRuns();
 		record Timed(Entry entry, long time) {}
 		List<Entry> since = since(mark);
 		List<Timed> timed = new ArrayList<>(since.size());
@@ -478,8 +497,49 @@ public final class MoveList {
 	}
 
 	private void add(Entry entry) {
+		if (entry instanceof Move move && move.how() == How.HOPPER) {
+			Route from = new Route(move.from(), move.form());
+			Route to = new Route(move.to(), move.form());
+			Integer index = outgoing.get(from);
+			if (index != null && index.equals(incoming.get(to))) {
+				Move old = (Move) entries.get(index);
+				if (old.from().at().equals(move.from().at()) && old.to().at().equals(move.to().at())) {
+					entries.set(index, new Move(old.from(), old.to(), old.form(), old.count() + move.count(),
+							old.time(), How.HOPPER));
+					return;
+				}
+			}
+			outgoing.put(from, entries.size());
+			incoming.put(to, entries.size());
+		}
+		else if (!outgoing.isEmpty() || !incoming.isEmpty()) {
+			switch (entry) {
+				case Move move -> {
+					endRun(move.from(), move.form());
+					endRun(move.to(), move.form());
+				}
+				case Born born -> {
+					endRun(born.move().from(), born.move().form());
+					endRun(born.move().to(), born.move().form());
+				}
+				case Change change -> {
+					endRun(change.who(), change.from());
+					endRun(change.who(), change.to());
+				}
+				case TurnedBack back -> endRun(back.who(), back.form());
+				case Box box -> {}
+				case Crafted craft -> {}
+				case Poured poured -> {}
+			}
+		}
 		entries.add(entry);
 		bytes += bytesOf(entry);
+	}
+
+	private void endRun(Side holder, ItemForm form) {
+		Route route = new Route(holder, form);
+		outgoing.remove(route);
+		incoming.remove(route);
 	}
 
 	Side sideOf(Holder holder) {
