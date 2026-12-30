@@ -13,7 +13,7 @@ terms under which the relevant code was received.
 - Local use: the automatic Stand/player aura modes, exact-target request API,
   configuration defaults, color treatment, animated 16-direction by 48-step
   mask SDF, and scene-depth-aware compositor were adapted into the core on
-  2026-08-23. Rendering now uses the existing core-owned exact-entity mask,
+  2026-08-23 and changed there since then, last on 2026-12-29. Rendering now uses the existing core-owned exact-entity mask,
   Stand lifecycle opacity, and Stand translucent fallback material.
 
 The upstream root `LICENSE` is GPLv3. Its legacy `mods.toml` still says

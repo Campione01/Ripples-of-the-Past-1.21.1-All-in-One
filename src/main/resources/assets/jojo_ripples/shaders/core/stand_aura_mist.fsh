@@ -3,6 +3,8 @@
 // The Stand aura's mist style: a soft thin mist round the entities' silhouette, fading outward, broken by
 // low-frequency noise that drifts slowly up, with no bright outer edge. Same mask, depth and target as
 // stand_aura_composite; distances and noise in world blocks through uBlockScale.
+// The value noise, the mask and depth reads and the search in 16 directions are those of stand_aura_composite,
+// adapted from KINnao087/StandAuraFx revision 6f36008 (GPL-3.0).
 
 uniform sampler2D uMaskTex;
 uniform sampler2D uEntityDepthTex;
