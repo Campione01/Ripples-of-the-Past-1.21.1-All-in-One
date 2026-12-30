@@ -4083,7 +4083,6 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				if (EntityTimeRates.isPersonallyFrozen(itemEntity)) return;
 				ItemStack itemStack = itemEntity.getItem();
 				Item item = itemStack.getItem();
-				int count = itemStack.getCount();
 	
 				// Neo: Fire item pickup pre/post and adjust handling logic to adhere to the event result.
 //				TriState result = EventHooks.fireItemPickupPre(itemEntity, this).canPickup();
@@ -4100,10 +4099,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 				}
 				if (result.isTrue()) {
 					boolean tookEntireStack = this.addItem(itemStack);
-					if (tookEntireStack) {
-						// Update `i` to reflect the actual pickup amount. Vanilla is wrong here and always reports the whole stack.
-						count = originalCopy.getCount() - itemStack.getCount();
+					int count = originalCopy.getCount() - itemStack.getCount();
+					if (count > 0) {
 						ItemWatcher.took(this, itemEntity, count, originalCopy);
+					}
+					if (tookEntireStack) {
 						this.take(itemEntity, count);
 						if (itemStack.isEmpty()) {
 							itemEntity.discard();

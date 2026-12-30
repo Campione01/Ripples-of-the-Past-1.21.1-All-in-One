@@ -84,6 +84,16 @@ public final class ItemEvents {
 		}
 	}
 
+	// A partial pickup can leave the stack on the ground without a Post event.
+	@SubscribeEvent
+	public static void beforePickup(ItemEntityPickupEvent.Pre event) {
+		var item = event.getItemEntity();
+		ItemWatcher items = watcherIn(item.level());
+		if (items != null && !item.hasPickUpDelay()) {
+			items.pickedUp(item, item.getItem().copy());
+		}
+	}
+
 	@SubscribeEvent
 	public static void onPickup(ItemEntityPickupEvent.Post event) {
 		ItemWatcher items = watcherIn(event.getItemEntity().level());
