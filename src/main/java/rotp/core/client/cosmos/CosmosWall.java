@@ -28,8 +28,6 @@ import net.neoforged.api.distmarker.OnlyIn;
  */
 @OnlyIn(Dist.CLIENT)
 public final class CosmosWall {
-    /** A middle violet, near the universes that are painted over it; its brightness counts, 0.17 of white in linear light. */
-    public static final int COLOR = 0xFF8165B2;
     private static final int LEAST_BLOCK_LIGHT = 4;
     private static final RenderType TYPE = RenderType.entitySolid(ResourceLocation.withDefaultNamespace("textures/misc/white.png"));
 
@@ -46,13 +44,15 @@ public final class CosmosWall {
      *
      * @param storage gets the vertices and has to outlive the mesh; the caller closes both
      * @param corners see {@link CosmosVoidShell#corners}
+     * @param argb its brightness is what a pack measures: 0.17 of white in linear light is right. Packs throw its colour onto the
+     *        bodies before it, so it should be near what is painted over it, or grey
      */
-    public static MeshData mesh(ByteBufferBuilder storage, List<CosmosVoidShell.Corner> corners) {
+    public static MeshData mesh(ByteBufferBuilder storage, List<CosmosVoidShell.Corner> corners, int argb) {
         int light = lightAtCamera();
         return CosmosEntityIds.withEntityId(CosmosEntityIds.NO_ENTITY_ID, captured -> {
             BufferBuilder builder = new BufferBuilder(storage, TYPE.mode(), TYPE.format());
             for (CosmosVoidShell.Corner corner : corners) {
-                builder.addVertex(corner.x(), corner.y(), corner.z(), COLOR, 0.5F, 0.5F, OverlayTexture.NO_OVERLAY, light, 0.0F, 1.0F, 0.0F);
+                builder.addVertex(corner.x(), corner.y(), corner.z(), argb, 0.5F, 0.5F, OverlayTexture.NO_OVERLAY, light, 0.0F, 1.0F, 0.0F);
             }
             return builder.buildOrThrow();
         });
