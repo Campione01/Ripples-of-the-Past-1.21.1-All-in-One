@@ -398,6 +398,15 @@ public class GoldExperienceCreateLifeformAbility extends GoldExperienceChosenLif
                 && (!isItemLivingMatter(item) || isFishBucketItem(item.getItem()));
     }
 
+    /**
+     * Whether an item may be used up to plug a wound: unlike a lifeform's material it never comes back, so nothing that
+     * wears out and nothing that does not stack is taken. The fish buckets are, as in 1.16: their fish goes free.
+     */
+    public static boolean canPlugWoundWith(ItemStack item) {
+        return canGiveLifeTo(item)
+                && (isFishBucketItem(item.getItem()) || !item.isDamageableItem() && item.getMaxStackSize() > 1);
+    }
+
     /** @deprecated Use {@link LifeformBudgets#refusal(StandPower, int)} with the selected lifeform's point cost. */
     @Deprecated
     public static boolean canCreateMoreLifeforms(@Nullable StandPower standPower) {

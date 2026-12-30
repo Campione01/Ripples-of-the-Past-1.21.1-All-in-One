@@ -91,6 +91,12 @@ public abstract class MrPresidentAbility extends Ability {
 		return MrPresidentPlayerRooms.isLocked(user) ? ConditionCheck.createNegative("mr_president_room_locked") : ConditionCheck.POSITIVE;
 	}
 
+	/** Only the server knows who is in the room; it refuses before anything is paid. */
+	protected static ConditionCheck requireOccupied(LivingEntity user) {
+		return user.level() instanceof ServerLevel level && MrPresidentPlayerRooms.occupants(level.getServer(), user.getUUID()).isEmpty()
+				? ConditionCheck.createNegative("mr_president_room_empty") : ConditionCheck.POSITIVE;
+	}
+
 	protected static void sound(LivingEntity user, net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound, float volume, float pitch) {
 		user.level().playSound(null, user.getX(), user.getY(), user.getZ(), sound, SoundSource.PLAYERS, volume, pitch);
 	}
@@ -203,6 +209,11 @@ public abstract class MrPresidentAbility extends Ability {
 		}
 
 		@Override
+		protected ConditionCheck checkUserConditions(LivingEntity user) {
+			return requireOccupied(user);
+		}
+
+		@Override
 		protected void perform(ServerLevel level, ServerPlayer user) {
 			shake(user);
 		}
@@ -237,6 +248,11 @@ public abstract class MrPresidentAbility extends Ability {
 
 		public Restock(AbilityType<?> abilityType, AbilityId abilityId) {
 			super(abilityType, abilityId, STAMINA);
+		}
+
+		@Override
+		protected ConditionCheck checkUserConditions(LivingEntity user) {
+			return requireOccupied(user);
 		}
 
 		@Override
