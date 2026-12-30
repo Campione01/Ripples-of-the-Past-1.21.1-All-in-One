@@ -21,7 +21,7 @@ final class EntityAuraShellRenderer
                 || EntityMaskPostEffect.isCapturePass()
                 || entity instanceof LivingEntity
                 || isInvisibleToLocalPlayer(entity)
-                || !StandAuraRenderRequests.drawnForTheEye()) {
+                || !StandAuraRenderRequests.inTheWorldsPass()) {
             return;
         }
         StandAuraRenderRequests.Decision decision =

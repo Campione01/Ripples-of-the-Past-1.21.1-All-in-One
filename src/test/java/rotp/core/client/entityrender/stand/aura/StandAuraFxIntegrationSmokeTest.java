@@ -503,12 +503,16 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(requests, "return new Decision(true, request.color(), request.style(), request.strength());");
         requireOrder(layer, "alpha *= decision.strength();", "if (alpha <= 0.0F) {", "StandAuraMaskCompositor.queue(");
         requireOrder(livingLayer, "float strength = decision.strength();", "strength <= 0.0F", "StandAuraMaskCompositor.queue(");
-        // A pack's shadow map also draws the viewer's own body and whoever is behind the camera: no aura is asked for there,
-        // and the request is not taken from the real pass.
-        require(compact(requests), "staticbooleandrawnForTheEye(){return!ClientRenderCompatibility.isIrisShadowPass();}");
+        // A pack's shadow map also draws the viewer's own body and whoever is behind the camera, and a screen its figures: no
+        // aura is asked for there, and the request is not taken from the world's pass.
+        require(compact(requests), "staticbooleaninTheWorldsPass(){ModShadersshaders=ModShaders.getInstance();"
+                + "returnshaders!=null&&shaders.standTranslucencyFramebuffer!=null"
+                + "&&shaders.standTranslucencyFramebuffer.drawsLevel()&&!ClientRenderCompatibility.isIrisShadowPass();}");
+        require(compact(read(root, "src/main/java/rotp/core/client/shader/StandTranslucencyFramebuffer.java")),
+                "publicbooleandrawsLevel(){returnacceptingSurfaceDraws;}");
         for (String asker : new String[] {layer, livingLayer, shell}) {
             requireOrder(asker, "if (!settings.visible()", "return;", "StandAuraRenderRequests.decisionFor(entity");
-            requireOrder(asker, "|| !StandAuraRenderRequests.drawnForTheEye()) {", "return;",
+            requireOrder(asker, "|| !StandAuraRenderRequests.inTheWorldsPass()) {", "return;",
                     "StandAuraRenderRequests.decisionFor(entity");
         }
         require(requests, "StandAuraMist.endFrame();");

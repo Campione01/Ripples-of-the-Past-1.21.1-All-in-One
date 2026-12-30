@@ -56,7 +56,7 @@ public final class StandAuraLayer<
                 || state.alpha <= 0.0F
                 || state.isInvisibleToPlayer
                         && !state.visibleForSpectator
-                || !StandAuraRenderRequests.drawnForTheEye()) {
+                || !StandAuraRenderRequests.inTheWorldsPass()) {
             return;
         }
 
