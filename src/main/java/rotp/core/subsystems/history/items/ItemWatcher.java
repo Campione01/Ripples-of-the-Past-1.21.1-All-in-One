@@ -124,6 +124,7 @@ public final class ItemWatcher {
 		/** Another object once it went through a portal, or its chunk was at rest. */
 		private Entity entity;
 		private final List<ItemStack> last = new ArrayList<>();
+		@Nullable private ItemStack atPickup;
 		private boolean cameJustNow;
 		@Nullable private Holder bornOf;
 		/** Whether the list of moves names it. What the world let fall is followed for a {@link Watch} only. */
@@ -524,9 +525,28 @@ public final class ItemWatcher {
 		}
 	}
 
-	/** @param before what it was until the player took from it; one that is followed is known better than that */
+	/** A projectile can take wear and be picked up between two looks. */
 	void pickedUp(Entity item, ItemStack before) {
-		things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, before));
+		things.computeIfAbsent(item.getUUID(), uuid -> new Thing(item, before)).atPickup = before;
+	}
+
+	/** Only the outer stack changes form under this UUID. Its contents and any difference in count still move. */
+	private void followForm(Thing thing, ItemStack was, ItemStack now, Difference difference) {
+		if (was.isEmpty() || now.isEmpty() || !ItemStack.isSameItem(was, now)
+				|| ItemStack.isSameItemSameComponents(was, now)) return;
+		ItemForm from = outerForm(was);
+		ItemForm to = outerForm(now);
+		if (from == null || to == null || from.equals(to)) return;
+		moves.changed(moves.sideOf(holderOf(thing.entity)), from, to, was.getCount());
+		HeldItems.add(difference.change, from, was.getCount());
+		HeldItems.add(difference.change, to, -was.getCount());
+	}
+
+	@Nullable
+	private ItemForm outerForm(ItemStack stack) {
+		List<ItemForm> forms = new ArrayList<>();
+		ItemForm.forEach(stack, server.registryAccess(), (form, count) -> forms.add(form));
+		return forms.isEmpty() ? null : forms.getFirst();
 	}
 
 	/** A creature hands over an item it stored as a flag, so only the player's gain is visible. */
@@ -857,8 +877,15 @@ public final class ItemWatcher {
 			addPlace(parties, menu.holder, Set.of(menu.player), difference(menu.last, menu.now()));
 		}
 		for (Thing thing : things.values()) {
-			Difference difference = difference(thing.last, thing.now());
+			ItemStack was = thing.last.getFirst();
+			List<ItemStack> now = thing.now();
+			Difference difference = difference(thing.last, now);
+			ItemStack atPickup = thing.atPickup;
+			thing.atPickup = null;
 			if (difference != null) {
+				if (moves.notesOrigins() && (atPickup != null || !now.isEmpty())) {
+					followForm(thing, was, atPickup != null ? atPickup : now.getFirst(), difference);
+				}
 				parties.add(new Party(holderOf(thing.entity), List.of(thing.entity.position()), Set.of(), difference,
 						null, thing));
 			}
