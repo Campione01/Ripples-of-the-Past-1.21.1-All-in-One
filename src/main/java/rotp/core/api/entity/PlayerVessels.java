@@ -37,6 +37,7 @@ import net.minecraft.world.entity.RelativeMovement;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
@@ -46,6 +47,8 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import org.jetbrains.annotations.ApiStatus;
+import rotp.core.api.world.FinishedChunks;
+import rotp.core.api.world.StandingPlaces;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
@@ -55,6 +58,7 @@ import rotp.core.subsystems.entity_possessionv2.LivingComponentPossession;
 /** A server-owned spectator binding. The caller owns the vessel and decides when it is lost or replaced. */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class PlayerVessels {
+    private static final int RELEASE_DROP_BLOCKS = 3;
     private static final Set<RelativeMovement> KEEP_LOOK = Set.of(RelativeMovement.Y_ROT, RelativeMovement.X_ROT);
     private static final Map<ResourceLocation, BiPredicate<ServerPlayer, DamageSource>> LETHAL_HIT_HANDLERS =
             new LinkedHashMap<>();
@@ -284,7 +288,8 @@ public final class PlayerVessels {
         if (player.gameMode.getGameModeForPlayer() != entry.binding.savedMode) return;
         data.remove(player.getUUID());
         player.stopRiding();
-        moveReleasedPlayer(player, entry.release);
+        // A captive may have dismounted or changed to an item anchor before the release.
+        moveReleasedPlayer(player, entry.release, entry.binding.options.rideEntity);
         sync(player, View.FREE);
     }
 
@@ -378,27 +383,47 @@ public final class PlayerVessels {
         }
     }
 
-    private static void moveReleasedPlayer(ServerPlayer player, Release release) {
+    private static void moveReleasedPlayer(ServerPlayer player, Release release, boolean rider) {
         ServerLevel level = player.server.getLevel(release.location.dimension);
         Vec3 spot = release.location.position;
-        if (level != null && (!release.findSafePlace || safeSpot(level, player, spot))) {
-            move(player, level, spot);
+        if (level != null) {
+            if ((!rider && !release.findSafePlace) || safeSpot(level, player, spot, rider)) {
+                move(player, level, spot);
+                return;
+            }
+            if (rider) {
+                Vec3 feet = StandingPlaces.find(level, player, player.getDimensions(Pose.STANDING),
+                        spot, player.getY(), 3, RELEASE_DROP_BLOCKS, 3);
+                if (feet != null || !release.findSafePlace) {
+                    move(player, level, feet != null ? feet : spot);
+                    return;
+                }
+            }
         }
-        else if (release.findSafePlace && !safeSpot(player.serverLevel(), player, player.position())) {
+        if (release.findSafePlace && !safeSpot(player.serverLevel(), player, player.position(), rider)) {
             DimensionTransition respawn = player.findRespawnPositionAndUseSpawnBlock(true, DimensionTransition.DO_NOTHING);
             move(player, respawn.newLevel(), respawn.pos());
         }
     }
 
-    private static boolean safeSpot(ServerLevel level, ServerPlayer player, Vec3 spot) {
-        if (spot.y < level.getMinBuildHeight() || spot.y >= level.getMaxBuildHeight()
-                || !level.getWorldBorder().isWithinBounds(spot.x, spot.z)) return false;
-        level.getChunkAt(BlockPos.containing(spot));
-        AABB body = player.getDimensions(Pose.STANDING).makeBoundingBox(spot);
-        AABB fall = body.expandTowards(0, -3.0D, 0);
-        return level.noCollision(body) && !level.noCollision(fall)
-                && level.getBlockStates(fall).noneMatch(state ->
-                        state.getFluidState().is(FluidTags.LAVA) || state.is(BlockTags.FIRE));
+    private static boolean safeSpot(ServerLevel level, ServerPlayer player, Vec3 spot, boolean rider) {
+        var size = player.getDimensions(Pose.STANDING);
+        AABB body = size.makeBoundingBox(spot);
+        AABB fall = body.expandTowards(0, -RELEASE_DROP_BLOCKS, 0);
+        if (!rider) {
+            // A pinned vessel keeps its own release rules, including water.
+            return spot.y >= level.getMinBuildHeight() && spot.y < level.getMaxBuildHeight()
+                    && level.getWorldBorder().isWithinBounds(spot.x, spot.z)
+                    && FinishedChunks.areReadyForCollision(level, BlockPos.containing(body.minX, body.minY, body.minZ),
+                            BlockPos.containing(body.maxX, body.maxY, body.maxZ))
+                    && level.noCollision(body) && !level.noCollision(fall)
+                    && level.getBlockStates(fall).noneMatch(state ->
+                            state.getFluidState().is(FluidTags.LAVA) || state.is(BlockTags.FIRE));
+        }
+        if (!StandingPlaces.isClear(level, player, size, spot, player.getY())) return false;
+        // Keep the rider's exact offset when its short drop to the floor is clear and dry.
+        return !level.noBlockCollision(player, fall) && level.getBlockStates(fall).noneMatch(state ->
+                !state.getFluidState().isEmpty() || state.is(BlockTags.FIRE) || state.is(Blocks.MAGMA_BLOCK));
     }
 
     private record Entry(Binding binding, @Nullable Release release) {
