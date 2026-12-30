@@ -32,6 +32,15 @@ public final class ClientEntityControllerHeldPlayerInputSmokeTest {
 				"the held player's keys are handed to the event before they are read");
 		check(reading.indexOf("return;") >= 0 && reading.indexOf("return;") < reading.indexOf("player.input.tick("),
 				"the key read is not guarded by the stop that holds the player");
+
+		RestSign rest = new RestSign();
+		rest.show(2);
+		rest.tick(true);
+		rest.show(4);
+		rest.tick(true);
+		check(rest.readyShare() == 0.0F, "the steered body's attack recovered while paused");
+		rest.tick(false);
+		check(rest.readyShare() == 0.25F, "the rest received during the pause did not resume one tick at a time");
 	}
 
 	private static String body(String source, String signature) {

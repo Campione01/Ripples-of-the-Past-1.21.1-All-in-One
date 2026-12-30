@@ -21,6 +21,7 @@ import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.impl.powers.vampirism.entity.HungryZombieEntity;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -42,11 +43,6 @@ public class VampirismDarkAuraAbility extends VampirismActionAbility {
 	}
 
 	@Override
-	public void setCooldownOnUse(Power<?> context) {
-		setVampirismCooldown(context, 300, 300);
-	}
-
-	@Override
 	public ConditionCheck checkSpecificConditions(Power<?> context) {
 		ConditionCheck check = super.checkSpecificConditions(context);
 		if (!check.isPositive()) {
@@ -63,8 +59,31 @@ public class VampirismDarkAuraAbility extends VampirismActionAbility {
 	}
 
 	public static class DarkAuraInstance extends EntityActionInstance {
+		private boolean paid;
+
 		public DarkAuraInstance(EntityActionType ability) {
 			super(ability);
+		}
+
+		@Override
+		public void fromBuf(FriendlyByteBuf buf) {
+			// A server replay copies an already paid click.
+			paid = true;
+		}
+
+		@Override
+		public void onActionSet(EntityActionInstance prevAction) {
+			if (level().isClientSide() || paid) {
+				return;
+			}
+			LivingEntity user = getPowerUser();
+			if (user == null || !(ability instanceof VampirismDarkAuraAbility aura)
+					|| !consumeBlood(user, aura.getBloodCostGate())) {
+				forceStop();
+				return;
+			}
+			paid = true;
+			aura.setVampirismCooldown(aura.getUserPower(user), 300, 300);
 		}
 
 		@Override
@@ -74,7 +93,7 @@ public class VampirismDarkAuraAbility extends VampirismActionAbility {
 				return;
 			}
 			LivingEntity user = getPowerUser();
-			if (user == null || !consumeBlood(user, 25.0F)) {
+			if (user == null) {
 				return;
 			}
 			int difficulty = level.getDifficulty().getId();

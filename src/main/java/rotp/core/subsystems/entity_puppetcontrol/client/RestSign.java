@@ -1,5 +1,7 @@
 package rotp.core.subsystems.entity_puppetcontrol.client;
 
+import net.minecraft.client.Minecraft;
+
 /**
  * The attack indicator at the crosshair while somebody else's body is steered: how long it takes until that body can strike
  * or shoot again, as the server told it. Client.
@@ -20,7 +22,11 @@ public final class RestSign {
 	}
 
 	public void tick() {
-		if (restTicksLeft > 0) {
+		tick(Minecraft.getInstance().isPaused());
+	}
+
+	void tick(boolean paused) {
+		if (!paused && restTicksLeft > 0) {
 			restTicksLeft--;
 		}
 	}

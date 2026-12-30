@@ -34,19 +34,14 @@ public class BubbleGlovesItem extends GlovesItem {
 
 	public static boolean consumeAmmo(ItemStack gloves, int amount, LivingEntity user) {
 		int ammo = getAmmo(gloves);
-		if (ammo < amount) {
-			reload(gloves, user, user.level(), null);
-			ammo = getAmmo(gloves);
+		// 1.16: any soap left pays for the last shot, then the gloves reload.
+		if (ammo > 0) {
+			setAmmo(gloves, ammo - amount);
 		}
-		if (ammo < amount) {
-			setAmmo(gloves, 0);
-			return false;
-		}
-		setAmmo(gloves, ammo - amount);
 		if (getAmmo(gloves) <= 0) {
 			reload(gloves, user, user.level(), null);
 		}
-		return true;
+		return ammo > 0;
 	}
 
 	public static boolean reload(ItemStack glovesItem, Entity entity, Level level, @Nullable ItemStack soapBottleItem) {
