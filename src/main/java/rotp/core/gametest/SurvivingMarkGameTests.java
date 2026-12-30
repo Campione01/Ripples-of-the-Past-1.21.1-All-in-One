@@ -16,6 +16,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.vehicle.MinecartChest;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
@@ -259,6 +260,15 @@ public final class SurvivingMarkGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "hopper")
 	public static void aHopperPutsOneAcrossTheBoundary(GameTestHelper helper) {
+		push(helper, true);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "hopper_out")
+	public static void aHopperPushesOutOfTheSquare(GameTestHelper helper) {
+		push(helper, false);
+	}
+
+	private static void push(GameTestHelper helper, boolean intoSquare) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 48));
 		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
@@ -277,11 +287,13 @@ public final class SurvivingMarkGameTests {
 			scene.when(() -> ((Container) scene.level.getBlockEntity(inside)).countItem(Items.DIAMOND) == 1, 8,
 					"hopper pushes one", () -> {
 						WholeWorldSession mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_hopper"), null,
-								new WholeWorldRequest.Square(scene.level.dimension(), chunk, 0)).surviveRewinds());
+								new WholeWorldRequest.Square(scene.level.dimension(), intoSquare ? chunk : new ChunkPos(outside), 0))
+								.surviveRewinds());
 						scene.rewind(early, RewindRequest.EVERYTHING);
 						helper.runAfterDelay(1, () -> {
 							scene.rewound();
-							helper.assertTrue(((Container) scene.level.getBlockEntity(outside)).countItem(Items.DIAMOND) == 2,
+							helper.assertTrue(((Container) scene.level.getBlockEntity(outside)).countItem(Items.DIAMOND) == 2
+									&& ((Container) scene.level.getBlockEntity(inside)).isEmpty(),
 									"the earlier rewind did not refill the hopper");
 							scene.rewind(mark, RewindRequest.EVERYTHING.withoutWhatOthersGot());
 						});
@@ -293,6 +305,49 @@ public final class SurvivingMarkGameTests {
 							helper.succeed();
 						});
 					});
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "hopper_cart")
+	public static void aHopperDrawsFromTheChestCartAcrossTheEdge(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, 50));
+		new GameTestChunkTickets(helper).holdChunk(chunk).holdChunk(new ChunkPos(chunk.x - 1, chunk.z));
+		BlockPos edge = WorldHistorySquareGameTests.in(scene, chunk, 0, 6);
+		BlockPos outside = edge.west();
+		scene.level.setBlockAndUpdate(outside, Blocks.HOPPER.defaultBlockState());
+		HopperBlockEntity hopper = (HopperBlockEntity) scene.level.getBlockEntity(outside);
+		hopper.setCooldown(40);
+		MinecartChest cart = EntityType.CHEST_MINECART.create(scene.level);
+		cart.setPos(edge.getX() + 0.05, edge.getY() + 1, edge.getZ() + 0.5);
+		cart.setNoGravity(true);
+		cart.setItem(0, new ItemStack(Items.DIAMOND, 2));
+		scene.level.addFreshEntity(cart);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, new ChunkPos(outside), outside));
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk));
+		WholeWorldSession early = scene.open("before_cart");
+		helper.runAfterDelay(1, () -> {
+			hopper.setCooldown(0);
+			scene.when(() -> hopper.countItem(Items.DIAMOND) == 1, 8, "hopper took one from the cart", () -> {
+				helper.assertTrue(cart.countItem(Items.DIAMOND) == 1, "cart did not give up one");
+				WholeWorldSession mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_cart"), null,
+						new WholeWorldRequest.Square(scene.level.dimension(), chunk, 0)).surviveRewinds());
+				scene.rewind(early, RewindRequest.EVERYTHING);
+				helper.runAfterDelay(1, () -> {
+					scene.rewound();
+					helper.assertTrue(((Container) scene.level.getBlockEntity(outside)).isEmpty()
+							&& ((Container) scene.level.getEntity(cart.getUUID())).countItem(Items.DIAMOND) == 2,
+							"the first rewind did not refill the cart");
+					scene.rewind(mark, RewindRequest.EVERYTHING.withoutWhatOthersGot());
+				});
+				helper.runAfterDelay(2, () -> {
+					scene.rewound();
+					helper.assertTrue(((Container) scene.level.getBlockEntity(outside)).countItem(Items.DIAMOND) == 1
+							&& ((Container) scene.level.getEntity(cart.getUUID())).countItem(Items.DIAMOND) == 1,
+							"the cart and hopper must have one each");
+					helper.succeed();
+				});
+			});
 		});
 	}
 

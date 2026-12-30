@@ -367,8 +367,8 @@ public final class ItemWatcher {
 				? place(level, block.getBlockPos()) : null;
 	}
 
-	public static void hopper(Object source, Container destination, int slot, ItemStack stack, int count) {
-		Holder from = storage(source, 0);
+	public static void hopper(Object source, int sourceSlot, Object destination, int slot, ItemStack stack, int count) {
+		Holder from = storage(source, sourceSlot);
 		Holder to = storage(destination, slot);
 		if (from == null || to == null) return;
 		HistoryRuntime runtime = HistoryRuntime.of(to.level().getServer());
@@ -675,7 +675,8 @@ public final class ItemWatcher {
 			booking.accept(parties);
 		}
 		for (HopperMove move : hopperMoves) {
-			moved(move.from(), move.to(), move.form(), move.count());
+			tell(account -> account.moved(move.from(), move.to(), move.form(), move.count()));
+			moves.moved(move.from(), move.to(), move.form(), move.count(), How.HOPPER);
 		}
 
 		things.values().removeIf(thing -> HeldItems.hasEnded(thing.entity) || !thing.listed && watches.isEmpty());

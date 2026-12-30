@@ -43,7 +43,7 @@ final class Settlement {
 	 * @param form  as they were given; by now they may be worn or named
 	 * @param at    where they went
 	 * @param since the game time at which they went there
-	 * @param swept the loose item immediately before the move to its cell, if any
+	 * @param swept the loose item swept up on the way here, if any
 	 */
 	record Piece(Side from, ItemForm form, GlobalPos at, long count, long since, int entry, @Nullable Side swept) {
 		private Piece(Side from, ItemForm form, GlobalPos at, long count, long since, int entry) {
@@ -59,7 +59,8 @@ final class Settlement {
 		}
 
 		private Piece movedAlong(Move move) {
-			Side item = move.from().kind() == Kind.ITEM && move.to().kind() == Kind.PLACE ? move.from() : null;
+			Side item = move.from().kind() == Kind.ITEM && (move.to().kind() == Kind.PLACE
+					|| move.to().kind() == Kind.BEING) ? move.from() : swept;
 			return item == swept ? this : new Piece(from, form, at, count, since, entry, item);
 		}
 	}
@@ -211,7 +212,7 @@ final class Settlement {
 	/** A hopper empties the item. The watch can then name just the cell where it disappeared. */
 	long takeSwept(Predicate<Object> gone, ItemForm form, long most) {
 		long taken = takeLent(side -> side.kind() == Kind.ITEM && gone.test(side.who()), form::equals, most);
-		return taken + total(lent.takeAnywhere(side -> side.kind() == Kind.PLACE, most - taken,
+		return taken + total(lent.takeAnywhere(side -> side.kind() == Kind.PLACE || side.kind() == Kind.BEING, most - taken,
 				piece -> piece.form().equals(form) && piece.swept() != null && gone.test(piece.swept().who())));
 	}
 

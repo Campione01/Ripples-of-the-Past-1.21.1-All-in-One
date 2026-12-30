@@ -63,7 +63,7 @@ public final class MoveList {
 
 	sealed interface Entry permits Move, Change, Box, TurnedBack, Born, Poured, Crafted {}
 
-	enum How { TRANSFER, SET, DROP, BARTER, REWIND }
+	enum How { TRANSFER, SET, DROP, BARTER, REWIND, HOPPER }
 
 	/** @param time the game time */
 	record Move(Side from, Side to, ItemForm form, long count, long time, How how) implements Entry {

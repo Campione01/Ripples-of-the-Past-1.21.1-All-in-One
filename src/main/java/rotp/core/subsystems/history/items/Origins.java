@@ -568,7 +568,8 @@ public final class Origins {
 		Side owner = parted.owner();
 		if (owner.kind() == Kind.PLACE || live.get(owner.who()) instanceof ContainerEntity) {
 			return session.reaches(owner.at().dimension(), ChunkPos.asLong(owner.at().pos()))
-					|| entries.get(parted.entry()) instanceof Move move && move.how() == How.REWIND ? owner : null;
+					|| entries.get(parted.entry()) instanceof Move move && (move.how() == How.REWIND
+							|| move.how() == How.HOPPER) ? owner : null;
 		}
 		if (entries.get(parted.entry()) instanceof Move move && move.how() == How.TRANSFER) {
 			Side to = move.to();

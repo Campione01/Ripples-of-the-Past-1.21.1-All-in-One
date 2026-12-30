@@ -24,7 +24,7 @@ abstract class HopperHistoryMixin {
 			Operation<ItemStack> insert) {
 		int count = HistoryRuntime.anySession && from != null ? stack.getCount() : 0;
 		ItemStack rest = insert.call(from, to, stack, slot, face);
-		if (count > rest.getCount()) ItemWatcher.hopper(from, to, slot, to.getItem(slot), count - rest.getCount());
+		if (count > 0 && count > rest.getCount()) ItemWatcher.hopper(from, 0, to, slot, to.getItem(slot), count - rest.getCount());
 		return rest;
 	}
 
@@ -35,7 +35,7 @@ abstract class HopperHistoryMixin {
 					+ "Lnet/minecraft/core/Direction;)Lnet/minecraft/world/item/ItemStack;"))
 	private static ItemStack jojo_ripples$swept(ItemStack rest, Container to, ItemEntity item) {
 		if (HistoryRuntime.anySession && item.getItem().getCount() > rest.getCount()) {
-			ItemWatcher.hopper(item, to, 0, item.getItem(), item.getItem().getCount() - rest.getCount());
+			ItemWatcher.hopper(item, 0, to, 0, item.getItem(), item.getItem().getCount() - rest.getCount());
 		}
 		return rest;
 	}
