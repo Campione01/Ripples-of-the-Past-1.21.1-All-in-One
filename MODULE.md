@@ -143,6 +143,7 @@ Pitfalls:
 - `AreaHistory`: notes a place and writes it back later, or lets a place go back to a moment of its recent past. `AreaRuntime`, `AreaWrite`, `AreaRecords`, `AreaCompletion` behind it.
 - `HistoryParticipant`, `HistoryPreservation`: an add-on's own state in a rewind, and what no rewind may touch.
 - `WorldCopies`, `SilentBlocks`, `ItemWatch`: records of single blocks and beings, block writes nobody reacts to, and who gave which item to whom; for add-ons with a history of their own.
+- An add-on that saves a second copy of a stack for display names it with `WorldCopies.nameShownItem` or `nameShownItems` during initialization so a rewind counts the real stack only once.
 - `ReloadProof`, `EntityCopies`: whether a type of another mod comes back whole from its saved data.
 - `KeptStands`, `HeldWrites`: a Stand that exists once comes back once; writes that stand when others rewind.
 

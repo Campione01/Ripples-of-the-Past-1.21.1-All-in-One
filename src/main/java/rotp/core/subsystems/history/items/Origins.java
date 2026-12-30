@@ -610,6 +610,7 @@ public final class Origins {
 	}
 
 	private BiConsumer<CompoundTag, ObjIntConsumer<CompoundTag>> stacksOf(Object who) {
-		return who instanceof GlobalPos || session.players.containsKey(who) ? BlockCopies::forEachStack : EntityCopies::forEachStack;
+		return who instanceof GlobalPos || session.players.containsKey(who) ? BlockCopies::forEachStack
+				: EntityCopies::forEachStackAnywhere;
 	}
 }

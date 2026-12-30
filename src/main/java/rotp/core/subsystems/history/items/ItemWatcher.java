@@ -514,8 +514,7 @@ public final class ItemWatcher {
 		reach(holderOf(being), player.getUUID(), () -> HeldItems.of(being), null);
 	}
 
-	void used(ServerPlayer player, BlockPos pos) {
-		ServerLevel level = player.serverLevel();
+	void used(ServerPlayer player, ServerLevel level, BlockPos pos) {
 		Holder place = place(level, pos);
 		reach(place, player.getUUID(), () -> HeldItems.of(level, place.pos()), level.getBlockState(pos));
 	}
