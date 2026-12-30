@@ -47,6 +47,7 @@ final class StandAuraMaskCompositor {
         return current.queue(
                 entity,
                 new AuraGroup(
+                        entity.getId(),
                         color & 0xFFFFFF,
                         Float.floatToIntBits(
                                 Mth.clamp(alpha, 0.0F, 1.0F)),
@@ -115,7 +116,8 @@ final class StandAuraMaskCompositor {
         return ClientModSettings.getSettingsReadOnly().standAura;
     }
 
-    private record AuraGroup(int color, int alphaBits, StandAuraFx.Style style) {
+    /** A group for each body: in a shared one the farther body got the nearer one's thickness, and one's clock ran both. */
+    private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style) {
         private float alpha() {
             return Float.intBitsToFloat(alphaBits);
         }

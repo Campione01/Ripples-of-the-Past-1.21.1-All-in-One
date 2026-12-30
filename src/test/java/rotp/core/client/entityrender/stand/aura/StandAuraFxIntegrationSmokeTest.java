@@ -476,7 +476,8 @@ public final class StandAuraFxIntegrationSmokeTest {
         requireOrder(compositor, "boolean mist = style == StandAuraFx.Style.MIST;",
                 "? StandAuraShaders.mist()", "mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),");
         require(compositor, "mist ? mistPadding(entity, settings) : shapePadding(settings));");
-        require(compositor, "private record AuraGroup(int color, int alphaBits, StandAuraFx.Style style)");
+        require(compositor, "private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style)");
+        require(compact(compositor), "newAuraGroup(entity.getId(),color&0xFFFFFF,");
         requireOrder(compositor, "boolean mist = group.style() == StandAuraFx.Style.MIST;",
                 "StandAuraShaders.applyMistUniforms(", "StandAuraShaders.applyCompositeUniforms(");
         require(compact(compositor), "if(mist){StandAuraShaders.applyMistUniforms(activeShader,activeContext,"
