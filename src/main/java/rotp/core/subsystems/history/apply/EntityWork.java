@@ -377,10 +377,10 @@ public final class EntityWork {
 				plan.transientMounts.put(entity.getUUID(), entity.getVehicle().getUUID());
 			}
 		}
-		plan.removals.forEach(removal -> callStandBack(plan, removal.entity()));
-		plan.returns.forEach(back -> callStandBack(plan, back.object()));
 		runtime.guardJoins(true);
 		try {
+			plan.removals.forEach(removal -> callStandBack(plan, removal.entity()));
+			plan.returns.forEach(back -> callStandBack(plan, back.object()));
 			for (Removal removal : plan.removals) {
 				plan.taken.add(removal);
 				discard(runtime, removal.entity());

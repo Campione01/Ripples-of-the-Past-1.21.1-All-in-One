@@ -602,9 +602,16 @@ public final class WholeWorldRewind implements RewindTransaction {
 			for (PlayerStep step : players) {
 				ServerPlayer player = requirePlayer(step.uuid());
 				closeMenu(player);
-				StandHands held = StandLinks.recall(player);
-				if (held != null) {
-					playerStandsCalledBack.put(step.uuid(), held);
+				// The mark already accounts for whatever the Stand drops on recall.
+				runtime.guardJoins(true);
+				try {
+					StandHands held = StandLinks.recall(player);
+					if (held != null) {
+						playerStandsCalledBack.put(step.uuid(), held);
+					}
+				}
+				finally {
+					runtime.guardJoins(false);
 				}
 			}
 			if (giveBack.returned != null) giveBack.returned.apply();
