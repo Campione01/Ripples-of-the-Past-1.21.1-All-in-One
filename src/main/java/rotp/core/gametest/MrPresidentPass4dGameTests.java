@@ -1,6 +1,8 @@
 package rotp.core.gametest;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,23 +18,35 @@ import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.mechanics.standarrow.StandVirusActualEffect;
+import rotp.core.mrpresident.MrPresidentAbility;
+import rotp.core.mrpresident.MrPresidentKeyItem;
 import rotp.core.mrpresident.MrPresidentPlayerRooms;
 import rotp.core.mrpresident.CocoJumboTurtleEntity;
 import rotp.core.mrpresident.MrPresidentRoomStateOwner;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -182,6 +196,93 @@ public final class MrPresidentPass4dGameTests {
 			owner.discard();
 		}
 		helper.succeed();
+	}
+
+	// R778: a lost key left the room locked until its owner died
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aCraftedKeyOpensTheOwnRoomAgain(GameTestHelper helper) {
+		FakePlayer owner = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "MrPresidentLostKey"));
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
+		owner.moveTo(at.x, at.y, at.z, 0, 0);
+		StandPower power = PowerClass.STAND.attachGet(owner);
+		helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(ModStands.MR_PRESIDENT.get()))
+				.status() == StandPowerTransitions.Status.APPLIED, "Could not give Mr. President");
+		Ability key = power.getAbility("mr_president_key");
+		key.onClick(owner.level(), owner, new FriendlyByteBuf(Unpooled.buffer()));
+		helper.assertTrue(MrPresidentPlayerRooms.isLocked(owner), "Setup: the key did not come out");
+		owner.getInventory().clearContent();
+		helper.assertTrue(!key.checkSpecificConditions(power).isPositive(), "The room opened without any key");
+
+		ItemStack strangers = new ItemStack(ModItems.MR_PRESIDENT_KEY.get());
+		((MrPresidentKeyItem) strangers.getItem()).assignToTurtle(strangers, UUID.randomUUID(), Component.literal("Somebody"));
+		owner.setItemInHand(InteractionHand.MAIN_HAND, strangers);
+		helper.assertTrue(!key.checkSpecificConditions(power).isPositive(), "Somebody else's key opened the room");
+
+		owner.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(ModItems.MR_PRESIDENT_KEY.get()));
+		helper.assertTrue(key.checkSpecificConditions(power).isPositive(), "A crafted key was refused by the own room");
+		key.onClick(owner.level(), owner, new FriendlyByteBuf(Unpooled.buffer()));
+		helper.assertTrue(!MrPresidentPlayerRooms.isLocked(owner) && owner.getMainHandItem().isEmpty(),
+				"The crafted key did not go in");
+		helper.succeed();
+	}
+
+	// R778: both were paid for and cooled down with nobody there, and said nothing
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void anEmptyRoomIsNamedAndNotPaidFor(GameTestHelper helper) {
+		MinecraftServer server = helper.getLevel().getServer();
+		Map<UUID, ServerPlayer> byUuid = playersByUuid(server.getPlayerList());
+		List<String> told = new ArrayList<>();
+		FakePlayer owner = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "MrPresidentAlone")) {
+			@Override
+			public void displayClientMessage(Component message, boolean actionBar) {
+				if (message.getContents() instanceof TranslatableContents line) told.add(line.getKey());
+			}
+		};
+		try {
+			Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(2, 2, 2)));
+			owner.moveTo(at.x, at.y, at.z, 0, 0);
+			helper.assertTrue(helper.getLevel().addFreshEntity(owner), "Could not add the owner");
+			byUuid.put(owner.getUUID(), owner);
+			StandPower power = PowerClass.STAND.attachGet(owner);
+			helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(ModStands.MR_PRESIDENT.get()))
+					.status() == StandPowerTransitions.Status.APPLIED, "Could not give Mr. President");
+			power.skipProgression();
+			float bar = power.getMaxStamina();
+			power.setStamina(bar);
+			Pig pig = helper.spawn(EntityType.PIG, new BlockPos(3, 2, 2));
+			UUID pigId = pig.getUUID();
+			try (var fixture = MrPresidentRoomFixture.reserved(helper, owner.getUUID(), pigId, 5)) {
+				String empty = "jojo.message.action_condition.mr_president_room_empty";
+				for (String move : List.of("mr_president_restock", "mr_president_shake_key", "mr_president_restock")) {
+					helper.assertTrue(!press(power, owner, move), move + " went off with nobody in the room");
+				}
+				helper.assertTrue(told.equals(List.of(empty, empty, empty)) && power.getStamina() == bar,
+						"An empty room cost " + (bar - power.getStamina()) + " stamina and said " + told);
+
+				helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, pig), "The kidnap was refused");
+				helper.assertTrue(live(server, pigId) instanceof LivingEntity guest && guest.level() == fixture.level,
+						"Setup: the pig is not in the room");
+				helper.assertTrue(press(power, owner, "mr_president_restock"), "With a guest the restock was refused: " + told);
+				helper.assertTrue(((LivingEntity) live(server, pigId)).hasEffect(MobEffects.REGENERATION)
+						&& power.getStamina() == bar - MrPresidentAbility.Restock.STAMINA, "The restock did not reach the guest or was not paid");
+			}
+		}
+		finally {
+			byUuid.remove(owner.getUUID());
+			owner.discard();
+		}
+		helper.succeed();
+	}
+
+	private static boolean press(StandPower power, ServerPlayer owner, String move) {
+		Ability ability = power.getAbility(move);
+		if (!AbilityInput.withConditionCheck(power.recomputeAvailableMoves().getContextVariationContainer(ability), owner, InputMethod.CLICK)) {
+			return false;
+		}
+		BufferingState buffering = BufferingState.clickOnly();
+		AbilityInput.keyPress((short) 91, ability, owner, null, InputMethod.CLICK, 0, buffering, ability.getAbilityId());
+		AbilityInput.keyRelease((short) 91, owner);
+		return true;
 	}
 
 	private static Entity live(MinecraftServer server, UUID id) {

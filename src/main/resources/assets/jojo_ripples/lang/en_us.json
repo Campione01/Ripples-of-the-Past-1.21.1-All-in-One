@@ -2683,6 +2683,7 @@
   "jojo.message.action_condition.no_stolen_ability": "No stolen ability",
   "jojo.message.action_condition.boy_ii_man_stolen": "Boy II Man has taken this ability",
   "jojo.message.action_condition.mr_president_room_locked": "The room is locked",
+  "jojo.message.action_condition.mr_president_room_empty": "Nobody is in the room",
   "jojo.message.action_condition.mr_president_room_unavailable": "The room is unavailable",
   "jojo.message.action_condition.mr_president_outside_only": "Can't be used from inside the room",
   "jojo.message.action_condition.mr_president_no_key": "Hold the matching Turtle Key in your main hand",
