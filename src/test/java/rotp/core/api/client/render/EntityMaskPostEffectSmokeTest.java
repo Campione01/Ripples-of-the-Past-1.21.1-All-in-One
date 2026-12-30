@@ -1,6 +1,8 @@
 package rotp.core.api.client.render;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -10,6 +12,8 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.resources.ResourceLocation;
@@ -31,6 +35,7 @@ public final class EntityMaskPostEffectSmokeTest {
 		verifyPremultipliedAuraTarget();
 		verifyAuraOverAnIrisPack();
 		verifyBlockScale();
+		verifyMaskExtent();
 		verifySourceBoundary();
 		verifyStateNeutralPrivateCaptureBoundary();
 	}
@@ -392,6 +397,64 @@ public final class EntityMaskPostEffectSmokeTest {
 				"the group's block scale (its nearest entity) or its anchor (its first entity) does not reach the composite");
 	}
 
+	// An effect gets the part of the screen its geometry covers, plus its own reach: the entity's box, a corner behind the eye
+	// and a fixed 300 pixels round it made most of the screen out of one body.
+	static void verifyMaskExtent() {
+		float aspect = 16F / 9F;
+		Matrix4f projection = new Matrix4f().perspective((float) Math.toRadians(70), aspect, 0.05F, 1000F);
+		Matrix4f view = new Matrix4f().rotateY((float) Math.toRadians(30));
+		Matrix4f back = new Matrix4f(view).invert();
+		MaskExtent extent = new MaskExtent();
+
+		extent.begin(view, projection);
+		addFace(extent, back, new float[][] {{-1, -2, -10}, {2, -2, -10}, {2, 1, -10}, {-1, 1, -10}});
+		EntityMaskPostEffect.ScreenRect rect = extent.around(0.0F, aspect, 0.0F, 0.0F);
+		float scale = projection.m11() / 10.0F;
+		check(near(rect.minU(), 0.5F - 0.5F * scale / aspect) && near(rect.maxU(), 0.5F + scale / aspect)
+						&& near(rect.minV(), 0.5F - scale) && near(rect.maxV(), 0.5F + 0.5F * scale),
+				"the extent is not the drawn face's part of the screen: " + rect);
+		EntityMaskPostEffect.ScreenRect reached = extent.around(0.1F, aspect, 0.01F, 0.02F);
+		check(near(reached.minU(), rect.minU() - 0.05F / aspect - 0.01F) && near(reached.maxU(), rect.maxU() + 0.05F / aspect + 0.01F)
+						&& near(reached.minV(), rect.minV() - 0.05F - 0.02F) && near(reached.maxV(), rect.maxV() + 0.05F + 0.02F),
+				"the reach, in halves of the screen's height, is not laid round the extent: " + reached);
+
+		// An arm far out of the entity's box counts like any other face.
+		addFace(extent, back, new float[][] {{6, 0, -10}, {7, 0, -10}, {7, 1, -10}, {6, 1, -10}});
+		check(near(extent.around(0.0F, aspect, 0.0F, 0.0F).maxU(), 0.5F + 3.5F * scale / aspect),
+				"geometry away from the first face is cut off");
+
+		// To the right of the eye and past it: cut at the near plane, it takes the right side and not the whole screen.
+		extent.begin(view, projection);
+		addFace(extent, back, new float[][] {{1, -1, 2}, {1, 1, 2}, {1, 1, -4}, {1, -1, -4}});
+		rect = extent.around(0.0F, aspect, 0.0F, 0.0F);
+		check(near(rect.minU(), 0.5F + 0.5F * projection.m00() / 4.0F) && rect.maxU() == 1.0F
+						&& rect.minV() == 0.0F && rect.maxV() == 1.0F,
+				"a face that passes the eye is not cut at the near plane: " + rect);
+
+		extent.begin(view, projection);
+		check(extent.around(0.1F, aspect, 0.01F, 0.01F).isEmpty(), "a mask with nothing drawn claims a part of the screen");
+		addFace(extent, back, new float[][] {{-1, -1, 3}, {1, -1, 3}, {1, 1, 3}, {-1, 1, 3}});
+		check(extent.around(0.1F, aspect, 0.01F, 0.01F).isEmpty(), "a body wholly behind the eye claims a part of the screen");
+		addFace(extent, back, new float[][] {{40, -1, -3}, {41, -1, -3}, {41, 1, -3}, {40, 1, -3}});
+		check(extent.around(0.1F, aspect, 0.01F, 0.01F).isEmpty(), "a body far off the screen claims a part of it");
+	}
+
+	/** One face in view space, written as the mask's vertices are: in the frame before the view, among other elements. */
+	private static void addFace(MaskExtent extent, Matrix4f back, float[][] corners) {
+		VertexFormat format = DefaultVertexFormat.NEW_ENTITY;
+		ByteBuffer vertices = ByteBuffer.allocate(format.getVertexSize() * corners.length).order(ByteOrder.nativeOrder());
+		for (int corner = 0; corner < corners.length; corner++) {
+			Vector4f at = back.transform(new Vector4f(corners[corner][0], corners[corner][1], corners[corner][2], 1.0F));
+			int offset = corner * format.getVertexSize() + format.getOffset(VertexFormatElement.POSITION);
+			vertices.putFloat(offset, at.x).putFloat(offset + 4, at.y).putFloat(offset + 8, at.z);
+		}
+		extent.add(vertices, format, VertexFormat.Mode.QUADS, corners.length);
+	}
+
+	private static boolean near(float actual, float expected) {
+		return Math.abs(actual - expected) < 1.0E-4F;
+	}
+
 	private static void verifyFailureEpisodeLatch() {
 		EntityMaskPostEffect.FailureEpisodeLatch latch =
 				new EntityMaskPostEffect.FailureEpisodeLatch();
@@ -487,7 +550,12 @@ public final class EntityMaskPostEffectSmokeTest {
 				&& compactSource.contains("renderGroupMaskGeometry(minecraft,event,requests);}")
 				&& compactSource.contains("finally{try{RenderSystem.setProjectionMatrix(projection,sorting);}")
 				&& compactSource.contains("finally{modelView.popMatrix();RenderSystem.applyModelViewMatrix();}")
-				&& compactSource.contains("projectEntityBounds(prepared,event,maskModelView,")
+				&& compactSource.contains("projectEntityScale(prepared,event,maskModelView,")
+				&& compactSource.contains("MASK_EXTENT.begin(maskModelView,event.getProjectionMatrix());renderGroupMask(")
+				&& compactSource.contains("publicvoiddraw(MeshDatamesh){MASK_EXTENT.add(mesh);super.draw(mesh);}")
+				&& compactSource.contains("returnnewMaskRedirectRenderType(RenderType.create(")
+				&& compactSource.contains("MASK_EXTENT.around(group.reach(),aspect,ROOM_TEXELS/currentAuraTarget.viewWidth,"
+						+ "ROOM_TEXELS/currentAuraTarget.viewHeight);if(bounds.isEmpty()){continue;}")
 				&& compactSource.contains("tracker.getGameTimeDeltaPartialTick(!entityFrozen)")
 				&& count(compactSource, "floatpartialTick=request.partialTick();") == 2
 				&& count(compactSource, "entity.xOld") == 2

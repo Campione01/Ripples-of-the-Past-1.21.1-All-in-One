@@ -224,6 +224,10 @@ void main() {
     float nearestEntityDepth;
     float distanceToMask =
         standAuraSdf(p, nearestEntityDepth);
+    // On the body, and where the search found no outline, there is no band.
+    if (distanceToMask < 0.0 || distanceToMask > 1.0) {
+        discard;
+    }
     float antiAlias = max(uAntiAlias, 0.0001);
     vec2 q = effectCoordinates(p) * mix(
         uNoiseScale,

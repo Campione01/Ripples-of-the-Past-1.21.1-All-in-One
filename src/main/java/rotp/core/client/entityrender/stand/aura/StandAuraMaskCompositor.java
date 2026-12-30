@@ -7,15 +7,15 @@ import rotp.core.config.client.ClientModSettings;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.core.JojoMod;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.Vec3;
 
 final class StandAuraMaskCompositor {
+    /** stand_aura_composite.fsh's SDF_SEARCH_RADIUS (shape units) and STEP_COUNT; the smoke test holds them together. */
+    static final float SEARCH_RADIUS = 0.16F;
+    static final int SEARCH_STEPS = 48;
+
     private static EntityMaskPostEffect effect;
 
     private StandAuraMaskCompositor() {}
@@ -44,6 +44,9 @@ final class StandAuraMaskCompositor {
             return false;
         }
         current.setOutputScale(settings.framebufferScale);
+        EntityMaskPostEffect.Reach reach = mist
+                ? (auraThicknessScale, blockScale) -> StandAuraMist.reachBlocks(settings) * blockScale
+                : (auraThicknessScale, blockScale) -> bandReach(settings, auraThicknessScale);
         return current.queue(
                 entity,
                 new AuraGroup(
@@ -52,7 +55,7 @@ final class StandAuraMaskCompositor {
                         Float.floatToIntBits(
                                 Mth.clamp(alpha, 0.0F, 1.0F)),
                         mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),
-                mist ? mistPadding(entity, settings) : shapePadding(settings));
+                reach);
     }
 
     private static void composite(
@@ -87,29 +90,19 @@ final class StandAuraMaskCompositor {
                 });
     }
 
-    /** The mist reaches further than the band: its padding follows its reach in blocks at the entity's distance. */
-    private static float mistPadding(
-            Entity entity, StandAuraSettings settings) {
-        Vec3 camera = Minecraft.getInstance().gameRenderer
-                .getMainCamera().getPosition();
-        float distance = (float) Math.sqrt(entity.getBoundingBox()
-                .getCenter().distanceToSqr(camera));
-        return StandAuraMist.shapePadding(
-                distance,
-                RenderSystem.getProjectionMatrix().m11(),
-                settings);
-    }
-
-    private static float shapePadding(
-            StandAuraSettings settings) {
-        float width = (settings.baseAuraWidth
-                + settings.auraWidthChaos * 1.9F
-                + settings.edgeWarpStrength * 2.0F
-                + 0.07F) * settings.auraThickness;
-        return Mth.clamp(
-                Math.max(width * 2.6F, 0.18F),
-                0.08F,
-                0.75F);
+    /**
+     * How far stand_aura_composite.fsh's band can go past the silhouette, in shape units: its auraWidth and edgeWarp with
+     * every pattern at its peak, and the one step by which its search can find the outline too near, but never past the
+     * search's end, where the shader draws nothing.
+     */
+    static float bandReach(StandAuraSettings settings, float auraThicknessScale) {
+        float chaos = settings.chaos;
+        float width = Mth.lerp(chaos, settings.baseAuraWidth, settings.baseAuraWidth * 0.80F)
+                + settings.auraWidthChaos * (Mth.lerp(chaos, 0.54F, 1.0F) + chaos * 0.36F)
+                + Mth.lerp(chaos, 0.012F + 0.010F + 0.008F, 0.020F + 0.018F + 0.016F)
+                + settings.edgeWarpStrength * chaos * (0.5F + 0.8F * 0.5F);
+        float reach = width * auraThicknessScale * settings.auraThickness;
+        return Math.min(reach + SEARCH_RADIUS / SEARCH_STEPS, SEARCH_RADIUS);
     }
 
     private static StandAuraSettings settings() {

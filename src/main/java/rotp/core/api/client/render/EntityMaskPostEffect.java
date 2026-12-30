@@ -32,6 +32,7 @@ import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
@@ -97,6 +98,13 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	private static int maskTargetHeight = -1;
 	private static int auraTargetWidth = -1;
 	private static int auraTargetHeight = -1;
+	/** Of the group whose mask was drawn last. */
+	private static final MaskExtent MASK_EXTENT = new MaskExtent();
+	/**
+	 * Room past an effect's reach, in texels of the aura target: one for the soft edge ({@code uAntiAlias} is a texel's
+	 * height), one for a texel whose middle lies outside the quad, one for the mask's own pixels.
+	 */
+	private static final float ROOM_TEXELS = 3.0F;
 
 	private final ResourceLocation id;
 	private final int order;
@@ -161,18 +169,49 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	}
 
 	/**
-	 * Queues the exact object identity for this frame.
-	 *
-	 * <p>A later request for the same object replaces its group and padding
-	 * without moving its stable queue position.</p>
+	 * How far an effect reaches past its entities' silhouette, asked once its group's scales are known. Client, render
+	 * thread.
+	 */
+	@FunctionalInterface
+	public interface Reach {
+		/**
+		 * @param auraThicknessScale {@link EntityMaskCompositeContext#auraThicknessScale()} of the group
+		 * @param blockScale         {@link EntityMaskCompositeContext#blockScale()} of the group
+		 * @return the reach in shape units (half the screen's height = 1), not below 0. What the effect draws farther out
+		 *         is cut off; what it does not need is paid for in every frame.
+		 */
+		float shapeUnits(float auraThicknessScale, float blockScale);
+	}
+
+	/**
+	 * Queues the exact object identity for this frame, with the same reach at every distance: {@code shapePadding}
+	 * shape units, held to 0 to 1. See {@link #queue(Entity, Object, Reach)}.
 	 */
 	public boolean queue(
 			Entity entity,
 			Object groupKey,
 			float shapePadding) {
+		float boundedPadding =
+				Mth.clamp(shapePadding, 0.0F, 1.0F);
+		return queue(entity, groupKey, (auraThicknessScale, blockScale) -> boundedPadding);
+	}
+
+	/**
+	 * Queues the exact object identity for this frame.
+	 *
+	 * <p>A later request for the same object replaces its group and reach
+	 * without moving its stable queue position.</p>
+	 *
+	 * @return false where nothing was queued: while a mask is being drawn, or without a world depth to read
+	 */
+	public boolean queue(
+			Entity entity,
+			Object groupKey,
+			Reach reach) {
 		requireOpen();
 		Objects.requireNonNull(entity, "entity");
 		Objects.requireNonNull(groupKey, "groupKey");
+		Objects.requireNonNull(reach, "reach");
 		if (isCapturePass()) {
 			return false;
 		}
@@ -181,8 +220,6 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				minecraft, minecraft.getMainRenderTarget())) {
 			return false;
 		}
-		float boundedPadding =
-				Mth.clamp(shapePadding, 0.0F, 1.0F);
 		synchronized (queueLock) {
 			if (!queued.containsKey(entity)) {
 				queueOrder.add(entity);
@@ -190,7 +227,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			queued.put(
 					entity,
 					new QueuedRequest(
-							entity, groupKey, boundedPadding));
+							entity, groupKey, reach));
 		}
 		return true;
 	}
@@ -451,17 +488,25 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		boolean renderedAny = false;
 		boolean attemptedGroup = false;
 		boolean groupFailed = false;
+		float aspect = (float) mainTarget.viewWidth
+				/ Math.max(mainTarget.viewHeight, 1);
 		for (RenderGroup group : groups.values()) {
-			if (group.bounds().isEmpty()) {
-				continue;
-			}
 			attemptedGroup = true;
 			try {
+				MASK_EXTENT.begin(maskModelView, event.getProjectionMatrix());
 				renderGroupMask(
 						minecraft,
 						event,
 						group.requests(),
 						maskModelView);
+				ScreenRect bounds = MASK_EXTENT.around(
+						group.reach(),
+						aspect,
+						ROOM_TEXELS / currentAuraTarget.viewWidth,
+						ROOM_TEXELS / currentAuraTarget.viewHeight);
+				if (bounds.isEmpty()) {
+					continue;
+				}
 				EntityMaskCompositeContext context =
 						new EntityMaskCompositeContext(
 								group.key(),
@@ -471,10 +516,10 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 								group.blockScale(),
 								group.anchorX(),
 								group.anchorY(),
-								group.bounds().minU(),
-								group.bounds().minV(),
-								group.bounds().maxU(),
-								group.bounds().maxV(),
+								bounds.minU(),
+								bounds.minV(),
+								bounds.maxU(),
+								bounds.maxV(),
 								currentAuraTarget.viewWidth,
 								currentAuraTarget.viewHeight,
 								mainTarget.viewWidth,
@@ -539,15 +584,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			}
 			PreparedRequest prepared = prepareRequest(
 					dispatcher, request, partialTick(event, request.entity()));
-			ProjectedBounds projected = projectEntityBounds(
+			ProjectedScale projected = projectEntityScale(
 					prepared,
 					event,
 					maskModelView,
 					mainTarget.viewWidth,
 					mainTarget.viewHeight);
-			if (projected.bounds().isEmpty()) {
-				continue;
-			}
 			mutable.computeIfAbsent(
 					request.groupKey(),
 					MutableRenderGroup::new)
@@ -923,7 +965,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		return framebufferUv * 2.0F - 1.0F;
 	}
 
-	private static ProjectedBounds projectEntityBounds(
+	private static ProjectedScale projectEntityScale(
 			PreparedRequest request,
 			RenderLevelStageEvent event,
 			Matrix4f modelView,
@@ -944,8 +986,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						interpolatedZ - entity.getZ())
 				.move(request.renderOffset())
 				.inflate(0.25D);
-		ProjectionBounds projectionBounds =
-				new ProjectionBounds();
+		ProjectedHeight projectedHeight =
+				new ProjectedHeight();
 		Vec3 camera = event.getCamera().getPosition();
 		Matrix4f projection = event.getProjectionMatrix();
 		float aspectRatio = (float) Math.max(width, 1) / Math.max(height, 1);
@@ -965,15 +1007,14 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			for (double y : ys) {
 				for (double z : zs) {
 					if (!projectCorner(
-							projectionBounds,
+							projectedHeight,
 							x,
 							y,
 							z,
 							camera,
 							modelView,
 							projection)) {
-						return new ProjectedBounds(
-								ScreenRect.full(),
+						return new ProjectedScale(
 								estimateThicknessByDistance(
 										box, camera),
 								blockScale, anchorX, anchorY);
@@ -981,27 +1022,16 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				}
 			}
 		}
-		if (!projectionBounds.hasProjectedPoint) {
-			return new ProjectedBounds(
-					ScreenRect.empty(), 1.0F, blockScale, anchorX, anchorY);
+		if (!projectedHeight.hasProjectedPoint) {
+			return new ProjectedScale(
+					estimateThicknessByDistance(
+							box, camera),
+					blockScale, anchorX, anchorY);
 		}
 
-		float sourceWidth = Math.max(width, 1);
-		float sourceHeight = Math.max(height, 1);
-		float aspect = sourceWidth / sourceHeight;
-		float shapePadding = request.shapePadding();
-		float paddingU = Math.max(
-				shapePadding
-						/ Math.max(aspect * 2.0F, 0.0001F),
-				8.0F / sourceWidth)
-				+ 300.0F / sourceWidth;
-		float paddingV = Math.max(
-				shapePadding * 0.5F,
-				8.0F / sourceHeight)
-				+ 300.0F / sourceHeight;
 		float projectedHeightInShapeSpace = Math.max(
-				(projectionBounds.maxV
-						- projectionBounds.minV) * 2.0F,
+				(projectedHeight.maxV
+						- projectedHeight.minV) * 2.0F,
 				0.0001F);
 		float worldHeight =
 				Math.max((float) box.getYsize(), 0.0001F);
@@ -1010,12 +1040,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						/ worldHeight * 8.0F,
 				0.18F,
 				2.6F);
-		return new ProjectedBounds(
-				ScreenRect.fromUnclamped(
-						projectionBounds.minU - paddingU,
-						projectionBounds.minV - paddingV,
-						projectionBounds.maxU + paddingU,
-						projectionBounds.maxV + paddingV),
+		return new ProjectedScale(
 				thicknessScale,
 				blockScale, anchorX, anchorY);
 	}
@@ -1029,7 +1054,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	}
 
 	private static boolean projectCorner(
-			ProjectionBounds bounds,
+			ProjectedHeight height,
 			double x,
 			double y,
 			double z,
@@ -1050,9 +1075,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			return false;
 		}
 		if (ndcZ >= -1.0F && ndcZ <= 1.0F) {
-			bounds.include(
-					ndcX * 0.5F + 0.5F,
-					ndcY * 0.5F + 0.5F);
+			height.include(ndcY * 0.5F + 0.5F);
 		}
 		return true;
 	}
@@ -1263,14 +1286,14 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						.setWriteMaskState(
 								RenderStateShard.COLOR_DEPTH_WRITE)
 						.createCompositeState(false);
-		return RenderType.create(
+		return new MaskRedirectRenderType(RenderType.create(
 				"jojo_ripples_entity_mask",
 				DefaultVertexFormat.NEW_ENTITY,
 				VertexFormat.Mode.QUADS,
 				RenderType.BIG_BUFFER_SIZE,
 				false,
 				false,
-				state);
+				state));
 	}
 
 	@FunctionalInterface
@@ -1281,7 +1304,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	private record QueuedRequest(
 			Entity entity,
 			Object groupKey,
-			float shapePadding) {}
+			Reach reach) {}
 
 	private record FrameEffect(
 			EntityMaskPostEffect effect,
@@ -1300,8 +1323,8 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			return request.groupKey();
 		}
 
-		private float shapePadding() {
-			return request.shapePadding();
+		private Reach reach() {
+			return request.reach();
 		}
 	}
 
@@ -1309,7 +1332,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			Object key,
 			List<PreparedRequest> requests,
 			List<Entity> entities,
-			ScreenRect bounds,
+			float reach,
 			float auraThicknessScale,
 			float blockScale,
 			float anchorX,
@@ -1319,7 +1342,6 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		private final Object key;
 		private final List<PreparedRequest> requests =
 				new ArrayList<>();
-		private ScreenRect bounds = ScreenRect.empty();
 		private float auraThicknessScale = 0.18F;
 		private float blockScale;
 		private float anchorX;
@@ -1331,13 +1353,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 
 		private void add(
 				PreparedRequest request,
-				ProjectedBounds projected) {
+				ProjectedScale projected) {
 			if (requests.isEmpty()) {
 				anchorX = projected.anchorX();
 				anchorY = projected.anchorY();
 			}
 			requests.add(request);
-			bounds = bounds.union(projected.bounds());
 			auraThicknessScale = Math.max(
 					auraThicknessScale,
 					projected.auraThicknessScale());
@@ -1348,11 +1369,15 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			List<Entity> entities = requests.stream()
 					.map(PreparedRequest::entity)
 					.toList();
+			float reach = 0.0F;
+			for (PreparedRequest request : requests) {
+				reach = Math.max(reach, request.reach().shapeUnits(auraThicknessScale, blockScale));
+			}
 			return new RenderGroup(
 					key,
 					List.copyOf(requests),
 					entities,
-					bounds,
+					reach,
 					auraThicknessScale,
 					blockScale,
 					anchorX,
@@ -1360,8 +1385,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
-	private record ProjectedBounds(
-			ScreenRect bounds,
+	private record ProjectedScale(
 			float auraThicknessScale,
 			float blockScale,
 			float anchorX,
@@ -1395,22 +1419,18 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
-	private record ScreenRect(
+	/** A part of the screen in framebuffer UV, 0 to 1. */
+	record ScreenRect(
 			float minU,
 			float minV,
 			float maxU,
 			float maxV) {
-		private static ScreenRect full() {
-			return new ScreenRect(
-					0.0F, 0.0F, 1.0F, 1.0F);
-		}
-
-		private static ScreenRect empty() {
+		static ScreenRect empty() {
 			return new ScreenRect(
 					0.0F, 0.0F, 0.0F, 0.0F);
 		}
 
-		private static ScreenRect fromUnclamped(
+		static ScreenRect fromUnclamped(
 				float minU,
 				float minV,
 				float maxU,
@@ -1428,37 +1448,19 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 					Mth.clamp(maxV, 0.0F, 1.0F));
 		}
 
-		private boolean isEmpty() {
+		boolean isEmpty() {
 			return maxU <= minU || maxV <= minV;
-		}
-
-		private ScreenRect union(ScreenRect other) {
-			if (isEmpty()) {
-				return other;
-			}
-			if (other.isEmpty()) {
-				return this;
-			}
-			return new ScreenRect(
-					Math.min(minU, other.minU),
-					Math.min(minV, other.minV),
-					Math.max(maxU, other.maxU),
-					Math.max(maxV, other.maxV));
 		}
 	}
 
-	private static final class ProjectionBounds {
+	private static final class ProjectedHeight {
 		private boolean hasProjectedPoint;
-		private float minU = Float.POSITIVE_INFINITY;
 		private float minV = Float.POSITIVE_INFINITY;
-		private float maxU = Float.NEGATIVE_INFINITY;
 		private float maxV = Float.NEGATIVE_INFINITY;
 
-		private void include(float u, float v) {
+		private void include(float v) {
 			hasProjectedPoint = true;
-			minU = Math.min(minU, u);
 			minV = Math.min(minV, v);
-			maxU = Math.max(maxU, u);
 			maxV = Math.max(maxV, v);
 		}
 	}
@@ -1500,11 +1502,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 		}
 	}
 
+	/** Draws into the mask, whatever its source draws into, and notes in {@link #MASK_EXTENT} what it covers. */
 	private static final class MaskRedirectRenderType
 			extends RenderType {
 		private MaskRedirectRenderType(RenderType source) {
 			super(
-					"jojo_ripples_entity_mask_block",
+					"jojo_ripples_entity_mask_redirect",
 					source.format(),
 					source.mode(),
 					source.bufferSize(),
@@ -1518,6 +1521,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 						}
 					},
 					source::clearRenderState);
+		}
+
+		@Override
+		public void draw(MeshData mesh) {
+			MASK_EXTENT.add(mesh);
+			super.draw(mesh);
 		}
 	}
 

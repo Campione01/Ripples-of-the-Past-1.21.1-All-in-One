@@ -76,14 +76,9 @@ final class StandAuraMist {
         return WIDTH_BLOCKS * settings.auraThickness / 0.45F;
     }
 
+    /** How far past the silhouette the mist goes at most: stand_aura_mist.fsh looks for an outline no farther. */
     static float reachBlocks(StandAuraSettings settings) {
         return widthBlocks(settings) * (1.0F + PLUME);
-    }
-
-    /** The clip padding, in shape units, that the mist round an entity this far away needs. */
-    static float shapePadding(float distance, float projectionScaleY, StandAuraSettings settings) {
-        float scale = Float.isFinite(projectionScaleY) && projectionScaleY > 0.0F ? projectionScaleY : 1.4281F;
-        return Mth.clamp(reachBlocks(settings) * scale / Math.max(distance, 0.5F) + 0.02F, 0.08F, 1.0F);
     }
 
     static float noiseTime(int tickCount, float partialTick) {

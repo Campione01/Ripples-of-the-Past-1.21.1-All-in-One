@@ -31,6 +31,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         verifyProductionWiring(root);
         verifyMistWiring(root);
         verifyMistShaderContract(root);
+        verifyBandReach(root);
         System.out.println(
                 "Stand Aura FX integration smoke test passed: "
                         + "upstreamMode=AUTO, parameters=23, "
@@ -220,12 +221,6 @@ public final class StandAuraFxIntegrationSmokeTest {
         check(close(StandAuraMist.widthBlocks(settings), 0.60F, 1.0E-6F),
                 "the mist does not follow the aura thickness setting");
         settings.auraThickness = 0.45F;
-        check(close(StandAuraMist.shapePadding(5.0F, 1.4281F, settings), 0.69F * 1.4281F / 5.0F + 0.02F, 1.0E-6F)
-                        && StandAuraMist.shapePadding(0.1F, 1.4281F, settings) == 1.0F
-                        && StandAuraMist.shapePadding(200.0F, 1.4281F, settings) == 0.08F
-                        && StandAuraMist.shapePadding(5.0F, Float.NaN, settings)
-                                == StandAuraMist.shapePadding(5.0F, 1.4281F, settings),
-                "the mist's clip padding does not follow its reach at the entity's distance");
         check(StandAuraMist.noiseTime(12000 + 7, 0.25F) == 7.25F
                         && StandAuraMist.noiseTime(-3, 0.5F) == 11997.5F,
                 "the mist's noise time does not wrap");
@@ -235,6 +230,53 @@ public final class StandAuraFxIntegrationSmokeTest {
                         && StandAuraMist.PUFF_ALPHA == 0.1F && StandAuraMist.PUFF_RISE == 0.011F
                         && StandAuraMist.PUFF_TOP_DAMPING == 0.7F,
                 "the shader-pack mist drifted from gate A's ruling (smaller, more, fainter, nearer)");
+    }
+
+    /**
+     * The band's reach against the shader's own width, evaluated with its patterns at every corner of their range: what is
+     * cut off past the reach would be seen as a straight edge.
+     */
+    private static void verifyBandReach(Path root) throws Exception {
+        String fragment = compact(read(root,
+                "src/main/resources/assets/jojo_ripples/shaders/core/stand_aura_composite.fsh"));
+        require(fragment, "constfloatSDF_SEARCH_RADIUS=" + StandAuraMaskCompositor.SEARCH_RADIUS + ";");
+        require(fragment, "constintSTEP_COUNT=" + StandAuraMaskCompositor.SEARCH_STEPS + ";");
+        require(fragment, "if(distanceToMask<0.0||distanceToMask>1.0){discard;}");
+        require(fragment, "floatspikePulse=(mix(0.012,0.020,chaos)*tongue1+mix(0.010,0.018,chaos)*tongue2"
+                + "+mix(0.008,0.016,chaos)*tongue3)*uAuraThickness;");
+        require(fragment, "floatauraWidth=mix(uBaseAuraWidth,uBaseAuraWidth*0.80,chaos)"
+                + "+mix(uAuraWidthChaos*0.54,uAuraWidthChaos,chaos)*jagged+spikePulse"
+                + "+mix(0.000,uAuraWidthChaos*0.36,chaos)*smoothstep(0.55,0.95,n4);");
+        require(fragment, "floatedgeWarp=mix(0.000,uEdgeWarpStrength,chaos)*(n4-0.5)"
+                + "+mix(0.000,uEdgeWarpStrength*0.8,chaos)*(tongue-0.5);");
+        require(fragment, "floatouterMask=1.0-smoothstep(shellPosition-antiAlias,shellPosition+antiAlias,distanceToMask);");
+        float step = StandAuraMaskCompositor.SEARCH_RADIUS / StandAuraMaskCompositor.SEARCH_STEPS;
+        for (float chaos : new float[] {0.0F, 0.2F, 0.5F, 1.0F}) {
+            for (float share : new float[] {0.0F, 0.1F, 0.5F, 1.0F}) {
+                for (float scale : new float[] {0.18F, 1.0F, 2.6F}) {
+                    StandAuraSettings settings = new StandAuraSettings();
+                    settings.chaos = chaos;
+                    settings.baseAuraWidth = 0.5F * share;
+                    settings.auraWidthChaos = 0.5F * share;
+                    settings.edgeWarpStrength = 0.2F * share;
+                    settings.auraThickness = 2.0F * share;
+                    float thickness = scale * settings.auraThickness;
+                    float widest = thickness * (settings.baseAuraWidth * (1.0F - 0.2F * chaos)
+                            + settings.auraWidthChaos * (0.54F + 0.46F * chaos)
+                            + 0.030F + 0.024F * chaos
+                            + settings.auraWidthChaos * 0.36F * chaos
+                            + settings.edgeWarpStrength * chaos * 0.9F);
+                    float needed = Math.min(widest + step, StandAuraMaskCompositor.SEARCH_RADIUS);
+                    check(close(StandAuraMaskCompositor.bandReach(settings, scale), needed, 1.0E-6F),
+                            "the band's reach at chaos " + chaos + ", settings at " + share + ", scale " + scale
+                                    + " is not what the shader can draw: " + needed);
+                }
+            }
+        }
+        StandAuraSettings usual = new StandAuraSettings();
+        check(StandAuraMaskCompositor.bandReach(usual, 0.18F) < 0.013F
+                        && StandAuraMaskCompositor.bandReach(usual, 2.6F) < 0.13F,
+                "the usual band asks for more of the screen than it can fill");
     }
 
     // The puffs are the gated prototype's (realm work realfx lane-electric tools/core_aura.py puffs, PUFF after ruling
@@ -475,7 +517,9 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(requests, "StandAuraMist.clear();");
         requireOrder(compositor, "boolean mist = style == StandAuraFx.Style.MIST;",
                 "? StandAuraShaders.mist()", "mist ? StandAuraFx.Style.MIST : StandAuraFx.Style.NORMAL),");
-        require(compositor, "mist ? mistPadding(entity, settings) : shapePadding(settings));");
+        // The shader's own uniforms: uWidth is widthBlocks x blockScale and the search ends at uWidth x (1 + uPlume).
+        require(compact(compositor), "Reachreach=mist?(auraThicknessScale,blockScale)->StandAuraMist.reachBlocks(settings)*blockScale"
+                + ":(auraThicknessScale,blockScale)->bandReach(settings,auraThicknessScale);");
         require(compositor, "private record AuraGroup(int entityId, int color, int alphaBits, StandAuraFx.Style style)");
         require(compact(compositor), "newAuraGroup(entity.getId(),color&0xFFFFFF,");
         requireOrder(compositor, "boolean mist = group.style() == StandAuraFx.Style.MIST;",
