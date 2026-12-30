@@ -46,6 +46,7 @@ public class VampirismData extends PlayerPowerData {
 	private static final double[] CURING_NAUSEA_CHANCE =
 			new double[] { 0.0D, 0.0D, 1.0D / 2400.0D, 1.0D / 1200.0D, 1.0D / 600.0D };
 	private static final int LAST_BLOOD_LEVEL_UNKNOWN = -999;
+	private static final int READY_TO_CURE_HINT_INTERVAL_TICKS = 600;
 	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(
 			MobEffects.HEALTH_BOOST, MobEffects.REGENERATION, MobEffects.DAMAGE_BOOST,
 			MobEffects.MOVEMENT_SPEED, MobEffects.DIG_SPEED, MobEffects.JUMP, MobEffects.NIGHT_VISION,
@@ -56,6 +57,8 @@ public class VampirismData extends PlayerPowerData {
 	private boolean vampireFullPower;
 	private int lastBloodLevel = LAST_BLOOD_LEVEL_UNKNOWN;
 	private int curingTicks;
+	/** Server, ticks until the ready-to-cure line may cover the action bar again. */
+	private int readyToCureHintDelay;
 	private boolean curingStageChanged;
 	private boolean removingPassiveEffects;
 	private boolean vampireHamonUser;
@@ -410,8 +413,12 @@ public class VampirismData extends PlayerPowerData {
 		if (stage >= 2 && user.getRandom().nextDouble() <= CURING_NAUSEA_CHANCE[nauseaIndex]) {
 			user.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 200));
 		}
-		if (isCuringComplete(user) && user instanceof ServerPlayer player) {
+		if (!isCuringComplete(user)) {
+			readyToCureHintDelay = 0;
+		}
+		else if (user instanceof ServerPlayer player && readyToCureHintDelay-- <= 0) {
 			player.displayClientMessage(Component.translatable("jojo_ripples.vampire.ready_to_cure"), true);
+			readyToCureHintDelay = READY_TO_CURE_HINT_INTERVAL_TICKS - 1;
 		}
 		BloodEconomy blood = VampirismState.get(user).blood();
 		if (curingTicks < getMaxCuringTicks(user) && blood.isExhausted()) {

@@ -6,9 +6,15 @@ import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.impl.powers.vampirism.VampirismData;
 
+import java.util.UUID;
+
+import com.mojang.authlib.GameProfile;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
@@ -18,6 +24,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.EffectCures;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerWakeUpEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -101,6 +108,37 @@ public final class VampirismCureGameTests {
 		finally {
 			player.discard();
 		}
+	}
+
+	// 1.16 sent the line every tick until the vampire slept, and nothing else could be read there (R778)
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void theFinishedCureLeavesTheActionBarFree(GameTestHelper helper) {
+		int[] told = {0};
+		FakePlayer player = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "ReadyToCure")) {
+			@Override
+			public void displayClientMessage(Component message, boolean actionBar) {
+				if (message.getContents() instanceof TranslatableContents line
+						&& line.getKey().equals("jojo_ripples.vampire.ready_to_cure")) {
+					told[0]++;
+				}
+			}
+		};
+		Vec3 origin = Vec3.atCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
+		player.moveTo(origin.x, origin.y, origin.z);
+		PlayerPower power = PowerClass.PLAYER_POWER.attachGet(player);
+		power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+		VampirismData data = data(player);
+		data.setCuringTicks(player, 1);
+		data.tick(power);
+		helper.assertTrue(told[0] == 0, "the line came before the cure was finished");
+		data.setCuringTicks(player, Integer.MAX_VALUE);
+		for (int tick = 0; tick < 600; tick++) {
+			data.tick(power);
+			helper.assertTrue(told[0] == 1, "half a minute after the cure the line was sent " + told[0] + " times, at tick " + tick);
+		}
+		data.tick(power);
+		helper.assertTrue(told[0] == 2, "the line did not come back after half a minute");
+		helper.succeed();
 	}
 
 	private static void eat(Player player, net.minecraft.world.item.Item item) {
