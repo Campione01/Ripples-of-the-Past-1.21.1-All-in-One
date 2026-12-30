@@ -63,7 +63,8 @@ public final class MoveList {
 
 	sealed interface Entry permits Move, Change, Box, TurnedBack, Born, Poured, Crafted {}
 
-	enum How { TRANSFER, SET, DROP, BARTER, REWIND, HOPPER }
+	/** A throw that changed its item is paid back in the form it left the hand, unlike a drop that can stay. */
+	enum How { TRANSFER, SET, DROP, BARTER, REWIND, HOPPER, THROWN }
 
 	/** @param time the game time */
 	record Move(Side from, Side to, ItemForm form, long count, long time, How how) implements Entry {

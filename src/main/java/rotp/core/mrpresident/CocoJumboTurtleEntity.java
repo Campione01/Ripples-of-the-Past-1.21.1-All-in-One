@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.entity.TargetContacts;
 import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
+import rotp.core.subsystems.history.items.ItemWatcher;
 import rotp.core.JojoModConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModEntityTypes;
@@ -213,6 +214,7 @@ public class CocoJumboTurtleEntity extends Turtle {
 				setHasKey(false);
 				ItemStack keyStack = hasAssignedKey() ? makeBoundKey() : new ItemStack(ModItems.MR_PRESIDENT_KEY.get());
 				player.setItemInHand(hand, keyStack);
+				if (player instanceof ServerPlayer taker) ItemWatcher.handed(this, taker, keyStack);
 			}
 			return InteractionResult.sidedSuccess(level().isClientSide());
 		}
