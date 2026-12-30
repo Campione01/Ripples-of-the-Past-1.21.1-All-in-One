@@ -50,6 +50,11 @@ public class StandDiscRenderer extends BlockEntityWithoutLevelRenderer {
 			if (stand != null) {
 				int color = mc.getItemColors().getColor(itemStack, 0);
 				color |= 0xFFFFFF; // keep the alpha of the main disc model
+				// The disc's type has a buffer of its own, drawn after the icon's: the disc would win wherever both fall
+				// on one depth step, as they do in a marker, which draws the item nearly flat.
+				if (renderTypeBuffer instanceof MultiBufferSource.BufferSource source) {
+					source.endBatch(rendertype);
+				}
 				renderStandIcon(poseStack, stand, itemStack, renderTypeBuffer, light, overlay, color);
 			}
 		}
