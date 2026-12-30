@@ -10,6 +10,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
@@ -34,11 +35,20 @@ public final class MrPresidentLavaExitGameTests {
 
 	@GameTest(template = "empty", batch = "room_guest_lava_exit")
 	public static void emptyRoomReturnsTheGuestBelowTheLava(GameTestHelper helper) {
+		emptyRoom(helper, false);
+	}
+
+	@GameTest(template = "empty", batch = "room_guest_swimming_exit")
+	public static void emptyRoomKeepsAGuestWithTheSwimmingOwnerAboveACave(GameTestHelper helper) {
+		emptyRoom(helper, true);
+	}
+
+	private static void emptyRoom(GameTestHelper helper, boolean swimming) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		var owner = scene.player(2.5, 2, 2.5);
 		var guest = scene.player(2.5, 2, 4.5);
 		guest.setGameMode(GameType.SURVIVAL);
-		owner.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 200));
+		if (!swimming) owner.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 200));
 		StandPower power = PowerClass.STAND.attachGet(owner);
 		helper.assertTrue(StandPowerTransitions.insert(power, new StandInstance(ModStands.MR_PRESIDENT.get())).status()
 				== StandPowerTransitions.Status.APPLIED, "Could not give Mr. President");
@@ -51,17 +61,23 @@ public final class MrPresidentLavaExitGameTests {
 		try (var room = MrPresidentRoomFixture.reserved(helper, owner.getUUID(), guest.getUUID(), 15)) {
 			helper.assertTrue(MrPresidentPlayerRooms.kidnap(owner, guest) && guest.level() == room.level,
 					"The guest did not enter the room");
-			for (BlockPos pos : BlockPos.betweenClosed(at.offset(-3, 0, -3), at.offset(3, 0, 3))) {
-				before.put(pos.below(), scene.level.getBlockState(pos.below()));
+			int depth = swimming ? 5 : 1;
+			BlockState fluid = swimming ? Blocks.WATER.defaultBlockState()
+					: Blocks.LAVA.defaultBlockState().setValue(LiquidBlock.LEVEL, 6);
+			for (BlockPos pos : BlockPos.betweenClosed(at.offset(-3, -depth, -3), at.offset(3, 0, 3))) {
 				before.put(pos.immutable(), scene.level.getBlockState(pos));
-				scene.level.setBlock(pos.below(), Blocks.STONE.defaultBlockState(), 2);
-				scene.level.setBlock(pos, Blocks.LAVA.defaultBlockState().setValue(LiquidBlock.LEVEL, 6), 2);
+				scene.level.setBlock(pos, pos.getY() == at.getY() - depth ? Blocks.STONE.defaultBlockState() : fluid, 2);
 			}
-			before.put(at.below(6), scene.level.getBlockState(at.below(6)));
-			scene.level.setBlock(at.below(6), Blocks.STONE.defaultBlockState(), 2);
+			if (swimming) {
+				owner.setSwimming(true);
+				owner.setPose(Pose.SWIMMING);
+			}
+			BlockPos floor = at.below(depth + 5);
+			before.put(floor, scene.level.getBlockState(floor));
+			scene.level.setBlock(floor, Blocks.STONE.defaultBlockState(), 2);
 			power.getAbility(StandInitMrPresident.EMPTY_ROOM).onClick(scene.level, owner, new FriendlyByteBuf(Unpooled.EMPTY_BUFFER));
-			helper.assertTrue(guest.level() == scene.level && guest.blockPosition().equals(at.below(5))
-					&& guest.getHealth() == health && !guest.isOnFire() && !scene.level.containsAnyLiquid(guest.getBoundingBox())
+			helper.assertTrue(guest.level() == scene.level && guest.blockPosition().equals(swimming ? at : floor.above())
+					&& guest.getHealth() == health && !guest.isOnFire() && scene.level.containsAnyLiquid(guest.getBoundingBox()) == swimming
 					&& scene.level.noBlockCollision(guest, guest.getBoundingBox()), "Guest returned to " + guest.position());
 		}
 		helper.succeed();

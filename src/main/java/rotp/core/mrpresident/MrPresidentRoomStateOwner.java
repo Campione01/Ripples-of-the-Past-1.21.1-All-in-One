@@ -920,6 +920,7 @@ public class MrPresidentRoomStateOwner extends SavedData {
 		}
 		Vec3 spot = StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS, FREE_SPOT_RADIUS, FREE_SPOT_RADIUS);
 		if (spot != null) return spot;
+		if (StandingPlaces.freeWithoutLava(level, entity, size, center, center.y)) return center;
 		// A wall or a pool of lava can fill the entire entrance.
 		int y = Mth.floor(center.y);
 		spot = StandingPlaces.find(level, entity, size, center, center.y, FREE_SPOT_RADIUS,
