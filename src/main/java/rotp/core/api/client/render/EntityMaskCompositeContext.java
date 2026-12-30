@@ -162,7 +162,27 @@ public final class EntityMaskCompositeContext {
 		return EntityMaskPostEffect.outlinePays(this, readsOtherwise);
 	}
 
-	/** 0 where {@link #findOutline} was not called. */
+	/**
+	 * As {@link #findOutline}, at a fraction of its cost, for a shader that only needs to know how far away the mask is at
+	 * least. The field is four times coarser each way: {@code uNearestTex} has its own size, and each of its texels names a
+	 * pixel of the mask. From anywhere in that texel the mask is no nearer than that pixel is to the texel's middle, less
+	 * 2.5 of the field's texels. Client, render thread, in the compositor; in place of {@link #findOutline}, once a group.
+	 */
+	public void findRoughOutline() {
+		outlineTexture = EntityMaskPostEffect.findRoughOutline(this);
+	}
+
+	/**
+	 * Whether {@link #findRoughOutline} is less work for this group than what it saves. Client, render thread, in the
+	 * compositor.
+	 *
+	 * @param readsSaved how many reads of the mask it saves the shader at one texel, in the mean
+	 */
+	public boolean roughOutlinePays(int readsSaved) {
+		return EntityMaskPostEffect.roughOutlinePays(this, readsSaved);
+	}
+
+	/** 0 where neither {@link #findOutline} nor {@link #findRoughOutline} was called. */
 	int outlineTexture() {
 		return outlineTexture;
 	}

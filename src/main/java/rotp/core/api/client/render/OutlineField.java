@@ -41,6 +41,8 @@ final class OutlineField {
 	private static final int MASK_UNIT = 0;
 	private static final int NEAREST_UNIT = 1;
 
+	/** Whether each texel looks at the pixels under what it has found once more; without it that is a texel's diagonal off at most. */
+	private final boolean exact;
 	private final int[] textures = new int[2];
 	private final int[] framebuffers = new int[2];
 	/** Holds nothing: the core profile draws only with a vertex array bound. */
@@ -49,6 +51,10 @@ final class OutlineField {
 	private int height;
 	/** The program that knows its texture units; another one after every resource reload. */
 	@Nullable private ShaderInstance prepared;
+
+	OutlineField(boolean exact) {
+		this.exact = exact;
+	}
 
 	static boolean ready() {
 		return ModShaders.maskOutline() != null;
@@ -110,7 +116,7 @@ final class OutlineField {
 			pass(jump, 0, found);
 			for (int distance : jumps(reachTexels)) {
 				found = 1 - found;
-				pass(jump, distance, found);
+				pass(jump, exact ? distance : -distance, found);
 			}
 		}
 		finally {

@@ -19,6 +19,11 @@ final class StandAuraMaskCompositor {
     static final float RAYS_FARTHEST = 0.16F;
     static final float RAY_STEP = 0.16F / 48.0F;
     static final int RAYS = 16;
+    /**
+     * Of the mist's 260 or so reads a texel, what beginning its rays at the outline's distance saves: 118 to 208, reckoned
+     * for two figures of 20 to 180 texels a block.
+     */
+    private static final int MIST_READS_SAVED = 150;
 
     private static EntityMaskPostEffect effect;
 
@@ -75,6 +80,11 @@ final class StandAuraMaskCompositor {
         if (shader == null) {
             return;
         }
+        boolean roughOutline = mist && EntityMaskCompositeContext.canFindOutline()
+                && context.roughOutlinePays(MIST_READS_SAVED);
+        if (roughOutline) {
+            context.findRoughOutline();
+        }
         float raysReach = mist ? 0.0F : raysReach(context);
         if (!mist && raysReach <= 0.0F) {
             context.findOutline();
@@ -87,7 +97,8 @@ final class StandAuraMaskCompositor {
                                 activeShader,
                                 activeContext,
                                 group.color(),
-                                group.alpha());
+                                group.alpha(),
+                                roughOutline);
                     }
                     else {
                         StandAuraShaders.applyCompositeUniforms(

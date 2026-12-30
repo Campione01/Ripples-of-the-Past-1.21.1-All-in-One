@@ -108,7 +108,12 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 	 * height), one for a texel whose middle lies outside the quad, one for the mask's own pixels.
 	 */
 	private static final int ROOM_TEXELS = 3;
-	private static final OutlineField OUTLINE_FIELD = new OutlineField();
+	private static final OutlineField OUTLINE_FIELD = new OutlineField(true);
+	private static final OutlineField ROUGH_OUTLINE_FIELD = new OutlineField(false);
+	/** Texels of the aura target to one of the rough field, each way. */
+	static final int ROUGH_TEXELS = 4;
+	/** What a pass costs is reckoned and not measured: the rough field has to save so many times what it takes. */
+	private static final int ROUGH_SAVES_TIMES = 2;
 	private static final Matrix4f CLIP_SPACE = new Matrix4f();
 
 	private final ResourceLocation id;
@@ -809,6 +814,27 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 				context.width(), context.height(), part(context), reachTexels(context), readsOtherwise);
 	}
 
+	/** @return the texture {@link EntityMaskCompositeContext#findRoughOutline} promises */
+	static int findRoughOutline(EntityMaskCompositeContext context) {
+		return ROUGH_OUTLINE_FIELD.find(
+				context.maskTarget(), rough(context.width()), rough(context.height()), part(context), roughReachTexels(context));
+	}
+
+	/** See {@link EntityMaskCompositeContext#roughOutlinePays}. */
+	static boolean roughOutlinePays(EntityMaskCompositeContext context, int readsSaved) {
+		return OutlineField.pays(
+				rough(context.width()), rough(context.height()), part(context), roughReachTexels(context),
+				readsSaved * ROUGH_TEXELS * ROUGH_TEXELS / ROUGH_SAVES_TIMES);
+	}
+
+	private static int rough(int texels) {
+		return Mth.positiveCeilDiv(texels, ROUGH_TEXELS);
+	}
+
+	private static int roughReachTexels(EntityMaskCompositeContext context) {
+		return rough(reachTexels(context)) + ROOM_TEXELS;
+	}
+
 	private static ScreenRect part(EntityMaskCompositeContext context) {
 		return new ScreenRect(context.minU(), context.minV(), context.maxU(), context.maxV());
 	}
@@ -1222,6 +1248,7 @@ public final class EntityMaskPostEffect implements AutoCloseable {
 			packSceneDepth.destroyBuffers();
 			packSceneDepth = null;
 		}
+		ROUGH_OUTLINE_FIELD.release();
 		OUTLINE_FIELD.release();
 		maskTargetWidth = -1;
 		maskTargetHeight = -1;
