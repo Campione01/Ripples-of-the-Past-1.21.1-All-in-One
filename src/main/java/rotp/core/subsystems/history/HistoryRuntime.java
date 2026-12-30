@@ -750,6 +750,14 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 		}
 	}
 
+	public void beforePatch(ServerLevel level, LevelChunk chunk) {
+		sampleAll(session -> session.beforePatch(level, chunk));
+	}
+
+	public void staleCopy(Entity entity) {
+		sampleAll(session -> session.staleCopy(entity));
+	}
+
 	public void chunkLoaded(ServerLevel level, LevelChunk chunk) {
 		sampleAll(session -> session.chunkLoaded(level, chunk));
 		for (RangedMarkSessionImpl session : ranged) {

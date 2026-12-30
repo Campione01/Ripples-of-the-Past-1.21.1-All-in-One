@@ -268,7 +268,7 @@ public final class EntityWork {
 				continue;
 			}
 			Entity now = live.get(uuid);
-			if (ranged && !reachesNow(session, uuid, now, !session.ofSquare())) {
+			if (ranged && !ledger.displaced.containsKey(uuid) && !reachesNow(session, uuid, now, !session.ofSquare())) {
 				plan.leaveAlone(uuid);
 			}
 			else if (now == null) {

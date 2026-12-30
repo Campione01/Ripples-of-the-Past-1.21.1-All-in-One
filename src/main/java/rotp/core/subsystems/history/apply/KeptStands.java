@@ -85,6 +85,8 @@ final class KeptStands {
 
 	/** The discs that somebody or something that stays has, by id, with the Stand on each. */
 	private final Map<UUID, ResourceLocation> discs = new HashMap<>();
+	final Map<UUID, ResourceLocation> displacedDiscs = new HashMap<>();
+	final Map<UUID, ResourceLocation> returningDiscs = new HashMap<>();
 	/** How many Stands of a family those who stay have got since the mark, less those already left out for them. */
 	private final Map<ResourceLocation, Integer> got = new HashMap<>();
 	/** The same of strangers, where nobody goes without theirs for it. */
@@ -385,8 +387,7 @@ final class KeptStands {
 
 	/**
 	 * Under a square the record did not go back: takes off it the discs that went with what was taken back, and puts on
-	 * it those that came with the mark. A disc made since that lies in a chunk out of memory, or with somebody who is
-	 * away, stays on it: nobody knows it is there.
+	 * it those that came with the mark. Surviving marks also follow discs into storage.
 	 *
 	 * @param before all that was there and has gone or been replaced, as saved
 	 * @param after  all that came in its place, or was as at the mark
@@ -397,14 +398,15 @@ final class KeptStands {
 		if (record.standsByDisc().equals(then)) {
 			return;
 		}
-		Map<UUID, ResourceLocation> back = new HashMap<>();
+		Map<UUID, ResourceLocation> back = new HashMap<>(returningDiscs);
 		after.get().stream().filter(data -> data.contains(DISCS_ID))
 				.forEach(data -> back.putAll(SingleStacks.discs(data.decode(), registries)));
-		before.get().forEach(saved -> SingleStacks.discs(saved, registries).forEach((disc, stand) -> {
+		before.get().forEach(saved -> displacedDiscs.putAll(SingleStacks.discs(saved, registries)));
+		displacedDiscs.forEach((disc, stand) -> {
 			if (!back.containsKey(disc) && !discs.containsKey(disc)) {
 				record.takeFromDisc(disc, stand);
 			}
-		}));
+		});
 		back.keySet().retainAll(then.keySet());
 		back.forEach(record::putOnDisc);
 	}

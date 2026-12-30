@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Marker;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -29,9 +30,12 @@ import rotp.core.api.time.event.RewindStartEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModStands;
 import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.mixin.history.ServerLevelHistoryAccessor;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.history.pending.PendingStore;
+import rotp.core.subsystems.history.world.LoadedChunks;
 
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -116,6 +120,74 @@ public final class SurvivingMarkGameTests {
 					&& ModStands.HIEROPHANT_GREEN.getId().equals(StandHolders.get(scene.server).getHeld(owner.getUUID())),
 					"the holder must come back whole");
 			helper.succeed();
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "cold")
+	public static void theSquareCanReturnBeforeItsChunkLoads(GameTestHelper helper) {
+		fromStorage(helper, false);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 600, batch = BATCH + "reload")
+	public static void theSquareSeesTheContentsBeforeThePatchLands(GameTestHelper helper) {
+		fromStorage(helper, true);
+	}
+
+	private static void fromStorage(GameTestHelper helper, boolean loadFirst) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		GameTestChunkTickets tickets = new GameTestChunkTickets(helper);
+		ChunkPos chunk = new ChunkPos(GameTestChunkTickets.offGridCell(helper, loadFirst ? 46 : 45));
+		tickets.holdChunk(chunk);
+		BlockPos chest = WorldHistorySquareGameTests.in(scene, chunk, 6, 6);
+		BlockPos block = chest.east(2);
+		scene.afterTest(() -> WorldHistoryDataGameTests.clearFarPlace(scene.level, chunk, chest, block));
+		scene.level.setBlockAndUpdate(chest, Blocks.CHEST.defaultBlockState());
+		Marker constant = EntityType.MARKER.create(scene.level);
+		constant.setPos(chest.above(3).getCenter());
+		scene.level.addFreshEntity(constant);
+		WholeWorldSession early = scene.open("before_unload");
+		helper.runAfterDelay(1, () -> {
+			((Container) scene.level.getBlockEntity(chest)).setItem(0, new ItemStack(Items.AMETHYST_SHARD, 4));
+			if (!loadFirst) scene.level.setBlockAndUpdate(block, Blocks.GOLD_BLOCK.defaultBlockState());
+			Marker later = EntityType.MARKER.create(scene.level);
+			later.setPos(block.above(3).getCenter());
+			scene.level.addFreshEntity(later);
+			WholeWorldSession mark = scene.open(WholeWorldRequest.of(JojoMod.resLoc("gametest_cold_mark"), null,
+					new WholeWorldRequest.Square(scene.level.dimension(), chunk, 0)).surviveRewinds());
+			helper.runAfterDelay(1, () -> {
+				tickets.release();
+				scene.when(() -> LoadedChunks.find(scene.level, chunk.toLong()) == null
+						&& !((ServerLevelHistoryAccessor) scene.level).jojo_ripples$entityManager().isLoaded(later.getUUID()),
+						300, "the chest and its neighbours unload", () -> {
+							scene.rewind(early, RewindRequest.EVERYTHING);
+							helper.runAfterDelay(1, () -> {
+								scene.rewound();
+								helper.assertTrue(PendingStore.of(scene.level).patch(chunk.toLong()) != null
+										&& PendingStore.global(scene.server).hasTombstone(later.getUUID()), "no deferred work");
+								if (loadFirst) {
+									tickets.holdChunk(chunk);
+									helper.assertTrue(((Container) scene.level.getBlockEntity(chest)).isEmpty(),
+											"the contents-only patch never landed");
+								}
+								scene.rewind(mark, RewindRequest.EVERYTHING);
+								helper.runAfterDelay(1, () -> {
+									scene.rewound();
+									if (!loadFirst) tickets.holdChunk(chunk);
+									scene.when(() -> scene.level.getEntity(constant.getUUID()) != null, 200,
+											"stored neighbours return", () -> {
+												helper.assertTrue(scene.level.getEntity(later.getUUID()) instanceof Marker
+														&& !PendingStore.global(scene.server).hasTombstone(later.getUUID()),
+														"the kept marker is missing or has a second copy");
+												Container box = (Container) scene.level.getBlockEntity(chest);
+												helper.assertTrue(box.countItem(Items.AMETHYST_SHARD) == 4
+														&& (loadFirst || scene.level.getBlockState(block).is(Blocks.GOLD_BLOCK)),
+														"the old patch overwrote the later mark");
+												helper.succeed();
+											});
+								});
+							});
+						});
+			});
 		});
 	}
 

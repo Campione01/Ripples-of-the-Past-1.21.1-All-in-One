@@ -157,15 +157,21 @@ public final class PendingStore extends SavedData {
 		}
 
 		public void patch(long chunk, ChunkPatch fresh) {
+			replace(chunk, fresh, preparedPatches != null ? preparedPatches.get(chunk) : patches.get(chunk));
+		}
+
+		/** A survivor can return to a point later than the pending write. Only inherit what it leaves alone. */
+		public void replace(long chunk, ChunkPatch fresh, @Nullable ChunkPatch inherit) {
 			if (preparedPatches == null) {
 				preparedPatches = patches.clone();
 			}
-			ChunkPatch older = preparedPatches.put(chunk, fresh);
-			if (older != null) {
-				bytes -= older.size();
-				fresh.fillFrom(older);
+			ChunkPatch older = preparedPatches.remove(chunk);
+			if (older != null) bytes -= older.size();
+			if (inherit != null) fresh.fillFrom(inherit);
+			if (!fresh.isEmpty()) {
+				preparedPatches.put(chunk, fresh);
+				bytes += fresh.size();
 			}
-			bytes += fresh.size();
 		}
 
 		public void tombstone(UUID uuid) {
@@ -191,6 +197,15 @@ public final class PendingStore extends SavedData {
 			preparedTombstones.put(uuid, new Tombstone(preparedEpoch, prior.copies(), prior.itemsBack()));
 		}
 
+		/** The copy that was on disk at a surviving mark has not loaded yet. It is current again. */
+		public void reinstate(UUID uuid, long stamp) {
+			if (preparedTombstones == null) preparedTombstones = new LinkedHashMap<>(tombstones);
+			Tombstone prior = preparedTombstones.remove(uuid);
+			if (prior != null && prior.copies() > 1) {
+				preparedTombstones.put(uuid, new Tombstone(stamp, prior.copies() - 1, prior.itemsBack()));
+			}
+		}
+
 		public void player(UUID uuid, EntityImage image) {
 			if (preparedPlayers == null) {
 				preparedPlayers = new LinkedHashMap<>(players);
@@ -207,7 +222,7 @@ public final class PendingStore extends SavedData {
 				nextSequence = sequence;
 				patchBytes = bytes;
 				patches = preparedPatches;
-				anyPatch = true;
+				if (!patches.isEmpty()) anyPatch = true;
 			}
 			if (preparedTombstones != null) {
 				tombstones = preparedTombstones;

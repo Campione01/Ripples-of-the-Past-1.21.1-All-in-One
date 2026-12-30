@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
@@ -33,6 +34,7 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -131,6 +133,47 @@ public final class ChunkPatch {
 
 	public boolean isEmpty() {
 		return positions.length == 0 && blockEntities.isEmpty() && !attachmentsKnown;
+	}
+
+	/** The part of this queue still owed after a later mark supersedes it. */
+	public ChunkPatch keeping(ChunkPos chunk, Predicate<BlockPos> keep) {
+		ChunkPage page = new ChunkPage();
+		for (int index = 0; index < positions.length; index++) {
+			if (keep.test(ChunkPage.unpack(positions[index], chunk, minY))) {
+				page.put(positions[index], states[index]);
+			}
+		}
+		ChunkPatch part = of(sequence, session, minY, page, null);
+		part.attachmentsKnown = false;
+		for (CompoundTag data : blockEntities) {
+			if (keep.test(BlockEntity.getPosFromTag(data))) part.blockEntities.add(data);
+		}
+		return part;
+	}
+
+	/** A mark made while the chunk was cold may know only the changes already queued for it. */
+	public void fromDisk(@Nullable ChunkPatch prior) {
+		attachmentsKnown = false;
+		if (prior != null) fillFrom(prior);
+	}
+
+	/** Project the earlier queue onto a first sample, without writing the chunk twice. */
+	public void atMark(LevelChunk chunk, ChunkImage image, ChunkPage page, Runnable recorded) {
+		for (int index = 0; index < positions.length; index++) {
+			BlockPos pos = ChunkPage.unpack(positions[index], chunk.getPos(), minY);
+			if (page.recordIfAbsent(ChunkPage.pack(pos, chunk.getMinBuildHeight()), states[index])) recorded.run();
+			image.remove(pos);
+		}
+		for (CompoundTag data : blockEntities) {
+			BlockPos pos = BlockEntity.getPosFromTag(data);
+			image.remove(pos);
+			image.blockEntities.put(pos.asLong(), TagBytes.of(data));
+		}
+		if (attachmentsKnown) image.attachments = attachments == null ? null : TagBytes.of(attachments);
+	}
+
+	public void forEachBlockEntity(Consumer<CompoundTag> accept) {
+		blockEntities.forEach(accept);
 	}
 
 	public int blocks() {
