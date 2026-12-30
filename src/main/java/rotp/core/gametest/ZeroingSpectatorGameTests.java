@@ -232,6 +232,58 @@ public final class ZeroingSpectatorGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", batch = BATCH)
+	public static void aStandsOwnSpectatorModeAdmitsOnlyItsMoveAndLeavesZeroingAlone(GameTestHelper helper) {
+		AtomicBoolean erased = new AtomicBoolean(false);
+		AtomicBoolean inOwnMode = new AtomicBoolean(false);
+		ResourceLocation standId = ModStands.STAR_PLATINUM.getId();
+		String ownMove = "heavy_punch";
+		String zeroingMove = "punch";
+		try (var fixture = new Fixture(helper);
+				var proof = ZeroingSpectatorAccess.register(PROOF, player -> player == fixture.player && erased.get());
+				var mode = ZeroingSpectatorAccess.registerOwnMode(standId, ownMove,
+						user -> user == fixture.player && inOwnMode.get())) {
+			fixture.give(ModStands.STAR_PLATINUM.get());
+			Ability zeroing = fixture.move(zeroingMove);
+			Ability own = fixture.move(ownMove);
+			ZeroingAbilities.register(standId, zeroingMove);
+			try {
+				fixture.connection.access.clear();
+				helper.assertTrue(!ZeroingSpectatorAccess.canShow(fixture.power) && !fixture.power.canUsePower(own)
+						&& !fixture.power.canUsePower(zeroing), "A spectator outside the Stand's own mode was given a move");
+
+				erased.set(true);
+				helper.assertTrue(ZeroingSpectatorAccess.canShow(fixture.power) && fixture.power.canUsePower(zeroing)
+						&& !fixture.power.canUsePower(own), "Outside the own mode its move changed what zeroing admits");
+				erased.set(false);
+
+				inOwnMode.set(true);
+				helper.assertTrue(ZeroingSpectatorAccess.canShow(fixture.power) && fixture.power.canUsePower(own)
+						&& !fixture.power.canUsePower() && !fixture.power.canUsePower(zeroing),
+						"The Stand's own mode did not admit its move alone");
+				helper.assertTrue(!ZeroingSpectatorAccess.isZeroingAbility(fixture.power, own),
+						"The move that ends the Stand's own mode counts as zeroing");
+				fixture.power.tick();
+				helper.assertTrue(fixture.connection.access.isEmpty(), "The own mode was sent as a zeroing permission");
+
+				fixture.press(own);
+				StandEntity stand = fixture.assertStarted(own);
+				fixture.power.tick();
+				helper.assertTrue(stand.isRemoved() && !fixture.power.isSummoned(),
+						"The own mode kept a Stand out beside a spectator, as only zeroing does");
+
+				inOwnMode.set(false);
+				fixture.press(own);
+				helper.assertTrue(!fixture.power.isSummoned() && !ZeroingSpectatorAccess.canShow(fixture.power),
+						"The move still worked after the Stand's own mode had ended");
+			}
+			finally {
+				ZeroingAbilities.unregister(standId, zeroingMove);
+			}
+		}
+		helper.succeed();
+	}
+
 	private static final class Fixture implements AutoCloseable {
 		private final GameTestHelper helper;
 		private final FakePlayer player;
