@@ -27,6 +27,7 @@ import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 import rotp.core.powersystem.standpower.entity.NoPoseStandEntityAbility;
 import rotp.core.subsystems.itemtracking.OriginalItemPosComponent;
+import rotp.core.util.functions.ItemUtil;
 import rotp.core.util.functions_network.PacketDistributor2;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.BrokenBlocksChunkData;
 import rotp.core.impl.stands.crazydiamond.brokenblocks.CDBlocksRestoredPacket;
@@ -38,6 +39,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -227,12 +229,14 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 							if (willRestore && !StandProofItems.isProtected(heldItem)
 									&& (blockStateToPlace == null || !StandProofItems.isProtected(
 											new ItemStack(blockStateToPlace.getBlock().asItem())))) {
+		                		ItemStack placedItem = heldItem.copyWithCount(itemsToUse);
 		                		heldItem.shrink(itemsToUse);
 		                		if (blockStateToPlace != null) {
 			                		if (!level.getBlockState(blockPos).isAir()) {
 			                			level.destroyBlock(blockPos, true);
 			                		}
-			                		level.setBlockAndUpdate(blockPos, blockStateToPlace);
+			                		ItemUtil.placeRestoredBlock(level, blockPos, blockStateToPlace,
+			                				user instanceof Player player ? player : null, placedItem);
 		                		}
 		                		if (performer instanceof StandEntity stand) {
 		                			StandUtil.playStandEntitySound(stand, ModSoundEvents.CRAZY_DIAMOND_FIX_ENDED, 1.0F, 1.0F);

@@ -1586,7 +1586,7 @@ public final class StandItemUseGameTests {
 		});
 	}
 
-	private static final class Scene implements AutoCloseable {
+	static final class Scene implements AutoCloseable {
 		final GameTestHelper helper;
 		final SceneEntities entities;
 		final FakePlayer user;

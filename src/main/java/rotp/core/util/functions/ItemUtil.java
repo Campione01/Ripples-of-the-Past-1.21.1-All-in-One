@@ -15,11 +15,15 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.providers.VanillaEnchantmentProviders;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LecternBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
@@ -114,9 +118,23 @@ public class ItemUtil {
 		LootParams.Builder lootparams$builder = new LootParams.Builder(level)
 				.withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(blockPos))
 				.withParameter(LootContextParams.TOOL, itemstack)
+				.withOptionalParameter(LootContextParams.BLOCK_ENTITY, level.getBlockEntity(blockPos))
 				.withOptionalParameter(LootContextParams.THIS_ENTITY, entity);
 		List<ItemStack> item = blockState.getDrops(lootparams$builder);
 		return item;
+	}
+
+	/** Crazy Diamond places the saved state directly, then applies the item's data as BlockItem does. */
+	public static void placeRestoredBlock(Level level, BlockPos pos, BlockState state, @Nullable Player player, ItemStack stack) {
+		if (state.is(Blocks.LECTERN)) state = state.setValue(LecternBlock.HAS_BOOK, false).setValue(LecternBlock.POWERED, false);
+		if (level.setBlockAndUpdate(pos, state) && state.hasBlockEntity() && !stack.isEmpty()) {
+			BlockItem.updateCustomBlockEntityTag(level, player, pos, stack);
+			BlockEntity blockEntity = level.getBlockEntity(pos);
+			if (blockEntity != null) {
+				blockEntity.applyComponentsFromItemStack(stack);
+				blockEntity.setChanged();
+			}
+		}
 	}
 
 }
