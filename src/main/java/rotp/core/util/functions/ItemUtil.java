@@ -8,6 +8,7 @@ import rotp.core.subsystems.entity_playerwrapper.EntityAsPlayerWrapper;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
@@ -18,12 +19,17 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.item.enchantment.providers.VanillaEnchantmentProviders;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChiseledBookShelfBlock;
+import net.minecraft.world.level.block.JukeboxBlock;
 import net.minecraft.world.level.block.LecternBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.JukeboxBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
@@ -127,6 +133,17 @@ public class ItemUtil {
 	/** Crazy Diamond places the saved state directly, then applies the item's data as BlockItem does. */
 	public static void placeRestoredBlock(Level level, BlockPos pos, BlockState state, @Nullable Player player, ItemStack stack) {
 		if (state.is(Blocks.LECTERN)) state = state.setValue(LecternBlock.HAS_BOOK, false).setValue(LecternBlock.POWERED, false);
+		else if (state.is(Blocks.JUKEBOX)) {
+			CustomData data = stack.getOrDefault(DataComponents.BLOCK_ENTITY_DATA, CustomData.EMPTY);
+			state = state.setValue(JukeboxBlock.HAS_RECORD, data.contains(JukeboxBlockEntity.SONG_ITEM_TAG_ID));
+		}
+		else if (state.is(Blocks.CHISELED_BOOKSHELF)) {
+			ItemContainerContents books = stack.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
+			var slots = ChiseledBookShelfBlock.SLOT_OCCUPIED_PROPERTIES;
+			for (int i = 0; i < slots.size(); i++) {
+				state = state.setValue(slots.get(i), i < books.getSlots() && !books.getStackInSlot(i).isEmpty());
+			}
+		}
 		if (level.setBlockAndUpdate(pos, state) && state.hasBlockEntity() && !stack.isEmpty()) {
 			BlockItem.updateCustomBlockEntityTag(level, player, pos, stack);
 			BlockEntity blockEntity = level.getBlockEntity(pos);
