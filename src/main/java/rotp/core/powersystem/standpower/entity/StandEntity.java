@@ -129,6 +129,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerEntity;
@@ -2128,6 +2129,21 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			return Mth.clamp((float) (alphaTicks - ticks) / (float) alphaTicks, 0F, 1F);
 		}
 		return 1F;
+	}
+
+	/**
+	 * 1.16 StandEntity.playSound: every sound of a Stand that only Stand users see is heard by those who can hear Stands
+	 * alone; a Stand seen by all sounds to everybody. At the Stand's place, and nothing on the client, as Entity.playSound.
+	 */
+	@Override
+	public void playSound(SoundEvent sound, float volume, float pitch) {
+		if (isVisibleForAll() || !(level() instanceof ServerLevel serverLevel)) {
+			super.playSound(sound, volume, pitch);
+		}
+		else if (!isSilent()) {
+			StandUtil.playSoundToStandHearers(serverLevel, position(), BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound),
+					getSoundSource(), volume, pitch);
+		}
 	}
 
 	public void playStandSummonSound() {

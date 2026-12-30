@@ -15,6 +15,7 @@ import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.api.stand.StandAwakeningOverrides;
+import rotp.core.api.stand.StandHearersSoundEvent;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
@@ -43,6 +44,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -61,6 +63,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.PlayLevelSoundEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -418,11 +421,11 @@ public class StandUtil {
 
 	
 	public static void broadcastSound(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound, 
-			boolean onlyForStandUsers, StandPower userPower, 
+			boolean onlyForStandUsers, StandPower userPower,
 			SoundSource category, float volume, float pitch) {
-		PlayLevelSoundEvent.AtPosition event = EventHooks.onPlaySoundAtPosition(level, pos.x, pos.y, pos.z, sound, category, volume, pitch);
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, pos, sound, category, volume, pitch, onlyForStandUsers);
 		if (event.isCanceled() || event.getSound() == null) return;
-		
+
 		sound = event.getSound();
 		category = event.getSource();
 		volume = event.getNewVolume();
@@ -449,7 +452,7 @@ public class StandUtil {
 	public static void broadcastSoundWithCondition(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound,
 			boolean onlyForStandUsers, StandPower userPower,
 			SoundSource category, float volume, float pitch, Predicate<ServerPlayer> playerFilter) {
-		PlayLevelSoundEvent.AtPosition event = EventHooks.onPlaySoundAtPosition(level, pos.x, pos.y, pos.z, sound, category, volume, pitch);
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, pos, sound, category, volume, pitch, onlyForStandUsers);
 		if (event.isCanceled() || event.getSound() == null) return;
 		
 		sound = event.getSound();
@@ -468,6 +471,32 @@ public class StandUtil {
         		player.connection.send(vanillaPacket);
         	}
         }
+	}
+
+	/**
+	 * A plain positional sound for those who can hear Stands alone, as 1.16's MCUtil.playSound with playerCanHearStands: what
+	 * Level.playSound sends, to the players of the level in its range who can hear Stands. Server side. Posts a
+	 * {@link StandHearersSoundEvent}, which a listener may cancel or change.
+	 */
+	public static void playSoundToStandHearers(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound, SoundSource source,
+			float volume, float pitch) {
+		PlayLevelSoundEvent.AtPosition event = postPositionSound(level, pos, sound, source, volume, pitch, true);
+		if (event.isCanceled() || event.getSound() == null) return;
+		ClientboundSoundPacket packet = new ClientboundSoundPacket(event.getSound(), event.getSource(), pos.x, pos.y, pos.z,
+				event.getNewVolume(), event.getNewPitch(), level.getRandom().nextLong());
+		double radius = event.getSound().value().getRange(event.getNewVolume());
+		for (ServerPlayer player : level.players()) {
+			if (entityCanHearStands(player) && player.distanceToSqr(pos) < radius * radius) {
+				player.connection.send(packet);
+			}
+		}
+	}
+
+	private static PlayLevelSoundEvent.AtPosition postPositionSound(ServerLevel level, Vec3 pos, Holder<SoundEvent> sound,
+			SoundSource source, float volume, float pitch, boolean standHearersOnly) {
+		return standHearersOnly
+				? NeoForge.EVENT_BUS.post(new StandHearersSoundEvent(level, pos, sound, source, volume, pitch))
+				: EventHooks.onPlaySoundAtPosition(level, pos.x, pos.y, pos.z, sound, source, volume, pitch);
 	}
 
 	public static void playStandEntitySound(StandEntity standEntity, SoundEvent sound, float volume, float pitch) {

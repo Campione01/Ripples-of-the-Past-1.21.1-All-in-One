@@ -35,6 +35,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandStats;
 import rotp.core.powersystem.standpower.StandTuning;
 import rotp.core.powersystem.standpower.StandUnlockableSkill;
+import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.StandAwakening.AwakeningStage;
 import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 import rotp.core.powersystem.standpower.datapack.StandTypeClass;
@@ -46,6 +47,7 @@ import rotp.core.powersystem.standpower.type.SummonedStand.BlankSummonedStand;
 import rotp.core.util.constants.EntityEvents;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.AttributeUtil;
+import rotp.core.util.functions_network.PacketDistributor2;
 import rotp.core.util.sound.MultiSoundEventResolver;
 import rotp.core.util.sound.OstSoundList;
 import com.google.gson.JsonElement;
@@ -386,9 +388,7 @@ public class StandType extends PowerType {
 				playSummonShout(user);
 				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrNonEntityStandSummonPacket(user.getId(), true));
 				if (playSummonSound) {
-					PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, StandSkinSoundPacket.play(
-							user.position(), MultiSoundEventResolver.resolve(getSummonSound()),
-							standPower, user.getSoundSource(), 1, 1));
+					sendStandEffectSound(user, standPower, getSummonSound());
 				}
 				if (user instanceof net.minecraft.server.level.ServerPlayer player) {
 					ModCriteriaTriggers.triggerSummonStand(player);
@@ -397,6 +397,12 @@ public class StandType extends PowerType {
 			return true;
 		}
 		return false;
+	}
+
+	// The Stand's own effect, unlike the user's spoken line: for those who can hear Stands.
+	private static void sendStandEffectSound(LivingEntity user, StandPower standPower, Holder<SoundEvent> sound) {
+		PacketDistributor2.sendToPlayersTrackingEntity(user, StandUtil::entityCanHearStands, true, StandSkinSoundPacket.play(
+				user.position(), MultiSoundEventResolver.resolve(sound), standPower, user.getSoundSource(), 1, 1));
 	}
 
 	protected void playSummonShout(LivingEntity user) {
@@ -448,9 +454,7 @@ public class StandType extends PowerType {
 			if (user != null && !user.level().isClientSide()) {
 				PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, new TrNonEntityStandSummonPacket(user.getId(), false));
 				if (playUnsummonSound) {
-					PacketDistributor.sendToPlayersTrackingEntityAndSelf(user, StandSkinSoundPacket.play(
-							user.position(), MultiSoundEventResolver.resolve(getUnsummonSound()), 
-							standPower, user.getSoundSource(), 1, 1));
+					sendStandEffectSound(user, standPower, getUnsummonSound());
 				}
 			}
 		}
