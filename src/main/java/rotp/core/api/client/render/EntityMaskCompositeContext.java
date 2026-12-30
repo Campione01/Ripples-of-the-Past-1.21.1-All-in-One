@@ -152,6 +152,16 @@ public final class EntityMaskCompositeContext {
 		outlineTexture = EntityMaskPostEffect.findOutline(this);
 	}
 
+	/**
+	 * Whether {@link #findOutline} is less work for this group than a shader that looks for the outline by itself. A small
+	 * body is not worth its passes. Client, render thread, in the compositor.
+	 *
+	 * @param readsOtherwise how often that shader reads the mask at one texel, at most
+	 */
+	public boolean outlinePays(int readsOtherwise) {
+		return EntityMaskPostEffect.outlinePays(this, readsOtherwise);
+	}
+
 	/** 0 where {@link #findOutline} was not called. */
 	int outlineTexture() {
 		return outlineTexture;

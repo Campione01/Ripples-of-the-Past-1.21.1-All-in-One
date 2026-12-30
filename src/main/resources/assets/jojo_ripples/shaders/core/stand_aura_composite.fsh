@@ -7,6 +7,8 @@ uniform sampler2D uEntityDepthTex;
 uniform sampler2D uSceneDepthTex;
 // EntityMaskCompositeContext.findOutline: the mask pixel nearest to this texel.
 uniform sampler2D uNearestTex;
+// Above 0 there is no such texture, for a small body: how far to look for the outline along rays, in shape units.
+uniform float uRaysReach;
 uniform vec2 uMaskSize;
 uniform vec2 uMaskUvMin;
 uniform vec2 uMaskUvMax;
@@ -48,8 +50,10 @@ out vec4 fragColor;
 
 // The widest a band can be, in halves of the screen's height.
 const float WIDEST = 0.5;
-// The original looks along rays and finds the outline this much too near (half of its steps of 0.16 / 48), and a quarter
-// of a pixel besides. The widths are set for that.
+const float PI = 3.14159265358979323846;
+const int RAYS = 16;
+const float RAY_STEP = 0.16 / 48.0;
+// Rays find the outline this much too near (half a step), and a quarter of a pixel besides. The widths are set for that.
 const float OUTLINE_LEAD = 0.00158;
 const float OUTLINE_LEAD_PIXELS = 0.25;
 // How much nearer than the body the scene may be without hiding its aura. The depth bias alone is 0.06 blocks at 3
@@ -124,25 +128,66 @@ vec2 effectCoordinates(vec2 p) {
     return (p - relativeOffset) / relativeScale;
 }
 
+// From beside the body to its outline, NONE where no ray meets it within reach; nearest is the pixel of the body it met.
+const float NONE = 1000.0;
+float alongRays(out ivec2 nearest) {
+    float best = NONE;
+    nearest = ivec2(0);
+    for (int ray = 0; ray < RAYS; ray++) {
+        float angle = 2.0 * PI * float(ray) / float(RAYS);
+        vec2 direction = 0.5 * vec2(cos(angle) / max(uAspect, 0.0001), sin(angle));
+        float before = 0.0;
+        float maskBefore = 0.0;
+        // Never past what another ray has found: a later hit would be farther.
+        while (before < min(uRaysReach, best)) {
+            float away = before + RAY_STEP;
+            vec2 at = vUv + direction * away;
+            float mask = sampleMask(at);
+            if (mask >= MASK_THRESHOLD) {
+                float found = mix(before, away, clamp((MASK_THRESHOLD - maskBefore) / max(mask - maskBefore, 0.0001), 0.0, 1.0));
+                if (found < best) {
+                    best = found;
+                    nearest = ivec2(at * uMaskSize);
+                }
+                break;
+            }
+            before = away;
+            maskBefore = mask;
+        }
+    }
+    return best;
+}
+
 void main() {
     float chaos = clamp(uChaos, 0.0, 1.0);
     vec2 p = vUv * 2.0 - 1.0;
     p.x *= uAspect;
 
-    // The nearest pixel's index + 1, 0 where there is none within reach. There, and on the body, there is no band.
-    vec2 nearestPlace = floor(texelFetch(uNearestTex, ivec2(gl_FragCoord.xy), 0).rg * 65535.0 + 0.5);
-    if (nearestPlace.x < 0.5 || sampleMask(vUv) >= MASK_THRESHOLD) {
+    // On the body there is no band.
+    if (sampleMask(vUv) >= MASK_THRESHOLD) {
         discard;
     }
-    float pixelsAway = distance(vUv * uMaskSize, nearestPlace - 0.5);
-    float distanceToMask = max(
-        (pixelsAway - OUTLINE_LEAD_PIXELS) * 2.0 / uMaskSize.y - OUTLINE_LEAD,
-        0.0
-    );
+    float distanceToMask = NONE;
+    ivec2 nearest;
+    if (uRaysReach > 0.0) {
+        distanceToMask = alongRays(nearest);
+    }
+    else {
+        // The nearest pixel's index + 1, 0 where there is none within reach.
+        vec2 nearestPlace = floor(texelFetch(uNearestTex, ivec2(gl_FragCoord.xy), 0).rg * 65535.0 + 0.5);
+        nearest = ivec2(nearestPlace) - 1;
+        if (nearestPlace.x > 0.5) {
+            float pixelsAway = distance(vUv * uMaskSize, nearestPlace - 0.5);
+            distanceToMask = max(
+                (pixelsAway - OUTLINE_LEAD_PIXELS) * 2.0 / uMaskSize.y - OUTLINE_LEAD,
+                0.0
+            );
+        }
+    }
     if (distanceToMask > WIDEST) {
         discard;
     }
-    float nearestEntityDepth = texelFetch(uEntityDepthTex, ivec2(nearestPlace) - 1, 0).r;
+    float nearestEntityDepth = texelFetch(uEntityDepthTex, min(nearest, ivec2(uMaskSize) - 1), 0).r;
     float antiAlias = max(uAntiAlias, 0.0001);
     vec2 q = effectCoordinates(p) * mix(
         uNoiseScale,

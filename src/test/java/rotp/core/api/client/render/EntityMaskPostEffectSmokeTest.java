@@ -494,7 +494,12 @@ public final class EntityMaskPostEffectSmokeTest {
 		Path root = Path.of(System.getProperty("user.dir"));
 		String source = compact(read(root.resolve(
 				"src/main/java/rotp/core/api/client/render/EntityMaskPostEffect.java")));
-		check(source.contains("shader.setSampler(\"uNearestTex\",context.outlineTexture());")
+		// At 1920 x 1080 with the aura at half size, and a body of a given size in texels.
+		check(!OutlineField.pays(960, 540, new EntityMaskPostEffect.ScreenRect(0.5F, 0.5F, 0.54F, 0.57F), 10, 16 * 8)
+						&& OutlineField.pays(960, 540, new EntityMaskPostEffect.ScreenRect(0.3F, 0.1F, 0.6F, 0.8F), 32, 16 * 33),
+				"a far body gets the outline's passes, or a near one all the reads along rays");
+		check(source.contains("shader.setSampler(\"uNearestTex\",context.outlineTexture()!=0?context.outlineTexture()"
+						+ ":mask.getColorTextureId());")
 						&& source.contains("OUTLINE_FIELD.release();maskTargetWidth=-1;"),
 				"the composite does not get the outline, or its textures outlive the other targets");
 		String shaders = compact(read(root.resolve("src/main/java/rotp/core/client/shader/ModShaders.java")));

@@ -1,5 +1,5 @@
 {
-  "vertex": "jojo_ripples:stand_aura_composite",
+  "vertex": "jojo_ripples:mask_outline",
   "fragment": "jojo_ripples:mask_outline",
   "samplers": [
     { "name": "uMaskTex" },

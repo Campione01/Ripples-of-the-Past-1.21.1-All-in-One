@@ -8,7 +8,8 @@
     { "name": "uNearestTex" }
   ],
   "uniforms": [
-    { "name": "uMaskSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
+    { "name": "uRaysReach", "type": "float", "count": 1, "values": [ 0.0 ] },
+    { "name": "uMaskSize","type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
     { "name": "uMaskUvMin", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
     { "name": "uMaskUvMax", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
     { "name": "uTime", "type": "float", "count": 1, "values": [ 0.0 ] },

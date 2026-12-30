@@ -79,9 +79,11 @@ public final class StandAuraShaders {
             ShaderInstance shader,
             EntityMaskCompositeContext context,
             int color,
-            float alpha) {
+            float alpha,
+            float raysReach) {
         StandAuraSettings settings =
                 ClientModSettings.getSettingsReadOnly().standAura;
+        shader.safeGetUniform("uRaysReach").set(raysReach);
         float thickness = context.auraThicknessScale()
                 * settings.auraThickness;
         float[] base = liftedBaseColor(color);

@@ -242,7 +242,9 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(fragment, "constfloatWIDEST=" + StandAuraMaskCompositor.WIDEST + ";");
         require(fragment, "constfloatOUTLINE_LEAD=0.00158;");
         check(StandAuraMaskCompositor.OUTLINE_LEAD == 0.00158F, "the band's reach leaves out what its shader takes off the distance");
-        require(fragment, "if(nearestPlace.x<0.5||sampleMask(vUv)>=MASK_THRESHOLD){discard;}");
+        require(fragment, "if(sampleMask(vUv)>=MASK_THRESHOLD){discard;}floatdistanceToMask=NONE;");
+        require(fragment, "constintRAYS=" + StandAuraMaskCompositor.RAYS + ";constfloatRAY_STEP=0.16/48.0;");
+        check(StandAuraMaskCompositor.RAY_STEP == 0.16F / 48.0F, "the reads along rays are reckoned with another step");
         require(fragment, "if(distanceToMask>WIDEST){discard;}");
         require(fragment, "floatshellPosition=min(auraWidth+edgeWarp,WIDEST-antiAlias);");
         require(fragment, "floatspikePulse=(mix(0.012,0.020,chaos)*tongue1+mix(0.010,0.018,chaos)*tongue2"
@@ -859,7 +861,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         // The band gets its outline from EntityMaskCompositeContext.findOutline; without it the shells are drawn.
         require(fragment, "uniform sampler2D uNearestTex;");
         require(compact(compositor), "||!mist&&!EntityMaskCompositeContext.canFindOutline()");
-        require(compact(compositor), "if(!mist){context.findOutline();}context.draw(");
+        require(compact(compositor), "if(!mist&&raysReach<=0.0F){context.findOutline();}context.draw(");
         require(fragment, "uniform sampler2D uSceneDepthTex;");
         require(fragment,
                 "vec2 relativeScale = max(");

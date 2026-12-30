@@ -14,7 +14,6 @@ uniform vec2 uFieldSize;
 uniform vec4 uPart;
 uniform float uJump;
 
-in vec2 vUv;
 out vec4 fragColor;
 
 const float MASK_THRESHOLD = 0.05;
