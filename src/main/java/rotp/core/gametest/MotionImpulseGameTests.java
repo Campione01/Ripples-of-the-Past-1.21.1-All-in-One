@@ -2,13 +2,18 @@ package rotp.core.gametest;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+
+import javax.annotation.Nullable;
 
 import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.core.JojoMod;
 import rotp.core.gametest.HierophantGrappleMotionRateGameTests.MovingShield;
 import rotp.core.network.s2c.MotionImpulsePayload;
+import rotp.core.subsystems.movement_input_sync.ReceivedPushes;
 
+import com.mojang.authlib.GameProfile;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
@@ -18,6 +23,8 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -29,6 +36,8 @@ public final class MotionImpulseGameTests {
 	private static final Vec3 OWN_STEPS = new Vec3(0.05, 0.0, -0.2);
 	private static final Vec3 PULL = new Vec3(0.0, 0.0, 0.02);
 	private static final double EPSILON = 1.0E-6;
+	private static final double GROUND_FRICTION = 0.6 * 0.91;
+	private static final int FLOOR_BLOCKS = 8;
 
 	private MotionImpulseGameTests() {}
 
@@ -54,6 +63,88 @@ public final class MotionImpulseGameTests {
 			player.discard();
 		}
 		helper.succeed();
+	}
+
+	/** On the ground a push of p a tick is worth p / (1 - friction) of every step, on top of the steps themselves. */
+	@GameTest(template = "empty")
+	public static void whoeverWalksAgainstAPullLosesOnlyThePull(GameTestHelper helper) {
+		List<Packet<?>> sent = new ArrayList<>();
+		ServerPlayer player = add(helper, "Walker", sent);
+		BlockPos floor = player.blockPosition().below();
+		try {
+			for (int z = 0; z < FLOOR_BLOCKS; z++) {
+				helper.getLevel().setBlockAndUpdate(floor.south(z), Blocks.STONE.defaultBlockState());
+			}
+			double free = stepWhileWalking(helper, floor, null);
+			SteeredMotion.push(null, player, PULL.reverse(), 2);
+			double pulled = stepWhileWalking(helper, floor, received(helper, sent));
+			helper.assertTrue(free > 0.2, "Fixture: the player walks " + free + " blocks a tick");
+			helper.assertTrue(Math.abs(free - PULL.z / (1 - GROUND_FRICTION) - pulled) < 1.0E-3,
+					"Walking " + free + " a tick, against a pull of " + PULL.z + " a tick the player walks " + pulled);
+		}
+		finally {
+			for (int z = 0; z < FLOOR_BLOCKS; z++) {
+				helper.getLevel().setBlockAndUpdate(floor.south(z), Blocks.AIR.defaultBlockState());
+			}
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	/** The length of a player's step on their own client once it is even, with the push of a new server tick in each. */
+	private static double stepWhileWalking(GameTestHelper helper, BlockPos floor, @Nullable MotionImpulsePayload push) {
+		// a server player cannot move in a client's level
+		Player own = new Player(helper.getLevel(), BlockPos.ZERO, 0.0F, new GameProfile(UUID.randomUUID(), "own-player")) {
+			@Override public boolean isSpectator() { return false; }
+			@Override public boolean isCreative() { return false; }
+			@Override public boolean isControlledByLocalInstance() { return true; }
+		};
+		own.setPos(Vec3.atBottomCenterOf(floor.above()));
+		double[] step = new double[1];
+		new GameTestClientLevel(helper.getLevel()).play(() -> {
+			own.setSpeed(0.1F);
+			for (int tick = 0; tick < 25; tick++) {
+				if (push != null) {
+					ReceivedPushes.receive(own, ofTick(push, tick));
+				}
+				own.setOnGround(true);
+				double before = own.getZ();
+				ReceivedPushes.putIntoEffect(own);
+				own.travel(new Vec3(0, 0, 1));
+				step[0] = own.getZ() - before;
+			}
+		}, own);
+		return step[0];
+	}
+
+	@GameTest(template = "empty")
+	public static void aStalledLineDoesNotThrowThePlayer(GameTestHelper helper) {
+		List<Packet<?>> sent = new ArrayList<>();
+		ServerPlayer player = add(helper, "Stalled", sent);
+		try {
+			SteeredMotion.push(null, player, PULL, Double.POSITIVE_INFINITY);
+			MotionImpulsePayload told = received(helper, sent);
+			player.setDeltaMovement(Vec3.ZERO);
+			new GameTestClientLevel(helper.getLevel()).play(() -> {
+				for (int tick = 0; tick < 20; tick++) {
+					// two pullers in each of the server's ticks
+					ReceivedPushes.receive(player, ofTick(told, tick));
+					ReceivedPushes.receive(player, ofTick(told, tick));
+				}
+				for (int tick = 1; tick <= 5; tick++) {
+					ReceivedPushes.putIntoEffect(player);
+					assertMotion(helper, player, PULL.scale(2 * Math.min(tick, 3)), "a second of pulls that came at once, tick " + tick);
+				}
+			}, player);
+		}
+		finally {
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	private static MotionImpulsePayload ofTick(MotionImpulsePayload push, int serverTick) {
+		return new MotionImpulsePayload(serverTick, push.x(), push.y(), push.z(), push.maxSpeed());
 	}
 
 	@GameTest(template = "empty")
@@ -121,8 +212,10 @@ public final class MotionImpulseGameTests {
 
 	private static void onTheirClient(GameTestHelper helper, ServerPlayer player, Vec3 own, MotionImpulsePayload told) {
 		player.setDeltaMovement(own);
-		new GameTestClientLevel(helper.getLevel()).play(() -> SteeredMotion.addTo(player,
-				new Vec3(told.x(), told.y(), told.z()), told.maxSpeed()), player);
+		new GameTestClientLevel(helper.getLevel()).play(() -> {
+			ReceivedPushes.receive(player, told);
+			ReceivedPushes.putIntoEffect(player);
+		}, player);
 	}
 
 	private static void assertMotion(GameTestHelper helper, ServerPlayer player, Vec3 expected, String what) {
