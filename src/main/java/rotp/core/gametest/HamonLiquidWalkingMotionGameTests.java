@@ -16,18 +16,23 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.time.TimeFlowPlayerActions;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ServerboundAcceptTeleportationPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.piston.MovingPistonBlock;
+import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -90,29 +95,95 @@ public final class HamonLiquidWalkingMotionGameTests {
 
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
 	public static void feetPressedIntoTheLiquidComeBackUp(GameTestHelper helper) {
-		try (Arena arena = new Arena(helper)) {
-			double surface = pond(helper, arena, Blocks.WATER);
-			for (double depth : new double[] { 0.002, 0.02, 0.05 }) {
+		for (Block fluid : new Block[] { Blocks.WATER, Blocks.LAVA }) {
+			try (Arena arena = new Arena(helper)) {
+				double surface = pond(helper, arena, fluid);
+				for (double depth : new double[] { 0.002, 0.02, 0.05 }) {
+					try (Both player = new Both(helper, over(arena, surface + 1.0), true)) {
+						player.landOn(surface);
+						player.correct(depth);
+						for (int tick = 1; tick <= 40; tick++) {
+							player.tick();
+							String when = "put " + depth + " into " + fluid + ", tick " + tick;
+							if (tick > 2) {
+								helper.assertTrue(player.client.onGround() && !player.client.isInFluidType()
+										&& Math.abs(player.client.getY() - surface) < SURFACE_TOLERANCE,
+										"The client did not come back up, " + when + ": " + player);
+							}
+							// Back at the place it sent last, a client sends it again only with the next reminder.
+							if (tick > Both.SENT_EVERY_TICKS + 1) {
+								player.requireOn(surface, when);
+							}
+						}
+					}
+					try (Both player = new Both(helper, over(arena, surface + 1.0), true)) {
+						player.landOn(surface);
+						player.correct(depth);
+						player.setShift(true);
+						player.pressDoubleShift();
+						for (int tick = 1; tick <= 40; tick++) {
+							player.tick();
+							helper.assertTrue(player.client.getY() <= surface - depth,
+									"The double press did not let the player down at once from " + depth + " in " + fluid
+											+ ", tick " + tick + ": " + player);
+						}
+						helper.assertTrue(player.client.getY() < surface - 0.5,
+								"The double press let the player down only to " + player);
+					}
+				}
+			}
+		}
+		helper.succeed();
+	}
+
+	// A piston from above and a blow downwards meet the liquid as a floor: whoever stands on it stays there.
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void pushedDownOnTheLiquidOneStaysOnIt(GameTestHelper helper) {
+		for (Block fluid : new Block[] { Blocks.WATER, Blocks.LAVA }) {
+			try (Arena arena = new Arena(helper)) {
+				double surface = pond(helper, arena, fluid);
+				for (double speed : new double[] { 0.5, 1.2, 3.0 }) {
+					try (Both player = new Both(helper, over(arena, surface + 1.0), true)) {
+						player.landOn(surface);
+						player.client.setDeltaMovement(0.0, -speed, 0.0);
+						player.server.setDeltaMovement(0.0, -speed, 0.0);
+						for (int tick = 1; tick <= 20; tick++) {
+							player.tick();
+							player.requireOn(surface, "struck down at " + speed + " on " + fluid + ", tick " + tick);
+						}
+					}
+				}
 				try (Both player = new Both(helper, over(arena, surface + 1.0), true)) {
 					player.landOn(surface);
-					player.correct(depth);
-					for (int tick = 1; tick <= 40; tick++) {
-						player.tick();
-						String when = "put " + depth + " into the water, tick " + tick;
-						if (tick > 2) {
-							helper.assertTrue(player.client.onGround() && !player.client.isInFluidType()
-									&& Math.abs(player.client.getY() - surface) < SURFACE_TOLERANCE,
-									"The client did not come back up, " + when + ": " + player);
+					ServerLevel level = helper.getLevel();
+					BlockPos head = BlockPos.containing(player.server.getX(), player.server.getBoundingBox().maxY, player.server.getZ());
+					BlockState moving = Blocks.MOVING_PISTON.defaultBlockState().setValue(MovingPistonBlock.FACING, Direction.DOWN);
+					BlockPos inArena = head.subtract(arena.origin());
+					arena.set(inArena.getX(), inArena.getY(), inArena.getZ(), moving);
+					PistonMovingBlockEntity piston =
+							new PistonMovingBlockEntity(head, moving, Blocks.STONE.defaultBlockState(), Direction.DOWN, true, false);
+					level.setBlockEntity(piston);
+					for (int tick = 1; tick <= 20; tick++) {
+						if (tick <= 2) {
+							PistonMovingBlockEntity.tick(level, head, moving, piston);
+							// what a client's own moving piston calls for its player
+							player.client.move(MoverType.PISTON, new Vec3(0.0, -0.51, 0.0));
 						}
-						// Back at the place it sent last, a client sends it again only with the next reminder.
-						if (tick > Both.SENT_EVERY_TICKS + 1) {
+						player.tick();
+						String when = "under a piston on " + fluid + ", tick " + tick;
+						player.requireDry(when);
+						helper.assertTrue(Math.abs(player.client.getY() - surface) < SURFACE_TOLERANCE
+								&& Math.abs(player.server.getY() - surface) < SURFACE_TOLERANCE,
+								"The piston pushed the player under, " + when + ": " + player);
+						// A push leaves nobody "on ground" for the tick after it, on stone neither.
+						if (tick > 3) {
 							player.requireOn(surface, when);
 						}
 					}
 				}
 			}
-			helper.succeed();
 		}
+		helper.succeed();
 	}
 
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
