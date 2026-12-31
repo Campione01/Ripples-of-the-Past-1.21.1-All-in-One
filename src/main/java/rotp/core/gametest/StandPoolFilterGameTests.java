@@ -14,8 +14,11 @@ import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModItems;
+import rotp.core.mechanics.standarrow.ArrowStandCount;
 import rotp.core.mechanics.standarrow.StandArrowItem;
 import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.network.c2s.ClNoParamsPacket;
+import rotp.core.network.s2c.ArrowStandCountPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.StandPower;
@@ -29,19 +32,23 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
 
 import io.netty.buffer.Unpooled;
+import net.minecraft.SharedConstants;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -306,6 +313,61 @@ public final class StandPoolFilterGameTests {
 			player.discard();
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", batch = "rotp_arrow_tooltip")
+	public static void theServerAnswersAnArrowsTooltipOnceASecond(GameTestHelper helper) {
+		List<StandType> choices = freeChoices(StandHolders.get(helper.getLevel().getServer()));
+		List<Integer> told = new ArrayList<>();
+		ServerPlayer player = GameTestPlayers.addServerPlayer(helper, "ArrowTooltip", helper.absoluteVec(new Vec3(1.5D, 2.0D, 1.5D)),
+				packet -> {
+					if (packet instanceof ClientboundCustomPayloadPacket custom && custom.payload() instanceof ArrowStandCountPacket answer) {
+						told.add(answer.count());
+					}
+				});
+		Runnable question = () -> SummonKeyWithoutStandGameTests.press(player, ClNoParamsPacket.PacketType.ASK_ARROW_STAND_COUNT);
+		Runnable cleanUp = () -> {
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			player.discard();
+		};
+		int second = ArrowStandCount.SECONDS_BETWEEN_ANSWERS * SharedConstants.TICKS_PER_SECOND;
+		int[] number = new int[2];
+		orCleanUp(cleanUp, () -> {
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), choices.getFirst().getId());
+			number[0] = StandUtil.countArrowStands(player);
+			question.run();
+			helper.assertValueEqual(told, List.of(number[0]), "What the client is told at its first question");
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), choices.getLast().getId());
+			number[1] = StandUtil.countArrowStands(player);
+			helper.assertTrue(number[0] != number[1], "Nothing has changed: the Arrow counts " + number[1] + " still");
+			question.run();
+			helper.assertValueEqual(told, List.of(number[0]), "What the client is told when it asks twice at once");
+		});
+		helper.startSequence()
+				.thenExecuteAfter(second - 1, () -> orCleanUp(cleanUp, () -> {
+					question.run();
+					helper.assertValueEqual(told, List.of(number[0]), "What the client is told a tick before the second is over");
+				}))
+				.thenExecuteAfter(1, () -> orCleanUp(cleanUp, () -> {
+					question.run();
+					helper.assertValueEqual(told, List.of(number[0], number[1]), "What the client is told a second later");
+				}))
+				.thenExecuteAfter(second, () -> orCleanUp(cleanUp, () -> {
+					question.run();
+					helper.assertValueEqual(told, List.of(number[0], number[1]), "What the client is told while the number is the same");
+				}))
+				.thenExecute(cleanUp)
+				.thenSucceed();
+	}
+
+	private static void orCleanUp(Runnable cleanUp, Runnable step) {
+		try {
+			step.run();
+		}
+		catch (RuntimeException failure) {
+			cleanUp.run();
+			throw failure;
+		}
 	}
 
 	private static StandType arrow(FakePlayer player) {

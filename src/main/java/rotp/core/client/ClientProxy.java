@@ -1,8 +1,12 @@
 package rotp.core.client;
 
+import java.util.OptionalInt;
+
 import javax.annotation.Nullable;
 
 import rotp.core.client.input.InputHandler;
+import rotp.core.mechanics.standarrow.client.ClientArrowStandCount;
+import rotp.core.network.c2s.ClNoParamsPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
@@ -14,6 +18,7 @@ import rotp.core.subsystems.entity_puppetcontrol.client.player.ClientPlayerContr
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClientStandController;
 import rotp.core.subsystems.itemtracking.ItemTracking;
 
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.DeathScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -24,6 +29,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class ClientProxy {
 
@@ -110,6 +116,16 @@ public final class ClientProxy {
 		if (sign != null) {
 			sign.show(ticks);
 		}
+	}
+
+	/** For an Arrow's tooltip that is shown now: how many Stands it could give, empty until the server has answered once. */
+	public static OptionalInt lookAtArrowStandCount() {
+		// the game's search reads every item's tooltip on a worker thread, and nobody sees that one
+		if (!Minecraft.getInstance().isSameThread()) {
+			return OptionalInt.empty();
+		}
+		return ClientArrowStandCount.look(Util.getMillis(),
+				() -> PacketDistributor.sendToServer(ClNoParamsPacket.of(ClNoParamsPacket.PacketType.ASK_ARROW_STAND_COUNT)));
 	}
 
 	public static Iterable<Entity> getEntities(Level level) {
