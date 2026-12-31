@@ -87,7 +87,7 @@ final class StoppedTimeScene implements AutoCloseable {
 		return pig;
 	}
 
-	private void enter(Entity body, Vec3 at) {
+	void enter(Entity body, Vec3 at) {
 		body.setPos(at);
 		body.setNoGravity(true);
 		bodies.add(body);
