@@ -61,6 +61,9 @@ public final class CreatureStandsGameTests {
 	private static final String BATCH = "rotp_creature_stands";
 	private static final int TICKS_FOR_A_CHUNK = 2000;
 	private static final long NANOS_FOR_THE_CHUNK_WORKERS = 5_000_000L;
+	// a source is told once and for good: this one says that nobody has the Stand but in its own scene
+	private static boolean outsideTold;
+	private static UUID goldOutside;
 
 	private CreatureStandsGameTests() {}
 
@@ -189,6 +192,31 @@ public final class CreatureStandsGameTests {
 			helper.assertTrue(standOf(player) == diamond && standOf(unmet) == null && player.heldMessages.isEmpty()
 							&& !AppearedStands.isPlaceTaken(scene.players.server, diamond.getId()),
 					"The player has " + standOf(player) + " and the creature nobody has met " + standOf(unmet));
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void aStandThatIsInNobodysPowerIsKeptByItsPlaceInTheWorld(GameTestHelper helper) {
+		StandType gold = ModStands.GOLD_EXPERIENCE.get();
+		if (!outsideTold) {
+			StandUniquenessApi.registerOutsideHolder(gold.getId(), server -> goldOutside);
+			outsideTold = true;
+		}
+		try (Scene scene = new Scene(helper)) {
+			TestPlayer player = scene.players.join("CreatureStandF");
+			Mob mob = scene.creature(EntityType.HUSK);
+			goldOutside = mob.getUUID();
+			scene.players.set(StandUniquenessGameTests.uniqueness("mobsAvoidPlayerStands"), false);
+			helper.assertTrue(!isFreeFor(player, gold) && !StandUniquenessApi.canMobGain(scene.players.server, gold.getId(), MobStandSource.ARROW)
+							&& StandUniquenessApi.canGain(mob, gold.getId()),
+					"The Stand on somebody's back is free for others, or its bearer keeps it from themselves");
+			goldOutside = null;
+			helper.assertTrue(isFreeFor(player, gold) && StandUniquenessApi.canMobGain(scene.players.server, gold.getId(), MobStandSource.ARROW),
+					"The Stand is not in the world, and nobody gets it");
+		}
+		finally {
+			goldOutside = null;
 		}
 		helper.succeed();
 	}

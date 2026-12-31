@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -85,6 +86,7 @@ public final class StandUniqueness {
 	public static final ResourceLocation VETO_ID = JojoMod.resLoc("stand_uniqueness");
 	private static final StandPowerTransitions.MutationVeto VETO = StandUniqueness::vetoes;
 	private static final ThreadLocal<int[]> OVERRIDES = ThreadLocal.withInitial(() -> new int[1]);
+	private static final Map<ResourceLocation, Function<MinecraftServer, UUID>> OUTSIDE_HOLDERS = new ConcurrentHashMap<>();
 	private static final long DAY_MILLIS = 24L * 60L * 60L * 1000L;
 
 	private StandUniqueness() {}
@@ -193,6 +195,10 @@ public final class StandUniqueness {
 	public static UUID otherHolder(LivingEntity user, ResourceLocation standId, boolean exact) {
 		MinecraftServer server = user.getServer();
 		Set<UUID> self = Set.of(user.getUUID());
+		UUID outside = outsideHolder(server, standId);
+		if (outside != null && !self.contains(outside)) {
+			return outside;
+		}
 		if (user instanceof ServerPlayer ? config().uniquePlayerStands.get() && isMultiplayer(server)
 				: config().mobsAvoidPlayerStands.get()) {
 			UUID player = otherHolder(server, standId, self, exact);
@@ -201,6 +207,27 @@ public final class StandUniqueness {
 			}
 		}
 		return CreatureStands.count() ? CreatureStands.holder(server, standId, self, exact) : null;
+	}
+
+	/** See {@link StandUniquenessApi#registerOutsideHolder}. */
+	public static void registerOutsideHolder(ResourceLocation standId, Function<MinecraftServer, UUID> holder) {
+		Objects.requireNonNull(holder, "holder");
+		if (OUTSIDE_HOLDERS.putIfAbsent(Objects.requireNonNull(standId, "standId"), holder) != null) {
+			throw new IllegalStateException("Whoever has " + standId + " outside of any power is told already");
+		}
+	}
+
+	@Nullable
+	private static UUID outsideHolder(MinecraftServer server, ResourceLocation standId) {
+		for (Map.Entry<ResourceLocation, Function<MinecraftServer, UUID>> entry : OUTSIDE_HOLDERS.entrySet()) {
+			if (StandUniquenessApi.isSameStand(entry.getKey(), standId)) {
+				UUID holder = entry.getValue().apply(server);
+				if (holder != null) {
+					return holder;
+				}
+			}
+		}
+		return null;
 	}
 
 	public static boolean canPlayerGain(ServerPlayer player, ResourceLocation standId) {
@@ -231,11 +258,12 @@ public final class StandUniqueness {
 	/** Whether a creature that has no Stand yet may get this one, in single player and multiplayer alike. */
 	public static boolean canMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
 		JojoModConfig.Common config = config();
-		if (!config.mobsAvoidPlayerStands.get() || !inScope(config.mobRuleScope.get(), source) || StandFamilies.isExempt(standId)) {
+		if (!inScope(config.mobRuleScope.get(), source) || StandFamilies.isExempt(standId)) {
 			return true;
 		}
-		return otherHolder(server, standId, null) == null
-				&& !(CreatureStands.count() && CreatureStands.holder(server, standId, Set.of(), false) != null);
+		return outsideHolder(server, standId) == null
+				&& (!config.mobsAvoidPlayerStands.get() || otherHolder(server, standId, null) == null)
+				&& (!CreatureStands.count() || CreatureStands.holder(server, standId, Set.of(), false) == null);
 	}
 
 	static boolean inScope(MobRuleScope scope, MobStandSource source) {
