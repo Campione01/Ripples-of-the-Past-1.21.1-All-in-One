@@ -215,6 +215,14 @@ public final class NativeGiftsGameTests {
 			helper.assertTrue(lost(user, blow) == bare, "a protection that is withheld still holds a blow");
 			user.baseTick();
 			same(helper, "a blow of 10 once the stone has closed again", lost(user, blow), 2.0D);
+			// what keeps a gift away for longer says so on every tick, and none slips through
+			for (int tick = 0; tick < 6; tick++) {
+				NativeGifts.withhold(user, NativeGift.RESISTANCE, 2);
+				user.baseTick();
+				helper.assertTrue(NativeGifts.level(user, NativeGift.RESISTANCE) == 0, "withheld on every tick, it is back after " + tick);
+			}
+			user.baseTick();
+			helper.assertTrue(NativeGifts.level(user, NativeGift.RESISTANCE) == 4, "what is no longer withheld has not come back");
 
 			pillarMan.setStoneFormEnabled(false);
 			power.tick();

@@ -142,10 +142,15 @@ public final class NativeGifts {
 
 	/**
 	 * Lets a being be without this gift for some of its ticks, whoever gives it: a blow that breaks a protection until it
-	 * closes again. 1 is until the being's next tick. A potion of the same is not touched. Server; does nothing on a client.
+	 * closes again. 1 is until the being's next tick; what keeps a gift away for longer calls this every tick with 2. A potion
+	 * of the same is not touched. Server; does nothing on a client.
 	 */
 	public static void withhold(LivingEntity user, NativeGift gift, int ticks) {
-		if (!user.level().isClientSide() && level(user, gift) > 0) {
+		if (user.level().isClientSide()) {
+			return;
+		}
+		NativeGiftState state = existing(user);
+		if (level(user, gift) > 0 || state != null && state.isWithheld(gift)) {
 			user.getData(ModDataAttachmentTypes.NATIVE_GIFTS.get()).withhold(gift, ticks);
 			refresh(user);
 		}
