@@ -70,10 +70,13 @@ final class OutlineField {
 	/**
 	 * @param part        what is wanted of the screen; everything of the mask that counts lies in it
 	 * @param reachTexels how far from the mask a texel still needs its answer
+	 * @param trailX      with {@code trailY}, what {@link EntityMaskCompositeContext#findOutline(float, float)} is given; 0, 0
+	 *                    for the plain distance
 	 * @return the texture that holds it: a pixel's index + 1 in red and green, 16 bits each, 0 where there is none. Good
 	 *         until the next call.
 	 */
-	int find(RenderTarget mask, int fieldWidth, int fieldHeight, EntityMaskPostEffect.ScreenRect part, int reachTexels) {
+	int find(RenderTarget mask, int fieldWidth, int fieldHeight, EntityMaskPostEffect.ScreenRect part, int reachTexels,
+			float trailX, float trailY) {
 		resize(fieldWidth, fieldHeight);
 		int left = Mth.clamp(Mth.floor(part.minU() * width), 0, width);
 		int bottom = Mth.clamp(Mth.floor(part.minV() * height), 0, height);
@@ -108,6 +111,9 @@ final class OutlineField {
 			Uniform drawnPart = uniform(shader, "uPart");
 			drawnPart.set((float) left, (float) bottom, (float) right, (float) top);
 			drawnPart.upload();
+			Uniform trail = uniform(shader, "uTrail");
+			trail.set(trailX, trailY);
+			trail.upload();
 			GlStateManager._viewport(left, bottom, right - left, top - bottom);
 			GlStateManager._activeTexture(GL13.GL_TEXTURE0 + MASK_UNIT);
 			GlStateManager._bindTexture(mask.getColorTextureId());

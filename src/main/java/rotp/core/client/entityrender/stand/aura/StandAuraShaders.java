@@ -7,8 +7,6 @@ import rotp.core.config.client.StandAuraSettings;
 import rotp.core.core.JojoMod;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 
-import net.minecraft.client.Camera;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 
@@ -89,7 +87,8 @@ public final class StandAuraShaders {
             StandAuraDrawing drawing,
             int color,
             float alpha,
-            float raysReach) {
+            float raysReach,
+            float[] trail) {
         StandAuraSettings settings = drawing.numbers();
         shader.safeGetUniform("uRaysReach").set(raysReach);
         shader.safeGetUniform("uLook").set(
@@ -99,9 +98,6 @@ public final class StandAuraShaders {
         shader.safeGetUniform("uAnchor").set(
                 context.anchorX(), context.anchorY());
         shader.safeGetUniform("uBlockScale").set(context.blockScale());
-        Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
-        float[] trail = drawing.motion().trail(context.partialTick(),
-                camera.getLeftVector(), camera.getUpVector(), context.blockScale());
         shader.safeGetUniform("uTrail").set(trail[0], trail[1]);
         float edgeGain = drawing.motion().edge(context.partialTick());
         float thickness = context.auraThicknessScale()
