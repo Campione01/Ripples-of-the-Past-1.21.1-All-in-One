@@ -205,6 +205,13 @@ public final class StandAwayMouseButtonsSmokeTest {
 		input.setStandHud(mode);
 		require(input.standArmsTakeMouseButtons() && input.standTakesMouseButtons(), "the HUD shows no mouse rows in the arms' mode");
 		requireClicks(input, true, false, "in the arms' mode");
+		ClientKey barKey = ClientKey.make(InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_X);
+		require(input.isPressByArms(InputHandler.LMB, punch) && input.isPressByArms(barKey, barrage),
+				"the server is not told that a press in the arms' mode is the arms'");
+		require(!input.isPressByArms(barKey, wholeTap), "a key of the bar gives the arms a move of the whole Stand");
+		input.setStandHud(NoSummonStandType.standHudAfterModeKey(none, false));
+		require(!input.isPressByArms(barKey, barrage), "a key of the bar is the arms' outside their mode");
+		input.setStandHud(mode);
 		input.onPlayerClone(null);
 		requireClicks(input, true, false, "in the arms' mode after a respawn");
 		input.setStandHud(NoSummonStandType.standHudAfterArmsKey(input.getStandHud(), false, false));

@@ -83,6 +83,12 @@ public class StandEntityAbility extends EntityActionAbility {
 		}
 		else {
 			standEntity.bringAlongIfLeftBehind(user);
+			// The arms of the arms' mode are no Stand that is out: what is refused without one is refused with them. A move
+			// that only for now needs none (getAutoSummonMode of a time stop from Resolve 3 on) goes on.
+			if (standEntity.isArmsOfMode() && armsFormOfThisPress(power, user) == null && autoSummonMode == AutoSummonMode.DISABLED
+					&& getAutoSummonMode(power, user) == AutoSummonMode.DISABLED) {
+				return null;
+			}
 			if (standEntity.isArmsOnlyMode()) {
 				updateArmsOnlyStandForAction(power, user, standEntity);
 			}

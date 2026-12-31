@@ -16,6 +16,7 @@ import rotp.core.init.ModSpecialActions;
 import rotp.core.network.c2s.ClAbilityInputPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.input.AbilityInput;
 import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
@@ -56,7 +57,7 @@ public final class ArmsModeGameTests {
 
 	private ArmsModeGameTests() {}
 
-	/** A Star Platinum user whose Stand is away, and what came out of their clicks. */
+	/** A user, of Star Platinum unless named, whose Stand is away, and what came out of their clicks. */
 	private static final class Scene {
 		final GameTestHelper helper;
 		final CreatureScene ground;
@@ -68,10 +69,14 @@ public final class ArmsModeGameTests {
 		int backTicks;
 
 		Scene(GameTestHelper helper, int lane) {
+			this(helper, lane, "star_platinum");
+		}
+
+		Scene(GameTestHelper helper, int lane, String standName) {
 			this.helper = helper;
 			ground = CreatureScene.open(helper, lane);
 			user = ground.player("Arms", ground.at(0, 0));
-			power = ground.stand(user, JojoMod.resLoc("star_platinum"), false);
+			power = ground.stand(user, JojoMod.resLoc(standName), false);
 			power.setStamina(power.getMaxStamina());
 			helper.onEachTick(this::watch);
 		}
@@ -250,6 +255,37 @@ public final class ArmsModeGameTests {
 			scene.bodySeen = false;
 		}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
 				.thenExecute(() -> helper.assertTrue(!scene.bodySeen, "The body came back")).thenSucceed();
+	}
+
+	/** What an add-on writes with the arms is no action: they are kept out for as long as it says so, then rest and go. */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void armsKeptOutWithoutAnActionRestAndGoBack(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 450);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
+				.thenExecuteFor(20, () -> {
+					helper.assertTrue(scene.stand() != null && !scene.goesBack(), "The arm went back while it was kept out");
+					scene.stand().keepArmsOfMode();
+					scene.restTicks = 0;
+				}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
+				.thenExecute(() -> scene.assertGoneAsAsked("a kept arm")).thenSucceed();
+	}
+
+	/** From Resolve 3 on The World's time stop needs no Stand, and asks for none: an arm that is out must not refuse it. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void aTimeStopThatNeedsNoStandStartsWithAnArmOut(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 451, "the_world");
+		scene.power.setResolveLevel(3);
+		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
+		scene.release(LEFT);
+		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.restTicks > 0, "Setup: the arm does not rest"))
+				.thenExecute(() -> {
+					scene.press((short) 88, "time_stop", InputEventType.PRESS_HOLD, false);
+					helper.assertTrue(AbilityInput.getHeldAction(scene.user, PowerClass.STAND) != null, "The time stop does not charge");
+					// let go long before its least charge: no time stops here
+					scene.release((short) 88);
+				}).thenSucceed();
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)

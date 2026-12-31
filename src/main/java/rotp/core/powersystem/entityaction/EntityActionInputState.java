@@ -98,15 +98,17 @@ public class EntityActionInputState implements TickingEntityData {
 		void close();
 	}
 
-	/** Marks the press handled until the result is closed as one of the arms' mode, or not (StandEntityAbility#armsForm). Server side. */
-	@ApiStatus.Internal
+	/**
+	 * Marks the press handled until the result is closed as one of the arms' mode, or not (StandEntityAbility#armsForm). For
+	 * an add-on too, whose own packet carries a press on. Server side.
+	 */
 	public ArmsPress pressByArms(boolean byArms) {
 		boolean before = pressByArms;
 		pressByArms = byArms;
 		return () -> pressByArms = before;
 	}
 
-	@ApiStatus.Internal
+	/** Whether the press handled now came in the arms' mode, false outside a press. Server side. */
 	public boolean isPressByArms() {
 		return pressByArms;
 	}

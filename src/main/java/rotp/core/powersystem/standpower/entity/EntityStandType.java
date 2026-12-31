@@ -486,8 +486,11 @@ public class EntityStandType extends StandType {
 		}
 	}
 
-	/** Ends the recall of a Stand on its way back at once, as if it had come to its end. Server side. */
-	void finishRecall(LivingEntity user, StandPower standPower, StandEntity standEntity) {
+	/**
+	 * Ends the recall of a Stand on its way back at once, as if it had come to its end: for a press of the arms' mode, whose
+	 * arms cannot come while the body leaves. Server side.
+	 */
+	public void finishRecall(LivingEntity user, StandPower standPower, StandEntity standEntity) {
 		boolean wasByUser = standPower.isUnsummonedByItsUser();
 		standPower.setUnsummonedByItsUser(true);
 		try {
