@@ -25,10 +25,14 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.InputHandler;
@@ -135,6 +139,8 @@ public final class StandAwayMouseButtonsSmokeTest {
 		KeyMapping use = input.vanillaKeybinds.useAbility = key("use", GLFW.GLFW_KEY_X);
 		KeyMapping change = input.vanillaKeybinds.switchSpecial = key("switch", GLFW.GLFW_KEY_C);
 		input.vanillaKeybinds.hotbarSlot10 = key("slot_10", GLFW.GLFW_KEY_0);
+		input.vanillaKeybinds.grabChargedHeavy = new KeyMapping("test.grab", KeyConflictContext.IN_GAME, KeyModifier.SHIFT,
+				InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT, "test");
 		FixturePower power = power();
 		ClientControlScheme.Hotbar bar = new ClientControlScheme.Hotbar(new ClientInputBind(use), new ClientInputBind(change));
 		ClientControlScheme.MoveGroup group = scheme(bar);
@@ -230,6 +236,14 @@ public final class StandAwayMouseButtonsSmokeTest {
 		player.held = new ItemStack(Items.DIAMOND_SWORD);
 		requireClicks(input, true, true, "in the arms' mode with a sword in the hand");
 		player.held = null;
+		Minecraft.getInstance().hitResult = new EntityHitResult(allocate(Boat.class), Vec3.ZERO);
+		requireClicks(input, true, false, "in the arms' mode at a boat");
+		List<InputConstants.Key> heldModifiers = List.of(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_CONTROL));
+		set(InputHandler.class, input, "modifiersQueue", new ArrayList<>(heldModifiers));
+		require(input.isVariationKeyHeld(), "Setup: the variation key is not held");
+		requireClicks(input, true, true, "in the arms' mode at a boat with the variation key held");
+		set(InputHandler.class, input, "modifiersQueue", new ArrayList<>());
+		Minecraft.getInstance().hitResult = null;
 		wholeTap.standAutoSummonMode(AutoSummonMode.FULL);
 		wholeHold.standAutoSummonMode(AutoSummonMode.FULL);
 

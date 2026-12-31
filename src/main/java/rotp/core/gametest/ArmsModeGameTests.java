@@ -1,9 +1,11 @@
 package rotp.core.gametest;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 
 import javax.annotation.Nullable;
 
@@ -40,15 +42,23 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Wolf;
+import net.minecraft.world.entity.animal.horse.Horse;
+import net.minecraft.world.entity.animal.horse.Llama;
+import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -377,24 +387,53 @@ public final class ArmsModeGameTests {
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aTraderAMountOrAPetKeepsTheRightClick(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 456);
+		Map<String, Entity> players = new LinkedHashMap<>();
+		for (EntityType<?> type : List.of(EntityType.VILLAGER, EntityType.WANDERING_TRADER, EntityType.HORSE, EntityType.CAMEL,
+				EntityType.BOAT, EntityType.MINECART, EntityType.CHEST_MINECART, EntityType.ARMOR_STAND, EntityType.ITEM_FRAME,
+				EntityType.LEASH_KNOT, EntityType.INTERACTION)) {
+			players.put(type.toShortString(), type.create(helper.getLevel()));
+		}
+		ArmorStand small = EntityType.ARMOR_STAND.create(helper.getLevel());
+		CompoundTag smallTag = new CompoundTag();
+		smallTag.putBoolean("Small", true);
+		small.readAdditionalSaveData(smallTag);
+		players.put("a small armour stand", small);
+		Pig saddled = EntityType.PIG.create(helper.getLevel());
+		saddled.equipSaddle(new ItemStack(Items.SADDLE), null);
+		players.put("a saddled pig", saddled);
+		Cat cat = EntityType.CAT.create(helper.getLevel());
+		cat.setOwnerUUID(scene.user.getUUID());
+		players.put("the user's own cat", cat);
+		Wolf pup = EntityType.WOLF.create(helper.getLevel());
+		pup.setOwnerUUID(scene.user.getUUID());
+		pup.setBaby(true);
+		// on somebody else's heels: its user may still have it sit
+		pup.setAggressive(true);
+		players.put("the user's own pup", pup);
+
+		Map<String, Entity> arms = new LinkedHashMap<>();
+		for (EntityType<?> type : List.of(EntityType.ZOMBIE, EntityType.ZOMBIE_VILLAGER, EntityType.PIGLIN, EntityType.COW,
+				EntityType.SHEEP, EntityType.PIG, EntityType.WOLF, EntityType.CAT, EntityType.IRON_GOLEM, EntityType.ITEM)) {
+			arms.put(type.toShortString(), type.create(helper.getLevel()));
+		}
+		Wolf others = EntityType.WOLF.create(helper.getLevel());
+		others.setOwnerUUID(UUID.randomUUID());
+		arms.put("somebody else's wolf", others);
+		Horse after = EntityType.HORSE.create(helper.getLevel());
+		after.setTarget(scene.user);
+		arms.put("a horse that is after the user", after);
+		Llama spits = EntityType.LLAMA.create(helper.getLevel());
+		scene.user.setInvulnerable(false);
+		helper.assertTrue(scene.user.hurt(scene.user.damageSources().mobAttack(spits), 1), "Setup: the llama does not hurt");
+		arms.put("a llama that has just hurt the user", spits);
+
 		List<String> wrong = new ArrayList<>();
-		for (EntityType<?> type : List.of(EntityType.VILLAGER, EntityType.WANDERING_TRADER, EntityType.HORSE, EntityType.BOAT,
-				EntityType.MINECART, EntityType.CHEST_MINECART, EntityType.ARMOR_STAND, EntityType.ITEM_FRAME)) {
-			if (!UsableInHand.answersAHand(scene.user, type.create(helper.getLevel()))) {
-				wrong.add(type + ": the arms'");
-			}
-		}
-		for (EntityType<?> type : List.of(EntityType.ZOMBIE, EntityType.COW, EntityType.PIG, EntityType.WOLF, EntityType.IRON_GOLEM,
-				EntityType.ITEM)) {
-			if (UsableInHand.answersAHand(scene.user, type.create(helper.getLevel()))) {
-				wrong.add(type + ": its own");
-			}
-		}
-		Wolf pet = EntityType.WOLF.create(helper.getLevel());
-		pet.setOwnerUUID(scene.user.getUUID());
-		if (!UsableInHand.answersAHand(scene.user, pet)) {
-			wrong.add("the user's own wolf: the arms'");
-		}
+		players.forEach((name, target) -> {
+			if (!UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": the arms'");
+		});
+		arms.forEach((name, target) -> {
+			if (UsableInHand.takesRightClick(scene.user, new EntityHitResult(target))) wrong.add(name + ": its own");
+		});
 		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
 		helper.succeed();
 	}
