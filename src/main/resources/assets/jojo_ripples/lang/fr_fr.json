@@ -2427,6 +2427,7 @@
   "jojo.config.plantSpreadRate": "Vitesse de propagation des plantes",
   "jojo.config.bannedStands": "Stands bannis",
   "jojo.config.bannedStands.tooltip": "Liste des Stands exclus du tirage utilisé par les Flèches, « /stand random » et « /standdisc random ».",
+  "jojo.config.playerArrowPoolBlacklist": "Liste noire des Flèches des joueurs",
   "jojo.config.uniquePlayerStands": "Un détenteur par Stand",
   "jojo.config.mobsAvoidPlayerStands": "Les créatures évitent les Stands des joueurs",
   "jojo.config.multiplayerMode": "Multijoueur pour la règle d'unicité",

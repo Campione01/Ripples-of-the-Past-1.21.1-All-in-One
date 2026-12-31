@@ -2435,6 +2435,7 @@
   "jojo.config.plantSpreadRate": "草木蔓延倍率",
   "jojo.config.bannedStands": "禁用替身",
   "jojo.config.bannedStands.tooltip": "『箭』、“/stand random”和“/standdisc random”所用的替身池中排除的替身列表。",
+  "jojo.config.playerArrowPoolBlacklist": "玩家箭池黑名单",
   "jojo.config.uniquePlayerStands": "每个替身仅一人持有",
   "jojo.config.mobsAvoidPlayerStands": "生物避开玩家的替身",
   "jojo.config.multiplayerMode": "唯一性规则的多人判定",

@@ -726,8 +726,8 @@ public class PowerHud {
 
 		@Override
 		public boolean shouldRender() {
-			standSummoned = ClientPowerCache.getPower(PowerClass.STAND).isSummoned()
-					&& !ClientGlobals.isPlayerStandFullBodyUnsummoning()
+			standSummoned = ClientGlobals.isStandRowShown(ClientPowerCache.getPower(PowerClass.STAND).isSummoned()
+							&& !ClientGlobals.isPlayerStandFullBodyUnsummoning())
 					&& !InputHandler.getInstance().isStandHudClosedWhileOut();
 			powerClass = null;
 			

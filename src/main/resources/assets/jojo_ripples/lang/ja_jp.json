@@ -628,6 +628,7 @@
   "jojo.config.arrowDurabilityBeetle.tooltip": "砂漠の寺院で見つかるカブトムシの矢の耐久度。",
   "jojo.config.bannedStands": "禁止スタンド",
   "jojo.config.bannedStands.tooltip": "矢、\"/stand random\"、\"/standdisc random\" の抽選対象から外すスタンドの一覧。",
+  "jojo.config.playerArrowPoolBlacklist": "プレイヤーの矢の除外リスト",
   "jojo.config.uniquePlayerStands": "スタンドの所持者は一人まで",
   "jojo.config.mobsAvoidPlayerStands": "モブはプレイヤーのスタンドを避ける",
   "jojo.config.multiplayerMode": "一人一体ルールのマルチプレイ判定",

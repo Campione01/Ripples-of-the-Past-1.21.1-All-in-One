@@ -2427,6 +2427,7 @@
   "jojo.config.plantSpreadRate": "Plant Spread Rate",
   "jojo.config.bannedStands": "Banned Stands",
   "jojo.config.bannedStands.tooltip": "List of Stands excluded from the pool used by Arrows, \"/stand random\" and \"/standdisc random\".",
+  "jojo.config.playerArrowPoolBlacklist": "Player Arrow Pool Blacklist",
   "jojo.config.uniquePlayerStands": "One holder per Stand",
   "jojo.config.mobsAvoidPlayerStands": "Mobs avoid players' Stands",
   "jojo.config.multiplayerMode": "Multiplayer for the one-holder rule",

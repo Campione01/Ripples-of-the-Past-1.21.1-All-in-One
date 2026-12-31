@@ -2427,6 +2427,7 @@
   "jojo.config.plantSpreadRate": "식물 확산 배율",
   "jojo.config.bannedStands": "금지된 스탠드",
   "jojo.config.bannedStands.tooltip": "화살, \"/stand random\", \"/standdisc random\"에서 쓰이는 후보 목록에서 제외할 스탠드 목록입니다.",
+  "jojo.config.playerArrowPoolBlacklist": "플레이어 화살 제외 목록",
   "jojo.config.uniquePlayerStands": "스탠드당 1인 보유 제한",
   "jojo.config.mobsAvoidPlayerStands": "몹이 플레이어 스탠드 회피",
   "jojo.config.multiplayerMode": "1인 보유 규칙 멀티플레이 기준",

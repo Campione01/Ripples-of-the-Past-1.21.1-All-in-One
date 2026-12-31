@@ -4,6 +4,7 @@ import java.util.Optional;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.HeldInPlace;
 import rotp.core.api.gravity.DirectionalGravityApi;
 import rotp.core.api.gravity.DirectionalGravityTransforms;
 import rotp.core.api.stand.StandUserSize;
@@ -254,7 +255,12 @@ public class StandOffsetFromUser {
 	}
 	
 	public Vec3 getAbsoluteOffset(LivingEntity userEntity, boolean lerp) {
-		if (grabIdleOffset != null && LivingComponentGrab.getEntityGrabbedBy(standEntity) != null) {
+		LivingEntity held = LivingComponentGrab.getEntityGrabbedBy(standEntity);
+		Vec3 besideHeld = held instanceof HeldInPlace inPlace ? inPlace.holderPlace() : null;
+		if (besideHeld != null) {
+			return relativeToAbsolute(besideHeld, Rotations.HEAD, userEntity);
+		}
+		if (grabIdleOffset != null && held != null) {
 			return relativeToAbsolute(grabIdleOffset, Rotations.HEAD, userEntity, standEntity.getUserBroadcastedSettings(), canInvertSide);
 		}
 		if (lerp && prevAbsoluteOffset == null) {

@@ -9,6 +9,7 @@ import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.entity.HeldInPlace;
 import rotp.core.api.power.PowerAbilityScope;
 import rotp.core.api.power.PowerEffectImmunity;
 import rotp.core.api.power.PowerEffectImmunity.Kind;
@@ -274,6 +275,9 @@ public class LivingComponentGrab implements TickingEntityData {
 	}
 
 	private void positionInGrip(@Nullable TimeStopState timeStop, boolean frozen) {
+		if (thisEntity instanceof HeldInPlace held && held.holderPlace() != null) {
+			return;
+		}
 
 		HumanoidArm grabbingArm = HumanoidArm.LEFT;
 		double gripScale = grabbingEntity.getScale();
