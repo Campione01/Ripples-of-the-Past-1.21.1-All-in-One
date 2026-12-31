@@ -385,9 +385,7 @@ public class PlayerPower extends Power<PlayerPower> {
 
 	@Override
 	public void tick() {
-		if (heldViews != null) {
-			heldViews.values().forEach(view -> view.cachedMovesThisTick = false);
-		}
+		forgetAvailableMoves();
 		super.tick();
 		// Frozen in stopped time: energy, blood and cooldowns wait, as 1.16 skipped the user's tick.
 		if (isPausedInStoppedTime()) {
@@ -499,6 +497,20 @@ public class PlayerPower extends Power<PlayerPower> {
 			own.cachedMovesThisTick = false;
 		}
 		return own.updateAvailableMoves();
+	}
+
+	/** Of every held type, though only the main one's are the answer. */
+	@Override
+	public AvailableAbilities recomputeAvailableMoves() {
+		forgetAvailableMoves();
+		return updateAvailableMoves();
+	}
+
+	private void forgetAvailableMoves() {
+		cachedMovesThisTick = false;
+		if (heldViews != null) {
+			heldViews.values().forEach(view -> view.cachedMovesThisTick = false);
+		}
 	}
 
 	@Override

@@ -207,7 +207,7 @@ Pitfalls:
 - Clothes registries merge the same file of several packs (`MergingDatapackRegistry`); the game's own registries take the top one.
 
 ## Client, HUD and animation ("client")
-- `ClientSetup`: the start on the client. `ClientProxy`: the player, camera and screens for code that runs on both sides. `ClientGlobals`, `ClientPowerCache`: what the local player sees, hears and can use.
+- `ClientSetup`: the start on the client. `ClientProxy`: the player, camera and screens for code that runs on both sides. `ClientGlobals`, `ClientPowerCache`: what the local player sees, hears and can use. For a move ask it by the `AbilityId`: with several powers held that is the move's own power, by the `PowerClass` alone it is the chosen one.
 - `PowerHud`, `PowerHudControlsElement`, `AbilitySelectionWheel`: bars, skill bar, wheel. An add-on's row of slots (`SkillBarExtraRow`) stands under the bar and in an arc of the wheel, or, joined, as the next slots of the Stand's bar and ring.
 - `BarSelectionWheel`: the same wheel with the bars themselves in it (the Stand's, that of each other power held, none), open while `BarWheelKey` is held. `SkillBarChoices` says which there are (rules: `BarWheelRules`) and shows the one chosen, making its power the chosen one (`PlayerPower.choosePower`); it never calls the Stand nor takes it back. `SkillBarHiding`: the chosen bar not drawn; only the drawing may ask it.
 - The arms' mode (the summon key with the variation key): `NoSummonStandType.StandHud` keeps it, `StandAwayMouseButtons` says when the arms take a click, `StandEntityAbility.armsForm` which move they can do, `ArmsModeMotion` how they come and go. The server keeps no mode: each press says "by arms".

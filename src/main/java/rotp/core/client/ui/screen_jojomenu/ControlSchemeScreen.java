@@ -71,11 +71,11 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	protected TabCategory category;
 	protected Tab tab;
 
-	protected List<PowerClassName> powerClasses = new ArrayList<>();
+	protected List<PowerLine> powerLines = new ArrayList<>();
 	protected List<AbilityEntry> mainAbilities = new ArrayList<>();
 
 	// the edited power, kept between openings
-	protected static PowerClass<?> editedPowerClass;
+	@Nullable private static EditedPower edited;
 	@Nullable protected Power<?> editedPower;
 	@Nullable protected ClientControlScheme scheme;
 	@Nullable protected AbilityEntry selectedAbility;
@@ -163,26 +163,22 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 		super.init();
 
 		// Create the list off all abilities the player can add a keybind to
-		this.powerClasses.clear();
+		this.powerLines.clear();
 		this.mainAbilities.clear();
-		int powerClassI = 1;
+		int line = 1;
 		int row = 0;
-		PowerClass<?> firstPowerClass = null;
-		boolean editedStillPresent = false;
 		for (PowerClass<?> powerClass : PowerClass.values()) {
-			Power<?> power =
-					JojoMenuTabs.getPowerForMenu(powerClass);
-			if (power != null && power.hasPower()) {
-				if (firstPowerClass == null) firstPowerClass = powerClass;
-				if (powerClass == editedPowerClass) editedStillPresent = true;
-				powerClasses.add(new PowerClassName(powerClass, powerClassI * POWER_NAME_HEIGHT + (row - 1) * SLOT_HEIGHT));
+			List<Power<?>> powers = JojoMenuTabs.powersForMenu(powerClass);
+			for (Power<?> power : powers) {
+				if (power != powers.getFirst()) line++;
+				powerLines.add(new PowerLine(power, line * POWER_NAME_HEIGHT + (row - 1) * SLOT_HEIGHT));
 				var abilities = power.getMoveset().abilities.values();
 				int column = 0;
 				for (Ability ability : abilities) {
 					if (ability.addToControlSchemeEditing()) {
 						int x = SLOTS_X_OFFSET + column * SLOT_WIDTH;
-						int y = SLOTS_Y_OFFSET + row * SLOT_HEIGHT + powerClassI * POWER_NAME_HEIGHT;
-						mainAbilities.add(new AbilityEntry(ability, x, y));
+						int y = SLOTS_Y_OFFSET + row * SLOT_HEIGHT + line * POWER_NAME_HEIGHT;
+						mainAbilities.add(new AbilityEntry(power, ability, x, y));
 
 						column++;
 						if (column == MAX_ICONS_IN_ROW) {
@@ -193,24 +189,23 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 				}
 				row++;
 			}
-			powerClassI++;
+			line++;
 		}
 		int sidebarBottom = 0;
 		for (AbilityEntry entry : mainAbilities) {
 			sidebarBottom = Math.max(sidebarBottom, entry.y() + SLOT_HEIGHT);
 		}
-		for (PowerClassName line : powerClasses) {
-			sidebarBottom = Math.max(sidebarBottom, SLOTS_Y_OFFSET + line.y() + 16);
+		for (PowerLine powerLine : powerLines) {
+			sidebarBottom = Math.max(sidebarBottom, SLOTS_Y_OFFSET + powerLine.y() + 16);
 		}
 		sidebarContent = Math.max(0, sidebarBottom - SIDEBAR_TOP + 2);
 		sidebarScroll = Math.max(0, Math.min(sidebarScroll, sidebarContent - (SIDEBAR_BOTTOM - SIDEBAR_TOP)));
 
-		if (!editedStillPresent) {
-			editedPowerClass = firstPowerClass;
-		}
-		editedPower = editedPowerClass != null ? JojoMenuTabs.getPowerForMenu(editedPowerClass) : null;
+		editedPower = powerLines.stream().map(PowerLine::power).filter(power -> EditedPower.of(power).equals(edited)).findFirst()
+				.orElse(powerLines.isEmpty() ? null : powerLines.getFirst().power());
+		edited = editedPower != null ? EditedPower.of(editedPower) : null;
 		scheme = editedPower != null ? AllControlSchemes.getForPowerType(editedPower.getPowerType()) : null;
-		if (selectedAbility != null && selectedAbility.ability.abilityId.powerClass() != editedPowerClass) {
+		if (selectedAbility != null && selectedAbility.power != editedPower) {
 			selectedAbility = null;
 		}
 		layoutEditor();
@@ -234,8 +229,16 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	protected static final int KEYBIND_ROW_HEIGHT = 20;
 	protected static final int BOTTOM_BUTTONS_Y = 205;
 
-	protected static record PowerClassName(PowerClass<?> powerClass, int y) {}
-	protected static record AbilityEntry(Ability ability, int x, int y) {}
+	/** The Stand, whichever it is by now, or a power beside it by its type. */
+	private record EditedPower(PowerClass<?> powerClass, @Nullable ResourceLocation powerType) {
+		static EditedPower of(Power<?> power) {
+			return new EditedPower(power.getPowerClass(),
+					power.getPowerClass() == PowerClass.STAND ? null : power.getPowerType().getId());
+		}
+	}
+
+	protected static record PowerLine(Power<?> power, int y) {}
+	protected static record AbilityEntry(Power<?> power, Ability ability, int x, int y) {}
 	protected static record SlotPos(MoveGroup group, Hotbar hotbar, int index, int x, int y) {}
 	protected static record GroupBind(MoveGroup group, Bind bind) {}
 
@@ -462,24 +465,24 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 		guiGraphics.pose().translate(0, -sidebarScroll, 0);
 
 			// Power names
-		for (var powerClassLine : powerClasses) {
+		for (PowerLine line : powerLines) {
 			int powerIconX = SLOTS_X_OFFSET + x;
-			int powerIconY = SLOTS_Y_OFFSET + y + powerClassLine.y;
-			Power<?> power = powerClassLine.powerClass.get(minecraft.player);
+			int powerIconY = SLOTS_Y_OFFSET + y + line.y;
+			Power<?> power = line.power;
 
 			// the power icon stays whole: the edited power's slot lies behind it
-			if (powerClassLine.powerClass == editedPowerClass && steel) {
+			if (power == editedPower && steel) {
 				SlotFrames.renderPaper(guiGraphics.pose(), powerIconX - 1, powerIconY - 1, SlotFrameAtlas.Paper.EDITED);
 			}
-			if (powerClassLine.powerClass == PowerClass.STAND) {
+			if (power.getPowerClass() == PowerClass.STAND) {
 				PowerHud.renderClientStandIcon(guiGraphics.pose(), powerIconX, powerIconY);
 			}
-			else {
+			else if (power.hasPower()) {
 				ResourceLocation powerTypeId = power.getPowerType().getId();
 				ResourceLocation powerIcon = ResourceLocation.fromNamespaceAndPath(powerTypeId.getNamespace(), "textures/power/" + powerTypeId.getPath() + ".png");
 				BlitFloat.blit(guiGraphics.pose(), minecraft, powerIcon, powerIconX, powerIconY, 16, 16, 0, BlitFloat.NO_TINT);
 			}
-			if (powerClassLine.powerClass == editedPowerClass && !steel) {
+			if (power == editedPower && !steel) {
 				guiGraphics.renderOutline(powerIconX - 1, powerIconY - 1, 18, 18, 0xFF404040);
 			}
 		}
@@ -699,14 +702,14 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 	}
 
 	@Nullable
-	protected PowerClassName getPowerIconAt(double mouseX, double mouseY) {
+	protected PowerLine getPowerIconAt(double mouseX, double mouseY) {
 		double inWindowY = mouseY - getWindowY(this);
 		if (inWindowY < SIDEBAR_TOP || inWindowY >= SIDEBAR_BOTTOM) {
 			return null;
 		}
 		mouseX -= getWindowX(this) + SLOTS_X_OFFSET;
 		mouseY -= getWindowY(this) + SLOTS_Y_OFFSET - sidebarScroll;
-		for (PowerClassName line : powerClasses) {
+		for (PowerLine line : powerLines) {
 			if (mouseX >= 0 && mouseX < 16 && mouseY >= line.y && mouseY < line.y + 16) {
 				return line;
 			}
@@ -714,9 +717,9 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 		return null;
 	}
 
-	protected void selectPower(PowerClass<?> powerClass) {
-		if (powerClass != editedPowerClass) {
-			editedPowerClass = powerClass;
+	protected void selectPower(Power<?> power) {
+		if (power != editedPower && power.hasPower()) {
+			edited = EditedPower.of(power);
 			capturingBind = null;
 			keybindScroll = 0;
 			dragHotbar = null;
@@ -821,12 +824,12 @@ public class ControlSchemeScreen extends Screen implements IJojoMenuScreen {
 			AbilityEntry ability = getMovesetAbilitySlotAt((int) mouseX, (int) mouseY);
 			if (ability != null) {
 				selectedAbility = ability;
-				selectPower(ability.ability.abilityId.powerClass());
+				selectPower(ability.power);
 				return true;
 			}
-			PowerClassName powerIcon = getPowerIconAt(mouseX, mouseY);
+			PowerLine powerIcon = getPowerIconAt(mouseX, mouseY);
 			if (powerIcon != null) {
-				selectPower(powerIcon.powerClass);
+				selectPower(powerIcon.power);
 				return true;
 			}
 		}

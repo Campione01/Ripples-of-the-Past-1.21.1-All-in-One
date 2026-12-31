@@ -14,6 +14,7 @@ import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.HamonData;
+import rotp.core.impl.powers.hamon.ModHamonSkills;
 import rotp.core.impl.powers.pillarman.PillarmanData;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismState;
@@ -437,6 +438,33 @@ public final class SeveralPlayerPowersGameTests {
 		}
 		finally {
 			PowerClass.PLAYER_POWER.attachGet(user).setPowerType(null);
+			user.discard();
+		}
+	}
+
+
+	// a closed screen asks for this: what it had marked would else stay on the powers that are not chosen until their next tick
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void movesComputedAgainAreThoseOfEveryHeldPower(GameTestHelper helper) {
+		Player user = user(helper);
+		try {
+			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(user);
+			power.setPowerType(hamon());
+			power.setPowerType(vampirism());
+			PlayerPower ofHamon = power.heldPower(hamon());
+			String move = ModHamonSkills.ZOOM_PUNCH_DEF.unlocksAbilities().getFirst();
+			helper.assertTrue(ofHamon.updateAvailableMoves().getContextVariationContainer(move) == null,
+					move + " is there before its skill is learned");
+			helper.assertTrue(hamonData(user).learnSkill(ModHamonSkills.ZOOM_PUNCH.get())
+					&& ofHamon.updateAvailableMoves().getContextVariationContainer(move) == null,
+					"the moves were not kept for the rest of the tick, the scene shows nothing");
+			helper.assertTrue(power.recomputeAvailableMoves() == power.heldPower(vampirism()).updateAvailableMoves(),
+					"the moves computed again are not the chosen power's");
+			helper.assertTrue(ofHamon.updateAvailableMoves().getContextVariationContainer(move) != null,
+					"the moves of the power that is not chosen were not computed again");
+			helper.succeed();
+		}
+		finally {
 			user.discard();
 		}
 	}
