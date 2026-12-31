@@ -34,6 +34,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -203,7 +204,7 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 			entity = entity.getRootVehicle();
 			entity.setDeltaMovement(scalePull(entity, grappleVec, false));
 			entity.fallDistance = 0;
-			entity.hurtMarked = true;
+			markForMotionPacket(entity);
 		}
 		else if (!level().isClientSide()) {
 			discard();
@@ -387,7 +388,15 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 		}
 		dragged.add(entity);
 		entity.fallDistance = 0;
-		entity.hurtMarked = true;
+		markForMotionPacket(entity);
+	}
+
+	// A player, or a vehicle a player steers, moves on its own client, where this string pulls it too. The server's motion
+	// would reach that client a tick late, with the pull already cut by the server's friction and gravity.
+	private static void markForMotionPacket(Entity entity) {
+		if (!(entity instanceof Player) && !(entity.getControllingPassenger() instanceof Player)) {
+			entity.hurtMarked = true;
+		}
 	}
 
 	private static Vec3 scalePull(Entity moved, Vec3 impulse, boolean bypassesEntityTick) {

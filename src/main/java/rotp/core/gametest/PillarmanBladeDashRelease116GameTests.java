@@ -110,6 +110,23 @@ public final class PillarmanBladeDashRelease116GameTests {
 		helper.succeed();
 	}
 
+	/**
+	 * The player's client makes the leap itself. The server's motion would reach it a tick later, as its own tick of the
+	 * player has left it (almost half gone on the ground), and take the dash its first step: 1.16 sent none (R778).
+	 */
+	@GameTest(template = "empty", timeoutTicks = 100)
+	public static void theServerSendsNoSecondLeapToItsUsersClient(GameTestHelper helper) {
+		try (Scene s = new Scene(helper, "PillarmanBladeDashMotion")) {
+			s.start();
+			s.tick(15);
+			s.release();
+			s.tick(1);
+			helper.assertTrue(s.leapt(), "fixture: Blade Dash did not leap, motion " + s.user.getDeltaMovement());
+			helper.assertTrue(!s.user.hurtMarked, "the server sends the dashing player its own motion as well");
+		}
+		helper.succeed();
+	}
+
 	/** A Pillar Man in Light mode on the ground, looking south (+z) with no gravity, holding one key; its actions are ticked here. */
 	private static final class Scene implements AutoCloseable {
 		private final GameTestHelper helper;

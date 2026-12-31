@@ -25,6 +25,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -113,7 +114,10 @@ public class PillarmanBladeDashAttackAbility extends PillarmanActionAbility {
 					.scale((1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * 20.0D)
 							* StandUserSize.power(user).reachScale());
 			user.setDeltaMovement(leap.x, leap.y * 0.05D, leap.z);
-			user.hurtMarked = true;
+			// a player's client leaps by itself; the server's motion, already slowed by the ground, would only cut that short
+			if (!(user instanceof Player)) {
+				user.hurtMarked = true;
+			}
 		}
 
 		@Override
