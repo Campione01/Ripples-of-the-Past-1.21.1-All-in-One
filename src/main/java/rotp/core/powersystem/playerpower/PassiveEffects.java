@@ -16,7 +16,8 @@ import net.minecraft.world.entity.LivingEntity;
  * potions, beacons and commands and never ends. Server.
  */
 public final class PassiveEffects {
-	private static final int OWN_DURATION_TICKS = Integer.MAX_VALUE;
+	/** Without an end (it runs down for years of play), yet unlike the Integer.MAX_VALUE that others give for the same. */
+	private static final int OWN_DURATION_TICKS = 1 << 30;
 
 	private PassiveEffects() {}
 
@@ -41,7 +42,7 @@ public final class PassiveEffects {
 
 	/** Whether the effect is nothing but what a held power gives at this moment, untouched by anything else. */
 	public static boolean isKept(LivingEntity user, MobEffectInstance instance) {
-		return isOwn(instance) && !instance.isVisible() && !instance.showIcon()
+		return isOwn(instance) && isHidden(instance)
 				&& highestLevel(user, instance.getEffect()) == instance.getAmplifier();
 	}
 
@@ -130,10 +131,15 @@ public final class PassiveEffects {
 		return new MobEffectInstance(effect, OWN_DURATION_TICKS, amplifier, false, false, false);
 	}
 
-	// Its flags change once a potion touches it, its time does not: an endless effect of a command has none, and no other
-	// comes near half of ours, which runs down with every tick (years of play).
+	// Its flags change once a potion touches it, its time does not: an endless effect of a command has none, one of an
+	// add-on more, any other far less. Until R777 ours had Integer.MAX_VALUE too; such a one is known while it is hidden.
 	private static boolean isOwn(MobEffectInstance instance) {
-		return !instance.isInfiniteDuration() && instance.getDuration() > OWN_DURATION_TICKS / 2;
+		int ticksLeft = instance.getDuration();
+		return ticksLeft > OWN_DURATION_TICKS / 2 && (ticksLeft <= OWN_DURATION_TICKS || isHidden(instance));
+	}
+
+	private static boolean isHidden(MobEffectInstance instance) {
+		return !instance.isVisible() && !instance.showIcon();
 	}
 
 	private static int ownLevel(@Nullable MobEffectInstance top) {

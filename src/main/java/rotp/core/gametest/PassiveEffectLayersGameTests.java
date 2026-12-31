@@ -99,6 +99,36 @@ public final class PassiveEffectLayersGameTests {
 		});
 	}
 
+	/** Scary Monsters gives its forms' speed and jump this way: shown, for Integer.MAX_VALUE ticks. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void anothersEndlessEffectIsNotTakenForThePowers(GameTestHelper helper) {
+		onHard(helper, s -> {
+			s.becomeVampire();
+			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 2, false, false, true));
+			s.user.addEffect(new MobEffectInstance(MobEffects.JUMP, Integer.MAX_VALUE, 5, false, false, true));
+			s.halveBlood();
+			s.check(MobEffects.MOVEMENT_SPEED, 2, true, "another's endless speed once the vampire's is weaker");
+			s.check(MobEffects.JUMP, 5, true, "another's endless and stronger jump boost as the blood falls");
+			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
+			s.check(MobEffects.MOVEMENT_SPEED, 2, true, "another's endless speed once the vampirism is lost");
+			s.check(MobEffects.JUMP, 5, true, "another's endless jump boost once the vampirism is lost");
+			s.user.removeEffect(MobEffects.MOVEMENT_SPEED);
+			s.user.removeEffect(MobEffects.JUMP);
+			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left beneath them: " + s.user.getActiveEffects());
+		});
+	}
+
+	/** Until R777 a power's own effect began with Integer.MAX_VALUE ticks. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void anOldSavesEffectGoesWithThePower(GameTestHelper helper) {
+		onHard(helper, s -> {
+			s.becomeVampire();
+			s.user.forceAddEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, Integer.MAX_VALUE - 72_000, 0, false, false, false), null);
+			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
+			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left after the power: " + s.user.getActiveEffects());
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aTouchedEffectFallsWithItsLevel(GameTestHelper helper) {
 		onHard(helper, s -> {

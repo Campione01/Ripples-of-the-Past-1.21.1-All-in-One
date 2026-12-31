@@ -191,13 +191,14 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 			damagedEntities.clear();
 			user.setOnGround(false);
 			if (level.isClientSide()) {
+				HamonForm form = HamonData.formOf(user);
 				Vec3 leap = Vec3.directionFromRotation(Mth.clamp(user.getXRot(), -45.0F, -18.0F), user.getYRot())
-						.scale(1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * HamonData.formOf(user).kickLeapSpeedShare(5.0D));
-				user.setDeltaMovement(leap.x, leap.y * 0.5D, leap.z);
+						.scale(1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * form.kickLeapSpeedShare(5.0D));
+				user.setDeltaMovement(leap.x, leap.y * form.kickLeapRiseShare(0.5D), leap.z);
 				user.hurtMarked = true;
 			}
 			else {
-				positionWaitingTimer = -1;
+				positionWaitingTimer = 0;
 				hitTargets(user, level);
 			}
 		}
@@ -240,12 +241,16 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 			level().addFreshEntity(wave);
 		}
 
+		// The user's client leaps once the action has reached it. Until its first position off the ground arrives here, the
+		// server's own tick of a player finds them on the ground, which is no landing. 1.16's client leapt on the press.
 		private boolean shouldStop(LivingEntity user) {
 			if (positionWaitingTimer >= 0) {
+				if (user.onGround()) {
+					return ++positionWaitingTimer >= USUAL_SENDO_WAVE_KICK_DURATION;
+				}
 				positionWaitingTimer = -1;
 			}
-			return positionWaitingTimer < 0 && (user.onGround() || !user.level().getFluidState(user.blockPosition()).isEmpty())
-					|| positionWaitingTimer >= USUAL_SENDO_WAVE_KICK_DURATION;
+			return user.onGround() || !user.level().getFluidState(user.blockPosition()).isEmpty();
 		}
 
 		private void hitTargets(LivingEntity user, Level level) {
