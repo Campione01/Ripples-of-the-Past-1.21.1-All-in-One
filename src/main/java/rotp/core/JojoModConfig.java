@@ -460,6 +460,10 @@ public class JojoModConfig {
 		public final ConfigValue<Double> plantSpreadRate;
 		public final ConfigValue<Boolean> powerAbilityGuards;
 		public final ConfigValue<List<? extends String>> bannedStands;
+		/** Stand ids that only the players' random pool leaves out, unlike {@link #bannedStands}. */
+		public final ConfigValue<List<? extends String>> playerArrowPoolBlacklist;
+		private static final List<String> DEFAULT_PLAYER_ARROW_POOL_BLACKLIST =
+				List.of("cheaptrickaddon:cheap_trick", "survivor:survivor");
 		public final ConfigValue<List<? extends String>> standAbilityFatigueOverrides;
 		public final ConfigValue<StandUtil.StandRandomPoolFilter> standArrowMode;
 		public final ConfigValue<Integer> standXpCostInitial;
@@ -575,6 +579,14 @@ public class JojoModConfig {
 			// the settings screen shows the game's Stands as tick boxes, each with its head, instead of ids to type
 			rotp.core.config.editor.ConfigChoices.register(bannedStandsSpec, rotp.core.config.editor.ConfigChoices.stands());
 			bannedStands = ConfigValue.fromSpec(bannedStandsSpec, List.<String>of());
+			ModConfigSpec.ConfigValue<List<? extends String>> playerArrowPoolBlacklistSpec =
+					builder.comment("Stands a player never gets from a Stand Arrow or a random roll, in the format of bannedStands.",
+							"Discs, the Creative tab and the Stands of creatures are not affected.")
+					.translation("jojo.config.playerArrowPoolBlacklist")
+					.defineListAllowEmpty("playerArrowPoolBlacklist", DEFAULT_PLAYER_ARROW_POOL_BLACKLIST,
+							() -> JojoMod.MOD_ID + ":star_platinum", JojoModConfig::isStandIdString);
+			rotp.core.config.editor.ConfigChoices.register(playerArrowPoolBlacklistSpec, rotp.core.config.editor.ConfigChoices.stands());
+			playerArrowPoolBlacklist = ConfigValue.fromSpec(playerArrowPoolBlacklistSpec, DEFAULT_PLAYER_ARROW_POOL_BLACKLIST);
 
 			// 1.16 Arrow section; server-side only
 			standXpCostInitial = ConfigValue.fromSpec(
@@ -1028,6 +1040,7 @@ public class JojoModConfig {
 			plantSpreadRate = ConfigValue.synced(1.0D);
 			powerAbilityGuards = ConfigValue.synced(true);
 			bannedStands = ConfigValue.synced(List.<String>of());
+			playerArrowPoolBlacklist = ConfigValue.synced(DEFAULT_PLAYER_ARROW_POOL_BLACKLIST);
 			standAbilityFatigueOverrides = ConfigValue.synced(AbilityFatigueOverrides.DEFAULTS);
 			standArrowMode = ConfigValue.synced(StandUtil.StandRandomPoolFilter.NONE);
 			standXpCostInitial = ConfigValue.synced(30);
@@ -1081,8 +1094,17 @@ public class JojoModConfig {
 		}
 
 		public List<String> bannedStandIds() {
+			return standIds(bannedStands);
+		}
+
+		/** Whether a player's Stand Arrow and random rolls leave this Stand out; false for null. */
+		public boolean isOnPlayerArrowPoolBlacklist(@Nullable ResourceLocation standId) {
+			return standId != null && standIds(playerArrowPoolBlacklist).contains(standId.toString());
+		}
+
+		private static List<String> standIds(ConfigValue<List<? extends String>> list) {
 			List<String> ids = new ArrayList<>();
-			for (String entry : bannedStands.get()) {
+			for (String entry : list.get()) {
 				ResourceLocation id = normalizeStandId(entry);
 				if (id != null) {
 					ids.add(id.toString());
@@ -1132,6 +1154,7 @@ public class JojoModConfig {
 			saveDestroyedBlocks.set(values.saveDestroyedBlocks);
 			endermenBeyondTimeSpace.set(values.endermenBeyondTimeSpace);
 			bannedStands.set(values.bannedStands);
+			playerArrowPoolBlacklist.set(values.playerArrowPoolBlacklist);
 			standArrowMode.set(values.standArrowMode);
 			arrowDurability.set(values.arrowDurability);
 			arrowDurabilityBeetle.set(values.arrowDurabilityBeetle);
@@ -1179,6 +1202,7 @@ public class JojoModConfig {
 			saveDestroyedBlocks.clearCache();
 			endermenBeyondTimeSpace.clearCache();
 			bannedStands.clearCache();
+			playerArrowPoolBlacklist.clearCache();
 			standArrowMode.clearCache();
 			arrowDurability.clearCache();
 			arrowDurabilityBeetle.clearCache();
@@ -1230,6 +1254,8 @@ public class JojoModConfig {
 			private static final int MAX_SYNCED_STAND_IDS = 1024;
 			private static final int MAX_STAND_ID_LENGTH = 256;
 			private final List<String> bannedStands;
+			// the arrow tooltip counts the Stands of the pool
+			private final List<String> playerArrowPoolBlacklist;
 			// the arrow tooltip names the pool mode on multiplayer
 			private final StandUtil.StandRandomPoolFilter standArrowMode;
 			private final int arrowDurability;
@@ -1278,11 +1304,8 @@ public class JojoModConfig {
 				this.soulAscensionSkip = config.soulAscensionSkip.get();
 				this.saveDestroyedBlocks = config.saveDestroyedBlocks.get();
 				this.endermenBeyondTimeSpace = config.endermenBeyondTimeSpace.get();
-				this.bannedStands = config.bannedStandIds().stream()
-						.filter(id -> id.length() <= MAX_STAND_ID_LENGTH)
-						.distinct()
-						.limit(MAX_SYNCED_STAND_IDS)
-						.toList();
+				this.bannedStands = sentStandIds(config.bannedStands);
+				this.playerArrowPoolBlacklist = sentStandIds(config.playerArrowPoolBlacklist);
 				this.standArrowMode = config.standArrowMode.get();
 				this.arrowDurability = Math.max(1, config.arrowDurability.get());
 				this.arrowDurabilityBeetle = Math.max(1, config.arrowDurabilityBeetle.get());
@@ -1340,13 +1363,8 @@ public class JojoModConfig {
 				this.bloodDrainMultiplier = readDoubleList(buf, defaultBloodDrainMultiplier(), false);
 				this.bloodTickDown = readDoubleList(buf, defaultBloodTickDown(), false);
 				this.vampirismCuringDuration = Math.max(1, buf.readVarInt());
-				int bannedCount = NetworkPayloadValidation.requireCollectionSize(
-						buf.readVarInt(), MAX_SYNCED_STAND_IDS, "banned Stand");
-				List<String> banned = new ArrayList<>(bannedCount);
-				for (int i = 0; i < bannedCount; i++) {
-					banned.add(buf.readUtf(MAX_STAND_ID_LENGTH));
-				}
-				this.bannedStands = List.copyOf(banned);
+				this.bannedStands = readStandIds(buf, "banned Stand");
+				this.playerArrowPoolBlacklist = readStandIds(buf, "blacklisted Stand");
 				StandUtil.StandRandomPoolFilter[] poolFilters = StandUtil.StandRandomPoolFilter.values();
 				this.standArrowMode = poolFilters[Mth.clamp(buf.readVarInt(), 0, poolFilters.length - 1)];
 				this.arrowDurability = Math.max(1, buf.readVarInt());
@@ -1404,12 +1422,8 @@ public class JojoModConfig {
 				writeDoubleList(buf, bloodDrainMultiplier);
 				writeDoubleList(buf, bloodTickDown);
 				buf.writeVarInt(vampirismCuringDuration);
-				NetworkPayloadValidation.requireOutboundCollectionSize(
-						bannedStands.size(), MAX_SYNCED_STAND_IDS, "banned Stand");
-				buf.writeVarInt(bannedStands.size());
-				for (String id : bannedStands) {
-					buf.writeUtf(id, MAX_STAND_ID_LENGTH);
-				}
+				writeStandIds(buf, bannedStands, "banned Stand");
+				writeStandIds(buf, playerArrowPoolBlacklist, "blacklisted Stand");
 				buf.writeVarInt(standArrowMode.ordinal());
 				buf.writeVarInt(arrowDurability);
 				buf.writeVarInt(arrowDurabilityBeetle);
@@ -1418,6 +1432,31 @@ public class JojoModConfig {
 				buf.writeBoolean(limitMeleeStandReach);
 				buf.writeBoolean(soulAscensionSkip);
 				standBodyScale.write(buf);
+			}
+
+			private static List<String> sentStandIds(ConfigValue<List<? extends String>> list) {
+				return standIds(list).stream()
+						.filter(id -> id.length() <= MAX_STAND_ID_LENGTH)
+						.distinct()
+						.limit(MAX_SYNCED_STAND_IDS)
+						.toList();
+			}
+
+			private static List<String> readStandIds(RegistryFriendlyByteBuf buf, String what) {
+				int count = NetworkPayloadValidation.requireCollectionSize(buf.readVarInt(), MAX_SYNCED_STAND_IDS, what);
+				List<String> ids = new ArrayList<>(count);
+				for (int i = 0; i < count; i++) {
+					ids.add(buf.readUtf(MAX_STAND_ID_LENGTH));
+				}
+				return List.copyOf(ids);
+			}
+
+			private static void writeStandIds(RegistryFriendlyByteBuf buf, List<String> ids, String what) {
+				NetworkPayloadValidation.requireOutboundCollectionSize(ids.size(), MAX_SYNCED_STAND_IDS, what);
+				buf.writeVarInt(ids.size());
+				for (String id : ids) {
+					buf.writeUtf(id, MAX_STAND_ID_LENGTH);
+				}
 			}
 
 			private static List<Double> readDoubleList(RegistryFriendlyByteBuf buf, List<Double> defaults,
