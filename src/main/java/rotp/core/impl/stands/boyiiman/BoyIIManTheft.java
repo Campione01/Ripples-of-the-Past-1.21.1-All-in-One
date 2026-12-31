@@ -641,6 +641,10 @@ public final class BoyIIManTheft {
 	@SubscribeEvent
 	public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
 		if (event.getEntity() instanceof ServerPlayer player) {
+			// a match that ended while they were in no level could not give its thirds back
+			if (!BoyIIManMatches.isPlaying(player.getUUID())) {
+				clearVictimTemp(player);
+			}
 			onHeldChanged(player);
 		}
 	}
