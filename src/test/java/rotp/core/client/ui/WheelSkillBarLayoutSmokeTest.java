@@ -225,9 +225,9 @@ public final class WheelSkillBarLayoutSmokeTest {
 		expect(source("ScreenLetsUseWASD.java").contains("returnscreeninstanceofScreenLetsUseWASDoverHud&&overHud.hidesSkillBar();"),
 				"ScreenLetsUseWASD.skillBarHiddenBy does not ask the open screen");
 		String controls = source("hud_power/PowerHudControlsElement.java");
-		expect(controls.contains("if(!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)){this.renderControls(")
+		expect(controls.contains("if(!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)&&!SkillBarHiding.isHidden()){this.renderControls(")
 						&& controls.contains("drawnBox=drawnBox(font.lineHeight);}if(!shown.hudOpen()){"),
-				"PowerHudControlsElement.renderElement draws the bar under a wheel, or drops more than the drawing");
+				"PowerHudControlsElement.renderElement draws the bar under a wheel or while the player hides it, or drops more than the drawing");
 	}
 
 	private static void theWheelDrawsAndPicksByTheRules() throws IOException {

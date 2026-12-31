@@ -265,6 +265,13 @@ public final class BarSprites {
 	static final Sprite RESERVE_EDGE = Sprite.of(1, 5, "reserve", "edge");
 	/** The light that runs along the stamina bar's upper rim in resolve mode. */
 	static final Sprite GLINT = Sprite.of(3, 1, "glint");
+	/**
+	 * Round emblems as Hamon's has, for the powers whose own bar has but a cap at its left end ({@link Kind#SPIN},
+	 * {@link Kind#LIFEFORM}), where a power is told by its emblem.
+	 */
+	public static final Sprite ROUND_SPIN = Sprite.of(11, 11, "emblem", "spin", "round");
+	public static final Sprite ROUND_SPEEDWAGON = Sprite.of(11, 11, "emblem", "speedwagon", "round");
+	public static final Sprite ROUND_LIFEFORM = Sprite.of(11, 11, "emblem", "lifeform", "round");
 
 	private BarSprites() {}
 
@@ -275,7 +282,8 @@ public final class BarSprites {
 
 	/** Every picture of the bars. */
 	static Collection<Sprite> all() {
-		List<Sprite> all = new ArrayList<>(List.of(RIM_SLIM, HALF_EMPTY, HALF, SHADOW, RESERVE_EDGE, GLINT));
+		List<Sprite> all = new ArrayList<>(List.of(RIM_SLIM, HALF_EMPTY, HALF, SHADOW, RESERVE_EDGE, GLINT,
+				ROUND_SPIN, ROUND_SPEEDWAGON, ROUND_LIFEFORM));
 		for (Metal metal : Metal.values()) {
 			all.add(metal.rim);
 			all.add(metal.tick);

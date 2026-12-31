@@ -23,7 +23,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.loading.LoadingModList;
 import net.neoforged.neoforge.client.settings.KeyModifier;
@@ -39,17 +41,23 @@ import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.AbilityId;
 import rotp.core.powersystem.ability.condition.AvailableAbilities;
+import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.controls.ControlSchemeSettings.KeyActiveType;
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandPower;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility;
+import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 
 /**
  * The owner's rulings on a Stand that is not out (R773 pass 4f for the right button, D5 「yes,all」 for the left): both mouse
  * buttons are the player's own until the Stand is out, its arms alone too; a Stand that never comes out keeps them; other
  * powers' moves are not touched. Their client wiring is read from the sources. The bar's own keys go through
  * {@link InputHandler#input}: with the Stand away they are the core's only while its bar is open, as in 1.16. A respawn keeps
- * the bar for the Stand it was opened for.
+ * the bar for the Stand it was opened for. In the arms' mode (R778 #802) the clicks its arms can do are the Stand's, and no
+ * others.
  */
 public final class StandAwayMouseButtonsSmokeTest {
 	private static final ResourceLocation STAND = ResourceLocation.fromNamespaceAndPath("test", "stand");
@@ -150,6 +158,111 @@ public final class StandAwayMouseButtonsSmokeTest {
 		requireBarKeys(input, false, "with a direct key, the Stand away and no bar open");
 		verifyKeysOfMissingMoves(input, group);
 		verifyBarAfterRespawn(input, power.type);
+		verifyArmsMode(input, power, group);
+	}
+
+	/** Whether a press of the button is kept from the game for a move of the Stand's. */
+	private static boolean goesToStand(InputHandler input, ClientKey button) {
+		boolean cancelled = input.input(button, InputConstants.PRESS, 0);
+		input.removeHeldKeyTimer(button);
+		return cancelled;
+	}
+
+	private static void requireClicks(InputHandler input, boolean left, boolean right, String when) {
+		require(goesToStand(input, InputHandler.LMB) == left, "a left click is " + (left ? "the player's " : "the Stand's ") + when);
+		require(goesToStand(input, InputHandler.RMB) == right, "a right click is " + (right ? "the player's " : "the Stand's ") + when);
+	}
+
+	/** Left: punch by one arm, barrage by both. Right: a move of the whole Stand, then one of the arms. */
+	private static void verifyArmsMode(InputHandler input, FixturePower power, ClientControlScheme.MoveGroup group)
+			throws ReflectiveOperationException {
+		StandType entityStand = allocate(FixtureEntityStand.class);
+		power.type = entityStand;
+		power.summoned = false;
+		FixtureMove punch = move("punch", AutoSummonMode.MAIN_ARM);
+		FixtureMove barrage = move("barrage", AutoSummonMode.ARMS);
+		FixtureMove wholeTap = move("whole_tap", AutoSummonMode.FULL);
+		FixtureMove wholeHold = move("whole_hold", AutoSummonMode.FULL);
+		power.moveset = new Moveset(Map.of("punch", punch, "barrage", barrage, "whole_tap", wholeTap, "whole_hold", wholeHold),
+				PowerClass.STAND, STAND);
+		AvailableAbilities available = new AvailableAbilities();
+		for (FixtureMove move : List.of(punch, barrage, wholeTap, wholeHold)) {
+			available._inMoveset.put(move.name(), available.getContainerFor(move));
+		}
+		set(ClientPowerCache.class, null, "availableAbilitiesCache", new AvailableAbilities[] { available, null });
+		group.binds.clear();
+		bind(group, InputHandler.LMB, InputMethod.CLICK, punch);
+		bind(group, InputHandler.LMB, InputMethod.HOLD, barrage);
+		bind(group, InputHandler.RMB, InputMethod.CLICK, wholeTap);
+		bind(group, InputHandler.RMB, InputMethod.HOLD, wholeHold);
+
+		NoSummonStandType.StandHud none = NoSummonStandType.StandHud.NONE;
+		NoSummonStandType.StandHud mode = NoSummonStandType.standHudAfterArmsKey(none, false, false);
+		input.setStandHud(none);
+		requireClicks(input, false, false, "with the Stand away and no bar open");
+		input.setStandHud(NoSummonStandType.standHudAfterModeKey(none, false));
+		requireClicks(input, false, false, "with the Stand away and its bar open, but not in the arms' mode");
+		input.setStandHud(mode);
+		require(input.standArmsTakeMouseButtons() && input.standTakesMouseButtons(), "the HUD shows no mouse rows in the arms' mode");
+		requireClicks(input, true, false, "in the arms' mode");
+		input.onPlayerClone(null);
+		requireClicks(input, true, false, "in the arms' mode after a respawn");
+		input.setStandHud(NoSummonStandType.standHudAfterArmsKey(input.getStandHud(), false, false));
+		requireClicks(input, false, false, "after the keys were pressed again");
+
+		input.setStandHud(mode);
+		// a tap and a hold on the button keep its press back, which nothing here could send
+		wholeTap.standAutoSummonMode(AutoSummonMode.ARMS);
+		wholeHold.standAutoSummonMode(AutoSummonMode.ARMS);
+		requireClicks(input, true, true, "in the arms' mode, both for the arms");
+		FixturePlayer player = (FixturePlayer) Minecraft.getInstance().player;
+		player.held = new ItemStack(Items.BREAD);
+		requireClicks(input, true, false, "in the arms' mode with bread in the hand");
+		player.held = new ItemStack(Items.DIAMOND_SWORD);
+		requireClicks(input, true, true, "in the arms' mode with a sword in the hand");
+		player.held = null;
+		wholeTap.standAutoSummonMode(AutoSummonMode.FULL);
+		wholeHold.standAutoSummonMode(AutoSummonMode.FULL);
+
+		// a filled ring turns the punch into a move the arms cannot do
+		input.setStandHud(mode);
+		InputHandler.BaseAndActiveAbility choice = new InputHandler.BaseAndActiveAbility();
+		choice.set(punch, available.getContainerFor(wholeTap));
+		input.keepWhatArmsDo(InputHandler.LMB, choice);
+		require(choice.baseAbility == punch && choice.curActiveAbility.ability == punch, "the arms do not do the button's own move");
+		choice.set(wholeTap, available.getContainerFor(wholeTap));
+		input.keepWhatArmsDo(InputHandler.LMB, choice);
+		require(choice.curActiveAbility == null, "a move without an arm form is left to the arms");
+
+		power.summoned = true;
+		requireClicks(input, true, true, "with the whole Stand out");
+		power.summoned = false;
+		input.curPowerClassToggle = PowerClass.PLAYER_POWER;
+		require(!input.standArmsTakeMouseButtons(), "the arms keep the mouse under the other power's bar");
+		input.setStandHud(mode);
+
+		power.type = allocate(FixtureStand.class);
+		require(!input.standArmsTakeMouseButtons(), "a Stand without a body has arms");
+		power.type = entityStand;
+		punch.standAutoSummonMode(AutoSummonMode.FULL);
+		barrage.standAutoSummonMode(AutoSummonMode.DISABLED);
+		require(!input.standTakesMouseButtons(), "the HUD shows mouse rows for a Stand whose arms can do nothing");
+		requireClicks(input, false, false, "in the bar of a Stand whose arms can do nothing");
+		input.setStandHud(none);
+	}
+
+	private static void bind(ClientControlScheme.MoveGroup group, ClientKey key, InputMethod method, FixtureMove move) {
+		ClientControlScheme.Bind bind = new ClientControlScheme.Bind(new ClientInputBind(key, KeyModifier.NONE), method,
+				new ClientControlScheme.AbilityControlsEntry(PowerClass.STAND, move.name()));
+		bind.attackOrUseButton = true;
+		group.binds.add(bind);
+	}
+
+	private static FixtureMove move(String name, AutoSummonMode mode) throws ReflectiveOperationException {
+		FixtureMove move = allocate(FixtureMove.class);
+		set(Ability.class, move, "abilityId", new AbilityId(PowerClass.STAND, STAND, name));
+		move.standAutoSummonMode(mode);
+		return move;
 	}
 
 	/** The player's own key for a move that is gone has no row in the controls editor: it must not act where nobody finds it. */
@@ -271,6 +384,7 @@ public final class StandAwayMouseButtonsSmokeTest {
 
 	private static final class FixturePlayer extends LocalPlayer {
 		private ClientLevel level;
+		private ItemStack held;
 
 		private FixturePlayer() {
 			super(null, null, null, null, null, false, false);
@@ -288,12 +402,12 @@ public final class StandAwayMouseButtonsSmokeTest {
 
 		@Override
 		public ItemStack getItemBySlot(EquipmentSlot slot) {
-			return ItemStack.EMPTY;
+			return slot == EquipmentSlot.MAINHAND && held != null ? held : ItemStack.EMPTY;
 		}
 	}
 
 	private static final class FixturePower extends StandPower {
-		private FixtureStand type;
+		private StandType type;
 		private Moveset moveset;
 		private boolean summoned;
 
@@ -324,6 +438,31 @@ public final class StandAwayMouseButtonsSmokeTest {
 		@Override
 		public Moveset getMoveset() {
 			return moveset;
+		}
+
+		@Override
+		public LivingEntity getUser() {
+			return Minecraft.getInstance().player;
+		}
+	}
+
+	private static final class FixtureMove extends StandEntityAbility {
+		private FixtureMove() {
+			super(null, null, null);
+		}
+
+		@Override
+		public void onConditionCheck(Power<?> context, AvailableAbilities abilities, AbilityConditionCheck thisAbility) {}
+	}
+
+	private static final class FixtureEntityStand extends EntityStandType {
+		private FixtureEntityStand() {
+			super(null, null, STAND);
+		}
+
+		@Override
+		public ResourceLocation getId() {
+			return STAND;
 		}
 	}
 
