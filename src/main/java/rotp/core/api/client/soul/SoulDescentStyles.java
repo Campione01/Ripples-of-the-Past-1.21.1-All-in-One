@@ -54,7 +54,8 @@ public final class SoulDescentStyles {
 	/** The player's own setting for the golden ascension. */
 	public static Style ownStyle() {
 		ClientModSettings.Settings settings = ClientModSettings.getSettingsReadOnly();
-		return settings != null && settings.soulAscensionStyle == SoulAscensionStyle.REALISTIC ? Style.REALISTIC : Style.PIXEL;
+		SoulAscensionStyle own = settings != null ? settings.soulAscensionStyle : SoulAscensionStyle.DEFAULT;
+		return own == SoulAscensionStyle.REALISTIC ? Style.REALISTIC : Style.PIXEL;
 	}
 
 	/**

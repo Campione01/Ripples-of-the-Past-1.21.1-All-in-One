@@ -367,7 +367,18 @@ public class ClientModSettings {
 		migrated.remove("standOutline");
 		migrated.remove("standOpacity");
 		migrated.remove("standOthersOpacity");
+		migrateSoulAscensionStyle(migrated);
 		return migrated;
+	}
+
+	// A file without standFadeAtCamera is of a version whose default was the pixel look and stood in every file: it gives way
+	// to the new default once (the owner, 12-31). A file saved since then keeps the look it names.
+	private static void migrateSoulAscensionStyle(JsonObject migrated) {
+		JsonElement style = migrated.get("soulAscensionStyle");
+		if (!migrated.has("standFadeAtCamera") && style != null && style.isJsonPrimitive()
+				&& SoulAscensionStyle.PIXEL.name().equals(style.getAsString())) {
+			migrated.remove("soulAscensionStyle");
+		}
 	}
 
 	private JsonObject normalizeStandDisplaySettings(JsonObject settings) {

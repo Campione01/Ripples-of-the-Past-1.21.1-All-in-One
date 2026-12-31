@@ -22,7 +22,7 @@ import rotp.core.subsystems.soul.client.SoulPackLateSmokeTest;
 import rotp.core.subsystems.soul.client.SoulSlantedQuadsSmokeTest;
 import rotp.core.subsystems.soul.client.real.SoulRealSmokeTest;
 
-/** The setting that picks the golden ascension's look: pixel art by default, kept in the settings file, on the Effects page. */
+/** The setting that picks the golden ascension's look: realistic by default, kept in the settings file, on the Effects page. */
 public final class SoulAscensionStyleSmokeTest {
 	private static final String KEY = "soulAscensionStyle";
 
@@ -56,17 +56,21 @@ public final class SoulAscensionStyleSmokeTest {
 	}
 
 	private static void setting() throws IOException {
-		check(SoulAscensionStyle.DEFAULT == SoulAscensionStyle.PIXEL
-				&& new ClientModSettings.Settings().soulAscensionStyle == SoulAscensionStyle.PIXEL,
-				"the golden ascension takes the pixel look by default (owner, 12-17)");
+		check(SoulAscensionStyle.DEFAULT == SoulAscensionStyle.REALISTIC
+				&& new ClientModSettings.Settings().soulAscensionStyle == SoulAscensionStyle.REALISTIC,
+				"the golden ascension takes the realistic look by default (owner, 12-31)");
 		Path dir = Files.createTempDirectory("rotp-soul-style");
 		try {
+			check(read(dir, "{\"soulAscensionStyle\":\"PIXEL\",\"standFadeAtCamera\":true}") == SoulAscensionStyle.PIXEL,
+					"the pixel look, once chosen, is kept in the settings file");
+			check(read(dir, "{\"soulAscensionStyle\":\"PIXEL\"}") == SoulAscensionStyle.REALISTIC,
+					"the pixel look of a file from before the realistic default gives way to it");
 			check(read(dir, "{\"soulAscensionStyle\":\"REALISTIC\"}") == SoulAscensionStyle.REALISTIC,
 					"the realistic look is kept in the settings file");
-			check(read(dir, "{\"soulAscensionStyle\":\"PAINTED\"}") == SoulAscensionStyle.PIXEL,
-					"an unknown look reads as the pixel one");
-			check(read(dir, "{\"soulAscensionStyle\":null}") == SoulAscensionStyle.PIXEL, "a missing look reads as the pixel one");
-			check(read(dir, "{}") == SoulAscensionStyle.PIXEL, "a file from before the setting reads as the pixel look");
+			check(read(dir, "{\"soulAscensionStyle\":\"PAINTED\"}") == SoulAscensionStyle.REALISTIC,
+					"an unknown look reads as the realistic one");
+			check(read(dir, "{\"soulAscensionStyle\":null}") == SoulAscensionStyle.REALISTIC, "a missing look reads as the realistic one");
+			check(read(dir, "{}") == SoulAscensionStyle.REALISTIC, "a file from before the setting reads as the realistic look");
 		}
 		finally {
 			try (var files = Files.list(dir)) {
@@ -83,9 +87,9 @@ public final class SoulAscensionStyleSmokeTest {
 		ConfigEntry entry = client.stream().filter(candidate -> candidate.key().equals(KEY)).findFirst().orElse(null);
 		check(entry != null, "the settings screen has no row for " + KEY);
 		check(entry.kind() == Kind.ENUM && entry.choices().equals(List.of("PIXEL", "REALISTIC"))
-				&& "PIXEL".equals(entry.defaultValue().getAsString()) && ConfigWidgetRules.isShown(entry),
+				&& "REALISTIC".equals(entry.defaultValue().getAsString()) && ConfigWidgetRules.isShown(entry),
 				"the row offers " + entry.choices() + " with " + entry.defaultValue() + " as its default, shown "
-						+ ConfigWidgetRules.isShown(entry) + "; expected PIXEL and REALISTIC, PIXEL, shown");
+						+ ConfigWidgetRules.isShown(entry) + "; expected PIXEL and REALISTIC, REALISTIC, shown");
 		String section = ConfigWidgetRules.sections(Side.CLIENT, client).stream()
 				.filter(candidate -> candidate.entries().contains(entry)).map(ConfigWidgetRules.Section::id).findFirst().orElse(null);
 		check("effects".equals(section), "the row is in the section " + section + ", not Effects");
