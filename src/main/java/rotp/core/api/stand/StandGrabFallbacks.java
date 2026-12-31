@@ -13,9 +13,9 @@ import net.minecraft.world.entity.LivingEntity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 
 /**
- * What a Stand's grab reaches for when there is neither a being nor a block in reach ahead of its user, from the press on:
- * the Stand then goes to it at once, and not ahead first. Something that comes into reach before the hand closes is grabbed
- * as ever.
+ * What a Stand's grab reaches for when there is neither a being nor a block in reach ahead of its user. When that is so from
+ * the press on, the Stand goes to it at once, and not ahead first. Something that comes into reach before the hand closes is
+ * grabbed as ever.
  */
 public final class StandGrabFallbacks {
 	private static final List<BiFunction<StandEntity, LivingEntity, LivingEntity>> FALLBACKS = new CopyOnWriteArrayList<>();

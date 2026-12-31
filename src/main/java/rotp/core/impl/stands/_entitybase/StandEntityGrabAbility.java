@@ -147,8 +147,7 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 				if (target.getType() != TargetType.ENTITY) {
 					target = blockInView(standEntity, user);
 				}
-				if (target.getType() == TargetType.EMPTY && user != null && !standEntity.isManuallyControlled()
-						&& (reachesElsewhere || level.isClientSide())) {
+				if (target.getType() == TargetType.EMPTY && user != null && !standEntity.isManuallyControlled()) {
 					LivingEntity elsewhere = StandGrabFallbacks.find(standEntity, user);
 					if (elsewhere != null) {
 						target = new ActionTarget(elsewhere);
