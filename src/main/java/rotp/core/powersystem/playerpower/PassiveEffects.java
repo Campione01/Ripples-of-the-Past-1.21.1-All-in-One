@@ -66,7 +66,7 @@ public final class PassiveEffects {
 
 	/**
 	 * What of an active effect others than the powers have given: for whoever takes an effect away to keep it or to hand
-	 * it on. What a power gives is nobody else's. Server.
+	 * it on. What a power gives is nobody else's. Either side; a client knows the top layer alone.
 	 *
 	 * @return a copy of their layers, or null when the whole effect is the powers' own
 	 */
