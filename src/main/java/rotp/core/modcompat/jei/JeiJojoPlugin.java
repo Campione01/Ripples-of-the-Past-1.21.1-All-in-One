@@ -43,7 +43,7 @@ public final class JeiJojoPlugin implements IModPlugin {
 			return StandDiscItem.getStandId(disc);
 		}
 
-		/** For the bookmarks JEI saved before 19.9; an empty text is a disc of no Stand. */
+		/** Old JEI bookmarks and EMI's bridge, 1.1.24, compare discs by this; an empty text is a disc of no Stand. */
 		@Override
 		public String getLegacyStringSubtypeInfo(ItemStack disc, UidContext context) {
 			ResourceLocation stand = StandDiscItem.getStandId(disc);

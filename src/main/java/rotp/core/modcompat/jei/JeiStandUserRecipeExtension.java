@@ -12,7 +12,6 @@ import mezz.jei.api.gui.builder.ITooltipBuilder;
 import mezz.jei.api.gui.ingredient.ICraftingGridHelper;
 import mezz.jei.api.recipe.IFocusGroup;
 import mezz.jei.api.recipe.category.extensions.vanilla.crafting.ICraftingCategoryExtension;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -54,9 +53,9 @@ final class JeiStandUserRecipeExtension implements ICraftingCategoryExtension<St
 		if (stands.isEmpty()) {
 			return;
 		}
-		// Shift holds the picture, as it does JEI's own cycling items
+		// the clock of JEI's own cycling items, so that they change together; Shift holds the icon, as in 1.16.5
 		if (!Screen.hasShiftDown()) {
-			iconTimeMs = Util.getMillis();
+			iconTimeMs = System.currentTimeMillis();
 		}
 		StandType stand = stands.get((int) (iconTimeMs / ICON_CYCLE_MS % stands.size()));
 		StandSkin skin = StandSkinsLoader.getInstance().getDefaultSkin(stand.getId());
