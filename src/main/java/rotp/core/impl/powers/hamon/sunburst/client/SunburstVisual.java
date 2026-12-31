@@ -1,0 +1,568 @@
+package rotp.core.impl.powers.hamon.sunburst.client;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+import javax.annotation.Nullable;
+
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import rotp.core.client.entityrender.ModelUtil;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState.Course;
+import rotp.core.impl.powers.hamon.sunburst.client.CrackPainter.Blow;
+import rotp.core.impl.powers.hamon.sunburst.client.CrackPainter.Look;
+import rotp.core.impl.powers.hamon.sunburst.client.SunburstPieces.Flight;
+import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Part;
+import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Site;
+import rotp.core.init.ModSoundEvents;
+
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * What a client shows of one body's SunburstState: its pictures, its light, its embers and its pieces. Made when the server
+ * first tells of the body, gone some seconds after it is whole. The burst runs on by itself after the state has said that the
+ * body is gone, and even when the body has left the world. Render thread.
+ */
+public final class SunburstVisual {
+	/** From here on nobody sees the body any more, but its pieces. */
+	private static final float BREAK_SECONDS = 0.12F;
+	private static final float BURST_SECONDS = 1.6F;
+	private static final int IDLE_TICKS = 200;
+	private static final int MOST_EMBERS = 90;
+	private static final double FAR_BLOCKS = 48.0;
+	private static final double COARSE_BLOCKS = 24.0;
+	/** No flash is that old. */
+	private static final float NO_FLASH_SECONDS = 9.0F;
+	private static final float LONG_SPARKS_FROM = 0.45F;
+
+	// by identity: an entity equals every other with its number, the next life of a player his last
+	private static final Map<LivingEntity, SunburstVisual> ALL = new IdentityHashMap<>();
+
+	private final LivingEntity entity;
+	private final SunburstState state;
+	private final RandomSource random = RandomSource.create();
+	/** From each part's own space to the world's axes, the entity its origin; null until the body was drawn once. */
+	@Nullable
+	private Limbs limbs;
+	/** The right and the left hand in the view, null for one not drawn now. */
+	private final Matrix4f[] hands = new Matrix4f[2];
+	private final List<Ember> embers = new ArrayList<>();
+	private float[] beamEnds = new float[SunburstLights.BEAM_IDS];
+	@Nullable
+	private CrackSheets sheets;
+	@Nullable
+	private ResourceLocation sheetsSkin;
+	private boolean slim;
+	private boolean near = true;
+	private long bodyFrame = -1L;
+	private int burstTicks = -1;
+	private int idleTicks;
+	private int time;
+	private float opennessHeard;
+
+	private static final class Ember {
+		private Vec3 place;
+		private Vec3 before;
+		private Vec3 speed;
+		private final float radius;
+		private final boolean white;
+		private final int life;
+		private int age;
+
+		private Ember(Vec3 place, Vec3 speed, float radius, boolean white, int life) {
+			this.place = place;
+			before = place;
+			this.speed = speed;
+			this.radius = radius;
+			this.white = white;
+			this.life = life;
+		}
+	}
+
+	private SunburstVisual(LivingEntity entity) {
+		this.entity = entity;
+		state = SunburstState.get(entity);
+	}
+
+	/** The server has said something of the body. */
+	public static void wake(LivingEntity entity) {
+		ALL.computeIfAbsent(entity, SunburstVisual::new).idleTicks = 0;
+	}
+
+	@Nullable
+	static SunburstVisual of(LivingEntity entity) {
+		return ALL.get(entity);
+	}
+
+	/** Whether the entity's skin shows the cracks of its own Hamon now. */
+	public static boolean isCracked(LivingEntity entity) {
+		SunburstVisual visual = of(entity);
+		return visual != null && visual.isCracked();
+	}
+
+	static Iterable<SunburstVisual> all() {
+		return ALL.values();
+	}
+
+	static boolean isAnyLit() {
+		for (SunburstVisual visual : ALL.values()) {
+			if (visual.isLit()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	static void clear() {
+		ALL.values().forEach(SunburstVisual::close);
+		ALL.clear();
+	}
+
+	static void tickAll() {
+		var each = ALL.values().iterator();
+		while (each.hasNext()) {
+			SunburstVisual visual = each.next();
+			if (!visual.belongsHere() || !visual.tick()) {
+				visual.close();
+				each.remove();
+			}
+		}
+	}
+
+	/** Whether there is still something of the body to show in this world. */
+	private boolean belongsHere() {
+		return entity.level() == Minecraft.getInstance().level
+				&& (!entity.isRemoved() || burstTicks >= 0 && burstSeconds(0.0F) < BURST_SECONDS);
+	}
+
+	LivingEntity entity() {
+		return entity;
+	}
+
+	private boolean isFlashing() {
+		return state.flashTicks() < SunburstState.FLASH_TICKS;
+	}
+
+	/** Burnt open by breathing, or burst. */
+	boolean isOpen() {
+		return state.course() != Course.WHOLE;
+	}
+
+	/** Whether the body burns now, by breathing, by a move, or in its end. */
+	boolean isBurning() {
+		return isFlashing() || (burstTicks < 0 ? isOpen() : burstSeconds(0.0F) < BURST_SECONDS);
+	}
+
+	boolean isLit() {
+		return isBurning() || !embers.isEmpty();
+	}
+
+	/** Whether the skin shows cracks now. */
+	boolean isCracked() {
+		return (isFlashing() || isOpen()) && !isBroken(0.0F);
+	}
+
+	private float burstSeconds(float partialTick) {
+		return burstTicks < 0 ? -1.0F : (burstTicks + partialTick) / 20.0F;
+	}
+
+	/** Whether the body has gone to pieces: neither it nor what it wears and holds is drawn, until it is whole again. */
+	boolean isBroken(float partialTick) {
+		return burstTicks >= 0 && burstSeconds(partialTick) >= BREAK_SECONDS;
+	}
+
+	/** The part of a tick gone by for this body: in stopped time it stands at the end of its last one. */
+	float steady(float partialTick) {
+		return isStopped() ? 1.0F : partialTick;
+	}
+
+	private boolean isStopped() {
+		return state.isTimeStopped() || entity.level().tickRateManager().isEntityFrozen(entity);
+	}
+
+	private float openness(float partialTick) {
+		return burstTicks >= 0 ? 1.0F : CrackPainter.clamp(state.openness(partialTick));
+	}
+
+	/** The gold at the edge of the user's own view, 0 to 1. */
+	float edgeOfView(float partialTick) {
+		float seconds = burstSeconds(partialTick);
+		return seconds >= 0.0F ? 0.75F * CrackPainter.smooth(0.9F, 0.25F, seconds) : CrackPainter.smooth(0.05F, 1.0F, openness(partialTick));
+	}
+
+	/** The flash over the whole of it. */
+	float flashOfView(float partialTick) {
+		float seconds = burstSeconds(partialTick);
+		return seconds < 0.0F ? 0.0F : CrackPainter.smooth(0.0F, 0.08F, seconds) * CrackPainter.smooth(0.30F, 0.13F, seconds);
+	}
+
+	// ------------------------------------------------------------------------------------------------ ticks
+
+	/** @return whether it is still needed */
+	private boolean tick() {
+		if (isStopped()) {
+			return true;
+		}
+		time++;
+		if (state.course() == Course.LOCKED || state.course() == Course.GONE) {
+			// who comes later sees the rest of it: the state has counted this tick already
+			burstTicks = burstTicks < 0 ? Math.max(state.lockedTicks() - 1, 0) : burstTicks + 1;
+		}
+		else if (burstTicks >= 0) {
+			burstTicks = -1;
+			if (sheets != null) {
+				sheets.forgetPieces();
+			}
+		}
+		tickEmbers();
+		if (!isLit() && !isOpen()) {
+			opennessHeard = 0.0F;
+			return ++idleTicks < IDLE_TICKS;
+		}
+		idleTicks = 0;
+		near = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceToSqr(entity.position()) < FAR_BLOCKS * FAR_BLOCKS;
+		tickSounds();
+		if (near) {
+			spawnEmbers();
+		}
+		tickBeamEnds();
+		if (burstTicks >= 0 && sheets == null && entity instanceof AbstractClientPlayer player) {
+			// drawn as something else, or not at all so far: its pieces are still his
+			sheets(player.getSkin().texture());
+		}
+		if (sheets != null) {
+			if (isCracked() && near) {
+				sheets.paint(look());
+			}
+			if (burstTicks >= 0) {
+				sheets.preparePieces();
+			}
+		}
+		return true;
+	}
+
+	private Look look() {
+		Blow blow = burstTicks >= 0 ? Blow.NONE : Blow.at(isFlashing() ? state.flashTicks() / 20.0F : NO_FLASH_SECONDS, state.flashStrength(),
+				state.flashLimb(), isLeftHanded());
+		float dimness = 1.0F - entity.level().getMaxLocalRawBrightness(BlockPos.containing(entity.getEyePosition())) / 15.0F;
+		return new Look(openness(1.0F), time, blow, dimness);
+	}
+
+	private boolean isLeftHanded() {
+		return entity.getMainArm() == HumanoidArm.LEFT;
+	}
+
+	private void tickSounds() {
+		if (burstTicks == 0) {
+			play(ModSoundEvents.AJA_STONE_BEAM.get(), 0.8F, 0.7F);
+		}
+		else if (burstTicks == 2) {
+			play(SoundEvents.GLASS_BREAK, 1.0F, 0.55F);
+			play(SoundEvents.GLASS_BREAK, 0.7F, 0.8F);
+		}
+		else if (burstTicks == 16) {
+			play(SoundEvents.FIRE_EXTINGUISH, 0.25F, 0.8F);
+		}
+		if (burstTicks >= 0) {
+			return;
+		}
+		float openness = state.openness();
+		for (Site site : plan().sites) {
+			if (opennessHeard <= site.opensAt() && openness > site.opensAt()) {
+				play(ModSoundEvents.HAMON_SPARK_SHORT.get(), 0.5F, 0.8F + random.nextFloat() * 0.3F);
+				break;
+			}
+		}
+		if (opennessHeard <= LONG_SPARKS_FROM && openness > LONG_SPARKS_FROM) {
+			play(ModSoundEvents.HAMON_SPARKS_LONG.get(), 0.6F, 0.9F);
+		}
+		opennessHeard = openness;
+		if (state.flashTicks() == 1) {
+			play(ModSoundEvents.HAMON_SPARK_SHORT.get(), 0.4F + 0.3F * state.flashStrength(), 0.9F + random.nextFloat() * 0.2F);
+		}
+	}
+
+	private void play(SoundEvent sound, float volume, float pitch) {
+		entity.level().playLocalSound(entity.getX(), entity.getY(0.6), entity.getZ(), sound, SoundSource.PLAYERS, volume, pitch, false);
+	}
+
+	private void tickEmbers() {
+		embers.removeIf(ember -> ++ember.age >= ember.life);
+		for (Ember ember : embers) {
+			ember.before = ember.place;
+			ember.place = ember.place.add(ember.speed);
+			ember.speed = ember.speed.scale(0.90).add(0.0, burstTicks >= 0 ? -0.004 : 0.0025, 0.0);
+		}
+	}
+
+	private void spawnEmbers() {
+		if (isOwnView() && !isOwnBodyInView()) {
+			spawnEmbersInView();
+			return;
+		}
+		float seconds = burstSeconds(0.0F);
+		float many = seconds >= 0.0F ? seconds < 0.4F ? 9.0F : seconds < 0.9F ? 2.5F : 0.0F
+				: (isFlashing() ? 3.0F * CrackPainter.smooth(0.5F, 0.1F, state.flashTicks() / 20.0F) : 0.0F)
+						+ (state.course() == Course.OPENING ? 0.4F + 2.6F * state.openness() : 0.0F);
+		if (many <= 0.0F) {
+			return;
+		}
+		Limbs places = limbs(entity.position());
+		for (int k = Mth.floor(many + random.nextFloat()); k > 0; k--) {
+			Part part = Part.ALL[random.nextInt(Part.ALL.length)];
+			SunburstPlan.Box box = plan().boxes[part.ordinal()];
+			Vector3f at = places.place(part, new Vector3f(Mth.lerp(random.nextFloat(), box.low().x, box.high().x),
+					Mth.lerp(random.nextFloat(), box.low().y, box.high().y), Mth.lerp(random.nextFloat(), box.low().z, box.high().z)));
+			Vec3 place = new Vec3(at.x, at.y, at.z);
+			Vec3 away = place.subtract(entity.getX(), entity.getY(0.6), entity.getZ()).normalize();
+			double force = (seconds >= 0.0F ? 0.13 : 0.06) * (0.4 + random.nextDouble());
+			addEmber(place, away.scale(force).add(random.nextGaussian() * 0.02, random.nextDouble() * 0.03, random.nextGaussian() * 0.02), 1.0F);
+		}
+	}
+
+	/** Single sparks before the eyes of whoever burns and does not see his own body. */
+	private void spawnEmbersInView() {
+		float seconds = burstSeconds(0.0F);
+		float many = seconds >= 0.0F ? seconds < 0.3F ? 6.0F : 0.0F : state.course() == Course.OPENING ? 0.2F + 1.2F * state.openness() : 0.0F;
+		if (many <= 0.0F) {
+			return;
+		}
+		Camera camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+		for (int k = Mth.floor(many + random.nextFloat()); k > 0; k--) {
+			Vector3f place = new Vector3f(camera.getLookVector()).mul(0.7F + 0.6F * random.nextFloat())
+					.fma(1.8F * random.nextFloat() - 0.9F, camera.getLeftVector()).fma(random.nextFloat() - 0.65F, camera.getUpVector());
+			addEmber(camera.getPosition().add(place.x, place.y, place.z),
+					new Vec3(random.nextGaussian() * 0.012, 0.01 + random.nextDouble() * 0.02, random.nextGaussian() * 0.012), 0.42F);
+		}
+	}
+
+	private void addEmber(Vec3 place, Vec3 speed, float size) {
+		if (embers.size() < MOST_EMBERS) {
+			boolean white = random.nextInt(6) == 0;
+			embers.add(new Ember(place, speed, Mth.lerp(random.nextFloat(), 0.030F, 0.078F) * (white ? 0.6F : 1.0F) * size, white,
+					10 + random.nextInt(18)));
+		}
+	}
+
+	/** Where each beam ends on a block; looked for once a tick. */
+	private void tickBeamEnds() {
+		if (!isOpen() || isBroken(0.0F) || isOwnView() && !isOwnBodyInView()) {
+			return;
+		}
+		float[] ends = new float[SunburstLights.BEAM_IDS];
+		Arrays.fill(ends, 1.0F);
+		new SunburstLights(plan(), limbs(entity.position()), null).beams(openness(1.0F), beam -> {
+			Vec3 from = new Vec3(beam.from().x(), beam.from().y(), beam.from().z());
+			Vec3 to = from.add(beam.direction().x() * beam.length(), beam.direction().y() * beam.length(), beam.direction().z() * beam.length());
+			BlockHitResult hit = entity.level().clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
+			if (hit.getType() != HitResult.Type.MISS) {
+				ends[beam.id()] = (float) (hit.getLocation().distanceTo(from) / beam.length());
+			}
+		});
+		beamEnds = ends;
+	}
+
+	// ------------------------------------------------------------------------------------------------ the body as it was drawn
+
+	private SunburstPlan plan() {
+		return SunburstPlans.of(slim);
+	}
+
+	/** The body is drawn in the camera's own pass of this frame, or would be if it were not in pieces. */
+	void bodyInView() {
+		bodyFrame = SunburstClientEvents.frame();
+	}
+
+	/** Whether this is the body through whose eyes the player looks. */
+	boolean isOwnView() {
+		Minecraft minecraft = Minecraft.getInstance();
+		return entity == minecraft.getCameraEntity() && minecraft.options.getCameraType().isFirstPerson();
+	}
+
+	/** Whether something draws the user's own body in his own view: then his hands are that body's. */
+	boolean isOwnBodyInView() {
+		return bodyFrame == SunburstClientEvents.frame();
+	}
+
+	/** Keeps where the limbs are, for the light now and for the pieces later. {@code poseStack}: the model's space. */
+	void keepPose(HumanoidModel<?> model, PoseStack poseStack, float partialTick) {
+		Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+		Vec3 at = entity.getPosition(partialTick).subtract(eye);
+		limbs = Limbs.of(model, new Matrix4f().translation((float) -at.x, (float) -at.y, (float) -at.z).mul(poseStack.last().pose()));
+	}
+
+	/** The limbs with the entity at {@code origin}; a body never drawn stands upright. */
+	private Limbs limbs(Vec3 origin) {
+		Limbs own = limbs != null ? limbs : Limbs.standing(entity.getScale(), entity.yBodyRot);
+		return own.then(new Matrix4f().translation((float) origin.x, (float) origin.y, (float) origin.z));
+	}
+
+	// ------------------------------------------------------------------------------------------------ pictures
+
+	/** The pictures there are, null for none yet. */
+	@Nullable
+	CrackSheets sheets() {
+		return sheets;
+	}
+
+	/** The body's pictures, made when first asked for and anew for another skin. */
+	CrackSheets sheets(ResourceLocation skin) {
+		if (sheets == null || !skin.equals(sheetsSkin)) {
+			if (sheets != null) {
+				sheets.close();
+			}
+			slim = ModelUtil.isSlimModel(entity);
+			sheets = new CrackSheets(plan(), skin);
+			sheetsSkin = skin;
+		}
+		return sheets;
+	}
+
+	/** Not to wait for the next tick with the very first pictures: a move's flash is over in half a second. */
+	void paintIfNew() {
+		if (sheets != null && sheets.isNew()) {
+			sheets.paint(look());
+		}
+	}
+
+	/** Before the body is drawn. */
+	void updateSheets() {
+		if (sheets != null) {
+			sheets.update();
+		}
+	}
+
+	// ------------------------------------------------------------------------------------------------ drawing
+
+	/** The pieces of a broken body, as what the game draws among its entities. */
+	void drawPieces(MultiBufferSource.BufferSource buffers, LightBrush brush, Vec3 eye, float partialTick) {
+		float seconds = burstSeconds(partialTick) - BREAK_SECONDS;
+		if (burstTicks < 0 || seconds < 0.0F || seconds > SunburstPieces.LIFE || sheets == null || isOwnView() && !isOwnBodyInView()) {
+			return;
+		}
+		ResourceLocation picture = sheets.pieces();
+		if (picture == null) {
+			return;
+		}
+		Vec3 at = entity.getPosition(partialTick).subtract(eye);
+		Limbs places = limbs(at);
+		RenderType type = RenderType.entityCutoutNoCull(picture);
+		float floor = entity.onGround() ? (float) at.y + 0.03F : Float.NEGATIVE_INFINITY;
+		SunburstPieces.draw(plan().pieces, part -> true, new Flight(places, SunburstLights.middle(places), floor, new Vector3f()), seconds,
+				LevelRenderer.getLightColor(entity.level(), BlockPos.containing(entity.getEyePosition())),
+				at.lengthSqr() < COARSE_BLOCKS * COARSE_BLOCKS, buffers.getBuffer(type), brush);
+		buffers.endBatch(type);
+	}
+
+	/** Everything of the body that is light. */
+	void drawLight(LightBrush brush, Vec3 eye, float partialTick) {
+		if (!isOwnView() || isOwnBodyInView()) {
+			Limbs places = limbs(entity.getPosition(partialTick).subtract(eye));
+			SunburstLights lights = new SunburstLights(plan(), places, brush);
+			float seconds = burstSeconds(partialTick);
+			if (!isBroken(partialTick) && isOpen()) {
+				float openness = openness(partialTick);
+				lights.beams(openness, beam -> lights.draw(beam, beamEnds[beam.id()]));
+				lights.glares(openness);
+				if (near) {
+					lights.fireAndSmoke(openness, time + partialTick);
+				}
+			}
+			if (isFlashing() && burstTicks < 0) {
+				lights.needles((state.flashTicks() + partialTick) / 20.0F, state.flashStrength(), state.flashLimb(), isLeftHanded(), 1.0F);
+			}
+			if (seconds >= 0.0F && seconds < 1.0F && isSeenFrom(eye)) {
+				SunburstLights.burst(brush, SunburstLights.middle(places), seconds, entity.getScale());
+			}
+		}
+		for (Ember ember : embers) {
+			Vec3 place = ember.before.lerp(ember.place, partialTick).subtract(eye);
+			float left = 1.0F - (ember.age + partialTick) / ember.life;
+			brush.speck(ember.white ? LightBrush.Cell.WHITE_EMBER : LightBrush.Cell.EMBER,
+					new Vector3f((float) place.x, (float) place.y, (float) place.z), ember.radius, 0.0F, Math.min(left * 3.0F, 1.0F), 0.0F);
+		}
+	}
+
+	/** The flash reaches far around the body, so it asks for itself whether a wall stands before that. */
+	private boolean isSeenFrom(Vec3 eye) {
+		Vec3 middle = entity.position().add(0.0, entity.getBbHeight() * 0.6, 0.0);
+		return entity.level().clip(new ClipContext(eye, middle, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity))
+				.getType() == HitResult.Type.MISS;
+	}
+
+	// ------------------------------------------------------------------------------------------------ the user's own hands
+
+	/** A new frame's hands are to be drawn; while the hands fly in pieces, they fly from where they were last. */
+	void forgetHands() {
+		hands[0] = null;
+		hands[1] = null;
+	}
+
+	/** Keeps where a hand is in the view. {@code fromView}: undoes what the game put before the hand's own place. */
+	void keepHand(HumanoidArm side, Matrix4f fromView, PoseStack poseStack, ModelPart arm) {
+		PoseStack limb = new PoseStack();
+		arm.translateAndRotate(limb);
+		hands[side == HumanoidArm.RIGHT ? 0 : 1] = new Matrix4f(fromView).mul(poseStack.last().pose()).mul(limb.last().pose());
+	}
+
+	/** What the user sees of the light out of him and of his hands' pieces. {@code view}: from the view's space to the drawn one. */
+	void drawHands(MultiBufferSource buffers, LightBrush brush, Matrix4f view, float partialTick, int light) {
+		Matrix4f nowhere = new Matrix4f().translation(0.0F, -40.0F, 0.0F);
+		Limbs arms = Limbs.ofArms(hands[0] != null ? hands[0] : nowhere, hands[1] != null ? hands[1] : nowhere).then(view);
+		float seconds = burstSeconds(partialTick);
+		if (isFlashing() && burstTicks < 0) {
+			new SunburstLights(plan(), arms, brush).needles((state.flashTicks() + partialTick) / 20.0F, state.flashStrength(),
+					state.flashLimb(), isLeftHanded(), 0.40F);
+		}
+		if (!isBroken(partialTick)) {
+			if (isOpen()) {
+				HandLights.draw(brush, plan(), arms, view, openness(partialTick));
+			}
+			return;
+		}
+		ResourceLocation picture = sheets != null && seconds - BREAK_SECONDS < SunburstPieces.LIFE ? sheets.pieces() : null;
+		if (picture != null) {
+			SunburstPieces.draw(plan().pieces, part -> part == Part.RIGHT_ARM && hands[0] != null || part == Part.LEFT_ARM && hands[1] != null,
+					new Flight(arms, view.transformPosition(new Vector3f(0.0F, -0.55F, -0.55F)), Float.NEGATIVE_INFINITY,
+							view.transformDirection(new Vector3f(0.0F, 0.10F, -0.42F))),
+					seconds - BREAK_SECONDS, light, true, buffers.getBuffer(RenderType.entityCutoutNoCull(picture)), brush);
+		}
+		// the flash itself lies over the whole view
+		SunburstLights.burst(brush, view.transformPosition(new Vector3f(0.0F, -0.42F, -0.8F)), Math.max(seconds, 0.24F), 0.45F);
+	}
+
+	private void close() {
+		if (sheets != null) {
+			sheets.close();
+			sheets = null;
+		}
+		embers.clear();
+	}
+}

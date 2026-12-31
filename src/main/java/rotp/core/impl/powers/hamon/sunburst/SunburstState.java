@@ -233,7 +233,8 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 		}
 	}
 
-	private boolean isTimeStopped() {
+	/** Whether the body stands still in stopped time, and its state with it. Both sides. */
+	public boolean isTimeStopped() {
 		var timeStop = ModDataAttachmentTypes.TIME_STOP.get();
 		return entity.level().hasData(timeStop) && entity.level().getData(timeStop).shouldFreeze(entity);
 	}

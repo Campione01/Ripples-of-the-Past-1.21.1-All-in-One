@@ -4,6 +4,7 @@ import rotp.core.PacketsRegister;
 import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.client.ClientProxy;
 import rotp.core.impl.powers.hamon.sunburst.SunburstState.Course;
+import rotp.core.impl.powers.hamon.sunburst.client.SunburstVisual;
 
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -48,6 +49,7 @@ public record TrSunburstPacket(int entityId, Course course, float openness, floa
 		public void handle(TrSunburstPacket payload, IPayloadContext context) {
 			if (ClientProxy.getEntityById(payload.entityId) instanceof LivingEntity entity) {
 				SunburstState.get(entity).read(payload);
+				SunburstVisual.wake(entity);
 			}
 		}
 	}
