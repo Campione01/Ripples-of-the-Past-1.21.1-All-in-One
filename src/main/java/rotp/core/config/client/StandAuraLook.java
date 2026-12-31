@@ -8,10 +8,10 @@ import java.util.List;
  */
 public enum StandAuraLook {
     CLASSIC,
-    //          chaos  width   chaos   warp    noise  fill   flow   core   edge   flow   rim    inner  flow   outer  flow   edge      waves  2nd   haze
-    ANIME_FLAME(0.0F,  0.09F,  0.01F,  0.0F,   5.0F,  0.6F,  0.06F, 0.04F, 0.7F,  0.1F,  0.12F, 0.4F,  0.1F,  0.1F,  0.1F,  0.3F,     1.0F,  0.0F, 0.0F),
+    //          chaos  width   chaos   warp    noise  fill   flow   core   edge   flow   rim    inner  flow   outer  flow   edge      waves  glow  haze
+    ANIME_FLAME(0.0F,  0.09F,  0.01F,  0.0F,   5.0F,  0.6F,  0.06F, 0.04F, 0.6F,  0.08F, 0.12F, 0.4F,  0.1F,  0.1F,  0.1F,  0.3F,     1.0F,  0.5F, 0.0F),
     SUBTLE(     0.0F,  0.04F,  0.012F, 0.0F,   5.0F,  0.34F, 0.12F, 0.04F, 0.0F,  0.0F,  0.1F,  0.55F, 0.15F, 0.6F,  0.15F, 0.2F,     0.0F,  0.0F, 1.0F),
-    INTENSE(    0.3F,  0.058F, 0.034F, 0.012F, 9.0F,  0.26F, 0.2F,  0.16F, 0.8F,  0.12F, 0.5F,  0.3F,  0.2F,  0.5F,  0.25F, 0.6F,     0.0F,  0.6F, 0.0F),
+    INTENSE(    0.3F,  0.05F,  0.03F,  0.012F, 8.0F,  0.5F,  0.2F,  0.16F, 0.45F, 0.2F,  0.35F, 0.4F,  0.2F,  0.3F,  0.25F, 0.4F,     0.0F,  0.9F, 0.35F),
     /** The player's own numbers; its shares are those of the look they started from ({@link StandAuraSettings#shape}). */
     CUSTOM;
 
@@ -38,8 +38,8 @@ public enum StandAuraLook {
         return share(0);
     }
 
-    /** The opacity of a second edge between the body and the outer one, 0 to 1. */
-    public float secondEdge() {
+    /** How much fuller the band is at the body than farther out, 0 to 1. */
+    public float glow() {
         return share(1);
     }
 

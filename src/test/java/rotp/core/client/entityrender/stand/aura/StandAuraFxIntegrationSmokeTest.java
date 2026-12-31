@@ -584,10 +584,10 @@ public final class StandAuraFxIntegrationSmokeTest {
                 check(usual || !List.of("globalAlpha", "auraThickness", "framebufferScale").contains(parameter.name()),
                         look + " changes " + parameter.name() + ", which is not of the ordinary aura alone");
             }
-            for (float share : new float[] {look.waves(), look.secondEdge(), look.haze()}) {
+            for (float share : new float[] {look.waves(), look.glow(), look.haze()}) {
                 check(share >= 0.0F && share <= 1.0F, look + " has a share outside 0 to 1: " + share);
             }
-            boolean plain = look.waves() == 0.0F && look.secondEdge() == 0.0F && look.haze() == 0.0F;
+            boolean plain = look.waves() == 0.0F && look.glow() == 0.0F && look.haze() == 0.0F;
             check(plain == (look == StandAuraLook.CLASSIC || look == StandAuraLook.CUSTOM), look + " takes the shader's other branch or not");
             StandAuraSettings settings = new StandAuraSettings();
             settings.choose(look);
@@ -739,6 +739,11 @@ public final class StandAuraFxIntegrationSmokeTest {
         check(scene.shape() == StandAuraLook.CLASSIC && scene.numbers().chaos == 0.2F && scene.numbers().rimAlpha == 0.42F
                         && scene.numbers().globalAlpha == 0.4F && settings.chaos == StandAuraLook.INTENSE.number(parameter("chaos")),
                 "a look reaches into an add-on's scene, or the player's opacity does not");
+        // The drawing is part of the group by which a body gets its mask: two askings in a frame must meet in one.
+        check(StandAuraDrawing.of(settings, true).equals(scene), "two askings for one scene are not one group");
+        parameter("globalAlpha").set(settings, 0.7F);
+        settings.sanitize();
+        check(StandAuraDrawing.of(settings, true).numbers().globalAlpha == 0.7F, "a scene keeps the settings of before the edit");
         StandAuraSettings own = new StandAuraSettings();
         parameter("noiseScale").set(own, 20.0F);
         check(StandAuraDrawing.of(own, true).numbers() == own, "numbers of the player's own no longer count for an add-on's aura");
@@ -778,7 +783,7 @@ public final class StandAuraFxIntegrationSmokeTest {
         }
         requireOrder(fragment, "float shellPosition = min(auraWidth + edgeWarp, WIDEST - antiAlias);", "if (uLook.x > 0.0) {",
                 "float outerMask = 1.0 - smoothstep(");
-        requireOrder(fragment, "float edgeShare = smoothstep(0.55, 1.00, bandPosition);", "if (uLook != vec3(0.0)) {",
+        requireOrder(fragment, "float innerRimAlpha = rim * uRimAlpha;", "if (uLook != vec3(0.0)) {",
                 "vec3 auraInnerColor = mix(");
         requireOrder(requests, "if (request != null) {", "if (!settings.target.includes(entity instanceof StandEntity)) {",
                 "return new Decision(automaticFor(owner, settings), null);");

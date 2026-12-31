@@ -41,6 +41,8 @@ public final class StandAuraSettings {
     private StandAuraLook startedFrom;
     /** The player's own numbers while another look is chosen: CUSTOM brings them back. Null while there are none. */
     private OwnNumbers ownNumbers;
+    /** {@link #forScenes}, kept until the next {@link #sanitize}, which every edit ends with; null until it is asked for. */
+    private transient StandAuraSettings scenes;
     public float chaos = 0.2F;
     public float globalAlpha = 0.9F;
     public float framebufferScale = 0.5F;
@@ -139,6 +141,7 @@ public final class StandAuraSettings {
             .filter(Parameter::isOfLook).toList();
 
     public void sanitize() {
+        scenes = null;
         if (mode == null) {
             mode = Mode.AUTO;
         }
@@ -217,20 +220,24 @@ public final class StandAuraSettings {
 
     /**
      * What an aura is drawn with that an add-on asks for in a colour of its own. A look is of the ordinary aura and stays
-     * out of the add-on's scene; numbers of the player's own count there as they did before there were looks.
+     * out of the add-on's scene; numbers of the player's own count there as they did before there were looks. The same object
+     * until the settings change: it is part of what tells one drawing from another. To be read only; render thread.
      */
     public StandAuraSettings forScenes() {
         if (shape() == StandAuraLook.CLASSIC) {
             return this;
         }
-        StandAuraSettings scene = new StandAuraSettings();
-        scene.enabled = enabled;
-        PARAMETERS.forEach(parameter -> parameter.setter().accept(
-                scene,
-                StandAuraLook.COLUMNS.contains(parameter.name())
-                        ? parameter.defaultValue()
-                        : parameter.get(this)));
-        return scene;
+        if (scenes == null) {
+            StandAuraSettings scene = new StandAuraSettings();
+            scene.enabled = enabled;
+            PARAMETERS.forEach(parameter -> parameter.setter().accept(
+                    scene,
+                    StandAuraLook.COLUMNS.contains(parameter.name())
+                            ? parameter.defaultValue()
+                            : parameter.get(this)));
+            scenes = scene;
+        }
+        return scenes;
     }
 
     /** The parameters that make a look: all but the fineness it is drawn with. */

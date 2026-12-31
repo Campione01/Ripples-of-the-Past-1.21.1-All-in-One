@@ -92,7 +92,7 @@ public final class StandAuraShaders {
         shader.safeGetUniform("uRaysReach").set(raysReach);
         shader.safeGetUniform("uLook").set(
                 drawing.shape().waves(),
-                drawing.shape().secondEdge(),
+                drawing.shape().glow(),
                 drawing.shape().haze());
         shader.safeGetUniform("uAnchor").set(
                 context.anchorX(), context.anchorY());

@@ -44,8 +44,8 @@ uniform float uOuterHighlightFlow;
 uniform float uEdgeHighlightStrength;
 uniform float uDepthWriteAlpha;
 uniform vec2 uDepthRange;
-// The looks besides the classic one (StandAuraLook): x layers of rising waves, y a second edge, z fading outward. The classic
-// look has 0 in each and takes no part of them.
+// The looks besides the classic one (StandAuraLook): x layers of rising waves, y fuller at the body, z fading outward. The
+// classic look has 0 in each and takes no part of them.
 uniform vec3 uLook;
 // The body's middle and a block's size at it, in shape units: the waves are as wide and rise as fast at every distance.
 uniform vec2 uAnchor;
@@ -324,9 +324,9 @@ void main() {
         // Layers finer than the target can hold would flicker: far away there is one.
         float clear = uLook.x * smoothstep(5.0 * antiAlias, 11.0 * antiAlias, shellPosition);
         layerTone += clear * (
-            0.42 * (1.0 - smoothstep(middleLayer - soft, middleLayer + soft, distanceToMask))
-            + 0.40 * (1.0 - smoothstep(innerLayer - soft, innerLayer + soft, distanceToMask))
-            - 0.50
+            0.34 * (1.0 - smoothstep(middleLayer - soft, middleLayer + soft, distanceToMask))
+            + 0.38 * (1.0 - smoothstep(innerLayer - soft, innerLayer + soft, distanceToMask))
+            - 0.40
         );
     }
 
@@ -371,21 +371,16 @@ void main() {
     float innerRimAlpha = rim * uRimAlpha;
     float colorPosition =
         smoothstep(0.05, 1.00, bandPosition);
-    float edgeShare = smoothstep(0.55, 1.00, bandPosition);
     if (uLook != vec3(0.0)) {
         if (uLook.x > 0.0) {
             edgeAlpha = auraBand
                 * smoothstep(mix(0.45, 0.70, uLook.x), 1.00, bandPosition)
                 * (uEdgeAlphaBase + uEdgeAlphaFlow * wisps);
         }
-        float fromSecondEdge = (bandPosition - 0.46) / 0.13;
-        float secondEdge = uLook.y
-            * exp(-fromSecondEdge * fromSecondEdge)
-            * smoothstep(5.0 * antiAlias, 10.0 * antiAlias, shellPosition);
-        edgeAlpha = max(edgeAlpha, auraBand * secondEdge);
-        edgeShare = max(edgeShare, secondEdge);
+        float glow = auraBand * uFillAlphaBase * uLook.y
+            * (1.0 - smoothstep(0.00, 0.90, bandPosition));
         float outward = 1.0 - uLook.z * smoothstep(0.10, 1.00, bandPosition);
-        fillAlpha *= layerTone * outward;
+        fillAlpha = (fillAlpha * layerTone + glow) * outward;
         movingCoreAlpha *= outward;
         edgeAlpha *= outward;
     }
@@ -423,7 +418,8 @@ void main() {
     vec3 finalEdgeColor = mix(
         auraFillColor,
         uEdgeColor,
-        edgeShare * uEdgeHighlightStrength
+        smoothstep(0.55, 1.00, bandPosition)
+            * uEdgeHighlightStrength
     );
 
     vec3 color = auraFillColor;
