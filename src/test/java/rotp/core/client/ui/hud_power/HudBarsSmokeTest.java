@@ -812,6 +812,16 @@ public final class HudBarsSmokeTest {
 				}
 			}
 		}
+		// an add-on's own bar of the classic look, the Ultimate Lifeform's for one, stands in the chosen bar's row (energyRowY)
+		for (boolean stamina : new boolean[] {false, true}) {
+			int rowY = CoreHudLayout.classicEnergyY(stamina);
+			HudBox addOns = new HudBox(CoreHudLayout.BAR_X, rowY, Bars.HORIZONTAL_LENGTH + 8, Bars.HORIZONTAL_WIDTH);
+			for (int i = 0; i < 6; i++) {
+				HudBox small = CoreHudLayout.heldEnergy(CoreHudLayout.heldEnergyAt(i, rowY, false, true), true, CoreHudLayout.INK_PILLARMAN);
+				require(!small.overlaps(addOns), "small bar " + i + " is clear of an add-on's classic bar at y " + rowY + ": " + small
+						+ " and " + addOns);
+			}
+		}
 		for (BarSprites.Kind kind : BarSprites.Kind.values()) {
 			require((kind.fill(BarSprites.Shaft.SMALL) != null) == (kind != BarSprites.Kind.STAMINA), kind + " has a small fill");
 		}

@@ -5,6 +5,8 @@ import static rotp.core.init.power.ModStands.USE_SPECIAL;
 import static rotp.core.core.JojoRegistries.ABILITY_TYPES;
 import static rotp.core.init.power.ModPlayerPowers.PLAYER_POWERS;
 
+import rotp.core.api.power.NightVisionAbility;
+import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityType;
@@ -65,6 +67,7 @@ public class VampirismPowerType extends PlayerPowerType<VampirismData> {
 					.addAbility("vampirism_zombie_summon", VAMPIRE_ZOMBIE_SUMMON, VampirismPowerType::utility)
 					.addAbility("vampirism_dark_aura", VAMPIRE_DARK_AURA, VampirismPowerType::utility)
 					.addAbility("vampirism_hamon_suicide", VAMPIRE_HAMON_SUICIDE, VampirismPowerType::utility)
+					.addAbility(NightVisionAbility.NAME, ModPlayerPowers.NIGHT_VISION, VampirismPowerType::utility)
 					.makeControlScheme("default")
 						.makeMovesetGroup("moveset_default_group", new InputUseVanillaMapping("jojo_ripples.key.non_stand_mode"))
 							.bind("vampirism_claw_lacerate", InputMethod.CLICK, InputKey.LMB)
@@ -79,6 +82,7 @@ public class VampirismPowerType extends PlayerPowerType<VampirismData> {
 							.addToHotbar("vampirism_zombie_summon", 0, InputMethod.CLICK)
 							.addToHotbar("vampirism_dark_aura", 0, InputMethod.CLICK)
 							.addToHotbar("vampirism_hamon_suicide", 0, InputMethod.HOLD)
+							.addToHotbar(NightVisionAbility.NAME, 0, InputMethod.CLICK)
 					.finalizeControlScheme()));
 
 

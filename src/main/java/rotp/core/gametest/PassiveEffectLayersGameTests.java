@@ -4,9 +4,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import rotp.core.core.JojoMod;
-import rotp.core.impl.powers.vampirism.BloodEconomy;
 import rotp.core.impl.powers.vampirism.VampirismData;
-import rotp.core.impl.powers.vampirism.VampirismState;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.playerpower.PassiveEffects;
@@ -30,29 +28,28 @@ import net.neoforged.neoforge.common.EffectCures;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/** R778: a power's endless effects where a potion, a beacon, a command or a Stand gives the same one. */
+/**
+ * R778: a power's endless effects where a potion, a command or a Stand gives the same one. Since the owner's word of
+ * 2026-12-31 what helps its holder is no effect any more (NativeGiftsGameTests); what is left are the signs of a vampire's
+ * cure in its last stage: weaker, slower, worse at digging, the more so the easier the game.
+ */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class PassiveEffectLayersGameTests {
-	// a vampire of full power on hard with all its blood, and with half of it
-	private static final int STRENGTH_FULL = 2;
-	private static final int STRENGTH_HALF = 0;
-	private static final int SPEED_FULL = 3;
-	private static final int REGENERATION_FULL = 4;
-	private static final int REGENERATION_HALF = 3;
-	private static final int HEALTH_BOOST = 14;
+	private static final int ON_EASY = 2;
+	private static final int ON_NORMAL = 1;
 
 	private PassiveEffectLayersGameTests() {}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
-	public static void whatABeaconHasTouchedGoesWithThePower(GameTestHelper helper) {
-		onHard(helper, s -> {
+	public static void whatAPotionHasTouchedGoesWithThePower(GameTestHelper helper) {
+		onEasy(helper, s -> {
 			double attack = s.user.getAttributeValue(Attributes.ATTACK_DAMAGE);
-			s.becomeVampire();
-			s.user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 340, STRENGTH_FULL, true, true));
-			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 340, 0, true, true));
-			s.check(MobEffects.DAMAGE_BOOST, STRENGTH_FULL, true, "a beacon's strength as strong as the vampire's");
-			s.check(MobEffects.MOVEMENT_SPEED, SPEED_FULL, true, "a beacon's weaker speed");
+			s.becomeVampireInCure();
+			s.user.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 340, ON_EASY, true, true));
+			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 340, 0, true, true));
+			s.check(MobEffects.WEAKNESS, ON_EASY, true, "a potion's weakness as strong as the cure's");
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, ON_EASY, true, "a potion's lesser slowness");
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
 			helper.assertTrue(s.user.getActiveEffects().isEmpty() && s.user.getAttributeValue(Attributes.ATTACK_DAMAGE) == attack,
 					"the lost vampirism left " + s.user.getActiveEffects() + " and an attack of "
@@ -62,59 +59,59 @@ public final class PassiveEffectLayersGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aStrongerPotionRunsOutByItself(GameTestHelper helper) {
-		onHard(helper, s -> {
-			s.becomeVampire();
-			s.user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 3, 4));
+		onEasy(helper, s -> {
+			s.becomeVampireInCure();
+			s.user.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 3, 4));
 			s.tickEffects(3);
-			s.check(MobEffects.DAMAGE_BOOST, STRENGTH_FULL, false, "while the vampirism is held, after the potion");
+			s.check(MobEffects.WEAKNESS, ON_EASY, false, "while the vampirism is held, after the potion");
 
-			s.user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 3, 4));
+			s.user.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 3, 4));
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
-			s.check(MobEffects.DAMAGE_BOOST, 4, true, "the potion once the vampirism is lost");
-			helper.assertTrue(s.user.getEffect(MobEffects.DAMAGE_BOOST).getDuration() == 3, "the potion's rest of time changed");
+			s.check(MobEffects.WEAKNESS, 4, true, "the potion once the vampirism is lost");
+			helper.assertTrue(s.user.getEffect(MobEffects.WEAKNESS).getDuration() == 3, "the potion's rest of time changed");
 			s.tickEffects(3);
-			helper.assertTrue(!s.user.hasEffect(MobEffects.DAMAGE_BOOST),
-					"after the potion the lost vampirism's strength came up: " + s.user.getActiveEffects());
+			helper.assertTrue(!s.user.hasEffect(MobEffects.WEAKNESS),
+					"after the potion the lost vampirism's weakness came up: " + s.user.getActiveEffects());
 		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void whatWasThereBeforeThePowerOutlastsIt(GameTestHelper helper) {
-		onHard(helper, s -> {
-			// as /effect give @s strength infinite 0 true
-			s.user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, MobEffectInstance.INFINITE_DURATION, 0, false, false));
-			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 3, 5));
-			s.user.addEffect(new MobEffectInstance(MobEffects.JUMP, MobEffectInstance.INFINITE_DURATION, 5, false, false));
-			s.becomeVampire();
-			s.check(MobEffects.DAMAGE_BOOST, STRENGTH_FULL, false, "over an operator's weaker strength");
-			s.check(MobEffects.MOVEMENT_SPEED, 5, true, "a stronger potion drunk before the vampirism");
+		onEasy(helper, s -> {
+			// as /effect give @s weakness infinite 0 true
+			s.user.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, MobEffectInstance.INFINITE_DURATION, 0, false, false));
+			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 3, 5));
+			s.user.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, MobEffectInstance.INFINITE_DURATION, 5, false, false));
+			s.becomeVampireInCure();
+			s.check(MobEffects.WEAKNESS, ON_EASY, false, "over an operator's lesser weakness");
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, 5, true, "a stronger potion drunk before the cure");
 			s.tickEffects(3);
-			s.check(MobEffects.MOVEMENT_SPEED, SPEED_FULL, false, "after that potion");
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, ON_EASY, false, "after that potion");
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
-			s.check(MobEffects.DAMAGE_BOOST, 0, false, "the operator's strength once the vampirism is lost");
-			s.check(MobEffects.JUMP, 5, false, "the operator's jump boost once the vampirism is lost");
+			s.check(MobEffects.WEAKNESS, 0, false, "the operator's weakness once the vampirism is lost");
+			s.check(MobEffects.DIG_SLOWDOWN, 5, false, "the operator's mining fatigue once the vampirism is lost");
 			helper.assertTrue(s.user.getActiveEffects().size() == 2
-							&& s.user.getEffect(MobEffects.DAMAGE_BOOST).isInfiniteDuration()
-							&& s.user.getEffect(MobEffects.JUMP).isInfiniteDuration(),
+							&& s.user.getEffect(MobEffects.WEAKNESS).isInfiniteDuration()
+							&& s.user.getEffect(MobEffects.DIG_SLOWDOWN).isInfiniteDuration(),
 					"left: " + s.user.getActiveEffects());
 		});
 	}
 
-	/** Scary Monsters gives its forms' speed and jump this way: shown, for Integer.MAX_VALUE ticks. */
+	/** Shown, for Integer.MAX_VALUE ticks, as other mods give what is to last. */
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void anothersEndlessEffectIsNotTakenForThePowers(GameTestHelper helper) {
-		onHard(helper, s -> {
-			s.becomeVampire();
-			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 2, false, false, true));
-			s.user.addEffect(new MobEffectInstance(MobEffects.JUMP, Integer.MAX_VALUE, 5, false, false, true));
-			s.halveBlood();
-			s.check(MobEffects.MOVEMENT_SPEED, 2, true, "another's endless speed once the vampire's is weaker");
-			s.check(MobEffects.JUMP, 5, true, "another's endless and stronger jump boost as the blood falls");
+		onEasy(helper, s -> {
+			s.becomeVampireInCure();
+			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, Integer.MAX_VALUE, ON_NORMAL, false, false, true));
+			s.user.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, Integer.MAX_VALUE, 5, false, false, true));
+			s.turnNormal();
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, ON_NORMAL, true, "another's endless slowness once the cure's is no stronger");
+			s.check(MobEffects.DIG_SLOWDOWN, 5, true, "another's endless and stronger mining fatigue as the cure's falls");
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
-			s.check(MobEffects.MOVEMENT_SPEED, 2, true, "another's endless speed once the vampirism is lost");
-			s.check(MobEffects.JUMP, 5, true, "another's endless jump boost once the vampirism is lost");
-			s.user.removeEffect(MobEffects.MOVEMENT_SPEED);
-			s.user.removeEffect(MobEffects.JUMP);
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, ON_NORMAL, true, "another's endless slowness once the vampirism is lost");
+			s.check(MobEffects.DIG_SLOWDOWN, 5, true, "another's endless mining fatigue once the vampirism is lost");
+			s.user.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
+			s.user.removeEffect(MobEffects.DIG_SLOWDOWN);
 			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left beneath them: " + s.user.getActiveEffects());
 		});
 	}
@@ -122,9 +119,9 @@ public final class PassiveEffectLayersGameTests {
 	/** Until R777 a power's own effect began with Integer.MAX_VALUE ticks. */
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void anOldSavesEffectGoesWithThePower(GameTestHelper helper) {
-		onHard(helper, s -> {
-			s.becomeVampire();
-			s.user.forceAddEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, Integer.MAX_VALUE - 72_000, 0, false, false, false), null);
+		onEasy(helper, s -> {
+			s.becomeVampireInCure();
+			s.user.forceAddEffect(new MobEffectInstance(MobEffects.WEAKNESS, Integer.MAX_VALUE - 72_000, ON_EASY, false, false, false), null);
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
 			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left after the power: " + s.user.getActiveEffects());
 		});
@@ -132,33 +129,30 @@ public final class PassiveEffectLayersGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aTouchedEffectFallsWithItsLevel(GameTestHelper helper) {
-		onHard(helper, s -> {
-			s.becomeVampire();
-			s.user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 340, STRENGTH_FULL, true, true));
-			s.user.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 3, 5));
-			s.halveBlood();
-			helper.assertTrue(s.level(MobEffects.DAMAGE_BOOST) == STRENGTH_HALF,
-					"with half its blood the vampire keeps the strength of all of it: " + s.user.getActiveEffects());
-			s.check(MobEffects.REGENERATION, 5, true, "the stronger potion as the blood falls");
+		onEasy(helper, s -> {
+			s.becomeVampireInCure();
+			s.user.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 340, ON_EASY, true, true));
+			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 3, 5));
+			s.turnNormal();
+			helper.assertTrue(s.level(MobEffects.WEAKNESS) == ON_NORMAL,
+					"on normal the cure keeps the weakness of easy: " + s.user.getActiveEffects());
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, 5, true, "the stronger potion as the cure's level falls");
 			s.tickEffects(3);
-			s.check(MobEffects.REGENERATION, REGENERATION_HALF, false, "after the potion");
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, ON_NORMAL, false, "after the potion");
 		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void milkTakesThePotionAndLeavesWhatThePowerGives(GameTestHelper helper) {
-		onHard(helper, s -> {
-			s.becomeVampire();
-			s.user.setHealth(s.user.getMaxHealth());
-			float health = s.user.getHealth();
-			s.user.addEffect(new MobEffectInstance(MobEffects.HEALTH_BOOST, 600, HEALTH_BOOST));
-			s.user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 600, 4));
+		onEasy(helper, s -> {
+			s.becomeVampireInCure();
+			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 600, ON_EASY));
+			s.user.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 600, 4));
 			s.user.addEffect(new MobEffectInstance(MobEffects.LUCK, 600));
 			s.user.removeEffectsCuredBy(EffectCures.MILK);
-			s.check(MobEffects.HEALTH_BOOST, HEALTH_BOOST, false, "after milk");
-			s.check(MobEffects.DAMAGE_BOOST, STRENGTH_FULL, false, "after milk");
-			helper.assertTrue(!s.user.hasEffect(MobEffects.LUCK) && s.user.getHealth() == health,
-					"after milk: " + s.user.getActiveEffects() + ", health " + s.user.getHealth() + " of " + health);
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, ON_EASY, false, "after milk");
+			s.check(MobEffects.WEAKNESS, ON_EASY, false, "after milk");
+			helper.assertTrue(!s.user.hasEffect(MobEffects.LUCK), "after milk: " + s.user.getActiveEffects());
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
 			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left after the power: " + s.user.getActiveEffects());
 		});
@@ -167,57 +161,57 @@ public final class PassiveEffectLayersGameTests {
 	/** As Whitesnake, Soft &amp; Wet and The World Over Heaven take an effect off somebody, to keep it or to hand it on. */
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void whoTakesAnEffectGetsWhatIsNotThePowers(GameTestHelper helper) {
-		onHard(helper, s -> {
-			s.becomeVampire();
-			helper.assertTrue(PassiveEffects.ofOthers(s.user.getEffect(MobEffects.JUMP)) == null
-							&& !s.user.removeEffect(MobEffects.JUMP) && s.user.hasEffect(MobEffects.JUMP),
-					"the vampire's own jump boost could be taken: " + s.user.getActiveEffects());
+		onEasy(helper, s -> {
+			s.becomeVampireInCure();
+			helper.assertTrue(PassiveEffects.ofOthers(s.user.getEffect(MobEffects.DIG_SLOWDOWN)) == null
+							&& !s.user.removeEffect(MobEffects.DIG_SLOWDOWN) && s.user.hasEffect(MobEffects.DIG_SLOWDOWN),
+					"the cure's own mining fatigue could be taken: " + s.user.getActiveEffects());
 
-			s.user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 600, 4));
-			MobEffectInstance taken = PassiveEffects.ofOthers(s.user.getEffect(MobEffects.DAMAGE_BOOST));
+			s.user.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 600, 4));
+			MobEffectInstance taken = PassiveEffects.ofOthers(s.user.getEffect(MobEffects.WEAKNESS));
 			helper.assertTrue(taken != null && taken.getAmplifier() == 4 && taken.getDuration() == 600 && taken.hiddenEffect == null,
-					"of the potion over the vampire's strength was handed on: " + taken);
-			helper.assertTrue(s.user.removeEffect(MobEffects.DAMAGE_BOOST), "the potion went, and the answer was that nothing did");
-			s.check(MobEffects.DAMAGE_BOOST, STRENGTH_FULL, false, "once the potion is taken");
+					"of the potion over the cure's weakness was handed on: " + taken);
+			helper.assertTrue(s.user.removeEffect(MobEffects.WEAKNESS), "the potion went, and the answer was that nothing did");
+			s.check(MobEffects.WEAKNESS, ON_EASY, false, "once the potion is taken");
 		});
 	}
 
-	/** As Scary Monsters gives back at the end of a form what the form had covered. */
+	/** As a rewind or the end of a form gives back what somebody carried before. */
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aCopyPutBackIsSettledByThePowersOfToday(GameTestHelper helper) {
-		onHard(helper, s -> {
-			s.becomeVampire();
-			MobEffectInstance speed = new MobEffectInstance(s.user.getEffect(MobEffects.MOVEMENT_SPEED));
-			MobEffectInstance strength = new MobEffectInstance(s.user.getEffect(MobEffects.DAMAGE_BOOST));
-			s.halveBlood();
-			s.user.addEffect(strength);
-			PassiveEffects.settle(s.user, MobEffects.DAMAGE_BOOST);
-			s.check(MobEffects.DAMAGE_BOOST, STRENGTH_HALF, false, "the strength of all its blood put back at half of it");
+		onEasy(helper, s -> {
+			s.becomeVampireInCure();
+			MobEffectInstance slowness = new MobEffectInstance(s.user.getEffect(MobEffects.MOVEMENT_SLOWDOWN));
+			MobEffectInstance weakness = new MobEffectInstance(s.user.getEffect(MobEffects.WEAKNESS));
+			s.turnNormal();
+			s.user.addEffect(weakness);
+			PassiveEffects.settle(s.user, MobEffects.WEAKNESS);
+			s.check(MobEffects.WEAKNESS, ON_NORMAL, false, "the weakness of easy put back on normal");
 
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
-			speed.hiddenEffect = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 340, 0);
-			s.user.addEffect(speed);
-			PassiveEffects.settle(s.user, MobEffects.MOVEMENT_SPEED);
-			s.check(MobEffects.MOVEMENT_SPEED, 0, true, "the potion that lay beneath the lost vampirism's speed in the copy");
-			s.user.removeEffect(MobEffects.MOVEMENT_SPEED);
+			slowness.hiddenEffect = new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 340, 0);
+			s.user.addEffect(slowness);
+			PassiveEffects.settle(s.user, MobEffects.MOVEMENT_SLOWDOWN);
+			s.check(MobEffects.MOVEMENT_SLOWDOWN, 0, true, "the potion that lay beneath the lost vampirism's slowness in the copy");
+			s.user.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
 			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left: " + s.user.getActiveEffects());
 		});
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aStandsGrantOverItGoesAlone(GameTestHelper helper) {
-		onHard(helper, s -> {
+		onEasy(helper, s -> {
 			UUID grant = UUID.randomUUID();
-			s.becomeVampire();
-			StandStatusOrigins.apply(s.user, new MobEffectInstance(MobEffects.REGENERATION, 200, 6), null, grant);
-			s.halveBlood();
-			s.check(MobEffects.REGENERATION, 6, true, "a Stand's stronger regeneration as the blood falls");
+			s.becomeVampireInCure();
+			StandStatusOrigins.apply(s.user, new MobEffectInstance(MobEffects.WEAKNESS, 200, 6), null, grant);
+			s.turnNormal();
+			s.check(MobEffects.WEAKNESS, 6, true, "a Stand's stronger weakness as the cure's falls");
 			StandStatusOrigins.clearGrant(s.user, grant);
-			s.check(MobEffects.REGENERATION, REGENERATION_HALF, false, "once the Stand takes its own back");
+			s.check(MobEffects.WEAKNESS, ON_NORMAL, false, "once the Stand takes its own back");
 
-			StandStatusOrigins.apply(s.user, new MobEffectInstance(MobEffects.REGENERATION, 200, 6), null, grant);
+			StandStatusOrigins.apply(s.user, new MobEffectInstance(MobEffects.WEAKNESS, 200, 6), null, grant);
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
-			s.check(MobEffects.REGENERATION, 6, true, "the Stand's regeneration once the vampirism is lost");
+			s.check(MobEffects.WEAKNESS, 6, true, "the Stand's weakness once the vampirism is lost");
 			StandStatusOrigins.clearGrant(s.user, grant);
 			helper.assertTrue(s.user.getActiveEffects().isEmpty(),
 					"with the Stand's grant gone the lost vampirism's came back: " + s.user.getActiveEffects());
@@ -226,12 +220,12 @@ public final class PassiveEffectLayersGameTests {
 
 
 	/** The difficulty is set and restored in this call, no tick sees the change. */
-	private static void onHard(GameTestHelper helper, Consumer<Scene> scene) {
+	private static void onEasy(GameTestHelper helper, Consumer<Scene> scene) {
 		MinecraftServer server = helper.getLevel().getServer();
 		Difficulty before = helper.getLevel().getDifficulty();
 		Scene s = new Scene(helper);
 		try {
-			server.setDifficulty(Difficulty.HARD, true);
+			server.setDifficulty(Difficulty.EASY, true);
 			scene.accept(s);
 			helper.succeed();
 		}
@@ -256,23 +250,20 @@ public final class PassiveEffectLayersGameTests {
 			power = PowerClass.PLAYER_POWER.attachGet(user);
 		}
 
-		private void becomeVampire() {
+		// no tick of the power: in this stage one may bring the cure's nausea by chance
+		private void becomeVampireInCure() {
 			power.givePower(ModPlayerPowers.VAMPIRISM.get());
-			setBlood(1.0F);
-			VampirismData vampire = PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow();
-			vampire.setVampireFullPower(true, user);
-			power.tick();
-			helper.assertTrue(vampire.bloodLevel(user) == 7, "fixture: the vampire's blood level is " + vampire.bloodLevel(user));
+			vampire().setCuringTicks(user, Integer.MAX_VALUE);
+			helper.assertTrue(vampire().getCuringStage(user) == 4, "fixture: the cure is in stage " + vampire().getCuringStage(user));
 		}
 
-		private void halveBlood() {
-			setBlood(0.5F);
-			power.tick();
+		private void turnNormal() {
+			helper.getLevel().getServer().setDifficulty(Difficulty.NORMAL, true);
+			vampire().setVampireFullPower(!vampire().isVampireAtFullPower(), user);
 		}
 
-		private void setBlood(float share) {
-			BloodEconomy blood = VampirismState.get(user).blood();
-			blood.setCurrent(blood.max() * share);
+		private VampirismData vampire() {
+			return PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow();
 		}
 
 		private void tickEffects(int ticks) {

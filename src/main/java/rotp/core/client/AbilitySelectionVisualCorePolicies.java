@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.client.render.AbilitySelectionVisualPolicies;
 import rotp.core.api.client.render.AbilitySelectionVisualQuery;
+import rotp.core.api.power.NightVisionAbility;
 import rotp.core.core.JojoMod;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerData;
@@ -87,6 +88,10 @@ final class AbilitySelectionVisualCorePolicies {
 		if (ability.isStandFinisherOf != null) {
 			return Rule.CONDITION_POSITIVE;
 		}
+		// the same switch in the bar of every power that has it, an add-on's Stand too
+		if (ability instanceof NightVisionAbility) {
+			return Rule.NIGHT_VISION_ON;
+		}
 		return ruleFor(ability.getAbilityId());
 	}
 
@@ -140,6 +145,7 @@ final class AbilitySelectionVisualCorePolicies {
 			case ZOMBIE_DISGUISE_ENABLED ->
 					data instanceof ZombieData zombie
 							&& zombie.isDisguiseEnabled();
+			case NIGHT_VISION_ON -> NightVisionAbility.isOn(power);
 			case CONDITION_POSITIVE -> false;
 		};
 	}
@@ -173,6 +179,7 @@ final class AbilitySelectionVisualCorePolicies {
 		HAMON_PROTECTION_ENABLED,
 		HAMON_WALL_CLIMBING,
 		PILLARMAN_STONE_FORM_ENABLED,
-		ZOMBIE_DISGUISE_ENABLED
+		ZOMBIE_DISGUISE_ENABLED,
+		NIGHT_VISION_ON
 	}
 }

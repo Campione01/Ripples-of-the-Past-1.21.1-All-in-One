@@ -15,6 +15,7 @@ import rotp.core.adventure.npc.PowerUserMobEntity;
 import rotp.core.api.entity.PlayerForms;
 import rotp.core.api.entity.PlayerVessels;
 import rotp.core.api.gravity.DirectionalGravityData;
+import rotp.core.api.power.NativeGiftState;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.DataEventListeners;
 import rotp.core.entityattachment.PlayerOneTimeNotifications;
@@ -125,6 +126,26 @@ public final class ModDataAttachmentTypes {
 
 	public static final Supplier<AttachmentType<PlayerPower>> PLAYER_POWER = ATTACHMENT_TYPES.register("player_power",
 			() -> AttachmentType.serializable(entity -> PowerClass._tryAttach(entity, PlayerPower::new)).build());
+
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<NativeGiftState>> NATIVE_GIFTS = ATTACHMENT_TYPES.register("native_gifts",
+			() -> AttachmentType.builder(() -> new NativeGiftState()).build());
+
+	/** What of a being's native gifts a client draws by (NativeGifts), for everybody who sees the being. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Byte>> NATIVE_GIFTS_SEEN = ATTACHMENT_TYPES.register("native_gifts_seen",
+			() -> AttachmentType.builder(() -> (byte) 0).sync(ByteBufCodecs.BYTE).build());
+
+	/** The being has been through OldSaveEffects, or was made after R777. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> OLD_EFFECTS_TAKEN_OVER = ATTACHMENT_TYPES.register("old_effects_taken_over",
+			() -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).copyOnDeath().build());
+
+	/** A player's choice to be without the night vision of their own nature (NativeGifts.setNightVisionOn); told to them alone. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> NIGHT_VISION_OFF = ATTACHMENT_TYPES.register("night_vision_off",
+			() -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).copyOnDeath()
+					.sync((holder, player) -> holder == player, ByteBufCodecs.BOOL).build());
 
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<CompoundTag>> WEAKNESS_SUPPRESSIONS =

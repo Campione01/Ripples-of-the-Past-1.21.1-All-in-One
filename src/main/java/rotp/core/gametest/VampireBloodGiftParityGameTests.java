@@ -40,6 +40,8 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import rotp.core.JojoModConfig;
+import rotp.core.api.power.NativeGift;
+import rotp.core.api.power.NativeGifts;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismPowerType;
@@ -389,6 +391,7 @@ public final class VampireBloodGiftParityGameTests {
                             && PlayerPower.getPowerData(giver, ModPlayerPowers.VAMPIRISM).orElse(null) == data
                             && !data.isBeingCured() && data.getCuringStage(giver) == 0 && !data.isVampireAtFullPower()
                             && !data.isAbilityOnCooldown(ability.name()) && giver.getEffect(MobEffects.REGENERATION) == null
+                            && NativeGifts.level(giver, NativeGift.HEALING) == 0
                             && Math.abs(data.getBloodLevel() - blood()) < 1.0E-4F
                             && Math.abs(VampirismState.get(giver).blood().max() - 1000.0F) < 0.01F
                             && ability.checkMainModLogicConditions(power).isPositive(),
@@ -626,10 +629,7 @@ public final class VampireBloodGiftParityGameTests {
         }
 
         private String passiveSummary() {
-            var boost = giver.getEffect(MobEffects.HEALTH_BOOST);
-            var regeneration = giver.getEffect(MobEffects.REGENERATION);
-            return "healthBoost=" + (boost == null ? -1 : boost.getAmplifier())
-                    + ",regeneration=" + (regeneration == null ? -1 : regeneration.getAmplifier());
+            return "health=" + NativeGifts.level(giver, NativeGift.HEALTH) + ",healing=" + NativeGifts.level(giver, NativeGift.HEALING);
         }
 
         private void poll() {

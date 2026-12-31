@@ -4,6 +4,7 @@ import java.util.List;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.NativeGift;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.PowerData;
 
@@ -24,6 +25,17 @@ public abstract class PlayerPowerData extends PowerData {
 	}
 
 	boolean passiveEffectsWithdrawn;
+
+	/**
+	 * The level at which this power gives its holder {@code gift} at this moment, 1 being an effect's level I, 0 or less for
+	 * not at all. Asked every tick, so whatever changes it needs to tell nobody. Server.
+	 */
+	protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
+		return 0;
+	}
+
+	/** The user has got a new body that holds this data already (a death, the way back from the End). Server. */
+	protected void onNewBody(LivingEntity user) {}
 
 	/** The hidden vanilla effects this power can give; {@link PassiveEffects} puts them on and takes them off. */
 	protected List<Holder<MobEffect>> passiveEffects() {

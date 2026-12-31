@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import javax.annotation.Nullable;
 
+import rotp.core.api.power.NativeGift;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModCriteriaTriggers;
 import rotp.core.init.ModSoundEvents;
@@ -30,7 +31,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -43,10 +43,11 @@ import net.neoforged.neoforge.common.NeoForgeMod;
 
 public class PillarmanData extends PlayerPowerData {
 	public static final int MAX_STAGE_LEVEL = 4;
+	/** From this stage on he sees in the dark. */
+	public static final int NIGHT_VISION_STAGE = 2;
 	public static final float BASE_MAX_ENERGY = 1000.0F;
 	private static final int MAX_ABILITY_NAME_LENGTH = 256;
 	private static final int MAX_ABILITY_COOLDOWNS = 1024;
-	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(MobEffects.NIGHT_VISION, MobEffects.REGENERATION);
 	private static final AttributeModifier ATTACK_DAMAGE = new AttributeModifier(
 			JojoMod.resLoc("pillar_man_attack_damage"), 1.0, AttributeModifier.Operation.ADD_VALUE);
 	private static final AttributeModifier ATTACK_SPEED = new AttributeModifier(
@@ -254,9 +255,7 @@ public class PillarmanData extends PlayerPowerData {
 		PassiveEffects.refresh(this, user);
 		if (isStoneFormEnabled()) {
 			user.addEffect(new MobEffectInstance(ModStatusEffects.STUN, 20, 0, false, false, true));
-			user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 40, 3, false, false, true));
 			user.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 40, 0, false, false, true));
-			user.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, 40, 0, false, false, true));
 		}
 	}
 
@@ -504,26 +503,22 @@ public class PillarmanData extends PlayerPowerData {
 	}
 
 	@Override
-	protected List<Holder<MobEffect>> passiveEffects() {
-		return PASSIVE_EFFECTS;
+	protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
+		return switch (gift) {
+			case NIGHT_VISION -> stage >= NIGHT_VISION_STAGE ? 1 : 0;
+			case HEALING -> {
+				float energyRatio = getEnergyRatio(user);
+				yield stage == 1 || energyRatio < 0.1F ? 0 : energyRatio < 0.3F ? 1 : 2;
+			}
+			case RESISTANCE -> stoneForm ? 4 : 0;
+			case FIRE_PROOF -> stoneForm ? 1 : 0;
+			default -> 0;
+		};
 	}
 
 	@Override
-	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
-		if (stage == 1) {
-			return -1;
-		}
-		if (effect.is(MobEffects.NIGHT_VISION)) {
-			return 0;
-		}
-		float energyRatio = getEnergyRatio(user);
-		if (energyRatio >= 0.3F) {
-			return 1;
-		}
-		if (energyRatio >= 0.1F) {
-			return 0;
-		}
-		return -1;
+	protected void onNewBody(LivingEntity user) {
+		updatePillarmanBuffs(user);
 	}
 
 	private static PillarmanMode parseMode(String modeName) {
@@ -577,8 +572,14 @@ public class PillarmanData extends PlayerPowerData {
 			return;
 		}
 		instance.removeModifier(modifier.id());
-		instance.addTransientModifier(new AttributeModifier(
-				modifier.id(), modifier.amount() * multiplier, modifier.operation()));
+		AttributeModifier scaled = new AttributeModifier(modifier.id(), modifier.amount() * multiplier, modifier.operation());
+		if (modifier == MAX_HEALTH) {
+			// saved: the game cuts the health to the most there is as it loads
+			instance.addPermanentModifier(scaled);
+		}
+		else {
+			instance.addTransientModifier(scaled);
+		}
 	}
 
 	private static void removeAttributeModifier(LivingEntity user, Holder<Attribute> attribute, AttributeModifier modifier) {

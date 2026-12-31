@@ -10,8 +10,10 @@ import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.type.EntityActionType;
 import rotp.core.impl.powers.pillarman.PillarmanMode;
 
+import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -52,9 +54,15 @@ public class PillarmanWindCloakAbility extends PillarmanActionAbility {
 		@Override
 		protected void heldTick(PillarmanActionAbility pillarmanAbility, LivingEntity user, Power<?> context, int ticksHeld) {
 			if (user != null && !level().isClientSide()) {
-				user.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 5, 0, false, false, true));
-				user.addEffect(new MobEffectInstance(ModStatusEffects.SUN_RESISTANCE, 5, 0, false, false, true));
+				keepHidden(user, MobEffects.INVISIBILITY);
+				keepHidden(user, ModStatusEffects.SUN_RESISTANCE);
 			}
+		}
+
+		// without icon and particles; the game would take them from a potion the user has drunk, too
+		private static void keepHidden(LivingEntity user, Holder<MobEffect> effect) {
+			MobEffectInstance own = user.getEffect(effect);
+			user.addEffect(new MobEffectInstance(effect, 5, 0, false, own != null && own.isVisible(), own != null && own.showIcon()));
 		}
 
 		@Override

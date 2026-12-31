@@ -2,7 +2,10 @@ package rotp.core.impl.powers.pillarman;
 
 import static rotp.core.core.JojoRegistries.ABILITY_TYPES;
 import static rotp.core.init.power.ModPlayerPowers.PLAYER_POWERS;
+import static rotp.core.init.power.ModStands.SWITCH_SPECIAL;
+import static rotp.core.init.power.ModStands.USE_SPECIAL;
 
+import rotp.core.api.power.NightVisionAbility;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.AbilityType;
@@ -27,6 +30,7 @@ import rotp.core.impl.powers.pillarman.abilities.PillarmanHideInEntityAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanHornAttackAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanLightFlashAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanLightFlashDecoyAbility;
+import rotp.core.impl.powers.pillarman.abilities.PillarmanNightVisionAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanRegenerationAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanRibsBladesAbility;
 import rotp.core.impl.powers.pillarman.abilities.PillarmanSelfDetonationAbility;
@@ -107,6 +111,9 @@ public class PillarmanPowerType extends PlayerPowerType<PillarmanData> {
 	public static final DeferredHolder<AbilityType<?>, AbilityType<Ability>> PILLAR_MAN_BLADE_BARRAGE = ABILITY_TYPES.register(
 			"pillarman_blade_barrage", key -> new AbilityType<>(key, PillarmanBladeBarrageAbility::new));
 
+	public static final DeferredHolder<AbilityType<?>, AbilityType<Ability>> PILLAR_MAN_NIGHT_VISION = ABILITY_TYPES.register(
+			"pillarman_night_vision", key -> new AbilityType<>(key, PillarmanNightVisionAbility::new));
+
 	public static final DeferredHolder<PlayerPowerType<?>, PillarmanPowerType> PILLAR_MAN = PLAYER_POWERS.register(
 			"pillarman", key -> new PillarmanPowerType(key, new MovesetBuilder()
 					.addAbility("pillarman_heavy_punch", PILLAR_MAN_HEAVY_PUNCH)
@@ -131,6 +138,7 @@ public class PillarmanPowerType extends PlayerPowerType<PillarmanData> {
 					.addAbility("pillarman_blade_slash", PILLAR_MAN_BLADE_SLASH)
 					.addAbility("pillarman_blade_dash_attack", PILLAR_MAN_BLADE_DASH_ATTACK)
 					.addAbility("pillarman_blade_barrage", PILLAR_MAN_BLADE_BARRAGE)
+					.addAbility(NightVisionAbility.NAME, PILLAR_MAN_NIGHT_VISION)
 					.makeControlScheme("default")
 						.makeMovesetGroup("moveset_group.pillarman.combat", new InputUseVanillaMapping("jojo_ripples.key.non_stand_mode"))
 							.bind("pillarman_heavy_punch", InputMethod.CLICK, InputKey.LMB)
@@ -145,6 +153,8 @@ public class PillarmanPowerType extends PlayerPowerType<PillarmanData> {
 							.bind("pillarman_enhanced_senses", InputMethod.HOLD, InputKey.C)
 							.bind("pillarman_evasion", InputMethod.HOLD, InputKey.X)
 							.bind("pillarman_unnatural_agility", InputMethod.HOLD, InputKey.X.withModifier(InputKey.Modifier.SHIFT))
+							.makeHotbar(0, USE_SPECIAL, SWITCH_SPECIAL)
+							.addToHotbar(NightVisionAbility.NAME, 0, InputMethod.CLICK)
 						.makeMovesetGroup("moveset_group.pillarman.wind", new InputUseVanillaMapping("jojo_ripples.key.non_stand_mode"))
 							.bind("pillarman_small_sandstorm", InputMethod.CLICK, InputKey.LMB)
 							.bind("pillarman_divine_sandstorm", InputMethod.HOLD, InputKey.LMB.withModifier(InputKey.Modifier.SHIFT))

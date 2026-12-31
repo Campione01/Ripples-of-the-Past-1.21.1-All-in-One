@@ -6,6 +6,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
+import rotp.core.api.power.NativeGift;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.PowerType;
@@ -58,6 +59,8 @@ final class HeldPlayerPower extends PlayerPower {
 	@Override public Optional<CompoundTag> peekTypeDataNbt(@Nullable ResourceLocation id) { return root.peekTypeDataNbt(id); }
 	@Override public void afterConfigApply() { root.afterConfigApply(); }
 	@Override public void refreshMoveset() { root.refreshMoveset(); }
+	@Override public int nativeGiftLevel(NativeGift gift) { return root.nativeGiftLevel(gift); }
+	@Override public void onNewBody() { root.onNewBody(); }
 
 	@Override public boolean isPausedInStoppedTime() { return root.isPausedInStoppedTime(); }
 	@Override public int getCooldownSteps() { return root.getCooldownSteps(); }
