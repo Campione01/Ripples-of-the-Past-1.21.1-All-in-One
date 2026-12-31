@@ -1,7 +1,5 @@
 package rotp.core.impl.powers.zombie;
 
-import java.util.List;
-
 import javax.annotation.Nullable;
 
 import rotp.core.api.power.NativeGift;
@@ -15,21 +13,17 @@ import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.impl.powers.vampirism.VampirismUtil;
 
-import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 public class ZombieData extends PlayerPowerData {
 	public static final float BASE_MAX_ENERGY = 1000.0F;
 	private static final int LAST_BLOOD_LEVEL_UNKNOWN = -999;
-	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(MobEffects.NIGHT_VISION);
 
 	private int lastBloodLevel = LAST_BLOOD_LEVEL_UNKNOWN;
 	private boolean disguised;
@@ -224,20 +218,11 @@ public class ZombieData extends PlayerPowerData {
 		return Mth.clamp(user.level().getDifficulty().getId(), 0, 3);
 	}
 
-	@Override
-	protected List<Holder<MobEffect>> passiveEffects() {
-		return PASSIVE_EFFECTS;
-	}
-
-	@Override
-	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
-		return effect.is(MobEffects.NIGHT_VISION) ? 0 : -1;
-	}
-
 	// 1.16 ZombiePowerType.getPassiveEffectLevel
 	@Override
 	protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
 		return switch (gift) {
+			case NIGHT_VISION -> 1;
 			case HEALTH -> getDifficultyId(user) * 2 + 1;
 			case STRENGTH, SPEED, HASTE, JUMP -> disguised ? 0 : bloodLevel(user) - 4;
 			default -> 0;

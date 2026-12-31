@@ -50,8 +50,9 @@ public class VampirismData extends PlayerPowerData {
 			new double[] { 0.0D, 0.0D, 1.0D / 2400.0D, 1.0D / 1200.0D, 1.0D / 600.0D };
 	private static final int LAST_BLOOD_LEVEL_UNKNOWN = -999;
 	private static final int READY_TO_CURE_HINT_INTERVAL_TICKS = 600;
+	/** The signs of the cure's last stage. */
 	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(
-			MobEffects.NIGHT_VISION, MobEffects.MOVEMENT_SLOWDOWN, MobEffects.DIG_SLOWDOWN, MobEffects.WEAKNESS, MobEffects.BLINDNESS);
+			MobEffects.MOVEMENT_SLOWDOWN, MobEffects.DIG_SLOWDOWN, MobEffects.WEAKNESS, MobEffects.BLINDNESS);
 
 	private float bloodLevel;
 	private int backboneTicks;
@@ -620,6 +621,7 @@ public class VampirismData extends PlayerPowerData {
 		int curingStage = getCuringStage(user);
 		int bloodLevel = curingStage >= 3 ? -1 : bloodLevel(user) - curingStage;
 		return switch (gift) {
+			case NIGHT_VISION -> 1;
 			case HEALTH -> getDifficultyId(user) * (curingStage > 0 ? 5 - curingStage * 2 : 5);
 			case HEALING -> Math.min(bloodLevel - 1, 5);
 			case STRENGTH -> bloodLevel - 4;
@@ -631,9 +633,6 @@ public class VampirismData extends PlayerPowerData {
 	@Override
 	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
 		int curingStage = getCuringStage(user);
-		if (effect.is(MobEffects.NIGHT_VISION)) {
-			return 0;
-		}
 		if (effect.is(MobEffects.MOVEMENT_SLOWDOWN) || effect.is(MobEffects.DIG_SLOWDOWN) || effect.is(MobEffects.WEAKNESS)) {
 			return curingStage >= 4 ? 3 - getDifficultyId(user) : -1;
 		}

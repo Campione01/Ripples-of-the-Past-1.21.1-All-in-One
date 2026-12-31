@@ -22,9 +22,14 @@ import net.neoforged.neoforge.common.CommonHooks;
  * what it gives (PlayerPowerData.nativeGiftLevel); anything else lends it, again and again while it lasts ({@link #lend}).
  * <p>
  * Of several givers of one gift the strongest counts alone. A potion or a beacon adds to it, except Resistance, where the
- * stronger of the two counts alone. Everything here belongs to the server; the attributes reach the clients by themselves.
+ * stronger of the two counts alone. The server knows all of it; the attributes reach the clients by themselves, and with
+ * them whether a being sees in the dark and whether it is fire proof.
  */
 public final class NativeGifts {
+	private static final byte NOTHING_SEEN = 0;
+	private static final int SEEN_NIGHT_VISION = 1;
+	private static final int SEEN_FIRE_PROOF = 1 << 1;
+
 	private NativeGifts() {}
 
 	/**
@@ -57,6 +62,9 @@ public final class NativeGifts {
 
 	/** The level at which the being has this gift at this moment, 1 being an effect's level I; 0 for not at all. Server. */
 	public static int level(LivingEntity user, NativeGift gift) {
+		if (gift == NativeGift.NIGHT_VISION && !isNightVisionOn(user)) {
+			return 0;
+		}
 		PlayerPower power = PlayerPower.get(user);
 		NativeGiftState state = existing(user);
 		return Math.max(power != null ? power.nativeGiftLevel(gift) : 0, state != null ? state.lentLevel(gift) : 0);
@@ -71,9 +79,36 @@ public final class NativeGifts {
 		return Math.max(potion != null ? potion.getAmplifier() + 1 : 0, level(user, NativeGift.RESISTANCE));
 	}
 
-	/** Whether fire does nothing to the being, by a potion or by nature; what is immune by its kind is not asked. Server. */
+	/** Whether fire does nothing to the being, by a potion or by nature; what is immune by its kind is not asked. Both sides. */
 	public static boolean isFireProof(LivingEntity user) {
-		return user.hasEffect(MobEffects.FIRE_RESISTANCE) || level(user, NativeGift.FIRE_PROOF) > 0;
+		return user.hasEffect(MobEffects.FIRE_RESISTANCE) || has(user, NativeGift.FIRE_PROOF, SEEN_FIRE_PROOF);
+	}
+
+	/** Whether the being sees in the dark by its own nature and has not turned that off; a potion is not asked. Both sides. */
+	public static boolean seesInTheDark(LivingEntity user) {
+		return has(user, NativeGift.NIGHT_VISION, SEEN_NIGHT_VISION);
+	}
+
+	/**
+	 * Whether the being wants the night vision its nature gives it, whichever power, Stand or form that is: one choice for
+	 * all of them, on until a player turns it off. The server, and the client of the player themselves.
+	 */
+	public static boolean isNightVisionOn(LivingEntity user) {
+		return !user.getExistingData(ModDataAttachmentTypes.NIGHT_VISION_OFF.get()).orElse(false);
+	}
+
+	/** Saved with the being, through death and into every level. Server; does nothing on a client. */
+	public static void setNightVisionOn(LivingEntity user, boolean on) {
+		if (!user.level().isClientSide() && isNightVisionOn(user) != on) {
+			user.setData(ModDataAttachmentTypes.NIGHT_VISION_OFF.get(), !on);
+			refresh(user);
+		}
+	}
+
+	private static boolean has(LivingEntity user, NativeGift gift, int seenAs) {
+		return user.level().isClientSide()
+				? (user.getExistingData(ModDataAttachmentTypes.NATIVE_GIFTS_SEEN.get()).orElse(NOTHING_SEEN) & seenAs) != 0
+				: level(user, gift) > 0;
 	}
 
 	/** Puts on and takes off what has changed since the last time. For whoever changes what a power gives. Server. */
@@ -100,6 +135,18 @@ public final class NativeGifts {
 		if (changed) {
 			// as the end of an effect does it: no more health than the new most
 			((LivingEntityMobEffectStuffAccessor) user).invokeRefreshDirtyAttributes();
+			// before that no client knows the being, and a respawned player has not got its id yet
+			if (user.isAddedToLevel()) {
+				tellClients(user, state);
+			}
+		}
+	}
+
+	private static void tellClients(LivingEntity user, NativeGiftState state) {
+		byte seen = (byte) ((state.applied[NativeGift.NIGHT_VISION.ordinal()] > 0 ? SEEN_NIGHT_VISION : 0)
+				| (state.applied[NativeGift.FIRE_PROOF.ordinal()] > 0 ? SEEN_FIRE_PROOF : 0));
+		if (user.getExistingData(ModDataAttachmentTypes.NATIVE_GIFTS_SEEN.get()).orElse(NOTHING_SEEN) != seen) {
+			user.setData(ModDataAttachmentTypes.NATIVE_GIFTS_SEEN.get(), seen);
 		}
 	}
 
@@ -110,6 +157,10 @@ public final class NativeGifts {
 			user.getData(ModDataAttachmentTypes.NATIVE_GIFTS.get()).applied[NativeGift.HEALTH.ordinal()] = NativeGiftState.UNKNOWN;
 		}
 		refresh(user);
+		NativeGiftState state = existing(user);
+		if (state != null) {
+			tellClients(user, state);
+		}
 	}
 
 	/** With the being's own effects, so that whatever stops or slows their time does the same here. Server. */

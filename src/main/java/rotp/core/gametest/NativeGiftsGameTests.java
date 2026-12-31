@@ -75,8 +75,7 @@ public final class NativeGiftsGameTests {
 				same(helper, "digging", dig(vampire), dig(drinker));
 				helper.assertTrue(vampire.getMaxHealth() == 80.0F && dig(vampire) > humanDig * 1.7F,
 						"fixture: the drinker's effects do nothing, " + vampire.getMaxHealth() + " health, digging " + dig(vampire));
-				helper.assertTrue(vampire.getActiveEffects().stream().allMatch(effect -> effect.is(MobEffects.NIGHT_VISION)),
-						"the vampire still has effects: " + vampire.getActiveEffects());
+				helper.assertTrue(vampire.getActiveEffects().isEmpty(), "the vampire still has effects: " + vampire.getActiveEffects());
 			}
 			finally {
 				vampire.discard();

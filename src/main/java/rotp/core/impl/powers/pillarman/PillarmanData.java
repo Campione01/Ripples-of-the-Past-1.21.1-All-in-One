@@ -31,7 +31,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
-import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
@@ -44,10 +43,11 @@ import net.neoforged.neoforge.common.NeoForgeMod;
 
 public class PillarmanData extends PlayerPowerData {
 	public static final int MAX_STAGE_LEVEL = 4;
+	/** From this stage on he sees in the dark. */
+	public static final int NIGHT_VISION_STAGE = 2;
 	public static final float BASE_MAX_ENERGY = 1000.0F;
 	private static final int MAX_ABILITY_NAME_LENGTH = 256;
 	private static final int MAX_ABILITY_COOLDOWNS = 1024;
-	private static final List<Holder<MobEffect>> PASSIVE_EFFECTS = List.of(MobEffects.NIGHT_VISION);
 	private static final AttributeModifier ATTACK_DAMAGE = new AttributeModifier(
 			JojoMod.resLoc("pillar_man_attack_damage"), 1.0, AttributeModifier.Operation.ADD_VALUE);
 	private static final AttributeModifier ATTACK_SPEED = new AttributeModifier(
@@ -503,18 +503,9 @@ public class PillarmanData extends PlayerPowerData {
 	}
 
 	@Override
-	protected List<Holder<MobEffect>> passiveEffects() {
-		return PASSIVE_EFFECTS;
-	}
-
-	@Override
-	protected int passiveEffectLevel(LivingEntity user, Holder<MobEffect> effect) {
-		return stage > 1 && effect.is(MobEffects.NIGHT_VISION) ? 0 : -1;
-	}
-
-	@Override
 	protected int nativeGiftLevel(LivingEntity user, NativeGift gift) {
 		return switch (gift) {
+			case NIGHT_VISION -> stage >= NIGHT_VISION_STAGE ? 1 : 0;
 			case HEALING -> {
 				float energyRatio = getEnergyRatio(user);
 				yield stage == 1 || energyRatio < 0.1F ? 0 : energyRatio < 0.3F ? 1 : 2;

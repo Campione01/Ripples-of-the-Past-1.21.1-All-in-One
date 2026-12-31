@@ -70,6 +70,7 @@ import rotp.core.impl.stands.hierophant.HGBarriersNet;
 import rotp.core.impl.stands.silverchariot.SilverChariotState;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -128,6 +129,17 @@ public final class ModDataAttachmentTypes {
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<NativeGiftState>> NATIVE_GIFTS = ATTACHMENT_TYPES.register("native_gifts",
 			() -> AttachmentType.builder(() -> new NativeGiftState()).build());
+
+	/** What of a being's native gifts a client draws by (NativeGifts), for everybody who sees the being. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Byte>> NATIVE_GIFTS_SEEN = ATTACHMENT_TYPES.register("native_gifts_seen",
+			() -> AttachmentType.builder(() -> (byte) 0).sync(ByteBufCodecs.BYTE).build());
+
+	/** A player's choice to be without the night vision of their own nature (NativeGifts.setNightVisionOn); told to them alone. */
+	@ApiStatus.Internal
+	public static final Supplier<AttachmentType<Boolean>> NIGHT_VISION_OFF = ATTACHMENT_TYPES.register("night_vision_off",
+			() -> AttachmentType.builder(() -> false).serialize(Codec.BOOL).copyOnDeath()
+					.sync((holder, player) -> holder == player, ByteBufCodecs.BOOL).build());
 
 	@ApiStatus.Internal
 	public static final Supplier<AttachmentType<CompoundTag>> WEAKNESS_SUPPRESSIONS =

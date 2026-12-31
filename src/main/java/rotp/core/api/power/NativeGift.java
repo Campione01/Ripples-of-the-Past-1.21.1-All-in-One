@@ -55,6 +55,8 @@ public enum NativeGift {
 	RESISTANCE(null),
 	/** Fire Resistance, the same at every level. */
 	FIRE_PROOF(null),
+	/** Night Vision, the same at every level, unless the player has turned it off ({@link NightVisionAbility}). */
+	NIGHT_VISION(null),
 	/** The holder's own blows hurt Stands (ModStatusEffects.INTEGRATED_STAND), the same at every level. */
 	INTEGRATED_STAND(null);
 

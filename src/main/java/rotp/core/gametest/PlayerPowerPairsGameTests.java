@@ -27,13 +27,10 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.effect.MobEffect;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
@@ -79,21 +76,21 @@ public final class PlayerPowerPairsGameTests {
 			power.tick();
 			// the Pillar Man's own health is no such gift and has always come on top
 			helper.assertTrue(user.getMaxHealth() == human + 60.0F + 40.0F, "beside the vampire a Pillar Man has " + user.getMaxHealth());
-			helper.assertTrue(level(user, MobEffects.NIGHT_VISION) == 0 && NativeGifts.level(user, NativeGift.HEALING) == vampireHealing,
+			helper.assertTrue(NativeGifts.seesInTheDark(user) && NativeGifts.level(user, NativeGift.HEALING) == vampireHealing,
 					"beside the vampire the Pillar Man heals at level " + NativeGifts.level(user, NativeGift.HEALING));
 
 			power.takePower(ModPlayerPowers.VAMPIRISM.get());
-			helper.assertTrue(user.getMaxHealth() == human + 28.0F + 40.0F && level(user, MobEffects.NIGHT_VISION) == 0
+			helper.assertTrue(user.getMaxHealth() == human + 28.0F + 40.0F && NativeGifts.seesInTheDark(user)
 					&& NativeGifts.level(user, NativeGift.HEALING) == 2, "the cured vampire took the others' gifts along: "
 					+ user.getMaxHealth() + " health, healing " + NativeGifts.level(user, NativeGift.HEALING));
 			user.removeEffectsCuredBy(EffectCures.MILK);
 			helper.assertTrue(user.getMaxHealth() == human + 28.0F + 40.0F && NativeGifts.level(user, NativeGift.HEALING) == 2,
 					"milk left " + user.getMaxHealth() + " health");
 			power.takePower(ModPlayerPowers.ZOMBIE.get());
-			helper.assertTrue(user.getMaxHealth() == human + 40.0F && level(user, MobEffects.NIGHT_VISION) == 0,
+			helper.assertTrue(user.getMaxHealth() == human + 40.0F && NativeGifts.seesInTheDark(user),
 					"the zombie's gifts outlast it: " + user.getMaxHealth() + " health");
 			power.setPowerType(null);
-			helper.assertTrue(user.getActiveEffects().isEmpty() && user.getMaxHealth() == human,
+			helper.assertTrue(user.getActiveEffects().isEmpty() && user.getMaxHealth() == human && !NativeGifts.seesInTheDark(user),
 					"left after the last power: " + user.getActiveEffects() + ", " + user.getMaxHealth() + " health");
 			helper.succeed();
 		}
@@ -269,11 +266,6 @@ public final class PlayerPowerPairsGameTests {
 
 	private static PowerCondition condition(PlayerPowerType<?> type) {
 		return new PowerCondition(Optional.empty(), new PowerTypeCondition(false, Optional.of(type.getId())), Optional.empty());
-	}
-
-	private static int level(Player user, Holder<MobEffect> effect) {
-		MobEffectInstance instance = user.getEffect(effect);
-		return instance != null ? instance.getAmplifier() : -1;
 	}
 
 	private static Player user(GameTestHelper helper) {

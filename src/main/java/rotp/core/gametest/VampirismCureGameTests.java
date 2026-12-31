@@ -1,5 +1,6 @@
 package rotp.core.gametest;
 
+import rotp.core.api.power.NativeGifts;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
@@ -32,8 +33,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * 1.16 GameplayEventHandler: onFoodEaten started the vampirism cure from an Enchanted Golden Apple eaten
- * under Weakness V, onWakeUp finished a complete cure, and cancelPotionRemoval kept the hidden vampire
- * passive effects from milk and effect clearing.
+ * under Weakness V, onWakeUp finished a complete cure, and cancelPotionRemoval kept what a vampire is by
+ * nature from milk and effect clearing.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -79,7 +80,7 @@ public final class VampirismCureGameTests {
 					+ power.getPowerType());
 			helper.assertTrue(player.getFoodData().getFoodLevel() == 1,
 					"the cured player's food level is " + player.getFoodData().getFoodLevel() + ", 1.16 set it to 1");
-			helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "the cured player kept the hidden vampire night vision");
+			helper.assertTrue(!NativeGifts.seesInTheDark(player), "the cured player still sees in the dark as a vampire");
 			helper.succeed();
 		}
 		finally {
@@ -88,21 +89,19 @@ public final class VampirismCureGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
-	public static void milkKeepsHiddenVampirePassives(GameTestHelper helper) {
+	public static void milkKeepsAVampiresNightVision(GameTestHelper helper) {
 		Player player = vampire(helper);
 		try {
-			MobEffectInstance nightVision = player.getEffect(MobEffects.NIGHT_VISION);
-			helper.assertTrue(nightVision != null && !nightVision.isVisible() && !nightVision.showIcon(),
-					"the new vampire has no hidden night vision");
+			helper.assertTrue(NativeGifts.seesInTheDark(player) && !player.hasEffect(MobEffects.NIGHT_VISION),
+					"the new vampire sees in the dark: " + NativeGifts.seesInTheDark(player) + ", effects " + player.getActiveEffects());
 			player.addEffect(new MobEffectInstance(MobEffects.LUCK, 600, 0));
 			player.removeEffectsCuredBy(EffectCures.MILK);
-			helper.assertTrue(player.hasEffect(MobEffects.NIGHT_VISION),
-					"milk removed the hidden vampire night vision (1.16 cancelPotionRemoval kept it)");
+			helper.assertTrue(NativeGifts.seesInTheDark(player), "milk took the vampire's night vision (1.16 cancelPotionRemoval kept it)");
 			helper.assertTrue(!player.hasEffect(MobEffects.LUCK), "milk no longer removes an ordinary effect");
 			player.removeAllEffects();
-			helper.assertTrue(player.hasEffect(MobEffects.NIGHT_VISION), "clearing effects removed the hidden vampire night vision");
+			helper.assertTrue(NativeGifts.seesInTheDark(player), "clearing effects took the vampire's night vision");
 			PowerClass.PLAYER_POWER.attachGet(player).setPowerType(null);
-			helper.assertTrue(!player.hasEffect(MobEffects.NIGHT_VISION), "losing vampirism no longer removes its hidden night vision");
+			helper.assertTrue(!NativeGifts.seesInTheDark(player), "the lost vampirism still lets its former vampire see in the dark");
 			helper.succeed();
 		}
 		finally {
