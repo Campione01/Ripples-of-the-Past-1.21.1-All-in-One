@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 
+import rotp.core.api.stand.StandWorldRecords;
 import rotp.core.client.ui.utils.SearchQuery;
 import rotp.core.config.editor.ConfigChoices;
 import rotp.core.config.editor.ConfigChoices.Choice;
@@ -41,8 +42,10 @@ public final class ConfigChecklist {
 	private final Map<String, String> ticked = new LinkedHashMap<>();
 	@Nullable
 	private final List<Mark> marks;
+	private final String key;
 
 	public ConfigChecklist(ConfigEntry entry) {
+		key = entry.key();
 		marks = entry.listMarks();
 		List<Choice> offered = entry.listChoices() != null ? entry.listChoices() : List.of();
 		offered.forEach(choice -> offeredOrder.add(choice.id()));
@@ -88,8 +91,13 @@ public final class ConfigChecklist {
 		if (search.isEmpty()) {
 			return items();
 		}
-		return items.stream().filter(item -> search.matchesId(shownName.apply(item), item.id(),
+		return items.stream().filter(item -> search.matchesId(shownName.apply(item), shownId(item),
 				SearchQuery.modName(SearchQuery.namespace(item.id())))).toList();
+	}
+
+	/** The id the card shows, searches and draws the item by; a row of a world's list has a mark of its own behind it. */
+	public String shownId(Item item) {
+		return StandWorldRecords.shownId(key, item.id());
 	}
 
 	public boolean isTicked(String id) {

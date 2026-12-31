@@ -116,7 +116,7 @@ public final class ConfigEditSession implements ConfigStore {
 		}
 		pending.put(key, value);
 		JsonElement request = StandWorldRecords.isRecordList(key)
-				? StandWorldRecords.removals(entries.get(key), value.getAsJsonArray()) : value;
+				? StandWorldRecords.edits(entries.get(key), value.getAsJsonArray()) : value;
 		enqueue(new Job(Operation.SET, key, request, false, null, List.of(key)));
 		return true;
 	}
@@ -352,7 +352,7 @@ public final class ConfigEditSession implements ConfigStore {
 
 	private static ConfigEntry withValue(ConfigEntry entry, JsonElement value) {
 		if (StandWorldRecords.isRecordList(entry.key())) {
-			return StandWorldRecords.entry(entry.key(), value.getAsJsonArray());
+			return StandWorldRecords.withRows(entry, value.getAsJsonArray());
 		}
 		return new ConfigEntry(entry.key(), entry.group(), entry.side(), entry.kind(), entry.elementKind(),
 				entry.defaultValue(), value, entry.bounds(), entry.listSize(), entry.choices(), entry.restart(),

@@ -45,14 +45,18 @@ public final class StandWorldRecordGameTests {
 			checklist.toggle(stand + "#" + first);
 			holders.takeFromDisc(used, stand);
 			holders.putOnDisc(later, stand);
-			JsonArray delta = StandWorldRecords.removals(entry, checklist.value());
-			var result = StandWorldRecords.remove(server, entry.key(), delta);
+			JsonArray delta = StandWorldRecords.edits(entry, checklist.value());
+			var result = StandWorldRecords.edit(server, entry.key(), delta);
 			helper.assertTrue(result.status() == ConfigEditResult.Status.OK && holders.getOnDisc(stand) == 1
 					&& holders.discRecords().contains(stand + "#" + later), "Stale edit lost an addition or revived a used disc");
-			var refreshed = StandWorldRecords.entry(entry.key(), result.changes().getFirst().after().getAsJsonArray());
+			var refreshed = StandWorldRecords.withRows(entry, result.changes().getFirst().after().getAsJsonArray());
+			JsonArray more = new JsonArray();
+			more.add("+" + stand);
+			helper.assertTrue(StandWorldRecords.edit(server, entry.key(), more).status() == ConfigEditResult.Status.INVALID_VALUE
+					&& holders.getOnDisc(stand) == 1, "A list that can only be shortened took a disc nobody has made");
 			var updated = new ConfigChecklist(refreshed);
 			updated.toggle(stand + "#" + later);
-			StandWorldRecords.remove(server, entry.key(), StandWorldRecords.removals(refreshed, updated.value()));
+			StandWorldRecords.edit(server, entry.key(), StandWorldRecords.edits(refreshed, updated.value()));
 			helper.assertTrue(!StandUniquenessApi.isOnExcludedDisc(server, stand) && holders.getOnDisc(stand) == 0,
 					"Removing the last disc did not restore eligibility");
 		}
