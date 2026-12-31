@@ -64,11 +64,11 @@ Pitfalls:
 - `StandEntity`: the body. `StandStats` and `StandTuning`: its numbers and what a server changed about them. `StandSpecials`: the core Stands' own numbers.
 - `StandPowerTransitions`: the way to give, take or swap a Stand. `StandProgression`: what a user has learned with each Stand, kept while they have another.
 - `StandUniqueness`, `StandFamilies`, `PlayerStandRegistry`: never two users of one Stand. A family is "data/<namespace>/stand_families/<name>.json".
-- `CreatureStands`, `CreatureStandRegistry`: the creatures among them, those in unloaded chunks too. Written where a Stand changes (`StandPower.setStandInstance`), at a join, a leaving, a death and a turning. No copies, no likenesses (`StandUniquenessApi.ShowsAnothersStand`), nobody unmet (`AppearedStands`). On a game test server they keep their Stands from nobody, and players may share one (`GameTestStandUsers`): a scene of those rules asks for them with `counted` and `playersCounted`, in a batch of its own.
+- `CreatureStands`, `CreatureStandRegistry`: the creatures among them, those in unloaded chunks too. Written where a Stand changes (`StandPower.setStandInstance`), at a join, a leaving, a death and a turning. Whoever a rewind gives the state of another moment is told of before (`StandUniquenessApi.comesBack`, for add-ons with a rewind of their own) and looked at once all are back (`settleThoseBack`, at the end of the rewind or of the tick). No copies, no likenesses (`StandUniquenessApi.ShowsAnothersStand`), nobody unmet (`AppearedStands`). On a game test server they keep their Stands from nobody, and players may share one (`GameTestStandUsers`): a scene of those rules asks for them with `counted` and `playersCounted`, in a batch of its own.
 - `StandSlots`, `StandSlotScope`: more than one Stand on a creature, never on a player.
 - Moves shared by the melee Stands: `StandEntityPunchAbility`, `StandEntityBarrageAbility`, `StandEntityHeavyPunchAbility`, `StandMeleeReach`.
 
-Saved: "stand_power" and "stand_slots" on the entity; who holds which Stand, offline players too, in "jojo_ripples-stand_registry"; changes to stats and tuning in the data pack "jojoconfig" of the world.
+Saved: "stand_power" and "stand_slots" on the entity; who holds which Stand, offline players too, in "jojo_ripples-stand_registry", creatures in "jojo_ripples-creature_stands"; changes to stats and tuning in the data pack "jojoconfig" of the world.
 
 Pitfalls:
 - A Stand leaves its holder only after its disc is in the world: a refused item entity or a cancelled toss used to lose it.
@@ -154,7 +154,7 @@ Pitfalls:
 - `ItemWatcher.hopper` hears vanilla transfers, NeoForge item handlers and, with Lithium, successful single-item moves between containers that bypass both. A level with its own history can hear those moves through `ItemWatch.HopperLinks`.
 - An add-on that saves a second copy of a stack for display names it with `WorldCopies.nameShownItem` or `nameShownItems` during initialization so a rewind counts the real stack only once.
 - `ReloadProof`, `EntityCopies`: whether a type of another mod comes back whole from its saved data.
-- `KeptStands`, `HeldWrites`: a Stand that exists once comes back once; writes that stand when others rewind.
+- `KeptStands`, `HeldWrites`: a Stand that exists once comes back once, whether a player, a creature or a disc that stays has it by now; writes that stand when others rewind.
 
 Saved: a session lives in memory and ends with the server. What a rewind still owes unloaded chunks and offline players is in "rotp_history_pending" (`PendingStore`); area notes and writes are a file each, with the number of the last write on the chunk ("history_area_seq").
 

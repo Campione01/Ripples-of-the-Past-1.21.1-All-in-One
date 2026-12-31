@@ -24,7 +24,7 @@ final class AreaStands {
 	private final Supplier<Set<UUID>> leaving;
 
 	/**
-	 * @param leaving the players who go back, and every disc that is in or with something that goes back or goes; asked
+	 * @param leaving the players and creatures who go back or go, and every disc that is in or with something that does; asked
 	 *                for once, and only if a disc or a Stand is met that somebody could have by now
 	 */
 	AreaStands(MinecraftServer server, Supplier<Set<UUID>> leaving) {

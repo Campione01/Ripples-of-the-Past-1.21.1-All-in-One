@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
@@ -198,19 +199,24 @@ public final class StandUniqueness {
 	 */
 	@Nullable
 	public static UUID otherHolder(LivingEntity user, ResourceLocation standId, boolean exact) {
+		return otherHolder(user, standId, Set.of(user.getUUID()), exact);
+	}
+
+	/** @param except who does not count, themselves among them */
+	@Nullable
+	static UUID otherHolder(LivingEntity user, ResourceLocation standId, Set<UUID> except, boolean exact) {
 		MinecraftServer server = user.getServer();
-		Set<UUID> self = Set.of(user.getUUID());
 		UUID outside = outsideHolder(server, standId);
-		if (outside != null && !self.contains(outside)) {
+		if (outside != null && !except.contains(outside)) {
 			return outside;
 		}
 		if (user instanceof ServerPlayer ? playersCount() : config().mobsAvoidPlayerStands.get()) {
-			UUID player = otherHolder(server, standId, self, exact);
+			UUID player = otherHolder(server, standId, except, exact);
 			if (player != null) {
 				return player;
 			}
 		}
-		return CreatureStands.count() ? CreatureStands.holder(server, standId, self, exact) : null;
+		return CreatureStands.count() ? CreatureStands.holder(server, standId, except, exact) : null;
 	}
 
 	/** See {@link StandUniquenessApi#registerOutsideHolder}. */
@@ -510,16 +516,21 @@ public final class StandUniqueness {
 	}
 
 	/**
-	 * Whether a disc or a player has this Stand or a form of it, so that nobody else can be given it again.
+	 * Whether a disc, a player or a creature has this Stand or a form of it, so that nobody else can be given it again.
 	 *
-	 * @param leaving discs and players, by id, that do not count: they will have it no more once what the caller is about
-	 *                to do is done
+	 * @param leaving discs, players and creatures, by id, that do not count: they will have it no more once what the caller
+	 *                is about to do is done
 	 */
 	public static boolean isHeldElsewhere(MinecraftServer server, ResourceLocation standId, Set<UUID> leaving) {
 		ResourceLocation identity = StandFamilies.identityOf(standId);
 		return StandHolders.get(server).standsOnDiscs(leaving).stream()
 				.anyMatch(id -> StandFamilies.identityOf(id).equals(identity))
-				|| otherHolder(server, standId, leaving, false) != null;
+				|| otherHolder(server, standId, leaving, false) != null
+				|| CreatureStands.count() && CreatureStands.holder(server, standId, leaving, false) != null;
+	}
+
+	static Set<ResourceLocation> heldBefore(@Nullable Holding holding) {
+		return holding == null ? Set.of() : holding.heldIds(true).collect(Collectors.toSet());
 	}
 
 	/**

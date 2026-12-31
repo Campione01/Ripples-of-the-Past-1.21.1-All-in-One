@@ -24,6 +24,7 @@ import rotp.core.subsystems.history.image.SavedStack;
 import rotp.core.subsystems.history.image.StandProofHistory;
 import rotp.core.subsystems.time.ForeignMotion;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.HolderLookup;
@@ -276,6 +277,7 @@ public final class EntityCopies {
 	 *                       to say so already ({@link StandProofHistory#turnBack}); here it is seen to that none is lost
 	 */
 	public static Restored restore(Entity being, CompoundTag copy, boolean proofItemsStay) {
+		CreatureStands.changesInPlace(being);
 		return StandLinks.keepingOut(being, () -> takeBack(being, copy.copy(), proofItemsStay));
 	}
 

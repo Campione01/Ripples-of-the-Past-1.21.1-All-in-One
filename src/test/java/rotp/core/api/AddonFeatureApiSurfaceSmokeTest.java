@@ -200,6 +200,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(uniqueness, "filterForPlayer", serverPlayer, java.util.List.class, java.util.function.Function.class);
 		requirePublic(uniqueness, "canGain", "net.minecraft.world.entity.LivingEntity", standId);
 		requirePublic(uniqueness, "registerOutsideHolder", standId, java.util.function.Function.class);
+		requirePublic(uniqueness, "comesBack", "net.minecraft.world.entity.LivingEntity");
 		requirePublic(uniqueness, "canMobGain", server, standId, source);
 		requirePublic(uniqueness, "fixedStandMobPolicy");
 		requirePublic(uniqueness, "filterForMob", server, java.util.List.class, java.util.function.Function.class, source);
