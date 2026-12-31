@@ -381,6 +381,19 @@
           ]
         },
         {
+          "branch": "iris-eye-position",
+          "kind": "mixin",
+          "class": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms",
+          "method": "getEyePosition",
+          "desc": "()Lorg/joml/Vector3d;",
+          "anchors": [
+            {"type": "INVOKE", "owner": "net/minecraft/world/entity/Entity", "name": "getEyePosition", "desc": "(F)Lnet/minecraft/world/phys/Vec3;"}
+          ],
+          "members": [
+            {"kind": "method", "owner": "net/irisshaders/iris/uniforms/IrisExclusiveUniforms", "name": "getEyePosition", "desc": "()Lorg/joml/Vector3d;", "access": ["static"]}
+          ]
+        },
+        {
           "branch": "cosmos-iris-composite",
           "kind": "mixin",
           "class": "net/irisshaders/iris/pipeline/IrisRenderingPipeline",

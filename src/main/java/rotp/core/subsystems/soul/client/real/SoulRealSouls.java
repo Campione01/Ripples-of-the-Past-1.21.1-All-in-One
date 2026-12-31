@@ -162,7 +162,7 @@ final class SoulRealSouls {
 		if (entity == null) {
 			return minecraft.gameRenderer.getMainCamera().getPosition();
 		}
-		return entity.getEyePosition(timer.getGameTimeDeltaPartialTick(true));
+		return entity.getEyePosition(ClientUtil.partialTick(timer, entity));
 	}
 
 	/**
