@@ -34,6 +34,7 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.loading.LoadingModList;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
+import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.VanillaKeybinds;
@@ -54,6 +55,7 @@ import rotp.core.powersystem.ability.controls.ControlSchemeSettings.KeyActiveTyp
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 
@@ -210,6 +212,7 @@ public final class StandAwayMouseButtonsSmokeTest {
 		requireClicks(input, false, false, "with the Stand away and no bar open");
 		input.setStandHud(NoSummonStandType.standHudAfterModeKey(none, false));
 		requireClicks(input, false, false, "with the Stand away and its bar open, but not in the arms' mode");
+		verifyRowsOfTheStand(input, power, mode, none);
 		input.setStandHud(mode);
 		require(input.standArmsTakeMouseButtons() && input.standTakesMouseButtons(), "the HUD shows no mouse rows in the arms' mode");
 		requireClicks(input, true, false, "in the arms' mode");
@@ -290,6 +293,28 @@ public final class StandAwayMouseButtonsSmokeTest {
 		require(!input.standTakesMouseButtons(), "the HUD shows mouse rows for a Stand whose arms can do nothing");
 		requireClicks(input, false, false, "in the bar of a Stand whose arms can do nothing");
 		input.setStandHud(none);
+	}
+
+	/** Agy, R778 #877: a row of what the Stand uses up stands through the arms' mode, between its blows as in them. */
+	private static void verifyRowsOfTheStand(InputHandler input, FixturePower power, NoSummonStandType.StandHud mode,
+			NoSummonStandType.StandHud none) throws ReflectiveOperationException {
+		FixtureStandEntity stand = allocate(FixtureStandEntity.class);
+		for (boolean armsMode : new boolean[] { false, true }) {
+			input.setStandHud(armsMode ? mode : none);
+			for (boolean armOut : new boolean[] { false, true }) {
+				power.stand = ClientGlobals.playerStandEntity = armOut ? stand : null;
+				power.summoned = armOut;
+				require(ClientGlobals.isStandRowShown(power.summoned) == armsMode,
+						"the Stand's rows " + (armsMode ? "are gone in the arms' mode " : "stand outside the arms' mode ")
+								+ (armOut ? "with an arm of it out" : "with no arm out"));
+			}
+		}
+		input.setStandHud(none);
+		stand.whole = true;
+		require(ClientGlobals.isStandRowShown(true), "the Stand's rows are gone with the whole Stand out");
+		require(!ClientGlobals.isStandRowShown(false), "a row shows that has its Stand not out");
+		power.stand = ClientGlobals.playerStandEntity = null;
+		power.summoned = false;
 	}
 
 	private static void bind(ClientControlScheme.MoveGroup group, ClientKey key, InputMethod method, FixtureMove move) {
@@ -451,6 +476,7 @@ public final class StandAwayMouseButtonsSmokeTest {
 		private StandType type;
 		private Moveset moveset;
 		private boolean summoned;
+		private StandEntity stand;
 
 		private FixturePower() {
 			super(null);
@@ -477,6 +503,11 @@ public final class StandAwayMouseButtonsSmokeTest {
 		}
 
 		@Override
+		public StandEntity getSummonedStandEntity() {
+			return stand;
+		}
+
+		@Override
 		public Moveset getMoveset() {
 			return moveset;
 		}
@@ -484,6 +515,25 @@ public final class StandAwayMouseButtonsSmokeTest {
 		@Override
 		public LivingEntity getUser() {
 			return Minecraft.getInstance().player;
+		}
+	}
+
+	/** The arms of the arms' mode, or the whole of the Stand. */
+	private static final class FixtureStandEntity extends StandEntity {
+		private boolean whole;
+
+		private FixtureStandEntity() {
+			super(null, null);
+		}
+
+		@Override
+		public boolean isArmsOnlyMode() {
+			return !whole;
+		}
+
+		@Override
+		public boolean isArmsOfMode() {
+			return !whole;
 		}
 	}
 
