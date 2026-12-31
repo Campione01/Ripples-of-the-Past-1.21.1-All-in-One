@@ -6,6 +6,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import rotp.core.api.client.render.ScopedHumanoidArmorVisibility;
+import rotp.core.impl.powers.hamon.sunburst.client.WornCracks;
 import rotp.core.item.StoneMaskItem;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -72,6 +73,7 @@ public abstract class HumanoidArmorLayerAddonVisibilityMixin {
 			float netHeadYaw,
 			float headPitch,
 			CallbackInfo ci) {
+		WornCracks.onArmour(entity, slot, armorModel, poseStack, buffer, packedLight);
 		ScopedHumanoidArmorVisibility.restoreAfterArmorPiece(armorModel);
 	}
 

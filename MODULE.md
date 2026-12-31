@@ -108,10 +108,12 @@ Pitfalls:
 - `HamonPowerType`, `HamonData`: the power, and energy, breathing, strength, control, technique and training of one user.
 - `ModHamonSkills`, `HamonSkill`, `HamonTechnique`: skills and the characters' techniques. `HamonUtil`: teachers, charged projectiles and items, what counts as living.
 - `HamonMasterEntity`: the teacher in the temple. `HamonStatsScreen`, `HamonWindow`: the window.
+- "sunburst": what a zombie's, vampire's or Pillar Man's own Hamon does to them. `SunburstBody`: whom it burns and what it costs, by share of the maximum health. `SunburstState`: how far the body is burnt open, and its burst. `UndeadHamonBurn` ("api/hamon") says that Hamon was used: `HamonActionRuntimeAbility` calls it for every technique that is registered with a price, `HamonData.tickHamonBreath` for the breath; a technique, item or add-on that pays in another way calls it itself.
 
-Saved: in "player_power", below "powersData", under the id of the power; charges of beings and projectiles in "hamon_charge" and "projectile_hamon_charge".
+Saved: in "player_power", below "powersData", under the id of the power; charges of beings and projectiles in "hamon_charge" and "projectile_hamon_charge". "sunburst" is not saved.
 
 Pitfalls:
+- The burn of an undead user's own Hamon lowers the health without `hurt`: no damage event, no tint. Only the end of the burst is damage, of the type "hamon_sunburst".
 - Training goes by days. It asks `DailyClock`, not the day time: accelerated time crosses many days, and all of them count as one at most.
 
 ## Vampires, zombies and Pillar Men ("impl/powers/vampirism", "zombie", "pillarman")
@@ -179,6 +181,7 @@ Pitfalls:
 ## Creatures, steering and souls ("subsystems", "api/creature", "api/control", "api/soul")
 - `CreatureBonds`: whose creature it is and whom it leaves alone. `CreatureOrders`, `CommanderProfile`, `CoreOrders`: orders. `FollowerMenu`, `FollowerSettings`, `CreatureBackpack`: the follower's panel.
 - `CreatureTurning`: a creature that turns into another kind hands its Stand over, by `Mob.convertTo` or by the event of those that make the new body by hand. `CreatureTurnedEvent` ("api/creature") comes once after it, also where a mod posts no event of the game's: whatever an add-on keeps by a creature's UUID follows there. A `MutationVeto` for `StandPowerTransitions.TURNING_SOURCE` says no for a body.
+- `AppearedStands` ("api/stand"): this world's list of the Stands that have appeared by nature, and the Stands of creatures nobody has met yet. The core only keeps it and shows it on the settings screen (`StandWorldRecords`); what is done about a Stand on it says the rule that asks. The list is saved with the world, the unmet creatures are not: whoever keeps them says so again as each one is loaded.
 - `MobControl`: one controller at a time for target, movement and look of a mob.
 - `PlayerSteering`, `SteeredPlayer`, `SteeredMob`: another mind in a body. `PlayerVessels`, `PlayerForms`: a player bound to another body, or looking like one.
 - `PlayerDataCarryOver`: keys in a player's persistent data that go over to the new player the game makes without a death (leaving the End for the first time). Each module names its own; an entity's UUID or a speed kept to be put back does not belong there.
@@ -212,7 +215,7 @@ Pitfalls:
 - `ClientSetup`: the start on the client. `ClientProxy`: the player, camera and screens for code that runs on both sides. `ClientGlobals`, `ClientPowerCache`: what the local player sees, hears and can use. For a move ask it by the `AbilityId`: with several powers held that is the move's own power, by the `PowerClass` alone it is the chosen one.
 - `PowerHud`, `PowerHudControlsElement`, `AbilitySelectionWheel`: bars, skill bar, wheel. The big energy bar is the chosen power's; the others held have small ones under it (`HeldEnergyRow`) while not at rest or just changed. A power with a bar of its own shows it only while chosen and gives its small one with `AbilityHud.addHeldEnergy`. An add-on's row of slots (`SkillBarExtraRow`) stands under the bar and in an arc of the wheel, or, joined, as the next slots of the Stand's bar and ring.
 - `BarSelectionWheel`: the same wheel with the bars themselves in it (the Stand's, that of each other power held, none), open while `BarWheelKey` is held. `SkillBarChoices` says which there are (rules: `BarWheelRules`) and shows the one chosen, making its power the chosen one (`PlayerPower.choosePower`); it never calls the Stand nor takes it back. `SkillBarHiding`: the chosen bar not drawn; only the drawing may ask it.
-- The arms' mode (the summon key with the variation key): `NoSummonStandType.StandHud` keeps it, `StandAwayMouseButtons` says when the arms take a click, `StandEntityAbility.armsForm` which move they can do, `ArmsModeMotion` how they come and go, `UsableInHand` which right clicks stay the player's. The server keeps no mode: each press says "by arms".
+- The arms' mode (the summon key with the variation key): `NoSummonStandType.StandHud` keeps it, `StandAwayMouseButtons` says when the arms take a click, `StandEntityAbility.armsForm` which move they can do, `ArmsModeMotion` how they come and go, `ArmsModePlace` where their joints are drawn (at the user's shoulders), `ArmsModePose` where they stay after a move, `GuardInView` how a guard shows in first person, `UsableInHand` which right clicks stay the player's. The server keeps no mode: each press says "by arms".
 - A skill of the bar with the Stand away: `StandEntityAbility` summons for its own actions, `StandCalledByPress` asks again with the Stand there where the skill's conditions refuse it for want of one. No mouse button calls a Stand.
 - `HudLayout`, `HudSpec`, `CoreHudSpecs`: where each HUD part stands. `HudFrame` is all the packing may read. An entity in a HUD layer is drawn through `HudEntityDepth`, or its armour sinks behind its body.
 - `UiLook`, `ClassicLook`: the two looks. `JojoMenuTabs`: the pages of the menu.

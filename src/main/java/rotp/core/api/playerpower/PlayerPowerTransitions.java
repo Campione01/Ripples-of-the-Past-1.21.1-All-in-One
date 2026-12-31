@@ -137,6 +137,18 @@ public final class PlayerPowerTransitions {
 				: Optional.empty();
 	}
 
+	/**
+	 * What a saved PlayerPower held, for whoever gives single powers back out of an earlier save: each with its data, the
+	 * main one first, the others in the order they were got. The type of a temporary conversion and types whose mod is not
+	 * installed are left out. Saves from before several could be held are read as the one they name.
+	 *
+	 * @param saved what {@link PlayerPower#serializeNBT} wrote; stays as it is
+	 * @return never null, empty for a save without a power
+	 */
+	public static List<Snapshot> savedPowers(CompoundTag saved) {
+		return PlayerPower.savedPowers(Objects.requireNonNull(saved, "saved"));
+	}
+
 	/** A detached, persistable copy of one slot, including a slot without a power. */
 	public record SlotSnapshot(Optional<Snapshot> power) {
 		public SlotSnapshot {

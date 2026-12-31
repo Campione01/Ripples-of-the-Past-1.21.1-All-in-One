@@ -1,5 +1,8 @@
 package rotp.core.item;
 
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
+import rotp.core.api.hamon.UndeadHamonBurn.Weight;
 import rotp.core.customobjects.entity_projectile.ClackersEntity;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -110,6 +113,7 @@ public class ClackersItem extends Item {
 					tracker.setAtEntity(projectileStack, clackers.getId(), level, KnownItemState.ENTITY_IS_ITEM, null);
 				}
 				level.addFreshEntity(clackers);
+				UndeadHamonBurn.move(entity, Weight.LIGHT, Limb.of(entity.getUsedItemHand()));
 			}
 		}
 		if (power > 0.5F && !(entity instanceof Player player && player.getAbilities().instabuild)) {
@@ -137,6 +141,7 @@ public class ClackersItem extends Item {
 				HamonAbilityHelpers.hamonHurt(target, user, 0.15F);
 				target.invulnerableTime = 0;
 				hamon.hamonPointsFromAction(HamonData.HamonStat.STRENGTH, 200.0F);
+				UndeadHamonBurn.carriedBy(user, Limb.MAIN_ARM);
 				return true;
 			}
 			return user.level().isClientSide();

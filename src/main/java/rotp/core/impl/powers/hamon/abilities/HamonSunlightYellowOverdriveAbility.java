@@ -8,6 +8,8 @@ import java.util.function.Function;
 import javax.annotation.Nullable;
 
 import rotp.core.api.hamon.HamonBlockContactEvent;
+import rotp.core.api.hamon.UndeadHamonBurn;
+import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.entityanim.PreFrameEntityAnimCalc.LivingAnimState;
 import rotp.core.client.sound.ClientsideSoundsHelper;
@@ -120,6 +122,11 @@ public class HamonSunlightYellowOverdriveAbility extends HamonActionRuntimeAbili
 
 	protected InteractionHand getSwingHand() {
 		return InteractionHand.MAIN_HAND;
+	}
+
+	@Override
+	protected Limb usedLimb() {
+		return Limb.of(getSwingHand());
 	}
 
 	protected int getMinChargeTicks() {
@@ -287,6 +294,7 @@ public class HamonSunlightYellowOverdriveAbility extends HamonActionRuntimeAbili
 			}
 			else if (tick == 4 && !level().isClientSide()) {
 				performPunch(user);
+				UndeadHamonBurn.chargedMove(user, energySpentRatio, ability.usedLimb());
 			}
 			else if (tick >= ability.getStopTick()) {
 				forceStop();

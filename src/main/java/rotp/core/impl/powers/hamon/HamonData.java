@@ -22,6 +22,7 @@ import rotp.core.subsystems.entity_puppetcontrol.StandManualInput;
 import rotp.core.api.hamon.HamonEfficiencyFactors;
 import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.hamon.HamonForms;
+import rotp.core.api.hamon.UndeadHamonBurn;
 import rotp.core.api.time.DailyClock;
 import rotp.core.JojoModConfig;
 import rotp.core.client.ClientProxy;
@@ -792,6 +793,7 @@ public class HamonData extends PlayerPowerData {
 				PowerHud.resetHamonRedHighlight();
 			}
 		}
+		UndeadHamonBurn.breathe(user);
 		updateNoEnergyDecayTicks(user);
 		float energyAdded = getMaxBreathStability() / getFullEnergyTicks();
 		addEnergy(energyAdded);

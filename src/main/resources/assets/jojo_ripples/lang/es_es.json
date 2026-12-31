@@ -2697,6 +2697,7 @@
   "jojo.config.excludeDiscStands": "Omitir Stands en discos",
   "jojo.config.discRecords": "Discos Stand de este mundo",
   "jojo.config.discRecords.tooltip": "Desmarca un disco para quitar su registro.",
+  "jojo.config.appearedStands": "Stands salvajes que ya han aparecido",
   "jojo.config.skipStandProgression": "Saltar progresión de Stand",
   "jojo.config.skipStandProgression.tooltip": "Si todas las habilidades se desbloquean o no después de obtener un Stand en Supervivencia.",
   "jojo.config.resolveLvlPoints": "Puntos de Nivel de Resolución",

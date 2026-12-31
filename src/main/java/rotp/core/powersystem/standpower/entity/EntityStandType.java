@@ -392,6 +392,20 @@ public class EntityStandType extends StandType {
 		return summonAllowed(user, standPower, beforeTheSummon, addToWorld);
 	}
 
+	/**
+	 * A body for a question alone (StandPower#askAsIfOut), at its user's place and never in the world: no summon, so none of
+	 * what a summon does, pays or tells. Server side.
+	 */
+	StandEntity bodyToAsk(LivingEntity user) {
+		StandEntity standEntity = entityType.value.create(user.level());
+		EntitySimulations.madeFor(standEntity, user);
+		standEntity.withStandType(this);
+		standEntity.refreshDimensions();
+		standEntity.copyPosition(user);
+		standEntity.copyStandUserRotation(user);
+		return standEntity;
+	}
+
 	private boolean summonAllowed(LivingEntity user, StandPower standPower, Consumer<StandEntity> beforeTheSummon, boolean addToWorld) {
 //		if (!withoutNameVoiceLine && !user.isShiftKeyDown()) {
 //			SoundEvent shout = summonShoutSupplier.get();

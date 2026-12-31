@@ -605,7 +605,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	 */
 	@Override
 	protected float tickHeadTurn(float yRot, float animStep) {
-		if (getCurStandAction() != null || isInSummonPose()) {
+		// the arms of the arms' mode rest at their user's shoulders, not in a body that turns after them
+		if (getCurStandAction() != null || isInSummonPose() || isArmsOfMode()) {
 			yBodyRot = getYRot();
 			return animStep;
 		}
@@ -1682,9 +1683,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	}
 	
 	private void resetIdleOffsetForArmsOnlyMode() {
-		if (offsetFromUser != null && offsetFromUser.standAbility == null) {
+		if (offsetFromUser == null) {
+			return;
+		}
+		if (offsetFromUser.standAbility == null) {
 			offsetFromUser.resetToIdle();
 		}
+		offsetFromUser.startWithoutGlideIfArmsJustCame();
 	}
 
 	public boolean wasSummonedAsArms() {
@@ -2477,6 +2482,13 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	public double getPrecision() {
 		double precision = getAttributeValue(ModEntityAttributes.STAND_PRECISION);
 		return precision * getStandEfficiency();
+	}
+
+	/** What a barrage's afterimages spread by: the arms of the arms' mode as little as the whole Stand's, to stay at the crosshair. */
+	public double getAfterimagePrecision() {
+		AttributeInstance precision = getAttribute(ModEntityAttributes.STAND_PRECISION);
+		return isArmsOfMode() && precision != null
+				? AttributeUtil.calcValueWithoutModifiers(precision, PRECISION_ARMS_ONLY.id()) * getStandEfficiency() : getPrecision();
 	}
 
 	/** The spread of this Stand's shot of the given base spread ({@link StandStatFormulas#standShotInaccuracy}). */

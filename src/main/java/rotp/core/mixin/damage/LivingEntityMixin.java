@@ -17,6 +17,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import rotp.core.customobjects.DamageSourceModified;
+import rotp.core.impl.powers.hamon.sunburst.SunburstState;
 import rotp.core.init.ModDamageTypes;
 import rotp.core.powersystem.standpower.entity.NoKnockbackOnBlocking;
 import rotp.core.powersystem.standpower.entity.StandEntity;
@@ -67,7 +68,21 @@ public abstract class LivingEntityMixin extends Entity {
 		}
 		return original.call(entity, source);
 	}
-	
+
+	// the server's death cry and the one each client makes itself: a body its own Hamon has burst is not there to cry
+	@WrapOperation(method = { "hurt", "handleEntityEvent" }, at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/LivingEntity;getDeathSound()Lnet/minecraft/sounds/SoundEvent;"))
+	private SoundEvent jojo_ripples$silenceBurstBody(LivingEntity entity, Operation<SoundEvent> original) {
+		return SunburstState.hasBurst(entity) ? null : original.call(entity);
+	}
+
+	@WrapOperation(method = "handleDamageEvent", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/LivingEntity;getHurtSound(Lnet/minecraft/world/damagesource/DamageSource;)"
+					+ "Lnet/minecraft/sounds/SoundEvent;"))
+	private SoundEvent jojo_ripples$silenceBurstBodyOnDamage(LivingEntity entity, DamageSource source, Operation<SoundEvent> original) {
+		return SunburstState.hasBurst(entity) ? null : original.call(entity, source);
+	}
+
 
 	@Shadow protected LivingEntity lastHurtByMob;
 	// Vanilla would clamp the old health to the new maximum before the post-tick ratio calculation.

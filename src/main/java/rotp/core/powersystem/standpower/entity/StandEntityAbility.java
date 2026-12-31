@@ -199,9 +199,10 @@ public class StandEntityAbility extends EntityActionAbility {
 			standEntity.markArmsOfMode();
 		}
 		AutoSummonMode mode = armsForm != null ? armsForm : getAutoSummonMode(power, user);
-		// one that only for now needs no Stand (getAutoSummonMode of a time stop from Resolve 3 on) leaves the arms as they are
-		if (mode == AutoSummonMode.DISABLED && autoSummonMode == AutoSummonMode.DISABLED && standEntity.isArmsOfMode()
-				&& isCalledByItsKey(user)) {
+		// One that its user can do without the Stand (Green Day's arm shot, Yellow Temperance's guard), or that only for now
+		// needs none (getAutoSummonMode of a time stop from Resolve 3 on), leaves the arms as they are.
+		if (mode == AutoSummonMode.DISABLED && autoSummonMode == AutoSummonMode.DISABLED && !performsInUsersStandPowerSlot()
+				&& standEntity.isArmsOfMode() && isCalledByItsKey(user)) {
 			mode = AutoSummonMode.FULL;
 		}
 		switch (mode) {

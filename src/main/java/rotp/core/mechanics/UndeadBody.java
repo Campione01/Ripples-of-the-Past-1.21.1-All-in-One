@@ -43,6 +43,16 @@ public enum UndeadBody {
 				? hardiest : null;
 	}
 
+	/** Whether one of these bodies comes with this power. */
+	public static boolean comesWith(@Nullable PlayerPowerType<?> power) {
+		for (UndeadBody body : values()) {
+			if (body.power.get() == power) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** 1.16 held the hunger bar of these at 17. A power that makes the body proof looks after its hunger itself. Server. */
 	public static void keepFed(LivingEntity user) {
 		if (user instanceof Player player && of(player) != null) {

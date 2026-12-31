@@ -291,6 +291,17 @@ public class ModDamageTypes {
 			DamageTypeTags.BYPASSES_INVULNERABILITY,
 			DamageTypeTags.NO_KNOCKBACK);
 
+	// The death of an undead body burst by its own Hamon (SunburstState). A totem and Creative still save from it.
+	public static final ResourceKey<DamageType> HAMON_SUNBURST = DAMAGE_TYPES.withTags(JojoMod.resLoc("hamon_sunburst"),
+			DamageTypeTags.BYPASSES_ARMOR,
+			DamageTypeTags.BYPASSES_WOLF_ARMOR,
+			DamageTypeTags.BYPASSES_SHIELD,
+			DamageTypeTags.BYPASSES_COOLDOWN,
+			DamageTypeTags.BYPASSES_EFFECTS,
+			DamageTypeTags.BYPASSES_ENCHANTMENTS,
+			DamageTypeTags.BYPASSES_RESISTANCE,
+			DamageTypeTags.NO_KNOCKBACK);
+
 	static {
 		DAMAGE_TYPES.include(ElementTags.damage(Element.FIRE), DamageTypeTags.IS_FIRE);
 		DAMAGE_TYPES.include(ElementTags.damage(Element.COLD), DamageTypeTags.IS_FREEZING);

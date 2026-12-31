@@ -2284,6 +2284,7 @@
   "jojo.config.excludeDiscStands": "排除光碟中的替身",
   "jojo.config.discRecords": "本世界的替身光碟",
   "jojo.config.discRecords.tooltip": "取消勾选可移除光碟记录。",
+  "jojo.config.appearedStands": "已出现的野生替身",
   "jojo.config.hamonTempleSpawn": "波纹寺庙生成",
   "jojo.config.hamonTempleSpawn.tooltip": "波纹寺庙是否在新加载的区块中生成。",
   "jojo.config.hamonTempleSpacingChunks": "波纹寺庙间距（区块）",

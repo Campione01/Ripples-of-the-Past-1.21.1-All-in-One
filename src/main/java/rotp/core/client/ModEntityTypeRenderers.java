@@ -73,6 +73,7 @@ import rotp.core.impl.powers.hamon.client.SendoHamonOverdriveRenderer;
 import rotp.core.impl.powers.hamon.client.SnakeMufflerRenderer;
 import rotp.core.impl.powers.hamon.client.TornadoOverdriveEffectLayer;
 import rotp.core.impl.powers.hamon.client.TurquoiseBlueOverdriveRenderer;
+import rotp.core.impl.powers.hamon.sunburst.client.SunburstLayer;
 import rotp.core.impl.powers.pillarman.client.PillarmanBodyPartRenderer;
 import rotp.core.impl.powers.pillarman.client.PillarmanBladesLayer;
 import rotp.core.impl.powers.pillarman.client.PillarmanBladesModel;
@@ -275,7 +276,10 @@ public class ModEntityTypeRenderers {
 			castToLiving(renderer).ifPresent(livingRenderer -> {
 				addLivingLayers(livingRenderer);
 				castToHumanoid(renderer).ifPresentOrElse(
-						ModEntityTypeRenderers::addHumanoidLayers,
+						humanoidRenderer -> {
+							addHumanoidLayers(humanoidRenderer);
+							addSunburstLayer(humanoidRenderer);
+						},
 						() -> addNonHumanoidLivingLayers(livingRenderer));
 				// 1.16 ClientSetup: stuck arrows and knives on every non-player mob
 				livingRenderer.addLayer(new MobStuckArrowLayer<>(livingRenderer));
@@ -294,6 +298,7 @@ public class ModEntityTypeRenderers {
 					addHumanoidLayers(humanoidRenderer);
 					addPlayerLayers(humanoidRenderer);
 					addGlovesLayer(humanoidRenderer, slim);
+					addSunburstLayer(humanoidRenderer);
 				});
 			});
 		}
@@ -327,6 +332,11 @@ public class ModEntityTypeRenderers {
 	private static <T extends LivingEntity, M extends HumanoidModel<T>> void addGlovesLayer(
 			LivingEntityRenderer<T, M> renderer, boolean slim) {
 		renderer.addLayer(new GlovesLayer<>(renderer, slim));
+	}
+
+	/** The last one: the cracks lie over whatever else lies on the skin. */
+	private static <T extends LivingEntity, M extends HumanoidModel<T>> void addSunburstLayer(LivingEntityRenderer<T, M> renderer) {
+		renderer.addLayer(new SunburstLayer<>(renderer));
 	}
 
 	private static <T extends LivingEntity, M extends EntityModel<T>> void addNonHumanoidLivingLayers(LivingEntityRenderer<T, M> renderer) {

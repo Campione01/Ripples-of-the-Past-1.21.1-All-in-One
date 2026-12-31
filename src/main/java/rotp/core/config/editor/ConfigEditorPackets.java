@@ -194,7 +194,7 @@ public final class ConfigEditorPackets {
 			return;
 		}
 		if (StandWorldRecords.isRecordList(request.key())) {
-			ConfigEditResult edit = StandWorldRecords.remove(server, request.key(), request.value());
+			ConfigEditResult edit = StandWorldRecords.edit(server, request.key(), request.value());
 			context.reply(new Reply(request.id(), request.operation(), true, edit, List.of()));
 			return;
 		}
