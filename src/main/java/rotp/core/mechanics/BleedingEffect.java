@@ -333,11 +333,6 @@ public class BleedingEffect extends StatusEffectModified implements StatusEffect
 			if (curVampirism.map(VampirismData::isVampireAtFullPower).orElse(false)) {
 				return false;
 			}
-			// 1.16 givePower: only a user with no power, or whose power type is replaceable with Vampirism
-			// (Hamon), becomes a vampire; a Zombie or an add-on power that refuses keeps its power.
-			if (curVampirism.isEmpty() && !playerPower.canGetPower(ModPlayerPowers.VAMPIRISM.get())) {
-				return false;
-			}
 			playerPower.setPowerType(ModPlayerPowers.VAMPIRISM.get());
 			VampirismState.get(player).blood().replenish(VampirismState.get(player).blood().max());
 			playerPower.getCurTypeData(ModPlayerPowers.VAMPIRISM).ifPresent(vampirism -> {

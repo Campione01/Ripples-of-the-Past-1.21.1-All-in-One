@@ -176,6 +176,31 @@ float alongRays(out ivec2 nearest) {
     return best;
 }
 
+// The body's depth where the outline is nearest. The nearest pixel's own jumps from one step of a slanting outline to the
+// next: where the outline runs away from the eye along the ground, as a foot's does, each jump was a stripe in what the
+// ground hides. So it goes on from there toward the pixels that are nearest a little to both sides.
+float outlineDepth(ivec2 nearest, float nearestDepth) {
+    vec2 texelsPerPixel = vec2(textureSize(uNearestTex, 0)) / uMaskSize;
+    vec2 outward = vUv * uMaskSize - (vec2(nearest) + 0.5);
+    float away = max(length(outward), 0.5);
+    // The steps that are seen from farther away are longer.
+    vec2 sideways = vec2(-outward.y, outward.x) / away * (4.0 + 2.0 * sqrt(away)) * texelsPerPixel;
+    float depth = nearestDepth;
+    for (int side = -1; side <= 1; side += 2) {
+        ivec2 texel = clamp(ivec2(gl_FragCoord.xy + float(side) * sideways), ivec2(0), textureSize(uNearestTex, 0) - 1);
+        ivec2 beside = ivec2(floor(texelFetch(uNearestTex, texel, 0).rg * 65535.0 + 0.5)) - 1;
+        if (beside.x < 0 || any(greaterThanEqual(beside, ivec2(uMaskSize)))) {
+            continue;
+        }
+        float besideDepth = texelFetch(uEntityDepthTex, beside, 0).r;
+        if (besideDepth < VALID_DEPTH_MAX) {
+            vec2 way = vec2(beside - nearest);
+            depth += clamp(dot(outward, way) / max(dot(way, way), 1.0), 0.0, 1.0) * (besideDepth - nearestDepth);
+        }
+    }
+    return depth;
+}
+
 void main() {
     float chaos = clamp(uChaos, 0.0, 1.0);
     vec2 p = vUv * 2.0 - 1.0;
@@ -465,10 +490,11 @@ void main() {
         mix(uMaskUvMin, uMaskUvMax, vUv)
     );
     if (nearestEntityDepth < VALID_DEPTH_MAX) {
+        float bodyDepth = uRaysReach > 0.0 ? nearestEntityDepth : outlineDepth(nearest, nearestEntityDepth);
         alpha *= 1.0 - smoothstep(
             0.0,
             HIDDEN_FROM_BLOCKS,
-            blocksAway(nearestEntityDepth) - blocksAway(sceneDepth)
+            blocksAway(bodyDepth) - blocksAway(sceneDepth)
         );
     }
     if (alpha <= 0.001) {

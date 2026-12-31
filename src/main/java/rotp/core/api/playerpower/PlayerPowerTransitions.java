@@ -24,11 +24,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * Reversible exchanges and temporary conversions of the non-Stand power slot.
+ * Reversible exchanges and temporary conversions of the powers an entity has beside its Stand.
  *
- * <p>Temporary conversions keep the previous type's data attached, so its retained cooldowns can advance.
- * A reversible exchange hands the previous type's native data to the caller for storage. The caller owns
- * the archive and is responsible for checking that it belongs to the target before reinstalling it.</p>
+ * <p>An entity holds any number of them. A temporary conversion adds one for a while and leaves the others at work.
+ * A reversible exchange concerns one held type and leaves the others as they are: it hands that type's native data to the
+ * caller for storage. The caller owns the archive and is responsible for checking that it belongs to the target before
+ * reinstalling it.</p>
  */
 public final class PlayerPowerTransitions {
 	private static final String TYPE_KEY = "PowerType";
@@ -86,19 +87,22 @@ public final class PlayerPowerTransitions {
 	}
 
 	/**
-	 * Copies the current slot on the server thread. An empty slot is a successful snapshot.
-	 * The outer optional is empty when a temporary conversion is active or the snapshot fails.
+	 * Copies the main power on the server thread, or the one a view speaks for ({@link PlayerPower#heldPower}). Holding
+	 * none is a successful snapshot. The outer optional is empty when a temporary conversion is active or the snapshot fails.
 	 */
 	public static Optional<SlotSnapshot> snapshotCurrent(PlayerPower power) {
 		return Objects.requireNonNull(power, "power").snapshotReversibleSlot();
 	}
 
 	/**
-	 * Exchanges the current slot for the registered type's starting data, or for an empty slot when
-	 * {@code newType} is null. A successful exchange returns the displaced slot, including an empty slot.
-	 * {@code expectedCurrent} is the current type's registry ID, with null matching an empty slot.
-	 * A stale expectation, the same type, an active temporary conversion or a failed exchange returns
-	 * an empty optional. Call on the server thread.
+	 * Exchanges one held type for the registered type's starting data, or only takes it out when {@code newType} is null.
+	 * {@code expectedCurrent} is the registry ID of the held type that goes out, whether or not it is the main one; with
+	 * null nothing goes out and the new type comes beside the others. A successful exchange returns what went out, an empty
+	 * slot for nothing. The main power stays the main one unless it goes out itself or nothing does.
+	 * A type that is not held to go out, one that is held already to come in, an active temporary conversion or a failed
+	 * exchange returns an empty optional. Call on the server thread.
+	 * From the callbacks PlayerPowerData#onReversiblePowerAttached and #onReversiblePowerDetached a power may give and take
+	 * others with PlayerPower#givePower and #takePower; a failed exchange puts all of them back.
 	 *
 	 * <p>This is a server-side mutation primitive. Ability callers must check their targeting rules,
 	 * PvP and region permissions, and use {@link PowerEffectImmunity#test} for previews and
@@ -113,7 +117,7 @@ public final class PlayerPowerTransitions {
 	}
 
 	/**
-	 * Exchanges the current slot for a caller-owned archive. Admission follows {@link #exchangeFresh},
+	 * Exchanges one held type for a caller-owned archive. Admission follows {@link #exchangeFresh},
 	 * except that a same-type archive may replace the current training with the saved training.
 	 * Both exchanges rebuild passive effects without running power acquisition.
 	 */
@@ -172,8 +176,11 @@ public final class PlayerPowerTransitions {
 	}
 
 	/**
-	 * Starts a temporary conversion while retaining the original data. Narrow passive-state suspension hooks
-	 * bridge differences between 1.16.5 and 1.21.1, and retained built-in cooldowns continue to advance.
+	 * Starts a temporary conversion: the type comes beside the held ones and is the main one until {@link #restore} or
+	 * {@link #restoreAfterDeath} takes it away. Nothing else changes. Empty, with nothing done, on a client, for an entity
+	 * without a power, for a type it holds already and while another conversion lasts.
+	 *
+	 * @return the main power of the moment the conversion began, for {@link #restoreAfterDeath}
 	 */
 	public static Optional<Snapshot> forceTemporary(
 			PlayerPower power,
@@ -200,6 +207,13 @@ public final class PlayerPowerTransitions {
 				: Optional.empty();
 	}
 
+	/**
+	 * Ends a conversion as the entity gets its new body: that one holds all the old one held but the temporary type, each as
+	 * it was at the death, whatever the settings for keeping powers say. With the same entity for both it is {@link #restore}.
+	 * False, with nothing changed, on a client and where no conversion is going on.
+	 *
+	 * @param snapshot what {@link #forceTemporary} returned
+	 */
 	public static boolean restoreAfterDeath(
 			PlayerPower target,
 			PlayerPower temporarySource,
@@ -218,7 +232,7 @@ public final class PlayerPowerTransitions {
 			return false;
 		}
 		PlayerPowerType<?> temporaryType =
-				temporarySource.getPowerType();
+				temporarySource.getTemporaryType();
 		CompoundTag retainedDataNbt = snapshot.powerDataNbt();
 		try {
 			retainedDataNbt = temporarySource
@@ -239,9 +253,7 @@ public final class PlayerPowerTransitions {
 				temporaryType);
 	}
 
-	/**
-	 * Restores the retained type on the same living entity.
-	 */
+	/** Ends a conversion on the living entity: only the temporary type goes. False where none is going on. */
 	public static boolean restore(PlayerPower power) {
 		Objects.requireNonNull(power, "power");
 		return power.endTemporaryTransition();

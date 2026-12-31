@@ -39,8 +39,8 @@ public abstract class PlayerPowerData extends PowerData {
 	public void syncCooldownsAtRate(ServerPlayer user) {}
 
 	/**
-	 * Removes this slot's passive state during a reversible exchange. The type is still current.
-	 * {@code nextType} is null for an empty slot. The caller has already archived the native data.
+	 * Removes this type's passive state during a reversible exchange. The type is still held.
+	 * {@code nextType} is null when nothing takes its place. The caller has already archived the native data.
 	 * Implementations must keep the cleanup reversible through {@link #onReversiblePowerAttached}.
 	 */
 	public void onReversiblePowerDetached(PlayerPower power, @Nullable PlayerPowerType<?> nextType) {
@@ -49,7 +49,7 @@ public abstract class PlayerPowerData extends PowerData {
 
 	/**
 	 * Rebuilds passive state after this data has been installed by a reversible exchange.
-	 * {@code previousType} is null when coming from an empty slot. This may also rebuild the original
+	 * {@code previousType} is null when no other type went out for it. This may also rebuild the original
 	 * state after a failed exchange. Implementations must restrict changes to reversible passive state.
 	 */
 	public void onReversiblePowerAttached(PlayerPower power, @Nullable PlayerPowerType<?> previousType) {
@@ -57,10 +57,9 @@ public abstract class PlayerPowerData extends PowerData {
 	}
 
 	/**
-	 * Suspends passive state that cannot safely remain on the entity while a
-	 * temporary power is active. This is deliberately separate from
-	 * {@link #onPowerCleared}; temporary transitions retain this data and must
-	 * not run destructive clear behavior.
+	 * Takes this data's passive state off the entity, for {@link #onReversiblePowerDetached}. This is deliberately separate
+	 * from {@link #onPowerCleared}: nothing destructive may run. A temporary power beside this one does not call it, both
+	 * stay at work.
 	 */
 	public void onTemporaryPowerSuspended(
 			PlayerPower power,
@@ -84,11 +83,8 @@ public abstract class PlayerPowerData extends PowerData {
 			PlayerPower power,
 			PlayerPowerType<?> temporaryType) {}
 
-	/**
-	 * Advances only state that the 1.16.5 shared power tracker continued to
-	 * tick while a temporary power was active. Implementations must not run
-	 * ordinary energy, passive-effect, or ability behavior here.
-	 */
+	/** @deprecated No longer called: a power beside a temporary one has its ordinary {@link #tick}. */
+	@Deprecated
 	public void tickWhileTemporarilySuspended(
 			PlayerPower power) {}
 

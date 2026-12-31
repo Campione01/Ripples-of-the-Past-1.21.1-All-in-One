@@ -115,11 +115,8 @@ public interface EntityActionType {
 	
 	default ResourceLocation getEntityAnimSet(LivingEntity user) {
 		AbilityId abilityId = getAbilityId();
-		PowerClass<?> powerClass = abilityId != null ? abilityId.powerClass() : null;
-		if (powerClass == null) {
-			powerClass = PowerClass.PLAYER_POWER;
-		}
-		Power<?> power = powerClass.get(user);
+		Power<?> power = abilityId != null && abilityId.powerClass() != null
+				? abilityId.userPower(user) : PowerClass.PLAYER_POWER.get(user);
 		if (power != null && power.hasPower()) {
 			return power.getPowerType().getId();
 		}

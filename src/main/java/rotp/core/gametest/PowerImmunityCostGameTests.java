@@ -30,7 +30,8 @@ public final class PowerImmunityCostGameTests {
     private static final double GUARD_BUDGET_MICROS_PER_TICK = 50.0D;
     private static final double GUARD_CEILING_MICROS_PER_TICK = 250.0D;
 
-    @GameTest(template = "empty", timeoutTicks = 300)
+    // A batch of its own: the field of invulnerable pigs reaches over the plots of the scenes beside it.
+    @GameTest(template = "empty", batch = "immunity_guard_cost", timeoutTicks = 300)
     public static void unprotectedPowerGuardCostAcrossTwoHundredTicks(GameTestHelper helper) {
         var subjects = new Mob[ENTITIES];
         for (int i = 0; i < subjects.length; i++) {
@@ -68,10 +69,10 @@ public final class PowerImmunityCostGameTests {
                 }
                 slowPath[0] += PowerAbilityGuards.guardSlowPath() - before;
                 if (index == SAMPLES - 1) {
-                    report(helper, on, off, slowPath[0]);
                     for (Mob subject : subjects) {
                         subject.discard();
                     }
+                    report(helper, on, off, slowPath[0]);
                     helper.succeed();
                 }
             });

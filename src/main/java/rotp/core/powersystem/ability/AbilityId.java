@@ -39,6 +39,15 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 		return new AbilityId(powerClass, buf.readResourceLocation(), buf.readUtf(MAX_ABILITY_NAME_LENGTH));
 	}
 	
+	/**
+	 * The user's power that an ability of this id belongs to ({@link PowerClass#of}). Null when the user has none of its class
+	 * or the id names no class. Both sides.
+	 */
+	@Nullable
+	public Power<?> userPower(@Nullable LivingEntity user) {
+		return powerClass != null ? powerClass.of(user, powerTypeId) : null;
+	}
+
 	static <A extends Ability> A makeDefaultAbilityInstance(AbilityType<A> abilityType) {
 		return abilityType.createInstance(new AbilityId(null, null, abilityType.registryKey.toString()));
 	}
@@ -95,6 +104,7 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 				case FROM_PLAYER_MOVESET -> {
 					buffer.writeInt(user.getId());
 					PowerClass.NETWORK_CODEC.encode(buffer, abilityId.powerClass());
+					buffer.writeResourceLocation(abilityId.powerTypeId());
 					buffer.writeUtf(abilityId.nameInMoveset(), MAX_ABILITY_NAME_LENGTH);
 				}
 				case FROM_POWER_TYPE_MOVESET -> {
@@ -141,9 +151,10 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 				case FROM_PLAYER_MOVESET -> {
 					int userId = buffer.readInt();
 					PowerClass<?> powerClass = PowerClass.NETWORK_CODEC.decode(buffer);
+					ResourceLocation powerTypeId = buffer.readResourceLocation();
 					String abilityName = buffer.readUtf(MAX_ABILITY_NAME_LENGTH);
-					
-					yield new AbilityInputNetwork(SyncStrategy.FROM_PLAYER_MOVESET, userId, powerClass, null, abilityName);
+
+					yield new AbilityInputNetwork(SyncStrategy.FROM_PLAYER_MOVESET, userId, powerClass, powerTypeId, abilityName);
 				}
 				case FROM_POWER_TYPE_MOVESET -> {
 					PowerClass<?> powerClass = PowerClass.NETWORK_CODEC.decode(buffer);
@@ -179,10 +190,15 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 					}
 
 					if (powerUser == null) throw new IllegalStateException("Failed to sync ability " + abilityName + " (needs user entity)");
-					Power<?> userPower = powerClass.get(powerUser);
+					Power<?> userPower = powerClass.of(powerUser, powerTypeId);
 					if (userPower == null) throw new IllegalStateException("Failed to sync ability " + abilityName + " (user data not attached)");
 					
 					ability = userPower.getAbility(abilityName);
+					// the power may have gone meanwhile, and another held one have a move of the same name
+					if (ability != null && powerClass == PowerClass.PLAYER_POWER
+							&& !powerTypeId.equals(ability.getAbilityId().powerTypeId())) {
+						ability = null;
+					}
 					if (ability == null) {
 						if (userPower.hasPower()) throw new IllegalStateException("Failed to sync ability " + abilityName + " (ability not found in the moveset " + userPower.getPowerType().getId() + " of " + powerUser.getName().getString() + ")");
 						else throw new IllegalStateException("Failed to sync ability " + abilityName + " (" + powerUser.getName().getString() + " has no moveset of " + userPower.getClass() + " class)");

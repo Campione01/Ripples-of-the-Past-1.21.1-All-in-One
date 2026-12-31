@@ -35,11 +35,9 @@ public record ClHamonAbandonButtonPacket() implements CustomPacketPayload {
 		@Override
 		public void handle(ClHamonAbandonButtonPacket payload, IPayloadContext context) {
 			PlayerPower power = PlayerPower.get(context.player());
-			if (power != null && power.getPowerType() == ModPlayerPowers.HAMON.get()) {
-				power.setPowerType(null);
-				if (context.player() instanceof ServerPlayer player) {
-					ModCriteriaTriggers.triggerAbandonHamon(player);
-				}
+			if (power != null && power.takePower(ModPlayerPowers.HAMON.get())
+					&& context.player() instanceof ServerPlayer player) {
+				ModCriteriaTriggers.triggerAbandonHamon(player);
 			}
 		}
 	}

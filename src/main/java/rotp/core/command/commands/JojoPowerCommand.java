@@ -1,6 +1,9 @@
 package rotp.core.command.commands;
 
 import java.util.Collection;
+import java.util.List;
+
+import javax.annotation.Nullable;
 
 import rotp.core.command.MultipleTargetsCommandResult;
 import rotp.core.command.argument.PlayerPowerTypeArgument;
@@ -18,6 +21,8 @@ import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.network.chat.ComponentUtils;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -53,10 +58,20 @@ public class JojoPowerCommand {
 				)
 				.then(
 				Commands.literal("remove")
-					.executes(src -> removePower(src.getSource(), ImmutableList.of(src.getSource().getEntityOrException())))
+					.executes(src -> removePower(src.getSource(), ImmutableList.of(src.getSource().getEntityOrException()), null))
 					.then(
 					Commands.argument("targets", EntityArgument.entities())
-						.executes(src -> removePower(src.getSource(), EntityArgument.getEntities(src, "targets")))
+						.executes(src -> removePower(src.getSource(), EntityArgument.getEntities(src, "targets"), null))
+						.then(
+						Commands.argument("player_power", PlayerPowerTypeArgument.power(context))
+							.executes(
+							src -> removePower(
+								src.getSource(),
+								EntityArgument.getEntities(src, "targets"),
+								PlayerPowerTypeArgument.getPlayerPower(src, "player_power")
+								)
+							)
+						)
 					)
 				)
 			)
@@ -70,13 +85,13 @@ public class JojoPowerCommand {
 			if (entity instanceof LivingEntity living) {
 				PowerClass.PLAYER_POWER.attachPower(living);
 				PlayerPower power = PowerClass.PLAYER_POWER.get(living);
-				if (power != null
-						&& !power.hasPower()
-						&& power.trySetPowerType(powerType)) {
+				if (power != null && power.trySetPowerType(powerType)) {
 					i++;
 					// 1.16 /jojopower give made a full-power vampire, not a Blood Gift one
-					power.getCurTypeData(ModPlayerPowers.VAMPIRISM)
-							.ifPresent(vampirism -> vampirism.setVampireFullPower(true, living));
+					if (powerType == ModPlayerPowers.VAMPIRISM.get()) {
+						power.getCurTypeData(ModPlayerPowers.VAMPIRISM)
+								.ifPresent(vampirism -> vampirism.setVampireFullPower(true, living));
+					}
 				}
 			}
 		}
@@ -84,26 +99,32 @@ public class JojoPowerCommand {
 		return GIVE_MSG.trySend(src, true, targets, i, powerType.name.get());
 	}
 	
-	private static int removePower(CommandSourceStack src, Collection<? extends Entity> targets) throws CommandSyntaxException {
+	/** Takes {@code only} away, or everything with null. */
+	private static int removePower(CommandSourceStack src, Collection<? extends Entity> targets,
+			@Nullable PlayerPowerType<?> only) throws CommandSyntaxException {
 		int i = 0;
-		PlayerPowerType<?> singlePrevType = null;
+		List<PlayerPowerType<?>> removed = List.of();
 		for (Entity entity : targets) {
-			if (entity instanceof LivingEntity living) {
-				PlayerPower power = PlayerPower.get(living);
-				if (power != null && power.hasPower()) {
-					singlePrevType = power.getPowerType();
-					power.setPowerType(null);
-					if (living instanceof net.minecraft.server.level.ServerPlayer player
-							&& singlePrevType == ModPlayerPowers.HAMON.get()) {
-						ModCriteriaTriggers.triggerAbandonHamon(player);
-					}
-					i++;
-				}
+			PlayerPower power = entity instanceof LivingEntity living ? PlayerPower.get(living) : null;
+			if (power == null || !(only != null ? power.holds(only) : power.hasPower())) {
+				continue;
 			}
+			if (only != null) {
+				removed = List.of(only);
+				power.takePower(only);
+			}
+			else {
+				removed = power.heldTypes();
+				power.setPowerType(null);
+			}
+			if (entity instanceof ServerPlayer player && removed.contains(ModPlayerPowers.HAMON.get())) {
+				ModCriteriaTriggers.triggerAbandonHamon(player);
+			}
+			i++;
 		}
-		
-		return REMOVE_MSG.trySend(src, true, targets, i, 
-				singlePrevType != null ? new Object[] { singlePrevType.name.get() } : new Object[] {},
+
+		return REMOVE_MSG.trySend(src, true, targets, i,
+				new Object[] { ComponentUtils.formatList(removed, type -> type.name.get()) },
 				new Object[] {});
 	}
 }

@@ -75,7 +75,9 @@ public class VampirismData extends PlayerPowerData {
 	public void onPowerGiven(Power<?> userPower, @Nullable PowerType oldType, @Nullable PowerData oldData) {
 		LivingEntity user = userPower.getUser();
 		if (!user.level().isClientSide()) {
-			if (oldType == ModPlayerPowers.HAMON.get() && oldData instanceof HamonData hamon) {
+			HamonData hamon = oldData instanceof HamonData replaced ? replaced
+					: PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElse(null);
+			if (hamon != null) {
 				setVampireHamonUser(true, hamon);
 			}
 			BloodEconomy blood = VampirismState.get(user).blood();
@@ -458,7 +460,7 @@ public class VampirismData extends PlayerPowerData {
 		}
 		PlayerPower power = PlayerPower.get(user);
 		if (power != null) {
-			power.setPowerType(null);
+			power.takePower(ModPlayerPowers.VAMPIRISM.get());
 		}
 		if (user instanceof Player player) {
 			player.getFoodData().setFoodLevel(1);
