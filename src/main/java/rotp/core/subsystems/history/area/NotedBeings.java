@@ -1,7 +1,9 @@
 package rotp.core.subsystems.history.area;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -82,11 +84,20 @@ public final class NotedBeings extends SavedData {
 	/** The id a note knows this one by, or null if no note does. */
 	@Nullable
 	private static UUID notedId(MinecraftServer server, UUID uuid) {
+		return notedIds(server, uuid).stream().findFirst().orElse(null);
+	}
+
+	/** Its own first; another one besides, if one note has it as it is and another as the one a rewind has taken back since. */
+	private static List<UUID> notedIds(MinecraftServer server, UUID uuid) {
+		List<UUID> ids = new ArrayList<>();
 		if (watched.contains(uuid)) {
-			return uuid;
+			ids.add(uuid);
 		}
 		NotedBeings known = existing(server);
-		return known != null ? known.turned.get(uuid) : null;
+		if (known != null && known.turned.containsKey(uuid)) {
+			ids.add(known.turned.get(uuid));
+		}
+		return ids;
 	}
 
 	/**
@@ -101,12 +112,13 @@ public final class NotedBeings extends SavedData {
 				|| entity instanceof LivingEntity && !takenOut)) {
 			return;
 		}
-		UUID noted = notedId(server, entity.getUUID());
-		if (noted != null && !goesOnAsAnother(server, noted, entity.getUUID())) {
-			NotedBeings beings = of(server);
-			beings.gone.add(noted);
-			beings.turned.remove(entity.getUUID());
-			beings.setDirty();
+		for (UUID noted : notedIds(server, entity.getUUID())) {
+			if (!goesOnAsAnother(server, noted, entity.getUUID())) {
+				NotedBeings beings = of(server);
+				beings.gone.add(noted);
+				beings.turned.remove(entity.getUUID());
+				beings.setDirty();
+			}
 		}
 	}
 
@@ -125,7 +137,7 @@ public final class NotedBeings extends SavedData {
 		}
 	}
 
-	/** A creature or thing was turned into another one, which has an id of its own. */
+	/** A creature or thing was turned into another one, which has an id of its own, or a rewind has taken that back. */
 	public static void turned(MinecraftServer server, UUID from, UUID into) {
 		UUID noted = from.equals(into) ? null : notedId(server, from);
 		if (noted != null) {

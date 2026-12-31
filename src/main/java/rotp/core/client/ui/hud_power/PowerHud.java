@@ -1122,7 +1122,7 @@ public class PowerHud {
 			}
 
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			if (playerPower != null && playerPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
+			if (playerPower != null && playerPower.holds(ModPlayerPowers.VAMPIRISM)) {
 				this.tooltip.set(this.tooltipVampire);
 			}
 			else {

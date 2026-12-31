@@ -3,7 +3,7 @@ package rotp.core.powersystem.standpower.entity;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * The finisher meter of the arms of the arms' mode while none are out (agy, R778 #921): the arms are gone ten ticks after a
+ * The finisher meter of the arms of the arms' mode while none are out (R778 #921): the arms are gone ten ticks after a
  * blow, and the meter goes on as if the Stand had stood beside its user meanwhile, with the same hold and the same fall. It
  * ends with the mode, with a Stand that comes whole, with the Stand's change and with its user's death. Kept by the user's
  * StandPower on either side, each counting for itself, and not saved.

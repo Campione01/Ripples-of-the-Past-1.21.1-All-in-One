@@ -441,6 +441,11 @@ final class Trail implements BlockJournal.Source {
 		}
 	}
 
+	/** A rewind made somebody again as who they were before they turned, wherever the turned body was by then. */
+	void turnedBack(UUID former, Entity into) {
+		comings.turnedBack(tickInProgress(), former, into);
+	}
+
 	void wentIntoHive(ResourceKey<Level> dimension, BlockPos hive, Entity bee, CustomData data) {
 		if (find(dimension, ChunkPos.asLong(hive)) != null) {
 			comings.wentIntoHive(tickInProgress(), dimension, hive, bee, data);

@@ -255,6 +255,59 @@ public final class StandPoolFilterGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", batch = "rotp_arrow_number")
+	public static void theNumberOfAnArrowsStandsIsWhatItCanGive(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		MinecraftServer server = level.getServer();
+		StandHolders holders = StandHolders.get(server);
+		ModConfigSpec.ConfigValue<Boolean> skip = uniqueness("arrowsSkipAppearedStands");
+		ModConfigSpec.ConfigValue<Boolean> discs = discExclusion();
+		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = specValue("standArrowMode");
+		boolean previousSkip = skip.get();
+		boolean previousDiscs = discs.get();
+		StandRandomPoolFilter previousMode = mode.get();
+		List<StandType> choices = freeChoices(holders);
+		StandType first = choices.getFirst();
+		StandType second = choices.getLast();
+		var storage = server.overworld().getDataStorage();
+		AppearedStandsData before = AppearedStandsData.get(server);
+		UUID disc = UUID.randomUUID();
+		UUID someone = UUID.randomUUID();
+		FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ArrowNumber"));
+		try {
+			storage.set(AppearedStandsData.FILE_NAME, new AppearedStandsData());
+			skip.set(true);
+			discs.set(true);
+			mode.set(StandRandomPoolFilter.LEAST_TAKEN);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), first.getId());
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), second.getId());
+			holders.setHeld(someone, first.getId());
+			helper.assertTrue(StandUtil.countArrowStands(player) == 2,
+					"Of two Stands the Arrow counts " + StandUtil.countArrowStands(player));
+			holders.setHeld(someone, null);
+			AppearedStands.add(server, first.getId());
+			helper.assertTrue(StandUtil.countArrowStands(player) == 1 && arrow(player) == second,
+					"One has appeared, and the Arrow counts " + StandUtil.countArrowStands(player));
+			holders.putOnDisc(disc, second.getId());
+			helper.assertTrue(StandUtil.countArrowStands(player) == 0 && arrow(player) == null,
+					"The other one lies on a disc, and the Arrow counts " + StandUtil.countArrowStands(player));
+			skip.set(false);
+			helper.assertTrue(StandUtil.countArrowStands(player) == 1 && arrow(player) == first,
+					"The list no longer counts, and the Arrow counts " + StandUtil.countArrowStands(player));
+		}
+		finally {
+			storage.set(AppearedStandsData.FILE_NAME, before);
+			holders.takeFromDisc(disc, second.getId());
+			holders.setHeld(someone, null);
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			skip.set(previousSkip);
+			discs.set(previousDiscs);
+			mode.set(previousMode);
+			player.discard();
+		}
+		helper.succeed();
+	}
+
 	private static StandType arrow(FakePlayer player) {
 		return StandUtil.rollAwakening(player, player.getRandom()).result().left().orElse(null);
 	}

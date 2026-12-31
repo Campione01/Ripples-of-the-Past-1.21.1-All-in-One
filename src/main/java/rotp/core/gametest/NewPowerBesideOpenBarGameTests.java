@@ -16,7 +16,10 @@ import org.objectweb.asm.tree.MethodInsnNode;
 
 import com.mojang.authlib.GameProfile;
 
+import rotp.core.api.entity.EntityStateRestore;
+import rotp.core.api.history.ProofItems;
 import rotp.core.client.input.controlscheme.BarWheelRules;
+import rotp.core.core.EventHandler;
 import rotp.core.core.JojoMod;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.s2c.TrPowerTypePacket;
@@ -39,7 +42,9 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -140,6 +145,43 @@ public final class NewPowerBesideOpenBarGameTests {
 		helper.succeed();
 	}
 
+	/** Reading a player's saved data makes their power anew on the server, while their client keeps its own. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aRewindLeavesTheTwoSidesInStep(GameTestHelper helper) {
+		scene(helper, OTHER_BAR, s -> {
+			s.server.setPowerType(vampirism());
+			EntityStateRestore.Snapshot before = EntityStateRestore.capture(s.user);
+			s.settle();
+			s.agree(hamon(), hamon(), vampirism());
+
+			s.rewindTo(before);
+			s.settle();
+			s.agree(vampirism(), hamon(), vampirism());
+			s.server.choosePower(hamon());
+			s.settle();
+			s.agree(hamon(), hamon(), vampirism());
+			helper.assertTrue(s.choicesMade == 1, "the client chose by itself after a rewind");
+		});
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aNewBodyStartsWithoutAChoiceOnBothSides(GameTestHelper helper) {
+		scene(helper, OTHER_BAR, s -> {
+			s.server.setPowerType(vampirism());
+			s.settle();
+			s.respawn();
+			helper.assertTrue(s.sent.held.stream().allMatch(named -> named.choicesHeard() == 0),
+					"the server counts the choices of a client's player that is gone");
+			s.settle();
+			s.agree(hamon(), hamon(), vampirism());
+			s.server.choosePower(vampirism());
+			s.settle();
+			s.agree(vampirism(), hamon(), vampirism());
+		});
+		helper.succeed();
+	}
+
 	/** The dedicated server reads the client's classes without loading them. */
 	@GameTest(template = "empty", timeoutTicks = 20)
 	public static void thePacketGoesByTheOpenBar(GameTestHelper helper) {
@@ -166,16 +208,25 @@ public final class NewPowerBesideOpenBarGameTests {
 	private static final class Scene {
 		private final GameTestHelper helper;
 		private final StandHud hud;
-		private final FakePlayer user;
-		private final Recorder sent;
-		private final PlayerPower server;
-		private final OwnClient client;
+		private FakePlayer user;
+		private Recorder sent;
+		private PlayerPower server;
+		private OwnClient client;
 		private int choicesMade;
 
 		private Scene(GameTestHelper helper, StandHud hud) {
 			this.helper = helper;
 			this.hud = hud;
-			user = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "NewPower"));
+			join(new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "NewPower")));
+			server.setPowerType(hamon());
+			settle();
+			agree(hamon(), hamon());
+			helper.assertTrue(choicesMade == 0, "the first power is a choice of the client");
+		}
+
+		/** This player in the level, with a client that has just heard of them. */
+		private void join(FakePlayer player) {
+			user = player;
 			Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
 			user.moveTo(pos.x, pos.y, pos.z, 0.0F, 0.0F);
 			sent = new Recorder(user);
@@ -184,10 +235,23 @@ public final class NewPowerBesideOpenBarGameTests {
 			server = PowerClass.PLAYER_POWER.attachGet(user);
 			client = new OwnClient(new OnClient(helper.getLevel()));
 			sent.held.clear();
-			server.setPowerType(hamon());
-			settle();
-			agree(hamon(), hamon());
-			helper.assertTrue(choicesMade == 0, "the first power is a choice of the client");
+		}
+
+		/** As King Crimson's Epitaph pulls a player back. */
+		private void rewindTo(EntityStateRestore.Snapshot before) {
+			EntityStateRestore.restore(user, before, ProofItems.STAY);
+			server = PowerClass.PLAYER_POWER.attachGet(user);
+			EventHandler.syncAttachedData(user);
+		}
+
+		/** The game makes the player anew on both sides, here without a death. */
+		private void respawn() {
+			FakePlayer old = user;
+			FakePlayer fresh = new FakePlayer(helper.getLevel(), old.getGameProfile());
+			NeoForge.EVENT_BUS.post(new PlayerEvent.Clone(fresh, old, false));
+			old.discard();
+			join(fresh);
+			EventHandler.syncAttachedData(user);
 		}
 
 		private void hearServer() {

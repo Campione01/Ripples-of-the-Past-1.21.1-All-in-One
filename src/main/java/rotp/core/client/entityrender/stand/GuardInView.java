@@ -11,7 +11,7 @@ import org.joml.Vector3f;
 import net.minecraft.util.Mth;
 
 /**
- * How a guard of the arms' mode is brought into its user's own view (agy, R778 #873: the arms are all there is to see of it,
+ * How a guard of the arms' mode is brought into its user's own view (R778 #873: the arms are all there is to see of it,
  * so every one of them shows clearly and leaves the crosshair free). Some Stands' arms are too short or too low to be seen
  * there: both turn about their shoulders towards a spot low in their half of the view, only as far as it takes until a
  * forearm is seen. Others cross before the eyes: both sink off the crosshair. A guard that is seen and leaves the crosshair
