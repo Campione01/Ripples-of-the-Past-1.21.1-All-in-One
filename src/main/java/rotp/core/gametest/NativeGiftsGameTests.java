@@ -254,6 +254,35 @@ public final class NativeGiftsGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void anEffectsNumbersAreLentWithoutItAndAddToEverything(GameTestHelper helper) {
+		Player user = player(helper);
+		try {
+			double plain = user.getAttributeValue(Attributes.MOVEMENT_SPEED);
+			NativeGifts.lend(user, STRONG_LENDER, NativeGift.SPEED, 2, 40);
+			NativeGifts.lendModifiers(user, WEAK_LENDER, MobEffects.MOVEMENT_SPEED, 1, 3);
+			same(helper, "speed with an effect's numbers beside a gift", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D * 1.2D);
+			helper.assertTrue(user.getActiveEffects().isEmpty(), "the numbers came with the effect: " + user.getActiveEffects());
+			// the same effect, drunk and over, has an own modifier and leaves the lent one alone
+			user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200));
+			user.removeEffect(MobEffects.MOVEMENT_SPEED);
+			user.baseTick();
+			NativeGifts.lendModifiers(user, WEAK_LENDER, MobEffects.MOVEMENT_SPEED, 2, 2);
+			same(helper, "speed at the loan's new level", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D * 1.4D);
+			user.baseTick();
+			same(helper, "speed in the loan's last tick", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D * 1.4D);
+			user.baseTick();
+			same(helper, "speed once the loan is over", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain * 1.4D);
+			NativeGifts.lendModifiers(user, STRONG_LENDER, MobEffects.MOVEMENT_SPEED, 1, 40);
+			helper.assertTrue(NativeGifts.takeBack(user, STRONG_LENDER), "what was lent could not be taken back");
+			same(helper, "speed at the end", user.getAttributeValue(Attributes.MOVEMENT_SPEED), plain);
+			helper.succeed();
+		}
+		finally {
+			user.discard();
+		}
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void josephRunsFasterFromWhoeverIsBehindHim(GameTestHelper helper) {
 		Player user = player(helper);
 		try {

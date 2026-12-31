@@ -1,12 +1,16 @@
 package rotp.core.api.power;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.effect.MobEffect;
 
 /** What {@link NativeGifts} has put on one being, and what has been lent to it. Server, never saved: what is there gives it anew. */
 @ApiStatus.Internal
@@ -18,8 +22,12 @@ public final class NativeGiftState {
 	private final int[] withheldTicks = new int[NativeGift.values().length];
 	int healingTicks;
 	private final Map<Loan, Lent> loans = new HashMap<>();
+	private final Map<ModifierLoan, Lent> modifierLoans = new HashMap<>();
 
 	private record Loan(ResourceLocation source, NativeGift gift) {}
+
+	/** What an effect does to the attributes, lent without the effect. */
+	record ModifierLoan(ResourceLocation source, Holder<MobEffect> effect) {}
 
 	private static final class Lent {
 		private final int level;
@@ -37,6 +45,34 @@ public final class NativeGiftState {
 
 	boolean takeBack(ResourceLocation source) {
 		return loans.keySet().removeIf(loan -> loan.source().equals(source));
+	}
+
+	/** Whether the modifiers have to be put on: they are not there yet, or at another level. */
+	boolean lendModifiers(ModifierLoan loan, int level, int ticks) {
+		Lent before = modifierLoans.put(loan, new Lent(level, ticks));
+		return before == null || before.level != level;
+	}
+
+	/** Forgets the modifiers this source has lent and names them, to be taken off. */
+	List<ModifierLoan> takeBackModifiers(ResourceLocation source) {
+		List<ModifierLoan> taken = modifierLoans.keySet().stream().filter(loan -> loan.source().equals(source)).toList();
+		taken.forEach(modifierLoans::remove);
+		return taken;
+	}
+
+	/** One tick for the modifiers; names those that have run out, to be taken off. */
+	List<ModifierLoan> tickModifiers() {
+		if (modifierLoans.isEmpty()) {
+			return List.of();
+		}
+		List<ModifierLoan> over = new ArrayList<>();
+		modifierLoans.forEach((loan, lent) -> {
+			if (--lent.ticksLeft <= 0) {
+				over.add(loan);
+			}
+		});
+		over.forEach(modifierLoans::remove);
+		return over;
 	}
 
 	void withhold(NativeGift gift, int ticks) {

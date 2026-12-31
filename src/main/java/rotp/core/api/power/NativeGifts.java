@@ -1,19 +1,24 @@
 package rotp.core.api.power;
 
+import java.util.List;
+
 import javax.annotation.Nullable;
 
 import org.jetbrains.annotations.ApiStatus;
 
+import rotp.core.api.power.NativeGiftState.ModifierLoan;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
 import rotp.core.powersystem.playerpower.PlayerPower;
 
+import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.neoforged.neoforge.common.CommonHooks;
 
 /**
@@ -41,23 +46,72 @@ public final class NativeGifts {
 	 * @param ticks  1 or more, counted by the being's own ticks as an effect's time is
 	 */
 	public static void lend(LivingEntity user, ResourceLocation source, NativeGift gift, int level, int ticks) {
-		if (level < 1 || ticks < 1) {
-			throw new IllegalArgumentException(source + " lends " + gift + " of level " + level + " for " + ticks + " ticks");
-		}
+		checkLoan(source, gift, level, ticks);
 		if (!user.level().isClientSide()) {
 			user.getData(ModDataAttachmentTypes.NATIVE_GIFTS.get()).lend(source, gift, level, ticks);
 			refresh(user);
 		}
 	}
 
+	/**
+	 * Lends what this effect does to its holder's attributes, without the effect: for an effect of a Stand's own whose
+	 * numbers none of the gifts has. It adds to every gift and to every potion, as the effect would. Renewed, run out and
+	 * taken back by its source as a gift is; not saved. Server; does nothing on a client.
+	 *
+	 * @param level 1 or more, 1 being the effect's level I
+	 * @param ticks 1 or more, counted by the being's own ticks as an effect's time is
+	 */
+	public static void lendModifiers(LivingEntity user, ResourceLocation source, Holder<MobEffect> effect, int level, int ticks) {
+		checkLoan(source, effect.getRegisteredName(), level, ticks);
+		if (user.level().isClientSide()) {
+			return;
+		}
+		ModifierLoan loan = new ModifierLoan(source, effect);
+		if (user.getData(ModDataAttachmentTypes.NATIVE_GIFTS.get()).lendModifiers(loan, level, ticks)) {
+			effect.value().createModifiers(level - 1, (attribute, modifier) -> {
+				AttributeInstance instance = user.getAttribute(attribute);
+				if (instance != null) {
+					instance.addOrUpdateTransientModifier(new AttributeModifier(modifierId(loan), modifier.amount(), modifier.operation()));
+				}
+			});
+		}
+	}
+
+	private static void checkLoan(ResourceLocation source, Object what, int level, int ticks) {
+		if (level < 1 || ticks < 1) {
+			throw new IllegalArgumentException(source + " lends " + what + " of level " + level + " for " + ticks + " ticks");
+		}
+	}
+
+	// not the effect's own ids: an effect of the same kind that ends beside the loan would take the loan's modifiers off
+	private static ResourceLocation modifierId(ModifierLoan loan) {
+		return loan.source().withSuffix("/" + loan.effect().unwrapKey().orElseThrow().location().getPath());
+	}
+
+	private static void takeOff(LivingEntity user, List<ModifierLoan> loans) {
+		for (ModifierLoan loan : loans) {
+			loan.effect().value().createModifiers(0, (attribute, modifier) -> {
+				AttributeInstance instance = user.getAttribute(attribute);
+				if (instance != null) {
+					instance.removeModifier(modifierId(loan));
+				}
+			});
+		}
+	}
+
 	/** Takes back at once everything this source has lent; false when there was nothing. Server. */
 	public static boolean takeBack(LivingEntity user, ResourceLocation source) {
 		NativeGiftState state = existing(user);
-		if (state == null || !state.takeBack(source)) {
+		if (state == null) {
 			return false;
 		}
-		refresh(user);
-		return true;
+		List<ModifierLoan> modifiers = state.takeBackModifiers(source);
+		takeOff(user, modifiers);
+		if (state.takeBack(source)) {
+			refresh(user);
+			return true;
+		}
+		return !modifiers.isEmpty();
 	}
 
 	/**
@@ -187,6 +241,7 @@ public final class NativeGifts {
 		}
 		if (state != null) {
 			state.tick();
+			takeOff(user, state.tickModifiers());
 		}
 		refresh(user);
 		state = existing(user);
