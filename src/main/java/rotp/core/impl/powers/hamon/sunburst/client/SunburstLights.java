@@ -21,6 +21,10 @@ final class SunburstLights {
 	private static final int THIN_BEAMS = 24;
 	private static final int SURGE_BEAMS = 17;
 	private static final float[] SURGE_WIDTHS = { 0.75F, 0.38F, 1.0F, 0.24F, 0.55F };
+	private static final float FLASH_BLOCKS = 6.5F;
+	private static final int FLASH_RAYS = 14;
+	/** Half widths at the end of a ray five blocks long; the middle ones come up oftener. */
+	private static final float[] FLASH_RAY_WIDTHS = { 0.05F, 0.11F, 0.20F, 0.20F, 0.36F, 0.36F, 0.50F };
 	private static final float GOLDEN_ANGLE = 2.39996F;
 	private static final Vector3f MIDDLE = new Vector3f(0.0F, 17.0F, 0.0F);
 
@@ -235,16 +239,33 @@ final class SunburstLights {
 		};
 	}
 
+	/** Rays of the flash in all directions of the picture, narrow at the middle, some thin and some broad. */
+	private static void flashRays(LightBrush brush, Vector3f middle, float strength, float scale) {
+		Vector3f ahead = new Vector3f(middle).normalize();
+		Vector3f right = Math.abs(ahead.y) > 0.999F ? new Vector3f(1.0F, 0.0F, 0.0F) : new Vector3f(-ahead.z, 0.0F, ahead.x).normalize();
+		Vector3f up = new Vector3f(right).cross(ahead);
+		for (int k = 0; k < FLASH_RAYS; k++) {
+			float turn = Mth.TWO_PI * (k + 0.84F * chance(k, 15) - 0.42F) / FLASH_RAYS + 0.4F;
+			Vector3f d = new Vector3f(right).mul(Mth.cos(turn)).fma(Mth.sin(turn), up).fma(0.35F * chance(k, 16) - 0.25F, ahead);
+			float length = FLASH_BLOCKS * Mth.lerp(chance(k, 17), 0.75F, 1.3F) * scale;
+			float width = FLASH_RAY_WIDTHS[(int) (chance(k, 18) * (FLASH_RAY_WIDTHS.length - 1.0E-3F))] * length / 5.0F;
+			brush.beam(new Vector3f(middle).fma(0.10F, d), d, length, 0.022F * scale, width, k, true,
+					strength * Mth.lerp(chance(k, 19), 0.75F, 1.0F), 1.0F);
+		}
+	}
+
 	/** The burst, {@code seconds} after the body was open altogether: the flash, then short needles between the pieces, then pale threads. */
 	static void burst(LightBrush brush, Vector3f middle, float seconds, float scale) {
 		float peak = CrackPainter.smooth(0.0F, 0.08F, seconds) * CrackPainter.smooth(0.26F, 0.13F, seconds);
 		float glow = CrackPainter.smooth(0.24F, 0.14F, seconds);
 		if (peak > 0.0F) {
-			brush.flash(middle, 6.5F * 1.35F * (0.7F + 0.3F * peak) * scale, 0.4F, peak);
+			brush.flash(middle, FLASH_BLOCKS * 1.35F * scale, 0.4F, peak);
 		}
 		if (glow > 0.0F) {
-			float radius = (0.16F + 0.9F * peak) * 2.0F * scale;
-			brush.glow(Cell.GLARE, middle, radius, glow, glow, glow, 0.15F);
+			LightBrush overAll = LightBrush.overAll();
+			flashRays(overAll, middle, glow, scale);
+			overAll.glow(Cell.GLARE, middle, (0.30F + 0.80F * peak) * 2.0F * scale, glow, glow, glow, 0.5F);
+			brush.glow(Cell.GLARE, middle, (0.16F + 0.9F * peak) * 2.0F * scale, glow, glow, glow, 0.15F);
 		}
 		float needles = CrackPainter.smooth(0.10F, 0.20F, seconds) * CrackPainter.smooth(0.52F, 0.34F, seconds);
 		if (needles > 0.0F) {

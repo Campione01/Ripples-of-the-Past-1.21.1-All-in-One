@@ -37,26 +37,32 @@ import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 public final class SunburstLightLate {
 	private static final Object GROUP = new Object();
 	private static final List<StandSurfaceDraw> KEPT = new ArrayList<>();
+	/** For light the scene hides, and for the flash that lies over it. */
 	@Nullable
 	private static ShaderInstance program;
+	@Nullable
+	private static ShaderInstance flashProgram;
 	private static boolean failed;
 
 	private SunburstLightLate() {}
 
+	private static boolean isReady() {
+		return program != null && flashProgram != null && !failed && ClientRenderCompatibility.snapshot().irisShaderPackInUse();
+	}
+
 	static boolean takes() {
-		return program != null && !failed && ClientRenderCompatibility.snapshot().irisShaderPackInUse()
-				&& !ClientRenderCompatibility.isIrisShadowPass() && !EntityMaskPostEffect.isCapturePass();
+		return isReady() && !ClientRenderCompatibility.isIrisShadowPass() && !EntityMaskPostEffect.isCapturePass();
 	}
 
 	@Nullable
-	static ShaderInstance program() {
-		return program;
+	static ShaderInstance program(boolean overAll) {
+		return overAll ? flashProgram : program;
 	}
 
 	/** Keeps a batch for the level's end, in the given material; consumes the mesh. */
-	static void keep(MeshData meshData, RenderType material) {
+	static void keep(MeshData meshData, RenderType material, boolean overAll) {
 		try {
-			KEPT.add(StandSurfaceDraw.capture(meshData, material, program, 0.0, 0, GROUP, 0, false, true));
+			KEPT.add(StandSurfaceDraw.capture(meshData, material, program(overAll), 0.0, 0, GROUP, 0, false, true));
 		}
 		catch (RuntimeException failure) {
 			fail("keeping a batch", failure);
@@ -68,12 +74,14 @@ public final class SunburstLightLate {
 		failed = false;
 		ModShaders.loadPrivateTargetCoreShader(event, JojoMod.resLoc("sunburst_light_late"), DefaultVertexFormat.NEW_ENTITY,
 				shader -> program = shader);
+		ModShaders.loadPrivateTargetCoreShader(event, JojoMod.resLoc("sunburst_flash_late"), DefaultVertexFormat.NEW_ENTITY,
+				shader -> flashProgram = shader);
 	}
 
 	@SubscribeEvent
 	public static void onFrameStart(RenderFrameEvent.Pre event) {
 		closeAll();
-		if (program != null && !failed && SunburstVisual.isAnyLit() && ClientRenderCompatibility.snapshot().irisShaderPackInUse()) {
+		if (SunburstVisual.isAnyLit() && isReady()) {
 			SceneDepth.request();
 		}
 	}
@@ -96,18 +104,21 @@ public final class SunburstLightLate {
 
 	/** Into the framebuffer and viewport bound at the level's end; nothing without a copy of the scene's depth. */
 	private static void draw() {
-		ShaderInstance shader = program;
+		ShaderInstance tested = program;
+		ShaderInstance overAll = flashProgram;
 		int opaque = SceneDepth.depthA();
 		int[] viewport = new int[4];
 		GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewport);
-		if (shader == null || opaque == 0 || viewport[2] <= 0 || viewport[3] <= 0) {
+		if (tested == null || overAll == null || opaque == 0 || viewport[2] <= 0 || viewport[3] <= 0) {
 			return;
 		}
 		int near = SceneDepth.depthB();
-		shader.setSampler("SceneDepthSampler", opaque);
-		shader.setSampler("NearDepthSampler", near != 0 ? near : opaque);
-		shader.safeGetUniform("DepthScale").set(SceneDepth.extentX() * SceneDepth.width() / viewport[2],
-				SceneDepth.extentY() * SceneDepth.height() / viewport[3]);
+		tested.setSampler("SceneDepthSampler", opaque);
+		for (ShaderInstance shader : new ShaderInstance[] { tested, overAll }) {
+			shader.setSampler("NearDepthSampler", near != 0 ? near : opaque);
+			shader.safeGetUniform("DepthScale").set(SceneDepth.extentX() * SceneDepth.width() / viewport[2],
+					SceneDepth.extentY() * SceneDepth.height() / viewport[3]);
+		}
 		// the material's NO_DEPTH_TEST leaves the test as it finds it; Minecraft's state cache is left as it was
 		boolean depthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
 		GL11.glDisable(GL11.GL_DEPTH_TEST);

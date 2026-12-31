@@ -134,6 +134,17 @@ final class SunburstPlan {
 		}
 	}
 
+	/** A few crumbs of the trunk and the limbs that come off before the rest. */
+	List<Piece> firstPieces() {
+		List<Piece> out = new ArrayList<>();
+		for (int k = 1; k < pieces.size(); k += 14) {
+			if (pieces.get(k).part != Part.HEAD) {
+				out.add(pieces.get(k));
+			}
+		}
+		return out;
+	}
+
 	// ------------------------------------------------------------------------------------------------ places
 
 	/** The place in the space of the part's own model (its pivot the origin, blocks, y down, the face towards -z). */

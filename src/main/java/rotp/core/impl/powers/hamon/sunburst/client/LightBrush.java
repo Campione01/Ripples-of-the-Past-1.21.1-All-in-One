@@ -29,7 +29,8 @@ final class LightBrush {
 	enum Cell {
 		FIRE_1(0, 256, 128), FIRE_2(128, 256, 128), FIRE_3(256, 256, 128), FIRE_4(384, 256, 128),
 		SMOKE_1(0, 384, 128), SMOKE_2(128, 384, 128),
-		GLARE(256, 384, 64), SOFT(320, 384, 64), EMBER(384, 384, 64), WHITE_EMBER(448, 384, 64), NEEDLE(256, 448, 64);
+		GLARE(256, 384, 64), SOFT(320, 384, 64), EMBER(384, 384, 64), WHITE_EMBER(448, 384, 64), NEEDLE(256, 448, 64),
+		PLAIN(320, 448, 64);
 
 		private final float u0;
 		private final float v0;
@@ -84,18 +85,39 @@ final class LightBrush {
 	private static final Batch BEAMS = new Batch(SunburstLightType.BEAM);
 	private static final Batch GLOWS = new Batch(SunburstLightType.GLOW);
 	private static final Batch FLASHES = new Batch(SunburstLightType.FLASH);
+	private static final Batch FLASH_BEAMS = new Batch(SunburstLightType.FLASH_BEAM);
+	private static final Batch FLASH_GLOWS = new Batch(SunburstLightType.FLASH_GLOW);
 
+	private final Batch beams;
+	private final Batch glows;
 	private final Vector3f along = new Vector3f();
 	private final Vector3f aside = new Vector3f();
 	private final Vector3f at = new Vector3f();
 	private final Vector3f right = new Vector3f();
 	private final Vector3f up = new Vector3f();
 
-	/** Draws all there is, in the space of the render system's matrices now: the beams, the glows over them, the great flash over all. */
-	void flush() {
+	private LightBrush(Batch beams, Batch glows) {
+		this.beams = beams;
+		this.glows = glows;
+	}
+
+	/** For light that the scene hides. */
+	static LightBrush inScene() {
+		return new LightBrush(BEAMS, GLOWS);
+	}
+
+	/** For the light of a flash, over all of the scene. */
+	static LightBrush overAll() {
+		return new LightBrush(FLASH_BEAMS, FLASH_GLOWS);
+	}
+
+	/** Draws all there is of every brush, in the space of the render system's matrices now. */
+	static void flush() {
 		BEAMS.draw();
 		GLOWS.draw();
 		FLASHES.draw();
+		FLASH_BEAMS.draw();
+		FLASH_GLOWS.draw();
 	}
 
 	/**
@@ -111,7 +133,7 @@ final class LightBrush {
 		if (startWidth * dim < 0.003F || length <= 0.01F || strength <= 0.0F) {
 			return;
 		}
-		VertexConsumer vertices = BEAMS.vertices();
+		VertexConsumer vertices = beams.vertices();
 		along.set(direction);
 		int column = Math.floorMod(look, 4) + (wedge ? 4 : 0);
 		float cap = wedge ? 0.0F : Math.min(1.3F * startWidth / length, 0.5F);
@@ -153,17 +175,27 @@ final class LightBrush {
 
 	/** A round light, screened; {@code towards}: blocks it stands before its place, not to be cut by the body it lies on. */
 	void glow(Cell cell, Vector3f place, float radius, float r, float g, float b, float towards) {
-		sprite(GLOWS.vertices(), cell, place, radius, radius, 0.0F, r, g, b, 1.0F, towards);
+		sprite(glows.vertices(), cell, place, radius, radius, 0.0F, r, g, b, 1.0F, towards);
 	}
 
 	/** A small thing with a colour of its own: an ember, smoke. {@code alpha}: how much of it there is. */
 	void speck(Cell cell, Vector3f place, float radius, float roll, float alpha, float towards) {
-		sprite(BEAMS.vertices(), cell, place, radius, radius, roll, alpha, alpha, alpha, alpha, towards);
+		sprite(beams.vertices(), cell, place, radius, radius, roll, alpha, alpha, alpha, alpha, towards);
+	}
+
+	/** A loose corner of skin before the light: a flat triangle of one colour. {@code a, b, c}: its corners from its place. */
+	void chip(Vector3f place, Vector3f a, Vector3f b, Vector3f c, float[] colour) {
+		VertexConsumer vertices = beams.vertices();
+		float u = (Cell.PLAIN.u0 + Cell.PLAIN.u1) * 0.5F;
+		float v = (Cell.PLAIN.v0 + Cell.PLAIN.v1) * 0.5F;
+		for (Vector3f corner : new Vector3f[] { a, b, c, c }) {
+			vertex(vertices, at.set(place).add(corner), colour[0], colour[1], colour[2], 1.0F, u, v);
+		}
 	}
 
 	/** A pale thread of light, pointed at both ends. */
 	void thread(Vector3f from, Vector3f direction, float length, float halfWidth, float strength) {
-		VertexConsumer vertices = BEAMS.vertices();
+		VertexConsumer vertices = beams.vertices();
 		along.set(direction);
 		for (int side = 0; side < 4; side++) {
 			boolean far = side == 1 || side == 2;

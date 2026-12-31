@@ -145,7 +145,7 @@ public final class SunburstClientEvents {
 		}
 		Vec3 eye = event.getCamera().getPosition();
 		MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-		LightBrush brush = new LightBrush();
+		LightBrush brush = LightBrush.inScene();
 		for (SunburstVisual visual : SunburstVisual.all()) {
 			if (!visual.isLit() || visual.entity().isInvisible()) {
 				continue;
@@ -158,7 +158,7 @@ public final class SunburstClientEvents {
 				visual.drawLight(brush, eye, partialTick);
 			}
 		}
-		brush.flush();
+		LightBrush.flush();
 		if (fabulous) {
 			particles.bindWrite(false);
 		}
@@ -215,13 +215,12 @@ public final class SunburstClientEvents {
 				outOfHandSpace = null;
 			}
 		}
-		LightBrush brush = new LightBrush();
-		own.drawHands(event.getMultiBufferSource(), brush, view, partialTick, event.getPackedLight());
+		own.drawHands(event.getMultiBufferSource(), LightBrush.inScene(), view, partialTick, event.getPackedLight());
 		if (event.getMultiBufferSource() instanceof MultiBufferSource.BufferSource buffers && !SunburstLightLate.takes()) {
 			// the light lies over the hands: they have to be there first
 			buffers.endBatch();
 		}
-		brush.flush();
+		LightBrush.flush();
 	}
 
 	static void keepHand(SunburstVisual visual, HumanoidArm side, PoseStack poseStack, ModelPart arm) {

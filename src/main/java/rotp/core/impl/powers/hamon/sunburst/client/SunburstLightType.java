@@ -17,7 +17,8 @@ import net.minecraft.resources.ResourceLocation;
  * culling. Glows are screened onto what lies behind them, so many of them never burn it white; beams lay their own colour
  * over it as far as they are solid, or their golden seam would be lost against a bright sky. Under an Iris shader pack, which
  * would draw either with its own program and blend, the batches are kept and drawn after the pack's final image
- * (SunburstLightLate).
+ * (SunburstLightLate). The flash of a burst lies over the whole scene: tested against it, the ground would cut it off in a
+ * straight line.
  */
 final class SunburstLightType extends RenderType {
 	private static final ResourceLocation PICTURE = JojoMod.resLoc("textures/entity/sunburst/light.png");
@@ -28,18 +29,26 @@ final class SunburstLightType extends RenderType {
 	private static final RenderStateShard.TransparencyStateShard PREMULTIPLIED = blend("sunburst_beam",
 			GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
 
-	static final RenderType GLOW = of("sunburst_glow", PICTURE, SCREENED);
-	static final RenderType BEAM = of("sunburst_beam", PICTURE, PREMULTIPLIED);
-	static final RenderType FLASH = of("sunburst_flash", FLASH_PICTURE, PREMULTIPLIED);
+	// after the depth test's own state, which for no test leaves it as it was
+	private static final RenderStateShard.LayeringStateShard OVER_ALL = new RenderStateShard.LayeringStateShard(
+			JojoMod.MOD_ID + ":sunburst_over_all", RenderSystem::disableDepthTest, () -> {});
+
+	static final RenderType GLOW = of("sunburst_glow", PICTURE, SCREENED, false);
+	static final RenderType BEAM = of("sunburst_beam", PICTURE, PREMULTIPLIED, false);
+	static final RenderType FLASH = of("sunburst_flash", FLASH_PICTURE, PREMULTIPLIED, true);
+	static final RenderType FLASH_GLOW = of("sunburst_flash_glow", PICTURE, SCREENED, true);
+	static final RenderType FLASH_BEAM = of("sunburst_flash_beam", PICTURE, PREMULTIPLIED, true);
 
 	private final RenderType direct;
 	private final RenderType late;
+	private final boolean overAll;
 
-	private SunburstLightType(String name, RenderType direct, RenderType late) {
+	private SunburstLightType(String name, RenderType direct, RenderType late, boolean overAll) {
 		super(JojoMod.MOD_ID + ":" + name, direct.format(), direct.mode(), direct.bufferSize(), direct.affectsCrumbling(),
 				direct.sortOnUpload(), direct::setupRenderState, direct::clearRenderState);
 		this.direct = direct;
 		this.late = late;
+		this.overAll = overAll;
 	}
 
 	private static RenderStateShard.TransparencyStateShard blend(String name, GlStateManager.DestFactor behind) {
@@ -54,7 +63,7 @@ final class SunburstLightType extends RenderType {
 		});
 	}
 
-	private static RenderType of(String name, ResourceLocation picture, RenderStateShard.TransparencyStateShard blend) {
+	private static RenderType of(String name, ResourceLocation picture, RenderStateShard.TransparencyStateShard blend, boolean overAll) {
 		RenderStateShard.TextureStateShard texture = new RenderStateShard.TextureStateShard(picture, true, false);
 		return new SunburstLightType(name,
 				create(JojoMod.MOD_ID + ":" + name, DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false, false,
@@ -62,24 +71,26 @@ final class SunburstLightType extends RenderType {
 								.setShaderState(RENDERTYPE_EYES_SHADER)
 								.setTextureState(texture)
 								.setTransparencyState(blend)
+								.setDepthTestState(overAll ? NO_DEPTH_TEST : LEQUAL_DEPTH_TEST)
+								.setLayeringState(overAll ? OVER_ALL : NO_LAYERING)
 								.setCullState(NO_CULL)
 								.setWriteMaskState(COLOR_WRITE)
 								.createCompositeState(false)),
 				create(JojoMod.MOD_ID + ":" + name + "_late", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false, false,
 						RenderType.CompositeState.builder()
-								.setShaderState(new RenderStateShard.ShaderStateShard(SunburstLightLate::program))
+								.setShaderState(new RenderStateShard.ShaderStateShard(() -> SunburstLightLate.program(overAll)))
 								.setTextureState(texture)
 								.setTransparencyState(blend)
 								.setDepthTestState(NO_DEPTH_TEST)
 								.setCullState(NO_CULL)
 								.setWriteMaskState(COLOR_WRITE)
-								.createCompositeState(false)));
+								.createCompositeState(false)), overAll);
 	}
 
 	@Override
 	public void draw(MeshData meshData) {
 		if (SunburstLightLate.takes()) {
-			SunburstLightLate.keep(meshData, late);
+			SunburstLightLate.keep(meshData, late, overAll);
 		}
 		else {
 			direct.draw(meshData);

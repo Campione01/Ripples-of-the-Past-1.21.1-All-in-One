@@ -9,6 +9,7 @@ import java.util.Map;
 import javax.annotation.Nullable;
 
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -56,6 +57,14 @@ public final class SunburstVisual {
 	private static final float BURST_SECONDS = 1.6F;
 	private static final int IDLE_TICKS = 200;
 	private static final int MOST_EMBERS = 90;
+	private static final int MOST_CHIPS = 28;
+	/** The large holes of the face and the arm, by their place among the sites. */
+	private static final int FACE_HOLE = 5;
+	private static final int ARM_HOLE = 9;
+	/** The breath the numbers of embers are meant for. */
+	private static final float USUAL_BREATH_TICKS = 40.0F;
+	/** From here on a few pieces fall off before the body bursts. */
+	private static final float FIRST_PIECES_FROM = 0.95F;
 	private static final double FAR_BLOCKS = 48.0;
 	private static final double COARSE_BLOCKS = 24.0;
 	/** No flash is that old. */
@@ -74,6 +83,7 @@ public final class SunburstVisual {
 	/** The right and the left hand in the view, null for one not drawn now. */
 	private final Matrix4f[] hands = new Matrix4f[2];
 	private final List<Ember> embers = new ArrayList<>();
+	private final List<Chip> chips = new ArrayList<>();
 	private float[] beamEnds = new float[SunburstLights.BEAM_IDS];
 	@Nullable
 	private CrackSheets sheets;
@@ -86,6 +96,8 @@ public final class SunburstVisual {
 	private int idleTicks;
 	private int time;
 	private float opennessHeard;
+	/** The openness a tick ago. */
+	private float openedBefore;
 
 	private static final class Ember {
 		private Vec3 place;
@@ -103,6 +115,51 @@ public final class SunburstVisual {
 			this.radius = radius;
 			this.white = white;
 			this.life = life;
+		}
+	}
+
+	/** A loose corner of skin that turns before the light it broke out of. */
+	private static final class Chip {
+		private static final float[][] COLOURS = { CrackPainter.rgb(0x7A2C14), CrackPainter.rgb(0x4A1A0C), CrackPainter.rgb(0xB0421E),
+				CrackPainter.rgb(0xD8B070), CrackPainter.rgb(0xD8B070) };
+
+		private Vec3 place;
+		private Vec3 before;
+		private Vec3 speed;
+		private final Vector3f[] corners = new Vector3f[3];
+		private final Quaternionf rest;
+		private final Vector3f axis;
+		private final float turnPerTick;
+		private final float[] colour;
+		private final int life;
+		private int age;
+
+		private Chip(Vec3 place, Vec3 speed, RandomSource random) {
+			this.place = place;
+			before = place;
+			this.speed = speed;
+			float radius = Mth.lerp(random.nextFloat(), 0.008F, 0.030F);
+			float turn = 0.0F;
+			for (int k = 0; k < corners.length; k++) {
+				turn += Mth.lerp(random.nextFloat(), 1.3F, 2.7F);
+				corners[k] = new Vector3f(Mth.cos(turn) * radius, Mth.sin(turn) * radius, 0.0F);
+			}
+			axis = new Vector3f((float) random.nextGaussian(), (float) random.nextGaussian(), (float) random.nextGaussian() + 0.01F).normalize();
+			rest = new Quaternionf().rotationXYZ(random.nextFloat() * Mth.TWO_PI, random.nextFloat() * Mth.TWO_PI, 0.0F);
+			turnPerTick = Mth.lerp(random.nextFloat(), 0.1F, 0.4F);
+			colour = COLOURS[random.nextInt(COLOURS.length)];
+			life = 8 + random.nextInt(9);
+		}
+
+		private void draw(LightBrush brush, Vec3 eye, float partialTick) {
+			Vec3 at = before.lerp(place, partialTick).subtract(eye);
+			Quaternionf turned = new Quaternionf().rotationAxis((age + partialTick) * turnPerTick, axis).mul(rest);
+			float size = Math.min((life - age - partialTick) / 4.0F, 1.0F);
+			Vector3f[] now = new Vector3f[corners.length];
+			for (int k = 0; k < now.length; k++) {
+				now[k] = turned.transform(new Vector3f(corners[k])).mul(Math.max(size, 0.0F));
+			}
+			brush.chip(new Vector3f((float) at.x, (float) at.y, (float) at.z), now[0], now[1], now[2], colour);
 		}
 	}
 
@@ -244,6 +301,11 @@ public final class SunburstVisual {
 		tickEmbers();
 		if (!isLit() && !isOpen()) {
 			opennessHeard = 0.0F;
+			openedBefore = 0.0F;
+			if (sheets != null) {
+				// what is worn may have changed until the next time
+				sheets.forgetPieces();
+			}
 			return ++idleTicks < IDLE_TICKS;
 		}
 		idleTicks = 0;
@@ -252,6 +314,7 @@ public final class SunburstVisual {
 		if (near) {
 			spawnEmbers();
 		}
+		openedBefore = state.openness();
 		tickBeamEnds();
 		if (burstTicks >= 0 && sheets == null && entity instanceof AbstractClientPlayer player) {
 			// drawn as something else, or not at all so far: its pieces are still his
@@ -261,7 +324,7 @@ public final class SunburstVisual {
 			if (isCracked() && near) {
 				sheets.paint(look());
 			}
-			if (burstTicks >= 0) {
+			if (burstTicks >= 0 || state.openness() > FIRST_PIECES_FROM - 0.1F && state.course() == Course.OPENING) {
 				sheets.preparePieces();
 			}
 		}
@@ -320,6 +383,12 @@ public final class SunburstVisual {
 			ember.place = ember.place.add(ember.speed);
 			ember.speed = ember.speed.scale(0.90).add(0.0, burstTicks >= 0 ? -0.004 : 0.0025, 0.0);
 		}
+		chips.removeIf(chip -> ++chip.age >= chip.life);
+		for (Chip chip : chips) {
+			chip.before = chip.place;
+			chip.place = chip.place.add(chip.speed);
+			chip.speed = chip.speed.scale(0.86).add(0.0, -0.003, 0.0);
+		}
 	}
 
 	private void spawnEmbers() {
@@ -330,20 +399,46 @@ public final class SunburstVisual {
 		float seconds = burstSeconds(0.0F);
 		float many = seconds >= 0.0F ? seconds < 0.4F ? 9.0F : seconds < 0.9F ? 2.5F : 0.0F
 				: (isFlashing() ? 3.0F * CrackPainter.smooth(0.5F, 0.1F, state.flashTicks() / 20.0F) : 0.0F)
-						+ (state.course() == Course.OPENING ? 0.4F + 2.6F * state.openness() : 0.0F);
+						+ (state.course() == Course.OPENING ? embersWhileOpening() : 0.0F);
 		if (many <= 0.0F) {
 			return;
 		}
-		Limbs places = limbs(entity.position());
+		Limbs places = limbs(Vec3.ZERO);
+		if (state.course() == Course.OPENING) {
+			float openness = state.openness();
+			spawnChips(places, FACE_HOLE, 1.4F * CrackPainter.smooth(0.42F, 0.50F, openness) * CrackPainter.smooth(0.80F, 0.66F, openness));
+			spawnChips(places, ARM_HOLE, 0.9F * CrackPainter.smooth(0.66F, 0.72F, openness) * CrackPainter.smooth(0.92F, 0.82F, openness));
+		}
 		for (int k = Mth.floor(many + random.nextFloat()); k > 0; k--) {
 			Part part = Part.ALL[random.nextInt(Part.ALL.length)];
 			SunburstPlan.Box box = plan().boxes[part.ordinal()];
 			Vector3f at = places.place(part, new Vector3f(Mth.lerp(random.nextFloat(), box.low().x, box.high().x),
 					Mth.lerp(random.nextFloat(), box.low().y, box.high().y), Mth.lerp(random.nextFloat(), box.low().z, box.high().z)));
-			Vec3 place = new Vec3(at.x, at.y, at.z);
+			Vec3 place = entity.position().add(at.x, at.y, at.z);
 			Vec3 away = place.subtract(entity.getX(), entity.getY(0.6), entity.getZ()).normalize();
 			double force = (seconds >= 0.0F ? 0.13 : 0.06) * (0.4 + random.nextDouble());
 			addEmber(place, away.scale(force).add(random.nextGaussian() * 0.02, random.nextDouble() * 0.03, random.nextGaussian() * 0.02), 1.0F);
+		}
+	}
+
+	/** Most of them early, while the light still comes in single beams; as many for a body that opens fast as for a slow one. */
+	private float embersWhileOpening() {
+		float openness = state.openness();
+		float many = 1.0F + 4.0F * Math.min(openness, 0.4F) - 1.6F * CrackPainter.smooth(0.5F, 0.8F, openness);
+		return many * Math.clamp((openness - openedBefore) * USUAL_BREATH_TICKS, 0.5F, 2.5F);
+	}
+
+	/** Loose corners of skin out of a large hole; {@code places} has the entity at its origin. */
+	private void spawnChips(Limbs places, int hole, float many) {
+		Site site = plan().sites[hole];
+		for (int k = Mth.floor(many + random.nextFloat()); k > 0 && many > 0.0F && chips.size() < MOST_CHIPS; k--) {
+			Vector3f at = places.place(site.part(), new Vector3f(site.place()).fma(1.0F + 3.0F * random.nextFloat(), site.face().normal())
+					.fma(site.holeTexels() * (random.nextFloat() - 0.5F) * 1.4F, site.face().across())
+					.fma(site.holeTexels() * (random.nextFloat() - 0.5F) * 1.4F, site.face().down()));
+			Vector3f away = SunburstLights.direction(places, site.part(), site.place(), site.face(), site.aside(), site.up())
+					.mul(0.015F + 0.035F * random.nextFloat());
+			chips.add(new Chip(entity.position().add(at.x, at.y, at.z), new Vec3(away.x + random.nextGaussian() * 0.008,
+					away.y + random.nextGaussian() * 0.008, away.z + random.nextGaussian() * 0.008), random));
 		}
 	}
 
@@ -378,8 +473,8 @@ public final class SunburstVisual {
 		}
 		float[] ends = new float[SunburstLights.BEAM_IDS];
 		Arrays.fill(ends, 1.0F);
-		new SunburstLights(plan(), limbs(entity.position()), null).beams(openness(1.0F), beam -> {
-			Vec3 from = new Vec3(beam.from().x(), beam.from().y(), beam.from().z());
+		new SunburstLights(plan(), limbs(Vec3.ZERO), null).beams(openness(1.0F), beam -> {
+			Vec3 from = entity.position().add(beam.from().x(), beam.from().y(), beam.from().z());
 			Vec3 to = from.add(beam.direction().x() * beam.length(), beam.direction().y() * beam.length(), beam.direction().z() * beam.length());
 			BlockHitResult hit = entity.level().clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
 			if (hit.getType() != HitResult.Type.MISS) {
@@ -463,8 +558,11 @@ public final class SunburstVisual {
 
 	/** The pieces of a broken body, as what the game draws among its entities. */
 	void drawPieces(MultiBufferSource.BufferSource buffers, LightBrush brush, Vec3 eye, float partialTick) {
-		float seconds = burstSeconds(partialTick) - BREAK_SECONDS;
-		if (burstTicks < 0 || seconds < 0.0F || seconds > SunburstPieces.LIFE || sheets == null || isOwnView() && !isOwnBodyInView()) {
+		boolean whole = !isBroken(partialTick);
+		float early = openness(partialTick) - FIRST_PIECES_FROM;
+		float seconds = whole ? 0.05F + early * 3.4F + Math.max(burstSeconds(partialTick), 0.0F) : burstSeconds(partialTick) - BREAK_SECONDS;
+		if (!isOpen() || whole && (early <= 0.0F || state.course() == Course.CLOSING) || seconds > SunburstPieces.LIFE || sheets == null
+				|| isOwnView() && !isOwnBodyInView()) {
 			return;
 		}
 		ResourceLocation picture = sheets.pieces();
@@ -475,7 +573,8 @@ public final class SunburstVisual {
 		Limbs places = limbs(at);
 		RenderType type = RenderType.entityCutoutNoCull(picture);
 		float floor = entity.onGround() ? (float) at.y + 0.03F : Float.NEGATIVE_INFINITY;
-		SunburstPieces.draw(plan().pieces, part -> true, new Flight(places, SunburstLights.middle(places), floor, new Vector3f()), seconds,
+		SunburstPieces.draw(whole ? plan().firstPieces() : plan().pieces, part -> true,
+				new Flight(places, SunburstLights.middle(places), floor, new Vector3f()), seconds,
 				LevelRenderer.getLightColor(entity.level(), BlockPos.containing(entity.getEyePosition())),
 				at.lengthSqr() < COARSE_BLOCKS * COARSE_BLOCKS, buffers.getBuffer(type), brush);
 		buffers.endBatch(type);
@@ -501,6 +600,9 @@ public final class SunburstVisual {
 			if (seconds >= 0.0F && seconds < 1.0F && isSeenFrom(eye)) {
 				SunburstLights.burst(brush, SunburstLights.middle(places), seconds, entity.getScale());
 			}
+		}
+		for (Chip chip : chips) {
+			chip.draw(brush, eye, partialTick);
 		}
 		for (Ember ember : embers) {
 			Vec3 place = ember.before.lerp(ember.place, partialTick).subtract(eye);
@@ -564,5 +666,6 @@ public final class SunburstVisual {
 			sheets = null;
 		}
 		embers.clear();
+		chips.clear();
 	}
 }
