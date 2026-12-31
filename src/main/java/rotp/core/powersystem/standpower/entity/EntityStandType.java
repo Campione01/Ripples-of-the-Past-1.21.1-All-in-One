@@ -393,6 +393,15 @@ public class EntityStandType extends StandType {
 	}
 
 	/**
+	 * Whether the summon of this Stand hands its user what its skills ask for (a gun, a blade). A skill pressed with the Stand
+	 * away then calls it first, as the summon key does, and is asked with the thing in the hand ({@link StandCalledByPress}).
+	 * Server side.
+	 */
+	public boolean handsOverItsTool() {
+		return false;
+	}
+
+	/**
 	 * A body for a question alone (StandPower#askAsIfOut), at its user's place and never in the world: no summon, so none of
 	 * what a summon does, pays or tells. Server side.
 	 */
