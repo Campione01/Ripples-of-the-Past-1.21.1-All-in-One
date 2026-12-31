@@ -181,10 +181,11 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 	}
 
-	/** The deaths since the rewind's point in its region have not happened. Server. */
+	/** The deaths since the rewind's point in its region have not happened, but for those of players it left out. Server. */
 	public static void endLetGoSince(RewindAppliedEvent rewind) {
 		endLetGo(rewind.getLevel(), soul -> soul.roseAtGameTime > rewind.getRewindPoint()
-				&& rewind.getRegion().contains(soul.getAnchor()) && !rewind.isExcluded(soul));
+				&& rewind.getRegion().contains(soul.getAnchor()) && !rewind.isExcluded(soul)
+				&& !rewind.isExcluded(soul.originEntity));
 	}
 
 	public int getLifeSpan() {
@@ -393,7 +394,9 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 		if (pendingOriginId >= 0) {
 			if (level().getEntity(pendingOriginId) instanceof LivingEntity living) {
-				linkOrigin(living);
+				// let go meanwhile: who has the id now may be the player's next life, which gives the soul its look and no more
+				linkOrigin(letGo && living instanceof Player player
+						? SoulPlayerForm.of(level(), player.getGameProfile(), player.getScale()) : living);
 				pendingOriginId = -1;
 			}
 			else if (lifeSpanLeft(true) <= 0) {
