@@ -182,10 +182,12 @@ public final class SnakeMufflerAnchorGameTests {
                 level.tickNonPassenger(snake);
                 boolean leaping = call <= leapCalls;
                 Vec3 expected = leaping ? leap : untouched;
-                helper.assertTrue(owner.getDeltaMovement().distanceTo(expected) < EPSILON && owner.hurtMarked == leaping
+                // a player's own client leaps with its own scarf: 1.16 sent no motion beside it (R778)
+                boolean sent = leaping && !(owner instanceof Player);
+                helper.assertTrue(owner.getDeltaMovement().distanceTo(expected) < EPSILON && owner.hurtMarked == sent
                                 && owner.fallDistance == 0.0F,
                         "Snake leap for " + what + " on server tick " + call + ": expected " + expected
-                                + ", got " + owner.getDeltaMovement());
+                                + ", got " + owner.getDeltaMovement() + ", motion sent " + owner.hurtMarked);
                 helper.assertTrue(snake.isRemoved() == (call == expireCall),
                         "Snake lifetime for " + what + " changed on server tick " + call + " (age " + snake.tickCount + ")");
             }
@@ -374,8 +376,8 @@ public final class SnakeMufflerAnchorGameTests {
                     helper.assertTrue(attacker.isAlive() && horizontal.lengthSqr() < 25, "Jump target left the near-target branch");
                     if (horizontal.lengthSqr() > 0.04D) horizontal = horizontal.scale(0.4D / horizontal.length());
                     Vec3 expectedJump = horizontal.add(0, (attacker.getBbHeight() + 0.5D) / 10.0D, 0);
-                    helper.assertTrue(near(after.ownerDelta, expectedJump) && after.hurtMarked && after.fallDistance == 0.0F,
-                            "Natural passive jump delta, motion sync or fall reset changed");
+                    helper.assertTrue(near(after.ownerDelta, expectedJump) && !after.hurtMarked && after.fallDistance == 0.0F,
+                            "Natural passive jump delta or fall reset changed, or the leaping player's client is sent a second one");
                 }
                 frames.add(after);
                 log("step pre=" + before + " post=" + after);
