@@ -80,10 +80,12 @@ public abstract class MobEffectLivingEntityMixin extends Entity {
 		return effect;
 	}
 
-	@Inject(method = "readAdditionalSaveData", at = @At("TAIL"))
-	private void jojo_ripples$rememberTheHealthOfAnOldSave(CompoundTag tag, CallbackInfo ci) {
-		if (level() != null && !level().isClientSide() && tag.contains("Health", Tag.TAG_ANY_NUMERIC)) {
-			OldSaveEffects.onHealthLoaded((LivingEntity) (Object) this, tag.getFloat("Health"));
+	@WrapOperation(method = "readAdditionalSaveData",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;setHealth(F)V"))
+	private void jojo_ripples$rememberTheHealthOfAnOldSave(LivingEntity being, float savedHealth, Operation<Void> original) {
+		original.call(being, savedHealth);
+		if (level() != null && !level().isClientSide()) {
+			OldSaveEffects.onHealthLoaded(being, savedHealth);
 		}
 	}
 
