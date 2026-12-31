@@ -42,6 +42,9 @@
     { "name": "uOuterHighlightFlow", "type": "float", "count": 1, "values": [ 0.25 ] },
     { "name": "uEdgeHighlightStrength", "type": "float", "count": 1, "values": [ 0.55 ] },
     { "name": "uDepthWriteAlpha", "type": "float", "count": 1, "values": [ 2.0 ] },
-    { "name": "uDepthRange", "type": "float", "count": 2, "values": [ 0.05, 0.0 ] }
+    { "name": "uDepthRange", "type": "float", "count": 2, "values": [ 0.05, 0.0 ] },
+    { "name": "uLook", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
+    { "name": "uAnchor", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
+    { "name": "uBlockScale", "type": "float", "count": 1, "values": [ 1.0 ] }
   ]
 }

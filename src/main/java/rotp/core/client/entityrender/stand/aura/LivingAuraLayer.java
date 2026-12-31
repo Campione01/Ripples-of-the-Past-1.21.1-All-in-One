@@ -41,7 +41,7 @@ final class LivingAuraLayer
         int color = StandAuraColors.forLiving(
                 entity, decision.color());
         if (StandAuraMaskCompositor.queue(
-                entity, color, strength, decision.style())) {
+                entity, color, strength, decision)) {
             return;
         }
         if (decision.mist()) {
@@ -61,7 +61,7 @@ final class LivingAuraLayer
 
         int passes = StandAuraShellStyle.passCount();
         float width = StandAuraShellStyle.width(
-                entity, context.partialTick());
+                StandAuraDrawing.of(settings, decision.ofScene()), entity, context.partialTick());
         PoseStack poseStack = context.poseStack();
         // The Stands' path, composited after a shader pack's final image: a pack's entity program drops this
         // faint vertex alpha (Iris's 0.1 test) or ignores it and draws the shells opaque.

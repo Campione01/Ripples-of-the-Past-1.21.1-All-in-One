@@ -59,6 +59,10 @@ final class StandAuraRenderRequests {
             return new Decision(true, request.color(), request.style(), request.strength());
         }
 
+        // "Shown on" is of the aura that comes by itself: what an add-on asks for is there for its scene.
+        if (!settings.target.includes(entity instanceof StandEntity)) {
+            return new Decision(false, null);
+        }
         LivingEntity owner = entity instanceof StandEntity stand
                 ? stand.getUser()
                 : entity instanceof LivingEntity living ? living : null;
@@ -106,6 +110,11 @@ final class StandAuraRenderRequests {
 
         boolean mist() {
             return style == StandAuraFx.Style.MIST;
+        }
+
+        /** An add-on gave it a colour of its own: the player's look, colour and speed are of the ordinary aura and stay out. */
+        boolean ofScene() {
+            return color != null;
         }
     }
 }

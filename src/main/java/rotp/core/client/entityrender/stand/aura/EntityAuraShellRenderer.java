@@ -32,7 +32,7 @@ final class EntityAuraShellRenderer
         int color = decision.color() != null
                 ? decision.color() & 0xFFFFFF
                 : StandAuraSettings.FALLBACK_COLOR;
-        StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision.style());
+        StandAuraMaskCompositor.queue(entity, color, decision.strength(), decision);
     }
 
     @Override

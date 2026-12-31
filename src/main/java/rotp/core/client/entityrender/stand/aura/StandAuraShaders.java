@@ -84,12 +84,19 @@ public final class StandAuraShaders {
     static void applyCompositeUniforms(
             ShaderInstance shader,
             EntityMaskCompositeContext context,
+            StandAuraDrawing drawing,
             int color,
             float alpha,
             float raysReach) {
-        StandAuraSettings settings =
-                ClientModSettings.getSettingsReadOnly().standAura;
+        StandAuraSettings settings = drawing.numbers();
         shader.safeGetUniform("uRaysReach").set(raysReach);
+        shader.safeGetUniform("uLook").set(
+                drawing.shape().waves(),
+                drawing.shape().glow(),
+                drawing.shape().haze());
+        shader.safeGetUniform("uAnchor").set(
+                context.anchorX(), context.anchorY());
+        shader.safeGetUniform("uBlockScale").set(context.blockScale());
         float thickness = context.auraThicknessScale()
                 * settings.auraThickness;
         float[] base = liftedBaseColor(color);
@@ -99,10 +106,8 @@ public final class StandAuraShaders {
         float[] outerB = mix(base, SILVER, 0.48F);
         float[] edge = mix(base, SILVER, 0.62F);
 
-        // In seconds, wrapped as the mist's is: a player's ticks go on for hours, and past half an hour the shader's hash
-        // had so few values left that the pattern stood in upright stripes.
-        shader.safeGetUniform("uTime").set(StandAuraMist.noiseTime(
-                context.primaryEntity().tickCount, context.partialTick()) * 0.05F);
+        shader.safeGetUniform("uTime").set(drawing.seconds(
+                context.primaryEntity().tickCount, context.partialTick()));
         shader.safeGetUniform("uChaos").set(settings.chaos);
         shader.safeGetUniform("uGlobalAlpha").set(
                 settings.globalAlpha * alpha);

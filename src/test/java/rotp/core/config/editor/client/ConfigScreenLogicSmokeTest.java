@@ -1133,17 +1133,20 @@ public final class ConfigScreenLogicSmokeTest {
 
 	private static void theAdvancedDrawersHoldTheFineTuning() {
 		List<ConfigEntry> aura = new ArrayList<>();
-		for (String leaf : List.of("enabled", "mode", "pulseSpeed", "flameHeight", "particleDensity")) {
+		for (String leaf : List.of("pulseSpeed", "flowSpeed", "customColor", "colorSource", "target", "style", "enabled", "mode", "flameHeight",
+				"particleDensity")) {
 			aura.add(new ConfigEntry("standAura." + leaf, "standAura", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(true),
 					new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null));
 		}
 		Section section = ConfigWidgetRules.sections(Side.CLIENT, aura).stream().filter(candidate -> candidate.id().equals("stand_aura"))
 				.findFirst().orElseThrow();
 		ConfigWidgetRules.Drawer drawer = ConfigWidgetRules.drawer(section.id(), section.entries());
-		check(drawer.main().stream().map(ConfigEntry::key).toList().equals(List.of("standAura.enabled", "standAura.mode"))
+		check(drawer.main().stream().map(ConfigEntry::key).toList().equals(List.of("standAura.enabled", "standAura.mode", "standAura.style",
+								"standAura.target", "standAura.colorSource", "standAura.customColor", "standAura.flowSpeed"))
 						&& drawer.advanced().stream().map(ConfigEntry::key).toList()
 								.equals(List.of("standAura.pulseSpeed", "standAura.flameHeight", "standAura.particleDensity")),
-				"the aura shows its switch and mode, its tuning waits in the drawer: " + drawer);
+				"the aura shows its switch, mode, look, target, colour and speed, its tuning waits in the drawer: " + drawer);
+		theAurasLookOnThePage();
 		List<ConfigEntry> body = new ArrayList<>();
 		for (String leaf : List.of("enableBodyScale", "scaleIncomingDamage", "statShrinkFloor", "standScaleMax", "smallBodyBreakSpeedA")) {
 			body.add(number("standBodyScale." + leaf, Side.SERVER, Kind.DECIMAL, null, new JsonPrimitive(1.0), new Bounds(0, 10)));
@@ -1159,6 +1162,18 @@ public final class ConfigScreenLogicSmokeTest {
 		check(screen.contains("COLLAPSED=newHashSet<>(ConfigWidgetRules.drawerIds());")
 						&& rows.contains("ConfigWidgetRules.Drawerdrawer=ConfigWidgetRules.drawer(section.id(),found);"),
 				"the screen folds the drawers and the rows put them under their sections");
+	}
+
+	private static void theAurasLookOnThePage() {
+		List<ConfigEntry> aura = ClientConfigEditor.catalog().stream().filter(entry -> entry.key().startsWith("standAura.")).toList();
+		ConfigEntry color = aura.stream().filter(entry -> entry.key().equals("standAura.customColor")).findFirst().orElseThrow();
+		check(ConfigWidgetRules.widgetKind(color) == ConfigWidgetRules.WidgetKind.COLOR, "the aura's own colour has no palette");
+		ConfigEntry source = aura.stream().filter(entry -> entry.key().equals("standAura.colorSource")).findFirst().orElseThrow();
+		check("standAura.colorSource".equals(ConfigWidgetRules.enabledBy(color.key())) && !ConfigWidgetRules.isEnabledBy(color.key(), source),
+				"the aura's own colour can be set while the Stand's is used");
+		ConfigEntry speed = aura.stream().filter(entry -> entry.key().equals("standAura.flowSpeed")).findFirst().orElseThrow();
+		check(ConfigWidgetRules.widgetKind(speed) == ConfigWidgetRules.WidgetKind.SLIDER, "the aura's speed is no slider");
+		check(aura.stream().noneMatch(ConfigWidgetRules::isModified), "a new file's aura counts as changed");
 	}
 
 	private static void aLongListOfAnAddonsGroupsOpensWithItsFirst() {

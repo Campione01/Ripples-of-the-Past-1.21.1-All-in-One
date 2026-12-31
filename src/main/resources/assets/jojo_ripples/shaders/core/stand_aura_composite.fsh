@@ -44,6 +44,12 @@ uniform float uOuterHighlightFlow;
 uniform float uEdgeHighlightStrength;
 uniform float uDepthWriteAlpha;
 uniform vec2 uDepthRange;
+// The looks besides the classic one (StandAuraLook): x layers of rising waves, y fuller at the body, z fading outward. The
+// classic look has 0 in each and takes no part of them.
+uniform vec3 uLook;
+// The body's middle and a block's size at it, in shape units: the waves are as wide and rise as fast at every distance.
+uniform vec2 uAnchor;
+uniform float uBlockScale;
 
 in vec2 vUv;
 out vec4 fragColor;
@@ -115,6 +121,13 @@ float sampleDepth(sampler2D depthTexture, vec2 uv) {
 // The distance a depth stands for (EntityMaskPostEffect.DepthRange).
 float blocksAway(float depth) {
     return uDepthRange.x / ((1.0 - depth) + depth * uDepthRange.y);
+}
+
+// How far a tongue of flame licks out, 0 to 1: round between the tips and pointed at them, a large one and a small on it.
+float lick(float phase, float side, float later) {
+    vec2 swing = sin(vec2(phase - later, phase * 2.0 - later * 1.7 + side + 0.8));
+    vec2 tips = 1.0 - sqrt(swing * swing + vec2(0.012, 0.02));
+    return clamp(0.68 * tips.x + 0.32 * tips.y, 0.0, 1.0);
 }
 
 vec2 effectCoordinates(vec2 p) {
@@ -290,6 +303,32 @@ void main() {
             chaos
         ) * (tongue - 0.5);
     float shellPosition = min(auraWidth + edgeWarp, WIDEST - antiAlias);
+    float layerTone = 1.0;
+    if (uLook.x > 0.0) {
+        vec2 blocks = (p - uAnchor) / uBlockScale;
+        // Later the farther out, so that the tips point upward.
+        float phase = PI * (
+            blocks.y * 1.25
+            - distanceToMask / uBlockScale * 1.3
+            - uTime * 1.15
+            + 0.34 * sin(blocks.x * 5.2 + uTime * 1.1)
+            + (n1 - 0.5) * 0.8
+        );
+        float side = blocks.x * 2.6;
+        // The waves only take away from the width: StandAuraMaskCompositor.bandReach holds for them too.
+        float full = shellPosition;
+        shellPosition = full * mix(1.0, 0.40 + 0.60 * lick(phase, side, 0.0), uLook.x);
+        float middleLayer = min(full * (0.22 + 0.42 * lick(phase, side, 0.55)), shellPosition * 0.74);
+        float innerLayer = min(full * (0.09 + 0.26 * lick(phase, side, 1.10)), middleLayer * 0.62);
+        float soft = max(1.2 * antiAlias, full * 0.03);
+        // Layers finer than the target can hold would flicker: far away there is one.
+        float clear = uLook.x * smoothstep(5.0 * antiAlias, 11.0 * antiAlias, shellPosition);
+        layerTone += clear * (
+            0.34 * (1.0 - smoothstep(middleLayer - soft, middleLayer + soft, distanceToMask))
+            + 0.38 * (1.0 - smoothstep(innerLayer - soft, innerLayer + soft, distanceToMask))
+            - 0.40
+        );
+    }
 
     float outerMask = 1.0 - smoothstep(
         shellPosition - antiAlias,
@@ -332,6 +371,19 @@ void main() {
     float innerRimAlpha = rim * uRimAlpha;
     float colorPosition =
         smoothstep(0.05, 1.00, bandPosition);
+    if (uLook != vec3(0.0)) {
+        if (uLook.x > 0.0) {
+            edgeAlpha = auraBand
+                * smoothstep(mix(0.45, 0.70, uLook.x), 1.00, bandPosition)
+                * (uEdgeAlphaBase + uEdgeAlphaFlow * wisps);
+        }
+        float glow = auraBand * uFillAlphaBase * uLook.y
+            * (1.0 - smoothstep(0.00, 0.90, bandPosition));
+        float outward = 1.0 - uLook.z * smoothstep(0.10, 1.00, bandPosition);
+        fillAlpha = (fillAlpha * layerTone + glow) * outward;
+        movingCoreAlpha *= outward;
+        edgeAlpha *= outward;
+    }
 
     vec3 auraInnerColor = mix(
         uInnerColorA,

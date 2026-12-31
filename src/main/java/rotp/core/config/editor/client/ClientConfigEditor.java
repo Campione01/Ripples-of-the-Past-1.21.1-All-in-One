@@ -33,6 +33,7 @@ import rotp.core.config.client.HudBarNumbers;
 import rotp.core.config.client.LeapIconMode;
 import rotp.core.config.client.ResolveHudLayout;
 import rotp.core.config.client.SoulAscensionStyle;
+import rotp.core.config.client.StandAuraLook;
 import rotp.core.config.client.StandAuraSettings;
 import rotp.core.config.client.StandInView;
 import rotp.core.config.client.UiStyle;
@@ -139,7 +140,7 @@ public final class ClientConfigEditor {
 		if (field == null) {
 			return ConfigEditResult.error(Status.UNKNOWN_KEY, key);
 		}
-		return apply(store, key, List.of(field.reset()));
+		return apply(store, key, List.of(field.reset(ClientModSettings.getSettingsReadOnly())));
 	}
 
 	public static ConfigEditResult resetGroup(String group) {
@@ -151,7 +152,8 @@ public final class ClientConfigEditor {
 		if (store == null) {
 			return ConfigEditResult.error(Status.UNAVAILABLE, group);
 		}
-		List<Assignment> resets = FIELDS.stream().filter(field -> field.group.equals(group)).map(Field::reset).toList();
+		// a whole group goes back to what a new file holds, whatever a row's default follows now
+		List<Assignment> resets = FIELDS.stream().filter(field -> field.group.equals(group)).map(field -> field.reset(DEFAULTS)).toList();
 		if (resets.isEmpty()) {
 			return ConfigEditResult.error(Status.UNKNOWN_GROUP, group);
 		}
@@ -269,12 +271,24 @@ public final class ClientConfigEditor {
 
 				bool("standAura.enabled", STAND_AURA, DISPLAY_LABEL + "aura_enabled", s -> s.standAura.enabled, (s, v) -> s.standAura.enabled = v),
 				enumeration("standAura.mode", STAND_AURA, DISPLAY_LABEL + "aura_mode", StandAuraSettings.Mode.class,
-						s -> s.standAura.mode, (s, v) -> s.standAura.mode = v)));
+						s -> s.standAura.mode, (s, v) -> s.standAura.mode = v),
+				enumeration("standAura.style", STAND_AURA, DISPLAY_LABEL + "aura_style", StandAuraLook.class,
+						s -> s.standAura.style, (s, v) -> s.standAura.choose(v)),
+				enumeration("standAura.target", STAND_AURA, DISPLAY_LABEL + "aura_target", StandAuraSettings.Target.class,
+						s -> s.standAura.target, (s, v) -> s.standAura.target = v),
+				enumeration("standAura.colorSource", STAND_AURA, DISPLAY_LABEL + "aura_color_source", StandAuraSettings.ColorSource.class,
+						s -> s.standAura.colorSource, (s, v) -> s.standAura.colorSource = v),
+				integer("standAura.customColor", STAND_AURA, DISPLAY_LABEL + "aura_custom_color", 0, StandAuraSettings.MAX_COLOR,
+						s -> s.standAura.customColor, (s, v) -> s.standAura.customColor = v),
+				decimal("standAura.flowSpeed", STAND_AURA, DISPLAY_LABEL + "aura_flow_speed",
+						decimalBound(StandAuraSettings.MIN_FLOW_SPEED), decimalBound(StandAuraSettings.MAX_FLOW_SPEED),
+						s -> s.standAura.flowSpeed, (s, v) -> s.standAura.flowSpeed = v)));
 		for (StandAuraSettings.Parameter parameter : StandAuraSettings.PARAMETERS) {
 			String name = parameter.name();
 			fields.add(decimal("standAura." + name, STAND_AURA, "jojo_ripples.stand_aura.parameter." + name,
 					decimalBound(parameter.minimum()), decimalBound(parameter.maximum()),
-					s -> parameter.get(s.standAura), (s, v) -> parameter.set(s.standAura, v)));
+					s -> parameter.get(s.standAura), (s, v) -> parameter.set(s.standAura, v))
+					.withDefaults(s -> new JsonPrimitive(parameter.defaultIn(s.standAura))));
 		}
 		fields.addAll(List.of(
 				enumeration("broadcasted.standSide", BROADCAST, CLIENT_LABEL + "standSide", HumanoidArm.class,
@@ -324,7 +338,7 @@ public final class ClientConfigEditor {
 	private static Field fileChoice(String key, String group, String label, List<String> fixed, FileChoice files,
 			Function<Settings, String> getter, BiConsumer<Settings, String> setter) {
 		return new Field(key, group, Kind.ENUM, null, fixed, label, s -> new JsonPrimitive(getter.apply(s)),
-				(s, v) -> setter.accept(s, v.getAsString()), files);
+				(s, v) -> setter.accept(s, v.getAsString()), files, null);
 	}
 
 	/** The choices offered now, and the names a setting takes (one whose file is gone keeps playing the fallback). */
@@ -336,12 +350,21 @@ public final class ClientConfigEditor {
 		}
 	}
 
+	/** {@code defaults}: the default as another setting makes it (a number of the aura's look); null for that of a new file. */
 	private record Field(String key, String group, Kind kind, @Nullable Bounds bounds, List<String> choices,
 			@Nullable String label, Function<Settings, JsonElement> getter, BiConsumer<Settings, JsonElement> setter,
-			@Nullable FileChoice files) {
+			@Nullable FileChoice files, @Nullable Function<Settings, JsonElement> defaults) {
 		Field(String key, String group, Kind kind, @Nullable Bounds bounds, List<String> choices,
 				@Nullable String label, Function<Settings, JsonElement> getter, BiConsumer<Settings, JsonElement> setter) {
-			this(key, group, kind, bounds, choices, label, getter, setter, null);
+			this(key, group, kind, bounds, choices, label, getter, setter, null, null);
+		}
+
+		Field withDefaults(Function<Settings, JsonElement> defaults) {
+			return new Field(key, group, kind, bounds, choices, label, getter, setter, files, defaults);
+		}
+
+		private JsonElement defaultIn(Settings settings) {
+			return defaults != null ? defaults.apply(settings) : getter.apply(DEFAULTS);
 		}
 
 		boolean synced() {
@@ -351,12 +374,12 @@ public final class ClientConfigEditor {
 		/** {@code live}: a choice among files offers the folder's as it is now; else only its fixed choices. */
 		ConfigEntry entry(Settings settings, boolean live) {
 			List<String> offered = live && files != null ? files.choices().apply(settings) : choices;
-			return new ConfigEntry(key, group, Side.CLIENT, kind, null, getter.apply(DEFAULTS), getter.apply(settings),
+			return new ConfigEntry(key, group, Side.CLIENT, kind, null, defaultIn(settings), getter.apply(settings),
 					bounds, null, offered, Restart.NONE, synced(), label);
 		}
 
-		Assignment reset() {
-			return new Assignment(this, getter.apply(DEFAULTS));
+		Assignment reset(Settings settings) {
+			return new Assignment(this, defaultIn(settings));
 		}
 
 		@Nullable JsonElement validate(@Nullable JsonElement value) {

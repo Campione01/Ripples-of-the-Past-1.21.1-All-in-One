@@ -161,7 +161,7 @@ public final class ConfigScreenGameTests {
 			}
 			needing++;
 			ConfigEntry needed = entries.stream().filter(candidate -> candidate.key().equals(needs)).findFirst().orElse(null);
-			boolean choice = entry.key().equals("standFadeInView");
+			boolean choice = entry.key().equals("standFadeInView") || entry.key().equals("standAura.customColor");
 			if (needed == null || needed.kind() != (choice ? ConfigEntry.Kind.ENUM : ConfigEntry.Kind.BOOLEAN) || needed.side() != entry.side()) {
 				problems.add(entry.key() + " needs " + needs);
 			}
