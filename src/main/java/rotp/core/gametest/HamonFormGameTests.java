@@ -1,10 +1,18 @@
 package rotp.core.gametest;
 
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
+import rotp.core.api.entity.EntityStateRestore;
 import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.hamon.HamonForms;
+import rotp.core.api.history.ProofItems;
+import rotp.core.api.playerpower.PlayerPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.powers.hamon.ClHamonBarPacket;
 import rotp.core.impl.powers.hamon.ClHamonPickTechniquePacket;
 import rotp.core.impl.powers.hamon.HamonCharge;
 import rotp.core.impl.powers.hamon.HamonData;
@@ -58,6 +66,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** A body that raises its Hamon (rotp.core.api.hamon.HamonForm): what holds while it does, and what is left afterwards. */
 @GameTestHolder(JojoMod.MOD_ID)
@@ -359,6 +368,39 @@ public final class HamonFormGameTests {
 		helper.succeed();
 	}
 
+	/** The user's client tells once that the bar is open, and keeps its own Hamon while the server makes the user's anew. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void theServerRemembersTheOpenBarThroughNewData(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper)) {
+			f.setRaised(true);
+			f.hamon.raiseToFull(f.user);
+			EntityStateRestore.Snapshot before = EntityStateRestore.capture(f.user);
+			Map<String, Runnable> ways = new LinkedHashMap<>();
+			// King Crimson's Epitaph pulls back like this; Mandom reads the power's own save into it once more
+			ways.put("a rewind", () -> EntityStateRestore.restore(f.user, before, ProofItems.STAY));
+			ways.put("a power read again", () -> f.power.deserializeNBT(f.user.registryAccess(), f.power.serializeNBT(f.user.registryAccess())));
+			ways.put("an overwritten training", () -> PlayerPowerTransitions.exchangeArchived(f.power, f.power.getPowerType().getId(),
+					PlayerPowerTransitions.snapshotCurrent(f.power).orElseThrow()).orElseThrow());
+
+			List<String> forgotten = new ArrayList<>();
+			ways.forEach((name, way) -> {
+				HamonData old = f.hamon;
+				f.clientTellsBar(true);
+				helper.assertTrue(f.trackerSeesAura(), "Fixture: the client's word does not show the aura");
+				way.run();
+				f.findPower();
+				helper.assertTrue(f.hamon != old, "Fixture: " + name + " made no new data");
+				if (!f.trackerSeesAura()) {
+					forgotten.add(name);
+				}
+				f.clientTellsBar(false);
+				helper.assertTrue(!f.trackerSeesAura(), "The aura stays after " + name + " when the bar is closed");
+			});
+			helper.assertTrue(forgotten.isEmpty(), "Others no longer see the aura of the open bar after " + forgotten);
+		}
+		helper.succeed();
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void heldTechniquesGoOffOnTheRaisedPress(GameTestHelper helper) {
 		try (Fixture f = new Fixture(helper)) {
@@ -470,8 +512,8 @@ public final class HamonFormGameTests {
 	private static final class Fixture implements AutoCloseable {
 		final GameTestHelper helper;
 		final Player user;
-		final PlayerPower power;
-		final HamonData hamon;
+		PlayerPower power;
+		HamonData hamon;
 
 		Fixture(GameTestHelper helper) {
 			this.helper = helper;
@@ -479,9 +521,24 @@ public final class HamonFormGameTests {
 			Vec3 pos = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 2, 1)));
 			user.moveTo(pos.x, pos.y, pos.z, 0, 0);
 			helper.assertTrue(helper.getLevel().addFreshEntity(user), "Could not add the Hamon user");
-			power = PowerClass.PLAYER_POWER.attachGet(user);
-			power.setPowerType(ModPlayerPowers.HAMON.get());
+			PowerClass.PLAYER_POWER.attachGet(user).setPowerType(ModPlayerPowers.HAMON.get());
+			findPower();
+		}
+
+		void findPower() {
+			power = PlayerPower.get(user);
 			hamon = PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElseThrow();
+		}
+
+		void clientTellsBar(boolean open) {
+			IPayloadContext context = (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(),
+					new Class<?>[] { IPayloadContext.class }, (proxy, method, args) -> {
+						if (method.getName().equals("player")) {
+							return user;
+						}
+						throw new UnsupportedOperationException(method.getName());
+					});
+			new ClHamonBarPacket.Handler(JojoMod.resLoc("cl_hamon_bar")).handle(new ClHamonBarPacket(open), context);
 		}
 
 		Mob target(EntityType<? extends Mob> type, int z) {
