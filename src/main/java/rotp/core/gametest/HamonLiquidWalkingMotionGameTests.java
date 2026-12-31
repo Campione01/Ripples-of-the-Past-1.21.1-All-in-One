@@ -321,6 +321,42 @@ public final class HamonLiquidWalkingMotionGameTests {
 		}
 	}
 
+	// The Waves mod adds to the velocity of whoever its wave meets, sideways and up, every fourth tick; its strongest
+	// wave, in a thunderstorm, by these. At twenty times its force the push lifts the walker off the surface.
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void aWavePassingThroughLeavesOneOnTheSurface(GameTestHelper helper) {
+		Vec3 push = new Vec3(0.0, 0.024, 0.0132);
+		try (Arena arena = new Arena(helper)) {
+			double surface = pond(helper, arena, Blocks.WATER);
+			for (double force : new double[] { 1.0, 20.0 }) {
+				try (Both player = new Both(helper, over(arena, surface + 0.5), true)) {
+					player.landOn(surface);
+					double start = player.client.getZ();
+					double highest = surface;
+					for (int tick = 0; tick < 80; tick++) {
+						// The wave lies just over the surface: whoever it has thrown up is out of its reach.
+						if (tick < 40 && tick % 4 == 0 && player.client.getY() < surface + 0.6) {
+							player.client.setDeltaMovement(player.client.getDeltaMovement().add(push.scale(force)));
+							player.server.setDeltaMovement(player.server.getDeltaMovement().add(push.scale(force)));
+						}
+						player.tick();
+						String when = "in a wave of force " + force + ", tick " + tick;
+						player.requireDry(when);
+						helper.assertTrue(player.client.getY() > surface - SURFACE_TOLERANCE, "Under the surface " + when + ": " + player);
+						highest = Math.max(highest, player.client.getY());
+						if (force == 1.0 || tick >= 60) {
+							player.requireOn(surface, when);
+						}
+					}
+					helper.assertTrue(player.client.getZ() > start, "Fixture: the wave did not carry the player on: " + player);
+					helper.assertTrue(force == 1.0 || highest > surface + 0.3, "Fixture: the wave lifted the player only "
+							+ (highest - surface));
+				}
+			}
+			helper.succeed();
+		}
+	}
+
 	// Three falls of one block, laid as a spring's water runs down them: seven blocks thinning out, the last one over the edge.
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
 	public static void waterRunningDownStepsIsWalkedDownAndUp(GameTestHelper helper) {
