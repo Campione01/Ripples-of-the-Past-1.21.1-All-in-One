@@ -1175,6 +1175,12 @@ def bootstrapSmoke = { JavaExec task ->
     task.doFirst { dir.mkdirs() }
 }
 
+// It asks the game's own render types for their masks, and reads the sources from the project's folder.
+tasks.named('entityMaskPostEffectSmokeTest', JavaExec) { JavaExec task ->
+    bootstrapSmoke(task)
+    task.workingDir = projectDir
+}
+
 // SodiumVertexWriterSmokeTest scales the alpha of raw vertices through MemoryUtil, which loads the LWJGL natives.
 tasks.named('addonApiSmokeTest', JavaExec) { JavaExec task ->
     task.classpath = task.classpath + configurations.bootstrapSmokeNatives

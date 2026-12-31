@@ -979,8 +979,8 @@ public final class StandAuraFxIntegrationSmokeTest {
         require(shaders,
                 "ResourceLocation.withDefaultNamespace(\"position_tex\")");
         require(shaders,
-                "ResourceLocation.withDefaultNamespace("
-                        + "\"rendertype_entity_solid\")");
+                "loadPrivateTargetCoreShader(event, "
+                        + "JojoMod.resLoc(\"entity_mask\")");
         check(!shaders.contains(
                         "GameRenderer.getRendertypeEntitySolidShader"),
                 "private mask shader can fall back to Iris's world target");

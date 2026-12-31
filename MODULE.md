@@ -225,6 +225,7 @@ Pitfalls:
 - A directory in an atlas file counts for all mods. Name single pictures.
 - With Sodium, a vertex consumer that wraps another has to let its raw writes through; `SodiumVertexWriterGuard` adds that to those in the mixin's list.
 - With Iris installed, pack or no pack, no body is in the depth yet at `AFTER_BLOCK_ENTITIES`, nor in the first copy of `SceneDepth`. A new pass that needs the bodies asks `OpaqueScene.whenDrawn`.
+- `EntityMaskPostEffect` cuts a body out of its mask by each material's own picture. A shine laid over whole faces must blend as the game's glint does, or it stands in the aura as a square.
 - A loader logs a file it cannot read and goes on. When it threw, one broken clothes model or data pack Stand ended the whole reload.
 
 ## Stand skins ("client/standskin")
