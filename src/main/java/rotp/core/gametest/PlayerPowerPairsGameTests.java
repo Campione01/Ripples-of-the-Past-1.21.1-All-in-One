@@ -13,6 +13,7 @@ import rotp.core.init.ModCriteriaTriggers.PowerTypeCondition;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.CoreWeaknesses;
+import rotp.core.network.c2s.ClNoParamsPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.EntityActionAbility;
 import rotp.core.powersystem.entityaction.EntityActionInputState;
@@ -139,6 +140,50 @@ public final class PlayerPowerPairsGameTests {
 			power.setPowerType(ModPlayerPowers.HAMON.get());
 			helper.assertTrue(!power.isLeapUnlocked() && fall(user) == pillarManFall,
 					"with an untrained Hamon chosen the Pillar Man's fall of 20 counts " + fall(user) + ", not " + pillarManFall);
+			helper.succeed();
+		}
+		finally {
+			user.discard();
+		}
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void theStrongestLeapThereIsEnergyForIsMadeAndPaid(GameTestHelper helper) {
+		Player user = user(helper);
+		try {
+			PlayerPower power = PowerClass.PLAYER_POWER.attachGet(user);
+			power.setPowerType(ModPlayerPowers.HAMON.get());
+			helper.assertTrue(power.leapingPower() == null, "an untrained Hamon user leaps");
+			power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
+			PlayerPower vampire = power.heldPower(ModPlayerPowers.VAMPIRISM.get());
+			PlayerPower ofHamon = power.heldPower(ModPlayerPowers.HAMON.get());
+			HamonData hamon = PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElseThrow();
+			hamon.learnSkill(ModHamonSkills.JUMP.get());
+			// an empty bar is not enough: its moves then draw on the breath
+			hamon.setBreathStability(0.0F);
+			hamon.setEnergy(0.0F);
+			helper.assertTrue(power.leapingPower() == vampire, "without energy for Hamon's leap the vampire's is not made");
+
+			hamon.setBreathStability(hamon.getMaxBreathStability());
+			hamon.setEnergy(hamon.getMaxBreathStability());
+			float energy = hamon.getEnergy();
+			helper.assertTrue(power.getPowerType() == ModPlayerPowers.VAMPIRISM.get() && power.leapingPower() == ofHamon,
+					"a new vampire's weak leap is made although Hamon's is stronger");
+			user.setOnGround(true);
+			helper.assertTrue(ClNoParamsPacket.onPlayerPowerLeap(user), "the server refused Hamon's leap with the vampire chosen");
+			helper.assertTrue(hamon.getEnergy() < energy && power.getLeapCooldown() == ofHamon.getLeapCooldownPeriod(),
+					"Hamon's leap cost " + (energy - hamon.getEnergy()) + " and left a cooldown of " + power.getLeapCooldown());
+			helper.assertTrue(power.leapingPower() == ofHamon && !power.leapingPower().canLeap(),
+					"during the one cooldown another power leaps");
+
+			power.setLeapCooldown(0);
+			hamon.setEnergy(hamon.getMaxBreathStability());
+			hamon.learnSkill(ModHamonSkills.AFTERIMAGES.get());
+			power.givePower(ModPlayerPowers.PILLAR_MAN.get());
+			PlayerPower pillarMan = power.heldPower(ModPlayerPowers.PILLAR_MAN.get());
+			helper.assertTrue(pillarMan.leapStrength() == ofHamon.leapStrength() && power.leapingPower() == pillarMan,
+					"of two leaps as strong the one that costs energy is made: Pillar Man " + pillarMan.leapStrength()
+							+ ", Hamon " + ofHamon.leapStrength());
 			helper.succeed();
 		}
 		finally {

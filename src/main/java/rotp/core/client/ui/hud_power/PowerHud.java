@@ -1419,7 +1419,12 @@ public class PowerHud {
 		/** The same power's small bar, for while another one is chosen. */
 		HeldEnergy held(Supplier<? extends PlayerPowerType<?>> type, BarSprites.Kind kind, GuiIcon classicIcon, int classicColor) {
 			return new HeldEnergy(type, kind, kind.emblem(BarSprites.Metal.NORMAL), classicIcon, ink, classicColor,
-					player -> energy(), player -> maxEnergy());
+					player -> energy(), player -> maxEnergy(), player -> atRest());
+		}
+
+		/** Whether the power is where it stays when nobody uses it. */
+		protected boolean atRest() {
+			return energy() >= maxEnergy();
 		}
 
 		@Override
@@ -1513,6 +1518,20 @@ public class PowerHud {
 			return hamon != null ? hamon.getMaxBreathStability() : 0;
 		}
 
+		// a breath let go runs out, one that the body draws by itself fills up
+		@Override
+		protected boolean atRest() {
+			HamonData hamon = getHamonData();
+			if (hamon == null || hamon.getForm().breathesByItself()) {
+				return super.atRest();
+			}
+			return hamon.getEnergy() <= 0.0F && isBreathWhole(hamon);
+		}
+
+		private static boolean isBreathWhole(HamonData hamon) {
+			return hamon.getBreathStability() + 0.001F >= hamon.getMaxBreathStability();
+		}
+
 		@Override
 		public void renderPreview(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			int x = getX() + 8;
@@ -1563,7 +1582,7 @@ public class PowerHud {
 			}
 			float maxStability = hamon.getMaxBreathStability();
 			return maxStability > 0.0F
-					&& (noEnergyHighlightTicks > 0 || hamon.getEnergy() > 0.0F || hamon.getBreathStability() + 0.001F < maxStability
+					&& (noEnergyHighlightTicks > 0 || hamon.getEnergy() > 0.0F || !isBreathWhole(hamon)
 							|| shouldRenderForHamonBreathMode());
 		}
 
@@ -2067,13 +2086,14 @@ public class PowerHud {
 			InputHandler input = InputHandler.getInstance();
 			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
+			PlayerPower leapingPower = playerPower != null ? playerPower.leapingPower() : null;
 			LeapChoice.Pick pick = LeapChoice.pick(input != null ? input.leapBar() : LeapChoice.Bar.NONE,
-					standPower != null && standPower.isLeapUnlocked(), playerPower != null && playerPower.isLeapUnlocked());
+					standPower != null && standPower.isLeapUnlocked(), leapingPower != null);
 			return switch (pick) {
 				case STAND -> new LeapState(standPower.getLeapCooldown(), standPower.getLeapCooldownPeriod(),
 						standPower.canLeap(), LeapSource.STAND);
-				case PLAYER_POWER -> new LeapState(playerPower.getLeapCooldown(), playerPower.getLeapCooldownPeriod(),
-						playerPower.canLeap(), LeapSource.PLAYER_POWER);
+				case PLAYER_POWER -> new LeapState(leapingPower.getLeapCooldown(), leapingPower.getLeapCooldownPeriod(),
+						leapingPower.canLeap(), LeapSource.PLAYER_POWER);
 				case NONE -> null;
 			};
 		}

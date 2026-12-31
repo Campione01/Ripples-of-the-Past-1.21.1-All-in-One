@@ -1,5 +1,6 @@
 package rotp.core.client.ui.hud_power;
 
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
 
@@ -24,10 +25,18 @@ import net.minecraft.world.entity.player.Player;
  * @param classicColor the fill of the classic look, RGB
  * @param energy       how much there is
  * @param maxEnergy    the most there can be, in the same unit; 0 while there is nothing to show
+ * @param atRest       whether the power is where it stays when nobody uses it, for its small bar goes then; null: when full
  */
 public record HeldEnergy(Supplier<? extends PlayerPowerType<?>> type, BarSprites.Kind kind, BarSprites.Sprite emblem,
 		@Nullable GuiIcon classicIcon, @Nullable int[] classicInk, int classicColor,
-		ToDoubleFunction<Player> energy, ToDoubleFunction<Player> maxEnergy) {
+		ToDoubleFunction<Player> energy, ToDoubleFunction<Player> maxEnergy, @Nullable Predicate<Player> atRest) {
+	/** One that is at rest when it is full. */
+	public HeldEnergy(Supplier<? extends PlayerPowerType<?>> type, BarSprites.Kind kind, BarSprites.Sprite emblem,
+			@Nullable GuiIcon classicIcon, @Nullable int[] classicInk, int classicColor,
+			ToDoubleFunction<Player> energy, ToDoubleFunction<Player> maxEnergy) {
+		this(type, kind, emblem, classicIcon, classicInk, classicColor, energy, maxEnergy, null);
+	}
+
 	public HeldEnergy {
 		if (kind == BarSprites.Kind.STAMINA) {
 			throw new IllegalArgumentException("The stamina bar's inside is painted: it has no small bar");

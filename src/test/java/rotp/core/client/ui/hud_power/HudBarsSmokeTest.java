@@ -782,14 +782,14 @@ public final class HudBarsSmokeTest {
 	}
 
 	/**
-	 * The small bars of the powers held beside the chosen one (sheet 133): shown while not full or just changed, in one row
+	 * The small bars of the powers held beside the chosen one (sheet 133): shown while not at rest or just changed, in one row
 	 * 15 under the energy bar and 58 apart, clear of that bar, of its number under it and of each other in either look; and
 	 * placed with that bar by one box, as they are one element of the layout.
 	 */
 	private static void verifyHeldEnergies() {
-		require(HeldEnergyRow.shows(0.99F, 1000) && HeldEnergyRow.shows(1, 0) && HeldEnergyRow.shows(1, BarReadout.HOLD_TICKS - 1)
-						&& !HeldEnergyRow.shows(1, BarReadout.HOLD_TICKS),
-				"a small bar shows while its power is not full, or has changed in the last " + BarReadout.HOLD_TICKS + " ticks");
+		require(HeldEnergyRow.shows(false, 1000) && HeldEnergyRow.shows(true, 0) && HeldEnergyRow.shows(true, BarReadout.HOLD_TICKS - 1)
+						&& !HeldEnergyRow.shows(true, BarReadout.HOLD_TICKS),
+				"a small bar shows while its power is not at rest, or has changed in the last " + BarReadout.HOLD_TICKS + " ticks");
 		int[] first = CoreHudLayout.heldEnergyAt(0, 16, false, false);
 		int[] third = CoreHudLayout.heldEnergyAt(2, 16, false, false);
 		require(first[0] == 89 && first[1] == 31 && third[0] == 89 + 2 * 58 && third[1] == 31,
@@ -824,6 +824,9 @@ public final class HudBarsSmokeTest {
 		require(hud.contains("return!hud.forContainerMenu.isTrue()&&hud.isChosen(this)&&hasSomethingToShow();")
 						&& count(hud, "addHeldEnergy(") == 5 && hud.contains("heldEnergies.tickMotion();"),
 				"a big energy bar is the chosen power's alone, and each of the four has its small one");
+		require(hud.contains("protectedbooleanatRest(){returnenergy()>=maxEnergy();}")
+						&& hud.contains("if(hamon==null||hamon.getForm().breathesByItself()){returnsuper.atRest();}returnhamon.getEnergy()<=0.0F&&isBreathWhole(hamon);"),
+				"a power is at rest when it is full; Hamon that has to be breathed when its energy has run out and the breath is whole");
 	}
 
 	/**

@@ -24,7 +24,7 @@ import net.minecraft.world.entity.player.Player;
 
 /**
  * The small bars under the energy bar: one for each power held beside the chosen one, in the order the player got them,
- * while it is not full or has just changed. They and the energy bar are one element of the layout, so both are placed by
+ * while it is not at rest or has just changed. They and the energy bar are one element of the layout, so both are placed by
  * the box of the two together ({@link PowerHud.AbilityHud#energyBox}).
  */
 final class HeldEnergyRow extends HudElement {
@@ -39,6 +39,10 @@ final class HeldEnergyRow extends HudElement {
 			float max = max(player);
 			return max > 0 ? Mth.clamp((float) energy.energy().applyAsDouble(player) / max, 0.0F, 1.0F) : 0;
 		}
+
+		boolean atRest(Player player) {
+			return energy.atRest() != null ? energy.atRest().test(player) : share(player) >= 1;
+		}
 	}
 
 	HeldEnergyRow(String name, int x0, int y0) {
@@ -50,8 +54,8 @@ final class HeldEnergyRow extends HudElement {
 	}
 
 	/** Whether a power that is not the chosen one has its small bar now. */
-	static boolean shows(float share, int stillTicks) {
-		return share < 1 || stillTicks < BarReadout.HOLD_TICKS;
+	static boolean shows(boolean atRest, int stillTicks) {
+		return !atRest || stillTicks < BarReadout.HOLD_TICKS;
 	}
 
 	/** Of every held power, the chosen one too: when another is chosen, its bar knows how long it has been still. */
@@ -99,7 +103,7 @@ final class HeldEnergyRow extends HudElement {
 
 	private List<Entry> shown() {
 		Player player = Minecraft.getInstance().player;
-		return beside().stream().filter(entry -> shows(entry.share(player), entry.motion.stillTicks())).toList();
+		return beside().stream().filter(entry -> shows(entry.atRest(player), entry.motion.stillTicks())).toList();
 	}
 
 	/** Whether the player has such a bar at all, shown now or not. */
