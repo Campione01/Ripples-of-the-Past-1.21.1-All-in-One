@@ -1,6 +1,8 @@
 package rotp.core.powersystem.playerpower;
 
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -61,6 +63,62 @@ public class PlayerPower extends Power<PlayerPower> {
 	@Override
 	public PlayerPowerType<?> getPowerType() {
 		return curPowerType.orElse(null);
+	}
+
+	// made when first asked for: most entities never hold a power
+	@Nullable private Map<PlayerPowerType<?>, HeldPlayerPower> heldViews;
+
+	/**
+	 * The power attached to the entity, which {@link #get} answers; this itself, unless this is the view of one held type
+	 * ({@link #heldPower}). Both sides, never null.
+	 */
+	public PlayerPower root() {
+		return this;
+	}
+
+	/** Whether the entity holds this type; false for null. Both sides. */
+	public boolean holds(@Nullable PlayerPowerType<?> type) {
+		return type != null && type == getPowerType();
+	}
+
+	/** {@link #holds(PlayerPowerType)} for a registry entry. Both sides. */
+	public final boolean holds(Supplier<? extends PlayerPowerType<?>> type) {
+		return type != null && holds(type.get());
+	}
+
+	/** The types the entity holds, unmodifiable and never null. Both sides. */
+	public List<PlayerPowerType<?>> heldTypes() {
+		PlayerPowerType<?> type = getPowerType();
+		return type != null ? List.of(type) : List.of();
+	}
+
+	/**
+	 * The power as the abilities and the data of one held type see it: {@link #getPowerType}, {@link #getCurTypeData()} and
+	 * {@link #getMoveset} are that type's, the rest is shared. The same object each time; null while the type is not held.
+	 * Both sides.
+	 */
+	@Nullable
+	public PlayerPower heldPower(@Nullable PlayerPowerType<?> type) {
+		if (!holds(type)) {
+			return null;
+		}
+		if (heldViews == null) {
+			heldViews = new IdentityHashMap<>();
+		}
+		return heldViews.computeIfAbsent(type, held -> new HeldPlayerPower(this, held));
+	}
+
+	/** {@link #heldPower} of the type with this id, the root while no such type is held. */
+	@ApiStatus.Internal
+	public PlayerPower ofType(@Nullable ResourceLocation typeId) {
+		PlayerPowerType<?> type = getPowerType();
+		return type != null && type.getId().equals(typeId) ? heldPower(type) : this;
+	}
+
+	@Override
+	protected Power<?> asHeld(@Nullable PowerType type) {
+		PlayerPower held = type instanceof PlayerPowerType<?> playerPowerType ? heldPower(playerPowerType) : null;
+		return held != null ? held : this;
 	}
 
 	/**
@@ -634,7 +692,7 @@ public class PlayerPower extends Power<PlayerPower> {
 				|| restoredDataNbt == null
 				|| temporarySource == null
 				|| reversibleExchangeInProgress
-				|| temporarySource.reversibleExchangeInProgress
+				|| temporarySource.root().reversibleExchangeInProgress
 				|| user.level().isClientSide()) {
 			return false;
 		}
@@ -840,7 +898,7 @@ public class PlayerPower extends Power<PlayerPower> {
 
 	public boolean canLeap() {
 		PlayerPowerType<?> powerType = getPowerType();
-		if (powerType == null || leapCooldown > 0 || !isLeapUnlocked()) {
+		if (powerType == null || getLeapCooldown() > 0 || !isLeapUnlocked()) {
 			return false;
 		}
 		return powerType.hasLeapEnergy(

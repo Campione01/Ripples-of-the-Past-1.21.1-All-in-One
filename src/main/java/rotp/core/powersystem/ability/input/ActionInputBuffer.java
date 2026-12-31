@@ -122,7 +122,7 @@ public class ActionInputBuffer {
 		BufferedInputEntry pending = buffered;
 		if (pending == null || !TimeStopRestrictions.isHeldByAbsoluteStop(userInput.user)) return;
 		AbilityId id = pending.baseAbilityId;
-		Power<?> power = id.powerClass() != null ? id.powerClass().get(userInput.user) : null;
+		Power<?> power = id.userPower(userInput.user);
 		Ability ability = power != null ? power.getAbility(id.nameInMoveset()) : null;
 		if (ability == null || !id.equals(ability.abilityId)) {
 			clearFailedBufferedInput(userInput, pending);
@@ -143,7 +143,7 @@ public class ActionInputBuffer {
 		if (buffered != null) {
 			BufferedInputEntry replaying = buffered;
 			AbilityId baseAbilityId = replaying.baseAbilityId;
-			Power<?> power = baseAbilityId.powerClass().get(user);
+			Power<?> power = baseAbilityId.userPower(user);
 			if (power != null && power.hasPower() && baseAbilityId.powerTypeId().equals(power.getPowerType().getId())) {
 				AvailableAbilities abilities = power.updateAvailableMoves();
 				Ability ability = abilities.inMovesetAndCanBeUsed.get(baseAbilityId.nameInMoveset());
@@ -236,8 +236,7 @@ public class ActionInputBuffer {
 						replaying.inputMethod, 0, bufferingState);
 			}
 			if (bufferingState.isActionSuccess) {
-				Power<?> abilityPower = ability.abilityId.powerClass() != null
-						? ability.abilityId.powerClass().get(user) : null;
+				Power<?> abilityPower = ability.getUserPower(user);
 				if (abilityPower != null && ability.shouldSetCooldownOnKeyPress(replaying.inputMethod)) {
 					EntityActionInstance holdTakingCooldown = EntityActionAbility.getHoldTakingCooldown(ability, newAction);
 					if (holdTakingCooldown != null) {

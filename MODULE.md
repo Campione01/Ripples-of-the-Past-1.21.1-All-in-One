@@ -55,6 +55,7 @@ Pitfalls:
 
 ## Stands and powers ("powersystem", "impl/stands")
 - `Power` with `PowerClass`: what `StandPower` and `PlayerPower` share. `PowerType`: a kind of power and its moveset (`MovesetBuilder`).
+- `PlayerPower`: the power beside the Stand, attached to the entity. `HeldPlayerPower`: the same power as one held type sees it, with that type's data and moveset and no state of its own. Abilities get it from `AbilityId.userPower`, data in their tick; ask by ability or by type, not `PlayerPower.get`, where one certain power is meant.
 - `StandPower`: the Stand of an entity with stamina, cooldowns, Resolve (`ResolveCounter`) and running effects (`UserStandEffects`). `StandInstance`: which Stand, which parts, which skin.
 - `StandType`, `EntityStandType`: a kind of Stand; the core's are in `ModStands`. `DataDrivenStandsLoader`: Stands from data packs ("data/<namespace>/jojostandpowers"); one with a "baseStand" begins with a copy of its moves (their names and icons too), controls and skills, and a move of the base takes another "type" only if the file names it under "disable" as well. `StandTypeClass`: which constructors of a Stand type it can call. `UsualControls`: controls for moves that only the file names.
 - `StandEntity`: the body. `StandStats` and `StandTuning`: its numbers and what a server changed about them. `StandSpecials`: the core Stands' own numbers.

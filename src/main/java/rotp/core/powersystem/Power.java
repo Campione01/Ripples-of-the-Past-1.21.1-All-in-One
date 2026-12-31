@@ -62,10 +62,15 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		beforePowerDataTick();
 		PowerData curPowerData = getCurTypeData();
 		if (curPowerData != null) {
-			curPowerData.tick(this);
+			curPowerData.tick(asHeld(getPowerType()));
 		}
 	}
-	
+
+	/** What the data and the abilities of a type get as their power: this, or a PlayerPower's view of that type. */
+	protected Power<?> asHeld(@Nullable PowerType type) {
+		return this;
+	}
+
 	/** Each tick the power's timers run (not while the user is paused in stopped time), right before its data's tick. */
 	protected void beforePowerDataTick() {}
 	
@@ -245,7 +250,7 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 	protected boolean cachedMovesThisTick;
 	public AvailableAbilities updateAvailableMoves() {
 		if (!cachedMovesThisTick) {
-			_curAvailableMoves.update(this, getMoveset());
+			_curAvailableMoves.update(asHeld(getPowerType()), getMoveset());
 			cachedMovesThisTick = true;
 		}
 		return _curAvailableMoves;

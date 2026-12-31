@@ -99,7 +99,7 @@ public class ClLearnSkillPacket implements CustomPacketPayload {
 		@Override
 		public void handle(ClLearnSkillPacket payload, IPayloadContext context) {
 			Player player = context.player();
-			Power<?> power = payload.powerClass.get(player);
+			Power<?> power = payload.powerClass.of(player, payload.powerType);
 			if (power != null && power.hasPower() && power.getPowerType().getId().equals(payload.powerType)) {
 				PowerData powerData = power.getCurTypeData();
 				if (powerData != null) {

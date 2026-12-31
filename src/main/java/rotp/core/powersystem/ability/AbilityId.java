@@ -39,6 +39,15 @@ public record AbilityId(PowerClass<?> powerClass, ResourceLocation powerTypeId, 
 		return new AbilityId(powerClass, buf.readResourceLocation(), buf.readUtf(MAX_ABILITY_NAME_LENGTH));
 	}
 	
+	/**
+	 * The user's power that an ability of this id belongs to ({@link PowerClass#of}). Null when the user has none of its class
+	 * or the id names no class. Both sides.
+	 */
+	@Nullable
+	public Power<?> userPower(@Nullable LivingEntity user) {
+		return powerClass != null ? powerClass.of(user, powerTypeId) : null;
+	}
+
 	static <A extends Ability> A makeDefaultAbilityInstance(AbilityType<A> abilityType) {
 		return abilityType.createInstance(new AbilityId(null, null, abilityType.registryKey.toString()));
 	}
