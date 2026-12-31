@@ -7,7 +7,8 @@ import net.minecraft.world.phys.Vec3;
 /**
  * For a living being of an add-on that a grab ({@code LivingComponentGrab}) takes hold of without carrying it off at once, as
  * it clings to something. While it stays there the core leaves its place, its motion and its turn alone; all else a grab does
- * holds for it as for anybody.
+ * holds for it as for anybody. When it comes off, the Stand that holds it brings it round its user to where it keeps whom it
+ * holds.
  */
 public interface HeldInPlace {
 	/**

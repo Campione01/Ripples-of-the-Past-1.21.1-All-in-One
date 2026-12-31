@@ -1,5 +1,7 @@
 package rotp.core.impl.powers.hamon.sunburst.client;
 
+import java.util.function.Function;
+
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -8,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 
 import rotp.core.core.JojoMod;
 
+import net.minecraft.Util;
 import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
@@ -33,11 +36,14 @@ final class SunburstLightType extends RenderType {
 	private static final RenderStateShard.LayeringStateShard OVER_ALL = new RenderStateShard.LayeringStateShard(
 			JojoMod.MOD_ID + ":sunburst_over_all", RenderSystem::disableDepthTest, () -> {});
 
-	static final RenderType GLOW = of("sunburst_glow", PICTURE, SCREENED, false);
-	static final RenderType BEAM = of("sunburst_beam", PICTURE, PREMULTIPLIED, false);
-	static final RenderType FLASH = of("sunburst_flash", FLASH_PICTURE, PREMULTIPLIED, true);
-	static final RenderType FLASH_GLOW = of("sunburst_flash_glow", PICTURE, SCREENED, true);
-	static final RenderType FLASH_BEAM = of("sunburst_flash_beam", PICTURE, PREMULTIPLIED, true);
+	static final RenderType GLOW = of("sunburst_glow", smooth(PICTURE), SCREENED, false);
+	static final RenderType BEAM = of("sunburst_beam", smooth(PICTURE), PREMULTIPLIED, false);
+	static final RenderType FLASH = of("sunburst_flash", smooth(FLASH_PICTURE), PREMULTIPLIED, true);
+	static final RenderType FLASH_GLOW = of("sunburst_flash_glow", smooth(PICTURE), SCREENED, true);
+	static final RenderType FLASH_BEAM = of("sunburst_flash_beam", smooth(PICTURE), PREMULTIPLIED, true);
+
+	private static final Function<ResourceLocation, RenderType> SURFACES = Util.memoize(picture -> of("sunburst_surface",
+			new RenderStateShard.TextureStateShard(picture, false, false), PREMULTIPLIED, false));
 
 	private final RenderType direct;
 	private final RenderType late;
@@ -63,8 +69,20 @@ final class SunburstLightType extends RenderType {
 		});
 	}
 
-	private static RenderType of(String name, ResourceLocation picture, RenderStateShard.TransparencyStateShard blend, boolean overAll) {
-		RenderStateShard.TextureStateShard texture = new RenderStateShard.TextureStateShard(picture, true, false);
+	/**
+	 * For the light on a thing that has this picture, laid over it: the picture's own colours, as far as the corners' alpha goes.
+	 * Its empty pixels have to be black.
+	 */
+	static RenderType surface(ResourceLocation picture) {
+		return SURFACES.apply(picture);
+	}
+
+	private static RenderStateShard.TextureStateShard smooth(ResourceLocation picture) {
+		return new RenderStateShard.TextureStateShard(picture, true, false);
+	}
+
+	private static RenderType of(String name, RenderStateShard.TextureStateShard texture, RenderStateShard.TransparencyStateShard blend,
+			boolean overAll) {
 		return new SunburstLightType(name,
 				create(JojoMod.MOD_ID + ":" + name, DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS, 1536, false, false,
 						RenderType.CompositeState.builder()

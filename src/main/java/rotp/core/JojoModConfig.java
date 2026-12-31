@@ -474,12 +474,11 @@ public class JojoModConfig {
 		public final ConfigValue<Boolean> mobsAvoidPlayerStands;
 		public final ConfigValue<Boolean> uniquePlayerStands;
 		public final ConfigValue<Boolean> excludeDiscStands;
-		public final ConfigValue<StandUniquenessApi.MultiplayerMode> multiplayerMode;
+		public final ConfigValue<Boolean> arrowsSkipAppearedStands;
+		private static final boolean ARROWS_SKIP_APPEARED_STANDS_BY_DEFAULT = true;
 		public final ConfigValue<StandUniquenessApi.Identity> standIdentity;
 		public final ConfigValue<Boolean> offlinePlayersHold;
 		public final ConfigValue<Integer> offlineHoldExpiryDays;
-		public final ConfigValue<Boolean> reservationsCountAsHeld;
-		public final ConfigValue<StandUniquenessApi.MobRuleScope> mobRuleScope;
 		public final ConfigValue<StandUniquenessApi.FixedStandMobPolicy> fixedStandMobsWhenBlocked;
 		public final ConfigValue<Boolean> revealHolderToPlayers;
 		public final ConfigValue<Boolean> operatorOverride;
@@ -618,25 +617,22 @@ public class JojoModConfig {
 					builder.comment("Keep Stands stored on discs out of player and creature awakening pools.")
 					.translation("jojo.config.excludeDiscStands")
 					.define("excludeDiscStands", true), true);
+			arrowsSkipAppearedStands = ConfigValue.fromSpec(
+					builder.comment("Keep Stands that have appeared by nature (the list appearedStands of the world) out of what a Stand Arrow draws,",
+							"for players and creatures. Those erased for good are out of it in any case.")
+					.translation("jojo.config.arrowsSkipAppearedStands")
+					.define("arrowsSkipAppearedStands", ARROWS_SKIP_APPEARED_STANDS_BY_DEFAULT), ARROWS_SKIP_APPEARED_STANDS_BY_DEFAULT);
 			mobsAvoidPlayerStands = ConfigValue.fromSpec(
-					builder.comment("Rule 1, in single player and multiplayer: Stand Arrows and Stand-bearing mobs never give a mob",
-							"a Stand a player holds. A Stand a mob holds never keeps it from a player.")
+					builder.comment("Creatures hold their Stands as players do: no creature gets a Stand a player or another creature holds,",
+							"and no player gets one a creature holds. A creature no player has met yet gives its Stand up instead.")
 					.translation("jojo.config.mobsAvoidPlayerStands")
 					.define("mobsAvoidPlayerStands", true), true);
 			uniquePlayerStands = ConfigValue.fromSpec(
-					builder.comment("Rule 2, in multiplayer: no two players hold the same Stand, by any means.",
+					builder.comment("No two players hold the same Stand, by any means.",
 							"Players who already share a Stand keep it until one of them changes; forms and evolutions of a",
 							"player's own Stand are never refused.")
 					.translation("jojo.config.uniquePlayerStands")
 					.define("uniquePlayerStands", true), true);
-			multiplayerMode = ConfigValue.fromSpec(
-					builder.comment("When rule 2 applies.",
-							"AUTO - on a dedicated server, and in a world open to LAN while it is open",
-							"ALWAYS - also in single player",
-							"NEVER - never")
-					.translation("jojo.config.multiplayerMode")
-					.defineEnum("multiplayerMode", StandUniquenessApi.MultiplayerMode.AUTO),
-					StandUniquenessApi.MultiplayerMode.AUTO);
 			standIdentity = ConfigValue.fromSpec(
 					builder.comment("What one Stand is.",
 							"FAMILY - a Stand with its forms, acts and evolution line, as the data's stand_families say",
@@ -653,25 +649,11 @@ public class JojoModConfig {
 					builder.comment("Days offline after which a player's Stand no longer counts as held. 0: never.")
 					.translation("jojo.config.offlineHoldExpiryDays")
 					.defineInRange("offlineHoldExpiryDays", 0, 0, 36500), 0);
-			reservationsCountAsHeld = ConfigValue.fromSpec(
-					builder.comment("Whether a Stand a player gave up for a time still counts as his: the original during a",
-							"Temporary Stand Disc loan, the Stand Boy II Man took.")
-					.translation("jojo.config.reservationsCountAsHeld")
-					.define("reservationsCountAsHeld", true), true);
-			mobRuleScope = ConfigValue.fromSpec(
-					builder.comment("Where rule 1 applies.",
-							"ARROW_AND_SPAWN - Stand Arrows and every spawn of a Stand-bearing mob",
-							"WITH_RANDOM_COMMANDS - also commands that give a mob a random Stand",
-							"ALL_RANDOM - also Stand abilities that give a mob a random Stand")
-					.translation("jojo.config.mobRuleScope")
-					.defineEnum("mobRuleScope", StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS),
-					StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS);
 			fixedStandMobsWhenBlocked = ConfigValue.fromSpec(
-					builder.comment("A mob whose Stand is fixed (the kid with Boy II Man, the turtle with Mr. President) while a",
-							"player holds that Stand.",
+					builder.comment("A mob whose Stand is fixed (the kid with Boy II Man, the turtle with Mr. President) while",
+							"somebody else holds that Stand.",
 							"SKIP - no such mob is made and the Stand is not given",
-							"NO_STAND - the mob comes without its Stand",
-							"EXEMPT - rule 1 does not apply to them")
+							"NO_STAND - the mob comes without its Stand")
 					.translation("jojo.config.fixedStandMobsWhenBlocked")
 					.defineEnum("fixedStandMobsWhenBlocked", StandUniquenessApi.FixedStandMobPolicy.SKIP),
 					StandUniquenessApi.FixedStandMobPolicy.SKIP);
@@ -685,7 +667,7 @@ public class JojoModConfig {
 					.translation("jojo.config.operatorOverride")
 					.define("operatorOverride", false), false);
 			refundArrowLevelsOnRefusal = ConfigValue.fromSpec(
-					builder.comment("Whether a Stand Arrow whose Stand another player took during the virus, with no other one",
+					builder.comment("Whether a Stand Arrow whose Stand somebody else got during the virus, with no other one",
 							"left to give, returns the experience levels it took.")
 					.translation("jojo.config.refundArrowLevelsOnRefusal")
 					.define("refundArrowLevelsOnRefusal", true), true);
@@ -1050,12 +1032,10 @@ public class JojoModConfig {
 			mobsAvoidPlayerStands = ConfigValue.synced(true);
 			uniquePlayerStands = ConfigValue.synced(true);
 			excludeDiscStands = ConfigValue.synced(true);
-			multiplayerMode = ConfigValue.synced(StandUniquenessApi.MultiplayerMode.AUTO);
+			arrowsSkipAppearedStands = ConfigValue.synced(ARROWS_SKIP_APPEARED_STANDS_BY_DEFAULT);
 			standIdentity = ConfigValue.synced(StandUniquenessApi.Identity.FAMILY);
 			offlinePlayersHold = ConfigValue.synced(true);
 			offlineHoldExpiryDays = ConfigValue.synced(0);
-			reservationsCountAsHeld = ConfigValue.synced(true);
-			mobRuleScope = ConfigValue.synced(StandUniquenessApi.MobRuleScope.WITH_RANDOM_COMMANDS);
 			fixedStandMobsWhenBlocked = ConfigValue.synced(StandUniquenessApi.FixedStandMobPolicy.SKIP);
 			revealHolderToPlayers = ConfigValue.synced(false);
 			operatorOverride = ConfigValue.synced(false);

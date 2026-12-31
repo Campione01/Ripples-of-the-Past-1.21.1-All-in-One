@@ -228,6 +228,7 @@
 	"creature.CreatureHidingPickabilityMixin",
 	"creature.EntityIsAlliedToBondMixin",
 	"creature.MobTurningMixin",
+	"creature.MobStandRecordMixin",
 	"modcompat.MthInitBeforeLithium",
 	"SusBlocksLoot",
 	"enchantment.EnchantmentHelperBookFilterMixin",

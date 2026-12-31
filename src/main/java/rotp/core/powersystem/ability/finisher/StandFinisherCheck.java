@@ -158,6 +158,9 @@ public class StandFinisherCheck {
 			if (standEntity != null) {
 				return standEntity.getFinisherMeter();
 			}
+			if (standPower.getKeptFinisherMeter() > 0) {
+				return standPower.getKeptFinisherMeter();
+			}
 		}
 		
 		return -1;

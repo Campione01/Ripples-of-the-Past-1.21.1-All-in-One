@@ -9,6 +9,7 @@ import rotp.core.impl.powers.vampirism.VampirismData;
 import rotp.core.impl.powers.vampirism.VampirismState;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.powersystem.PowerClass;
+import rotp.core.powersystem.playerpower.PassiveEffects;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.subsystems.nullification.StandStatusOrigins;
 
@@ -99,6 +100,36 @@ public final class PassiveEffectLayersGameTests {
 		});
 	}
 
+	/** Scary Monsters gives its forms' speed and jump this way: shown, for Integer.MAX_VALUE ticks. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void anothersEndlessEffectIsNotTakenForThePowers(GameTestHelper helper) {
+		onHard(helper, s -> {
+			s.becomeVampire();
+			s.user.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 2, false, false, true));
+			s.user.addEffect(new MobEffectInstance(MobEffects.JUMP, Integer.MAX_VALUE, 5, false, false, true));
+			s.halveBlood();
+			s.check(MobEffects.MOVEMENT_SPEED, 2, true, "another's endless speed once the vampire's is weaker");
+			s.check(MobEffects.JUMP, 5, true, "another's endless and stronger jump boost as the blood falls");
+			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
+			s.check(MobEffects.MOVEMENT_SPEED, 2, true, "another's endless speed once the vampirism is lost");
+			s.check(MobEffects.JUMP, 5, true, "another's endless jump boost once the vampirism is lost");
+			s.user.removeEffect(MobEffects.MOVEMENT_SPEED);
+			s.user.removeEffect(MobEffects.JUMP);
+			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left beneath them: " + s.user.getActiveEffects());
+		});
+	}
+
+	/** Until R777 a power's own effect began with Integer.MAX_VALUE ticks. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void anOldSavesEffectGoesWithThePower(GameTestHelper helper) {
+		onHard(helper, s -> {
+			s.becomeVampire();
+			s.user.forceAddEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, Integer.MAX_VALUE - 72_000, 0, false, false, false), null);
+			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
+			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left after the power: " + s.user.getActiveEffects());
+		});
+	}
+
 	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void aTouchedEffectFallsWithItsLevel(GameTestHelper helper) {
 		onHard(helper, s -> {
@@ -130,6 +161,46 @@ public final class PassiveEffectLayersGameTests {
 					"after milk: " + s.user.getActiveEffects() + ", health " + s.user.getHealth() + " of " + health);
 			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
 			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left after the power: " + s.user.getActiveEffects());
+		});
+	}
+
+	/** As Whitesnake, Soft &amp; Wet and The World Over Heaven take an effect off somebody, to keep it or to hand it on. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void whoTakesAnEffectGetsWhatIsNotThePowers(GameTestHelper helper) {
+		onHard(helper, s -> {
+			s.becomeVampire();
+			helper.assertTrue(PassiveEffects.ofOthers(s.user.getEffect(MobEffects.JUMP)) == null
+							&& !s.user.removeEffect(MobEffects.JUMP) && s.user.hasEffect(MobEffects.JUMP),
+					"the vampire's own jump boost could be taken: " + s.user.getActiveEffects());
+
+			s.user.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 600, 4));
+			MobEffectInstance taken = PassiveEffects.ofOthers(s.user.getEffect(MobEffects.DAMAGE_BOOST));
+			helper.assertTrue(taken != null && taken.getAmplifier() == 4 && taken.getDuration() == 600 && taken.hiddenEffect == null,
+					"of the potion over the vampire's strength was handed on: " + taken);
+			helper.assertTrue(s.user.removeEffect(MobEffects.DAMAGE_BOOST), "the potion went, and the answer was that nothing did");
+			s.check(MobEffects.DAMAGE_BOOST, STRENGTH_FULL, false, "once the potion is taken");
+		});
+	}
+
+	/** As Scary Monsters gives back at the end of a form what the form had covered. */
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aCopyPutBackIsSettledByThePowersOfToday(GameTestHelper helper) {
+		onHard(helper, s -> {
+			s.becomeVampire();
+			MobEffectInstance speed = new MobEffectInstance(s.user.getEffect(MobEffects.MOVEMENT_SPEED));
+			MobEffectInstance strength = new MobEffectInstance(s.user.getEffect(MobEffects.DAMAGE_BOOST));
+			s.halveBlood();
+			s.user.addEffect(strength);
+			PassiveEffects.settle(s.user, MobEffects.DAMAGE_BOOST);
+			s.check(MobEffects.DAMAGE_BOOST, STRENGTH_HALF, false, "the strength of all its blood put back at half of it");
+
+			s.power.takePower(ModPlayerPowers.VAMPIRISM.get());
+			speed.hiddenEffect = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 340, 0);
+			s.user.addEffect(speed);
+			PassiveEffects.settle(s.user, MobEffects.MOVEMENT_SPEED);
+			s.check(MobEffects.MOVEMENT_SPEED, 0, true, "the potion that lay beneath the lost vampirism's speed in the copy");
+			s.user.removeEffect(MobEffects.MOVEMENT_SPEED);
+			helper.assertTrue(s.user.getActiveEffects().isEmpty(), "left: " + s.user.getActiveEffects());
 		});
 	}
 

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
+import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -147,6 +149,7 @@ public final class StandAfterimageRuleSmokeTest {
 		verifyArmsModePlace(args.length > 0 ? Path.of(args[0]) : null);
 		verifyArmsModeGuard(args.length > 0 ? Path.of(args[0]) : null);
 		verifyTheBlowStays();
+		verifyTheBarrageStays(args.length > 0 ? Path.of(args[0]) : null);
 		System.out.println("Stand afterimage rule checks passed; the picture itself is for the in-game pass");
 	}
 
@@ -572,15 +575,28 @@ public final class StandAfterimageRuleSmokeTest {
 		String[] skin = row.skin.split(":");
 		Path file = assets.resolve(skin[0]).resolve("stand_skins").resolve(skin[1]).resolve("skin.json");
 		JsonObject json = Files.isRegularFile(file) ? readJson(file) : new JsonObject();
+		float own = ownModelScale(row, addons);
 		if (!json.has("scale")) {
-			return new float[] { 1, 1 };
+			return new float[] { own, own };
 		}
 		boolean list = json.get("scale").isJsonArray();
 		float width = (list ? json.getAsJsonArray("scale").get(0) : json.getAsJsonObject("scale").get("width")).getAsFloat();
 		float height = (list ? json.getAsJsonArray("scale").get(1) : json.getAsJsonObject("scale").get("height")).getAsFloat();
 		return new float[] {
-				ClientUtil.PLAYER_RENDER_SCALE * width / ClientUtil.DEFAULT_STAND_WIDTH,
-				ClientUtil.PLAYER_RENDER_SCALE * height / ClientUtil.DEFAULT_STAND_HEIGHT };
+				own * ClientUtil.PLAYER_RENDER_SCALE * width / ClientUtil.DEFAULT_STAND_WIDTH,
+				own * ClientUtil.PLAYER_RENDER_SCALE * height / ClientUtil.DEFAULT_STAND_HEIGHT };
+	}
+
+	/** StandEntityRenderer#ownModelScale of the add-on's renderer, read in its source: its class is not here. */
+	private static float ownModelScale(Row row, Path addons) throws IOException {
+		if (!"rotp-grateful-dead".equals(row.module)) {
+			return 1;
+		}
+		String renderer = Files.readString(addons.resolve(row.module)
+				.resolve("src/main/java/rotp/addons/gratefuldead/client/GratefulDeadRenderer.java"));
+		String constant = "LEGACY_MODEL_SCALE = ";
+		int at = renderer.indexOf(constant) + constant.length();
+		return Float.parseFloat(renderer.substring(at, renderer.indexOf("F;", at)));
 	}
 
 	/** The arm itself as the game draws it (PreFrameEntityAnimCalc: of the trunk's keys only the turn), or an afterimage of it. */
@@ -613,7 +629,7 @@ public final class StandAfterimageRuleSmokeTest {
 			if (part == null) continue;
 			AfterimageArm arm = AfterimageArm.of(root, part, null);
 			for (float pitch : new float[] { 0, -50, 50 }) {
-				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, false, true);
+				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, false, true, false);
 				for (float t = 0; t <= clip.lengthInSeconds; t += Math.max(0.05F, clip.lengthInSeconds / 20)) {
 					AnimMolangVariables look = AnimMolangVariables.set(pitch, 0, 0);
 					poseAsDrawn(root, arm, clip, look, t, null, afterimage);
@@ -677,9 +693,10 @@ public final class StandAfterimageRuleSmokeTest {
 			held.phaseTime = held.time = 40;
 			held.phaseCompletion = 1;
 			float seconds = guard.getAnimTime(held);
-			for (float pitch : new float[] { 0, -40, 40 }) {
+			for (float pitch : new float[] { 0, -40, 20, 40, 60 }) {
 				List<AfterimageArm> arms = new ArrayList<>();
-				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, true, true);
+				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch, true, true,
+						"rotp-grateful-dead".equals(row.module));
 				for (HumanoidArm side : HumanoidArm.values()) {
 					ModelPart part = armOf(root, side);
 					if (part == null) continue;
@@ -691,34 +708,133 @@ public final class StandAfterimageRuleSmokeTest {
 					other.setPlace(place);
 					other.moveToPlace();
 				}
-				GuardInView.Fit fit = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
-				arms.forEach(arm -> arm.bringIntoView(fit, 1));
+				boolean onCrosshair = GuardInView.onCrosshair(place, arms.stream().map(AfterimageArm::drawn).toList());
+				List<GuardInView.Move> moves = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
+				for (int i = 0; i < moves.size(); i++) arms.get(i).bringIntoView(moves.get(i), 1);
 				List<GuardInView.Arm> seen = arms.stream().map(AfterimageArm::drawn).toList();
 				float highest = Float.NEGATIVE_INFINITY;
 				for (GuardInView.Arm arm : seen) {
-					if (arm.forearm() == null) continue;
-					for (Vector3f pixels : arm.forearm()) {
-						Vector3f corner = place.inView(pixels, new Vector3f());
-						if (corner.z > 0.05F) highest = Math.max(highest, corner.y / corner.z);
+					// of a guard that stays low the hands are looked for
+					for (Vector3f[] box : place.staysLow() ? arm.boxes() : arm.forearm() != null ? List.<Vector3f[]>of(arm.forearm()) : List.<Vector3f[]>of()) {
+						highest = Math.max(highest, highestInView(place, box, GuardInView.SIDE));
 					}
 				}
-				String line = row.skin + " " + name + " pitch " + pitch + ": " + fit.degreesUp() + " degrees and " + fit.blocksUp()
-						+ " blocks up, forearms at " + highest + ", clip at " + seconds;
-				if (pitch == 0) System.out.println("GUARD " + line);
-				if (pitch == 0 && fit.degreesUp() > 0) brought++;
+				Above above = Above.of(place, seen);
+				String line = row.skin + " " + name + " pitch " + pitch + ": " + (moves.isEmpty() ? "as it is" : (onCrosshair ? "down " : "to its spot ")
+						+ moves) + ", forearms at " + highest + ", clip at " + seconds + ", " + above;
+				System.out.println("GUARD " + line);
+				if (place.staysLow() && above.share > 0) errors.add("over the crosshair's height, " + line);
+				if (pitch > 0 && !moves.isEmpty() && !onCrosshair && above.inTheMiddle > 0) errors.add("turned right before the eye, " + line);
+				if (pitch == 0 && !moves.isEmpty() && !onCrosshair) brought++;
 				if (GuardInView.onCrosshair(place, seen)) errors.add("on the crosshair, " + line);
-				if (Float.isInfinite(highest) && pitch < 0 && row.skin.equals("rotp_echoes:echoes_act2")) {
-					System.out.println("NOT SEEN: arms a fifth of a block long are behind the eye of a user who looks up, " + line);
-				}
-				else if (highest < GuardInView.SEEN - EPS) {
-					// only where a little more would cover the crosshair (Civil War)
-					arms.forEach(arm -> arm.bringIntoView(new GuardInView.Fit(1, 0), 1));
-					if (!GuardInView.onCrosshair(place, arms.stream().map(AfterimageArm::drawn).toList())) errors.add("out of the view, " + line);
-				}
+				// a hundredth for the points between those looked at
+				if (highest < GuardInView.SEEN - 0.01F) errors.add("out of the view, " + line);
 			}
 		}
 		check(errors.isEmpty(), "Guards: " + errors.size() + "\n" + String.join("\n", errors));
 		check(brought >= 3, "Setup: no guard had to be brought into the view");
+	}
+
+	/**
+	 * What of the arms shows above the crosshair's height, in a view of 16 by 10, looked at along rays from the eye.
+	 *
+	 * @param share of the view's upper half
+	 * @param inTheMiddle how high they reach there within its middle third, 1 its upper edge
+	 */
+	private record Above(float share, float inTheMiddle) {
+		private static final int ACROSS = 96;
+		private static final int UP = 30;
+
+		static Above of(ArmsModePlace place, List<GuardInView.Arm> arms) {
+			int covered = 0;
+			int highest = 0;
+			boolean[][] hit = new boolean[ACROSS][UP];
+			for (GuardInView.Arm arm : arms) {
+				for (Vector3f[] corners : arm.boxes()) {
+					Vector3f[] box = Arrays.stream(corners).map(corner -> place.inView(corner, new Vector3f())).toArray(Vector3f[]::new);
+					// from the view into the box, whose corners are 0 and 1 there
+					Matrix3f in = new Matrix3f(new Vector3f(box[1]).sub(box[0]), new Vector3f(box[2]).sub(box[0]), new Vector3f(box[4]).sub(box[0]));
+					if (Math.abs(in.determinant()) < 1e-9F) continue;
+					in.invert();
+					Vector3f eye = in.transform(new Vector3f(box[0]).negate());
+					for (int x = 0; x < ACROSS; x++) {
+						for (int y = 0; y < UP; y++) {
+							float side = ((x + 0.5F) / ACROSS * 2 - 1) * GuardInView.SIDE * 1.6F;
+							Vector3f ray = in.transform(new Vector3f(side, (y + 0.5F) / UP * GuardInView.SIDE, 1));
+							float from = 0.05F;
+							float to = 100;
+							for (int axis = 0; axis < 3; axis++) {
+								float one = -eye.get(axis) / ray.get(axis);
+								float other = (1 - eye.get(axis)) / ray.get(axis);
+								from = Math.max(from, Math.min(one, other));
+								to = Math.min(to, Math.max(one, other));
+							}
+							if (from >= to) continue;
+							hit[x][y] = true;
+							if (x >= ACROSS / 3 && x < ACROSS * 2 / 3) highest = Math.max(highest, y + 1);
+						}
+					}
+				}
+			}
+			for (boolean[] column : hit) for (boolean at : column) if (at) covered++;
+			return new Above((float) covered / (ACROSS * UP), (float) highest / UP);
+		}
+	}
+
+	/** The highest of a box's points that show no further to a side than that, as height over distance. */
+	private static float highestInView(ArmsModePlace place, Vector3f[] box, float side) {
+		float highest = Float.NEGATIVE_INFINITY;
+		int steps = 40;
+		// its surface is enough, and the highest of it lies on an edge or where the side cuts a face
+		for (int axis = 0; axis < 3; axis++) {
+			for (int end = 0; end <= 1; end++) {
+				for (int i = 0; i <= steps; i++) {
+					for (int k = 0; k <= steps; k++) {
+						float[] at = { (float) i / steps, (float) k / steps };
+						float x = axis == 0 ? end : at[0];
+						float y = axis == 1 ? end : at[axis == 0 ? 0 : 1];
+						float z = axis == 2 ? end : at[1];
+						Vector3f point = new Vector3f(box[0]).fma(x, new Vector3f(box[1]).sub(box[0])).fma(y, new Vector3f(box[2]).sub(box[0]))
+								.fma(z, new Vector3f(box[4]).sub(box[0]));
+						place.inView(point, point);
+						if (point.z > 0.05F && Math.abs(point.x) <= side * point.z) highest = Math.max(highest, point.y / point.z);
+					}
+				}
+			}
+		}
+		return highest;
+	}
+
+	/** After a barrage as well something of the arms is seen for the ticks they rest, whichever stroke it ended with. */
+	private static void verifyTheBarrageStays(Path addons) throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		List<String> errors = new ArrayList<>();
+		for (Row row : SKINS) {
+			if (row.module != null && (addons == null || !Files.isDirectory(addons.resolve(row.module)))) continue;
+			RigAndClip rig = load(row, addons, generic);
+			float[] size = sizeOf(row, addons);
+			ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, 0, false, true, false);
+			List<AfterimageArm> arms = new ArrayList<>();
+			for (HumanoidArm side : HumanoidArm.values()) {
+				ModelPart part = armOf(rig.root, side);
+				if (part != null) arms.add(AfterimageArm.of(rig.root, part, null));
+			}
+			poseAsDrawn(rig.root, arms.get(0), rig.clip, AnimMolangVariables.set(0, 0, 0), rig.clip.furthestOutSeconds(), place, false);
+			for (AfterimageArm other : arms.subList(1, arms.size())) {
+				other.setPlace(place);
+				other.moveToPlace();
+			}
+			List<GuardInView.Move> moves = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
+			for (int i = 0; i < moves.size(); i++) arms.get(i).bringIntoView(moves.get(i), 1);
+			float highest = Float.NEGATIVE_INFINITY;
+			for (AfterimageArm arm : arms) {
+				if (arm.drawn().forearm() != null) highest = Math.max(highest, highestInView(place, arm.drawn().forearm(), GuardInView.SIDE));
+			}
+			if (highest < GuardInView.SEEN - 0.01F) errors.add(row.skin + " rests from its barrage at " + highest);
+			System.out.println("BARRAGE " + row.skin + " " + (moves.isEmpty() ? "as it is" : moves) + ", forearms at " + highest);
+		}
+		check(errors.isEmpty(), "Barrages: " + errors.size() + "\n" + String.join("\n", errors));
 	}
 
 	/** Owner, R778 #802: after a blow the arm stays out for a moment, then draws back to the shoulder. */
@@ -732,7 +848,7 @@ public final class StandAfterimageRuleSmokeTest {
 					clip + " strikes with " + striking);
 			float held = rig.clip.blowSeconds();
 			AfterimageArm arm = AfterimageArm.of(rig.root, armOf(rig.root, striking), null);
-			ArmsModePlace place = new ArmsModePlace(SP_SIZE, SP_SIZE, ARMS_ALONE, USERS_EYE, 0, false, true);
+			ArmsModePlace place = new ArmsModePlace(SP_SIZE, SP_SIZE, ARMS_ALONE, USERS_EYE, 0, false, true, false);
 			arm.setPlace(place);
 			arm.pose(rig.clip, AnimMolangVariables.set(0, 0, 0), held);
 			float ahead = 0;

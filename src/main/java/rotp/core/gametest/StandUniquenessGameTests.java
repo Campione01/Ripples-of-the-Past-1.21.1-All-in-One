@@ -14,6 +14,8 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.toml.TomlParser;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
@@ -30,9 +32,8 @@ import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
 import rotp.core.api.stand.StandUniquenessApi.Identity;
-import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
+import rotp.core.config.StandUniquenessOldSettings;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
 import rotp.core.impl.npc.rps.RockPaperScissorsKidEntity;
@@ -96,9 +97,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * The owner's uniqueness rules (R773, UNIQUENESS-study 7.3). Rule 1: arrows and Stand-bearing mobs never give a mob a
- * Stand a player holds, in single player too; a mob's Stand never keeps one from a player. Rule 2: in multiplayer no two
- * players hold the same Stand, by any means; duplicates from before stay until one holder changes. One Stand is one
+ * The owner's uniqueness rules (R773, UNIQUENESS-study 7.3). Rule 1: nothing gives a mob a Stand a player holds, with the
+ * players' own rule off too; the other way round see CreatureStandsGameTests. Rule 2, uniquePlayerStands: no two players
+ * hold the same Stand, by any means; duplicates from before stay until one holder changes. One Stand is one
  * family (forms, acts, evolutions). Players are real server players on the player list, offline ones keep blocking.
  * Every test runs within its own call and puts the registry, the settings and the player list back.
  */
@@ -107,13 +108,16 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class StandUniquenessGameTests {
 	private static final String BATCH = "rotp_stand_uniqueness";
 	private static final ResourceLocation SOURCE = JojoMod.resLoc("gametest_stand_uniqueness");
+	/** The setting uniquePlayerStands. */
+	static final boolean ONE_PLAYER_EACH = true;
+	static final boolean PLAYERS_MAY_SHARE = false;
 
 	private StandUniquenessGameTests() {}
 
-	/** R2-arrow and R2-singleplayer: the roll never gives a Stand another player holds; in single player it may. */
+	/** R2-arrow: the roll never gives a Stand another player holds; with the setting off it may. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2ArrowRollSkipsStandsOtherPlayersHold(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueRollA");
 			ServerPlayer b = f.join("UniqueRollB");
 			List<StandType> pool = f.arrowPool(2);
@@ -144,10 +148,10 @@ public final class StandUniquenessGameTests {
 				fake.discard();
 			}
 
-			f.mode(MultiplayerMode.NEVER);
+			f.mode(PLAYERS_MAY_SHARE);
 			f.narrowPool(List.of(x));
 			helper.assertTrue(StandUtil.randomStandOrError(b, b.getRandom()).left().orElse(null) == x,
-					"In single player rule 2 must not apply");
+					"With uniquePlayerStands off players may share a Stand");
 		}
 		helper.succeed();
 	}
@@ -155,7 +159,7 @@ public final class StandUniquenessGameTests {
 	/** R2-backstop and R2-disc: a direct setStand changes nothing, the veto refuses the disc and keeps it. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2DirectGrantsDiscsAndTransitionsAreRefused(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueBackstopA");
 			ServerPlayer b = f.join("UniqueBackstopB");
 			StandType x = f.type("star_platinum");
@@ -191,7 +195,7 @@ public final class StandUniquenessGameTests {
 	/** R2-command: /stand give is refused per target before the clear; force needs the setting and level 4. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2CommandsRefuseBeforeClearing(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueCommandA");
 			ServerPlayer b = f.join("UniqueCommandB");
 			List<StandType> pool = f.arrowPool(2);
@@ -223,7 +227,7 @@ public final class StandUniquenessGameTests {
 	/** R2-delayed: the Stand chosen at the pierce is checked again at the grant: another roll, else the levels come back. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2DelayedArrowGrantRerollsOrRefunds(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			f.set(List.of("Stand settings", "standXpCostInitial"), 3);
 			f.set(List.of("Stand settings", "standXpCostIncrease"), 0);
 			ServerPlayer a = f.join("UniqueVirusA");
@@ -269,7 +273,7 @@ public final class StandUniquenessGameTests {
 	/** R2-offline and the release command: an offline holder keeps blocking until an operator frees him. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2OfflineHoldersKeepBlockingUntilReleased(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueOfflineA");
 			ServerPlayer b = f.join("UniqueOfflineB");
 			StandType x = f.type("hierophant_green");
@@ -304,7 +308,7 @@ public final class StandUniquenessGameTests {
 	/** R2-death: keepStandOnDeath off frees the Stand at the death and the respawn; on, it stays held. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2DeathThatTakesTheStandFreesIt(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueDeathA");
 			ServerPlayer b = f.join("UniqueDeathB");
 			StandType x = f.type("magicians_red");
@@ -333,7 +337,7 @@ public final class StandUniquenessGameTests {
 	/** R2-loan: during a temporary loan both the borrowed Stand and the reserved one are the borrower's. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2TemporaryLoanHoldsBothStands(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueLoanA");
 			ServerPlayer b = f.join("UniqueLoanB");
 			StandType x = f.type("the_world");
@@ -358,7 +362,7 @@ public final class StandUniquenessGameTests {
 	/** R2-family and R3-evolve: forms and evolutions are one Stand, a player's own never refused; STAND_ID splits them. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule2FamiliesAreOneStand(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueFamilyA");
 			ServerPlayer b = f.join("UniqueFamilyB");
 			StandType x = f.type("star_platinum");
@@ -386,7 +390,7 @@ public final class StandUniquenessGameTests {
 	/** R3-grandfather: players who share a Stand keep it; whoever moves on cannot come back while the other holds it. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule3DuplicatesStayUntilOneHolderChanges(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			ServerPlayer a = f.join("UniqueDuplicateA");
 			ServerPlayer b = f.join("UniqueDuplicateB");
 			StandType x = f.type("silver_chariot");
@@ -395,8 +399,8 @@ public final class StandUniquenessGameTests {
 			f.families(Map.of(JojoMod.resLoc("gametest_line"), new StandFamilies.Declared(List.of(x.getId(), y.getId()), true)));
 			power(a).setStand(x);
 			power(b).setStand(x);
-			helper.assertTrue(power(a).getPowerType() == x && power(b).getPowerType() == x, "single player allows the duplicate");
-			f.mode(MultiplayerMode.ALWAYS);
+			helper.assertTrue(power(a).getPowerType() == x && power(b).getPowerType() == x, "the setting off allows the duplicate");
+			f.mode(ONE_PLAYER_EACH);
 			helper.assertTrue(power(a).getPowerType() == x && power(b).getPowerType() == x
 							&& StandUniqueness.duplicates(f.server).get(StandFamilies.identityOf(x.getId())).size() == 2,
 					"Both duplicate holders keep the Stand and the registry lists them");
@@ -431,7 +435,7 @@ public final class StandUniquenessGameTests {
 	/** WS-bound and Boy II Man's custody: a reserved Stand is its owner's, until he moves on or it is released. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void reservationsKeepAStandForItsOwner(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueReserveA");
 			ServerPlayer b = f.join("UniqueReserveB");
 			List<StandType> pool = f.arrowPool(2);
@@ -447,9 +451,6 @@ public final class StandUniquenessGameTests {
 			}
 			helper.assertTrue(!StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.SPAWN),
 					"A reserved Stand must keep mobs from it too");
-			f.set(uniqueness("reservationsCountAsHeld"), false);
-			helper.assertTrue(StandUniqueness.canPlayerGain(b, x.getId()), "reservationsCountAsHeld false must free it");
-			f.set(uniqueness("reservationsCountAsHeld"), true);
 			helper.assertTrue(StandPowerTransitions.insert(power(a), new StandInstance(x), f.context(a)).applied(),
 					"The owner's restore of his reserved Stand was refused");
 			helper.assertTrue(StandUniquenessApi.release(f.server, a.getUUID(), "rotp_gametest:bound_disc"),
@@ -464,10 +465,36 @@ public final class StandUniquenessGameTests {
 		helper.succeed();
 	}
 
+	/** Until R778 a server turned rule 2 off by multiplayerMode NEVER: it stays off, and is the server's to turn on again. */
+	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
+	public static void rule2TurnedOffByTheOldSettingStaysOff(GameTestHelper helper) throws IOException {
+		Path directory = Files.createTempDirectory("rotp_old_settings");
+		Path file = directory.resolve(JojoMod.MOD_ID + "-common.toml");
+		String of = "[\"Stand settings\".\"Stand uniqueness\"]\n\t# by hand\n\tuniquePlayerStands = true\n\tmultiplayerMode = \"%s\"\n";
+		try {
+			StandUniquenessOldSettings.migrate(directory);
+			Files.writeString(file, of.formatted("AUTO"));
+			StandUniquenessOldSettings.migrate(directory);
+			helper.assertTrue(Files.readString(file).equals(of.formatted("AUTO")), "A server that had the rule on had its settings written anew");
+
+			Files.writeString(file, of.formatted("NEVER"));
+			StandUniquenessOldSettings.migrate(directory);
+			CommentedConfig carried = new TomlParser().parse(Files.readString(file));
+			helper.assertTrue(Boolean.FALSE.equals(carried.get(uniqueness("uniquePlayerStands")))
+							&& !carried.contains(uniqueness("multiplayerMode")),
+					"The rule that was off is on, or the old setting is still there: " + Files.readString(file));
+		}
+		finally {
+			Files.deleteIfExists(file);
+			Files.delete(directory);
+		}
+		helper.succeed();
+	}
+
 	/** R1-spawn, R1-change, R1-singleplayer and R1-player-may-take-mob's, through the API the creatures add-on calls. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule1MobsNeverRollAStandAPlayerHolds(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			ServerPlayer a = f.join("UniqueMobsA");
 			ServerPlayer b = f.join("UniqueMobsB");
 			StandType x = f.type("star_platinum");
@@ -476,17 +503,11 @@ public final class StandUniquenessGameTests {
 			helper.assertTrue(StandUniquenessApi.filterForMob(f.server, List.of(x), MobStandSource.SPAWN).isEmpty()
 							&& StandUniquenessApi.filterForMob(f.server, List.of(x, y), MobStandSource.SPAWN).equals(List.of(y))
 							&& !StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.ARROW),
-					"In single player a mob must not roll the Stand A holds");
+					"With uniquePlayerStands off a mob must still not roll the Stand A holds");
 			helper.assertTrue(!StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.RANDOM_COMMAND)
-							&& StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.STAND_ABILITY),
-					"By default random mob commands follow rule 1 and Stand abilities do not");
-			f.set(uniqueness("mobRuleScope"), MobRuleScope.ARROW_AND_SPAWN);
-			helper.assertTrue(StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.RANDOM_COMMAND),
-					"ARROW_AND_SPAWN leaves random commands free");
-			f.set(uniqueness("mobRuleScope"), MobRuleScope.ALL_RANDOM);
-			helper.assertTrue(!StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.STAND_ABILITY),
-					"ALL_RANDOM covers Stand abilities");
-			f.set(uniqueness("mobRuleScope"), MobRuleScope.WITH_RANDOM_COMMANDS);
+							&& !StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.STAND_ABILITY)
+							&& StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.LIFEFORM_COPY),
+					"Every way to a Stand follows rule 1, but for a copy, which is no second user");
 
 			power(a).setStand(y);
 			helper.assertTrue(StandUniquenessApi.canMobGain(f.server, x.getId(), MobStandSource.SPAWN)
@@ -496,12 +517,13 @@ public final class StandUniquenessGameTests {
 			helper.assertTrue(StandUniquenessApi.canMobGain(f.server, y.getId(), MobStandSource.SPAWN), "rule 1 off must not filter");
 			f.set(uniqueness("mobsAvoidPlayerStands"), true);
 
-			f.mode(MultiplayerMode.ALWAYS);
+			// a creature that is in no world yet keeps its Stand from nobody; for one that is, see CreatureStandsGameTests
+			f.mode(ONE_PLAYER_EACH);
 			LivingEntity mob = EntityType.VILLAGER.create(helper.getLevel());
-			try {
+			try (var creatures = GameTestStandUsers.counted(f.server)) {
 				power(mob).setStand(x);
 				helper.assertTrue(power(mob).getPowerType() == x && StandUniqueness.canPlayerGain(b, x.getId()),
-						"A mob's Stand must never keep it from a player");
+						"A creature nobody can meet keeps its Stand from a player");
 			}
 			finally {
 				mob.discard();
@@ -510,10 +532,10 @@ public final class StandUniquenessGameTests {
 		helper.succeed();
 	}
 
-	/** R1-coco and the kid: a fixed Stand a player holds is not given, unless fixedStandMobsWhenBlocked is EXEMPT. */
+	/** R1-coco and the kid: a fixed Stand a player holds is not given. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void rule1FixedStandMobsDoNotGetAHeldStand(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			ServerPlayer a = f.join("UniqueFixedA");
 			ServerLevel level = helper.getLevel();
 			List<LivingEntity> mobs = new ArrayList<>();
@@ -525,12 +547,9 @@ public final class StandUniquenessGameTests {
 						"An Arrow must not make a Coco Jumbo of a player's Mr. President, nor a random Stand user");
 				helper.assertFalse(StandArrowItem.giveStand(level, turtle, ModStands.MR_PRESIDENT.get()),
 						"The grant at the end of a virus must check Mr. President again");
-				f.set(uniqueness("fixedStandMobsWhenBlocked"), FixedStandMobPolicy.EXEMPT);
-				helper.assertTrue(StandArrowItem.onPiercedByArrow(turtle, new ItemStack(ModItems.STAND_ARROW.get()), level,
-						Optional.empty()), "EXEMPT must leave the turtle its Arrow");
-				f.set(uniqueness("fixedStandMobsWhenBlocked"), FixedStandMobPolicy.SKIP);
-
 				power(a).setStand(ModStands.BOY_II_MAN.get());
+				helper.assertTrue(StandArrowItem.onPiercedByArrow(turtle, new ItemStack(ModItems.STAND_ARROW.get()), level,
+						Optional.empty()), "Mr. President is free, and the turtle does not get its Arrow");
 				RockPaperScissorsKidEntity kid = (RockPaperScissorsKidEntity) f.mob(ModEntityTypes.RPS_KID.get(), mobs);
 				kid.finalizeSpawn(level, level.getCurrentDifficultyAt(kid.blockPosition()), MobSpawnType.SPAWN_EGG, null);
 				helper.assertTrue(!power(kid).hasPower(), "A kid must not get the Boy II Man a player holds");
@@ -548,7 +567,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowRefusesBeforeDamageOrWear(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			f.set(uniqueness("mobsAvoidPlayerStands"), true);
 			f.set(uniqueness("fixedStandMobsWhenBlocked"), FixedStandMobPolicy.SKIP);
 			TestPlayer shooter = f.join("CocoArcher");
@@ -584,7 +603,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowPreservesTheSeededFiftyFivePercentRoll(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			for (boolean expectedGrant : new boolean[] { true, false }) {
 				LivingEntity turtle = shootAtCoco(helper, f, shooter, 20, 0);
@@ -611,7 +630,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowReportsFailedRollAndSurvival(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			LivingEntity turtle = shootAtCoco(helper, f, shooter, 60, 0);
 			try {
@@ -631,7 +650,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowSaysNothingOfALethalImpact(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			LivingEntity turtle = shootAtCoco(helper, f, shooter, 2, 0);
 			try {
@@ -650,7 +669,7 @@ public final class StandUniquenessGameTests {
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowTellsNothingOfACopy(GameTestHelper helper) {
 		ResourceLocation rule = JojoMod.resLoc("gametest_sim_coco_arrow");
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			List<LivingEntity> turtles = new ArrayList<>();
 			LivingEntity copy = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), turtles);
@@ -685,7 +704,7 @@ public final class StandUniquenessGameTests {
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void aPlayersCopyLeavesTheTakenCountAndTheRegistryAlone(GameTestHelper helper) {
 		ResourceLocation rule = JojoMod.resLoc("gametest_sim_player_stand");
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			TestPlayer copy = f.join("UniqueCopy");
 			StandType stand = f.type("star_platinum");
 			StandHolders holders = StandHolders.get(f.server);
@@ -714,7 +733,7 @@ public final class StandUniquenessGameTests {
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void aCopysCustodyEndsWithoutTheLosersReservation(GameTestHelper helper) {
 		ResourceLocation rule = JojoMod.resLoc("gametest_sim_custody");
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			TestPlayer loser = f.join("CustodyLoser");
 			StandType stand = f.type("star_platinum");
 			FakePlayer winnerCopy = new FakePlayer(helper.getLevel(), new GameProfile(UUID.randomUUID(), "CustodyWinnerCopy"));
@@ -763,7 +782,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowVirusInhibitionRaisesTheOddsWithoutAWord(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			LivingEntity turtle = shootAtCoco(helper, f, shooter, 20, 3);
 			try {
@@ -787,7 +806,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoCrazyDiamondWoundDoesNotSendAnArrowOutcome(GameTestHelper helper) throws ReflectiveOperationException {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			TestPlayer user = f.join("CocoCrazyDiamond");
 			LivingEntity turtle = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), new ArrayList<>());
 			try {
@@ -809,7 +828,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowIsSilentWhenImpactDoesNotLand(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			LivingEntity turtle = f.mob(ModEntityTypes.COCO_JUMBO_TURTLE.get(), new ArrayList<>());
 			try {
@@ -829,7 +848,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowReportsAnExistingInfection(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			TestPlayer shooter = f.join("CocoArcher");
 			LivingEntity turtle = shootAtCoco(helper, f, shooter, 60, 0);
 			try {
@@ -850,7 +869,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowReportsAnAlreadyAwakenedTurtle(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			f.set(uniqueness("mobsAvoidPlayerStands"), true);
 			f.set(uniqueness("fixedStandMobsWhenBlocked"), FixedStandMobPolicy.SKIP);
 			TestPlayer shooter = f.join("CocoArcher");
@@ -875,7 +894,7 @@ public final class StandUniquenessGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void cocoArrowRefusesAtTheLethalVirusTick(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.NEVER)) {
+		try (Fixture f = new Fixture(helper, PLAYERS_MAY_SHARE)) {
 			f.set(uniqueness("mobsAvoidPlayerStands"), true);
 			f.set(uniqueness("fixedStandMobsWhenBlocked"), FixedStandMobPolicy.SKIP);
 			TestPlayer shooter = f.join("CocoArcher");
@@ -947,7 +966,7 @@ public final class StandUniquenessGameTests {
 	/** Persist and the shipped families: the registry survives a save, seeds from the taken record, the data is the owner's. */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void registryPersistsAndTheShippedFamiliesAreTheOwners(GameTestHelper helper) {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniquePersistA");
 			StandType x = f.type("gold_experience");
 			StandType y = f.type("silver_chariot");
@@ -1004,7 +1023,7 @@ public final class StandUniquenessGameTests {
 	 */
 	@GameTest(template = "empty", timeoutTicks = 20, batch = BATCH)
 	public static void resyncRebuildsTheRegistryFromThePlayersData(GameTestHelper helper) throws IOException {
-		try (Fixture f = new Fixture(helper, MultiplayerMode.ALWAYS)) {
+		try (Fixture f = new Fixture(helper, ONE_PLAYER_EACH)) {
 			ServerPlayer a = f.join("UniqueResyncA");
 			StandType x = f.type("star_platinum");
 			StandType y = f.type("crazy_diamond");
@@ -1096,7 +1115,7 @@ public final class StandUniquenessGameTests {
 		}
 	}
 
-	private static List<String> uniqueness(String key) {
+	static List<String> uniqueness(String key) {
 		return List.of("Stand settings", "Stand uniqueness", key);
 	}
 
@@ -1105,7 +1124,7 @@ public final class StandUniquenessGameTests {
 	 * a connection that drops packets. The registry starts empty and everything goes back at close: the gametest world is
 	 * kept between runs.
 	 */
-	private static final class Fixture implements AutoCloseable {
+	static final class Fixture implements AutoCloseable {
 		final GameTestHelper helper;
 		final MinecraftServer server;
 		final PlayerStandRegistry registry;
@@ -1113,9 +1132,10 @@ public final class StandUniquenessGameTests {
 		private final Map<UUID, ServerPlayer> byUuid;
 		private final List<ServerPlayer> players = new ArrayList<>();
 		private final Map<List<String>, Object> settingsBefore = new LinkedHashMap<>();
+		private final GameTestStandUsers.AutoCloseableScope counted = GameTestStandUsers.playersCounted();
 
 		@SuppressWarnings("unchecked")
-		Fixture(GameTestHelper helper, MultiplayerMode mode) {
+		Fixture(GameTestHelper helper, boolean onePlayerEach) {
 			this.helper = helper;
 			server = helper.getLevel().getServer();
 			registry = PlayerStandRegistry.get(server);
@@ -1129,7 +1149,7 @@ public final class StandUniquenessGameTests {
 			catch (ReflectiveOperationException e) {
 				throw new AssertionError("Could not reach PlayerList.playersByUUID", e);
 			}
-			mode(mode);
+			mode(onePlayerEach);
 		}
 
 		TestPlayer join(String name) {
@@ -1184,8 +1204,8 @@ public final class StandUniquenessGameTests {
 			set(List.of("Stand settings", "bannedStands"), banned);
 		}
 
-		void mode(MultiplayerMode mode) {
-			set(uniqueness("multiplayerMode"), mode);
+		void mode(boolean onePlayerEach) {
+			set(uniqueness("uniquePlayerStands"), onePlayerEach);
 		}
 
 		void families(Map<ResourceLocation, StandFamilies.Declared> declared) {
@@ -1235,14 +1255,16 @@ public final class StandUniquenessGameTests {
 			}
 			settingsBefore.forEach((path, value) ->
 					((ModConfigSpec.ConfigValue<Object>) JojoModConfig.COMMON_SPEC.getValues().get(path)).set(value));
+			counted.close();
 			registry.readFrom(registryBefore);
 		}
 	}
 
 	/** A real server player, not added to the level; its packets are dropped. */
-	private static final class TestPlayer extends ServerPlayer {
+	static final class TestPlayer extends ServerPlayer {
 		final List<String> cocoMessages = new ArrayList<>();
 		final List<Component> arrowMessages = new ArrayList<>();
+		final List<String> heldMessages = new ArrayList<>();
 
 		TestPlayer(GameTestHelper helper, GameProfile profile, int slot) {
 			super(helper.getLevel().getServer(), helper.getLevel(), profile, ClientInformation.createDefault());
@@ -1259,6 +1281,9 @@ public final class StandUniquenessGameTests {
 				}
 				else if (contents.getKey().startsWith("jojo.uniqueness.arrow_")) {
 					arrowMessages.add(message.copy());
+				}
+				else if (contents.getKey().startsWith("jojo.uniqueness.held")) {
+					heldMessages.add(contents.getKey());
 				}
 			}
 		}

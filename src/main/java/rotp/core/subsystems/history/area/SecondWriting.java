@@ -118,7 +118,7 @@ final class SecondWriting {
 		this.writer = header.writer();
 		this.planner = new AreaPlanner(chunks, AreaRules.NONE, writer, gameTime,
 				pos -> isReached(pos) && before(cells, pos) != null, this::dataAsWritten, header.whole(), without, true);
-		this.stands = new AreaStands(level.getServer(), this::discsHere);
+		this.stands = new AreaStands(level.getServer(), this::writtenOver);
 	}
 
 	/**
@@ -376,13 +376,17 @@ final class SecondWriting {
 		return new EntityImage(TagBytes.of(saved), image.dimension(), image.vehicle(), image.chunk());
 	}
 
-	/** Every disc that is now in or with something that is written over, by its id. */
-	private Set<UUID> discsHere() {
+	/** The creatures that are written over, and every disc that is now in or with something that is, by its id. */
+	private Set<UUID> writtenOver() {
+		Set<UUID> here = new HashSet<>();
 		List<CompoundTag> all = new ArrayList<>();
 		for (Map<UUID, EntityImage> beings : List.of(written.beingsBefore(), written.beingsAfter())) {
 			beings.forEach((uuid, image) -> {
 				Entity entity = isLeftAlone(uuid, image.chunk()) ? null : level.getEntity(uuid);
-				all.add(entity != null ? AreaCopies.takeData(entity) : null);
+				if (entity != null) {
+					here.add(uuid);
+					all.add(AreaCopies.takeData(entity));
+				}
 			});
 		}
 		for (UUID uuid : memory.images().keySet()) {
@@ -399,13 +403,12 @@ final class SecondWriting {
 				}
 			}
 		}
-		Set<UUID> discs = new HashSet<>();
 		for (CompoundTag saved : all) {
 			if (saved != null) {
-				discs.addAll(SingleStacks.discs(saved, registries).keySet());
+				here.addAll(SingleStacks.discs(saved, registries).keySet());
 			}
 		}
-		return discs;
+		return here;
 	}
 
 	// ---- the balance

@@ -32,6 +32,7 @@ import rotp.core.powersystem.ability.input.InputKeyId;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.EntityActionInputState;
 import rotp.core.powersystem.standpower.StandUtil;
+import rotp.core.powersystem.standpower.entity.EntityStandType;
 import rotp.core.powersystem.standpower.entity.StandCalledByPress;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
@@ -441,6 +442,10 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 					called = StandCalledByPress.call(player, standPower, ability.ability);
 					if (called != null) {
 						ability = resolveServerInputAbility(payload, player, power, senderAbility, requestedActiveAbility);
+					}
+					else if (standPower.getPowerType() instanceof EntityStandType type && type.handsOverItsTool()) {
+						// its summon has said why it cannot come (no hand free)
+						return;
 					}
 				}
 				if (ability != null && AbilityInput.withConditionCheck(

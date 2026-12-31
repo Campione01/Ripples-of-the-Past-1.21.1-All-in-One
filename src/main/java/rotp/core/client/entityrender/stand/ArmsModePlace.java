@@ -24,9 +24,10 @@ import net.minecraft.world.phys.Vec3;
  * @param lookXRot where the user looks, in degrees, down positive
  * @param guard the arms guard: they are not turned to the crosshair, which has to stay free
  * @param ownView the user sees them, in first person
+ * @param staysLow a guard of this Stand keeps under the crosshair's height in its user's own view (StandEntityRenderer#guardStaysLow)
  */
 public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, float eyeHeight, float lookXRot, boolean guard,
-		boolean ownView) {
+		boolean ownView, boolean staysLow) {
 	private static final float PIXELS = 16;
 	/** LivingEntityRenderer moves a model down by so much from its origin to its feet. */
 	private static final float MODEL_FEET = 1.501F;
@@ -77,6 +78,17 @@ public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, fl
 		fromEye(pixels, dest);
 		float xRot = lookXRot * Mth.DEG_TO_RAD;
 		return dest.set(dest.x, -dest.y * Mth.cos(xRot) - dest.z * Mth.sin(xRot), dest.y * Mth.sin(xRot) - dest.z * Mth.cos(xRot));
+	}
+
+	/** The way back from {@link #inView}, in place: the point of the model, in pixels, that the user sees there. */
+	public Vector3f fromView(Vector3f seen) {
+		float xRot = lookXRot * Mth.DEG_TO_RAD;
+		float down = -seen.y * Mth.cos(xRot) + seen.z * Mth.sin(xRot);
+		float behind = -seen.y * Mth.sin(xRot) - seen.z * Mth.cos(xRot);
+		return seen.set(
+				(seen.x - (float) offset.x) * PIXELS / widthScale,
+				((down - eyeHeight) / heightScale + MODEL_FEET) * PIXELS,
+				(behind + (float) offset.z) * PIXELS / widthScale);
 	}
 
 	/** So many blocks up in the user's view, as a step of the model in pixels. */

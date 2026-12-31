@@ -204,8 +204,8 @@ public class StandArrowItem extends ArrowItem implements ProjectileItem {
     		return null;
     	}
     	// TODO use StandAwakening#fatedFutureStands
-    	// randomStandOrError applies standArrowMode (ServerDuplicateCounter.StandHolders)
-    	return StandUtil.randomStandOrError(player, entity.getRandom()).left().orElse(null);
+        // rollAwakening applies standArrowMode (ServerDuplicateCounter.StandHolders)
+        return StandUtil.rollAwakening(player, entity.getRandom()).result().left().orElse(null);
     }
 
     static boolean cocoAwakeningRefused(LivingEntity turtle) {

@@ -81,7 +81,8 @@ public final class UndeadHamonUserGameTests {
 				.thenExecute(() -> human.press("hamon_breath", InputEventType.PRESS_HOLD))
 				.thenIdle(SunburstBody.PILLAR_MAN.breathTicks() + 5)
 				.thenExecute(() -> {
-					helper.assertTrue(human.lost() == 0.0F && human.state().course() == Course.WHOLE, "breathing Hamon burnt a human");
+					helper.assertTrue(human.lost() == 0.0F && human.state().course() == Course.WHOLE
+							&& !SunburstState.isBurntOpen(human.player), "breathing Hamon burnt a human");
 					human.release();
 				})
 				.thenIdle(5)
@@ -104,7 +105,7 @@ public final class UndeadHamonUserGameTests {
 			}
 			else if (tick == body.breathTicks() - 1) {
 				int paidTicks = tick / BREATH_BURN_PERIOD_TICKS * BREATH_BURN_PERIOD_TICKS;
-				user.check(state.course() == Course.OPENING, "a tick before the burst: " + state.course() + " " + state.openness());
+				user.check(state.course() == Course.OPENING && SunburstState.isBurntOpen(user.player), "a tick before the burst: " + state.course() + " " + state.openness());
 				user.near(user.lost(), body.breathLoss(paidTicks / (float) body.breathTicks()), "burnt by breathing");
 			}
 			else if (tick >= body.breathTicks() && tick < body.breathTicks() + SunburstState.LOCKED_TICKS) {

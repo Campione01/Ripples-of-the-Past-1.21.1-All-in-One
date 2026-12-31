@@ -117,9 +117,13 @@ public final class HierophantGrappleMotionRateGameTests {
 
 	private static void assertBlockPull(Scene scene, HGGrappleEntity grapple, Entity moved, Vec3 expected, String what) {
 		moved.setDeltaMovement(Vec3.ZERO);
+		moved.hurtMarked = false;
 		scene.level.tickNonPassenger(grapple);
 		scene.helper.assertTrue(grapple.isAlive() && moved.getDeltaMovement().distanceTo(expected) < 1.0E-6,
 				"Block grapple on " + what + ": expected velocity " + expected + ", got " + moved.getDeltaMovement());
+		// the string on a player's own client pulls that player there; 1.16 sent no motion beside it (R778)
+		scene.helper.assertTrue(moved.hurtMarked == !(moved instanceof Player),
+				"Block grapple on " + what + ": motion sent to its client: " + moved.hurtMarked);
 	}
 
 	private static void assertTargetPull(Scene scene, HGGrappleEntity grapple, Pig target, Vec3 start,

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -17,6 +18,7 @@ import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.network.c2s.ClAbilityInputPacket;
+import rotp.core.network.c2s.ClNoParamsPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
@@ -306,7 +308,6 @@ public final class ArmsModeGameTests {
 				.thenExecute(() -> scene.assertGoneAsAsked("a kept arm")).thenSucceed();
 	}
 
-	/** From Resolve 3 on The World's time stop needs no Stand, and asks for none: an arm that is out must not refuse it. */
 	/** No time may stop in that test; if it does all the same, no stop of its user outlives it. */
 	private static void endStopsAfterwards(Scene scene) {
 		scene.helper.testInfo.addListener(new GameTestListener() {
@@ -323,6 +324,7 @@ public final class ArmsModeGameTests {
 		});
 	}
 
+	/** From Resolve 3 on The World's time stop needs no Stand, and asks for none: an arm that is out must not refuse it. */
 	@GameTest(template = "empty", timeoutTicks = 60, batch = GameTestBatches.TIME_STOP_ARMS_MODE)
 	public static void aTimeStopThatNeedsNoStandStartsWithAnArmOut(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 451, "the_world");
@@ -452,6 +454,69 @@ public final class ArmsModeGameTests {
 					scene.press(BAR, "take_off_armor", InputEventType.PRESS_CLICK, false);
 					helper.assertTrue(scene.stand() == stand && !stand.isArmsOnlyMode() && scene.does("take_off_armor"),
 							"The press did not call the whole Stand and do it");
+				}).thenSucceed();
+	}
+
+	/**
+	 * Agy, R778 #921: the finisher meter outlives the arms. Beside a whole Stand that is given the same at the same ticks it
+	 * reads the same, with the arms out and away, and it ends with the mode.
+	 */
+	@GameTest(template = "empty", timeoutTicks = 200)
+	public static void theFinisherMeterGoesOnAsBesideTheWholeStand(GameTestHelper helper) {
+		Scene arms = new Scene(helper, 459);
+		Scene whole = new Scene(helper, 460);
+		for (Scene scene : List.of(arms, whole)) {
+			scene.power.setResolveLevel(1);
+		}
+		helper.assertTrue(whole.power.getPowerType().summon(whole.user, whole.power), "Setup: no whole Stand");
+		Runnable blow = () -> {
+			for (Scene scene : List.of(arms, whole)) {
+				scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, scene == arms);
+				scene.release(LEFT);
+				// beside what the punch itself adds
+				scene.stand().addFinisherMeter(0.3F);
+			}
+		};
+		Supplier<Float> meter = () -> arms.stand() != null ? arms.stand().getFinisherMeter() : arms.power.getKeptFinisherMeter();
+		List<String> apart = new ArrayList<>();
+		helper.onEachTick(() -> {
+			// a tick of the fall between the two, by who ticks first and in the tick the arms change hands
+			if (Math.abs(meter.get() - whole.stand().getFinisherMeter()) > 0.026F && apart.size() < 5) {
+				apart.add(helper.getTick() + ": " + meter.get() + " beside " + whole.stand().getFinisherMeter());
+			}
+		});
+		float[] before = new float[1];
+		helper.startSequence().thenExecute(blow).thenIdle(20).thenExecute(() -> {
+			before[0] = arms.power.getKeptFinisherMeter();
+			helper.assertTrue(arms.stand() == null && before[0] >= 0.3F, "Between two blows the meter is " + before[0] + ", " + arms.stand());
+			blow.run();
+			helper.assertTrue(arms.stand().getFinisherMeter() == before[0] + 0.3F, "Two blows add up to " + arms.stand().getFinisherMeter());
+		}).thenIdle(60).thenExecute(() -> {
+			float added = before[0] * 2;
+			before[0] = arms.power.getKeptFinisherMeter();
+			helper.assertTrue(arms.stand() == null && before[0] > 0 && before[0] < added && apart.isEmpty(),
+					"After 60 idle ticks " + before[0] + ", apart at " + apart);
+			SummonKeyWithoutStandGameTests.press(arms.user, ClNoParamsPacket.PacketType.ARMS_MODE_ENDED);
+			helper.assertTrue(arms.power.getKeptFinisherMeter() == 0, "The meter outlives the mode");
+		}).thenSucceed();
+	}
+
+	/** Agy, R778 #917: whoever has let go of a guard does not look guarded on. */
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void theArmsOfAGuardGoAsSoonAsItEnds(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 458);
+		scene.press(RIGHT, "guard", InputEventType.PRESS_HOLD, true);
+		long[] letGo = new long[1];
+		helper.startSequence().thenIdle(10).thenExecute(() -> {
+			scene.assertArmsOut("guard", true);
+			scene.restTicks = 0;
+			scene.release(RIGHT);
+			letGo[0] = helper.getTick();
+		}).thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arms still guard"))
+				.thenExecute(() -> {
+					long ticks = helper.getTick() - letGo[0];
+					helper.assertTrue(scene.restTicks <= 1 && ticks <= ArmsModeMotion.BACK_TICKS + 2 && !scene.bodySeen,
+							"The arms of a guard rested " + scene.restTicks + " ticks and were gone " + ticks + " after it");
 				}).thenSucceed();
 	}
 

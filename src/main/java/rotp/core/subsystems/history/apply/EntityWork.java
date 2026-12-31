@@ -39,6 +39,7 @@ import rotp.core.subsystems.history.session.EntityLedger;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 import rotp.core.subsystems.history.world.InMemoryEntities;
 import rotp.core.subsystems.timestop.TimeStopState;
+import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.util.mod.LogOnce;
 
 import net.minecraft.core.HolderLookup;
@@ -735,6 +736,9 @@ public final class EntityWork {
 	 */
 	static boolean enter(@Nullable HistoryRuntime runtime, Entity entity, boolean surely) {
 		ServerLevel level = (ServerLevel) entity.level();
+		if (entity instanceof Mob creature) {
+			CreatureStands.comesBack(creature);
+		}
 		if (level.addFreshEntity(entity) && !entity.isRemoved()) {
 			return true;
 		}

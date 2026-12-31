@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import javax.annotation.Nullable;
 
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.time.EntityTimeRates;
 import rotp.core.api.time.TimeFlowMotion;
 import rotp.core.customobjects.entity_projectile.OwnerBoundProjectileEntity;
@@ -203,7 +204,7 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 			entity = entity.getRootVehicle();
 			entity.setDeltaMovement(scalePull(entity, grappleVec, false));
 			entity.fallDistance = 0;
-			entity.hurtMarked = true;
+			SteeredMotion.tellClients(entity);
 		}
 		else if (!level().isClientSide()) {
 			discard();
@@ -387,7 +388,7 @@ public class HGGrappleEntity extends OwnerBoundProjectileEntity {
 		}
 		dragged.add(entity);
 		entity.fallDistance = 0;
-		entity.hurtMarked = true;
+		SteeredMotion.tellClients(entity);
 	}
 
 	private static Vec3 scalePull(Entity moved, Vec3 impulse, boolean bypassesEntityTick) {

@@ -5,6 +5,7 @@ import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
+import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
 import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
@@ -25,13 +26,14 @@ import net.minecraft.world.entity.LivingEntity;
  * <p>
  * The question is put with a body nobody hears of ({@link #ask}). Only when it is allowed then does the Stand come, by its
  * type's own summon; a skill that does not begin even so takes it back, as one an auto-summon made for a refused press. Arms
- * that the arms' mode has out become the whole Stand. A Stand without a body cannot be asked that way: it comes out and
- * stays, whatever it answers. Server side but for {@link #isRefusedForIt} and {@link #isDrawnUsable}.
+ * that the arms' mode has out become the whole Stand. A Stand without a body, or one that hands over a tool as it comes
+ * ({@link EntityStandType#handsOverItsTool}), cannot be asked that way: it comes out and stays, whatever it answers. Server
+ * side but for {@link #isRefusedForIt} and {@link #isDrawnUsable}.
  */
 public final class StandCalledByPress implements AutoCloseable {
 	private final LivingEntity user;
 	private final StandPower power;
-	/** Null for a Stand without a body. */
+	/** Null for a Stand that has come out to stay. */
 	@Nullable private final StandEntity stand;
 	/** What {@link StandEntity#armsState} was, or -1 for a Stand made anew. */
 	private final int armsBefore;
@@ -50,8 +52,8 @@ public final class StandCalledByPress implements AutoCloseable {
 				|| !standPower.hasPower() || standPower.getPowerType() instanceof NoSummonStandType) {
 			return false;
 		}
-		// the key that steers the Stand and the like: no skill, and with the Stand away it does nothing as before
-		if (!ability.endsOtherHoldOnPress()) {
+		// the key that steers the Stand: no skill, and with the Stand away it does nothing as before
+		if (ability instanceof StandEntityManualControlToggle) {
 			return false;
 		}
 		StandEntity stand = standPower.getSummonedStandEntity();
@@ -59,8 +61,9 @@ public final class StandCalledByPress implements AutoCloseable {
 		return away && ability.checkMainModLogicConditions(power).isPositive();
 	}
 
-	/** The add-ons' own refusals that name nothing but the Stand that is away, by what their text keys end with. */
-	private static final Set<String> ASKS_FOR_STAND = Set.of("not_summoned", "summon_first", "needs_stand", "message.summon");
+	/** The add-ons' own refusals that name nothing but the Stand that is away or its tool, by what their text keys end with. */
+	private static final Set<String> ASKS_FOR_STAND = Set.of("not_summoned", "summon_first", "needs_stand", "message.summon",
+			"no_cream", "no_cream.main", "no_tears_blade");
 
 	/**
 	 * Whether the refused skill is drawn usable for that: its refusal gives no reason or that one. One that says something
@@ -78,7 +81,7 @@ public final class StandCalledByPress implements AutoCloseable {
 	 * @param question works out the skill of the press from the power's moves; null counts as refused
 	 */
 	public static ConditionCheck ask(LivingEntity user, StandPower power, Supplier<AbilityConditionCheck> question) {
-		if (!(power.getPowerType() instanceof EntityStandType type)) {
+		if (!(power.getPowerType() instanceof EntityStandType type) || type.handsOverItsTool()) {
 			return ConditionCheck.POSITIVE;
 		}
 		StandEntity body = type.bodyToAsk(user);
@@ -102,6 +105,12 @@ public final class StandCalledByPress implements AutoCloseable {
 		if (arms != null) {
 			called = new StandCalledByPress(user, power, arms, arms.armsState());
 			arms.fullSummonFromArms();
+		}
+		else if (type instanceof EntityStandType entityType && entityType.handsOverItsTool()) {
+			if (!type.onTrySummon(user, power) || !type.summon(user, power)) {
+				return null;
+			}
+			called = new StandCalledByPress(user, power, null, -1);
 		}
 		else if (type instanceof EntityStandType entityType) {
 			if (!entityType.summon(user, power, entity -> {}, false, ability) || power.getSummonedStandEntity() == null) {

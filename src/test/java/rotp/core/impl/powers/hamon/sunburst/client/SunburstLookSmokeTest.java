@@ -3,13 +3,19 @@ package rotp.core.impl.powers.hamon.sunburst.client;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.IntPredicate;
+import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+
+import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import rotp.core.api.hamon.UndeadHamonBurn.Limb;
 import rotp.core.impl.powers.hamon.sunburst.client.CrackPainter.Blow;
@@ -18,12 +24,16 @@ import rotp.core.impl.powers.hamon.sunburst.client.CrackPainter.Look;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Part;
 import rotp.core.impl.powers.hamon.sunburst.client.SunburstPlan.Piece;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.client.model.HumanoidArmorModel;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.server.Bootstrap;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.world.entity.LivingEntity;
+import net.neoforged.fml.loading.LoadingModList;
 
 /**
  * The cracks, the light and the pieces of an undead body burnt open by its own Hamon, as far as they are reckoned without
@@ -40,12 +50,17 @@ public final class SunburstLookSmokeTest {
 	private SunburstLookSmokeTest() {}
 
 	public static void main(String[] args) throws IOException {
+		// the render types' own classes ask for the game's items
+		LoadingModList.of(List.of(), List.of(), List.of(), List.of(), Map.of());
+		SharedConstants.tryDetectVersion();
+		Bootstrap.bootStrap();
 		Path assets = Path.of(System.getProperty("rotp.projectDir"), "src/main/resources/assets");
 		ResourceProvider resources = location -> Optional.of(new Resource(null,
 				() -> Files.newInputStream(assets.resolve(location.getNamespace()).resolve(location.getPath()))));
 		for (boolean slim : new boolean[] { false, true }) {
 			SunburstPlan plan = SunburstPlan.load(resources, slim);
 			pieces(plan);
+			light(plan);
 			CrackField skin = CrackField.ofSkin(plan);
 			check(slim || skin.count == SKIN_TEXELS * PIXELS_PER_TEXEL, "the skin's field has " + skin.count + " pixels");
 			skin(plan, skin);
@@ -53,6 +68,7 @@ public final class SunburstLookSmokeTest {
 			armour(plan, skin);
 		}
 		limbs();
+		ground();
 		System.out.println("Sunburst look smoke test passed: plans, cracks, flash, armour, pieces and limbs.");
 	}
 
@@ -65,6 +81,146 @@ public final class SunburstLookSmokeTest {
 		}
 		check(plan.pieces.size() >= 50 && plan.pieces.size() <= 80, "50 to 80 pieces, not " + plan.pieces.size());
 		check(large >= 10 && large <= 15, "10 to 15 large pieces, not " + large);
+	}
+
+	/**
+	 * A flat ground that runs askew through a broad beam finds nothing left of it, nor does it cut the light lying there.
+	 * {@code 1 / until} changes evenly from one edge of such a beam to the other.
+	 */
+	private static void ground() {
+		for (float[] edges : new float[][] { { 1.8F, 0.6F }, { 0.3F, 3.0F }, { 4.0F, 0.2F }, { 2.4F, 2.4F } }) {
+			float[] across = new float[9];
+			for (int place = 0; place < across.length; place++) {
+				across[place] = Math.min(1.0F / (edges[0] + (edges[1] - edges[0]) * place / 8.0F), 1.0F);
+			}
+			LightBrush.Ends ends = new LightBrush.Ends(across, new Vector3f(0.0F, 1.0F, 0.0F));
+			check(ends.light(0, 0.1F) > 0.9F, "a beam is dark before the ground");
+			for (float place = 0.0F; place < 8.0F; place += 0.125F) {
+				float until = 1.0F / (edges[0] + (edges[1] - edges[0]) * place / 8.0F);
+				int left = (int) place;
+				float light = until >= 1.0F ? 0.0F : CrackPainter.lerp(ends.light(left, until), ends.light(left + 1, until), place - left);
+				check(light < 0.01F, "the ground cuts a beam that still has " + light + " of its light");
+			}
+		}
+		Vector3f pool = new Vector3f(-1.4F, -1.62F, -2.6F);
+		float radius = 0.58F;
+		float nearer = LightBrush.uncut(pool, radius, new Vector3f(0.0F, 1.0F, 0.0F));
+		Vector3f ahead = new Vector3f(pool).normalize();
+		Vector3f down = new Vector3f(0.0F, -1.0F, 0.0F).fma(ahead.y, ahead).normalize();
+		float lowest = new Vector3f(pool).fma(radius, down).mul(nearer).y;
+		check(nearer > 0.6F && Math.abs(lowest + 1.62F) < 1.0E-3F, "the light on the ground reaches " + (lowest + 1.62F) + " from it");
+	}
+
+	private record Corner(float u, float v, float[] rgba, int blockLight) {
+		private boolean isInside() {
+			return u * SunburstPlan.SKIN >= 56.0F;
+		}
+
+		/** Of what has no picture but its corners' colour: the cut edge. */
+		private boolean isRim() {
+			return isInside() && v * SunburstPlan.SKIN > 32.0F;
+		}
+	}
+
+	/** Keeps the corners it is given. */
+	private static final class Corners implements VertexConsumer {
+		private final List<Corner> all = new ArrayList<>();
+		private float u;
+		private float v;
+		private float[] rgba;
+		private int blockLight;
+
+		@Override
+		public VertexConsumer addVertex(float x, float y, float z) {
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setColor(int r, int g, int b, int a) {
+			rgba = new float[] { r / 255.0F, g / 255.0F, b / 255.0F, a / 255.0F };
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv(float u, float v) {
+			this.u = u;
+			this.v = v;
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv1(int u, int v) {
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setUv2(int u, int v) {
+			blockLight = u;
+			return this;
+		}
+
+		@Override
+		public VertexConsumer setNormal(float x, float y, float z) {
+			all.add(new Corner(u, v, rgba, blockLight));
+			return this;
+		}
+
+		private float least(Predicate<Corner> which, ToDoubleFunction<Corner> of) {
+			return (float) all.stream().filter(which).mapToDouble(of).min().orElseThrow();
+		}
+
+		private float most(Predicate<Corner> which, ToDoubleFunction<Corner> of) {
+			return (float) all.stream().filter(which).mapToDouble(of).max().orElseThrow();
+		}
+	}
+
+	/** The pieces' own quads and the light laid over them, four blocks before the eye, so many ticks after the lock. */
+	private static Corners[] fly(SunburstPlan plan, float lockedTicks, float darkness) {
+		Corners stones = new Corners();
+		Corners shine = new Corners();
+		Limbs limbs = Limbs.standing(1.0F, 0.0F).then(new Matrix4f().translation(0.0F, -1.62F, -4.0F));
+		int openSkyAtNight = LightTexture.pack(0, 15);
+		SunburstPieces.draw(plan.pieces, part -> true, new SunburstPieces.Flight(limbs, SunburstLights.middle(limbs), -1.6F, new Vector3f(),
+				new Vector3f(), false), lockedTicks / 20.0F - 0.12F, openSkyAtNight, darkness, true, stones, shine, LightBrush.inScene());
+		return new Corners[] { stones, shine };
+	}
+
+	/**
+	 * At night the outside of the pieces is pale to about the twelfth tick, whatever a shader pack makes of an entity's light, and
+	 * their cut edge no bright line round a dark piece; the break keeps its red. By day they are the place's to light.
+	 */
+	private static void light(SunburstPlan plan) {
+		// the green of the outside's palest pixel
+		float bleached = 0xE2 / 255.0F;
+		for (float ticks : new float[] { 6.0F, 12.0F, 17.0F }) {
+			Corners[] night = fly(plan, ticks, 1.0F);
+			check(night[0].most(corner -> true, Corner::blockLight) <= 14 * 16, "a piece is a lamp for a shader pack");
+			check(night[1].least(corner -> corner.isInside() && !corner.isRim(), corner -> corner.rgba[3]) > (ticks < 17.0F ? 0.6F : 0.0F),
+					"the break is dark at " + ticks);
+			boolean outsideLit = night[1].all.stream().anyMatch(corner -> !corner.isInside());
+			check(outsideLit == ticks < 17.0F, "the outside is " + (outsideLit ? "lit" : "dark") + " at " + ticks);
+			boolean rimLit = night[1].all.stream().anyMatch(Corner::isRim);
+			check(rimLit == outsideLit, "the cut edge does not go dark with the outside at " + ticks);
+			if (outsideLit) {
+				float outside = night[1].least(corner -> !corner.isInside(), corner -> corner.rgba[3]);
+				check(outside > 0.6F, "the outside has " + outside + " of the burst's light at " + ticks);
+				// in the stills without a pack the outside has 0.32 to 0.90 of its pale colour at the sixth tick
+				float darkest = night[1].least(corner -> !corner.isInside(), corner -> corner.rgba[1] / corner.rgba[3]);
+				float brightest = night[1].most(corner -> !corner.isInside(), corner -> corner.rgba[1] / corner.rgba[3]);
+				check(darkest > 0.3F && darkest < 0.5F && brightest > 0.8F && brightest < 0.95F, "the outside is lit from " + darkest + " to " + brightest);
+				float beside = 0.0F;
+				for (Corner corner : night[1].all) {
+					if (!corner.isInside()) {
+						beside = corner.rgba[1];
+					}
+					else if (corner.isRim()) {
+						check(corner.rgba[1] < 1.7F * bleached * beside, "the cut edge is " + corner.rgba[1] / (bleached * beside)
+								+ " times as bright as the outside beside it at " + ticks);
+					}
+				}
+			}
+		}
+		check(fly(plan, 6.0F, 0.0F)[1].all.stream().allMatch(Corner::isInside), "the burst's light is seen on the outside by day");
 	}
 
 	/** Both pictures, painted over one colour everywhere. */

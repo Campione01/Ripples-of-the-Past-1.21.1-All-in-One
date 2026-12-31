@@ -1977,8 +1977,12 @@ public class PowerHud {
 		public boolean shouldRender() {
 			if (hud.forContainerMenu.isTrue()) return false;
 			StandEntity stand = ClientGlobals.playerStandEntity;
+			if (stand == null) {
+				StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+				return power != null && power.getKeptFinisherMeter() > 0 && ClientGlobals.isStandRowShown(false);
+			}
 			// 1.16: only while the finisher mechanic is unlocked and the meter is not empty
-			return stand != null && !ClientGlobals.isPlayerStandFullBodyUnsummoning()
+			return !ClientGlobals.isPlayerStandFullBodyUnsummoning()
 					&& StandEntity.isFinisherMechanicUnlocked(stand.getUserPower())
 					&& stand.getFinisherMeter() > 0;
 		}
@@ -1987,12 +1991,14 @@ public class PowerHud {
 		public void renderElement(GuiGraphics guiGraphics, DeltaTracker deltaTracker) {
 			Minecraft mc = Minecraft.getInstance();
 			StandEntity stand = ClientGlobals.playerStandEntity;
-			if (stand == null) {
+			StandPower power = ClientPowerCache.getPower(PowerClass.STAND);
+			// the arms of the arms' mode may be back while their meter goes on
+			float finisher = stand != null ? stand.getFinisherMeter(ClientUtil.partialTick(deltaTracker, false))
+					: power != null ? power.getKeptFinisherMeter() : 0;
+			if (finisher <= 0) {
 				return;
 			}
-			float partialTick = ClientUtil.partialTick(deltaTracker, false);
-			float finisher = stand.getFinisherMeter(partialTick);
-			
+
 			int crosshairX = (guiGraphics.guiWidth() - 15) / 2;
 			int crosshairY = (guiGraphics.guiHeight() - 15) / 2;
 			
@@ -2001,7 +2007,8 @@ public class PowerHud {
 			float x = crosshairX - width / 4;
 			float y = crosshairY - height / 4;
 			// 1.16: the fill turns green once the heavy punch will be the finisher variation
-			boolean heavyVariation = stand.willHeavyFinisherVariationFire();
+			boolean heavyVariation = stand != null ? stand.willHeavyFinisherVariationFire()
+					: finisher >= StandEntity.HEAVY_FINISHER_METER && StandEntity.isFinisherVariationUnlocked(power);
 			int color = FinisherRing.tint(heavyVariation);
 
 			int fullFinishers = Mth.floor(finisher);

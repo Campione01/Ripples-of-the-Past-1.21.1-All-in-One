@@ -259,6 +259,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	
 	protected static final EntityDataAccessor<Float> FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
 	protected static final EntityDataAccessor<Float> LAST_HEAVY_FINISHER_VALUE = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
+	/** Another number each time the meter's hold begins anew, which its value alone does not tell a client. */
+	private static final EntityDataAccessor<Byte> FINISHER_HOLDS = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
 	private static final EntityDataAccessor<Byte> HELD_ITEM_LOCKS = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.BYTE);
 	// the lane width of its user's formation, set on a Stand of an extra slot (StandSlotHolder#refreshFormation)
 	private static final EntityDataAccessor<Float> FORMATION_WIDTH = SynchedEntityData.defineId(StandEntity.class, EntityDataSerializers.FLOAT);
@@ -438,6 +440,7 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		builder.define(SWING_OFF_HAND, false);
 		builder.define(FINISHER_VALUE, 0f);
 		builder.define(LAST_HEAVY_FINISHER_VALUE, 0f);
+		builder.define(FINISHER_HOLDS, (byte) 0);
 		builder.define(NO_BLOCKING_TICKS, 0);
 		builder.define(BARRAGE_CLASH_OPPONENT_ID, -1);
 		builder.define(MANUAL_MOVEMENT_LOCK, (byte) 0);
@@ -881,6 +884,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			LivingEntity user = !level().isClientSide() ? getUser() : null;
 			if (user != null && (isAddedToLevel() || summonPlace != null)) {
 				StandSlotHolder.onSummonedStandChanged(user);
+			}
+		}
+		else if (FINISHER_HOLDS.equals(dataParameter)) {
+			if (level().isClientSide() && entityData.get(FINISHER_HOLDS) != 0) {
+				noFinisherDecayTicks = FINISHER_NO_DECAY_TICKS;
 			}
 		}
 		else if (DATA_STAT_SCALE.equals(dataParameter)) {
@@ -1611,6 +1619,11 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 	public void markArmsOfMode() {
 		if (isArmsOnlyMode()) {
 			entityData.set(ARMS_ONLY_MODE, (byte) (entityData.get(ARMS_ONLY_MODE) | ARMS_OF_MODE_BIT));
+			finisherMeterGoesWithArms = false;
+			StandPower power = getUserPower();
+			if (power != null && power.getSummonedStandEntity() == this) {
+				power.keptFinisherMeter.giveTo(this);
+			}
 		}
 	}
 
@@ -2237,7 +2250,8 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		}
 		else {
 			if (!level().isClientSide() && actionRetractsStandAfterClear(curAction)) {
-				if (isArmsOfMode()) {
+				// whoever lets go of a guard is not to look guarded on: its arms go back at once
+				if (isArmsOfMode() && !JojoModUtil.isStandGuardAbility(curAction.ability)) {
 					armsRestTicks = ArmsModeMotion.REST_TICKS;
 				}
 				else if (isArmsOnlyMode()) {
@@ -4292,6 +4306,26 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		float prev = getFinisherMeter();
 		setFinisherMeter(prev + value);
 		this.noFinisherDecayTicks = Math.max(this.noFinisherDecayTicks, noDecayTicks);
+		if (noDecayTicks > 0) {
+			entityData.set(FINISHER_HOLDS, (byte) (entityData.get(FINISHER_HOLDS) + 1));
+		}
+	}
+
+	/** The meter's value also where {@link #getFinisherMeter} reads 0 because it is not unlocked yet. */
+	float lockedFinisherMeter() {
+		return entityData.get(FINISHER_VALUE);
+	}
+
+	private boolean finisherMeterGoesWithArms;
+
+	/** The arms' mode is over: these arms, still on their way back, leave no meter behind. Server side. */
+	public void onArmsModeEnded() {
+		finisherMeterGoesWithArms = isArmsOfMode();
+	}
+
+	/** Whether the meter outlives this Stand ({@link KeptFinisherMeter}): the arms of a user who is alive in their level. */
+	public boolean leavesFinisherMeter(LivingEntity user) {
+		return isArmsOfMode() && !finisherMeterGoesWithArms && user.isAlive() && user.level() == level();
 	}
 	
 	public void consumeFinisherMeter(float value) {
@@ -4310,18 +4344,33 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 		return entityData.get(LAST_HEAVY_FINISHER_VALUE);
 	}
 	
+	/** From this much of the meter on a heavy punch is a finisher. */
+	public static final float HEAVY_FINISHER_METER = 0.5F;
+
 	public boolean willHeavyPunchBeFinisher() {
-		return getFinisherMeter() >= 0.5F;
+		return getFinisherMeter() >= HEAVY_FINISHER_METER;
 	}
-	
+
 	public boolean isCurrentHeavyPunchFinisher() {
-		return getLastHeavyFinisherValue() >= 0.5F;
+		return getLastHeavyFinisherValue() >= HEAVY_FINISHER_METER;
 	}
 	
 	public float getFinisherMeterMax() {
 		return 1;
 	}
 	
+	/** What a tick without a blow leaves of the meter once its hold is over. */
+	static float finisherMeterAfterDecay(float value, @Nullable LivingEntity user) {
+		float decay = FINISHER_DECAY;
+		if (value < 0.5F) {
+			decay *= 0.5F;
+		}
+		if (user != null && ResolveModeEffect.getResolveEffectLvl(user) >= 0) {
+			decay *= 0.5F;
+		}
+		return Math.max(value - decay, 0);
+	}
+
 	protected void tickFinisherMeter() {
 		if (!level().isClientSide()) {
 			if (noFinisherDecayTicks > 0) {
@@ -4330,18 +4379,12 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 			else {
 				EntityActionInstance currentAction = getCurStandAction();
 				if (currentAction == null || !(currentAction.ability instanceof StandEntityAbility standAbility && standAbility.noFinisherBarDecay)) {
-					float decay = FINISHER_DECAY;
-					float value = entityData.get(FINISHER_VALUE);
-					if (value < 0.5F) {
-						decay *= 0.5F;
-					}
-					LivingEntity user = getUser();
-					if (user != null && ResolveModeEffect.getResolveEffectLvl(user) >= 0) {
-						decay *= 0.5F;
-					}
-					setFinisherMeter(Math.max(value - decay, 0));
+					setFinisherMeter(finisherMeterAfterDecay(entityData.get(FINISHER_VALUE), getUser()));
 				}
 			}
+		}
+		else if (noFinisherDecayTicks > 0) {
+			noFinisherDecayTicks--;
 		}
 		lastTickFinisherVal = finisherVal;
 		finisherVal = getFinisherMeter();
