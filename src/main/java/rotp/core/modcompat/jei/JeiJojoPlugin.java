@@ -1,18 +1,22 @@
 package rotp.core.modcompat.jei;
 
+import java.util.List;
+
 import org.jetbrains.annotations.Nullable;
 
 import rotp.core.core.JojoMod;
 import rotp.core.crafting.StandUserShapedRecipe;
-import rotp.core.init.ModItems;
-import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.modcompat.ViewerItemKinds;
 
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
+import mezz.jei.api.constants.VanillaTypes;
 import mezz.jei.api.ingredients.subtypes.ISubtypeInterpreter;
 import mezz.jei.api.ingredients.subtypes.UidContext;
 import mezz.jei.api.registration.ISubtypeRegistration;
 import mezz.jei.api.registration.IVanillaCategoryExtensionRegistration;
+import mezz.jei.api.runtime.IIngredientManager;
+import mezz.jei.api.runtime.IJeiRuntime;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 
@@ -28,7 +32,8 @@ public final class JeiJojoPlugin implements IModPlugin {
 
 	@Override
 	public void registerItemSubtypes(ISubtypeRegistration registration) {
-		registration.registerSubtypeInterpreter(ModItems.STAND_DISC.get(), new StandOnDisc());
+		Kinds kinds = new Kinds();
+		ViewerItemKinds.items().forEach(item -> registration.registerSubtypeInterpreter(item, kinds));
 	}
 
 	@Override
@@ -36,18 +41,26 @@ public final class JeiJojoPlugin implements IModPlugin {
 		registration.getCraftingCategory().addExtension(StandUserShapedRecipe.class, new JeiStandUserRecipeExtension());
 	}
 
-	private static final class StandOnDisc implements ISubtypeInterpreter<ItemStack> {
+	@Override
+	public void onRuntimeAvailable(IJeiRuntime runtime) {
+		IIngredientManager ingredients = runtime.getIngredientManager();
+		List<ItemStack> blank = ingredients.getAllIngredients(VanillaTypes.ITEM_STACK).stream().filter(ViewerItemKinds::isBlank).toList();
+		if (!blank.isEmpty()) {
+			ingredients.removeIngredientsAtRuntime(VanillaTypes.ITEM_STACK, blank);
+		}
+	}
+
+	private static final class Kinds implements ISubtypeInterpreter<ItemStack> {
 		@Override
 		@Nullable
-		public Object getSubtypeData(ItemStack disc, UidContext context) {
-			return StandDiscItem.getStandId(disc);
+		public Object getSubtypeData(ItemStack stack, UidContext context) {
+			return ViewerItemKinds.kindOf(stack);
 		}
 
-		/** Old JEI bookmarks and EMI's bridge, 1.1.24, compare discs by this; an empty text is a disc of no Stand. */
+		/** Old JEI bookmarks and EMI's bridge, 1.1.24, compare stacks by this. */
 		@Override
-		public String getLegacyStringSubtypeInfo(ItemStack disc, UidContext context) {
-			ResourceLocation stand = StandDiscItem.getStandId(disc);
-			return stand != null ? stand.toString() : "";
+		public String getLegacyStringSubtypeInfo(ItemStack stack, UidContext context) {
+			return ViewerItemKinds.textOf(stack);
 		}
 	}
 }

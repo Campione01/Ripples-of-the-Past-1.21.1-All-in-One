@@ -1,11 +1,16 @@
 package rotp.core.gametest;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import rotp.core.core.JojoMod;
+import rotp.core.core.JojoRegistries;
 import rotp.core.crafting.StandUserShapedRecipe;
 import rotp.core.init.ModItems;
+import rotp.core.mechanics.clothes.itemdata.ClothesSlotType;
 import rotp.core.mechanics.standdisc.StandDiscItem;
+import rotp.core.modcompat.ViewerItemKinds;
 import rotp.core.powersystem.standpower.StandInstance;
 import rotp.core.powersystem.standpower.type.StandType;
 
@@ -13,6 +18,7 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
@@ -68,6 +74,37 @@ public final class StandUserRecipeViewGameTests {
 		helper.assertValueEqual(StandDiscItem.getStandId(StandDiscItem.withStand(armless)), STAR, "Stand of a disc without its arms");
 		helper.assertValueEqual(StandDiscItem.getStandId(disc(WORLD)), WORLD, "Stand of another disc");
 		helper.assertTrue(StandDiscItem.getStandId(new ItemStack(ModItems.STAND_DISC.get())) == null, "An empty disc has a Stand");
+		helper.succeed();
+	}
+
+	/** What a viewer lists it takes from the tab, once for each kind: so each kind must be there, once, and none blank. */
+	@GameTest(template = "empty")
+	public static void theTabHoldsEveryDiscAndEveryPieceOfClothesOnce(GameTestHelper helper) {
+		var registries = helper.getLevel().registryAccess();
+		CreativeModeTab tab = ModItems.MAIN_TAB.get();
+		tab.buildContents(new CreativeModeTab.ItemDisplayParameters(helper.getLevel().enabledFeatures(), false, registries));
+		List<ItemStack> listed = tab.getSearchTabDisplayItems().stream()
+				.filter(stack -> ViewerItemKinds.items().contains(stack.getItem())).toList();
+		helper.assertTrue(listed.stream().noneMatch(ViewerItemKinds::isBlank), "The tab holds a blank one");
+		List<String> kinds = listed.stream().map(ViewerItemKinds::textOf).sorted().toList();
+
+		List<String> wanted = new ArrayList<>(StandType.getAllEnabledStands().map(stand -> stand.getId().toString()).toList());
+		registries.lookupOrThrow(JojoRegistries.CLOTHES_SETS_REG_KEY).listElements().forEach(set -> {
+			for (ClothesSlotType slot : ClothesSlotType.values()) {
+				ItemStack piece = ModItems.CLOTHES_BASE_ITEM.get().makeClothesPieceStack(set, slot);
+				if (!piece.isEmpty()) {
+					wanted.add(ViewerItemKinds.textOf(piece));
+					helper.assertTrue(listed.stream().anyMatch(stack -> ViewerItemKinds.kindOf(piece).equals(ViewerItemKinds.kindOf(stack))),
+							"Another kind in the tab: " + ViewerItemKinds.textOf(piece));
+				}
+			}
+		});
+		wanted.sort(null);
+		helper.assertTrue(wanted.contains("jojo_ripples:jotaro_p3_manga/head"), "No clothes among " + wanted);
+		helper.assertValueEqual(kinds, wanted, "discs and clothes of the tab");
+		helper.assertTrue(Set.copyOf(kinds).size() == kinds.size(), "One kind twice in the tab: " + kinds);
+		helper.assertTrue(ViewerItemKinds.isBlank(new ItemStack(ModItems.CLOTHES_BASE_ITEM.get())), "Clothes of no set are no blank ones");
+		helper.assertFalse(ViewerItemKinds.isBlank(new ItemStack(Items.STONE)), "Stone is a blank one");
 		helper.succeed();
 	}
 
