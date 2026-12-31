@@ -1,5 +1,10 @@
 package rotp.core.powersystem.playerpower;
 
+import javax.annotation.Nullable;
+
+import rotp.core.mixin.statuseffect.LivingEntityMobEffectStuffAccessor;
+import rotp.core.subsystems.nullification.StandStatusOrigins;
+
 import net.minecraft.core.Holder;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -7,15 +12,18 @@ import net.minecraft.world.entity.LivingEntity;
 
 /**
  * The hidden vanilla effects that powers give whoever holds them (1.16 passive effects of a non-Stand power). A body has
- * each effect once, so all held powers share it: the highest level any of them gives counts. Server.
+ * each effect once, so all held powers share it: the highest level any of them gives counts. It lies among the layers of
+ * potions, beacons and commands and never ends. Server.
  */
 public final class PassiveEffects {
+	private static final int OWN_DURATION_TICKS = Integer.MAX_VALUE;
+
 	private PassiveEffects() {}
 
 	/** After {@code data} has come, or the levels it gives have changed. */
 	public static void refresh(PlayerPowerData data, LivingEntity user) {
 		for (Holder<MobEffect> effect : data.passiveEffects()) {
-			setHidden(user, effect, highestLevel(user, effect));
+			setOwn(user, effect, highestLevel(user, effect));
 		}
 	}
 
@@ -31,9 +39,28 @@ public final class PassiveEffects {
 		}
 	}
 
-	/** 1.16 GameplayEventHandler.cancelPotionRemoval: milk, totems and clearing all effects leave what a power gives. */
+	/** Whether the effect is nothing but what a held power gives at this moment, untouched by anything else. */
 	public static boolean isKept(LivingEntity user, MobEffectInstance instance) {
-		return isHidden(instance) && highestLevel(user, instance.getEffect()) == instance.getAmplifier();
+		return isOwn(instance) && !instance.isVisible() && !instance.showIcon()
+				&& highestLevel(user, instance.getEffect()) == instance.getAmplifier();
+	}
+
+	/**
+	 * 1.16 GameplayEventHandler.cancelPotionRemoval: milk, totems and clearing all effects leave what a power gives. What
+	 * others gave goes. May be called while the entity's effects are walked through.
+	 *
+	 * @param instance an active effect of {@code user} that is about to be removed
+	 * @return whether the effect stays, and the removal is to be cancelled
+	 */
+	public static boolean keepOwn(LivingEntity user, MobEffectInstance instance) {
+		int amplifier = highestLevel(user, instance.getEffect());
+		if (amplifier < 0) {
+			return false;
+		}
+		if (!isKept(user, instance) || instance.hiddenEffect != null) {
+			promote(user, instance, own(instance.getEffect(), amplifier));
+		}
+		return true;
 	}
 
 	private static int highestLevel(LivingEntity user, Holder<MobEffect> effect) {
@@ -50,21 +77,78 @@ public final class PassiveEffects {
 		return highest;
 	}
 
-	private static void setHidden(LivingEntity user, Holder<MobEffect> effect, int amplifier) {
+	private static void setOwn(LivingEntity user, Holder<MobEffect> effect, int amplifier) {
 		MobEffectInstance current = user.getEffect(effect);
-		boolean hidden = current != null && isHidden(current);
-		if (amplifier < 0) {
-			if (hidden) {
-				user.removeEffect(effect);
-			}
+		if (ownLevel(current) == amplifier) {
+			return;
 		}
-		else if (current == null || hidden && current.getAmplifier() != amplifier || !hidden && current.getAmplifier() < amplifier) {
+		if (current != null && StandStatusOrigins.changeUntracked(user, current, others -> layered(others, effect, amplifier))) {
+			return;
+		}
+		MobEffectInstance next = layered(current, effect, amplifier);
+		if (next == null) {
+			user.removeEffect(effect);
+		}
+		else if (current == null || isOwn(next)) {
 			user.removeEffectNoUpdate(effect);
-			user.addEffect(new MobEffectInstance(effect, Integer.MAX_VALUE, amplifier, false, false, false));
+			user.addEffect(next);
+		}
+		else if (isOwn(current)) {
+			promote(user, current, next);
+		}
+		else {
+			current.hiddenEffect = next.hiddenEffect;
 		}
 	}
 
-	private static boolean isHidden(MobEffectInstance instance) {
-		return !instance.isVisible() && !instance.showIcon();
+	/**
+	 * A copy of the layers that others gave, with the powers' one of this level among them (-1: without it); null when
+	 * nothing is left. An equal potion lies above it and runs out by itself. One that came after it at the same or a lower
+	 * level has been merged into it by vanilla: its rest of time is not known any more, so it goes with it.
+	 */
+	@Nullable
+	private static MobEffectInstance layered(@Nullable MobEffectInstance top, Holder<MobEffect> effect, int ownAmplifier) {
+		if (top != null && (isOwn(top) || top.getDuration() == 0)) {
+			return layered(top.hiddenEffect, effect, ownAmplifier);
+		}
+		MobEffectInstance layer;
+		if (ownAmplifier >= 0 && (top == null || top.getAmplifier() < ownAmplifier)) {
+			layer = own(effect, ownAmplifier);
+			layer.hiddenEffect = layered(top, effect, -1);
+		}
+		else if (top != null) {
+			layer = new MobEffectInstance(top);
+			layer.hiddenEffect = layered(top.hiddenEffect, effect, ownAmplifier);
+		}
+		else {
+			layer = null;
+		}
+		return layer;
+	}
+
+	private static MobEffectInstance own(Holder<MobEffect> effect, int amplifier) {
+		return new MobEffectInstance(effect, OWN_DURATION_TICKS, amplifier, false, false, false);
+	}
+
+	// Its flags change once a potion touches it, its time does not: an endless effect of a command has none, and no other
+	// comes near half of ours, which runs down with every tick (years of play).
+	private static boolean isOwn(MobEffectInstance instance) {
+		return !instance.isInfiniteDuration() && instance.getDuration() > OWN_DURATION_TICKS / 2;
+	}
+
+	private static int ownLevel(@Nullable MobEffectInstance top) {
+		for (MobEffectInstance layer = top; layer != null; layer = layer.hiddenEffect) {
+			if (isOwn(layer)) {
+				return layer.getAmplifier();
+			}
+		}
+		return -1;
+	}
+
+	// A layer that was there already comes to the top: no event of a new effect, and the map keeps its keys.
+	private static void promote(LivingEntity user, MobEffectInstance current, MobEffectInstance next) {
+		next.copyBlendState(current);
+		user.getActiveEffectsMap().put(next.getEffect(), next);
+		((LivingEntityMobEffectStuffAccessor) user).invokeOnEffectUpdated(next, true, null);
 	}
 }
