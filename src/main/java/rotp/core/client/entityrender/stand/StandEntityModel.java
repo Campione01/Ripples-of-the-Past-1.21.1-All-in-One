@@ -314,7 +314,8 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		placeArm(HumanoidArm.RIGHT, renderState.armsPlace, renderState.rightArmNeedsLook);
 		if (renderState.armsPlace != null && renderState.armsPlace.ownView() && (renderState.armsPlace.guard()
 				|| renderState.armsRestFromBarrage || renderState.armsHaveStruck)) {
-			bringIntoView(renderState.armsPlace, renderState.armsHaveStruck, renderState.armsExtent);
+			bringIntoView(renderState.armsPlace, renderState.armsHaveStruck ? ArmsGlide.Doing.BLOW
+					: renderState.armsRestFromBarrage ? ArmsGlide.Doing.REST_FROM_BARRAGE : ArmsGlide.Doing.GUARD, renderState);
 		}
 		if (renderState.armsExtent < 1.0F) {
 			float scale = ArmsModeMotion.scale(renderState.armsExtent);
@@ -334,15 +335,18 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		}
 	}
 
-	/** @param share less than all of it while the arms go back */
-	private void bringIntoView(ArmsModePlace place, boolean haveStruck, float share) {
+	/** Less than all the way while the arms go back. */
+	private void bringIntoView(ArmsModePlace place, ArmsGlide.Doing doing, S renderState) {
 		List<AfterimageArm> arms = new ArrayList<>(2);
 		if (leftAfterimageArm != null) arms.add(leftAfterimageArm);
 		if (rightAfterimageArm != null) arms.add(rightAfterimageArm);
 		List<GuardInView.Arm> drawn = arms.stream().map(AfterimageArm::drawn).toList();
-		List<GuardInView.Move> moves = haveStruck ? GuardInView.ofBlow(place, drawn) : GuardInView.of(place, drawn);
+		List<GuardInView.Move> moves = doing == ArmsGlide.Doing.BLOW ? GuardInView.ofBlow(place, drawn) : GuardInView.of(place, drawn);
+		if (renderState.armsGlide != null) {
+			moves = renderState.armsGlide.follow(doing, renderState.ageInTicks, moves, arms.size());
+		}
 		for (int i = 0; i < moves.size(); i++) {
-			arms.get(i).bringIntoView(moves.get(i), share);
+			arms.get(i).bringIntoView(moves.get(i), renderState.armsExtent);
 		}
 	}
 

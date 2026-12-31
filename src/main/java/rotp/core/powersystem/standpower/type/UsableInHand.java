@@ -74,8 +74,8 @@ public final class UsableInHand {
 	}
 
 	/**
-	 * Whether a right click with an empty hand trades with it, mounts it, opens it, dresses it, unties it or has it sit (agy,
-	 * R778 #851). Asked by what it is, so for other mods' creatures too: nearly every animal has a use of its own for some
+	 * Whether a right click with an empty hand trades with it, mounts it, opens it, dresses it, unties it or has it sit
+	 * (R778 #851). Asked by what it is, so for other mods' creatures too: nearly every animal has a use of its own for some
 	 * item, and for an empty hand none, so there the arms strike. They always do at an enemy and at whoever attacks the user.
 	 */
 	public static boolean answersAHand(LivingEntity user, Entity target) {

@@ -337,7 +337,7 @@ public final class StandAwayMouseButtonsSmokeTest {
 		}
 	}
 
-	/** Agy, R778 #877: a row of what the Stand uses up stands through the arms' mode, between its blows as in them. */
+	/** R778 #877: a row of what the Stand uses up stands through the arms' mode, between its blows as in them. */
 	private static void verifyRowsOfTheStand(InputHandler input, FixturePower power, NoSummonStandType.StandHud mode,
 			NoSummonStandType.StandHud none) throws ReflectiveOperationException {
 		FixtureStandEntity stand = allocate(FixtureStandEntity.class);

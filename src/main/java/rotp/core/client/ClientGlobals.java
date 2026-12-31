@@ -46,7 +46,7 @@ public class ClientGlobals {
 
 	/**
 	 * Whether a HUD row of the own Stand's (what it uses up, its icon) is shown, on the client: through the whole arms' mode
-	 * (agy, R778 #877), not by its blows, whose arms count as nothing else than the mode.
+	 * (R778 #877), not by its blows, whose arms count as nothing else than the mode.
 	 *
 	 * @param standOut whether the row is shown outside that mode: each row has its own say on a Stand on its way back
 	 */

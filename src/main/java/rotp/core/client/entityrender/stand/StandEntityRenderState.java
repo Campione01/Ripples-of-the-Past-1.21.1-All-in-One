@@ -56,6 +56,7 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	float armsExtent = 1.0F;
 	/** Where the arms of the arms' mode have their joints, null for in the body. */
 	@Nullable ArmsModePlace armsPlace;
+	@Nullable ArmsGlide armsGlide;
 	boolean armsRestFromBarrage;
 	/** {@link rotp.core.client.entityanim.ArmsModePose#hasStruck}. */
 	boolean armsHaveStruck;
