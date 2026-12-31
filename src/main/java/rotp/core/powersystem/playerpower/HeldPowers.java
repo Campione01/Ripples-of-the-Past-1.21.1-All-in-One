@@ -106,6 +106,19 @@ public record HeldPowers(List<PlayerPowerType<?>> types, @Nullable PlayerPowerTy
 		return new HeldPowers(types, type, temporary, beforeTemporary, missing);
 	}
 
+	/**
+	 * What the user's own client holds once the server has named {@code named}. Its main one stays that while it is held,
+	 * where the server had not heard of it yet and where the server's is one just got beside an open bar: a new power leaves
+	 * that bar as it is.
+	 *
+	 * @param outdated the server wrote this before it heard the client's last choice, which is still on its way
+	 * @param barOpen  the bar of the main one is open
+	 */
+	HeldPowers named(HeldPowers named, boolean outdated, boolean barOpen) {
+		boolean mainStays = outdated || barOpen && !has(named.main);
+		return mainStays && named.has(main) ? named.choosing(main) : named;
+	}
+
 
 	/** The main one stays under the key it always had: an older version reads that one power and lets the others lie. */
 	void save(CompoundTag nbt) {
