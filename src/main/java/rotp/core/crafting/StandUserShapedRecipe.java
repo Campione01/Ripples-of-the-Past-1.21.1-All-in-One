@@ -17,6 +17,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.NonNullList;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
@@ -75,6 +76,25 @@ public class StandUserShapedRecipe implements CraftingRecipe {
 	/** The ids the recipe names that are no Stand on this side, as they are written in it; never null. */
 	public List<ResourceLocation> getMissingStandIds() {
 		return standIds.stream().filter(id -> standOf(id) == null).distinct().toList();
+	}
+
+	/** The lines a recipe viewer shows on the Stand's icon, the texts of 1.16.5; none when any Stand's user can craft this. */
+	public List<Component> getStandHint() {
+		List<Component> lines = new ArrayList<>();
+		List<StandType> stands = getStandTypes();
+		if (stands.size() == 1) {
+			lines.add(Component.translatable("jojo.stand_user_crafting.jei_hint.single", stands.getFirst().name.get()));
+		}
+		else if (!stands.isEmpty()) {
+			lines.add(Component.translatable("jojo.stand_user_crafting.jei_hint.multiple"));
+			stands.forEach(stand -> lines.add(stand.name.get()));
+		}
+		List<ResourceLocation> missing = getMissingStandIds();
+		if (!missing.isEmpty()) {
+			lines.add(Component.translatable("jojo.stand_user_crafting.jei_hint.error"));
+			missing.forEach(id -> lines.add(Component.literal(id.toString())));
+		}
+		return lines;
 	}
 
 	@Nullable

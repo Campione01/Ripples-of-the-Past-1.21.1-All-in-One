@@ -11,6 +11,7 @@ import rotp.core.powersystem.standpower.type.StandType;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -28,8 +29,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class StandUserRecipeViewGameTests {
 	private static final ResourceLocation STAR = JojoMod.resLoc("star_platinum");
 	private static final ResourceLocation WORLD = JojoMod.resLoc("the_world");
-	private static final String JEI_CLASSES = "mezz.jei.";
-	private static final String OUR_JEI_CLASSES = "rotp.core.modcompat.jei.";
+	private static final String HINT = "jojo.stand_user_crafting.jei_hint.";
 
 	@GameTest(template = "empty")
 	public static void standRecipeTellsItsStandsAndItsMissingIds(GameTestHelper helper) {
@@ -45,9 +45,17 @@ public final class StandUserRecipeViewGameTests {
 				WORLD, unknownLegacy));
 		helper.assertValueEqual(several.getStandTypes(), List.of(StandType.fromId(STAR), StandType.fromId(WORLD)), "Stands of the recipe");
 		helper.assertValueEqual(several.getMissingStandIds(), List.of(unknown, unknownLegacy), "missing ids of the recipe");
+		Component star = StandType.fromId(STAR).name.get();
+		Component world = StandType.fromId(WORLD).name.get();
+		helper.assertValueEqual(several.getStandHint(), List.of(Component.translatable(HINT + "multiple"), star, world,
+				Component.translatable(HINT + "error"), Component.literal(unknown.toString()), Component.literal(unknownLegacy.toString())),
+				"hint of a recipe for several Stands");
+		helper.assertValueEqual(((StandUserShapedRecipe) loaded).getStandHint(), List.of(Component.translatable(HINT + "single", world)),
+				"hint of the road roller");
 
 		StandUserShapedRecipe any = recipe(List.of());
-		helper.assertTrue(any.getStandTypes().isEmpty() && any.getMissingStandIds().isEmpty(), "A recipe for any Stand's user names one");
+		helper.assertTrue(any.getStandTypes().isEmpty() && any.getMissingStandIds().isEmpty() && any.getStandHint().isEmpty(),
+				"A recipe for any Stand's user names one");
 		helper.succeed();
 	}
 
@@ -64,19 +72,25 @@ public final class StandUserRecipeViewGameTests {
 	}
 
 	@GameTest(template = "empty")
-	public static void nothingOfJeiIsNeededWithoutIt(GameTestHelper helper) {
-		helper.assertFalse(ModList.get().isLoaded("jei"), "JEI is on this server: the test shows nothing");
+	public static void nothingOfJeiOrEmiIsNeededWithoutThem(GameTestHelper helper) {
+		assertAloneInItsPackage(helper, "jei", "mezz.jei.", "JeiJojoPlugin");
+		assertAloneInItsPackage(helper, "emi", "dev.emi.emi.", "EmiJojoPlugin");
+		helper.succeed();
+	}
+
+	private static void assertAloneInItsPackage(GameTestHelper helper, String viewer, String itsClasses, String plugin) {
+		helper.assertFalse(ModList.get().isLoaded(viewer), viewer + " is on this server: the test shows nothing");
+		String ourPackage = "rotp.core.modcompat." + viewer + ".";
 		var scan = ModList.get().getModFileById(JojoMod.MOD_ID).getFile().getScanResult();
 		List<String> plugins = scan.getAnnotations().stream()
-				.filter(annotation -> annotation.annotationType().getClassName().startsWith(JEI_CLASSES))
+				.filter(annotation -> annotation.annotationType().getClassName().startsWith(itsClasses))
 				.map(annotation -> annotation.clazz().getClassName()).toList();
-		helper.assertValueEqual(plugins, List.of(OUR_JEI_CLASSES + "JeiJojoPlugin"), "classes JEI finds by its annotation");
+		helper.assertValueEqual(plugins, List.of(ourPackage + plugin), "classes " + viewer + " finds by its annotation");
 		List<String> outside = scan.getClasses().stream()
-				.filter(type -> type.parent().getClassName().startsWith(JEI_CLASSES)
-						|| type.interfaces().stream().anyMatch(face -> face.getClassName().startsWith(JEI_CLASSES)))
-				.map(type -> type.clazz().getClassName()).filter(name -> !name.startsWith(OUR_JEI_CLASSES)).toList();
-		helper.assertTrue(outside.isEmpty(), "Built on JEI outside its package: " + outside);
-		helper.succeed();
+				.filter(type -> type.parent().getClassName().startsWith(itsClasses)
+						|| type.interfaces().stream().anyMatch(face -> face.getClassName().startsWith(itsClasses)))
+				.map(type -> type.clazz().getClassName()).filter(name -> !name.startsWith(ourPackage)).toList();
+		helper.assertTrue(outside.isEmpty(), "Built on " + viewer + " outside its package: " + outside);
 	}
 
 	private static ItemStack disc(ResourceLocation stand) {
