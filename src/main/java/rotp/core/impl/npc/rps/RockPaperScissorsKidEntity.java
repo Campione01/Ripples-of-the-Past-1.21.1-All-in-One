@@ -26,15 +26,16 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
+import net.minecraft.world.entity.npc.Npc;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * Rock Paper Scissors Kid encounter mob.
+ * Rock Paper Scissors Kid encounter mob. A villager in 1.16: Npc keeps what the core asks of a person (blood, drain).
  */
-public class RockPaperScissorsKidEntity extends PathfinderMob {
+public class RockPaperScissorsKidEntity extends PathfinderMob implements Npc {
 
 	public RockPaperScissorsKidEntity(EntityType<? extends RockPaperScissorsKidEntity> type, Level level) {
 		super(type, level);
