@@ -500,7 +500,7 @@ public class PreFrameEntityAnimCalc {
 		return pose;
 	}
 
-	private static void keepOnlyTheTrunksTurn(AnimFramePose pose) {
+	static void keepOnlyTheTrunksTurn(AnimFramePose pose) {
 		for (String trunkBone : ArmsOnlyTrunk.BONES) {
 			AnimFramePose.ModelPartFrame trunk = pose.getIfPresent(trunkBone);
 			if (trunk != null) {
