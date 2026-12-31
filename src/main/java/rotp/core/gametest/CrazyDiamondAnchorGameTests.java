@@ -15,6 +15,7 @@ import rotp.core.init.ModGamerules;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.input.AbilityInput.InputEventType;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
@@ -24,6 +25,7 @@ import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.itemtracking.ItemTracking;
+import rotp.core.subsystems.itemtracking.OriginalItemPosComponent;
 import com.mojang.authlib.GameProfile;
 
 import net.minecraft.commands.arguments.EntityAnchorArgument;
@@ -31,6 +33,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -48,6 +51,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class CrazyDiamondAnchorGameTests {
+	private static final short ANCHOR_KEY = 31;
 
 	private CrazyDiamondAnchorGameTests() {}
 
@@ -114,6 +118,58 @@ public final class CrazyDiamondAnchorGameTests {
 			helper.assertTrue(f.user.getMainHandItem().isEmpty(), "Furnace anchor was not used up: " + f.user.getMainHandItem());
 		}
 		helper.succeed();
+	}
+
+	/** 1.16 CrazyDiamondBlockCheckpointMove.standTickPerform: 0.75 blocks a tick, on both sides, and nothing sent. */
+	@GameTest(template = "empty")
+	public static void theHolderIsDrawnToTheAnchorByTheirOwnClientToo(GameTestHelper helper) {
+		Vec3 at = Vec3.atBottomCenterOf(helper.absolutePos(new BlockPos(1, 8, 1)));
+		ServerPlayer user = GameTestPlayers.addServerPlayer(helper, "AnchorHolder", at, packet -> {});
+		StandType type = JojoRegistries.DEFAULT_STANDS_REG.get(JojoMod.resLoc("crazy_diamond"));
+		StandPower power = PowerClass.STAND.attachGet(user);
+		try {
+			helper.assertTrue(type != null && StandPowerTransitions.insert(power, new StandInstance(type)).applied(),
+					"fixture: could not give Crazy Diamond");
+			power.skipProgression();
+			power.setStamina(power.getMaxStamina());
+			helper.assertTrue(type.summon(user, power), "fixture: could not summon Crazy Diamond");
+			StandEntity stand = power.getSummonedStandEntity();
+			stand.summonLockTicks = 0;
+			BlockPos origin = BlockPos.containing(at).offset(0, 6, 9);
+			ItemStack anchor = new ItemStack(Items.STONE);
+			anchor.set(ModItemDataComponents.ORIGINAL_POS, new OriginalItemPosComponent(origin, helper.getLevel().dimension()));
+			user.setItemInHand(InteractionHand.MAIN_HAND, anchor);
+			power.recomputeAvailableMoves();
+			GameTestClientPackets.press(user, ANCHOR_KEY, power.getAbility("block_anchor"), InputEventType.PRESS_HOLD);
+			LivingComponentAction component = LivingComponentAction.getComponent(stand);
+			EntityActionInstance action = component.getAction();
+			helper.assertTrue(action instanceof CrazyDAnchorBlockAbility.AnchorBlockMove, "fixture: the key started " + action);
+
+			Vec3 pull = Vec3.atCenterOf(origin).subtract(at).normalize().scale(0.75);
+			user.setDeltaMovement(Vec3.ZERO);
+			user.hurtMarked = false;
+			for (int tick = 0; tick < 5 && user.getDeltaMovement().equals(Vec3.ZERO); tick++) {
+				stand.tickCount++;
+				component.tick();
+			}
+			assertDrawn(helper, user, pull, "server");
+			helper.assertTrue(!user.hurtMarked, "The server sends the holder of the anchor a motion");
+
+			user.setDeltaMovement(Vec3.ZERO);
+			// this much of the action's client tick runs without a real client: its particles and the Stand's control need one
+			var found = CrazyDAnchorBlockAbility.getItemToUseAsAnchor(power);
+			new GameTestClientLevel(helper.getLevel()).play(() -> CrazyDAnchorBlockAbility.drawHolder(found), user);
+			assertDrawn(helper, user, pull, "holder's own client");
+		}
+		finally {
+			GameTestPlayers.discardAfterFailedSetup(user);
+		}
+		helper.succeed();
+	}
+
+	private static void assertDrawn(GameTestHelper helper, ServerPlayer user, Vec3 pull, String side) {
+		helper.assertTrue(user.getDeltaMovement().distanceTo(pull) < 1.0E-6,
+				"The anchor draws its holder by " + user.getDeltaMovement() + " on the " + side + ", not by " + pull);
 	}
 
 	private static String describe(PrevBlockInfo record) {

@@ -1,5 +1,6 @@
 package rotp.core.impl.stands.crazydiamond;
 
+import rotp.core.api.entity.SteeredMotion;
 import rotp.core.api.stand.StandProofItems;
 import rotp.core.powersystem.standpower.StandInstance.StandPart;
 
@@ -191,12 +192,8 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 					StandAbilityStamina.consume(ability, standPower, STAMINA_COST_TICK, true);
 					FoundAnchor anchor = getItemToUseAsAnchor(standPower);
 					if (anchor != null) {
-						Entity entity = entityToMove(anchor.entity);
 						BlockPos blockPos = anchor.itemComponent.blockPos();
-						Vec3 pos = Vec3.atCenterOf(blockPos);
-		                boolean isCloseToAnchorPos = isCloseToAnchorPos(entity, pos);
-		                if (!isCloseToAnchorPos) {
-		                	moveWithAnchor(entity, pos);
+		                if (drawHolder(anchor)) {
 		                	standPower.addExp(0.04f);
 		                }
 		                else {
@@ -255,11 +252,12 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 					}
 				}
 			}
-			else if (ClientGlobals.canSeeStands) {
+			else {
 				StandPower standPower = StandPower.get(user);
-				if (standPower != null) {
-					FoundAnchor anchor = getItemToUseAsAnchor(standPower);
-					if (anchor != null) {
+				FoundAnchor anchor = standPower != null ? getItemToUseAsAnchor(standPower) : null;
+				if (anchor != null) {
+					drawHolder(anchor);
+					if (ClientGlobals.canSeeStands) {
 						CustomParticlesHelper.createCDRestorationParticle(anchor.entity, anchor.hand);
 					}
 				}
@@ -276,10 +274,31 @@ public class CrazyDAnchorBlockAbility extends NoPoseStandEntityAbility {
 		return entity.distanceToSqr(pos) <= 16;
 	}
 	
+	/**
+	 * In each tick and on both sides: draws whoever holds the anchor to its place, 0.75 blocks a tick as 1.16 did.
+	 *
+	 * @return false within 4 blocks of the place, where nobody is drawn any more
+	 */
+	public static boolean drawHolder(FoundAnchor anchor) {
+		Entity entity = entityToMove(anchor.entity);
+		Vec3 pos = Vec3.atCenterOf(anchor.itemComponent.blockPos());
+		if (isCloseToAnchorPos(entity, pos)) {
+			return false;
+		}
+		SteeredMotion.set(entity, motionToAnchor(entity, pos));
+		entity.fallDistance = 0;
+		return true;
+	}
+
+	private static Vec3 motionToAnchor(Entity entity, Vec3 pos) {
+		return pos.subtract(entity.position()).normalize().scale(0.75);
+	}
+
+	/** Draws whoever has the block, on the server alone: no client knows which item the server follows, so a player is told. */
 	public static void moveWithAnchor(Entity entity, Vec3 pos) {
-    	entity.setDeltaMovement(pos.subtract(entity.position()).normalize().scale(0.75));
-        entity.fallDistance = 0;
-        entity.hurtMarked = true;
+		entity.setDeltaMovement(motionToAnchor(entity, pos));
+		entity.fallDistance = 0;
+		entity.hurtMarked = true;
 	}
 	
 	private static boolean canReplaceBlock(Level level, BlockPos blockPos, BlockState newBlockState) {
