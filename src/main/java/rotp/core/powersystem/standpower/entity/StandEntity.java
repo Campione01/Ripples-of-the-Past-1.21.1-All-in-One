@@ -2251,6 +2251,16 @@ public class StandEntity extends LivingEntity implements SummonedStand, IEntityW
 
 	private int armsRestTicks;
 
+	/**
+	 * Lets the arms of the arms' mode rest from now on, for what their user does with them and that is no action of the
+	 * Stand: without an action they would never go back. Nothing for any other Stand, or during an action. Server side.
+	 */
+	public void keepArmsOfMode() {
+		if (!level().isClientSide() && isArmsOfMode() && getCurStandAction() == null) {
+			armsRestTicks = ArmsModeMotion.REST_TICKS;
+		}
+	}
+
 	private void tickArmsRest() {
 		if (armsRestTicks > 0 && --armsRestTicks == 0 && isArmsOfMode() && getCurStandAction() == null) {
 			startStandUnsummon();

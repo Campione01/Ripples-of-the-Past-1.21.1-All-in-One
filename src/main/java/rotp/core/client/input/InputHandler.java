@@ -1387,7 +1387,16 @@ public class InputHandler {
 		}
 		PacketDistributor.sendToServer(ClAbilityInputPacket.keyPress(keyId, inputGeneration, player, baseAbility, abilityResolved.ability, type, clickHoldResolveTime,
 				ClientsideAim.playerAim.getTarget(), ClientsideAim.standAim.getTarget(),
-				isMouseButton(key) && baseAbility.abilityId.powerClass() == PowerClass.STAND && standArmsTakeMouseButtons()));
+				isPressByArms(key, abilityResolved.ability)));
+	}
+
+	/**
+	 * Whether a press in the arms' mode is one of the Stand's arms: a click always, and a key of the bar for what its arms
+	 * can do. A Stand's move that is no action of the Stand itself is told of the mode and sees to its arms alone.
+	 */
+	public boolean isPressByArms(ClientKey key, Ability move) {
+		return move.abilityId.powerClass() == PowerClass.STAND && standArmsTakeMouseButtons()
+				&& (isMouseButton(key) || !(move instanceof StandEntityAbility) || armsDo(ClientPowerCache.getPower(PowerClass.STAND), move));
 	}
 
 	// a mapping with a held modifier (the grab's Shift) takes the press from the attack and use keys (KeyMappingLookup)
