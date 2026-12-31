@@ -199,7 +199,7 @@ public class PacketsRegister {
 	// in a player's body); Hierophant Green's puppet effect syncs how firmly it holds on.
 	// 42: the synced common config carries soulAscensionSkip; clsoulskip lets a dead player go on before their soul's end,
 	// and a soul let go spawns with its player's profile and size. Serverbound cl_hamon_bar (the Hamon bar is open); the Hamon
-	// tracking sync carries it with the ticks left of the aura after a technique.
+	// tracking sync carries it with the ticks left of the aura after a technique, a Hamon charge its spark.
 	// NetworkProtocolFingerprintSmokeTest pins this version to the fingerprint of the wire code.
 	public static final String NETWORK_PROTOCOL_VERSION = "42";
 

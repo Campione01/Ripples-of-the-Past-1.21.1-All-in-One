@@ -5,6 +5,7 @@ import java.util.List;
 import javax.annotation.Nullable;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.hamon.HamonTargetRedirects;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.init.ModCriteriaTriggers;
@@ -60,13 +61,20 @@ public final class HamonAbilityHelpers {
 	private static final String HAMON_SPREAD_DAMAGE_TICK_TAG = "jojo_ripples.hamon_spread_damage_tick";
 
 	public static final class HamonAttackProperties {
-		public static final HamonAttackProperties DEFAULT = new HamonAttackProperties(true);
-		public static final HamonAttackProperties NO_SOURCE_ENTITY_HAMON_MULTIPLIER = new HamonAttackProperties(false);
+		public static final HamonAttackProperties DEFAULT = new HamonAttackProperties(true, null);
+		public static final HamonAttackProperties NO_SOURCE_ENTITY_HAMON_MULTIPLIER = new HamonAttackProperties(false, null);
 
 		private final boolean sourceEntityHamonMultiplier;
+		@Nullable private final ParticleOptions sparkParticle;
 
-		private HamonAttackProperties(boolean sourceEntityHamonMultiplier) {
+		private HamonAttackProperties(boolean sourceEntityHamonMultiplier, @Nullable ParticleOptions sparkParticle) {
 			this.sourceEntityHamonMultiplier = sourceEntityHamonMultiplier;
+			this.sparkParticle = sparkParticle;
+		}
+
+		/** The same with another spark on the target, null for the ordinary one. */
+		public HamonAttackProperties withSpark(@Nullable ParticleOptions spark) {
+			return spark == sparkParticle ? this : new HamonAttackProperties(sourceEntityHamonMultiplier, spark);
 		}
 	}
 
@@ -195,8 +203,13 @@ public final class HamonAbilityHelpers {
 		if (hurt) {
 			target.hurtMarked = true;
 			float fxScale = source.getEntity() instanceof CrimsonBubbleEntity bubble ? bubble.getFxScale() : size.fxScale();
-			sendHamonSparkEmitter(target, dealtDamage, sparkParticle, fxScale);
+			LivingEntity hamonUser = source.getEntity() instanceof LivingEntity attacker ? attacker : null;
+			HamonForm form = HamonData.formOf(hamonUser);
+			sendHamonSparkEmitter(target, dealtDamage, form.spark() != null ? form.spark() : sparkParticle, fxScale);
 			applyHamonSpread(target, damage, source);
+			if (hamonUser != null && !target.level().isClientSide()) {
+				form.afterHit(hamonUser, target, source.getDirectEntity());
+			}
 			if (target instanceof ServerPlayer player
 					&& target.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.SATIPOROJA_SCARF.get())
 					&& JojoDefinitions.isAffectedByHamon(target)) {
@@ -208,16 +221,21 @@ public final class HamonAbilityHelpers {
 
 	public static boolean hamonHurtWithAmount(@Nullable LivingEntity target, float damage, DamageSource source,
 			HamonAttackProperties attackProperties) {
-		if (attackProperties.sourceEntityHamonMultiplier) {
-			return hamonHurtWithAmount(target, damage, source);
-		}
 		target = damageTarget(target, source.getDirectEntity());
-		return target != null && hurtBlastContact(target, damage, source);
+		if (attackProperties.sourceEntityHamonMultiplier) {
+			return target != null && hamonHurtWithAmountAndSparks(target, damage, source, attackProperties.sparkParticle);
+		}
+		return target != null && hurtBlastContact(target, damage, source, attackProperties.sparkParticle);
 	}
 
 	/** Blast damage already accounts for its source. Only the struck part applies its damage rules. */
 	@org.jetbrains.annotations.ApiStatus.Internal
 	public static boolean hurtBlastContact(Entity contact, float damage, DamageSource source) {
+		return hurtBlastContact(contact, damage, source, null);
+	}
+
+	private static boolean hurtBlastContact(Entity contact, float damage, DamageSource source,
+			@Nullable ParticleOptions sparkParticle) {
 		if (!(TargetContacts.owner(contact) instanceof LivingEntity target) || targetHasHamonDamageImmunity(target)) {
 			return false;
 		}
@@ -225,8 +243,10 @@ public final class HamonAbilityHelpers {
 		boolean hurt = DamageUtil.hurtThroughInvulTicks(contact, source, dealtDamage);
 		if (hurt) {
 			target.hurtMarked = true;
-			sendHamonSparkEmitter(target, dealtDamage, null, source.getEntity() instanceof LivingEntity attacker
-					? StandUserSize.power(attacker).fxScale() : 1.0F);
+			LivingEntity attacker = source.getEntity() instanceof LivingEntity living ? living : null;
+			ParticleOptions formSpark = HamonData.formOf(attacker).spark();
+			sendHamonSparkEmitter(target, dealtDamage, formSpark != null ? formSpark : sparkParticle,
+					attacker != null ? StandUserSize.power(attacker).fxScale() : 1.0F);
 			if (target instanceof ServerPlayer player
 					&& target.getItemBySlot(EquipmentSlot.HEAD).is(ModItems.SATIPOROJA_SCARF.get())
 					&& JojoDefinitions.isAffectedByHamon(target)) {

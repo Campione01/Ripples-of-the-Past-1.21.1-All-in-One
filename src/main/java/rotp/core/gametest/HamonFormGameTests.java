@@ -6,32 +6,55 @@ import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.hamon.HamonForms;
 import rotp.core.core.JojoMod;
 import rotp.core.impl.powers.hamon.ClHamonPickTechniquePacket;
+import rotp.core.impl.powers.hamon.HamonCharge;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonSkillDefinition;
 import rotp.core.impl.powers.hamon.HamonSkillDefinition.HamonSkillBranch;
+import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.ProjectileHamonChargeState;
 import rotp.core.impl.powers.hamon.abilities.HamonAbilityHelpers;
+import rotp.core.impl.powers.hamon.entity.HamonBlockChargeEntity;
+import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
+import rotp.core.init.ModParticles;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.network.s2c.TrHamonParticlesPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.EntityActionAbility;
+import rotp.core.powersystem.ability.condition.AvailableAbilities;
+import rotp.core.powersystem.ability.controls.InputMethod;
+import rotp.core.powersystem.ability.input.AbilityInput;
+import rotp.core.powersystem.ability.input.ActionInputBuffer.BufferingState;
 import rotp.core.powersystem.entityaction.EntityActionInstance;
 import rotp.core.powersystem.entityaction.LivingComponentAction;
 import rotp.core.powersystem.entityaction.netcode.SyncType;
 import rotp.core.powersystem.playerpower.PlayerPower;
+import rotp.core.subsystems.target.ActionTarget;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -43,6 +66,9 @@ public final class HamonFormGameTests {
 	private static final String RAISED = "jojo_ripples.hamon_form_test";
 	private static final float FACTOR = 100.0F;
 	private static final int FULL_BAR_TICKS = 40;
+	private static final String STRUCK_BY_THE_USER = "hamon_form_test.struck";
+	private static final String STRUCK_FROM_AFAR = "hamon_form_test.struck_from_afar";
+	private static final short KEY = 9;
 
 	static {
 		HamonForm raised = new HamonForm() {
@@ -64,6 +90,76 @@ public final class HamonFormGameTests {
 			@Override
 			public boolean hasOwnAura() {
 				return true;
+			}
+
+			@Override
+			public ParticleOptions spark() {
+				return ModParticles.HAMON_SPARK_SILVER.get();
+			}
+
+			@Override
+			public void afterHit(LivingEntity user, LivingEntity target, Entity direct) {
+				target.addTag(direct == user ? STRUCK_BY_THE_USER : STRUCK_FROM_AFAR);
+			}
+
+			@Override
+			public boolean skipsHolding() {
+				return true;
+			}
+
+			@Override
+			public float sendoRadius(float ordinary) {
+				return 9.0F;
+			}
+
+			@Override
+			public int sendoWaves(int ordinary) {
+				return 8;
+			}
+
+			@Override
+			public int kickLandingWaves() {
+				return 4;
+			}
+
+			@Override
+			public float kickLandingRadius() {
+				return 4.0F;
+			}
+
+			@Override
+			public int shockTicks(int ordinary) {
+				return 28_000;
+			}
+
+			@Override
+			public int shockAmplifier(int ordinary) {
+				return 4;
+			}
+
+			@Override
+			public int hypnosisTicks(int ordinary) {
+				return 64_000;
+			}
+
+			@Override
+			public int infusionTicks(int ordinary) {
+				return 802_183;
+			}
+
+			@Override
+			public boolean infuses(BlockState state) {
+				return state.is(Blocks.PUMPKIN);
+			}
+
+			@Override
+			public int infusionShockTicks(int ordinary) {
+				return 60;
+			}
+
+			@Override
+			public boolean shotChargeWearsOff() {
+				return false;
 			}
 		};
 		HamonForms.register(JojoMod.resLoc("hamon_form_test"), user -> user.getTags().contains(RAISED) ? raised : null);
@@ -235,6 +331,115 @@ public final class HamonFormGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void heldTechniquesGoOffOnTheRaisedPress(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper)) {
+			f.hamon.raiseToFull(f.user);
+			BlockPos floor = helper.absolutePos(new BlockPos(3, 1, 3));
+			helper.getLevel().setBlockAndUpdate(floor, Blocks.STONE.defaultBlockState());
+			f.press("sendo_overdrive", InputMethod.CLICK, new ActionTarget(floor, Direction.UP));
+			f.act(2);
+			helper.assertTrue(f.waves().isEmpty(), "Fixture: an ordinary Sendo Overdrive went off on the press");
+			f.stopActing();
+
+			f.setRaised(true);
+			f.press("sendo_overdrive", InputMethod.CLICK, new ActionTarget(floor, Direction.UP));
+			f.act(2);
+			List<HamonSendoOverdriveEntity> waves = f.waves();
+			helper.assertTrue(waves.size() == 1 && waves.get(0).radius == 9.0F
+					&& waves.get(0).saveWithoutId(new CompoundTag()).getInt("WavesToAdd") == 8
+					&& waves.get(0).sparksAngle == (float) Math.PI * 2.0F && f.hamon.getEnergy() == 6100.0F,
+					"Raised Sendo Overdrive on the press: " + waves.size() + " waves entities, energy " + f.hamon.getEnergy());
+			f.stopActing();
+
+			f.hamon.setEnergy(7000.0F);
+			Mob wolf = f.target(EntityType.WOLF, 2);
+			f.press("hypnosis", InputMethod.HOLD, new ActionTarget(wolf));
+			f.act(2);
+			MobEffectInstance hypnosis = wolf.getEffect(ModStatusEffects.HYPNOSIS);
+			helper.assertTrue(hypnosis != null && hypnosis.getDuration() == 64_000 && f.hamon.getEnergy() == 6100.0F,
+					"Raised hypnosis on the press: " + hypnosis + ", energy " + f.hamon.getEnergy());
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void theFormsValuesReachShockKickAndInfusions(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper)) {
+			f.hamon.raiseToFull(f.user);
+			BlockPos pumpkin = helper.absolutePos(new BlockPos(3, 2, 1));
+			helper.getLevel().setBlockAndUpdate(pumpkin, Blocks.PUMPKIN.defaultBlockState());
+			helper.assertTrue(!f.press("plant_infusion", InputMethod.CLICK, new ActionTarget(pumpkin, Direction.UP)),
+					"Fixture: ordinary Hamon infuses a pumpkin");
+			f.setRaised(true);
+
+			helper.assertTrue(f.press("plant_infusion", InputMethod.CLICK, new ActionTarget(pumpkin, Direction.UP)),
+					"The form's living block was refused");
+			f.act(3);
+			List<HamonBlockChargeEntity> charges = helper.getLevel().getEntitiesOfClass(HamonBlockChargeEntity.class, new AABB(pumpkin));
+			helper.assertTrue(charges.size() == 1, "The pumpkin holds " + charges.size() + " charges");
+			CompoundTag charge = charges.get(0).saveWithoutId(new CompoundTag()).getCompound("HamonCharge");
+			// a hand that has just struck gives a fifth of its strength, which is still far above level 60's 7
+			helper.assertTrue(charge.getInt("ChargeTicksInitial") == 802_183 && charge.getFloat("Charge") >= FACTOR * 0.2F
+					&& "jojo_ripples:hamon_spark_silver".equals(charge.getString("Spark"))
+					&& HamonCharge.fromNBT(charge).toNBT().equals(charge), "The charge does not keep the form's values: " + charge);
+			charges.get(0).discard();
+			f.stopActing();
+
+			Mob cow = f.target(EntityType.COW, 4);
+			f.hamon.setEnergy(7000.0F);
+			f.press("hamon_shock", InputMethod.CLICK, new ActionTarget(cow));
+			f.act(11);
+			MobEffectInstance shock = cow.getEffect(ModStatusEffects.HAMON_SHOCK);
+			helper.assertTrue(shock != null && shock.getDuration() == 28_000 && shock.getAmplifier() == 4 && f.hamon.getEnergy() == 0.0F,
+					"Raised shock: " + shock + ", energy " + f.hamon.getEnergy());
+			f.stopActing();
+
+			f.hamon.learnSkill(ModHamonSkills.SENDO_WAVE_KICK.get());
+			f.hamon.setEnergy(7000.0F);
+			f.user.setOnGround(true);
+			f.press("sendo_wave_kick", InputMethod.CLICK, ActionTarget.EMPTY);
+			f.act(3);
+			helper.assertTrue(f.waves().isEmpty(), "The kick sent its wave before it landed");
+			f.user.setOnGround(true);
+			f.act(1);
+			List<HamonSendoOverdriveEntity> waves = f.waves();
+			helper.assertTrue(waves.size() == 1 && waves.get(0).radius == 4.0F
+					&& f.user.blockPosition().below().equals(waves.get(0).getTargetedBlockPos()),
+					"The landed kick sent " + waves.size() + " waves");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60)
+	public static void theFormFollowsItsHitsAndItsShots(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper)) {
+			Mob undead = f.target(EntityType.HUSK, 3);
+			f.hamon.raiseToFull(f.user);
+			HamonAbilityHelpers.hamonHurt(undead, f.user, 1.0F);
+			helper.assertTrue(!undead.getTags().contains(STRUCK_BY_THE_USER), "Fixture: an ordinary hit told the form");
+			f.setRaised(true);
+			HamonAbilityHelpers.takeLastSparkEmitter();
+			HamonAbilityHelpers.hamonHurtWithParticles(undead, f.user, 1.0F, ModParticles.HAMON_SPARK_YELLOW.get(), 1);
+			TrHamonParticlesPacket spark = HamonAbilityHelpers.takeLastSparkEmitter();
+			helper.assertTrue(undead.getTags().contains(STRUCK_BY_THE_USER) && spark != null
+					&& spark.particle() == ModParticles.HAMON_SPARK_SILVER.get(), "A raised hit: tags " + undead.getTags() + ", spark " + spark);
+
+			Arrow arrow = new Arrow(helper.getLevel(), f.user, new ItemStack(Items.ARROW), null);
+			HamonUtil.tryChargeProjectile(arrow);
+			ProjectileHamonChargeState charge = ProjectileHamonChargeState.get(arrow);
+			float fresh = charge.getHamonDamage();
+			for (int i = 0; i < 40; i++) {
+				charge.tick();
+			}
+			helper.assertTrue(fresh == 4.5F && charge.hasHamonCharge() && charge.getHamonDamage() == fresh,
+					"The raised shot lost its charge in flight: " + fresh + " then " + charge.getHamonDamage());
+			charge.onTargetHit(new EntityHitResult(undead));
+			helper.assertTrue(undead.getTags().contains(STRUCK_FROM_AFAR), "The shot's hit did not tell the form");
+		}
+		helper.succeed();
+	}
+
 	private static final class Fixture implements AutoCloseable {
 		final GameTestHelper helper;
 		final Player user;
@@ -255,7 +460,40 @@ public final class HamonFormGameTests {
 		Mob target(EntityType<? extends Mob> type, int z) {
 			Mob target = helper.spawnWithNoFreeWill(type, new BlockPos(3, 2, z));
 			target.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000.0D);
+			target.setHealth(target.getMaxHealth());
 			return target;
+		}
+
+		/** The key's press with this under the crosshair; whether it was accepted. */
+		boolean press(String name, InputMethod method, ActionTarget aim) {
+			LivingComponentAction.getComponent(user).entityAim.setTarget(aim);
+			AvailableAbilities available = new AvailableAbilities();
+			available.update(power, power.getMoveset());
+			AvailableAbilities.AbilityConditionCheck slot = available.getContextVariationContainer(name);
+			helper.assertTrue(slot != null, name + " is not on the bar");
+			if (!AbilityInput.withConditionCheck(slot, user, method)) {
+				return false;
+			}
+			AbilityInput.keyPress(KEY, slot.ability, user, null, method, 0, BufferingState.clickOnly(), slot.ability.getAbilityId());
+			return true;
+		}
+
+		/** The action's own ticks, without those of the power (no energy comes back). */
+		void act(int ticks) {
+			for (int i = 0; i < ticks; i++) {
+				user.tickCount++;
+				LivingComponentAction.getComponent(user).tick();
+			}
+		}
+
+		void stopActing() {
+			AbilityInput.keyRelease(KEY, user);
+			LivingComponentAction.getComponent(user).setAction(null, SyncType.NO_SYNC);
+			waves().forEach(Entity::discard);
+		}
+
+		List<HamonSendoOverdriveEntity> waves() {
+			return helper.getLevel().getEntitiesOfClass(HamonSendoOverdriveEntity.class, user.getBoundingBox().inflate(8.0D));
 		}
 
 		void setRaised(boolean raised) {
@@ -292,6 +530,7 @@ public final class HamonFormGameTests {
 
 		@Override
 		public void close() {
+			stopActing();
 			user.discard();
 		}
 	}

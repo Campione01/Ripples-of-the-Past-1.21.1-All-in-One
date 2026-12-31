@@ -10,6 +10,7 @@ import rotp.core.powersystem.ability.AbilityType;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.init.ModDataAttachmentTypes;
+import rotp.core.init.ModSoundEvents;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.impl.powers.hamon.EntityHamonChargeState;
 import rotp.core.impl.powers.hamon.HamonCharge;
@@ -89,7 +90,7 @@ public class HamonProtectionAbility extends Ability {
 		}
 		// 1.16 HamonProtection.reduceDamageAmount: a Hamon Master's cut is the whole hit, for no energy
 		if (user instanceof HamonMasterEntity) {
-			HamonUtil.emitHamonSparkParticles(user.level(), null, damageSparkPosition(user, dmgSource), dmgAmount * 0.25F);
+			emitSparks(user, damageSparkPosition(user, dmgSource), dmgAmount * 0.25F);
 			return 0.0F;
 		}
 
@@ -105,8 +106,13 @@ public class HamonProtectionAbility extends Ability {
 		float damageReduced = dmgAmount * damageReductionMult;
 		hamon.hamonPointsFromAction(HamonData.HamonStat.CONTROL, energyCost * efficiency);
 		hamon.syncOnUpdate(user);
-		HamonUtil.emitHamonSparkParticles(user.level(), null, damageSparkPosition(user, dmgSource), damageReduced * 0.25F);
+		emitSparks(user, damageSparkPosition(user, dmgSource), damageReduced * 0.25F);
 		return dmgAmount - damageReduced;
+	}
+
+	private static void emitSparks(LivingEntity user, Vec3 pos, float intensity) {
+		HamonUtil.emitHamonSparkParticles(user.level(), null, pos, intensity, ModSoundEvents.HAMON_SPARK.get(), 1.0F,
+				HamonData.sparkOf(user));
 	}
 
 	/** 1.16 HamonUtil.cancelDamageFromBlock: cactus and sweet berry bush damage, paid once per touching block. */
@@ -192,8 +198,7 @@ public class HamonProtectionAbility extends Ability {
 
 		if (damagePrevented) {
 			Vec3 sparkPos = blockContactPosition(user, blockPos, blockState);
-			HamonUtil.emitHamonSparkParticles(user.level(), null, sparkPos != null ? sparkPos : damageSparkPosition(user, dmgSource),
-					Math.min(dmgAmount * 0.25F, 1.0F));
+			emitSparks(user, sparkPos != null ? sparkPos : damageSparkPosition(user, dmgSource), Math.min(dmgAmount * 0.25F, 1.0F));
 		}
 		return damagePrevented;
 	}

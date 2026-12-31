@@ -16,6 +16,7 @@ import rotp.core.init.ModParticles;
 import rotp.core.init.ModSoundEvents;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.stands.crazydiamond.client.CrazyDRestorationHandItemParticle;
+import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.client.particle.custom.FirstPersonHamonAura;
 import rotp.core.impl.powers.hamon.client.particle.custom.HamonAura3rdPersonParticle;
 import rotp.core.impl.powers.hamon.client.particle.custom.HamonGliderChargingParticle;
@@ -178,24 +179,46 @@ public abstract class CustomParticlesHelper {
 	}
 
 	public static void createHamonSparkParticles(@Nullable Entity entityToFollow, Vec3 pos, int particlesCount, float fxScale) {
-		createHamonSparkParticles(entityToFollow, pos.x, pos.y, pos.z, particlesCount, fxScale);
+		createHamonSparkParticles(entityToFollow, pos.x, pos.y, pos.z, particlesCount, fxScale, HamonData.sparkOf(hamonUser(entityToFollow)));
+	}
+
+	/** Sparks that follow nothing, of the Hamon of {@code user}. */
+	public static void createHamonSparkParticlesOf(@Nullable LivingEntity user, Vec3 pos, int particlesCount, float fxScale) {
+		createHamonSparkParticles(null, pos.x, pos.y, pos.z, particlesCount, fxScale, HamonData.sparkOf(user));
+	}
+
+	/** Sparks of a charge that keeps its own; null for the ordinary one. */
+	public static void createHamonSparkParticles(@Nullable Entity entityToFollow, Vec3 pos, int particlesCount,
+			@Nullable ParticleOptions chargeSpark) {
+		createHamonSparkParticles(entityToFollow, pos.x, pos.y, pos.z, particlesCount, fxScaleOf(entityToFollow),
+				chargeSpark != null ? chargeSpark : ModParticles.HAMON_SPARK.get());
+	}
+
+	private static float fxScaleOf(@Nullable Entity entityToFollow) {
+		return entityToFollow instanceof DamagingEntity projectile ? projectile.getFxScale() : 1.0F;
+	}
+
+	// whose Hamon the sparks on an entity are: a wave's or a shot's owner, else the entity itself
+	@Nullable
+	private static LivingEntity hamonUser(@Nullable Entity entityToFollow) {
+		return entityToFollow instanceof DamagingEntity projectile ? projectile.getOwner()
+				: entityToFollow instanceof LivingEntity living ? living : null;
 	}
 
 	private static final double SPARK_PARTICLE_DIST = 0.05;
 	private static final double SPARK_PARTICLE_SPEED = 0.25;
 	public static void createHamonSparkParticles(@Nullable Entity entityToFollow, double x, double y, double z, int particlesCount) {
-		float fxScale = entityToFollow instanceof DamagingEntity projectile ? projectile.getFxScale() : 1.0F;
-		createHamonSparkParticles(entityToFollow, x, y, z, particlesCount, fxScale);
+		createHamonSparkParticles(entityToFollow, x, y, z, particlesCount, fxScaleOf(entityToFollow),
+				HamonData.sparkOf(hamonUser(entityToFollow)));
 	}
 
 	private static void createHamonSparkParticles(@Nullable Entity entityToFollow, double x, double y, double z,
-			int particlesCount, float fxScale) {
+			int particlesCount, float fxScale, ParticleOptions spark) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level == null) {
 			return;
 		}
-		ParticleOptions particleData = entityToFollow == null
-				? HamonSparkParticle.scaled(ModParticles.HAMON_SPARK.get(), fxScale) : ModParticles.HAMON_SPARK.get();
+		ParticleOptions particleData = entityToFollow == null ? HamonSparkParticle.scaled(spark, fxScale) : spark;
 		for (int i = 0; i < particlesCount; ++i) {
 			double xOffset = RANDOM.nextGaussian() * SPARK_PARTICLE_DIST;
 			double yOffset = RANDOM.nextGaussian() * SPARK_PARTICLE_DIST;

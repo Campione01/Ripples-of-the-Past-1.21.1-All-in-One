@@ -261,6 +261,17 @@ public class HamonData extends PlayerPowerData {
 				: HamonForm.ORDINARY;
 	}
 
+	/** The spark this user's Hamon throws: the form's, else the ordinary one. */
+	public static ParticleOptions sparkOf(@Nullable LivingEntity user) {
+		return sparkOf(user, ModParticles.HAMON_SPARK.get());
+	}
+
+	/** The form's spark in place of a technique's own. */
+	public static ParticleOptions sparkOf(@Nullable LivingEntity user, ParticleOptions techniqueSpark) {
+		ParticleOptions spark = formOf(user).spark();
+		return spark != null ? spark : techniqueSpark;
+	}
+
 	/** Asks the user's body again. Every tick does it; whoever has just changed the body may do it at once. */
 	public void updateForm(LivingEntity user) {
 		form = HamonForms.resolve(user);
@@ -2210,7 +2221,7 @@ public class HamonData extends PlayerPowerData {
 		}
 		else {
 			if ((!waterWalkingPrevTick && waterWalkingThisTick) || clWaterWalkingLargeSpark) {
-				CustomParticlesHelper.createHamonSparkParticles(null, user.position(), 10);
+				CustomParticlesHelper.createHamonSparkParticlesOf(user, user.position(), 10, 1.0F);
 				clWaterWalkingTickSpark = false;
 				clWaterWalkingLargeSpark = false;
 			}

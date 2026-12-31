@@ -5,6 +5,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import rotp.core.api.damage.LimitBreakingHits;
+import rotp.core.api.hamon.HamonForm;
 import rotp.core.api.stand.StandUserSize;
 import rotp.core.client.sound.HamonSparksLoopSound;
 import rotp.core.init.power.ModPlayerPowers;
@@ -24,7 +25,10 @@ import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.hamon.HamonData;
 import rotp.core.impl.powers.hamon.HamonUtil;
 import rotp.core.impl.powers.hamon.ModHamonSkills;
+import rotp.core.impl.powers.hamon.entity.HamonSendoOverdriveEntity;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.damagesource.DamageSource;
@@ -182,7 +186,7 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 			user.setOnGround(false);
 			if (level.isClientSide()) {
 				Vec3 leap = Vec3.directionFromRotation(Mth.clamp(user.getXRot(), -45.0F, -18.0F), user.getYRot())
-						.scale(1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * 5.0D);
+						.scale(1.0D + user.getAttributeValue(Attributes.MOVEMENT_SPEED) * HamonData.formOf(user).kickLeapSpeedShare(5.0D));
 				user.setDeltaMovement(leap.x, leap.y * 0.5D, leap.z);
 				user.hurtMarked = true;
 			}
@@ -207,11 +211,27 @@ public class HamonSendoWaveKickAbility extends HamonActionRuntimeAbility {
 				return;
 			}
 			if (shouldStop(user)) {
+				sendLandingWave(user);
 				forceStop();
 				syncPhaseChanges();
 				return;
 			}
 			hitTargets(user, level());
+		}
+
+		private void sendLandingWave(LivingEntity user) {
+			HamonForm form = HamonData.formOf(user);
+			if (form.kickLandingWaves() <= 0) {
+				return;
+			}
+			BlockPos ground = user.blockPosition().below();
+			HamonSendoOverdriveEntity wave = new HamonSendoOverdriveEntity(level(), user, Direction.Axis.Y)
+					.setRadius(form.kickLandingRadius(), StandUserSize.power(user))
+					.setWaveDamage(HamonSendoOverdriveAbility.WAVE_DAMAGE)
+					.setWavesCount(form.kickLandingWaves());
+			wave.moveTo(Vec3.atCenterOf(ground).subtract(0.0D, wave.getBbHeight() * 0.5D, 0.0D));
+			wave.setBlockTarget(ground, Direction.UP);
+			level().addFreshEntity(wave);
 		}
 
 		private boolean shouldStop(LivingEntity user) {
