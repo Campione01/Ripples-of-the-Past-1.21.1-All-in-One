@@ -2276,6 +2276,7 @@
   "jojo.config.excludeDiscStands": "Stands auf Discs überspringen",
   "jojo.config.discRecords": "Stand-Discs in dieser Welt",
   "jojo.config.discRecords.tooltip": "Abwählen löscht den Eintrag der Disc.",
+  "jojo.config.appearedStands": "Aufgetauchte wilde Stands",
   "jojo.config.hamonTempleSpawn": "Hamon-Tempel-Generierung",
   "jojo.config.hamonTempleSpawn.tooltip": "Ob Hamon-Tempel in neu geladenen Chunks generieren.",
   "jojo.config.hamonTempleSpacingChunks": "Hamon-Tempel-Abstand (Chunks)",

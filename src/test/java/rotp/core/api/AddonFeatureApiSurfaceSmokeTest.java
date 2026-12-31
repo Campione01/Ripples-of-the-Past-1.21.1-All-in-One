@@ -207,6 +207,10 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(uniqueness, "release", server, java.util.UUID.class, String.class);
 		requirePublic(uniqueness, "isHeldByAPlayer", server, standId);
 		requirePublic(uniqueness, "resyncFromPlayerData", server);
+		String appeared = "rotp.core.api.stand.AppearedStands";
+		requirePublic(appeared, "isListed", server, standId);
+		requirePublic(appeared, "neverAgain", server, standId);
+		requirePublic(appeared, "isNeverAgain", server, standId);
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_DAILY_CLOCK_V1),
 				"the daily clock is not advertised");
 		String clock = "rotp.core.api.time.DailyClock";
