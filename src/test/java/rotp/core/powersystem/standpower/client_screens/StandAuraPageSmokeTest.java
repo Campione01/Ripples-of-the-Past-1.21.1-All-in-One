@@ -51,11 +51,12 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.StringDecomposer;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.StandAuraSettings;
 
 /**
- * The aura's first paper page, opened as a player opens it, in each language that has its words: every row is as wide as the
- * page, no value it can take is wider than its row, where it would run to and fro, and no row lies on another. Measured with
- * the game's glyphs, both with its usual font and with "Force Unicode Font".
+ * The aura's paper pages, opened as a player opens them, in each language that has their words: every row is as wide as the
+ * page and none lies on another, and no value of a button or of the speed is wider than its row, where it would run to and fro
+ * or be cut. Measured with the game's glyphs, both with its usual font and with "Force Unicode Font".
  */
 public final class StandAuraPageSmokeTest {
 	private static final List<String> LOCALES = List.of("en_us", "zh_tw", "zh_cn", "de_de", "es_es", "fr_fr", "ja_jp", "ko_kr", "ru_ru", "uk_ua");
@@ -94,7 +95,7 @@ public final class StandAuraPageSmokeTest {
 			for (String locale : LOCALES) {
 				Language.inject(new Words(locale, assets));
 				for (int[] size : SCREENS) {
-					checkPage(locale, size, fonts, problems, longest);
+					checkPages(locale, size, fonts, problems, longest);
 				}
 			}
 		}
@@ -108,17 +109,30 @@ public final class StandAuraPageSmokeTest {
 		}
 	}
 
-	private static void checkPage(String locale, int[] size, Map<String, Font> fonts, List<String> problems, Map<String, String> longest)
+	private static void checkPages(String locale, int[] size, Map<String, Font> fonts, List<String> problems, Map<String, String> longest)
 			throws ReflectiveOperationException {
-		String where = locale + " " + size[0] + "x" + size[1] + ": ";
 		StandDisplaySettingsScreen screen = open(fonts.get("usual"), size);
 		widget(screen, shows("aura_settings")).onPress();
+		int sliders = StandAuraSettings.PARAMETERS.size();
+		int page = 1;
+		// the switch and the mode on every page; on the first the look, whom it shows on, the colour and the speed
+		checkPage(screen, locale, size, page, 2 + 4, fonts, problems, longest);
+		for (; sliders > 0; sliders -= 5) {
+			widget(screen, button -> button.getMessage().getString().equals(">")).onPress();
+			checkPage(screen, locale, size, ++page, 2 + Math.min(sliders, 5), fonts, problems, longest);
+		}
+	}
+
+	private static void checkPage(StandDisplaySettingsScreen screen, String locale, int[] size, int page, int rowsWanted,
+			Map<String, Font> fonts, List<String> problems, Map<String, String> longest) {
+		String where = locale + " " + size[0] + "x" + size[1] + " page " + page + ": ";
+		boolean firstPage = page == 1;
 		int rowWidth = screen.getWindowWidth() - 40;
 		int navigationY = widget(screen, shows("display")).getY();
 		List<AbstractWidget> rows = screen.children().stream().map(AbstractWidget.class::cast).filter(widget -> widget.getY() < navigationY)
 				.sorted(Comparator.comparingInt(AbstractWidget::getY)).toList();
-		if (rows.size() != 6) {
-			problems.add(where + rows.size() + " rows, not the switch, the mode, the look, whom it shows on, the colour and the speed");
+		if (rows.size() != rowsWanted) {
+			problems.add(where + rows.size() + " rows, not " + rowsWanted);
 		}
 		int free = screen.getWindowY(screen);
 		for (AbstractWidget row : rows) {
@@ -130,6 +144,10 @@ public final class StandAuraPageSmokeTest {
 				problems.add(where + "lies on another: " + name);
 			}
 			free = row.getBottom();
+			// a fine slider cuts a long name short, and it stands still
+			if (row instanceof AbstractSliderButton && !firstPage) {
+				continue;
+			}
 			int room = row.getWidth() - (row instanceof AbstractSliderButton ? SLIDER_MARGINS : BUTTON_MARGINS);
 			Set<String> values = new LinkedHashSet<>();
 			while (values.add(row.getMessage().getString())) {
