@@ -8,6 +8,7 @@ import javax.annotation.Nullable;
 
 import rotp.core.api.playerpower.PlayerPowerMovesetExtensions;
 import rotp.core.core.JojoRegistries;
+import rotp.core.mechanics.UndeadBody;
 import rotp.core.powersystem.MovesetBuilder;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerClass;
@@ -73,10 +74,29 @@ public abstract class PlayerPowerType<D extends PlayerPowerData> extends PowerTy
 	}
 
 	/**
-	 * Allows this existing type to be replaced through
-	 * {@link PlayerPower#trySetPowerType(PlayerPowerType)}.
+	 * @deprecated No longer asked: an entity holds any types beside each other. Kept for the add-ons that override it.
 	 */
+	@Deprecated
 	public boolean isReplaceableWith(PlayerPowerType<?> newType) {
+		return false;
+	}
+
+	/**
+	 * Another type has just been given to an entity that holds this one, after that type's
+	 * {@link PlayerPowerData#onPowerGiven}. Not called for a save that is loaded, a new body or a reversible exchange.
+	 * Server. May give and take powers itself.
+	 *
+	 * @param power this type's own view of the entity's power
+	 */
+	public void onOtherPowerGiven(PlayerPower power, PlayerPowerType<?> given) {}
+
+	/**
+	 * Whether whoever holds this type is proof against sun and Hamon although a vampire's, a zombie's or a Pillar Man's body
+	 * is held beside it ({@link UndeadBody#of} then answers null). Both sides.
+	 *
+	 * @param power this type's own view of the entity's power
+	 */
+	public boolean liftsUndeadBody(PlayerPower power) {
 		return false;
 	}
 

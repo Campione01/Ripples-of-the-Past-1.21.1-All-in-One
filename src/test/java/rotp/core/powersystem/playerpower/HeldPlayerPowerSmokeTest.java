@@ -14,12 +14,15 @@ import rotp.core.powersystem.Power;
  * empty fields. Every one is therefore overridden there or named here.
  */
 public final class HeldPlayerPowerSmokeTest {
-	/** Inherited code that only asks overridden methods, the type's hooks or the user. */
+	/** Inherited code that only asks overridden methods, the type's hooks, the user or the view's own moveset. */
 	private static final Set<String> INHERITED = Set.of(
 			"getUser()", "getPowerClass()", "getName()", "addEnergy(float)",
-			"canUsePower()", "canUsePower(AbilityId)", "canUsePower(Ability)",
-			"getCurTypeData()", "getDataForAbility(Ability)", "getAbility(String)", "isAbilityUnlocked(String)",
+			"canUsePower()", "canUsePower(AbilityId)", "canUsePower(Ability)", "canGetPower(PlayerPowerType)",
+			"getCurTypeData()", "getCurTypeData(Supplier)", "getDataForAbility(Ability)", "getDataForPowerType(ResourceLocation)",
+			"getMoveset()", "updateAvailableMoves()", "recomputeAvailableMoves()",
+			"getAbility(String)", "isAbilityUnlocked(String)", "resetAbilityCooldowns()", "snapshotReversibleSlot()",
 			"getTargetResolveMultiplier(StandPower)",
+			"getStandMaxStaminaFactor(StandPower)", "getStandStaminaRegenFactor(StandPower)",
 			"isLeapUnlocked()", "canLeap()", "onLeap()", "leapStrength()", "getLeapCooldownPeriod()");
 
 	private HeldPlayerPowerSmokeTest() {}

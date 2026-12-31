@@ -50,7 +50,7 @@ public record ClHamonInteractAskTeacherPacket(int entityId) implements CustomPac
 				return;
 			}
 			PlayerPower playerPower = PlayerPower.get(player);
-			// 1.16 InputHandler asked whenever canGetPower(HAMON): no power, or one Hamon may replace.
+			// 1.16 InputHandler asked whenever canGetPower(HAMON)
 			if (playerPower == null || !playerPower.canGetPower(ModPlayerPowers.HAMON.get())) {
 				return;
 			}

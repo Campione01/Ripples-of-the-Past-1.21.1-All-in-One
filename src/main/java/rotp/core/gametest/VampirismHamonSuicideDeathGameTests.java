@@ -195,8 +195,9 @@ public final class VampirismHamonSuicideDeathGameTests {
             HamonData hamon = PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).orElseThrow();
             int strength = hamon.getHamonStrengthLevel();
             String character = hamon.getCharacterTechniqueName();
-            power.setPowerType(ModPlayerPowers.VAMPIRISM.get());
-            data = PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow();
+            // the vampire of a save of before R778: the mask took the Hamon away
+            premise(power.replacePower(ModPlayerPowers.HAMON.get(), ModPlayerPowers.VAMPIRISM.get()), "Hamon did not become vampirism");
+            data =PlayerPower.getPowerData(user, ModPlayerPowers.VAMPIRISM).orElseThrow();
             premise(strength == 10 && data.isVampireHamonUser() && data.getHamonStrengthLevel() == strength
                     && data.getPrevHamonCharacter().equals(character) && PlayerPower.getPowerData(user, ModPlayerPowers.HAMON).isEmpty()
                     && !data.isVampireAtFullPower() && !data.isBeingCured() && user.getHealth() == 20F,

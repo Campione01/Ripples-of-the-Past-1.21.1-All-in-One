@@ -2,23 +2,19 @@ package rotp.core.powersystem.playerpower;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
 import rotp.core.api.playerpower.PlayerPowerTransitions.SlotSnapshot;
-import rotp.core.powersystem.Moveset;
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.PowerData;
 import rotp.core.powersystem.PowerType;
-import rotp.core.powersystem.ability.condition.AvailableAbilities;
 
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 /**
@@ -34,7 +30,6 @@ final class HeldPlayerPower extends PlayerPower {
 		super(root.getUser());
 		this.root = root;
 		this.type = type;
-		_curAvailableMoves = root._curAvailableMoves;
 	}
 
 	// the root is registered; these run inside the super constructor
@@ -43,27 +38,11 @@ final class HeldPlayerPower extends PlayerPower {
 	@Override public void tick() {}
 
 
-	// its own type
+	// its own type; its moveset and available moves are the inherited ones, on its own fields
 
-	@Override
-	public PlayerPowerType<?> getPowerType() {
-		return root.holds(type) ? type : null;
-	}
-
-	@Override
-	public boolean hasPower() {
-		return getPowerType() != null;
-	}
-
-	@Override
-	public Moveset getMoveset() {
-		return hasPower() ? root.getMoveset() : Moveset.empty();
-	}
-
-	@Override public AvailableAbilities updateAvailableMoves() { return root.updateAvailableMoves(); }
-	@Override public AvailableAbilities recomputeAvailableMoves() { return root.recomputeAvailableMoves(); }
-	@Override public void afterConfigApply() { root.afterConfigApply(); }
-	@Override public void refreshMoveset() { root.refreshMoveset(); }
+	@Override public PlayerPowerType<?> getPowerType() { return root.holds(type) ? type : null; }
+	@Override public boolean hasPower() { return root.holds(type); }
+	@Override PlayerPower own() { return hasPower() ? this : null; }
 
 
 	// what all held types share
@@ -76,13 +55,9 @@ final class HeldPlayerPower extends PlayerPower {
 	@Override protected Power<?> asHeld(@Nullable PowerType type) { return root.asHeld(type); }
 
 	@Override public PowerData getPowerTypeData(PowerType powerType) { return root.getPowerTypeData(powerType); }
-	@Override @Nullable public PowerData getDataForPowerType(@Nullable ResourceLocation id) { return root.getDataForPowerType(id); }
 	@Override public Optional<CompoundTag> peekTypeDataNbt(@Nullable ResourceLocation id) { return root.peekTypeDataNbt(id); }
-
-	@Override
-	public <T extends PlayerPowerType<D>, D extends PlayerPowerData> Optional<D> getCurTypeData(Supplier<T> heldType) {
-		return root.getCurTypeData(heldType);
-	}
+	@Override public void afterConfigApply() { root.afterConfigApply(); }
+	@Override public void refreshMoveset() { root.refreshMoveset(); }
 
 	@Override public boolean isPausedInStoppedTime() { return root.isPausedInStoppedTime(); }
 	@Override public int getCooldownSteps() { return root.getCooldownSteps(); }
@@ -90,27 +65,33 @@ final class HeldPlayerPower extends PlayerPower {
 	@Override public int getLeapCooldown() { return root.getLeapCooldown(); }
 	@Override public void setLeapCooldown(int cooldown) { root.setLeapCooldown(cooldown); }
 	@Override public void syncLeapCooldown() { root.syncLeapCooldown(); }
-	@Override public void resetAbilityCooldowns() { root.resetAbilityCooldowns(); }
 
 
-	// giving and taking
+	// giving, taking, choosing
 
-	@Override public boolean canGetPower(PlayerPowerType<?> newType) { return root.canGetPower(newType); }
-	@Override public boolean trySetPowerType(PlayerPowerType<?> newType) { return root.trySetPowerType(newType); }
 	@Override public void setPowerType(@Nullable PlayerPowerType<?> newType) { root.setPowerType(newType); }
+	@Override public boolean trySetPowerType(PlayerPowerType<?> newType) { return root.trySetPowerType(newType); }
+	@Override public boolean givePower(PlayerPowerType<?> newType) { return root.givePower(newType); }
+	@Override public boolean takePower(PlayerPowerType<?> heldType) { return root.takePower(heldType); }
 
 	@Override
-	public void applyTrackedPowerType(@Nullable PlayerPowerType<?> newType, @Nullable PlayerPowerType<?> retainedType) {
-		root.applyTrackedPowerType(newType, retainedType);
+	public boolean replacePower(PlayerPowerType<?> old, PlayerPowerType<?> replacement) {
+		return root.replacePower(old, replacement);
 	}
 
-	@Override public Optional<SlotSnapshot> snapshotReversibleSlot() { return root.snapshotReversibleSlot(); }
+	@Override public boolean choosePower(PlayerPowerType<?> heldType) { return root.choosePower(heldType); }
+	@Override public void chosenByClient(ResourceLocation before, ResourceLocation chosen) { root.chosenByClient(before, chosen); }
+	@Override public void applyTrackedHeld(HeldPowers next) { root.applyTrackedHeld(next); }
 
 	@Override
 	public Optional<SlotSnapshot> exchangeReversibleSlot(@Nullable ResourceLocation expectedCurrent,
 			@Nullable PlayerPowerType<?> replacementType, @Nullable CompoundTag archivedData) {
 		return root.exchangeReversibleSlot(expectedCurrent, replacementType, archivedData);
 	}
+
+	@Override @Nullable public PlayerPowerType<?> getTemporaryType() { return root.getTemporaryType(); }
+	@Override @Nullable public PlayerPowerType<?> getRetainedTemporaryType() { return root.getRetainedTemporaryType(); }
+	@Override public boolean isDelegating(@Nullable PlayerPowerType<?> retainedType) { return root.isDelegating(retainedType); }
 
 	@Override
 	public boolean beginTemporaryTransition(PlayerPowerType<?> temporaryType) {
@@ -129,9 +110,6 @@ final class HeldPlayerPower extends PlayerPower {
 	public Optional<CompoundTag> serializeRetainedTemporaryData(PlayerPowerType<?> retainedType) {
 		return root.serializeRetainedTemporaryData(retainedType);
 	}
-
-	@Override @Nullable public PlayerPowerType<?> getRetainedTemporaryType() { return root.getRetainedTemporaryType(); }
-	@Override public boolean isDelegating(@Nullable PlayerPowerType<?> retainedType) { return root.isDelegating(retainedType); }
 
 
 	// saving and syncing

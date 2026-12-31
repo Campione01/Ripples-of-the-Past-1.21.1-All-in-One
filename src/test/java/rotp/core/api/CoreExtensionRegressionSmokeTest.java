@@ -69,19 +69,21 @@ public final class CoreExtensionRegressionSmokeTest {
 				"temporary cleanup must have exactly one owner");
 
 		int stage = restore.indexOf(
-				"restoredData.deserializeNBT(");
+				"data.deserializeNBT(");
 		int cleanup = restore.indexOf(
-				"temporaryData.onTemporaryPowerEnded(");
-		int commit = restore.indexOf("commitTemporaryRestore(");
-		check(stage >= 0 && stage < cleanup && cleanup < commit,
+				"if (!cleanUpTemporary(", stage);
+		int commit = restore.indexOf("setHeld(", cleanup);
+		check(stage >= 0 && stage < cleanup && cleanup < commit
+				&& restore.indexOf("setHeld(") == commit,
 				"retained data must stage before one cleanup and commit");
-
+		check(restore.substring(cleanup, commit).contains("return false;"),
+				"cleanup failure must abort before commit");
 		String cleanupFailure = restore.substring(
-				cleanup, commit);
+				restore.indexOf(".onTemporaryPowerEnded("));
 		check(cleanupFailure.contains(
 				"catch (RuntimeException | Error error)")
 				&& cleanupFailure.contains("return false;"),
-				"cleanup failure must abort before commit");
+				"a failed cleanup must be told to the restore");
 
 		String attachmentTypes = read(root.resolve(
 				"src/main/java/rotp/core/init/"

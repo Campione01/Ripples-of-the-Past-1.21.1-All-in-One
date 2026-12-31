@@ -88,14 +88,21 @@ public final class HeldPlayerPowerGameTests {
 			pillarMan.discard();
 		}
 
-		Player nobody = playerOfOldSave(helper, null, new CompoundTag());
-		try {
-			PlayerPower power = PlayerPower.get(nobody);
-			helper.assertTrue(power != null && !power.hasPower() && power.getPowerType() == null && power.heldTypes().isEmpty(),
-					"an old save without a power gave one");
-		}
-		finally {
-			nobody.discard();
+		for (String none : new String[] { null, "not an id", "rotp_test:mod_is_gone" }) {
+			powersData = new CompoundTag();
+			powersData.put("jojo_ripples:hamon", hamon.copy());
+			Player nobody = playerOfOldSave(helper, none, powersData);
+			try {
+				PlayerPower power = PlayerPower.get(nobody);
+				helper.assertTrue(power != null && !power.hasPower() && power.getPowerType() == null && power.heldTypes().isEmpty(),
+						"an old save with the power \"" + none + "\" gave one");
+				power.setPowerType(ModPlayerPowers.HAMON.get());
+				helper.assertTrue(PlayerPower.getPowerData(nobody, ModPlayerPowers.HAMON).orElseThrow().getBreathingLevel() != BREATHING,
+						"Hamon got anew took up what an earlier time with it had left in the save");
+			}
+			finally {
+				nobody.discard();
+			}
 		}
 		helper.succeed();
 	}
@@ -136,11 +143,14 @@ public final class HeldPlayerPowerGameTests {
 					"the view ticked beside its root");
 
 			power.setPowerType(vampirism);
+			helper.assertTrue(view.getPowerType() == hamon && view.getCurTypeData() == data && power.heldPower(hamon) == view,
+					"a second power changed the view of the first");
+			view.takePower(hamon);
 			helper.assertTrue(!view.hasPower() && view.getPowerType() == null && view.getCurTypeData() == null
-					&& view.getMoveset().abilities.isEmpty(), "the view of a power that was replaced still has it");
+					&& view.getMoveset().abilities.isEmpty(), "the view of a power that was taken still has it");
 			helper.assertTrue(PowerClass.PLAYER_POWER.of(user, hamon.getId()) == power
 					&& PowerClass.PLAYER_POWER.of(user, vampirism.getId()) == power.heldPower(vampirism),
-					"an ability of the replaced power does not get the root, or one of the new power not its view");
+					"an ability of the taken power does not get the root, or one of the other power not its view");
 
 			power.heldPower(vampirism).setPowerType(null);
 			helper.assertTrue(!power.hasPower() && power.heldTypes().isEmpty() && power.heldPower(vampirism) == null,

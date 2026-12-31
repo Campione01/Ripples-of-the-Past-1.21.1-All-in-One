@@ -60,9 +60,14 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 			return;
 		}
 		beforePowerDataTick();
+		tickPowerData();
+	}
+
+	/** Each tick the power's timers run: the data of what it has. */
+	protected void tickPowerData() {
 		PowerData curPowerData = getCurTypeData();
 		if (curPowerData != null) {
-			curPowerData.tick(asHeld(getPowerType()));
+			curPowerData.tick(this);
 		}
 	}
 
@@ -172,7 +177,7 @@ public abstract class Power<P extends Power<P>> implements SynchronizablePlayerD
 		if (dataEntry == null) {
 			PowerData data = powerType.newDataInstance();
 			this.powerData.put(id, Either.left(data));
-			data.onInit(this);
+			data.onInit(asHeld(powerType));
 			return data;
 		}
 		else {

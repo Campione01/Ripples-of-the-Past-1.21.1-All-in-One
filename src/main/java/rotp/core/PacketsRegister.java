@@ -95,6 +95,7 @@ import rotp.core.powersystem.entityaction.netcode.TrEntityActionPhaseTimePacket;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionTargetPacket;
 import rotp.core.powersystem.entityaction.netcode.TrEntityActionWithOBBSyncPacket;
 import rotp.core.powersystem.entityaction.syncdata.TrActionSynchedDataPacket;
+import rotp.core.powersystem.playerpower.packet.ClChoosePlayerPowerPacket;
 import rotp.core.powersystem.playerpower.packet.TrPlayerPowerLeapCooldownPacket;
 import rotp.core.powersystem.standpower.StandAwakeningDataPacket;
 import rotp.core.powersystem.standpower.packet.StandExpPacket;
@@ -227,6 +228,7 @@ public class PacketsRegister {
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClRPSPickThoughtsPacket.Handler(JojoMod.resLoc("cl_rps_pick_thoughts")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClAimTargetPacket.Handler(JojoMod.resLoc("clientaim")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClLearnSkillPacket.Handler(JojoMod.resLoc("cllearnskill")));
+		registerPacket(registrar, PayloadRegistrar::playToServer, new ClChoosePlayerPowerPacket.Handler(JojoMod.resLoc("cl_choose_player_power")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonPickTechniquePacket.Handler(JojoMod.resLoc("cl_hamon_pick_technique")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonResetSkillsButtonPacket.Handler(JojoMod.resLoc("cl_hamon_reset_skills")));
 		registerPacket(registrar, PayloadRegistrar::playToServer, new ClHamonWindowOpenedPacket.Handler(JojoMod.resLoc("cl_hamon_window_opened")));
