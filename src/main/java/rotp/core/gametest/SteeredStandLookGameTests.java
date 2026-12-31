@@ -13,9 +13,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
@@ -35,6 +37,7 @@ import rotp.core.customobjects.entity_projectile.KnifeEntity;
 import rotp.core.impl.stands._entitybase.StandEntityManualControlToggle;
 import rotp.core.impl.stands.crazydiamond.CrazyDBloodCutterEntity;
 import rotp.core.init.ModItems;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.init.power.ModStandAbilities;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.EntityActionAbility;
@@ -48,6 +51,7 @@ import rotp.core.powersystem.standpower.effect.StandEffectInstance;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.entity_puppetcontrol.EntityComponentController;
 import rotp.core.subsystems.entity_puppetcontrol.client.stand.ClStandManualMovementPacket;
 import rotp.core.subsystems.entity_useitem.ClStandClickPacket;
 import rotp.core.subsystems.entity_useitem.HitResultSync;
@@ -63,6 +67,7 @@ public final class SteeredStandLookGameTests {
 	private static final float USER_YAW = 0.0F;
 	/** Every scene plays within one tick, one after the other: they all reach past their cells. */
 	private static final int STAND_ABOVE_USER_BLOCKS = 10;
+	private static final int PUPPET_LANE = 470;
 
 	private SteeredStandLookGameTests() {}
 
@@ -70,13 +75,8 @@ public final class SteeredStandLookGameTests {
 	public static void theBodyStandsLevelAndStillWhileItsStandIsSteered(GameTestHelper helper) {
 		try (Scene scene = new Scene(helper, "star_platinum")) {
 			ServerPlayer user = scene.user;
-			look(user, 40.0F, -90.0F);
-			user.setYBodyRot(0.0F);
 			StandEntityManualControlToggle.on(scene.level, scene.stand);
-			user.doTick();
-			helper.assertTrue(user.getXRot() > -90.0F && user.getXRot() < 0.0F, "The body must sink into the level look, not jump: " + of(user));
-			ticks(user, 3);
-			assertLevel(helper, user, "Four ticks after its Stand was taken over");
+			assertSinksIntoTheLevelLook(helper, user, "with the Stand taken over");
 
 			scene.turnStand(130.0F, 35.0F);
 			scene.stand.tick();
@@ -100,12 +100,69 @@ public final class SteeredStandLookGameTests {
 			user.stopRiding();
 
 			StandEntityManualControlToggle.off(scene.level, scene.stand, false);
-			look(user, 40.0F, -30.0F);
-			user.setYBodyRot(20.0F);
-			ticks(user, 2);
-			helper.assertTrue(near(user.getXRot(), -30.0F) && near(user.yBodyRot, 20.0F), "The body is still held after its player came back: " + of(user));
+			assertFree(helper, user, "its player came back from the Stand");
 		}
 		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 140)
+	public static void theBodyStandsLevelWhileItsPlayerSteersAPuppet(GameTestHelper helper) {
+		PuppetScene scene = new PuppetScene(helper, PUPPET_LANE);
+		Mob cow = scene.ground.mob(EntityType.COW, scene.ground.at(0, 4), true);
+		scene.goInto(cow).thenExecute(() -> {
+			assertSinksIntoTheLevelLook(helper, scene.user, "with a puppet in hand");
+			// out of the cow the player has Hierophant Green in hand again, and lets go of it too
+			scene.pressPuppetKey(null);
+		}).thenWaitUntil(() -> helper.assertTrue(!scene.isSteered(cow), "Fixture: the cow is still steered")).thenExecute(() -> {
+			scene.pressManualControl();
+			assertFree(helper, scene.user, "the puppet and the Stand were let go");
+		}).thenSucceed();
+	}
+
+	/**
+	 * The player's own client goes by the puppet's reins alone: Hierophant Green, which the server has as steered all the while,
+	 * is not what that client steers.
+	 */
+	@GameTest(template = "empty")
+	public static void theReinsOfAPuppetAloneHoldTheBodyLevel(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "star_platinum")) {
+			Cow cow = scene.cow(scene.user.position().add(0, 0, 3));
+			helper.assertTrue(EntityComponentController.tryControl(scene.user, cow, EntityComponentController.TYPE_MOB)
+					&& !scene.stand.isManuallyControlled(), "Fixture: the cow is not steered");
+			assertSinksIntoTheLevelLook(helper, scene.user, "with a puppet's reins in hand");
+			EntityComponentController.setControlTarget(scene.user, null, null);
+			assertFree(helper, scene.user, "the reins were let go");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty")
+	public static void theBodyStandsLevelWhileItsConsciousnessIsSplitOff(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper, "star_platinum")) {
+			ServerPlayer user = scene.user;
+			helper.assertTrue(user.addEffect(new MobEffectInstance(ModStatusEffects.SENSORY_OVERLOAD, 100)), "Fixture: no split consciousness");
+			assertSinksIntoTheLevelLook(helper, user, "with the consciousness split off");
+			user.removeEffect(ModStatusEffects.SENSORY_OVERLOAD);
+			assertFree(helper, user, "the consciousness came back");
+		}
+		helper.succeed();
+	}
+
+	private static void assertSinksIntoTheLevelLook(GameTestHelper helper, ServerPlayer user, String when) {
+		look(user, 40.0F, -90.0F);
+		user.setYBodyRot(0.0F);
+		user.doTick();
+		helper.assertTrue(user.getXRot() > -90.0F && user.getXRot() < 0.0F,
+				"The body must sink into the level look, not jump, " + when + ": " + of(user));
+		ticks(user, 3);
+		assertLevel(helper, user, "After four ticks " + when);
+	}
+
+	private static void assertFree(GameTestHelper helper, ServerPlayer user, String after) {
+		look(user, 40.0F, -30.0F);
+		user.setYBodyRot(20.0F);
+		ticks(user, 2);
+		helper.assertTrue(near(user.getXRot(), -30.0F) && near(user.yBodyRot, 20.0F), "The body is still held after " + after + ": " + of(user));
 	}
 
 	@GameTest(template = "empty")

@@ -3,6 +3,7 @@ package rotp.core.impl.stands.goldexperience.client;
 import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.subsystems.entity_puppetcontrol.SteeringUserBody;
 import rotp.core.subsystems.entity_puppetcontrol.client.ClientEntityController;
 import rotp.core.impl.stands.goldexperience.GoldExperienceEntityLifeshotAbility;
 
@@ -111,6 +112,17 @@ public final class ControllerConsciousness {
 		}
 	}
 
+	/** 1.16 EntityClMixin: the mouse turns the consciousness, the body it left stays as it is. Whether there is one. */
+	public static boolean turn(double yRot, double xRot) {
+		if (!isSplitActive()) {
+			return false;
+		}
+		consciousnessEntity.turn(yRot, xRot);
+		consciousnessEntity.yHeadRot = consciousnessEntity.getYRot();
+		consciousnessEntity.yHeadRotO = consciousnessEntity.yRotO;
+		return true;
+	}
+
 	private static void spawnConsciousness(Minecraft mc, LocalPlayer player) {
 		if (isSplitActive() || mc.level == null) {
 			return;
@@ -145,6 +157,7 @@ public final class ControllerConsciousness {
 		consciousnessEntity = null;
 		if (mc.getCameraEntity() == entity && mc.player != null) {
 			ClientUtil.setCameraEntityPreventShaderSwitch(mc.player);
+			SteeringUserBody.comeBack(mc.player);
 		}
 		if (mc.level != null) {
 			mc.level.removeEntity(entity.getId(), Entity.RemovalReason.DISCARDED);

@@ -1,11 +1,13 @@
 package rotp.core.subsystems.entity_puppetcontrol;
 
 import rotp.core.core.JojoMod;
+import rotp.core.init.ModStatusEffects;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.subsystems.entity_grab.LivingComponentGrab;
 
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -13,10 +15,13 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 /**
- * The body of a player who steers their Stand from afar ({@link StandEntity#isManuallyControlled()}): it looks straight ahead,
- * the head and the body in the yaw its player looked in as they took the Stand over, until they come back into it (the owner,
- * 2026-12-31). Every side does it for itself: the server, the player's own client, which sends that look on, and those of
- * the others, who reckon the body's yaw themselves and know from the Stand that it is steered.
+ * The body of a player who is away from it: they steer their Stand from afar ({@link StandEntity#isManuallyControlled()}) or a
+ * puppet, or Gold Experience's blow has split their consciousness from it. It looks straight ahead, the head and the body in
+ * the yaw its player looked in as they left, until they come back into it (the owner, 2026-12-31). Every side does it for
+ * itself: the server, the player's own client, which sends that look on, and those of the others, who reckon the body's yaw
+ * themselves and know from the Stand, the puppet or the effect that its player is away.
+ * <p>
+ * Not a body whose loose head its player looks out of (Sticky Fingers): they walk and look with it all the time.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class SteeringUserBody {
@@ -29,7 +34,7 @@ public final class SteeringUserBody {
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onPlayerTick(PlayerTickEvent.Post event) {
 		Player player = event.getEntity();
-		if (steersTheirStand(player) && !isHeldBySomebody(player)) {
+		if (isAway(player) && !isHeldBySomebody(player)) {
 			level(player, TURN_DEGREES_PER_TICK);
 		}
 	}
@@ -42,6 +47,10 @@ public final class SteeringUserBody {
 		}
 	}
 
+	private static boolean isAway(Player player) {
+		return steersTheirStand(player) || steersPuppet(player) || player.hasEffect(ModStatusEffects.SENSORY_OVERLOAD);
+	}
+
 	/** Whether a Stand of the player, in whichever slot, is steered from afar. Both sides. */
 	public static boolean steersTheirStand(Player player) {
 		if (EntityComponentController.getControlTarget(player) instanceof StandEntity steered) {
@@ -51,6 +60,18 @@ public final class SteeringUserBody {
 		}
 		StandEntity stand = StandUtil.getSummonedStand(player);
 		return stand != null && stand.isManuallyControlled();
+	}
+
+	private static boolean steersPuppet(Player player) {
+		Entity body = EntityComponentController.getControlTarget(player);
+		if (body == null || body.isRemoved()) {
+			return false;
+		}
+		// a client is told of the end by the puppet alone
+		EntityComponentController reins = EntityComponentController.getCurrentController(body);
+		return reins != null && reins.getControllingEntity() == player
+				&& (EntityComponentController.TYPE_MOB.equals(reins.controllerType)
+						|| EntityComponentController.TYPE_PLAYER.equals(reins.controllerType));
 	}
 
 	// whose hands hold the body, or who steers it, says how it is turned

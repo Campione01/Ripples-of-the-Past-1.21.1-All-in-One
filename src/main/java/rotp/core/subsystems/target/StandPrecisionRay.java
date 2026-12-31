@@ -164,15 +164,22 @@ public final class StandPrecisionRay {
 	/** @param wallsHideEntities false: 1.16 JojoModUtil.rayTraceMultipleEntities, entities through blocks */
 	public static List<ActionTarget> clipTargets(Entity aiming, double reach, Predicate<Entity> entityFilter,
 			double rayTraceInflate, double standPrecision, boolean wallsHideEntities) {
+		return clipTargets(aiming, aiming.getLookAngle(), reach, entityFilter, rayTraceInflate, standPrecision, wallsHideEntities);
+	}
+
+	/** As above, from the entity's eyes along a look that is not its own. */
+	public static List<ActionTarget> clipTargets(Entity from, Vec3 look, double reach, Predicate<Entity> entityFilter,
+			double rayTraceInflate, double standPrecision, boolean wallsHideEntities) {
+		Vec3 eyes = from.getEyePosition();
 		if (!wallsHideEntities) {
-			return HitResultUtil.clipMultipleTargets(aiming, reach, entityFilter, rayTraceInflate, standPrecision);
+			return HitResultUtil.clipMultipleTargets(eyes, look, reach, from.level(), from, entityFilter, rayTraceInflate, standPrecision);
 		}
-		Vec3 from = aiming.getEyePosition();
-		Vec3 to = from.add(aiming.getLookAngle().normalize().scale(reach));
-		double wallDistanceSqr = wallDistanceSqr(aiming, from, to);
-		List<ActionTarget> targets = HitResultUtil.clipContacts(from, aiming.getLookAngle(), reach, aiming.level(),
-				aiming, entityFilter, rayTraceInflate, standPrecision, target -> isBeforeWall(target, from, to, wallDistanceSqr));
-		return targets.isEmpty() ? HitResultUtil.clipMultipleTargets(aiming, reach, entity -> false, 0.0D, 0.0D) : targets;
+		Vec3 to = eyes.add(look.normalize().scale(reach));
+		double wallDistanceSqr = wallDistanceSqr(from, eyes, to);
+		List<ActionTarget> targets = HitResultUtil.clipContacts(eyes, look, reach, from.level(),
+				from, entityFilter, rayTraceInflate, standPrecision, target -> isBeforeWall(target, eyes, to, wallDistanceSqr));
+		return targets.isEmpty()
+				? HitResultUtil.clipMultipleTargets(eyes, look, reach, from.level(), from, entity -> false, 0.0D, 0.0D) : targets;
 	}
 
 	// 1.16 keeps the priority of the previous entity when the next one fits no category
