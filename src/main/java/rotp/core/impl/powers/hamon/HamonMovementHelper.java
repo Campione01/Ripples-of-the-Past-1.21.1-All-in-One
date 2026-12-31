@@ -40,6 +40,13 @@ public final class HamonMovementHelper {
 		return true;
 	}
 
+	/** Whether Liquid Walking carried the entity in this tick or the one before. */
+	public static boolean stoodOnLiquid(LivingEntity entity) {
+		HamonData hamon = PlayerPower.getPowerData(entity, ModPlayerPowers.HAMON).orElse(null);
+		return hamon != null && (hamon.hasWaterWalkingContact(entity.tickCount)
+				|| hamon.hasWaterWalkingContact(entity.tickCount - 1));
+	}
+
 	private static boolean isLiquidWalking(LivingEntity entity, HamonData hamon, FluidState fluidState) {
 		if (hamon == null || !hamon.isSkillLearned(ModHamonSkills.LIQUID_WALKING.get())) {
 			return false;

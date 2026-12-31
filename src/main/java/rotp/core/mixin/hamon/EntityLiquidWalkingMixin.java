@@ -28,7 +28,9 @@ public class EntityLiquidWalkingMixin {
 			return originalDisplacement;
 		}
 
-		if (originalDisplacement.y <= 0.0D && !jojo_ripples$isTouchingFluid(entity, entity.getBoundingBox().deflate(0.001D))) {
+		// Whoever stood on the liquid a tick ago is lifted back when it now covers their feet (a correction, a rising level).
+		if (originalDisplacement.y <= 0.0D && (!jojo_ripples$isTouchingFluid(entity, entity.getBoundingBox().deflate(0.001D))
+				|| entity.onGround() && HamonMovementHelper.stoodOnLiquid(entity))) {
 			FluidContact contact = jojo_ripples$findFluidContact(entity, originalDisplacement);
 			if (contact != null) {
 				Vec3 finalDisplacement = new Vec3(originalDisplacement.x, contact.verticalDisplacement(), originalDisplacement.z);
