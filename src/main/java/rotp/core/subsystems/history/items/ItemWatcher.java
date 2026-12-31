@@ -595,7 +595,7 @@ public final class ItemWatcher {
 		Holder before = holderOf(from);
 		Holder after = holderOf(into);
 		HeldItems.of(into).forEach(stack -> ItemForm.forEach(stack, server.registryAccess(), (form, count) -> {
-			moves.born(before, after, form, count, How.TRANSFER);
+			moves.born(before, after, form, count, How.TURNED);
 			observed(before, form, -count);
 		}));
 	}
