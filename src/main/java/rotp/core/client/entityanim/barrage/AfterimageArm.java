@@ -8,6 +8,7 @@ import java.util.Map;
 
 import javax.annotation.Nullable;
 
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -18,6 +19,7 @@ import rotp.core.client.entityanim.molang.animelement.AnimationChannelQuery;
 import rotp.core.client.entityanim.molang.animelement.IAnimationChannel;
 import rotp.core.client.entityanim.molang.animelement.KeyframeQuery;
 import rotp.core.client.entityrender.stand.ArmsModePlace;
+import rotp.core.client.entityrender.stand.GuardInView;
 import rotp.core.compat.v1_21_4.missingmethods._PartPose;
 import com.mojang.blaze3d.vertex.PoseStack;
 
@@ -44,7 +46,10 @@ public final class AfterimageArm {
 	private final Quaternionf parentRotation = new Quaternionf();
 	private final Quaternionf localPitch = new Quaternionf();
 	private final Quaternionf partRotation = new Quaternionf();
-	private final float restX;
+	/** The arm's joint in the model with every bone at rest, in pixels. */
+	private final Vector3f restJoint;
+	/** And where {@link #moveToPlace} has set it. */
+	private final Vector3f joint = new Vector3f();
 	@Nullable private ArmsModePlace place;
 
 	private AfterimageArm(ModelPart arm, List<ModelPart> toArm, List<ModelPart> parts, List<String> names,
@@ -53,7 +58,7 @@ public final class AfterimageArm {
 		this.toArm = toArm.toArray(ModelPart[]::new);
 		this.parts = parts.toArray(ModelPart[]::new);
 		this.names = names.toArray(String[]::new);
-		this.restX = restX(this.toArm, arm);
+		this.restJoint = restJoint(this.toArm, arm);
 		this.hidden = new boolean[this.parts.length];
 		for (int i = 0; i < this.parts.length; i++) {
 			hidden[i] = initiallyHidden != null && initiallyHidden.contains(this.parts[i]);
@@ -115,25 +120,86 @@ public final class AfterimageArm {
 	 */
 	public void moveToPlace() {
 		if (place == null) return;
-		Vector3f joint = place.joint(restX, SCRATCH);
-		Quaternionf aim = place.aim(joint, localPitch);
+		place.joint(restJoint, joint);
+		moveAndTurn(joint, place.aim(joint, localPitch));
+	}
+
+	/** The joint to this point of the model, in pixels, and the arm turned about it in the model's axes. */
+	private void moveAndTurn(Vector3f to, Quaternionf turn) {
+		Vector3f inParent = SCRATCH.set(to);
 		Quaternionf parent = parentRotation.identity();
 		for (ModelPart part : toArm) {
-			joint.sub(part.x, part.y, part.z);
+			inParent.sub(part.x, part.y, part.z);
 			partRotation.rotationZYX(part.zRot, part.yRot, part.xRot);
-			partRotation.transformInverse(joint);
-			joint.div(part.xScale, part.yScale, part.zScale);
+			partRotation.transformInverse(inParent);
+			inParent.div(part.xScale, part.yScale, part.zScale);
 			parent.mul(partRotation);
 		}
-		arm.setPos(joint.x, joint.y, joint.z);
-		// as in alignBarragePitch: P * (P^-1 * aim * P) = aim * P, and ZYX angles by the inverted XYZ
-		partRotation.set(parent).conjugate().mul(aim).mul(parent)
+		arm.setPos(inParent.x, inParent.y, inParent.z);
+		// as in alignBarragePitch: P * (P^-1 * turn * P) = turn * P, and ZYX angles by the inverted XYZ
+		partRotation.set(parent).conjugate().mul(turn).mul(parent)
 				.rotateZYX(arm.zRot, arm.yRot, arm.xRot).conjugate().getEulerAnglesXYZ(SCRATCH);
 		arm.setRotation(-SCRATCH.x, -SCRATCH.y, -SCRATCH.z);
 	}
 
-	// the arm's joint across the body, with every bone at rest
-	private static float restX(ModelPart[] toArm, ModelPart arm) {
+	/** What is drawn of the arm at its place, in the model. */
+	public GuardInView.Arm drawn() {
+		PoseStack pose = new PoseStack();
+		enter(pose);
+		List<Vector3f[]> boxes = new ArrayList<>();
+		Forearm forearm = new Forearm();
+		collectBoxes(arm, false, pose, boxes, forearm);
+		return new GuardInView.Arm(new Vector3f(joint), forearm.box, boxes);
+	}
+
+	private static final class Forearm {
+		boolean onItsBone;
+		float volume;
+		@Nullable Vector3f[] box;
+	}
+
+	private void collectBoxes(ModelPart part, boolean isForearm, PoseStack poseStack, List<Vector3f[]> boxes, Forearm forearm) {
+		if (!part.visible) return;
+		poseStack.pushPose();
+		part.translateAndRotate(poseStack);
+		Matrix4f pose = poseStack.last().pose();
+		for (ModelPart.Cube cube : part.cubes) {
+			Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
+			Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
+			for (ModelPart.Polygon face : cube.polygons) {
+				for (ModelPart.Vertex vertex : face.vertices) {
+					min.min(vertex.pos);
+					max.max(vertex.pos);
+				}
+			}
+			if (min.x > max.x) continue;
+			Vector3f[] box = new Vector3f[8];
+			for (int i = 0; i < box.length; i++) {
+				Vector3f corner = new Vector3f((i & 1) == 0 ? min.x : max.x, (i & 2) == 0 ? min.y : max.y, (i & 4) == 0 ? min.z : max.z);
+				box[i] = pose.transformPosition(corner.div(16)).mul(16);
+			}
+			boxes.add(box);
+			// the largest box of the forearm's bone, or of the arm where a rig has no such bone
+			float volume = (max.x - min.x) * (max.y - min.y) * (max.z - min.z);
+			if (isForearm && !forearm.onItsBone || isForearm == forearm.onItsBone && (forearm.box == null || volume > forearm.volume)) {
+				forearm.onItsBone = isForearm;
+				forearm.volume = volume;
+				forearm.box = box;
+			}
+		}
+		for (Map.Entry<String, ModelPart> child : part.children.entrySet()) {
+			collectBoxes(child.getValue(), child.getKey().endsWith("_arm_bend") || child.getKey().endsWith("ForeArm"), poseStack, boxes, forearm);
+		}
+		poseStack.popPose();
+	}
+
+	/** Brings the arm at its place into its user's view, or a share of the way there. */
+	public void bringIntoView(GuardInView.Fit fit, float share) {
+		joint.add(place.upInView(fit.blocksUp() * share, SCRATCH));
+		moveAndTurn(joint, localPitch.rotationX(-fit.degreesUp() * share * Mth.DEG_TO_RAD));
+	}
+
+	private static Vector3f restJoint(ModelPart[] toArm, ModelPart arm) {
 		PartPose own = arm.getInitialPose();
 		Vector3f joint = new Vector3f(own.x, own.y, own.z);
 		for (int i = toArm.length - 1; i >= 0; i--) {
@@ -141,7 +207,7 @@ public final class AfterimageArm {
 			joint.mul(_PartPose.xScale(rest), _PartPose.yScale(rest), _PartPose.zScale(rest));
 			new Quaternionf().rotationZYX(rest.zRot, rest.yRot, rest.xRot).transform(joint).add(rest.x, rest.y, rest.z);
 		}
-		return joint.x;
+		return joint;
 	}
 
 	/**

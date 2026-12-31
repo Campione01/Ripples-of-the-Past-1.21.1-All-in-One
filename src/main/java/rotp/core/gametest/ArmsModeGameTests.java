@@ -33,9 +33,13 @@ import rotp.core.powersystem.standpower.type.NoSummonStandType.StandHud;
 import rotp.core.powersystem.standpower.type.StandAwayMouseButtons;
 import rotp.core.powersystem.standpower.type.UsableInHand;
 import rotp.core.subsystems.target.ActionTarget;
+import rotp.core.subsystems.timestop.TimeStopState;
 
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
@@ -293,9 +297,26 @@ public final class ArmsModeGameTests {
 	}
 
 	/** From Resolve 3 on The World's time stop needs no Stand, and asks for none: an arm that is out must not refuse it. */
-	@GameTest(template = "empty", timeoutTicks = 60)
+	/** No time may stop in that test; if it does all the same, no stop of its user outlives it. */
+	private static void endStopsAfterwards(Scene scene) {
+		scene.helper.testInfo.addListener(new GameTestListener() {
+			@Override public void testStructureLoaded(GameTestInfo test) {}
+			@Override public void testPassed(GameTestInfo test, GameTestRunner runner) { end(); }
+			@Override public void testFailed(GameTestInfo test, GameTestRunner runner) { end(); }
+			@Override public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) { end(); }
+
+			private void end() {
+				TimeStopState state = scene.helper.getLevel().getData(ModDataAttachmentTypes.TIME_STOP.get());
+				List.copyOf(state.getInstances()).stream().filter(stop -> stop.userId() == scene.user.getId())
+						.forEach(stop -> state.removeInstance(stop.id()));
+			}
+		});
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = GameTestBatches.TIME_STOP_ARMS_MODE)
 	public static void aTimeStopThatNeedsNoStandStartsWithAnArmOut(GameTestHelper helper) {
 		Scene scene = new Scene(helper, 451, "the_world");
+		endStopsAfterwards(scene);
 		scene.power.setResolveLevel(3);
 		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
 		scene.release(LEFT);

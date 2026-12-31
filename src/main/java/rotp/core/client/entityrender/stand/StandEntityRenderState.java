@@ -261,6 +261,10 @@ public class StandEntityRenderState extends HumanoidRenderState {
 			return HumanoidPart.ARMS_ONLY;
 		}
 		HumanoidArm arm = offArm ? entity.getMainArm().getOpposite() : entity.getMainArm();
+		if (entity.isArmsOfMode() && entity.clientStuff.armsModePose.strikingArm() != null) {
+			// some Stands' first blow is a left one: the one arm that is out is the one that strikes
+			arm = entity.clientStuff.armsModePose.strikingArm();
+		}
 		return arm == HumanoidArm.RIGHT ? HumanoidPart.RIGHT_ARM_ONLY : HumanoidPart.LEFT_ARM_ONLY;
 	}
 

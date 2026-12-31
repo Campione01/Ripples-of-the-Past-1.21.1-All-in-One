@@ -156,7 +156,8 @@ public class StandEntityRenderer<
 		float[] scale = scaled ? renderState.skin.getModelScale() : new float[] { 1, 1 };
 		double eyeHeight = user.getEyePosition(partialTick).y - entity.getPosition(partialTick).y;
 		return new ArmsModePlace(scale[0], scale[1], entity.offsetFromUser.armsOnlyIdleOffset,
-				(float) eyeHeight / entity.getScale(), user.getViewXRot(partialTick));
+				(float) eyeHeight / entity.getScale(), user.getViewXRot(partialTick), entity.clientStuff.armsModePose.isGuard(),
+				ClassicStandObstruction.seenThroughItsUsersEyes(entity));
 	}
 
 	/** What its user's settings leave of the Stand in the user's own first-person view. */
