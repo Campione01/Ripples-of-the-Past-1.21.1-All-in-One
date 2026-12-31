@@ -13,17 +13,20 @@ import net.minecraft.world.entity.HumanoidArm;
 public final class ArmsModePose {
 	private final AnimFramePose pose = new AnimFramePose();
 	private boolean kept;
-	private boolean guard;
+	private Move move = Move.OTHER;
 	@Nullable private HumanoidArm strikingArm;
+
+	enum Move { GUARD, BARRAGE, OTHER }
 
 	/**
 	 * A frame of a move.
 	 *
+	 * @param rest where its arms stay if it ends now
 	 * @param strikingArm the arm its clip strikes with, null for both or for a move that does not strike
 	 */
-	void keep(AnimFramePose shown, boolean guard, @Nullable HumanoidArm strikingArm) {
-		shown.copyTo(pose);
-		this.guard = guard;
+	void keep(AnimFramePose rest, Move move, @Nullable HumanoidArm strikingArm) {
+		rest.copyTo(pose);
+		this.move = move;
 		this.strikingArm = strikingArm;
 		kept = true;
 	}
@@ -42,7 +45,12 @@ public final class ArmsModePose {
 
 	/** Whether the last move was a guard, also while the arms rest from it. */
 	public boolean isGuard() {
-		return guard;
+		return move == Move.GUARD;
+	}
+
+	/** Whether it was a barrage, whose clip turns the arms after the look in its own way. */
+	public boolean isBarrage() {
+		return move == Move.BARRAGE;
 	}
 
 	/** The one arm the last blow struck with, null where the move does not say. */

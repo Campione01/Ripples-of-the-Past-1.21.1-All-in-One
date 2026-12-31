@@ -65,6 +65,7 @@ public class RotpAnimDefinition {
 	// null until it is asked for
 	@Nullable private Optional<HumanoidArm> strikingArm;
 	@Nullable private Float blowSeconds;
+	@Nullable private Float furthestOutSeconds;
 	@Nullable private RotpAnimDefinition mirrored;
 	private final RotpAnimDefinition[] withSecondSword = new RotpAnimDefinition[HumanoidArm.values().length];
 	@Nullable private Map<OtherArm, RotpAnimDefinition> withOtherArm;
@@ -553,6 +554,32 @@ public class RotpAnimDefinition {
 			}
 		}
 		return Float.NaN;
+	}
+
+	/** When a fist of a barrage's clip is furthest out, in seconds of the clip: where its arms stay once it is over. */
+	public float furthestOutSeconds() {
+		if (furthestOutSeconds == null) {
+			float furthest = Float.POSITIVE_INFINITY;
+			float seconds = 0;
+			for (String[][] boneNames : List.of(LEFT_ARM_BONES, RIGHT_ARM_BONES)) {
+				for (String[] names : boneNames) {
+					List<IAnimationChannel> upper = boneAnimations.get(names[0]);
+					List<IAnimationChannel> bend = boneAnimations.get(names[1]);
+					if (upper == null && bend == null) continue;
+					for (int i = 0; i <= BLOW_SAMPLES; i++) {
+						float time = lengthInSeconds * i / BLOW_SAMPLES;
+						float ahead = fistAt(upper, bend, time).z;
+						if (ahead < furthest) {
+							furthest = ahead;
+							seconds = time;
+						}
+					}
+					break;
+				}
+			}
+			furthestOutSeconds = seconds;
+		}
+		return furthestOutSeconds;
 	}
 
 	private float strongestBlow(String[][] boneNames, float from, float to) {
