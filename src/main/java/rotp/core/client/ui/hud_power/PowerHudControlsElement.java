@@ -226,7 +226,7 @@ public class PowerHudControlsElement extends HudElement {
 							case HOLD -> Component.translatable("ripples_hud.hold_key", slot.fullKeybind);
 						};
 						Ability ability = bindUI.ability.ability;
-						Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+						Power<?> power = ClientPowerCache.getPower(ability.abilityId);
 						Component abilityName = bindUI.temporal != null
 								? temporalActionName(bindUI.temporal, bindUI.temporal.action()) : ability.getName(power);
 						Component line = Component.translatable("ripples_hud.key_ability", keyName, abilityName)
@@ -877,7 +877,7 @@ public class PowerHudControlsElement extends HudElement {
 		if (abilityUi == null || !isPrimaryClick(abilityUi.key)) return;
 
 		Ability ability = abilityUi.ability.ability;
-		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+		Power<?> power = ClientPowerCache.getPower(ability.abilityId);
 		List<Component> warnings = new ArrayList<>();
 		ability.appendWarnings(warnings, power, player);
 		for (Component warning : warnings) {
@@ -1035,9 +1035,9 @@ public class PowerHudControlsElement extends HudElement {
 					state -> AbilityInputState.showAbilityInHUD(state, forContainerMenu));
 			if (base != null && base.ability != null) {
 				AbilityIconSprites.reportMissingIcon(bindUI.ability.ability.getSpriteId(
-						ClientPowerCache.getPower(bindUI.ability.ability.abilityId.powerClass())));
+						ClientPowerCache.getPower(bindUI.ability.ability.abilityId)));
 				bindUI.sprite = abilitySprites.getAbilityIcon(base.ability,
-						ClientPowerCache.getPower(base.ability.abilityId.powerClass()), standSkin);
+						ClientPowerCache.getPower(base.ability.abilityId), standSkin);
 			}
 		}
 		return bindUI;
@@ -1054,7 +1054,7 @@ public class PowerHudControlsElement extends HudElement {
 			if (showAbility) {
 				Component keyName = getKeyName(key, modifier);
 				Component bindName = inputMethod == InputMethod.HOLD ? Component.translatable("ripples_hud.hold_key", keyName) : keyName;
-				Power<?> abilityCtx = ClientPowerCache.getPower(ability.ability.abilityId.powerClass());
+				Power<?> abilityCtx = ClientPowerCache.getPower(ability.ability.abilityId);
 
 				AbilityBindUI bindUI = new AbilityBindUI();
 
@@ -1155,7 +1155,7 @@ public class PowerHudControlsElement extends HudElement {
 					boolean isClicked = controlsEnabled && isPressed(ability, modInput);
 					AbilityConditionCheck condition = ability.ability;
 					Power<?> power = ClientPowerCache.getPower(
-							condition.ability.abilityId.powerClass());
+							condition.ability.abilityId);
 					OptionalInt selectionTint =
 							AbilitySelectionVisualPolicies
 									.selectionTintOverride(
@@ -1231,7 +1231,7 @@ public class PowerHudControlsElement extends HudElement {
 								AbilityConditionCheck ability =
 										slot.sprite.ability;
 								Power<?> power = ClientPowerCache.getPower(
-										ability.ability.abilityId.powerClass());
+										ability.ability.abilityId);
 								selectionTint =
 										AbilitySelectionVisualPolicies
 												.selectionTint(
@@ -1655,7 +1655,7 @@ public class PowerHudControlsElement extends HudElement {
 	private static void renderSteelIcon(GuiGraphics guiGraphics, int x, int y, AbilityBindUI abilityUi, boolean locked,
 			float partialTick, int alpha) {
 		Ability ability = abilityUi.ability.ability;
-		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+		Power<?> power = ClientPowerCache.getPower(ability.abilityId);
 		int tint = locked ? ARGB32.multiply(alpha, LOCKED_ICON_TINT) : slotColor(alpha, abilityUi);
 		int iconX = x + SkillSprite.ICON_OFFSET;
 		int iconY = iconY(y, abilityUi);
@@ -1747,7 +1747,7 @@ public class PowerHudControlsElement extends HudElement {
 
 	private static OptionalInt selectionTint(AbilityBindUI abilityUi, AbilitySelectionSurface surface, int alpha) {
 		Ability ability = abilityUi.ability.ability;
-		return AbilitySelectionVisualPolicies.selectionTintOverride(ability, ClientPowerCache.getPower(ability.abilityId.powerClass()),
+		return AbilitySelectionVisualPolicies.selectionTintOverride(ability, ClientPowerCache.getPower(ability.abilityId),
 				drawnCondition(abilityUi.ability), surface, alpha);
 	}
 
@@ -1776,7 +1776,7 @@ public class PowerHudControlsElement extends HudElement {
 	public static void renderAbility(GuiGraphics guiGraphics, float x, float y, AbilityBindUI abilityUi, Minecraft mc, float partialTick, int alpha) {
 		AbilityConditionCheck abilityCheck = abilityUi.ability;
 		Ability ability = abilityCheck.ability;
-		Power<?> power = ClientPowerCache.getPower(ability.abilityId.powerClass());
+		Power<?> power = ClientPowerCache.getPower(ability.abilityId);
 		ability.renderAbilityIcon(power, guiGraphics, abilityUi.sprite,
 				x + 3, y + 3, slotColor(alpha, abilityUi));
 		renderAbilityCooldownOverlay(guiGraphics, x, y, ability, power, partialTick);

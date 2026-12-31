@@ -1119,16 +1119,14 @@ public class InputHandler {
 	@Nullable
 	private ClientControlScheme getDirectPlayerPowerControlScheme(ClientKey key, KeyModifier keyModifier) {
 		if (isHamonBreathInput(key, keyModifier) && canUseDirectHamonBreathInput()) {
-			PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-			return AllControlSchemes.getForPowerType(playerPower.getPowerType());
+			return AllControlSchemes.getForPowerType(ModPlayerPowers.HAMON.get());
 		}
 		return null;
 	}
 
 	private boolean canUseDirectHamonBreathInput() {
 		PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
-		return playerPower != null && playerPower.hasPower() && playerPower.canUsePower()
-				&& playerPower.getPowerType() == ModPlayerPowers.HAMON.get();
+		return playerPower != null && playerPower.holds(ModPlayerPowers.HAMON) && playerPower.canUsePower();
 	}
 
 	private boolean isHamonBreathInput(ClientKey key, KeyModifier keyModifier) {
@@ -1236,12 +1234,12 @@ public class InputHandler {
 							: new AmbiguousKeyPress();
 					if (heldAbility != null && !TimeStopRestrictions.blocksAbility(mc.player, heldAbility.curActiveAbility.ability)) {
 						ambiguousKeyPress.onHold = AmbiguousKeyPress.atPress(
-								ClientPowerCache.getPower(heldAbility.baseAbility.abilityId.powerClass()), heldAbility.curActiveAbility,
+								ClientPowerCache.getPower(heldAbility.baseAbility.abilityId), heldAbility.curActiveAbility,
 								new DeferredPress(InputEventType.PRESS_HOLD, key, heldAbility));
 					}
 					if (clickAbility != null && !TimeStopRestrictions.blocksAbility(mc.player, clickAbility.curActiveAbility.ability)) {
 						ambiguousKeyPress.onClick = AmbiguousKeyPress.atPress(
-								ClientPowerCache.getPower(clickAbility.baseAbility.abilityId.powerClass()), clickAbility.curActiveAbility,
+								ClientPowerCache.getPower(clickAbility.baseAbility.abilityId), clickAbility.curActiveAbility,
 								new DeferredPress(InputEventType.PRESS_CLICK, key, clickAbility));
 					}
 				}
@@ -1328,7 +1326,7 @@ public class InputHandler {
 
 		@Override
 		public void handleInput(float timeTook) {
-			AvailableAbilities abilities = ClientPowerCache.getAvailableAbilities(base.abilityId.powerClass());
+			AvailableAbilities abilities = ClientPowerCache.getAvailableAbilities(base.abilityId);
 			AbilityConditionCheck choice = abilities.getContextVariationContainer(base);
 			// meant for the item under the mouse, which has left it since
 			if (onlyInContainer && choice != null && choice.ability != active) return;
@@ -1755,7 +1753,7 @@ public class InputHandler {
 
 	private List<AbilityControlsEntry> getDirectHamonBreathHoldInput(ClientKey key, KeyModifier keyModifier) {
 		if (isHamonBreathInput(key, keyModifier) && canUseDirectHamonBreathInput()) {
-			return Collections.singletonList(new AbilityControlsEntry(PowerClass.PLAYER_POWER, "hamon_breath"));
+			return Collections.singletonList(new AbilityControlsEntry(PowerClass.PLAYER_POWER, ModPlayerPowers.HAMON.get().getId(), "hamon_breath"));
 		}
 		return Collections.emptyList();
 	}
@@ -2185,11 +2183,12 @@ public class InputHandler {
 		}
 		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
 		PlayerPower playerPower = ClientPowerCache.getPower(PowerClass.PLAYER_POWER);
+		PlayerPower leapingPower = playerPower != null ? playerPower.leapingPower() : null;
 		LeapChoice.Pick pick = LeapChoice.pick(leapBar(),
-				standPower != null && standPower.canLeap(), playerPower != null && playerPower.canLeap());
+				standPower != null && standPower.canLeap(), leapingPower != null && leapingPower.canLeap());
 		float leapStrength = switch (pick) {
 			case STAND -> standPower.leapStrength();
-			case PLAYER_POWER -> playerPower.leapStrength();
+			case PLAYER_POWER -> leapingPower.leapStrength();
 			case NONE -> 0.0F;
 		};
 		if (leapStrength <= 0) {
@@ -2200,7 +2199,7 @@ public class InputHandler {
 		}
 		input.jumping = false;
 		if (pick == LeapChoice.Pick.PLAYER_POWER) {
-			playerPower.setLeapCooldown(playerPower.getLeapCooldownPeriod());
+			leapingPower.setLeapCooldown(leapingPower.getLeapCooldownPeriod());
 		}
 		PacketDistributor.sendToServer(ClNoParamsPacket.of(
 				pick == LeapChoice.Pick.STAND ? PacketType.STAND_LEAP : PacketType.PLAYER_POWER_LEAP));

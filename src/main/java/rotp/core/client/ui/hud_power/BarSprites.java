@@ -39,6 +39,10 @@ public final class BarSprites {
 	public static final int SLIM_LEFT = 2;
 	public static final int SLIM_PAST_END = 8;
 	public static final int SLIM_ROWS = 8;
+	/** A small bar's round emblem, 11 x 11: so far left of the shaft and above it. */
+	public static final int SMALL_LEFT = 8;
+	public static final int SMALL_RISE = 3;
+	public static final int SMALL_ROWS = 11;
 
 	/** One picture: {@code path} under the GUI sprites, and its size. */
 	public static final class Sprite {
@@ -111,7 +115,9 @@ public final class BarSprites {
 		WIDE(182, 5, false, "", true, true), NARROW(118, 5, false, "short", true, true),
 		SLIM_WIDE(182, 4, true, "", false, false), SLIM_NARROW(68, 4, true, "short", false, false),
 		/** The bars on two powers' pages, as long at every screen width: Hamon's introduction, the vampire's numbers. */
-		HAMON_PAGE(156, 5, false, "156", false, true), VAMPIRE_PAGE(164, 5, false, "164", false, false);
+		HAMON_PAGE(156, 5, false, "156", false, true), VAMPIRE_PAGE(164, 5, false, "164", false, false),
+		/** The small bar of a held power while another one is chosen, as long at every screen width ({@link HeldEnergyRow}). */
+		SMALL(42, 4, true, "small", false, false);
 
 		/** From end wall to end wall. */
 		public final int length;
@@ -216,7 +222,7 @@ public final class BarSprites {
 			this.endY = end[0];
 			String name = name().toLowerCase(Locale.ROOT);
 			for (Shaft shaft : Shaft.values()) {
-				if (!painted && (shaft == shaft(true) || shaft == shaft(false) || shaft == page)) {
+				if (!painted && (shaft == shaft(true) || shaft == shaft(false) || shaft == page || shaft == Shaft.SMALL)) {
 					fills.put(shaft, Sprite.of(shaft.inner(), shaft.rows, "fill", name, shaft.suffix));
 				}
 			}

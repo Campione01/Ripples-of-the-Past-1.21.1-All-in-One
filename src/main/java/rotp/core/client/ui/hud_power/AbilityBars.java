@@ -87,6 +87,27 @@ public final class AbilityBars {
 		}
 	}
 
+	/**
+	 * The small bar of a held power while another one is chosen: its shaft's corner at (x, y), {@code share} (0 to 1) of it
+	 * filled, the power told by the round {@code emblem}; without the end piece and the notch at one half.
+	 */
+	static void renderSmall(PoseStack pose, float x, float y, Kind kind, Sprite emblem, float share) {
+		Shaft shaft = Shaft.SMALL;
+		float left = x + BarSprites.RIM;
+		float top = y + BarSprites.RIM;
+		int end = shaft.columns(share);
+		draw(pose, shaft.trough, left, top);
+		if (end > 0) {
+			part(pose, kind.fill(shaft), 0, 0, left, top, end, shaft.rows);
+			if (end < shaft.inner()) {
+				part(pose, BarSprites.SHADOW, 0, 0, left + end, top, 1, shaft.rows);
+				part(pose, kind.edge, shaft.cell(end - 1), 0, left + end - 1, top, 1, kind.edge.height());
+			}
+		}
+		rim(pose, x, y, shaft, kind, Metal.NORMAL, shaft.length);
+		draw(pose, emblem, x - BarSprites.SMALL_LEFT, y - BarSprites.SMALL_RISE);
+	}
+
 	/** What lies in the trough, whose corner is (x, y): the fill up to column {@code end}, and the reserve past it. */
 	private static void fill(PoseStack pose, float x, float y, Shaft shaft, BarLook look, int end) {
 		Kind kind = look.kind;

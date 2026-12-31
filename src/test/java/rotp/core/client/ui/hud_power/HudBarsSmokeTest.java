@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -96,6 +97,7 @@ public final class HudBarsSmokeTest {
 		verifyLengths();
 		verifyHooksAndTints();
 		verifyBothLooksDrawn();
+		verifyHeldEnergies();
 		verifyPageBars();
 		verifyLayout();
 		verifyClassicLayout();
@@ -706,7 +708,7 @@ public final class HudBarsSmokeTest {
 						&& hud.contains("BarReadout.alpha(BarReadout.visibility(),true,motion.stillTicks())"),
 				"the bars have their numbers, shown as the player chose: the stamina's until it is full, an energy's while it changes");
 		require(count(hud, "extendsEnergyBar{") == 4 && count(hud, "renderPreviewNumber(guiGraphics);") == 4 && count(hud, "renderNumber(guiGraphics,locked);") == 2
-						&& count(hud, "renderNumber(guiGraphics,false);") == 2 && hud.contains("staminaBar.tickMotion();energyBar().tickMotion();"),
+						&& count(hud, "renderNumber(guiGraphics,false);") == 2 && hud.contains("staminaBar.tickMotion();energyBar().tickMotion();heldEnergies.tickMotion();"),
 				"each of the four energy bars has one");
 		require(hud.contains("privatestaticbooleanhasNumber(){return!UiLook.classic()&&BarReadout.visibility()!=BarReadout.Visibility.OFF;}"),
 				"the classic look has no number: its column starts 10 px after the bar, so no room is kept for one");
@@ -717,7 +719,9 @@ public final class HudBarsSmokeTest {
 		require(hud.contains(".compact(frame->isElementShown(staminaMiniBar)&&!isElementShown(staminaBar)?null:staminaBar.compactBox())")
 						&& hud.contains("returnhasNumber()?CoreHudLayout.bar(getX(),getY(),screenWidth()).union(numberBox(true)):null;")
 						&& hud.contains("returnnumberBox(HudLayout.compacted(CoreHudLayout.STAMINA));")
-						&& hud.contains(".compact(frame->energyBar().compactBox())") && hud.contains("returnnumberBox(HudLayout.compacted(CoreHudLayout.POWER_ENERGY));")
+						&& hud.contains(".box(frame->energyBox(false)).compact(frame->Stamina.hasNumber()?energyBox(true):null)")
+						&& hud.contains("HudBoxbar=numberUnder?chosen.compactBox():chosen.barBox();if(!isElementShown(heldEnergies)){returnbar;}")
+						&& hud.contains("returnnumberBox(HudLayout.compacted(CoreHudLayout.POWER_ENERGY));")
 						&& count(hud, "HudBoxnumber=drawnNumberBox();BarReadout.render(guiGraphics,Minecraft.getInstance().font,number.x(),"
 								+ "number.y(),") == 4,
 				"the number is drawn, live and in the preview, where the layout keeps its room: beside the bar or under it");
@@ -775,6 +779,54 @@ public final class HudBarsSmokeTest {
 		require(controls.contains("CoreHudLayout.skillBarReserved(occupiedBox().h(),UiLook.classic())")
 						&& controls.contains("PowerHudControlsElement.SLOT_HEIGHT+2,UiLook.classic());"),
 				"the skill bar packs from the chosen look's place");
+	}
+
+	/**
+	 * The small bars of the powers held beside the chosen one (sheet 133): shown while not at rest or just changed, in one row
+	 * 15 under the energy bar and 58 apart, clear of that bar, of its number under it and of each other in either look; and
+	 * placed with that bar by one box, as they are one element of the layout.
+	 */
+	private static void verifyHeldEnergies() {
+		require(HeldEnergyRow.shows(false, 1000) && HeldEnergyRow.shows(true, 0) && HeldEnergyRow.shows(true, BarReadout.HOLD_TICKS - 1)
+						&& !HeldEnergyRow.shows(true, BarReadout.HOLD_TICKS),
+				"a small bar shows while its power is not at rest, or has changed in the last " + BarReadout.HOLD_TICKS + " ticks");
+		int[] first = CoreHudLayout.heldEnergyAt(0, 16, false, false);
+		int[] third = CoreHudLayout.heldEnergyAt(2, 16, false, false);
+		require(first[0] == 89 && first[1] == 31 && third[0] == 89 + 2 * 58 && third[1] == 31,
+				"the small bars lie in one row where the sheet has them: " + Arrays.toString(first) + ", " + Arrays.toString(third));
+		for (boolean classic : new boolean[] {false, true}) {
+			for (CoreHudLayout.Energy above : CoreHudLayout.Energy.values()) {
+				for (boolean under : classic ? new boolean[] {false} : new boolean[] {false, true}) {
+					List<HudBox> before = new ArrayList<>(List.of(CoreHudLayout.bar(CoreHudLayout.BAR_X, 16, classic, above.ink(), 640)));
+					if (under) {
+						before.add(CoreHudLayout.staminaReadoutUnder(CoreHudLayout.BAR_X, 16, 54, 640));
+					}
+					for (int i = 0; i < 6; i++) {
+						HudBox small = CoreHudLayout.heldEnergy(CoreHudLayout.heldEnergyAt(i, 16, under, classic), classic, CoreHudLayout.INK_PILLARMAN);
+						for (HudBox other : before) {
+							require(!small.overlaps(other), "small bar " + i + " is clear of what stands before it, classic " + classic
+									+ ", number under " + under + ": " + small + " and " + other);
+						}
+						before.add(small);
+					}
+				}
+			}
+		}
+		for (BarSprites.Kind kind : BarSprites.Kind.values()) {
+			require((kind.fill(BarSprites.Shaft.SMALL) != null) == (kind != BarSprites.Kind.STAMINA), kind + " has a small fill");
+		}
+		String hud = compact(source("client/ui/hud_power/PowerHud.java"));
+		String row = compact(source("client/ui/hud_power/HeldEnergyRow.java"));
+		require(count(hud, "publicHudBoxoccupiedBox(){returnhud.energyBox(false);}") == 1
+						&& row.contains("publicHudBoxoccupiedBox(){returnhud.energyBox(false);}")
+						&& hud.contains("returnisElementShown(chosen)?bar.union(small):small;"),
+				"the energy bar and the small bars are placed by the box of the two together");
+		require(hud.contains("return!hud.forContainerMenu.isTrue()&&hud.isChosen(this)&&hasSomethingToShow();")
+						&& count(hud, "addHeldEnergy(") == 5 && hud.contains("heldEnergies.tickMotion();"),
+				"a big energy bar is the chosen power's alone, and each of the four has its small one");
+		require(hud.contains("protectedbooleanatRest(){returnenergy()>=maxEnergy();}")
+						&& hud.contains("if(hamon==null||hamon.getForm().breathesByItself()){returnsuper.atRest();}returnhamon.getEnergy()<=0.0F&&isBreathWhole(hamon);"),
+				"a power is at rest when it is full; Hamon that has to be breathed when its energy has run out and the breath is whole");
 	}
 
 	/**

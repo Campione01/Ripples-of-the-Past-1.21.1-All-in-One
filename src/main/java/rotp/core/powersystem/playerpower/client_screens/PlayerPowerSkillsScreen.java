@@ -132,12 +132,12 @@ public class PlayerPowerSkillsScreen extends PlaceholderScreen {
 		int y = getWindowY(this);
 
 		Player player = Minecraft.getInstance().player;
-		PlayerPower playerPower = player != null ? PlayerPower.get(player) : null;
+		PlayerPower held = player != null ? PlayerPower.get(player) : null;
 		PlayerPowerType<?> powerType = powerTypeSupplier.get();
-		PlayerPowerData data = playerPower != null && powerType != null && playerPower.getPowerType() == powerType
-				? (PlayerPowerData) playerPower.getCurTypeData() : null;
+		PlayerPower playerPower = held != null ? held.heldPower(powerType) : null;
+		PlayerPowerData data = playerPower != null ? (PlayerPowerData) playerPower.getCurTypeData() : null;
 		PaperKit.text(gui, font, Component.translatable("jojo_ripples.player_power.skills.title",
-				powerType != null ? powerType.getName(playerPower) : Component.empty()), x + 14, y + 16, PaperKit.INK);
+				powerType != null ? powerType.getName(held) : Component.empty()), x + 14, y + 16, PaperKit.INK);
 
 		if (data == null || playerPower == null) {
 			setButtonsVisible(false);
