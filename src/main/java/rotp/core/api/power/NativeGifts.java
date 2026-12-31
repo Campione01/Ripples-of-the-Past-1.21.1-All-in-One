@@ -60,6 +60,17 @@ public final class NativeGifts {
 		return true;
 	}
 
+	/**
+	 * Lets a being be without this gift for some of its ticks, whoever gives it: a blow that breaks a protection until it
+	 * closes again. 1 is until the being's next tick. A potion of the same is not touched. Server; does nothing on a client.
+	 */
+	public static void withhold(LivingEntity user, NativeGift gift, int ticks) {
+		if (!user.level().isClientSide() && level(user, gift) > 0) {
+			user.getData(ModDataAttachmentTypes.NATIVE_GIFTS.get()).withhold(gift, ticks);
+			refresh(user);
+		}
+	}
+
 	/** The level at which the being has this gift at this moment, 1 being an effect's level I; 0 for not at all. Server. */
 	public static int level(LivingEntity user, NativeGift gift) {
 		if (gift == NativeGift.NIGHT_VISION && !isNightVisionOn(user)) {
@@ -67,6 +78,9 @@ public final class NativeGifts {
 		}
 		PlayerPower power = PlayerPower.get(user);
 		NativeGiftState state = existing(user);
+		if (state != null && state.isWithheld(gift)) {
+			return 0;
+		}
 		return Math.max(power != null ? power.nativeGiftLevel(gift) : 0, state != null ? state.lentLevel(gift) : 0);
 	}
 
@@ -172,7 +186,7 @@ public final class NativeGifts {
 			return;
 		}
 		if (state != null) {
-			state.tickLoans();
+			state.tick();
 		}
 		refresh(user);
 		state = existing(user);

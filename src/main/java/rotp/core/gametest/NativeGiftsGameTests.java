@@ -211,6 +211,11 @@ public final class NativeGiftsGameTests {
 			same(helper, "a blow of 10 in stone form with Resistance V", lost(user, blow), 0.0D);
 			user.removeEffect(MobEffects.DAMAGE_RESISTANCE);
 
+			NativeGifts.withhold(user, NativeGift.RESISTANCE, 1);
+			helper.assertTrue(lost(user, blow) == bare, "a protection that is withheld still holds a blow");
+			user.baseTick();
+			same(helper, "a blow of 10 once the stone has closed again", lost(user, blow), 2.0D);
+
 			pillarMan.setStoneFormEnabled(false);
 			power.tick();
 			helper.assertTrue(lost(user, blow) == bare && lost(user, user.damageSources().onFire()) > 0.0F,
