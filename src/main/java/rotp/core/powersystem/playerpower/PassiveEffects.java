@@ -64,6 +64,25 @@ public final class PassiveEffects {
 		return true;
 	}
 
+	/**
+	 * What of an active effect others than the powers have given: for whoever takes an effect away to keep it or to hand
+	 * it on. What a power gives is nobody else's. Server.
+	 *
+	 * @return a copy of their layers, or null when the whole effect is the powers' own
+	 */
+	@Nullable
+	public static MobEffectInstance ofOthers(MobEffectInstance instance) {
+		return layered(instance, instance.getEffect(), -1);
+	}
+
+	/**
+	 * To be called after an effect somebody carried before has been put back on them from a copy: a power's own among it
+	 * may be of a power that is gone by now, or of another level. Puts it right; does nothing where all is right. Server.
+	 */
+	public static void settle(LivingEntity user, Holder<MobEffect> effect) {
+		setOwn(user, effect, highestLevel(user, effect));
+	}
+
 	private static int highestLevel(LivingEntity user, Holder<MobEffect> effect) {
 		PlayerPower power = PlayerPower.get(user);
 		int highest = -1;
