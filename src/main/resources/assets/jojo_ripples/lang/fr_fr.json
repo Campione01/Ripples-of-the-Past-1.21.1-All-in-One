@@ -2276,6 +2276,7 @@
   "jojo.config.excludeDiscStands": "Ignorer les Stands sur Disque",
   "jojo.config.discRecords": "Disques de Stand dans ce monde",
   "jojo.config.discRecords.tooltip": "Décochez un Disque pour supprimer son registre.",
+  "jojo.config.appearedStands": "Stands sauvages déjà apparus",
   "jojo.config.hamonTempleSpawn": "Apparition des Temples de l'Onde",
   "jojo.config.hamonTempleSpawn.tooltip": "Si les Temples de l'Onde apparaissent dans les tronçons nouvellement chargés.",
   "jojo.config.hamonTempleSpacingChunks": "Espacement des Temples de l'Onde (tronçons)",

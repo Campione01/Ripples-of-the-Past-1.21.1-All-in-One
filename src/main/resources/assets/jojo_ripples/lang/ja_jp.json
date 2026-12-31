@@ -2697,6 +2697,7 @@
   "jojo.config.excludeDiscStands": "DISC内のスタンドを除外",
   "jojo.config.discRecords": "このワールドのスタンドのDISC",
   "jojo.config.discRecords.tooltip": "チェックを外すと、そのDISCの記録を削除する。",
+  "jojo.config.appearedStands": "出現済みの野生スタンド",
   "jojo.config.skipStandProgression": "スタンドの進行をスキップする",
   "jojo.config.skipStandProgression.tooltip": "サバイバルでスタンドを獲得した後にすべての能力がロック解除されるかどうか",
   "jojo.config.resolveLvlPoints": "覚悟レベルポイント",

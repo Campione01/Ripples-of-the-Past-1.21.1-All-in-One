@@ -2697,6 +2697,7 @@
   "jojo.config.excludeDiscStands": "Пропускать Стенды на дисках",
   "jojo.config.discRecords": "Диски со Стендами в этом мире",
   "jojo.config.discRecords.tooltip": "Снимите флажок с диска, чтобы удалить его запись.",
+  "jojo.config.appearedStands": "Уже появлявшиеся дикие Стенды",
   "jojo.config.skipStandProgression": "Пропустить развитие Стенда",
   "jojo.config.skipStandProgression.tooltip": "Открываются ли все способности после получения Стенда в Выживании.",
   "jojo.config.resolveLvlPoints": "Очки уровней Решимости",

@@ -22,6 +22,7 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import rotp.core.api.world.DimensionNames;
 import rotp.core.core.JojoMod;
 import rotp.core.core.JojoRegistries;
+import rotp.core.powersystem.standpower.datapack.DataDrivenStandsLoader;
 
 /**
  * The items a list setting may hold, offered by the server: the settings screen shows such a list as one tick box per
@@ -224,6 +225,17 @@ public final class ConfigChoices {
 	 */
 	public static Source stands() {
 		return server -> standChoices(JojoRegistries.DEFAULT_STANDS_REG.keySet());
+	}
+
+	/** {@link #stands} and, after them, those the server's data packs add, by their ids where no language names them. */
+	public static Source allStands() {
+		return server -> {
+			List<Choice> choices = new ArrayList<>(stands().choices(server));
+			DataDrivenStandsLoader.serverDatapackStandIds().filter(id -> !JojoRegistries.DEFAULT_STANDS_REG.containsKey(id)).sorted()
+					.forEach(id -> choices.add(new Choice(id.toString(), id.toString(), Util.makeDescriptionId("stand", id),
+							IconKind.STAND, null)));
+			return choices;
+		};
 	}
 
 	static List<Choice> standChoices(Iterable<ResourceLocation> stands) {

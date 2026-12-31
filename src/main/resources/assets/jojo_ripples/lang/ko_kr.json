@@ -2276,6 +2276,7 @@
   "jojo.config.excludeDiscStands": "디스크에 저장된 스탠드 제외",
   "jojo.config.discRecords": "이 월드의 스탠드 디스크",
   "jojo.config.discRecords.tooltip": "체크를 해제하면 기록을 삭제합니다.",
+  "jojo.config.appearedStands": "이미 나타난 야생 스탠드",
   "jojo.config.hamonTempleSpawn": "파문 사원 생성",
   "jojo.config.hamonTempleSpawn.tooltip": "새로 불러온 청크에 파문 사원이 생성될지 여부입니다.",
   "jojo.config.hamonTempleSpacingChunks": "파문 사원 간격 (청크)",

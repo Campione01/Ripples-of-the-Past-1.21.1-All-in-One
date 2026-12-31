@@ -2276,6 +2276,7 @@
   "jojo.config.excludeDiscStands": "Skip Stands on discs",
   "jojo.config.discRecords": "Stand discs in this world",
   "jojo.config.discRecords.tooltip": "Untick a disc to remove its record.",
+  "jojo.config.appearedStands": "Natural Stands That Have Appeared",
   "jojo.config.hamonTempleSpawn": "Hamon Temple spawn",
   "jojo.config.hamonTempleSpawn.tooltip": "Whether or not Hamon Temples spawn in newly loaded chunks.",
   "jojo.config.hamonTempleSpacingChunks": "Hamon Temple spacing (chunks)",
