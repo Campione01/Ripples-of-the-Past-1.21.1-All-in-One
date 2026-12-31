@@ -18,6 +18,9 @@
     "announce_to_chat": true,
     "hidden": false
   },
+  "rewards": {
+    "experience": 100
+  },
   "criteria": {
     "resolve_effect": {
       "trigger": "minecraft:effects_changed",

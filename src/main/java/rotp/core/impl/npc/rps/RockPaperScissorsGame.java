@@ -85,6 +85,7 @@ public class RockPaperScissorsGame {
     private int round = 1;
     private int playerWins = 0;
     private int opponentWins = 0;
+    private boolean boyIIManTookStand;
     private final List<Pick> playerPreviousPicks = new ArrayList<>();
     private final List<Pick> opponentPreviousPicks = new ArrayList<>();
 
@@ -195,6 +196,11 @@ public class RockPaperScissorsGame {
 
     public boolean opponentWonMatch() {
         return opponentWins >= WINS_NEEDED;
+    }
+
+    /** Whether the kid's Boy II Man took the loser's whole Stand. Not saved: that round ends the match. */
+    public boolean boyIIManTookStand() {
+        return boyIIManTookStand;
     }
 
     public void submitPlayer(Pick pick) {
@@ -324,6 +330,7 @@ public class RockPaperScissorsGame {
                         StandUniqueness.reserve(loser, wholeStand.getStandId(), BoyIIManStandPartTakenEffect.CUSTODY_KEY);
                     }
                     winnerStand.userStandEffects.addEffect(new BoyIIManStandPartTakenEffect(wholeStand).withTarget(roundLoser));
+                    boyIIManTookStand = true;
                 }
             }
         }
