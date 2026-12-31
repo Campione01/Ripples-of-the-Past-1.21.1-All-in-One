@@ -1,11 +1,13 @@
 package rotp.core.powersystem.standpower.entity;
 
 import java.util.Set;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
 import rotp.core.powersystem.Power;
 import rotp.core.powersystem.ability.Ability;
+import rotp.core.powersystem.ability.condition.AvailableAbilities.AbilityConditionCheck;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.type.NoSummonStandType;
@@ -21,9 +23,10 @@ import net.minecraft.world.entity.LivingEntity;
  * that need no Stand are never refused for that, so they do not come here. No mouse button does: with the Stand away the
  * clicks are the player's own.
  * <p>
- * The body is made for the question alone. Refused with it as well, it goes unseen, as one an auto-summon made for a press
- * that was refused; arms that the arms' mode has out become the whole Stand, and arms again. A Stand without a body
- * comes out and stays, whatever it answers. Server side but for {@link #isRefusedForIt}.
+ * The question is put with a body nobody hears of ({@link #ask}). Only when it is allowed then does the Stand come, by its
+ * type's own summon; a skill that does not begin even so takes it back, as one an auto-summon made for a refused press. Arms
+ * that the arms' mode has out become the whole Stand. A Stand without a body cannot be asked that way: it comes out and
+ * stays, whatever it answers. Server side but for {@link #isRefusedForIt} and {@link #isDrawnUsable}.
  */
 public final class StandCalledByPress implements AutoCloseable {
 	private final LivingEntity user;
@@ -70,7 +73,24 @@ public final class StandCalledByPress implements AutoCloseable {
 	}
 
 	/**
-	 * Has the Stand there for the skill to be asked again; the power's moves are worked out anew.
+	 * What the skill answers with the whole Stand there.
+	 *
+	 * @param question works out the skill of the press from the power's moves; null counts as refused
+	 */
+	public static ConditionCheck ask(LivingEntity user, StandPower power, Supplier<AbilityConditionCheck> question) {
+		if (!(power.getPowerType() instanceof EntityStandType type)) {
+			return ConditionCheck.POSITIVE;
+		}
+		StandEntity body = type.bodyToAsk(user);
+		return power.askAsIfOut(body, () -> {
+			StandEntityAbility.takeUsersPressAim(user, body);
+			AbilityConditionCheck answer = question.get();
+			return answer != null ? answer.conditionCheck : ConditionCheck.NEGATIVE;
+		});
+	}
+
+	/**
+	 * Calls the Stand for the skill that is allowed with it; the power's moves are worked out anew.
 	 *
 	 * @return null when it cannot come
 	 */

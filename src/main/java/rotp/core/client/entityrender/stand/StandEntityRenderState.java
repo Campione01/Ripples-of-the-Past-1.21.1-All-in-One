@@ -54,6 +54,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	private float alphaBeforeViewFade = 1.0F;
 	/** How far the arms of the arms' mode are out ({@link StandEntity#getArmsExtent}), 1 otherwise. */
 	float armsExtent = 1.0F;
+	/** Where the arms of the arms' mode have their joints, null for in the body. */
+	@Nullable ArmsModePlace armsPlace;
 	public boolean doScalingFromStandSkin;
 	public boolean silverChariotArmorVisible = true;
 	public boolean silverChariotRapierVisible = true;

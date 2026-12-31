@@ -11,6 +11,7 @@ import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.TransitionContext;
 import rotp.core.client.firstperson.FirstPersonRender.HandVisibility;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.stands.silverchariot.SilverChariotState;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModSpecialActions;
 import rotp.core.network.c2s.ClAbilityInputPacket;
@@ -38,12 +39,14 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
+import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -141,6 +144,15 @@ public final class ArmsModeGameTests {
 					&& (!both || stand.showArm(InteractionHand.OFF_HAND)), move + " did not come by the arms alone");
 		}
 
+		/** As a client draws them: where they strike from their first moment on, not on the way there from the body's place. */
+		void assertComeWithoutGlide(String move) {
+			StandEntity stand = stand();
+			Vec3 drawn = stand.offsetFromUser.getAbsoluteOffset(user, true);
+			Vec3 place = stand.offsetFromUser.getAbsoluteOffset(user, false);
+			helper.assertTrue(stand.tickCount == 0 && drawn.distanceTo(place) < 1.0E-4,
+					"The arm of " + move + " starts at " + drawn + " and glides to " + place);
+		}
+
 		void assertGoneAsAsked(String move) {
 			helper.assertTrue(stand() == null, "The arms of " + move + " have not gone");
 			helper.assertTrue(!bodySeen, move + " in the arms' mode showed the Stand's body");
@@ -155,6 +167,7 @@ public final class ArmsModeGameTests {
 		scene.press(LEFT, "punch", InputEventType.PRESS_CLICK, true);
 		scene.release(LEFT);
 		scene.assertArmsOut("punch", false);
+		scene.assertComeWithoutGlide("a punch");
 		helper.assertTrue(!scene.stand().showArm(InteractionHand.OFF_HAND), "The first punch brought both arms out");
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
 				.thenExecute(() -> scene.assertGoneAsAsked("a punch")).thenSucceed();
@@ -340,6 +353,31 @@ public final class ArmsModeGameTests {
 		helper.succeed();
 	}
 
+	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void aTraderAMountOrAPetKeepsTheRightClick(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 456);
+		List<String> wrong = new ArrayList<>();
+		for (EntityType<?> type : List.of(EntityType.VILLAGER, EntityType.WANDERING_TRADER, EntityType.HORSE, EntityType.BOAT,
+				EntityType.MINECART, EntityType.CHEST_MINECART, EntityType.ARMOR_STAND, EntityType.ITEM_FRAME)) {
+			if (!UsableInHand.answersAHand(scene.user, type.create(helper.getLevel()))) {
+				wrong.add(type + ": the arms'");
+			}
+		}
+		for (EntityType<?> type : List.of(EntityType.ZOMBIE, EntityType.COW, EntityType.PIG, EntityType.WOLF, EntityType.IRON_GOLEM,
+				EntityType.ITEM)) {
+			if (UsableInHand.answersAHand(scene.user, type.create(helper.getLevel()))) {
+				wrong.add(type + ": its own");
+			}
+		}
+		Wolf pet = EntityType.WOLF.create(helper.getLevel());
+		pet.setOwnerUUID(scene.user.getUUID());
+		if (!UsableInHand.answersAHand(scene.user, pet)) {
+			wrong.add("the user's own wolf: the arms'");
+		}
+		helper.assertTrue(wrong.isEmpty(), "The right click went the wrong way:\n  " + String.join("\n  ", wrong));
+		helper.succeed();
+	}
+
 	/** Silver Chariot sheds its armour as a whole: with its arm alone out it refuses, and the press calls the rest of it. */
 	@GameTest(template = "empty", timeoutTicks = 60)
 	public static void aSkillOfTheBodyCallsItToTheArmsInOnePress(GameTestHelper helper) {
@@ -378,6 +416,19 @@ public final class ArmsModeGameTests {
 		scene.release(RIGHT);
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
 				.thenExecute(() -> helper.assertTrue(!scene.bodySeen, "The body was seen")).thenSucceed();
+	}
+
+	/** Asking is no summon: that would give Silver Chariot its lost armour back, and tell the user's client of a Stand. */
+	@GameTest(template = "empty", timeoutTicks = 20)
+	public static void askingASkillLeavesNoTrace(GameTestHelper helper) {
+		Scene scene = new Scene(helper, 457, "silver_chariot");
+		scene.power.setResolveLevel(scene.power.getMaxResolveLevel());
+		SilverChariotState armour = SilverChariotState.get(scene.user);
+		armour.setHasArmor(false);
+		scene.press(BAR, "take_off_armor", InputEventType.PRESS_CLICK, false);
+		helper.assertTrue(!armour.hasArmor() && scene.stand() == null && !scene.power.isSummoned(),
+				"A refused skill left something of its question behind");
+		helper.succeed();
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 20)
@@ -541,6 +592,7 @@ public final class ArmsModeGameTests {
 		StandEntity stand = scene.stand();
 		helper.assertTrue(stand != null && stand.isArmsOnlyMode() && !stand.isArmsOfMode()
 				&& !HandVisibility.hidesHandsForStandArms(scene.user, stand), "Setup: the arm did not come as a skill's");
+		scene.assertComeWithoutGlide("a skill");
 		helper.startSequence().thenWaitUntil(() -> helper.assertTrue(scene.stand() == null, "The arm is still out"))
 				.thenExecute(() -> helper.assertTrue(scene.restTicks == 0 && Math.abs(scene.backTicks - 7) <= 1,
 						"A skill's arm rested " + scene.restTicks + " ticks and went back in " + scene.backTicks + ", not at once in 7"))

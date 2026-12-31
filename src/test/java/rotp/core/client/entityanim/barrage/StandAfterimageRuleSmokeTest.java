@@ -31,12 +31,15 @@ import rotp.core.client.entityanim.molang.KeyframesMolangEngine;
 import rotp.core.client.entityrender.NamedModelParts;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel;
 import rotp.core.client.entityrender.parsemodel.ParseModEntityModel.ModelFormat;
+import rotp.core.client.entityrender.stand.ArmsModePlace;
 import rotp.core.client.entityrender.stand.StandEntityModel;
 import rotp.core.client.entityrender.stand.StandEntityRenderState;
 import rotp.core.compat.v1_21_4.missingmethods.Model_1_21_2plus;
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.config.client.BarrageAfterimageStyle;
 import rotp.core.config.client.ClientModSettings;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.standpower.entity.StandOffsetFromUser;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.model.geom.ModelPart;
@@ -47,6 +50,7 @@ import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.model.geom.builders.PartDefinition;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.loading.LoadingModList;
 
 /**
@@ -135,6 +139,7 @@ public final class StandAfterimageRuleSmokeTest {
 		verifyWiring();
 		verifyClassicStyleKeepsTheClipsArm();
 		verifySkinTable(args.length > 0 ? Path.of(args[0]) : null);
+		verifyArmsModePlace(args.length > 0 ? Path.of(args[0]) : null);
 		System.out.println("Stand afterimage rule checks passed; the picture itself is for the in-game pass");
 	}
 
@@ -512,6 +517,128 @@ public final class StandAfterimageRuleSmokeTest {
 		@Override public AfterimageArm afterimageArm(HumanoidArm side) {
 			return AfterimageArm.of(root, armOf(root, side), null);
 		}
+	}
+
+	// ---- the arms' mode: out of the user's shoulders, whatever Stand and whatever its clip does with the trunk
+
+	private static final float USERS_EYE = 1.62F;
+	private static final Vec3 ARMS_ALONE = new Vec3(0, 0, StandOffsetFromUser.ARMS_FORWARD_BLOCKS);
+	/** The camera's near plane cuts open what is nearer than its corners: 0.05 straight ahead, 0.083 there at FOV 70 on a 16:10 screen. */
+	private static final float CLEAR_OF_THE_EYE = 0.1F;
+
+	private static void verifyArmsModePlace(Path addons) throws IOException {
+		JsonObject generic = readJson(CORE_ASSETS.resolve(CORE_NS).resolve("animations/stand_default.animation.json"))
+				.getAsJsonObject("animations");
+		List<String> errors = new ArrayList<>();
+		for (Row row : SKINS) {
+			if (row.module == null || addons != null && Files.isDirectory(addons.resolve(row.module))) {
+				RigAndClip rig = load(row, addons, generic);
+				verifyArmsModePlace(row.skin + " " + row.clip, rig.root, rig.clip, sizeOf(row, addons), errors);
+			}
+		}
+		for (String clip : new String[] { "punch", "punch2", "armsOnly_punch", "armsOnly_punch2", "heavy_punch", "block" }) {
+			for (String stand : new String[] { "star_platinum", "the_world", "gold_experience" }) {
+				Row row = new Row(null, CORE_NS + ":" + stand, CORE_NS + ":" + stand, clip, null);
+				RigAndClip rig = load(row, null, generic);
+				verifyArmsModePlace(stand + " " + clip, rig.root, rig.clip, sizeOf(row, null), errors);
+			}
+		}
+		check(errors.isEmpty(), "Arms out of place: " + errors.size() + "\n" + String.join("\n", errors));
+
+		// without the place a drawn-back heavy blow sits in the camera
+		Row heavy = new Row(null, CORE_NS + ":star_platinum", CORE_NS + ":star_platinum", "heavy_punch", null);
+		RigAndClip rig = load(heavy, null, generic);
+		float nearest = Float.MAX_VALUE;
+		for (HumanoidArm side : HumanoidArm.values()) {
+			AfterimageArm arm = AfterimageArm.of(rig.root, armOf(rig.root, side), null);
+			for (float t = 0; t <= rig.clip.lengthInSeconds; t += 0.05F) {
+				arm.pose(rig.clip, AnimMolangVariables.set(0, 0, 0), t);
+				nearest = Math.min(nearest, nearestToTheEye(arm, sizeOf(heavy, null)));
+			}
+		}
+		check(nearest < CLEAR_OF_THE_EYE, "Star Platinum's heavy blow already keeps off the eye in its body's place: " + nearest);
+	}
+
+	/** Across and in height, as StandSkin reads it from the skin's file. */
+	private static float[] sizeOf(Row row, Path addons) throws IOException {
+		Path assets = row.module == null ? CORE_ASSETS : addons.resolve(row.module).resolve("src/main/resources/assets");
+		String[] skin = row.skin.split(":");
+		Path file = assets.resolve(skin[0]).resolve("stand_skins").resolve(skin[1]).resolve("skin.json");
+		JsonObject json = Files.isRegularFile(file) ? readJson(file) : new JsonObject();
+		if (!json.has("scale") || !json.get("scale").isJsonArray()) {
+			return new float[] { 1, 1 };
+		}
+		return new float[] {
+				ClientUtil.PLAYER_RENDER_SCALE * json.getAsJsonArray("scale").get(0).getAsFloat() / ClientUtil.DEFAULT_STAND_WIDTH,
+				ClientUtil.PLAYER_RENDER_SCALE * json.getAsJsonArray("scale").get(1).getAsFloat() / ClientUtil.DEFAULT_STAND_HEIGHT };
+	}
+
+	private static void verifyArmsModePlace(String what, ModelPart root, RotpAnimDefinition clip, float[] size, List<String> errors) {
+		for (HumanoidArm side : HumanoidArm.values()) {
+			ModelPart part = armOf(root, side);
+			if (part == null) continue;
+			AfterimageArm arm = AfterimageArm.of(root, part, null);
+			for (float pitch : new float[] { 0, -50, 50 }) {
+				ArmsModePlace place = new ArmsModePlace(size[0], size[1], ARMS_ALONE, USERS_EYE, pitch);
+				for (float t = 0; t <= clip.lengthInSeconds; t += Math.max(0.05F, clip.lengthInSeconds / 20)) {
+					AnimMolangVariables look = AnimMolangVariables.set(pitch, 0, 0);
+					arm.setPlace(null);
+					arm.pose(clip, look, t);
+					Vector3f before = direction(arm);
+					arm.setPlace(place);
+					arm.pose(clip, look, t);
+					PoseStack pose = new PoseStack();
+					arm.enter(pose).translateAndRotate(pose);
+					Vector3f joint = pose.last().pose().transformPosition(new Vector3f());
+					float out = (side == HumanoidArm.LEFT ? joint.x : -joint.x) * size[0];
+					float height = (1.501F - joint.y) * size[1];
+					String at = what + " " + side + " t " + t + " pitch " + pitch;
+					if (out < ArmsModePlace.USER_SHOULDER_OUT - EPS || Math.abs(height - ArmsModePlace.USER_SHOULDER_HEIGHT) > EPS
+							|| Math.abs(joint.z) > EPS) {
+						errors.add(at + ": joint " + out + " out, " + height + " high, " + joint.z + " behind");
+						return;
+					}
+					// towards the crosshair: the clip's own direction, turned by no more than the shoulder lies beside the look
+					float turned = (float) Math.toDegrees(before.angle(direction(arm)));
+					if (turned > 12) {
+						errors.add(at + ": turned by " + turned + " degrees");
+						return;
+					}
+					float near = pitch == 0 ? nearestToTheEye(arm, size) : Float.MAX_VALUE;
+					if (near < CLEAR_OF_THE_EYE) {
+						errors.add(at + ": " + near + " blocks from the eye");
+						return;
+					}
+				}
+			}
+		}
+	}
+
+	private static Vector3f direction(AfterimageArm arm) {
+		PoseStack pose = new PoseStack();
+		arm.enter(pose).translateAndRotate(pose);
+		return pose.last().pose().transformDirection(new Vector3f(0, 1, 0)).normalize();
+	}
+
+	/** In blocks, over the corners, the edges' middles and the middles of the faces drawn. */
+	private static float nearestToTheEye(AfterimageArm arm, float[] size) {
+		Recorder drawn = new Recorder();
+		PoseStack pose = new PoseStack();
+		pose.scale(size[0], size[1], size[0]);
+		arm.enter(pose).render(pose, drawn, 0, 0);
+		Vector3f eye = new Vector3f(0, 1.501F * size[1] - USERS_EYE, (float) ARMS_ALONE.z);
+		float nearest = Float.MAX_VALUE;
+		for (int face = 0; face + 3 < drawn.vertices.size(); face += 4) {
+			Vector3f middle = new Vector3f();
+			for (int corner = 0; corner < 4; corner++) {
+				Vector3f a = drawn.vertices.get(face + corner);
+				Vector3f b = drawn.vertices.get(face + (corner + 1) % 4);
+				middle.add(a.x / 4, a.y / 4, a.z / 4);
+				nearest = Math.min(nearest, Math.min(a.distance(eye), new Vector3f(a).lerp(b, 0.5F).distance(eye)));
+			}
+			nearest = Math.min(nearest, middle.distance(eye));
+		}
+		return nearest;
 	}
 
 	private static RigAndClip load(Row row, Path addons, JsonObject generic) throws IOException {

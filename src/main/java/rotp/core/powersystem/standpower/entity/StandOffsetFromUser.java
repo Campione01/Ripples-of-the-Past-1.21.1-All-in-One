@@ -42,11 +42,13 @@ public class StandOffsetFromUser {
 	private Vec3 prevAbsoluteOffset;
 	private int changedTimestamp;
 	private boolean lerps = true;
+	/** How far before its user a Stand's arms alone stand (1.16 StandEntity.offsetDefaultArmsOnly). */
+	public static final double ARMS_FORWARD_BLOCKS = 0.15;
 
 	public static StandOffsetFromUser createDefault(StandEntity standEntity) {
 		// 1.16 StandEntity.offsetDefault: behind the user's right, turned by the view yaw (StandEntity.taskOffset)
 		StandOffsetFromUser offset = new StandOffsetFromUser(standEntity, new Vec3(-0.75, standEntity.Y_OFFSET, -0.75), Rotations.HEAD);
-		offset.armsOnlyIdleOffset(new Vec3(0, 0, 0.15), Rotations.HEAD);
+		offset.armsOnlyIdleOffset(new Vec3(0, 0, ARMS_FORWARD_BLOCKS), Rotations.HEAD);
 		offset.grabOffset(new Vec3(-1, standEntity.Y_OFFSET, 1.5));
 		return offset;
 	}
@@ -122,9 +124,20 @@ public class StandOffsetFromUser {
 			this.rotations = rotations;
 			this.canInvertSide = canInvertSide;
 			this.changedTimestamp = standEntity.tickCount;
+			startWithoutGlideIfArmsJustCame();
 		}
 	}
-	
+
+	/**
+	 * Arms alone come where they strike: a glide from the whole Stand's place, behind the user, takes longer than their
+	 * blow. 1.16 had no offset before a Stand's first one either, so nothing to glide from.
+	 */
+	void startWithoutGlideIfArmsJustCame() {
+		if (standEntity.isArmsOnlyMode() && standEntity.tickCount == 0) {
+			prevAbsoluteOffset = null;
+		}
+	}
+
 	public void syncToTracking() {
 		if (!standEntity.level().isClientSide()) {
 			PacketDistributor.sendToPlayersTrackingEntityAndSelf(standEntity, new TrSyncStandOffsetPacket(standEntity.getId(), relativeOffset, rotations, canInvertSide));
