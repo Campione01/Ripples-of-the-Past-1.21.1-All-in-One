@@ -37,6 +37,8 @@ public final class StandAuraSettings {
     public int customColor = FALLBACK_COLOR;
     /** How fast the aura's patterns move, as a multiple of their usual speed. */
     public float flowSpeed = 1.0F;
+    /** Whether the aura trails behind a moving body. */
+    public boolean reactToMovement = true;
     /** With {@link StandAuraLook#CUSTOM} the look the numbers started from, else null. */
     private StandAuraLook startedFrom;
     /** The player's own numbers while another look is chosen: CUSTOM brings them back. Null while there are none. */
@@ -278,6 +280,7 @@ public final class StandAuraSettings {
         }
         JsonObject values = aura.getAsJsonObject();
         dropUnless(values, "enabled", StandAuraSettings::isBoolean);
+        dropUnless(values, "reactToMovement", StandAuraSettings::isBoolean);
         for (String name : List.of("mode", "style", "target", "colorSource", "startedFrom")) {
             dropUnless(values, name, StandAuraSettings::isText);
         }

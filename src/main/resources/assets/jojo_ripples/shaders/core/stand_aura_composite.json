@@ -45,6 +45,7 @@
     { "name": "uDepthRange", "type": "float", "count": 2, "values": [ 0.05, 0.0 ] },
     { "name": "uLook", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
     { "name": "uAnchor", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] },
-    { "name": "uBlockScale", "type": "float", "count": 1, "values": [ 1.0 ] }
+    { "name": "uBlockScale", "type": "float", "count": 1, "values": [ 1.0 ] },
+    { "name": "uTrail", "type": "float", "count": 2, "values": [ 0.0, 0.0 ] }
   ]
 }

@@ -83,11 +83,13 @@ final class StandAuraRenderRequests {
     static void endFrame(long frameId) {
         REQUESTS.clear();
         StandAuraMist.endFrame();
+        StandAuraMotion.endFrame();
     }
 
     static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         REQUESTS.clear();
         StandAuraMist.clear();
+        StandAuraMotion.clear();
     }
 
     static int queuedForTest() {

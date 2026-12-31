@@ -43,6 +43,11 @@ def pehkui_mirror = providers.gradleProperty('pehkuiMaven')
         .orElse(providers.gradleProperty('rotpAddonsDir').map { "${it}/../.bootstrap/pehkui-maven" })
         .orElse(providers.systemProperty('rotp.addon.workspace').map { "${it}/.bootstrap/pehkui-maven" })
         .orNull
+// The JEI and EMI APIs, each in a folder beside it, where there is one; else from the maven of its author.
+def viewer_api = { String folder, String online ->
+    def mirror = pehkui_mirror ? file("${pehkui_mirror}/../${folder}") : null
+    uri(mirror?.directory ? mirror : online)
+}
 
 repositories {
     mavenLocal()
@@ -52,6 +57,15 @@ repositories {
             includeModule('virtuoel', 'Pehkui')
             includeModule('maven.modrinth', 'pehkui')
         }
+    }
+    maven {
+        url = viewer_api('jei-maven', 'https://maven.blamejared.com/')
+        content { includeGroup('mezz.jei') }
+    }
+    maven {
+        // maven.terraformersmc.com, which EMI names, sends its files on to here
+        url = viewer_api('emi-maven', 'https://repo.sleeping.town/')
+        content { includeGroup('dev.emi') }
     }
     // JLayer (the Resolve music's MP3 decoder) from the project itself, so the build stays offline; its pom names a parent
     // pom this folder does not have, so only the jar is read
@@ -268,6 +282,12 @@ configurations {
 
 dependencies {
     compileOnly("${pehkui_mirror ? 'virtuoel:Pehkui' : 'maven.modrinth:pehkui'}:3.8.3+1.21-neoforge") {
+        transitive = false
+    }
+    compileOnly("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}") {
+        transitive = false
+    }
+    compileOnly("dev.emi:emi-neoforge:${emi_version}+${minecraft_version}:api") {
         transitive = false
     }
     implementation "net.neoforged:neoforge:${neo_version}"
@@ -1486,6 +1506,14 @@ tasks.register('standAuraFxIntegrationSmokeTest', JavaExec) {
     systemProperty 'standAuraProjectDir', project.projectDir.absolutePath
 }
 
+tasks.register('standAuraMotionSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies how the Stand aura answers to a moving body: the same at any frame rate, nothing at rest or switched off.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.entityrender.stand.aura.StandAuraMotionSmokeTest'
+}
+
 tasks.register('guiDepthHeadroomSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies the GUI far-plane headroom: every HUD layer keeps room above its base, nothing drawn moves.'
@@ -1903,6 +1931,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('firstPersonArmLayersSmokeTest')
     dependsOn tasks.named('bodyPartClothesSmokeTest')
     dependsOn tasks.named('standAuraFxIntegrationSmokeTest')
+    dependsOn tasks.named('standAuraMotionSmokeTest')
     dependsOn tasks.named('entityMaskPostEffectSmokeTest')
     dependsOn tasks.named('animationLoaderForeignFilesSmokeTest')
     dependsOn tasks.named('animationScalarScaleSmokeTest')

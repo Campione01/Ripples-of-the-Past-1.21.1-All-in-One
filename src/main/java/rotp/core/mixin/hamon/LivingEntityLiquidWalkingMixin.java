@@ -12,8 +12,8 @@ import net.minecraft.world.level.material.FluidState;
 
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityLiquidWalkingMixin {
-	// Entity.move does the standing (EntityLiquidWalkingMixin); this gives the liquid its shape under a sneaking or fast
-	// falling walker. In a liquid it must stay false: travel would move a swimmer as in the air.
+	// Entity.move does the standing (EntityLiquidWalkingMixin); this gives the liquid its shape under a sneaking walker,
+	// whom the edge rule would hold fast. In a liquid it must stay false: travel would move a swimmer as in the air.
 	@Inject(method = "canStandOnFluid", at = @At("RETURN"), cancellable = true)
 	private void jojo_ripples$hamonLiquidWalking(FluidState fluidState, CallbackInfoReturnable<Boolean> cir) {
 		LivingEntity entity = (LivingEntity) (Object) this;

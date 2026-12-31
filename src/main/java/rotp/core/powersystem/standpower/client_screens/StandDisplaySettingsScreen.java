@@ -42,6 +42,7 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 	private PaperKit.Action aimAssistButton;
 	private PaperKit.Action auraEnabledButton;
 	private PaperKit.Action auraModeButton;
+	private PaperKit.Action auraMovementButton;
 	private static final int AURA_PARAMETERS_PER_PAGE = 5;
 	private boolean auraPage;
 	private int auraParameterPage;
@@ -187,6 +188,11 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 		addAuraChoice(x, y + ROW_STEP * 2, width, "aura_color_source", () -> settings().standAura.colorSource,
 				settings -> settings.standAura.colorSource = next(StandAuraSettings.ColorSource.values(), settings.standAura.colorSource));
 		addRenderableWidget(new AuraSpeedSlider(x, y + ROW_STEP * 3, width, aura));
+		auraMovementButton = addRenderableWidget(new PaperKit.Action(x, y + ROW_STEP * 4, width, PaperKit.CONTROL_HEIGHT,
+				auraMovementMessage(), () -> {
+					ClientModSettings.edit(settings -> settings.standAura.reactToMovement = !settings.standAura.reactToMovement, false);
+					auraMovementButton.setMessage(auraMovementMessage());
+				}));
 	}
 
 	private void addAuraChoice(int x, int y, int width, String key, Supplier<Enum<?>> value, Consumer<ClientModSettings.Settings> toNext) {
@@ -242,6 +248,11 @@ public class StandDisplaySettingsScreen extends Screen implements IJojoMenuScree
 	private Component auraEnabledMessage() {
 		return Component.translatable("jojo_ripples.stand_display.aura_enabled",
 				Component.translatable(settings().standAura.enabled ? "options.on" : "options.off"));
+	}
+
+	private Component auraMovementMessage() {
+		return Component.translatable("jojo_ripples.stand_display.aura_react_to_movement",
+				Component.translatable(settings().standAura.reactToMovement ? "options.on" : "options.off"));
 	}
 
 	private Component auraModeMessage() {

@@ -1135,8 +1135,8 @@ public final class ConfigScreenLogicSmokeTest {
 
 	private static void theAdvancedDrawersHoldTheFineTuning() {
 		List<ConfigEntry> aura = new ArrayList<>();
-		for (String leaf : List.of("pulseSpeed", "flowSpeed", "customColor", "colorSource", "target", "style", "enabled", "mode", "flameHeight",
-				"particleDensity")) {
+		for (String leaf : List.of("pulseSpeed", "reactToMovement", "flowSpeed", "customColor", "colorSource", "target", "style", "enabled", "mode",
+				"flameHeight", "particleDensity")) {
 			aura.add(new ConfigEntry("standAura." + leaf, "standAura", Side.CLIENT, Kind.BOOLEAN, null, new JsonPrimitive(true),
 					new JsonPrimitive(true), null, null, List.of(), Restart.NONE, false, null));
 		}
@@ -1144,10 +1144,11 @@ public final class ConfigScreenLogicSmokeTest {
 				.findFirst().orElseThrow();
 		ConfigWidgetRules.Drawer drawer = ConfigWidgetRules.drawer(section.id(), section.entries());
 		check(drawer.main().stream().map(ConfigEntry::key).toList().equals(List.of("standAura.enabled", "standAura.mode", "standAura.style",
-								"standAura.target", "standAura.colorSource", "standAura.customColor", "standAura.flowSpeed"))
+								"standAura.target", "standAura.colorSource", "standAura.customColor", "standAura.flowSpeed",
+								"standAura.reactToMovement"))
 						&& drawer.advanced().stream().map(ConfigEntry::key).toList()
 								.equals(List.of("standAura.pulseSpeed", "standAura.flameHeight", "standAura.particleDensity")),
-				"the aura shows its switch, mode, look, target, colour and speed, its tuning waits in the drawer: " + drawer);
+				"the aura shows its switch, mode, look, target, colour, speed and movement, its tuning waits in the drawer: " + drawer);
 		theAurasLookOnThePage();
 		List<ConfigEntry> body = new ArrayList<>();
 		for (String leaf : List.of("enableBodyScale", "scaleIncomingDamage", "statShrinkFloor", "standScaleMax", "smallBodyBreakSpeedA")) {

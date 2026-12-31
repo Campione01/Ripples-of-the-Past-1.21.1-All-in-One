@@ -35,6 +35,8 @@ import net.minecraft.world.level.block.piston.MovingPistonBlock;
 import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.PlayerTeam;
+import net.minecraft.world.scores.Team;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -319,6 +321,102 @@ public final class HamonLiquidWalkingMotionGameTests {
 		}
 	}
 
+	// The Waves mod adds to the velocity of whoever its wave meets, sideways and up, every fourth tick; its strongest
+	// wave, in a thunderstorm, by these. At twenty times its force the push lifts the walker off the surface.
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void aWavePassingThroughLeavesOneOnTheSurface(GameTestHelper helper) {
+		Vec3 push = new Vec3(0.0, 0.024, 0.0132);
+		try (Arena arena = new Arena(helper)) {
+			double surface = pond(helper, arena, Blocks.WATER);
+			for (double force : new double[] { 1.0, 20.0 }) {
+				try (Both player = new Both(helper, over(arena, surface + 0.5), true)) {
+					player.landOn(surface);
+					double start = player.client.getZ();
+					double highest = surface;
+					for (int tick = 0; tick < 80; tick++) {
+						// The wave lies just over the surface: whoever it has thrown up is out of its reach.
+						if (tick < 40 && tick % 4 == 0 && player.client.getY() < surface + 0.6) {
+							player.client.setDeltaMovement(player.client.getDeltaMovement().add(push.scale(force)));
+							player.server.setDeltaMovement(player.server.getDeltaMovement().add(push.scale(force)));
+						}
+						player.tick();
+						String when = "in a wave of force " + force + ", tick " + tick;
+						player.requireDry(when);
+						helper.assertTrue(player.client.getY() > surface - SURFACE_TOLERANCE, "Under the surface " + when + ": " + player);
+						highest = Math.max(highest, player.client.getY());
+						if (force == 1.0 || tick >= 60) {
+							player.requireOn(surface, when);
+						}
+					}
+					helper.assertTrue(player.client.getZ() > start, "Fixture: the wave did not carry the player on: " + player);
+					helper.assertTrue(force == 1.0 || highest > surface + 0.3, "Fixture: the wave lifted the player only "
+							+ (highest - surface));
+				}
+			}
+			helper.succeed();
+		}
+	}
+
+	// Three falls of one block, laid as a spring's water runs down them: seven blocks thinning out, the last one over the edge.
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
+	public static void waterRunningDownStepsIsWalkedDownAndUp(GameTestHelper helper) {
+		try (Arena arena = new Arena(helper)) {
+			arena.floor();
+			int falls = 3;
+			int run = 7;
+			for (int step = 0; step <= falls; step++) {
+				int y = falls - step;
+				for (int part = 0; part <= run; part++) {
+					int z = step * run + part;
+					boolean overTheEdge = part == run;
+					if (z >= Arena.LENGTH) {
+						continue;
+					}
+					// 0 a spring, 1 to 7 thinner and thinner, 8 falling
+					int waterLevel = part == 0 && step > 0 ? 8 : part;
+					for (int x = -1; x <= 1; x++) {
+						arena.set(x, y, z, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, waterLevel));
+						if (!overTheEdge && y > 0) {
+							arena.set(x, y - 1, z, Blocks.STONE.defaultBlockState());
+						}
+					}
+				}
+			}
+			double top = surfaceOf(helper, arena.origin().offset(0, falls, 1));
+			double bottom = surfaceOf(helper, arena.origin().offset(0, 0, falls * run + 4));
+			for (float rate : new float[] { 1.0F, 0.25F }) {
+				for (boolean sprinting : new boolean[] { false, true }) {
+					String how = (sprinting ? "sprinting" : "walking") + " at x" + rate;
+					try (Both player = new Both(helper, over(arena, top + 0.5), true)) {
+						player.setRate(rate);
+						player.landOn(top);
+						double start = player.client.getZ();
+						double end = arena.start().z + falls * run + 4.0;
+						int ticks = (int) (200 / rate);
+						for (int tick = 0; tick < ticks && player.client.getZ() < end; tick++) {
+							player.client.setSprinting(sprinting);
+							player.client.zza = 1.0F;
+							player.tick();
+							player.requireDry(how + " down, tick " + tick);
+						}
+						helper.assertTrue(player.client.getZ() >= end && Math.abs(player.client.getY() - bottom) < 0.25,
+								"Did not come down " + how + ": " + player);
+						player.client.setYRot(180.0F);
+						for (int tick = 0; tick < ticks && player.client.getZ() > start; tick++) {
+							player.client.setSprinting(sprinting);
+							player.client.zza = 1.0F;
+							player.tick();
+							player.requireDry(how + " up, tick " + tick);
+						}
+						helper.assertTrue(player.client.getZ() <= start && player.client.getY() > top - SURFACE_TOLERANCE,
+								"Did not come up " + how + ": " + player);
+					}
+				}
+			}
+			helper.succeed();
+		}
+	}
+
 	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 200)
 	public static void aDiverSwimsAsEverybodyAndStandsAgainOnTop(GameTestHelper helper) {
 		try (Arena arena = new Arena(helper)) {
@@ -484,6 +582,7 @@ public final class HamonLiquidWalkingMotionGameTests {
 		float paid;
 		@Nullable private final HamonData serverHamon;
 		@Nullable private final HamonData clientHamon;
+		private final PlayerTeam apart;
 		private Vec3 sentPlace;
 		private boolean sentOnGround;
 		private int sinceSent;
@@ -494,6 +593,10 @@ public final class HamonLiquidWalkingMotionGameTests {
 			bodies = new TimeFlowSyncedBodies(helper, start);
 			server = bodies.server;
 			client = bodies.twin;
+			// In one level the two bodies would push each other: a walker would be shoved on by the server's, a tick behind.
+			apart = server.getScoreboard().addPlayerTeam(client.getScoreboardName() + server.getId());
+			apart.setCollisionRule(Team.CollisionRule.NEVER);
+			server.getScoreboard().addPlayerToTeam(client.getScoreboardName(), apart);
 			sentPlace = start;
 			serverHamon = liquidWalking ? grantLiquidWalking(server) : null;
 			clientHamon = liquidWalking ? grantLiquidWalking(client) : null;
@@ -634,6 +737,7 @@ public final class HamonLiquidWalkingMotionGameTests {
 
 		@Override
 		public void close() {
+			server.getScoreboard().removePlayerTeam(apart);
 			bodies.close();
 		}
 	}
