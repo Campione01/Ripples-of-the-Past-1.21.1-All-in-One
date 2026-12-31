@@ -220,7 +220,7 @@ public final class EntityWork {
 					plan.settled.add(uuid);
 					continue;
 				}
-				if (living != null && living.isNeverSaved()) {
+				if (isGoneForGood(ledger, uuid)) {
 					// its maker ended it, or it went with its chunk as the game lets it go
 					plan.left++;
 					continue;
@@ -268,10 +268,7 @@ public final class EntityWork {
 				continue;
 			}
 			Entity now = live.get(uuid);
-			// one that comes back as what it was at the mark is in no other place as what it has turned into since
-			boolean comesBackAsBefore = plan.settled.contains(ledger.turned.get(uuid));
-			if (ranged && !comesBackAsBefore && !ledger.displaced.containsKey(uuid)
-					&& !reachesNow(session, uuid, now, !session.ofSquare())) {
+			if (isLeftOutThere(session, uuid, now)) {
 				plan.leaveAlone(uuid);
 			}
 			else if (now == null) {
@@ -304,6 +301,25 @@ public final class EntityWork {
 			plan.removals.add(new Removal(now, current));
 			plan.creations.add(new Creation(uuid, image, null));
 		}
+	}
+
+	/**
+	 * Whether the range leaves somebody created since the mark where they are. {@link GiveBack} asks the same before there is
+	 * a plan: who stays keeps what they have. A creature that has turned is never left out there. If it cannot come back as
+	 * what it was, {@link WholeWorldRewind} has it among the untouched; if it does, it is in no other place.
+	 *
+	 * @param now null if they are not in memory
+	 */
+	static boolean isLeftOutThere(WholeWorldSessionImpl session, UUID created, @Nullable Entity now) {
+		return session.ranged() && !session.ledger.turned.containsKey(created)
+				&& !session.ledger.displaced.containsKey(created) && !reachesNow(session, created, now, !session.ofSquare());
+	}
+
+	/** Whether one of the mark that is not there any more cannot come back: its type is never saved, and nobody killed it. */
+	static boolean isGoneForGood(EntityLedger ledger, UUID marked) {
+		EntityLedger.Living living = ledger.living.get(marked);
+		return living != null && living.isNeverSaved()
+				&& living.destroyedObject(ledger.marked.get(marked).dimension()) == null;
 	}
 
 	/**

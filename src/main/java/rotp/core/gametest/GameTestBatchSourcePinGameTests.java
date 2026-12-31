@@ -99,6 +99,8 @@ public final class GameTestBatchSourcePinGameTests {
 					GameTestBatches.HELD_TIME_STOP_WORLD_HISTORY),
 			Map.entry("WorldHistoryRuleGameTests.whoKeepsAStopUpIsLeftAndWhatReturnsIntoItIsFrozen",
 					GameTestBatches.KEPT_UP_TIME_STOP_WORLD_HISTORY),
+			Map.entry("CreatureTurningGameTests.whoTurnedInATimeStopThatGoesOnIsNotThereTwice",
+					GameTestBatches.HELD_TIME_STOP_TURNING),
 			Map.entry("AreaBooksGameTests.whatCameOutOfBlocksInStoppedTimeDoesNotStayBesideThem",
 					GameTestBatches.HELD_TIME_STOP_AREA_HISTORY),
 			Map.entry("SoulRespawnGameTests.aSoulThatWaitsForTimeToResumeHoldsItsPlayerToo",

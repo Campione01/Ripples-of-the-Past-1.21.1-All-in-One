@@ -316,7 +316,6 @@ public final class WholeWorldRewind implements RewindTransaction {
 		giveBack = new GiveBack(runtime, session, request, rewinder, staying, live, named);
 		if (giveBack.origins != null) {
 			request = request.leaving(giveBack.origins.beings());
-			request = leavingTheTurnedWhole(live, held);
 		}
 		kept = new KeptStands(runtime, session, named, request.untouched(), giveBack.origins, giveBack.returned);
 		staying.forEach(uuid -> kept.stays(requirePlayer(uuid)));
@@ -381,14 +380,14 @@ public final class WholeWorldRewind implements RewindTransaction {
 	 * it was beside that, and if it does not come back, it is not taken away either.
 	 */
 	private RewindRequest leavingTheTurnedWhole(Map<UUID, Entity> live, Map<ResourceKey<Level>, HeldByTimeStop> held) {
+		EntityLedger ledger = session.ledger;
 		Set<UUID> untouched = request.untouched();
 		Set<UUID> whole = new HashSet<>();
-		session.ledger.turned.forEach((body, atMark) -> {
+		ledger.turned.forEach((body, atMark) -> {
 			Entity now = live.get(body);
-			if (session.ledger.created.contains(body) && (untouched.contains(body) || untouched.contains(atMark)
-					|| now != null && EntityWork.isHeld(held, now))) {
-				whole.add(body);
-				whole.add(atMark);
+			if (untouched.contains(body) || untouched.contains(atMark) || now != null && EntityWork.isHeld(held, now)
+					|| !live.containsKey(atMark) && EntityWork.isGoneForGood(ledger, atMark)) {
+				whole.addAll(ledger.idsOf(atMark));
 			}
 		});
 		return untouched.containsAll(whole) ? request : request.leaving(whole.toArray(UUID[]::new));

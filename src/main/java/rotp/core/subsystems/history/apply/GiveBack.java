@@ -33,6 +33,7 @@ import rotp.core.subsystems.history.items.MoveList.Parted;
 import rotp.core.subsystems.history.items.MoveList.Side;
 import rotp.core.subsystems.history.items.Origins;
 import rotp.core.subsystems.history.items.ReturnedItems;
+import rotp.core.subsystems.history.session.EntityLedger;
 import rotp.core.subsystems.history.session.WholeWorldSessionImpl;
 
 import net.minecraft.core.BlockPos;
@@ -92,7 +93,7 @@ final class GiveBack {
 		returned = session.ofSquare() && session.request().survivesRewinds()
 				? new ReturnedItems(runtime.server, live, outside, moves) : null;
 		Predicate<Side> stays = side -> stays(side, uuid -> session.ledger.created.contains(uuid)
-				&& !EntityWork.reachesNow(session, uuid, live.get(uuid), false));
+				&& EntityWork.isLeftOutThere(session, uuid, live.get(uuid)));
 		origins = !trace ? null : new Origins(runtime.server.getLevel(session.levels.keySet().iterator().next()),
 				session, moves, live, placesLeft, stays, returned);
 		if (!trace && returned != null) moves.reclaim(session, stays, runtime.server.registryAccess(), returned);
@@ -130,8 +131,10 @@ final class GiveBack {
 	 * since is not followed any more either, and counts by where it was first.
 	 */
 	private boolean isStranger(Side side) {
-		return session.ofSquare() && !session.ledger.marked.containsKey(side.who()) && strangers.computeIfAbsent(side.who(),
-				who -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos())));
+		EntityLedger ledger = session.ledger;
+		return session.ofSquare() && !ledger.marked.containsKey(side.who()) && !ledger.created.contains(side.who())
+				&& !ledger.turned.containsKey(side.who()) && strangers.computeIfAbsent(side.who(),
+						who -> !session.reaches(side.at().dimension(), ChunkPos.asLong(side.at().pos())));
 	}
 
 	void prepareCut(EntityWork.Plan entities, List<BlockWork.Undo> blocks, List<BlockWork.BlockEntityUndo> inventories) {

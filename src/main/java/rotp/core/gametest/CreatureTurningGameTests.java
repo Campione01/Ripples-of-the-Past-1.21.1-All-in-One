@@ -92,6 +92,11 @@ public final class CreatureTurningGameTests {
 				question == TimeImmunities.Question.EXEMPT_FROM_REWIND && entity.getTags().contains(PROOF));
 	}
 
+	/** No rewind that respects time immunities reaches it from here on. */
+	static void makeProof(Entity being) {
+		being.addTag(PROOF);
+	}
+
 	private CreatureTurningGameTests(GameTestHelper helper) {
 		this.helper = helper;
 		this.scene = new WorldHistoryScene(helper);
@@ -537,13 +542,39 @@ public final class CreatureTurningGameTests {
 		Mob[] stray = new Mob[1];
 		helper.runAfterDelay(2, () -> {
 			stray[0] = skeleton.convertTo(EntityType.STRAY, true);
-			stray[0].addTag(PROOF);
+			makeProof(stray[0]);
 		});
 		helper.runAfterDelay(4, () -> scene.rewind(mark, RewindRequest.EVERYTHING.respectingTimeImmunities()));
 		helper.runAfterDelay(6, () -> {
 			scene.rewound();
 			helper.assertTrue(stray[0].isAlive() && scene.level.getEntity(skeleton.getUUID()) == null,
 					"the stray stays, and no skeleton is there beside it: " + scene.level.getEntity(skeleton.getUUID()));
+			test.requireOnly(stray[0], stand, "the stray");
+			helper.succeed();
+		});
+	}
+
+	// What a stop holds that began before the mark stays as it is (rule G1).
+	@GameTest(template = "empty", timeoutTicks = 60, batch = GameTestBatches.HELD_TIME_STOP_TURNING)
+	public static void whoTurnedInATimeStopThatGoesOnIsNotThereTwice(GameTestHelper helper) {
+		CreatureTurningGameTests test = new CreatureTurningGameTests(helper);
+		WorldHistoryScene scene = test.scene;
+		StandType stand = ModStands.THE_WORLD.get();
+		Skeleton skeleton = test.mob(EntityType.SKELETON, 1);
+		skeleton.setNoAi(true);
+		test.give(skeleton, stand);
+		GameTestTimeStops.Held stop = GameTestTimeStops.hold(helper, new ChunkPos(scene.at(2, 2, 2)), 2, 200);
+		WholeWorldSession[] mark = new WholeWorldSession[1];
+		Mob[] stray = new Mob[1];
+		// two ticks after the stop, so that it began before the mark by any count
+		helper.runAfterDelay(2, () -> mark[0] = scene.open("turning_held"));
+		helper.runAfterDelay(3, () -> stray[0] = skeleton.convertTo(EntityType.STRAY, true));
+		helper.runAfterDelay(5, () -> scene.rewind(mark[0], RewindRequest.EVERYTHING));
+		helper.runAfterDelay(7, () -> {
+			scene.rewound();
+			helper.assertTrue(stop.isActive() && stray[0].isAlive() && scene.level.getEntity(skeleton.getUUID()) == null,
+					"the stop goes on: " + stop.isActive() + ", the stray stays, and no skeleton is there beside it: "
+							+ scene.level.getEntity(skeleton.getUUID()));
 			test.requireOnly(stray[0], stand, "the stray");
 			helper.succeed();
 		});
