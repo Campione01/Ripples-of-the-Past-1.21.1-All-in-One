@@ -253,6 +253,13 @@ public class StandDiscItem extends Item {
 		return discStand.copyStandInstance();
 	}
 
+	/** The id of the Stand on the disc, also of one no longer in the game; null for a disc with none. */
+	@Nullable
+	public static ResourceLocation getStandId(ItemStack discItem) {
+		StandInstance stand = getStandInstance(discItem);
+		return stand != null ? stand.getStandId() : null;
+	}
+
 	public static ItemStack withStand(StandInstance standInstance) {
 		ItemStack disc = new ItemStack(ModItems.STAND_DISC.get());
 		disc.set(ModItemDataComponents.DISC_STAND.get(), new StandWrittenOnDisc(standInstance));

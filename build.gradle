@@ -43,6 +43,8 @@ def pehkui_mirror = providers.gradleProperty('pehkuiMaven')
         .orElse(providers.gradleProperty('rotpAddonsDir').map { "${it}/../.bootstrap/pehkui-maven" })
         .orElse(providers.systemProperty('rotp.addon.workspace').map { "${it}/.bootstrap/pehkui-maven" })
         .orNull
+// The JEI API in a folder beside it, where there is one; else from JEI's own maven.
+def jei_mirror = pehkui_mirror ? file("${pehkui_mirror}/../jei-maven") : null
 
 repositories {
     mavenLocal()
@@ -52,6 +54,10 @@ repositories {
             includeModule('virtuoel', 'Pehkui')
             includeModule('maven.modrinth', 'pehkui')
         }
+    }
+    maven {
+        url = uri(jei_mirror?.directory ? jei_mirror : 'https://maven.blamejared.com/')
+        content { includeGroup('mezz.jei') }
     }
     // JLayer (the Resolve music's MP3 decoder) from the project itself, so the build stays offline; its pom names a parent
     // pom this folder does not have, so only the jar is read
@@ -268,6 +274,9 @@ configurations {
 
 dependencies {
     compileOnly("${pehkui_mirror ? 'virtuoel:Pehkui' : 'maven.modrinth:pehkui'}:3.8.3+1.21-neoforge") {
+        transitive = false
+    }
+    compileOnly("mezz.jei:jei-${minecraft_version}-common-api:${jei_version}") {
         transitive = false
     }
     implementation "net.neoforged:neoforge:${neo_version}"

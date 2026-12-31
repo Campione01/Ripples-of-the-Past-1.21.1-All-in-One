@@ -2,6 +2,7 @@ package rotp.core.crafting;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import javax.annotation.Nullable;
 
@@ -29,6 +30,8 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.Level;
 
 public class StandUserShapedRecipe implements CraftingRecipe {
+	private static final String LEGACY_MOD_ID = "jojo";
+
 	private final ShapedRecipe recipe;
 	private final List<ResourceLocation> standIds;
 
@@ -59,9 +62,26 @@ public class StandUserShapedRecipe implements CraftingRecipe {
 	}
 
 	private static boolean isLegacyModIdAlias(ResourceLocation recipeId, ResourceLocation standId) {
-		return recipeId.getNamespace().equals("jojo")
+		return recipeId.getNamespace().equals(LEGACY_MOD_ID)
 				&& standId.getNamespace().equals(JojoMod.MOD_ID)
 				&& recipeId.getPath().equals(standId.getPath());
+	}
+
+	/** The Stands whose users can craft this, each once, as this side knows them; with no missing ids either, any Stand's user can. */
+	public List<StandType> getStandTypes() {
+		return standIds.stream().map(StandUserShapedRecipe::standOf).filter(Objects::nonNull).distinct().toList();
+	}
+
+	/** The ids the recipe names that are no Stand on this side, as they are written in it; never null. */
+	public List<ResourceLocation> getMissingStandIds() {
+		return standIds.stream().filter(id -> standOf(id) == null).distinct().toList();
+	}
+
+	@Nullable
+	private static StandType standOf(ResourceLocation recipeId) {
+		StandType stand = StandType.fromId(recipeId);
+		return stand == null && recipeId.getNamespace().equals(LEGACY_MOD_ID)
+				? StandType.fromId(JojoMod.resLoc(recipeId.getPath())) : stand;
 	}
 
 	@Override
