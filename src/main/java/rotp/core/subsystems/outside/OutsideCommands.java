@@ -237,7 +237,7 @@ public final class OutsideCommands {
 	}
 
 	/** Whether the player has sent the command that runs now. */
-	static boolean isOwn(ServerPlayer player) {
+	public static boolean isOwn(ServerPlayer player) {
 		return running != null && !comesFromOutside(running, player);
 	}
 }

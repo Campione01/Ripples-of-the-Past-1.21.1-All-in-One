@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.outside.OutsideCommands;
 import rotp.core.subsystems.outside.OutsideShow;
 
 /**
@@ -78,6 +79,11 @@ public final class OutsideForces {
 			}
 		}
 		return most;
+	}
+
+	/** Whether a command runs now that this player has sent themselves: what it does to them is what they want. */
+	public static boolean runsOwnCommand(ServerPlayer player) {
+		return OutsideCommands.isOwn(player);
 	}
 
 	/** Something was kept from this player: whoever shelters them shows it, at most as often as {@link OutsideShow} lets them. */
