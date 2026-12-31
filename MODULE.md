@@ -189,7 +189,8 @@ Pitfalls:
 - `ServerPlayerLivingWrapper` and `RemoteClientPlayerLivingWrapper` borrow the body's attributes through `WrapperAttributeMap`. Each wrapper keeps its own player defaults for attributes the body lacks.
 - `SoulEntity`, `SoulDescents`: souls that rise and come down. `SoulRespawnHold`: a dead player waits for the end of their soul, or skips it unless `soulAscensionSkip` is off; the soul then rises on, `getOriginEntity()` is null and `getForm()` still has the look. `ItemTracker`: where a marked item is now.
 - `LivingComponentGrab` ("subsystems/entity_grab"): who holds whom, on both sides. `StandGrabFallbacks` ("api/stand"): what a Stand's grab reaches for with nothing before it. `HeldInPlace` ("api/entity"): a being that stays where it clings while it is held; the Stand then goes to it.
-- `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard.
+- `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard. `LateDefences`: what Resolve, a stop of time and add-ons take from a blow after its armour, told before it lands; an add-on that lessens blows at `LivingDamageEvent.Pre` registers its share.
+- `SteeredMotion` ("api/entity"): a move that carries a body tick by tick; both sides set the motion, and a player is sent none. `WallContact`: whether a body stands against a wall, which `horizontalCollision` does not say of a player on the server.
 
 Saved: "creature_orders", "creature_commander", "follower_settings", "creature_backpack", "creature_hiding" and "player_form" on the being, marked items in "jojo_ripples-server_data" (`ServerSavedData`).
 
@@ -301,7 +302,7 @@ The numbers are counted from the registrations. `NetworkProtocolFingerprintSmoke
 <!-- /machine -->
 Most GameTests in "src/main" run on runGameTestServer_ROTP. Tests in "src/backendConfigTest" and "src/limitCompat" have their own servers. Start runGameTestServer_ROTP and runGoldExperiencePackedExclusionsGameTestServer by name. The other three servers run with "check".
 - "src/test" holds plain programs, no GameTests: `RotpAddonApiSmokeTest` (the API's names and features), `NetworkPayloadSafetySmokeTest` (packets) and the client's. Each has a task in "build.gradle" and runs with "check" only if "check" depends on that task; two once ran nowhere because it did not.
-- `StandTaskTargetOffsetGameTests.withStand`: a scene with a Stand and its user that takes its things away. `GameTestDeaths`: a death with its drops.
+- `StandTaskTargetOffsetGameTests.withStand`: a scene with a Stand and its user that takes its things away. `GameTestDeaths`: a death with its drops. For add-ons too: `GameTestPlayers.addServerPlayer`, a real server player; `GameTestClientPackets`, what its client sends; `GameTestClientLevel`, the client's half of a tick, without a client.
 - "src/limitCompat" has stand-ins with the ids of real mods. Only its own server may load them.
 
 ## Traps

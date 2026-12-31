@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import javax.annotation.Nonnull;
@@ -456,6 +457,42 @@ public class RotpAnimDefinition {
 	private static final float STILL_GOING_OUT_PX = 0.1F;
 	/** How much stronger the blow of the one striking arm is at least; a finisher with both fists stays below. */
 	private static final float ONE_ARMED_BLOW = 1.25F;
+
+	private static final String[] LEFT_LOOK_BONES = { "left_arm_xrot", "leftArmXRot", "left_arm", "leftArm" };
+	private static final String[] RIGHT_LOOK_BONES = { "right_arm_xrot", "rightArmXRot", "right_arm", "rightArm" };
+	@Nullable private Boolean leftArmFollowsLook;
+	@Nullable private Boolean rightArmFollowsLook;
+
+	/**
+	 * Whether this clip turns that arm by itself as its Stand looks up and down; most blows of whole Stands do not. Read once
+	 * from the clip's keys, before the frame's own pose: the queries are left evaluated for no look.
+	 */
+	public boolean armFollowsLook(HumanoidArm side) {
+		boolean left = side == HumanoidArm.LEFT;
+		Boolean follows = left ? leftArmFollowsLook : rightArmFollowsLook;
+		if (follows == null) {
+			follows = Arrays.stream(left ? LEFT_LOOK_BONES : RIGHT_LOOK_BONES).map(boneAnimations::get)
+					.filter(Objects::nonNull).flatMap(List::stream)
+					.filter(channel -> channel.target() == AnimationChannel.Targets.ROTATION)
+					.flatMap(channel -> Arrays.stream(((AnimationChannelQuery) channel).rotpKeyframes()))
+					.anyMatch(RotpAnimDefinition::readsLookUpAndDown);
+			if (left) leftArmFollowsLook = follows;
+			else rightArmFollowsLook = follows;
+		}
+		return follows;
+	}
+
+	private static boolean readsLookUpAndDown(KeyframeQuery keyframe) {
+		if (keyframe.isNumericLiteral()) {
+			return false;
+		}
+		AnimMolangQuery.instance.fillLook(45);
+		keyframe.evaluate();
+		Vector3f down = new Vector3f(keyframe.getKeyframe().target());
+		AnimMolangQuery.instance.fillLook(0);
+		keyframe.evaluate();
+		return !down.equals(keyframe.getKeyframe().target(), 1);
+	}
 
 	/**
 	 * The arm a blow's clip strikes with: the one whose fist makes the stronger blow ({@link AfterimageRule#blow}) around the

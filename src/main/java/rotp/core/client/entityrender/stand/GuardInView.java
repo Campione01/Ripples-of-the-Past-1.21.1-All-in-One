@@ -11,22 +11,28 @@ import org.joml.Vector3f;
 import net.minecraft.util.Mth;
 
 /**
- * How a guard of the arms' mode is brought into its user's own view (agy, R778 #873: the arms are all there is to see of it,
+ * How a guard of the arms' mode is brought into its user's own view (R778 #873: the arms are all there is to see of it,
  * so every one of them shows clearly and leaves the crosshair free). Some Stands' arms are too short or too low to be seen
  * there: both turn about their shoulders towards a spot low in their half of the view, only as far as it takes until a
  * forearm is seen. Others cross before the eyes: both sink off the crosshair. A guard that is seen and leaves the crosshair
  * free stays as it is. The arms that rest from a barrage are looked at in the same way: the user's own hand is not back yet,
- * and with neither the view would be empty for some ticks.
+ * and with neither the view would be empty for some ticks. A Stand whose hands would hide the sky keeps its guard under the
+ * crosshair's height altogether ({@link ArmsModePlace#staysLow}).
  */
 public final class GuardInView {
 	/** The lower edge of the view at vanilla's usual field of view of 70 degrees, as height over distance. */
 	private static final float LOWER_EDGE = -Mth.sin(35 * Mth.DEG_TO_RAD) / Mth.cos(35 * Mth.DEG_TO_RAD);
 	/** A forearm is seen when it reaches half way from there to the crosshair. */
 	public static final float SEEN = LOWER_EDGE / 2;
+	/** What reaches no higher than this only looks over the lower edge. */
+	private static final float INSIDE = LOWER_EDGE * 0.8F;
 	/** And no further to a side than the view is high, whatever the window's shape: at its edges an arm is easily missed. */
 	public static final float SIDE = -LOWER_EDGE;
 	/** Vanilla's crosshair, 15 pixels wide, at the largest GUI scale, where a screen is at least 240 of them high. */
 	public static final float CROSSHAIR = -LOWER_EDGE * 15 / 240;
+	/** Half as wide as a view of 16 by 9, and as the middle third of one. */
+	private static final float WIDE = SIDE * 16 / 9;
+	private static final float MIDDLE_THIRD = WIDE / 3;
 	private static final float NEAR_PLANE = 0.05F;
 	/** The middle of a forearm comes no nearer to the eye than this. */
 	private static final float NEAREST_BLOCKS = 0.3F;
@@ -36,6 +42,9 @@ public final class GuardInView {
 	private static final int REFINEMENTS = 6;
 	private static final float STEP_DOWN_BLOCKS = 0.02F;
 	private static final int MOST_STEPS_DOWN = 50;
+	private static final float MOST_BLOCKS = STEP_DOWN_BLOCKS * MOST_STEPS_DOWN;
+	/** Of those blocks, down to a thousandth of one. */
+	private static final int HALVINGS = 10;
 
 	private final ArmsModePlace place;
 	private final List<Arm> arms;
@@ -75,12 +84,24 @@ public final class GuardInView {
 	/** One for each arm, in their order; empty when the guard is seen as it is. */
 	public static List<Move> of(ArmsModePlace place, List<Arm> arms) {
 		GuardInView view = new GuardInView(place, arms);
-		if (!view.fit()) {
-			return List.of();
-		}
-		List<Move> moves = new ArrayList<>(arms.size());
-		for (int i = 0; i < view.turns.length; i++) {
-			moves.add(new Move(view.turns[i], view.shifts[i]));
+		return view.fit() ? view.moves() : List.of();
+	}
+
+	/** The same for arms that strike: only what is not seen of them is brought into the view, the crosshair is theirs. */
+	public static List<Move> ofBlow(ArmsModePlace place, List<Arm> arms) {
+		GuardInView view = new GuardInView(place, arms);
+		view.mayCoverCrosshair = true;
+		boolean shows = false;
+		for (int i = 0; i < arms.size(); i++) shows |= view.reaches(i, INSIDE, -LOWER_EDGE, SIDE);
+		return !shows && view.towardsTheirSpots() ? view.moves() : List.of();
+	}
+
+	private boolean mayCoverCrosshair;
+
+	private List<Move> moves() {
+		List<Move> moves = new ArrayList<>(turns.length);
+		for (int i = 0; i < turns.length; i++) {
+			moves.add(new Move(turns[i], shifts[i]));
 		}
 		return moves;
 	}
@@ -92,10 +113,121 @@ public final class GuardInView {
 
 	/** @return whether the arms are moved */
 	private boolean fit() {
+		if (place.guard() && place.staysLow()) {
+			return underTheCrosshair();
+		}
 		if (onCrosshair()) {
 			return offTheCrosshair();
 		}
 		return !isSeen() && towardsTheirSpots();
+	}
+
+	/**
+	 * Each arm that reaches up to the crosshair moves down in the view until it does not, its pose as it is; where nothing of
+	 * them is seen as they are, both move up until something is. No turn: looking down, the shoulders are too near to the eye.
+	 */
+	private boolean underTheCrosshair() {
+		boolean moved = false;
+		for (int i = 0; i < turns.length; i++) {
+			if (!reaches(i, -CROSSHAIR, WIDE)) continue;
+			moved = true;
+			float over = 0;
+			float under = MOST_BLOCKS;
+			for (int k = 0; k < HALVINGS; k++) {
+				float middle = (over + under) / 2;
+				place.upInView(-middle, shifts[i]);
+				if (reaches(i, -CROSSHAIR, WIDE)) over = middle;
+				else under = middle;
+			}
+			place.upInView(-under, shifts[i]);
+		}
+		if (moved || anyReaches(SEEN, SIDE)) {
+			return moved;
+		}
+		float unseen = 0;
+		float seen = MOST_BLOCKS;
+		for (int k = 0; k < HALVINGS; k++) {
+			float middle = (unseen + seen) / 2;
+			sink(0, -middle);
+			// at the view's sides an arm may be as high as it may get before one is seen further in
+			if (anyReaches(SEEN, SIDE) || anyReaches(-CROSSHAIR, WIDE)) seen = middle;
+			else unseen = middle;
+		}
+		sink(0, -seen);
+		return true;
+	}
+
+	private boolean anyReaches(float height, float side) {
+		for (int i = 0; i < turns.length; i++) {
+			if (reaches(i, height, side)) return true;
+		}
+		return false;
+	}
+
+	private boolean reaches(int arm, float height, float side) {
+		return reaches(arm, height, NO_TOP, side);
+	}
+
+	/** Higher than anything at the near plane that is of an arm. */
+	private static final float NO_TOP = 1000;
+
+	/**
+	 * Whether something of the arm shows between those heights, no further to a side than that, all over distance: some face of
+	 * a box is left once it is cut along the edges of that part of the view, which has no end and so lies inside no box.
+	 */
+	private boolean reaches(int arm, float height, float top, float side) {
+		Vector3f[] box = newBox();
+		for (Vector3f[] at : arms.get(arm).boxes) {
+			see(at, arm, box);
+			if (outside(box, height, top, side)) continue;
+			for (int[] face : FACES) {
+				List<Vector3f> left = new ArrayList<>(8);
+				for (int corner : face) left.add(box[corner]);
+				for (int edge = 0; edge < EDGES && !left.isEmpty(); edge++) left = cut(left, edge, height, top, side);
+				if (!left.isEmpty()) return true;
+			}
+		}
+		return false;
+	}
+
+	/** Corners of a box's faces, round each. */
+	private static final int[][] FACES = { { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 3, 7, 5 } };
+	private static final int EDGES = 5;
+
+	/** How far inside that edge of the part of the view a point lies, negative outside. */
+	private static float inside(Vector3f point, int edge, float height, float top, float side) {
+		return switch (edge) {
+			case 4 -> top * point.z - point.y;
+			case 0 -> point.y - height * point.z;
+			case 1 -> point.z - NEAR_PLANE;
+			case 2 -> side * point.z - point.x;
+			default -> side * point.z + point.x;
+		};
+	}
+
+	private static boolean outside(Vector3f[] box, float height, float top, float side) {
+		for (int edge = 0; edge < EDGES; edge++) {
+			boolean any = false;
+			for (Vector3f corner : box) any |= inside(corner, edge, height, top, side) > 0;
+			if (!any) return true;
+		}
+		return false;
+	}
+
+	private static List<Vector3f> cut(List<Vector3f> polygon, int edge, float height, float top, float side) {
+		List<Vector3f> left = new ArrayList<>(polygon.size() + 1);
+		Vector3f from = polygon.get(polygon.size() - 1);
+		float fromInside = inside(from, edge, height, top, side);
+		for (Vector3f to : polygon) {
+			float toInside = inside(to, edge, height, top, side);
+			if (fromInside > 0 != toInside > 0) {
+				left.add(new Vector3f(from).lerp(to, fromInside / (fromInside - toInside)));
+			}
+			if (toInside > 0) left.add(to);
+			from = to;
+			fromInside = toInside;
+		}
+		return left;
 	}
 
 	private boolean towardsTheirSpots() {
@@ -120,19 +252,27 @@ public final class GuardInView {
 		}
 		for (int at = 1; at <= STEPS; at++) {
 			goTowards(whole, wholeShift, (float) at / STEPS);
-			if (!isSeen() || onCrosshair()) continue;
+			if (!isWellSeen()) continue;
 			float enough = (float) at / STEPS;
 			float tooLittle = (float) (at - 1) / STEPS;
 			for (int i = 0; i < REFINEMENTS; i++) {
 				float middle = (enough + tooLittle) / 2;
 				goTowards(whole, wholeShift, middle);
-				if (isSeen() && !onCrosshair()) enough = middle;
+				if (isWellSeen()) enough = middle;
 				else tooLittle = middle;
 			}
 			goTowards(whole, wholeShift, enough);
 			return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Seen, and off the crosshair. Looking down, a turn can bring the end of an arm right before the eye (Guanggun's, R778):
+	 * nothing of it may stand above the crosshair in the view's middle then.
+	 */
+	private boolean isWellSeen() {
+		return isSeen() && (mayCoverCrosshair || !onCrosshair()) && !(place.lookXRot() > 0 && anyReaches(CROSSHAIR, MIDDLE_THIRD));
 	}
 
 	private void goTowards(Quaternionf[] whole, Vector3f[] wholeShift, float share) {

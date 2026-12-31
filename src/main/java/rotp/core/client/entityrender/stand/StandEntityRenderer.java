@@ -58,6 +58,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 
 public class StandEntityRenderer<
@@ -138,6 +139,10 @@ public class StandEntityRenderer<
 		renderState.extractHolds(entity);
 		renderState.doScalingFromStandSkin = true;
 		renderState.armsPlace = armsPlace(entity, renderState, partialTick);
+		renderState.armsGlide = renderState.armsPlace != null ? entity.clientStuff.armsGlide : null;
+		renderState.armsHaveStruck = renderState.armsPlace != null && entity.clientStuff.armsModePose.hasStruck();
+		renderState.leftArmNeedsLook = renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.LEFT);
+		renderState.rightArmNeedsLook = renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.RIGHT);
 		renderState.armsRestFromBarrage = renderState.armsPlace != null && entity.clientStuff.armsModePose.isBarrage()
 				&& !(entity.getCurStandAction() instanceof StandEntityBarrage barrage && barrage.getPhase() != ActionPhase.RECOVERY);
 
@@ -162,7 +167,7 @@ public class StandEntityRenderer<
 		float own = ownModelScale();
 		return new ArmsModePlace(scale[0] * own, scale[1] * own, entity.offsetFromUser.armsOnlyIdleOffset,
 				(float) eyeHeight / entity.getScale(), user.getViewXRot(partialTick), entity.clientStuff.armsModePose.isGuard(),
-				ClassicStandObstruction.seenThroughItsUsersEyes(entity));
+				ClassicStandObstruction.seenThroughItsUsersEyes(entity), guardStaysLow(), false);
 	}
 
 	/** What its user's settings leave of the Stand in the user's own first-person view. */
@@ -785,6 +790,11 @@ public class StandEntityRenderer<
 	/** What an override of {@link #scale} adds to the skin's size, always: the arms of the arms' mode are placed by it. */
 	protected float ownModelScale() {
 		return 1;
+	}
+
+	/** Whether the arms of the arms' mode guard under the crosshair's height in the user's own view: for hands that hide the sky. */
+	protected boolean guardStaysLow() {
+		return false;
 	}
 
 	@Override

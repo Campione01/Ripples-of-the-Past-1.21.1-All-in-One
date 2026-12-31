@@ -6,6 +6,7 @@ import java.util.function.Predicate;
 import rotp.core.JojoModConfig;
 import rotp.core.init.power.ModPlayerPowers;
 import rotp.core.mechanics.CoreWeaknesses;
+import rotp.core.mechanics.UndeadBody;
 import rotp.core.mixin.vampirism.NearestAttackableTargetGoalAccessor;
 import rotp.core.mixin.vampirism.TargetingConditionsAccessor;
 import rotp.core.powersystem.playerpower.PlayerPower;
@@ -113,7 +114,8 @@ public final class VampirismUtil {
 			return;
 		}
 		PlayerPower power = PlayerPower.get(entity);
-		if (power == null || !power.hasPower()) {
+		// a body proof against sun and Hamon does not live on the blood of the vampire beside it
+		if (power == null || !power.hasPower() || UndeadBody.of(entity) == null) {
 			return;
 		}
 

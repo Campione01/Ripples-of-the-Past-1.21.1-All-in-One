@@ -11,9 +11,6 @@ import com.mojang.authlib.GameProfile;
 
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.core.Holder;
-import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestInfo;
@@ -27,38 +24,15 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
-import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.TickRateManager;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Zombie;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Snowball;
-import net.minecraft.world.flag.FeatureFlagSet;
-import net.minecraft.world.item.alchemy.PotionBrewing;
-import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.ChunkSource;
-import net.minecraft.world.level.entity.EntityLookup;
-import net.minecraft.world.level.entity.EntitySectionStorage;
-import net.minecraft.world.level.entity.LevelEntityGetter;
-import net.minecraft.world.level.entity.LevelEntityGetterAdapter;
-import net.minecraft.world.level.entity.Visibility;
-import net.minecraft.world.level.gameevent.GameEvent;
-import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.level.saveddata.maps.MapId;
-import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
-import net.minecraft.world.level.storage.WritableLevelData;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.scores.Scoreboard;
-import net.minecraft.world.ticks.LevelTickAccess;
 import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -430,7 +404,7 @@ public final class StandOwnerTimeFlowGameTests {
 		float serverStep = serverFinger.lastStep();
 		helper.assertTrue(serverStep == AREA_RATE, "Fixture: the server finger did not advance at " + AREA_RATE);
 
-		TrackedClientLevel client = new TrackedClientLevel(fixture.level);
+		GameTestClientLevel client = new GameTestClientLevel(fixture.level);
 		Zombie clientUser = new Zombie(EntityType.ZOMBIE, client);
 		client.track(clientUser, actor.user());
 		StandEntity clientStand = new TrackedStand(fixture.level, client);
@@ -503,7 +477,7 @@ public final class StandOwnerTimeFlowGameTests {
 
 	/** Build the headless Stand before binding it to the logical client that receives its data. */
 	private static final class TrackedStand extends StandEntity {
-		private TrackedStand(ServerLevel server, TrackedClientLevel client) {
+		private TrackedStand(ServerLevel server, GameTestClientLevel client) {
 			super(ModEntityTypes.HUMANOID_STAND.get(), server);
 			setLevel(client);
 		}
@@ -513,58 +487,6 @@ public final class StandOwnerTimeFlowGameTests {
 			// Client picking normally consults the viewer's camera, which this packet receiver does not have.
 			return false;
 		}
-	}
-
-	/** Models client-side entity lookup and tracked data on a dedicated server, without a renderer or client world. */
-	private static final class TrackedClientLevel extends Level {
-		private final ServerLevel source;
-		private final EntityLookup<Entity> visible = new EntityLookup<>();
-		private final EntitySectionStorage<Entity> sections = new EntitySectionStorage<>(Entity.class, key -> Visibility.TRACKED);
-		private final LevelEntityGetter<Entity> tracked = new LevelEntityGetterAdapter<>(visible, sections);
-
-		private TrackedClientLevel(ServerLevel source) {
-			super((WritableLevelData) source.getLevelData(), source.dimension(), source.registryAccess(),
-					source.dimensionTypeRegistration(), source::getProfiler, true, false, 0L, 0);
-			this.source = source;
-		}
-
-		private void track(Entity copy, Entity original) {
-			copy.setId(original.getId());
-			copy.setUUID(original.getUUID());
-			copy.setPos(original.position());
-			visible.add(copy);
-			sections.getOrCreateSection(SectionPos.asLong(copy.blockPosition())).add(copy);
-		}
-
-		@Override public Entity getEntity(int id) { return tracked.get(id); }
-		@Override public List<? extends Player> players() { return List.of(); }
-		@Override public ChunkSource getChunkSource() { return source.getChunkSource(); }
-		@Override protected LevelEntityGetter<Entity> getEntities() { return tracked; }
-		@Override public LevelTickAccess<Block> getBlockTicks() { throw new UnsupportedOperationException(); }
-		@Override public LevelTickAccess<Fluid> getFluidTicks() { throw new UnsupportedOperationException(); }
-		@Override public TickRateManager tickRateManager() { return source.tickRateManager(); }
-		@Override public FeatureFlagSet enabledFeatures() { return source.enabledFeatures(); }
-		@Override public RecipeManager getRecipeManager() { return source.getRecipeManager(); }
-		@Override public PotionBrewing potionBrewing() { return source.potionBrewing(); }
-		@Override public Scoreboard getScoreboard() { return source.getScoreboard(); }
-		@Override public Holder<Biome> getUncachedNoiseBiome(int x, int y, int z) { return source.getUncachedNoiseBiome(x, y, z); }
-		@Override public float getShade(Direction direction, boolean shade) { return 1.0F; }
-		@Override public String gatherChunkSourceStats() { return "tracked entities only"; }
-		@Override public MapItemSavedData getMapData(MapId id) { throw new UnsupportedOperationException(); }
-		@Override public void setMapData(MapId id, MapItemSavedData data) { throw new UnsupportedOperationException(); }
-		@Override public MapId getFreeMapId() { throw new UnsupportedOperationException(); }
-		@Override public void setDayTimeFraction(float fraction) { throw new UnsupportedOperationException(); }
-		@Override public float getDayTimeFraction() { return 0.0F; }
-		@Override public void setDayTimePerTick(float rate) { throw new UnsupportedOperationException(); }
-		@Override public float getDayTimePerTick() { return 1.0F; }
-		@Override public void sendBlockUpdated(BlockPos pos, BlockState before, BlockState after, int flags) {}
-		@Override public void destroyBlockProgress(int breaker, BlockPos pos, int progress) {}
-		@Override public void levelEvent(Player player, int type, BlockPos pos, int data) {}
-		@Override public void gameEvent(Holder<GameEvent> event, Vec3 pos, GameEvent.Context context) {}
-		@Override public void playSeededSound(Player player, double x, double y, double z, Holder<SoundEvent> sound,
-				SoundSource category, float volume, float pitch, long seed) {}
-		@Override public void playSeededSound(Player player, Entity entity, Holder<SoundEvent> sound,
-				SoundSource category, float volume, float pitch, long seed) {}
 	}
 
 	private static Vec3 snowballTravel(int ticks) {
