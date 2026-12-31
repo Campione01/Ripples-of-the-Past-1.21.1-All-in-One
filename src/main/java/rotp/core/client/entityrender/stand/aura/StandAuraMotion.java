@@ -16,16 +16,17 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * How a body moves, as its aura takes it: its way through the world, smoothed. It goes by the body's own ticks, as the
- * aura's patterns do, so it is the same at any frame rate and stands still with the body in a pause or in stopped time.
- * Client, render thread.
+ * How a body moves, as its aura takes it: its way through the world, smoothed. At full speed the band is 40 % longer behind
+ * the body (STRENGTH) and 24 % shorter ahead of it (TRAIL_FRONT of that, in stand_aura_composite.fsh). It goes by the body's
+ * own ticks, as the aura's patterns do, so it is the same at any frame rate and stands still with the body in a pause or in
+ * stopped time. Client, render thread.
  */
 final class StandAuraMotion {
     /** At rest, always: no uniform differs from an aura that knows nothing of movement. */
     static final StandAuraMotion REST = new StandAuraMotion();
 
     /** How much longer the band is behind the movement at full speed, as a share of its width. */
-    static final float STRENGTH = 0.25F;
+    static final float STRENGTH = 0.4F;
     /** How much stronger the band's edge is at full speed. */
     static final float EDGE_GAIN = 0.2F;
     /** How much faster the patterns flow at full speed. */
