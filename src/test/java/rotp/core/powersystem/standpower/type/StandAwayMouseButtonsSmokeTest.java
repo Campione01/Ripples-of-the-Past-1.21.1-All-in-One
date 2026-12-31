@@ -25,11 +25,16 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.fml.loading.LoadingModList;
+import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
+import rotp.core.client.ClientGlobals;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.InputHandler;
 import rotp.core.client.input.VanillaKeybinds;
@@ -50,6 +55,7 @@ import rotp.core.powersystem.ability.controls.ControlSchemeSettings.KeyActiveTyp
 import rotp.core.powersystem.ability.controls.InputMethod;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.entity.EntityStandType;
+import rotp.core.powersystem.standpower.entity.StandEntity;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility;
 import rotp.core.powersystem.standpower.entity.StandEntityAbility.AutoSummonMode;
 
@@ -135,6 +141,8 @@ public final class StandAwayMouseButtonsSmokeTest {
 		KeyMapping use = input.vanillaKeybinds.useAbility = key("use", GLFW.GLFW_KEY_X);
 		KeyMapping change = input.vanillaKeybinds.switchSpecial = key("switch", GLFW.GLFW_KEY_C);
 		input.vanillaKeybinds.hotbarSlot10 = key("slot_10", GLFW.GLFW_KEY_0);
+		input.vanillaKeybinds.grabChargedHeavy = new KeyMapping("test.grab", KeyConflictContext.IN_GAME, KeyModifier.SHIFT,
+				InputConstants.Type.MOUSE, InputConstants.MOUSE_BUTTON_RIGHT, "test");
 		FixturePower power = power();
 		ClientControlScheme.Hotbar bar = new ClientControlScheme.Hotbar(new ClientInputBind(use), new ClientInputBind(change));
 		ClientControlScheme.MoveGroup group = scheme(bar);
@@ -204,6 +212,7 @@ public final class StandAwayMouseButtonsSmokeTest {
 		requireClicks(input, false, false, "with the Stand away and no bar open");
 		input.setStandHud(NoSummonStandType.standHudAfterModeKey(none, false));
 		requireClicks(input, false, false, "with the Stand away and its bar open, but not in the arms' mode");
+		verifyRowsOfTheStand(input, power, mode, none);
 		input.setStandHud(mode);
 		require(input.standArmsTakeMouseButtons() && input.standTakesMouseButtons(), "the HUD shows no mouse rows in the arms' mode");
 		requireClicks(input, true, false, "in the arms' mode");
@@ -230,6 +239,14 @@ public final class StandAwayMouseButtonsSmokeTest {
 		player.held = new ItemStack(Items.DIAMOND_SWORD);
 		requireClicks(input, true, true, "in the arms' mode with a sword in the hand");
 		player.held = null;
+		Minecraft.getInstance().hitResult = new EntityHitResult(allocate(Boat.class), Vec3.ZERO);
+		requireClicks(input, true, false, "in the arms' mode at a boat");
+		List<InputConstants.Key> heldModifiers = List.of(InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_LEFT_CONTROL));
+		set(InputHandler.class, input, "modifiersQueue", new ArrayList<>(heldModifiers));
+		require(input.isVariationKeyHeld(), "Setup: the variation key is not held");
+		requireClicks(input, true, true, "in the arms' mode at a boat with the variation key held");
+		set(InputHandler.class, input, "modifiersQueue", new ArrayList<>());
+		Minecraft.getInstance().hitResult = null;
 		wholeTap.standAutoSummonMode(AutoSummonMode.FULL);
 		wholeHold.standAutoSummonMode(AutoSummonMode.FULL);
 
@@ -276,6 +293,28 @@ public final class StandAwayMouseButtonsSmokeTest {
 		require(!input.standTakesMouseButtons(), "the HUD shows mouse rows for a Stand whose arms can do nothing");
 		requireClicks(input, false, false, "in the bar of a Stand whose arms can do nothing");
 		input.setStandHud(none);
+	}
+
+	/** Agy, R778 #877: a row of what the Stand uses up stands through the arms' mode, between its blows as in them. */
+	private static void verifyRowsOfTheStand(InputHandler input, FixturePower power, NoSummonStandType.StandHud mode,
+			NoSummonStandType.StandHud none) throws ReflectiveOperationException {
+		FixtureStandEntity stand = allocate(FixtureStandEntity.class);
+		for (boolean armsMode : new boolean[] { false, true }) {
+			input.setStandHud(armsMode ? mode : none);
+			for (boolean armOut : new boolean[] { false, true }) {
+				power.stand = ClientGlobals.playerStandEntity = armOut ? stand : null;
+				power.summoned = armOut;
+				require(ClientGlobals.isStandRowShown(power.summoned) == armsMode,
+						"the Stand's rows " + (armsMode ? "are gone in the arms' mode " : "stand outside the arms' mode ")
+								+ (armOut ? "with an arm of it out" : "with no arm out"));
+			}
+		}
+		input.setStandHud(none);
+		stand.whole = true;
+		require(ClientGlobals.isStandRowShown(true), "the Stand's rows are gone with the whole Stand out");
+		require(!ClientGlobals.isStandRowShown(false), "a row shows that has its Stand not out");
+		power.stand = ClientGlobals.playerStandEntity = null;
+		power.summoned = false;
 	}
 
 	private static void bind(ClientControlScheme.MoveGroup group, ClientKey key, InputMethod method, FixtureMove move) {
@@ -437,6 +476,7 @@ public final class StandAwayMouseButtonsSmokeTest {
 		private StandType type;
 		private Moveset moveset;
 		private boolean summoned;
+		private StandEntity stand;
 
 		private FixturePower() {
 			super(null);
@@ -463,6 +503,11 @@ public final class StandAwayMouseButtonsSmokeTest {
 		}
 
 		@Override
+		public StandEntity getSummonedStandEntity() {
+			return stand;
+		}
+
+		@Override
 		public Moveset getMoveset() {
 			return moveset;
 		}
@@ -470,6 +515,25 @@ public final class StandAwayMouseButtonsSmokeTest {
 		@Override
 		public LivingEntity getUser() {
 			return Minecraft.getInstance().player;
+		}
+	}
+
+	/** The arms of the arms' mode, or the whole of the Stand. */
+	private static final class FixtureStandEntity extends StandEntity {
+		private boolean whole;
+
+		private FixtureStandEntity() {
+			super(null, null);
+		}
+
+		@Override
+		public boolean isArmsOnlyMode() {
+			return !whole;
+		}
+
+		@Override
+		public boolean isArmsOfMode() {
+			return !whole;
 		}
 	}
 

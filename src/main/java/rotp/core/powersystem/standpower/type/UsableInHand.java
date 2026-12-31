@@ -7,13 +7,20 @@ import javax.annotation.Nullable;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.MenuProvider;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.HasCustomInventoryScreen;
+import net.minecraft.world.entity.Interaction;
+import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.Saddleable;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
+import net.minecraft.world.entity.decoration.LeashFenceKnotEntity;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.ContainerEntity;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
@@ -65,17 +72,36 @@ public final class UsableInHand {
 	}
 
 	/**
-	 * Whether a right click trades with it, mounts it, opens it, dresses it or has it sit. Asked by what it is: nearly every
-	 * animal has a use of its own for some item, and for an empty hand none, so there the arms strike.
+	 * Whether a right click with an empty hand trades with it, mounts it, opens it, dresses it, unties it or has it sit (agy,
+	 * R778 #851). Asked by what it is, so for other mods' creatures too: nearly every animal has a use of its own for some
+	 * item, and for an empty hand none, so there the arms strike. They always do at an enemy and at whoever attacks the user.
 	 */
 	public static boolean answersAHand(LivingEntity user, Entity target) {
-		if (!target.isAlive() || target instanceof LivingEntity living && living.isBaby()) {
+		if (!target.isAlive() || target instanceof Enemy) {
 			return false;
 		}
-		return target instanceof Merchant || target instanceof HasCustomInventoryScreen || target instanceof ContainerEntity
-				|| target instanceof VehicleEntity || target instanceof ArmorStand || target instanceof ItemFrame
-				|| target instanceof Saddleable mount && mount.isSaddled()
-				|| target instanceof OwnableEntity pet && user.getUUID().equals(pet.getOwnerUUID());
+		boolean ownPet = target instanceof OwnableEntity pet && user.getUUID().equals(pet.getOwnerUUID());
+		return (ownPet || target instanceof ContainerEntity || target instanceof VehicleEntity
+				|| target instanceof ArmorStand || target instanceof ItemFrame || target instanceof LeashFenceKnotEntity
+				|| target instanceof Interaction || target instanceof MenuProvider
+				|| target instanceof Leashable led && led.getLeashHolder() == user
+				|| tradesOrCarries(target)) && !attacks(target, user, ownPet);
+	}
+
+	private static boolean tradesOrCarries(Entity target) {
+		return !(target instanceof LivingEntity living && living.isBaby())
+				&& (target instanceof Merchant || target instanceof HasCustomInventoryScreen
+						|| target instanceof Saddleable mount && mount.isSaddled());
+	}
+
+	private static boolean attacks(Entity target, LivingEntity user, boolean ownPet) {
+		if (!(target instanceof LivingEntity)) {
+			return false;
+		}
+		DamageSource lastHurt = user.getLastDamageSource();
+		// a client is not told whom a mob is after, only that it is after somebody: a pet of the user's own is not after them
+		return lastHurt != null && lastHurt.getEntity() == target
+				|| target instanceof Mob mob && (mob.getTarget() == user || mob.isAggressive() && !ownPet);
 	}
 
 	/** @param aimedAt a block or a name tag has a use only there */
