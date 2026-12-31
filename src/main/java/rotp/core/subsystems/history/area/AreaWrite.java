@@ -441,6 +441,10 @@ final class AreaWrite {
 			});
 		}
 		AreaChange.Rewind rewind = change.rewind();
+		if (rewind != null) {
+			beings.restored().stream().filter(back -> rewind.turnedBack().containsKey(back.getUUID()))
+					.forEach(back -> runtime.goesOnAs(rewind.turnedBack().get(back.getUUID()), back));
+		}
 		if (rewind != null && !rewind.isAgain()) {
 			safely("telling the abilities of time", () -> RewindAppliedEvent.post(online(place.label().owner()), level,
 					rewind.gameTime(), place.shape().bounds(), place.label().source(), rewind.staying(), rewind.staying()));

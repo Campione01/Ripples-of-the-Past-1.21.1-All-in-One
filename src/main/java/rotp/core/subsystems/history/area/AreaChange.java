@@ -38,14 +38,15 @@ record AreaChange(AreaChunks chunks, AreaDelta delta, List<AreaCopies.Made> fill
 	 * @param letOut    those who come only because the hive or the shoulder they were on goes back without them: they stand
 	 *                  where nobody stood then
 	 * @param staying   everybody around who does not go back
+	 * @param turnedBack by the id under which a creature that has turned since comes back, the one it had last
 	 * @param isAgain   whether such a write is made a second time, see {@link SecondWriting}: the abilities of time were told
 	 *                  when it was made first, and beside what it changes stands something else now than stood there then
 	 */
 	record Rewind(long tick, long gameTime, List<PlayerChange> players, Set<UUID> standsOut, Map<UUID, TagBytes> kept,
-			Set<UUID> letOut, Set<UUID> staying, boolean isAgain) {
+			Set<UUID> letOut, Set<UUID> staying, Map<UUID, UUID> turnedBack, boolean isAgain) {
 		/** Of a second writing. It has no moment in the trail, and nobody it concerns has to be told who stays. */
 		static Rewind again(long gameTime, List<PlayerChange> players, Set<UUID> standsOut, Map<UUID, TagBytes> kept) {
-			return new Rewind(0L, gameTime, players, standsOut, kept, Set.of(), Set.of(), true);
+			return new Rewind(0L, gameTime, players, standsOut, kept, Set.of(), Set.of(), Map.of(), true);
 		}
 	}
 

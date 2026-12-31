@@ -292,7 +292,8 @@ public final class Origins {
 		for (int index = before - 1; index >= 0 && left > 0L; index--) {
 			Entry entry = entries.get(index);
 			if (entry instanceof Move move && move.to().equals(holder) && !stays(move.from())
-					&& (move.form().equals(form) || holder.kind() == Kind.ITEM && move.form().item() == form.item())) {
+					&& (move.form().equals(form) || holder.kind() == Kind.ITEM && move.form().item() == form.item()
+							|| move.how() == How.TURNED && form.standsFor(move.form()))) {
 				long part = Math.min(left, move.count() - spent[index]);
 				if (part > 0L) {
 					spent[index] += part;

@@ -165,11 +165,24 @@ public final class TurnedCreatureItemsGameTests {
 
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "taken")
 	public static void whatSomebodyWhoStaysGotFromItDoesNotComeBackWithItToo(GameTestHelper helper) {
+		partsWithItsSword(helper, 0);
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "taken_worn")
+	public static void whatWasWornSinceTheTurnIsTheSameSwordStill(GameTestHelper helper) {
+		partsWithItsSword(helper, 7);
+	}
+
+	/** @param wear how much of the sword is used up as a drowned */
+	private static void partsWithItsSword(GameTestHelper helper, int wear) {
 		TurnedCreatureItemsGameTests test = new TurnedCreatureItemsGameTests(helper);
 		test.arm();
 		test.mark();
 		helper.runAfterDelay(2, test::turn);
-		helper.runAfterDelay(3, test::throwDown);
+		helper.runAfterDelay(3, () -> {
+			test.drowned.getMainHandItem().setDamageValue(wear);
+			test.throwDown();
+		});
 		helper.runAfterDelay(5, test::take);
 		helper.runAfterDelay(7, () -> {
 			test.requireSwords("Fixture: before the zero", PLAYER);

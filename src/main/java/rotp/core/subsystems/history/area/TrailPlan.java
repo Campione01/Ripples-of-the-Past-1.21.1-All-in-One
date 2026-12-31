@@ -96,6 +96,7 @@ final class TrailPlan {
 	private final Set<UUID> standsOut = new LinkedHashSet<>();
 	private final Map<UUID, TagBytes> kept = new HashMap<>();
 	private final Set<UUID> letOut = new HashSet<>();
+	private final Map<UUID, UUID> turnedBack = new HashMap<>();
 	private final List<AreaGifts.Gift> gifts = new ArrayList<>();
 
 	private TrailPlan(AreaChunks chunks, AreaShape shape, List<Trail.Past> past, Trail trail, AreaRules rules,
@@ -139,7 +140,7 @@ final class TrailPlan {
 		beings();
 		DueTicks ticks = ChunkTicks.together(past.stream().map(part -> part.moment().ticks).toList(), shape::contains);
 		AreaChange change = planner.finish(ticks, new AreaGifts.Handout(List.of(), gifts, Map.of()),
-				new AreaChange.Rewind(tick, gameTime, players, standsOut, kept, letOut, staying(), false));
+				new AreaChange.Rewind(tick, gameTime, players, standsOut, kept, letOut, staying(), turnedBack, false));
 		return forWrite ? new AreaBooks(change, shape, trail, past, since, without, isBackAsBefore(change)).balance() : change;
 	}
 
@@ -281,6 +282,10 @@ final class TrailPlan {
 			ComingsAndGoings.Since known = since.get(uuid);
 			if (known != null && known.last().kept() != null) {
 				kept.put(uuid, known.last().kept());
+			}
+			Lives.Life life = lives.startedAs(uuid);
+			if (life != null) {
+				turnedBack.put(uuid, life.id());
 			}
 			callOut(uuid);
 		});
