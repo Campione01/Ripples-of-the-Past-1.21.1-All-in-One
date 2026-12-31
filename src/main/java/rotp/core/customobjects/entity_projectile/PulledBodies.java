@@ -29,6 +29,7 @@ public final class PulledBodies {
 		Entity body = target.getRootVehicle();
 		pullBody(body, motion);
 		if (body instanceof StandEntity stand && stand.getUser() != null) {
+			// 1.16 did so twice: a Stand that is held in place comes at twice the speed
 			pullBody(body, motion);
 		}
 	}
