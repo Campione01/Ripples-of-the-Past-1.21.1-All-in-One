@@ -24,6 +24,8 @@ public final class GuardInView {
 	private static final float LOWER_EDGE = -Mth.sin(35 * Mth.DEG_TO_RAD) / Mth.cos(35 * Mth.DEG_TO_RAD);
 	/** A forearm is seen when it reaches half way from there to the crosshair. */
 	public static final float SEEN = LOWER_EDGE / 2;
+	/** What reaches no higher than this only looks over the lower edge. */
+	private static final float INSIDE = LOWER_EDGE * 0.8F;
 	/** And no further to a side than the view is high, whatever the window's shape: at its edges an arm is easily missed. */
 	public static final float SIDE = -LOWER_EDGE;
 	/** Vanilla's crosshair, 15 pixels wide, at the largest GUI scale, where a screen is at least 240 of them high. */
@@ -82,12 +84,24 @@ public final class GuardInView {
 	/** One for each arm, in their order; empty when the guard is seen as it is. */
 	public static List<Move> of(ArmsModePlace place, List<Arm> arms) {
 		GuardInView view = new GuardInView(place, arms);
-		if (!view.fit()) {
-			return List.of();
-		}
-		List<Move> moves = new ArrayList<>(arms.size());
-		for (int i = 0; i < view.turns.length; i++) {
-			moves.add(new Move(view.turns[i], view.shifts[i]));
+		return view.fit() ? view.moves() : List.of();
+	}
+
+	/** The same for arms that strike: only what is not seen of them is brought into the view, the crosshair is theirs. */
+	public static List<Move> ofBlow(ArmsModePlace place, List<Arm> arms) {
+		GuardInView view = new GuardInView(place, arms);
+		view.mayCoverCrosshair = true;
+		boolean shows = false;
+		for (int i = 0; i < arms.size(); i++) shows |= view.reaches(i, INSIDE, -LOWER_EDGE, SIDE);
+		return !shows && view.towardsTheirSpots() ? view.moves() : List.of();
+	}
+
+	private boolean mayCoverCrosshair;
+
+	private List<Move> moves() {
+		List<Move> moves = new ArrayList<>(turns.length);
+		for (int i = 0; i < turns.length; i++) {
+			moves.add(new Move(turns[i], shifts[i]));
 		}
 		return moves;
 	}
@@ -150,19 +164,26 @@ public final class GuardInView {
 		return false;
 	}
 
-	/**
-	 * Whether something of the arm shows above that height, no further to a side than that, both over distance: some face of a
-	 * box is left once it is cut along the edges of that part of the view, which has no end and so lies inside no box.
-	 */
 	private boolean reaches(int arm, float height, float side) {
+		return reaches(arm, height, NO_TOP, side);
+	}
+
+	/** Higher than anything at the near plane that is of an arm. */
+	private static final float NO_TOP = 1000;
+
+	/**
+	 * Whether something of the arm shows between those heights, no further to a side than that, all over distance: some face of
+	 * a box is left once it is cut along the edges of that part of the view, which has no end and so lies inside no box.
+	 */
+	private boolean reaches(int arm, float height, float top, float side) {
 		Vector3f[] box = newBox();
 		for (Vector3f[] at : arms.get(arm).boxes) {
 			see(at, arm, box);
-			if (outside(box, height, side)) continue;
+			if (outside(box, height, top, side)) continue;
 			for (int[] face : FACES) {
 				List<Vector3f> left = new ArrayList<>(8);
 				for (int corner : face) left.add(box[corner]);
-				for (int edge = 0; edge < EDGES && !left.isEmpty(); edge++) left = cut(left, edge, height, side);
+				for (int edge = 0; edge < EDGES && !left.isEmpty(); edge++) left = cut(left, edge, height, top, side);
 				if (!left.isEmpty()) return true;
 			}
 		}
@@ -171,11 +192,12 @@ public final class GuardInView {
 
 	/** Corners of a box's faces, round each. */
 	private static final int[][] FACES = { { 0, 1, 3, 2 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 3, 7, 5 } };
-	private static final int EDGES = 4;
+	private static final int EDGES = 5;
 
 	/** How far inside that edge of the part of the view a point lies, negative outside. */
-	private static float inside(Vector3f point, int edge, float height, float side) {
+	private static float inside(Vector3f point, int edge, float height, float top, float side) {
 		return switch (edge) {
+			case 4 -> top * point.z - point.y;
 			case 0 -> point.y - height * point.z;
 			case 1 -> point.z - NEAR_PLANE;
 			case 2 -> side * point.z - point.x;
@@ -183,21 +205,21 @@ public final class GuardInView {
 		};
 	}
 
-	private static boolean outside(Vector3f[] box, float height, float side) {
+	private static boolean outside(Vector3f[] box, float height, float top, float side) {
 		for (int edge = 0; edge < EDGES; edge++) {
 			boolean any = false;
-			for (Vector3f corner : box) any |= inside(corner, edge, height, side) > 0;
+			for (Vector3f corner : box) any |= inside(corner, edge, height, top, side) > 0;
 			if (!any) return true;
 		}
 		return false;
 	}
 
-	private static List<Vector3f> cut(List<Vector3f> polygon, int edge, float height, float side) {
+	private static List<Vector3f> cut(List<Vector3f> polygon, int edge, float height, float top, float side) {
 		List<Vector3f> left = new ArrayList<>(polygon.size() + 1);
 		Vector3f from = polygon.get(polygon.size() - 1);
-		float fromInside = inside(from, edge, height, side);
+		float fromInside = inside(from, edge, height, top, side);
 		for (Vector3f to : polygon) {
-			float toInside = inside(to, edge, height, side);
+			float toInside = inside(to, edge, height, top, side);
 			if (fromInside > 0 != toInside > 0) {
 				left.add(new Vector3f(from).lerp(to, fromInside / (fromInside - toInside)));
 			}
@@ -250,7 +272,7 @@ public final class GuardInView {
 	 * nothing of it may stand above the crosshair in the view's middle then.
 	 */
 	private boolean isWellSeen() {
-		return isSeen() && !onCrosshair() && !(place.lookXRot() > 0 && anyReaches(CROSSHAIR, MIDDLE_THIRD));
+		return isSeen() && (mayCoverCrosshair || !onCrosshair()) && !(place.lookXRot() > 0 && anyReaches(CROSSHAIR, MIDDLE_THIRD));
 	}
 
 	private void goTowards(Quaternionf[] whole, Vector3f[] wholeShift, float share) {

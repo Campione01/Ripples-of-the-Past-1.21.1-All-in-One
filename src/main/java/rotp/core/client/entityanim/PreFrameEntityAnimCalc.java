@@ -397,7 +397,7 @@ public class PreFrameEntityAnimCalc {
 					// it can end at any stroke, its arms drawn back too; before the frame's own pose, as above
 					AnimFramePose rest = anim.calcAnimPose(molangVariables, null, anim.furthestOutSeconds(), 1, BARRAGE_REST_POSE, RECOVERY_IDLE_TARGET);
 					keepOnlyTheTrunksTurn(rest);
-					armsModePose.keep(rest, ArmsModePose.Move.BARRAGE, null);
+					armsModePose.keep(rest, ArmsModePose.Move.BARRAGE, anim, true, null);
 				}
 				pose = anim.calcAnimPose(molangVariables, windupPose, timeSeconds, 1);
 				pose.movesHeldItem = stand != null && VanillaItemUseAsAction.movesHeldItem(animVariables.animId);
@@ -453,11 +453,11 @@ public class PreFrameEntityAnimCalc {
 				}
 				if (armsModePose != null && !userPoseCopied) {
 					if (action == null || action.ability == ModSpecialActions.STAND_UNSUMMON.get()) {
-						armsModePose.show(pose, stand.getArmsExtent(partialTick));
+						armsModePose.show(pose, action != null, stand.getArmsExtent(partialTick));
 					}
 					else if (newFrame && !barrageOfArms) {
 						armsModePose.keep(pose, JojoModUtil.isStandGuardAbility(action.ability) ? ArmsModePose.Move.GUARD : ArmsModePose.Move.OTHER,
-								blowOfArms ? anim.strikingArm() : null);
+								anim, action.getPhase() == ActionPhase.PERFORM || action.getPhase() == ActionPhase.RECOVERY, blowOfArms ? anim.strikingArm() : null);
 					}
 				}
 				((AnimatedEntity) living).jojo_ripples$setModelPose(AnimatedEntity.PoseType.UNMODIFIED, pose);

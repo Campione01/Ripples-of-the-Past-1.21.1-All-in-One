@@ -310,10 +310,11 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 				StandHeadChestLimit.applyToParts(head, body_rot, headChestLimit);
 			}
 		}
-		placeArm(HumanoidArm.LEFT, renderState.armsPlace);
-		placeArm(HumanoidArm.RIGHT, renderState.armsPlace);
-		if (renderState.armsPlace != null && renderState.armsPlace.ownView() && (renderState.armsPlace.guard() || renderState.armsRestFromBarrage)) {
-			bringIntoView(renderState.armsPlace, renderState.armsExtent);
+		placeArm(HumanoidArm.LEFT, renderState.armsPlace, renderState.leftArmNeedsLook);
+		placeArm(HumanoidArm.RIGHT, renderState.armsPlace, renderState.rightArmNeedsLook);
+		if (renderState.armsPlace != null && renderState.armsPlace.ownView() && (renderState.armsPlace.guard()
+				|| renderState.armsRestFromBarrage || renderState.armsHaveStruck)) {
+			bringIntoView(renderState.armsPlace, renderState.armsHaveStruck, renderState.armsExtent);
 		}
 		if (renderState.armsExtent < 1.0F) {
 			float scale = ArmsModeMotion.scale(renderState.armsExtent);
@@ -325,20 +326,21 @@ public class StandEntityModel<T extends StandEntity, S extends StandEntityRender
 		applySilverChariotVisualState(renderState);
 	}
 
-	private void placeArm(HumanoidArm side, @Nullable ArmsModePlace place) {
+	private void placeArm(HumanoidArm side, @Nullable ArmsModePlace place, boolean needsLook) {
 		AfterimageArm arm = place != null ? afterimageArm(side) : side == HumanoidArm.LEFT ? leftAfterimageArm : rightAfterimageArm;
 		if (arm != null) {
-			arm.setPlace(place);
+			arm.setPlace(place != null ? place.withNeedsLook(needsLook) : null);
 			arm.moveToPlace();
 		}
 	}
 
 	/** @param share less than all of it while the arms go back */
-	private void bringIntoView(ArmsModePlace place, float share) {
+	private void bringIntoView(ArmsModePlace place, boolean haveStruck, float share) {
 		List<AfterimageArm> arms = new ArrayList<>(2);
 		if (leftAfterimageArm != null) arms.add(leftAfterimageArm);
 		if (rightAfterimageArm != null) arms.add(rightAfterimageArm);
-		List<GuardInView.Move> moves = GuardInView.of(place, arms.stream().map(AfterimageArm::drawn).toList());
+		List<GuardInView.Arm> drawn = arms.stream().map(AfterimageArm::drawn).toList();
+		List<GuardInView.Move> moves = haveStruck ? GuardInView.ofBlow(place, drawn) : GuardInView.of(place, drawn);
 		for (int i = 0; i < moves.size(); i++) {
 			arms.get(i).bringIntoView(moves.get(i), share);
 		}
