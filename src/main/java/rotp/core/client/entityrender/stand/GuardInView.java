@@ -17,9 +17,9 @@ import net.minecraft.util.Mth;
  * so every one of them shows clearly and leaves the crosshair free). Some Stands' arms are too short or too low to be seen
  * there: both turn about their shoulders towards a spot low in their half of the view, only as far as it takes until a
  * forearm is seen. Others cross before the eyes: both sink off the crosshair. A guard that is seen and leaves the crosshair
- * free stays as it is. The arms that rest from a barrage are looked at in the same way: the user's own hand is not back yet,
- * and with neither the view would be empty for some ticks. A Stand whose hands would hide the sky keeps its guard under the
- * crosshair's height altogether ({@link ArmsModePlace#staysLow}).
+ * free stays as it is, but for going up and down with the look ({@link #withTheLook}). The arms that rest from a barrage are
+ * looked at in the same way: the user's own hand is not back yet, and with neither the view would be empty for some ticks. A
+ * Stand whose hands would hide the sky keeps its guard under the crosshair's height altogether ({@link ArmsModePlace#staysLow}).
  */
 public final class GuardInView {
 	/** The lower edge of the view at vanilla's usual field of view of 70 degrees, as height over distance. */
@@ -45,9 +45,6 @@ public final class GuardInView {
 	private static final float STEP_DOWN_BLOCKS = 0.02F;
 	private static final int MOST_STEPS_DOWN = 50;
 	private static final float MOST_BLOCKS = STEP_DOWN_BLOCKS * MOST_STEPS_DOWN;
-	private static final float WHOLLY_OFF_THE_BAR_DEGREES = 20;
-	/** The further to the left, the higher the part of an arm that comes under the bar, and the further down it has to go. */
-	private static final float LEFT_FOR_EACH_STEP_DOWN = 0.5F;
 	/** Of those blocks, down to a thousandth of one. */
 	private static final int HALVINGS = 10;
 
@@ -124,95 +121,16 @@ public final class GuardInView {
 		return arms.stream().map(AfterimageArm::drawn).toList();
 	}
 
-	/**
-	 * {@link #of} for arms that strike: only what is not seen of them is brought into the view, the crosshair is theirs. While
-	 * the user looks up they leave the skill bar's ground as well.
-	 *
-	 * @param haveStruck their windup is over; before it nothing has to be seen of them yet
-	 * @param skillBar what lies behind each of the bar's rows, empty without one
-	 */
-	public static List<Move> ofBlow(ArmsModePlace place, List<Arm> arms, boolean haveStruck, List<Part> skillBar) {
+	/** {@link #of} for arms that strike: only what is not seen of them is brought into the view, the crosshair is theirs. */
+	public static List<Move> ofBlow(ArmsModePlace place, List<Arm> arms) {
 		GuardInView view = new GuardInView(place, arms);
 		view.mayCoverCrosshair = true;
-		view.skillBar = skillBar;
 		boolean shows = false;
-		for (int i = 0; i < arms.size(); i++) shows |= view.reaches(i, IN_THE_PICTURE);
-		boolean moved = haveStruck && !shows && view.towardsTheirSpots();
-		moved |= view.offTheSkillBar();
-		return moved ? view.moves() : List.of();
+		for (int i = 0; i < arms.size(); i++) shows |= view.reaches(i, INSIDE, -LOWER_EDGE, SIDE);
+		return !shows && view.towardsTheirSpots() ? view.moves() : List.of();
 	}
 
 	private boolean mayCoverCrosshair;
-	private List<Part> skillBar = List.of();
-
-	/**
-	 * Each arm before the skill bar moves down and to the left in the view, as large as it is, until the bar's ground is free
-	 * (R778 #959); less to the left, or to the right, where it would not be seen any more, and not at all where a bar fills so
-	 * much of a small screen that no way is left. The whole of it from {@link #WHOLLY_OFF_THE_BAR_DEGREES} up; level and below,
-	 * blows stay as they are.
-	 */
-	private boolean offTheSkillBar() {
-		float share = Mth.clamp(-place.lookXRot() / WHOLLY_OFF_THE_BAR_DEGREES, 0, 1);
-		if (share == 0) return false;
-		boolean moved = false;
-		for (int i = 0; i < turns.length; i++) {
-			if (!isBeforeTheSkillBar(i)) continue;
-			Vector3f fitted = new Vector3f(shifts[i]);
-			float left = LEFT_FOR_EACH_STEP_DOWN;
-			while (left >= -1 && !offTheSkillBar(i, left, fitted)) left -= LEFT_FOR_EACH_STEP_DOWN;
-			if (left < -1) {
-				shifts[i].set(fitted);
-				continue;
-			}
-			if (left < LEFT_FOR_EACH_STEP_DOWN) {
-				float unseen = left + LEFT_FOR_EACH_STEP_DOWN;
-				for (int k = 0; k < REFINEMENTS; k++) {
-					float middle = (left + unseen) / 2;
-					if (offTheSkillBar(i, middle, fitted)) left = middle;
-					else unseen = middle;
-				}
-				offTheSkillBar(i, left, fitted);
-			}
-			shifts[i].sub(fitted).mul(share).add(fitted);
-			moved = true;
-		}
-		return moved;
-	}
-
-	/** Moves that arm from where it was fitted, so much to the left for each step down. @return whether it is seen beside the bar then */
-	private boolean offTheSkillBar(int arm, float left, Vector3f fitted) {
-		float covers = 0;
-		float clear = MOST_BLOCKS;
-		for (int k = 0; k < HALVINGS; k++) {
-			float middle = (covers + clear) / 2;
-			place.leftAndUpInView(left * middle, -middle, shifts[arm]).add(fitted);
-			if (isBeforeTheSkillBar(arm)) covers = middle;
-			else clear = middle;
-		}
-		place.leftAndUpInView(left * clear, -clear, shifts[arm]).add(fitted);
-		return !isBeforeTheSkillBar(arm) && reaches(arm, SEEN, SIDE) && largestFaceInThePicture(arm) >= SLIVER;
-	}
-
-	/** As a share of the {@link #PICTURE}. */
-	private float largestFaceInThePicture(int arm) {
-		float largest = 0;
-		Vector3f[] box = newBox();
-		for (Vector3f[] at : arms.get(arm).boxes) {
-			see(at, arm, box);
-			if (outside(box, PICTURE)) continue;
-			for (int[] face : FACES) {
-				List<Vector3f> left = cut(box, face, PICTURE);
-				float twice = 0;
-				for (int i = 0; i < left.size(); i++) {
-					Vector3f from = left.get(i);
-					Vector3f to = left.get((i + 1) % left.size());
-					twice += (from.x * to.y - to.x * from.y) / (from.z * to.z);
-				}
-				largest = Math.max(largest, Math.abs(twice) / 2);
-			}
-		}
-		return largest / Mth.square(2 * SIDE);
-	}
 
 	private List<Move> moves() {
 		List<Move> moves = new ArrayList<>(turns.length);
@@ -281,57 +199,29 @@ public final class GuardInView {
 	}
 
 	private boolean reaches(int arm, float height, float side) {
-		return reaches(arm, new Part(height, NO_TOP, -side, side));
+		return reaches(arm, height, NO_TOP, side);
 	}
 
 	/** Higher than anything at the near plane that is of an arm. */
 	private static final float NO_TOP = 1000;
 
-	/** A part of the view, its edges over distance; to the left is positive, as in {@link ArmsModePlace#inView}. */
-	public record Part(float bottom, float top, float right, float left) {
-		/** What lies behind a box of the HUD, all in GUI pixels, x from the screen's left edge and y from its upper one. */
-		public static Part behind(int left, int top, int right, int bottom, int screenWidth, int screenHeight) {
-			float half = screenHeight / 2F;
-			float middle = screenWidth / 2F;
-			return new Part(LOWER_EDGE * (bottom / half - 1), LOWER_EDGE * (top / half - 1),
-					-LOWER_EDGE * (middle - right) / half, -LOWER_EDGE * (middle - left) / half);
-		}
-	}
-
-	private static final Part IN_THE_PICTURE = new Part(INSIDE, -LOWER_EDGE, -SIDE, SIDE);
-	private static final Part PICTURE = new Part(LOWER_EDGE, -LOWER_EDGE, -SIDE, SIDE);
-	/** A smaller share of the picture is no more than a sliver of an arm. */
-	private static final float SLIVER = 0.01F;
-
-	private boolean isBeforeTheSkillBar(int arm) {
-		for (Part row : skillBar) {
-			if (reaches(arm, row)) return true;
-		}
-		return false;
-	}
-
 	/**
-	 * Whether something of the arm shows in that part of the view: some face of a box is left once it is cut along the part's
-	 * edges, which has no end and so lies inside no box.
+	 * Whether something of the arm shows between those heights, no further to a side than that, all over distance: some face of
+	 * a box is left once it is cut along the edges of that part of the view, which has no end and so lies inside no box.
 	 */
-	private boolean reaches(int arm, Part part) {
+	private boolean reaches(int arm, float height, float top, float side) {
 		Vector3f[] box = newBox();
 		for (Vector3f[] at : arms.get(arm).boxes) {
 			see(at, arm, box);
-			if (outside(box, part)) continue;
+			if (outside(box, height, top, side)) continue;
 			for (int[] face : FACES) {
-				if (!cut(box, face, part).isEmpty()) return true;
+				List<Vector3f> left = new ArrayList<>(8);
+				for (int corner : face) left.add(box[corner]);
+				for (int edge = 0; edge < EDGES && !left.isEmpty(); edge++) left = cut(left, edge, height, top, side);
+				if (!left.isEmpty()) return true;
 			}
 		}
 		return false;
-	}
-
-	/** What of that face lies in the part of the view, round its corners; empty for nothing. */
-	private static List<Vector3f> cut(Vector3f[] box, int[] face, Part part) {
-		List<Vector3f> left = new ArrayList<>(8);
-		for (int corner : face) left.add(box[corner]);
-		for (int edge = 0; edge < EDGES && !left.isEmpty(); edge++) left = cut(left, edge, part);
-		return left;
 	}
 
 	/** Corners of a box's faces, round each. */
@@ -339,31 +229,31 @@ public final class GuardInView {
 	private static final int EDGES = 5;
 
 	/** How far inside that edge of the part of the view a point lies, negative outside. */
-	private static float inside(Vector3f point, int edge, Part part) {
+	private static float inside(Vector3f point, int edge, float height, float top, float side) {
 		return switch (edge) {
-			case 4 -> part.top * point.z - point.y;
-			case 0 -> point.y - part.bottom * point.z;
+			case 4 -> top * point.z - point.y;
+			case 0 -> point.y - height * point.z;
 			case 1 -> point.z - NEAR_PLANE;
-			case 2 -> part.left * point.z - point.x;
-			default -> point.x - part.right * point.z;
+			case 2 -> side * point.z - point.x;
+			default -> side * point.z + point.x;
 		};
 	}
 
-	private static boolean outside(Vector3f[] box, Part part) {
+	private static boolean outside(Vector3f[] box, float height, float top, float side) {
 		for (int edge = 0; edge < EDGES; edge++) {
 			boolean any = false;
-			for (Vector3f corner : box) any |= inside(corner, edge, part) > 0;
+			for (Vector3f corner : box) any |= inside(corner, edge, height, top, side) > 0;
 			if (!any) return true;
 		}
 		return false;
 	}
 
-	private static List<Vector3f> cut(List<Vector3f> polygon, int edge, Part part) {
+	private static List<Vector3f> cut(List<Vector3f> polygon, int edge, float height, float top, float side) {
 		List<Vector3f> left = new ArrayList<>(polygon.size() + 1);
 		Vector3f from = polygon.get(polygon.size() - 1);
-		float fromInside = inside(from, edge, part);
+		float fromInside = inside(from, edge, height, top, side);
 		for (Vector3f to : polygon) {
-			float toInside = inside(to, edge, part);
+			float toInside = inside(to, edge, height, top, side);
 			if (fromInside > 0 != toInside > 0) {
 				left.add(new Vector3f(from).lerp(to, fromInside / (fromInside - toInside)));
 			}
