@@ -6,6 +6,7 @@ import java.util.UUID;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Mob;
+import rotp.core.JojoModConfig;
 import rotp.core.subsystems.uniqueness.AppearedStandsData;
 import rotp.core.subsystems.uniqueness.CreatureStands;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
@@ -71,6 +72,15 @@ public final class AppearedStands {
 	/** Whether {@link #neverAgain} was said of this Stand, and no operator has taken it off since. */
 	public static boolean isNeverAgain(MinecraftServer server, ResourceLocation standId) {
 		return AppearedStandsData.get(server).isNeverAgain(standId);
+	}
+
+	/**
+	 * Whether what an Arrow draws for a player or creature leaves the Stand out: it is on the list and the server's setting
+	 * arrowsSkipAppearedStands is on, or it never comes again. A Stand somebody names (a disc, a command) is no draw.
+	 */
+	public static boolean isKeptFromArrows(MinecraftServer server, ResourceLocation standId) {
+		return isNeverAgain(server, standId)
+				|| JojoModConfig.getCommonConfigInstance(false).arrowsSkipAppearedStands.get() && isListed(server, standId);
 	}
 
 	/**

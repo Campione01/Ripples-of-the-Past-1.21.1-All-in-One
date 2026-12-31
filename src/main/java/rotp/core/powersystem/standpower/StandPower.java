@@ -285,7 +285,7 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		if (!restoring && !standInstanceChanged(this.standInstance, newStandInstance)) {
 			return;
 		}
-		// rule 2 "by any means": the grants that skip the mutation veto (commands, add-ons' setStand) stop here
+		// one user "by any means": the grants that skip the mutation veto (commands, add-ons' setStand) stop here
 		if (change == StandChange.ORDINARY && newStandInstance.isPresent()
 				&& StandUniqueness.refusesDirectGain(user, newStandInstance.get().getStandId())) {
 			return;

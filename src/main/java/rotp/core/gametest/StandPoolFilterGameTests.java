@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
@@ -22,6 +23,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.StandUtil.StandRandomPoolFilter;
 import rotp.core.powersystem.standpower.type.StandType;
 import rotp.core.subsystems.ServerDuplicateCounter.StandHolders;
+import rotp.core.subsystems.uniqueness.AppearedStandsData;
 import rotp.core.subsystems.uniqueness.StandUniqueness;
 import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
@@ -34,8 +36,10 @@ import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.ModConfigSpec;
@@ -193,6 +197,68 @@ public final class StandPoolFilterGameTests {
 		helper.succeed();
 	}
 
+	// The owner, room #860: what has appeared by nature is out of the Arrow's draw while the server's setting says so.
+	@GameTest(template = "empty", batch = "rotp_arrow_skips_appeared")
+	public static void anArrowSkipsTheStandsThatHaveAppeared(GameTestHelper helper) {
+		ServerLevel level = helper.getLevel();
+		MinecraftServer server = level.getServer();
+		StandHolders holders = StandHolders.get(server);
+		ModConfigSpec.ConfigValue<Boolean> skip = uniqueness("arrowsSkipAppearedStands");
+		ModConfigSpec.ConfigValue<StandRandomPoolFilter> mode = specValue("standArrowMode");
+		boolean previousSkip = skip.get();
+		StandRandomPoolFilter previousMode = mode.get();
+		List<StandType> choices = freeChoices(holders);
+		StandType appeared = choices.getFirst();
+		StandType other = choices.getLast();
+		var storage = server.overworld().getDataStorage();
+		AppearedStandsData before = AppearedStandsData.get(server);
+		UUID someone = UUID.randomUUID();
+		FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ArrowAppeared"));
+		helper.assertTrue(skip.getDefault(), "The setting is not on by default");
+		try {
+			storage.set(AppearedStandsData.FILE_NAME, new AppearedStandsData());
+			mode.set(StandRandomPoolFilter.NONE);
+			skip.set(true);
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), appeared.getId());
+			helper.assertTrue(arrow(player) == appeared, "Setup: the Arrow does not draw the only Stand there is");
+			AppearedStands.add(server, appeared.getId());
+			Either<StandType, Component> empty = StandUtil.rollAwakening(player, player.getRandom()).result();
+			helper.assertTrue(empty.right().map(message -> message.getContents() instanceof TranslatableContents text
+							&& StandUtil.ALL_STANDS_HELD.equals(text.getKey())).orElse(false),
+					"With nothing left to awaken the Arrow says " + empty);
+			helper.assertTrue(StandUtil.randomStandOrError(player, player.getRandom()).left().orElse(null) == appeared
+							&& StandUtil.unadjustedRandomStandOrError(player, player.getRandom()).left().orElse(null) == appeared
+							&& StandUniquenessApi.canPlayerGain(player, appeared.getId()),
+					"What is no Arrow's draw heeds the list");
+
+			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), other.getId());
+			mode.set(StandRandomPoolFilter.LEAST_TAKEN);
+			holders.setHeld(someone, other.getId());
+			helper.assertTrue(arrow(player) == other, "The Stand that has appeared won the ranking by taken Stands, and nothing was left");
+			helper.assertTrue(StandUniqueness.playerStandAtArrowGrant(player, appeared).result().left().orElse(null) == other
+							&& StandUniqueness.standAtArrowGrant(EntityType.HUSK.create(level), appeared) == null,
+					"A Stand that has appeared while the virus ran is given to a player or a creature");
+
+			skip.set(false);
+			helper.assertTrue(arrow(player) == appeared, "With the setting off the list still holds a Stand back from Arrows");
+			AppearedStands.neverAgain(server, appeared.getId());
+			helper.assertTrue(arrow(player) == other, "Erased for good, a Stand comes by an Arrow with the setting off");
+		}
+		finally {
+			storage.set(AppearedStandsData.FILE_NAME, before);
+			holders.setHeld(someone, null);
+			PlayerStandAssignmentConfig.clearAssignedStands(player.getGameProfile());
+			skip.set(previousSkip);
+			mode.set(previousMode);
+			player.discard();
+		}
+		helper.succeed();
+	}
+
+	private static StandType arrow(FakePlayer player) {
+		return StandUtil.rollAwakening(player, player.getRandom()).result().left().orElse(null);
+	}
+
 	private static List<StandType> freeChoices(StandHolders holders) {
 		return StandUtil.standsForPlayerArrow()
 				.filter(stand -> holders.getOnDisc(stand.getId()) == 0 && stand.getStandStats().getRandomWeight() > 0)
@@ -201,7 +267,11 @@ public final class StandPoolFilterGameTests {
 	}
 
 	private static ModConfigSpec.ConfigValue<Boolean> discExclusion() {
-		return JojoModConfig.COMMON_SPEC.getValues().get(List.of("Stand settings", "Stand uniqueness", "excludeDiscStands"));
+		return uniqueness("excludeDiscStands");
+	}
+
+	private static ModConfigSpec.ConfigValue<Boolean> uniqueness(String key) {
+		return JojoModConfig.COMMON_SPEC.getValues().get(List.of("Stand settings", "Stand uniqueness", key));
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)

@@ -242,7 +242,7 @@ final class KeptStands {
 	}
 
 	private void hasGot(ResourceLocation family, int count, boolean stranger) {
-		(stranger && !StandUniqueness.isOneAtATime(server, family) ? gotElsewhere : got).merge(family, count, Integer::sum);
+		(stranger && !StandUniqueness.isOneAtATime(family) ? gotElsewhere : got).merge(family, count, Integer::sum);
 	}
 
 	private static void add(Map<ResourceLocation, Integer> families, @Nullable ResourceLocation stand, int count) {

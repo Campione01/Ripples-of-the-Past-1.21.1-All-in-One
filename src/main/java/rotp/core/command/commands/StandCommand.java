@@ -147,7 +147,7 @@ public class StandCommand {
 		}
 		int i = 0;
 		int held = 0;
-		// a forced grant skips rule 2 for every target, logged
+		// a forced grant gives every target the Stand whoever has it, logged
 		try (StandUniqueness.OverrideScope scope = force ? StandUniqueness.override() : null) {
 			for (Entity entity : targets) {
 				if (entity instanceof LivingEntity living) {
