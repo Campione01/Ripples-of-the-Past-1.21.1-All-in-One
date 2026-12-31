@@ -7,6 +7,7 @@ import java.util.Optional;
 import javax.annotation.Nullable;
 
 import rotp.core.api.stand.StandBlockBreaking;
+import rotp.core.api.stand.StandGrabFallbacks;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItemDataComponents;
 import rotp.core.powersystem.Power;
@@ -97,6 +98,12 @@ public class StandEntityGrabAbility extends StandEntityAbility {
 						0);
 				if (target.getType() != TargetType.ENTITY) {
 					target = blockInView(standEntity, user);
+				}
+				if (target.getType() == TargetType.EMPTY && user != null && !standEntity.isManuallyControlled()) {
+					LivingEntity elsewhere = StandGrabFallbacks.find(standEntity, user);
+					if (elsewhere != null) {
+						target = new ActionTarget(elsewhere);
+					}
 				}
 				if (!level.isClientSide()) {
 					switch (target.getType()) {
