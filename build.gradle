@@ -1257,6 +1257,14 @@ tasks.register('hudStandGoneSmokeTest', JavaExec) {
     mainClass = 'rotp.core.client.ui.hud_power.HudStandGoneSmokeTest'
 }
 
+tasks.register('standAtTheCameraSmokeTest', JavaExec) {
+    group = 'verification'
+    description = 'Verifies what is left of the own Stand right before the camera, body and arms, in each look and with each switch.'
+    dependsOn tasks.named('testClasses')
+    bootstrapSmoke(it)
+    mainClass = 'rotp.core.client.entityrender.stand.StandAtTheCameraSmokeTest'
+}
+
 tasks.register('borrowedAbilityNameSmokeTest', JavaExec) {
     group = 'verification'
     description = 'Verifies that an ability held from another Stand is named by its own Stand\'s skin.'
@@ -1854,6 +1862,7 @@ tasks.named('check').configure {
     dependsOn tasks.named('standHudMountSmokeTest')
     dependsOn tasks.named('standHudOxygenSmokeTest')
     dependsOn tasks.named('hudStandGoneSmokeTest')
+    dependsOn tasks.named('standAtTheCameraSmokeTest')
     dependsOn tasks.named('borrowedAbilityNameSmokeTest')
     dependsOn tasks.named('soulClientFlowSmokeTest')
     dependsOn tasks.named('jojoConfigAssignmentFeedbackSmokeTest')

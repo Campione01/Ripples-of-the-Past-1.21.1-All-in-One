@@ -2546,6 +2546,7 @@
   "jojo_ripples.stand_display.stand_in_view.outline": "Umriss",
   "jojo_ripples.stand_display.stand_in_view.arms_only": "Nur Arme",
   "jojo_ripples.stand_display.fade_in_view": "Im Weg ausblenden: %s",
+  "jojo_ripples.stand_display.fade_at_camera": "Nah an der Kamera ausblenden: %s",
   "jojo_ripples.stand_display.own_transparency": "Eigene Stand-Transparenz: %s%%",
   "jojo_ripples.stand_display.other_transparency": "Fremde Stand-Transparenz: %s%%",
   "jojo_ripples.stand_display.aura_settings": "Stand-Aura-FX-Einstellungen",

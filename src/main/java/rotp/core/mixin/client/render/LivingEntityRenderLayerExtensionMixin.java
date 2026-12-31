@@ -37,7 +37,7 @@ public abstract class LivingEntityRenderLayerExtensionMixin {
 			CallbackInfo ci) {
 		if (!EntityMaskPostEffect.isCapturePass()
 				&& !entity.isSpectator()
-				&& !StandEntityRenderState.drawsArmsAlone(entity)) {
+				&& !StandEntityRenderState.bodyFollows(entity)) {
 			LivingEntityRenderLayerExtensions.renderAfterVanillaLayers(
 					entity,
 					model,

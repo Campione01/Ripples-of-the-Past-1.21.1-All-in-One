@@ -1599,6 +1599,7 @@ public final class ConfigScreenLogicSmokeTest {
 
 	private static void theFadeWorksWithATranslucentStandOnly() {
 		check("standInView".equals(ConfigWidgetRules.enabledBy("standFadeInView")), "the fade belongs to the Stand in View choice");
+		check(ConfigWidgetRules.enabledBy("standFadeAtCamera") == null, "the fade at the camera works with every choice");
 		List<String> choices = java.util.Arrays.stream(rotp.core.config.client.StandInView.values()).map(Enum::name).toList();
 		for (String choice : choices) {
 			ConfigEntry view = new ConfigEntry("standInView", "standDisplay", Side.CLIENT, Kind.ENUM, null, new JsonPrimitive("TRANSLUCENT"),

@@ -125,7 +125,8 @@ public class SilverChariotRapierFlameLayer<
 		for (ModelPartWithName modelPart : rapierPath) {
 			modelPart.part().translateAndRotate(poseStack);
 		}
-		renderRapierFlames(poseStack, buffer.getBuffer(RenderType.outline(InventoryMenu.BLOCK_ATLAS)), fireSprites(), -1);
+		renderRapierFlames(poseStack, buffer.getBuffer(ModRenderTypes.standOutline(RenderType.outline(InventoryMenu.BLOCK_ATLAS),
+				InventoryMenu.BLOCK_ATLAS, renderState.bodyOutlineShare())), fireSprites(), -1);
 		poseStack.popPose();
 	}
 

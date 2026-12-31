@@ -181,6 +181,22 @@ public final class ModRenderTypes extends RenderType {
 		return create(JojoMod.MOD_ID + ":stand_outline", DefaultVertexFormat.POSITION_TEX_COLOR,
 				VertexFormat.Mode.QUADS, 1536, false, false, state);
 	});
+	private static final int OUTLINE_FADE_STEPS = 64;
+	// The game's outline program takes no opacity from its vertices, only from the shader colour, so each step is a material.
+	private static final BiFunction<ResourceLocation, Integer, RenderType> FADED_OUTLINE = Util.memoize((texture, step) -> {
+		RenderType.CompositeState state = RenderType.CompositeState.builder()
+				.setShaderState(RENDERTYPE_OUTLINE_SHADER)
+				.setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
+				.setTexturingState(new RenderStateShard.TexturingStateShard(JojoMod.MOD_ID + ":faded_outline_" + step,
+						() -> RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, (float) step / OUTLINE_FADE_STEPS),
+						() -> RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F)))
+				.setCullState(NO_CULL)
+				.setDepthTestState(NO_DEPTH_TEST)
+				.setOutputState(STAND_OUTLINE_TARGET)
+				.createCompositeState(OutlineProperty.IS_OUTLINE);
+		return create(JojoMod.MOD_ID + ":faded_outline", DefaultVertexFormat.POSITION_TEX_COLOR,
+				VertexFormat.Mode.QUADS, 1536, false, false, state);
+	});
 	// RenderType.entityTranslucent without its depth write, for the Iris shadow pass of standTranslucentNoDepthWrite
 	private static final Function<ResourceLocation, RenderType> ENTITY_TRANSLUCENT_NO_DEPTH_WRITE = Util.memoize(texture -> {
 		RenderType.CompositeState state = RenderType.CompositeState.builder()
@@ -717,6 +733,12 @@ public final class ModRenderTypes extends RenderType {
 
 	public static RenderType standOutline(ResourceLocation texture) {
 		return STAND_OUTLINE.apply(texture);
+	}
+
+	/** An outline with a share of its opacity left, 0 to 1; a whole one stays the material it is. */
+	public static RenderType standOutline(RenderType whole, ResourceLocation texture, float share) {
+		return share >= 1.0F ? whole
+				: FADED_OUTLINE.apply(texture, Mth.clamp(Math.round(share * OUTLINE_FADE_STEPS), 0, OUTLINE_FADE_STEPS));
 	}
 
 	/** The Stand queue's program: the unlit one for an unlit material, the lit one if the unlit one failed to load. */
