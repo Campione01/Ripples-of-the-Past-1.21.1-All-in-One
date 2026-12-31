@@ -4,15 +4,19 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 
+import rotp.core.ServerSavedData;
 import rotp.core.api.entity.PlayerDataCarryOver;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.power.AbilityRefusals;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.core.JojoMod;
+import rotp.core.impl.npc.rps.RockPaperScissorsGame.Pick;
+import rotp.core.impl.stands.boyiiman.BoyIIManMatches;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft;
 import rotp.core.impl.stands.boyiiman.BoyIIManTheft.StolenRef;
 import rotp.core.init.power.ModStands;
+import rotp.core.network.c2s.ClRPSGameInputPacket;
 import rotp.core.powersystem.PowerClass;
 import rotp.core.powersystem.ability.condition.ConditionCheck;
 import rotp.core.powersystem.standpower.StandInstance;
@@ -120,6 +124,38 @@ public final class PlayerDataCarryOverGameTests {
 		assertTheftStands(helper, theft.ref, theft.thief, victim);
 		helper.runAfterDelay(PAST_THE_THEFTS_CHECK_TICKS, () -> {
 			assertTheftStands(helper, theft.ref, theft.thief, victim);
+			helper.succeed();
+		});
+	}
+
+	// A lost round weakens the loser's Stand until the match ends, and the match cannot reach a loser who is reading the
+	// credits when it does.
+	@GameTest(template = "empty", batch = BATCH, timeoutTicks = 40)
+	public static void aLostRoundWeighsOnTheNewPlayerOnlyWhileTheMatchIsOn(GameTestHelper helper) {
+		WorldHistoryScene scene = new WorldHistoryScene(helper);
+		ServerPlayer winner = user(scene, 1.5, ModStands.BOY_II_MAN.get());
+		ServerPlayer loser = user(scene, 3.5, ModStands.STAR_PLATINUM.get());
+		scene.afterTest(() -> {
+			ServerSavedData data = ServerSavedData.get(scene.server);
+			data.rpsPvpGames.remove(winner.getUUID());
+			data.rpsPvpGames.remove(loser.getUUID());
+		});
+		BoyIIManMatches.challenge(winner, loser, false);
+		BoyIIManMatches.accept(loser);
+		ClRPSGameInputPacket.handleOnServer(winner, ClRPSGameInputPacket.pick(Pick.ROCK));
+		ClRPSGameInputPacket.handleOnServer(loser, ClRPSGameInputPacket.pick(Pick.SCISSORS));
+		helper.assertTrue(BoyIIManMatches.isPlaying(loser.getUUID()) && BoyIIManTheft.victimTempThirds(loser) == 1,
+				"Fixture: the lost round took no third of the loser's Stand");
+
+		ServerPlayer playing = leaveTheEnd(scene, loser);
+		helper.assertTrue(BoyIIManMatches.isPlaying(playing.getUUID()) && BoyIIManTheft.victimTempThirds(playing) == 1,
+				"The new player got the third back in the middle of the match");
+		playing.showEndCredits();
+		helper.runAfterDelay(2, () -> {
+			helper.assertFalse(BoyIIManMatches.isPlaying(playing.getUUID()), "Fixture: the match went on without the loser");
+			ServerPlayer now = leaveTheEnd(scene, playing);
+			helper.assertTrue(BoyIIManTheft.victimTempThirds(now) == 0,
+					"The new player's Stand is still weakened by a match that is over");
 			helper.succeed();
 		});
 	}
