@@ -180,9 +180,9 @@ public final class ConfigWidgetRules {
 			section("spin"),
 			section("sbr_world"));
 
-	// One value per difficulty, in the order the game reads them: VampirismUtil.difficultyValue.
 	private static final Set<String> LISTS_OF_IDS = Set.of("bannedStands", "playerArrowPoolBlacklist");
-	private static final Set<String> BY_DIFFICULTY =Set.of("maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost");
+	// One value per difficulty, in the order the game reads them: VampirismUtil.difficultyValue.
+	private static final Set<String> BY_DIFFICULTY = Set.of("maxBloodMultiplier", "bloodDrainMultiplier", "bloodTickDown", "bloodHealCost");
 	private static final List<String> DIFFICULTY_LABELS = List.of("options.difficulty.peaceful", "options.difficulty.easy",
 			"options.difficulty.normal", "options.difficulty.hard");
 

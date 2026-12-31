@@ -462,7 +462,8 @@ public class JojoModConfig {
 		public final ConfigValue<List<? extends String>> bannedStands;
 		/** Stand ids that only the players' random pool leaves out, unlike {@link #bannedStands}. */
 		public final ConfigValue<List<? extends String>> playerArrowPoolBlacklist;
-		private static final List<String> DEFAULT_PLAYER_ARROW_POOL_BLACKLIST = List.of("cheaptrickaddon:cheap_trick");
+		private static final List<String> DEFAULT_PLAYER_ARROW_POOL_BLACKLIST =
+				List.of("cheaptrickaddon:cheap_trick", "survivor:survivor");
 		public final ConfigValue<List<? extends String>> standAbilityFatigueOverrides;
 		public final ConfigValue<StandUtil.StandRandomPoolFilter> standArrowMode;
 		public final ConfigValue<Integer> standXpCostInitial;

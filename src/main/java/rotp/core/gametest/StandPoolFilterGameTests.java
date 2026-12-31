@@ -151,8 +151,8 @@ public final class StandPoolFilterGameTests {
 		StandRandomPoolFilter previousMode = mode.get();
 		StandType chosen = freeChoices(StandHolders.get(level.getServer())).getFirst();
 		FakePlayer player = new FakePlayer(level, new GameProfile(UUID.randomUUID(), "ArrowBlacklist"));
-		helper.assertTrue(blacklist.getDefault().contains("cheaptrickaddon:cheap_trick"),
-				"Cheap Trick can be drawn by default: " + blacklist.getDefault());
+		helper.assertTrue(Set.copyOf(blacklist.getDefault()).equals(Set.of("cheaptrickaddon:cheap_trick", "survivor:survivor")),
+				"By default Cheap Trick and Survivor are kept out, and nothing else: " + blacklist.getDefault());
 		try {
 			mode.set(StandRandomPoolFilter.NONE);
 			PlayerStandAssignmentConfig.addAssignedStand(player.getGameProfile(), chosen.getId());
