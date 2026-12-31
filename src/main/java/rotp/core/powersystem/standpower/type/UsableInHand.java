@@ -7,12 +7,21 @@ import javax.annotation.Nullable;
 import rotp.core.core.JojoMod;
 
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.HasCustomInventoryScreen;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.Saddleable;
+import net.minecraft.world.entity.decoration.ArmorStand;
+import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.vehicle.ContainerEntity;
+import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.item.trading.Merchant;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
@@ -20,12 +29,13 @@ import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 
 /**
  * The right clicks the arms' mode leaves to the player: with an item in either hand that has a use of its own (owner, R778
  * #808: food, a shield, a bow, a potion, a block), and at a block that answers a hand (#819: a door, a chest, a button, a
- * lever), whatever mod they are from. No client class here, so server gametests can run it.
+ * lever), whatever mod they are from; likewise at a trader, a mount, a boat, an armour stand or the user's own pet. No client class here, so server gametests can run it.
  */
 public final class UsableInHand {
 	private static final ClassValue<Boolean> USED_IN_THE_AIR = itemOverrides("use", Level.class, Player.class, InteractionHand.class);
@@ -50,7 +60,22 @@ public final class UsableInHand {
 	public static boolean takesRightClick(LivingEntity user, @Nullable HitResult aim) {
 		return hasUse(user, aim != null ? aim.getType() : HitResult.Type.MISS)
 				|| aim instanceof BlockHitResult block && aim.getType() == HitResult.Type.BLOCK
-						&& answersAHand(user, user.level().getBlockState(block.getBlockPos()));
+						&& answersAHand(user, user.level().getBlockState(block.getBlockPos()))
+				|| aim instanceof EntityHitResult met && answersAHand(user, met.getEntity());
+	}
+
+	/**
+	 * Whether a right click trades with it, mounts it, opens it, dresses it or has it sit. Asked by what it is: nearly every
+	 * animal has a use of its own for some item, and for an empty hand none, so there the arms strike.
+	 */
+	public static boolean answersAHand(LivingEntity user, Entity target) {
+		if (!target.isAlive() || target instanceof LivingEntity living && living.isBaby()) {
+			return false;
+		}
+		return target instanceof Merchant || target instanceof HasCustomInventoryScreen || target instanceof ContainerEntity
+				|| target instanceof VehicleEntity || target instanceof ArmorStand || target instanceof ItemFrame
+				|| target instanceof Saddleable mount && mount.isSaddled()
+				|| target instanceof OwnableEntity pet && user.getUUID().equals(pet.getOwnerUUID());
 	}
 
 	/** @param aimedAt a block or a name tag has a use only there */

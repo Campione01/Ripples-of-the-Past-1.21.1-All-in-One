@@ -431,7 +431,14 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 						payload, player, power, senderAbility,
 						requestedActiveAbility);
 				if (ability != null && callsItsStand(payload, ability, power)) {
-					called = StandCalledByPress.call(player, (StandPower) power, ability.ability);
+					StandPower standPower = (StandPower) power;
+					ConditionCheck withStand = StandCalledByPress.ask(player, standPower, () -> resolveServerInputAbility(
+							payload, player, power, senderAbility, requestedActiveAbility));
+					if (!goesOff(payload, withStand)) {
+						ConditionCheck.sendActionFailedMessage(ability.ability, withStand, player);
+						return;
+					}
+					called = StandCalledByPress.call(player, standPower, ability.ability);
 					if (called != null) {
 						ability = resolveServerInputAbility(payload, player, power, senderAbility, requestedActiveAbility);
 					}
@@ -512,10 +519,12 @@ public class ClAbilityInputPacket implements CustomPacketPayload {
 
 		/** Not for a move of the Stand that came by its arms: what refuses it with them is no want of the body. */
 		private static boolean callsItsStand(ClAbilityInputPacket payload, AbilityConditionCheck ability, Power<?> power) {
-			boolean refused = !ability.conditionCheck.isPositive()
-					&& !(payload.inputEvent.inputMethod == InputMethod.HOLD && ability.conditionCheck.shouldContinueHold());
-			return refused && !(payload.byArms && ability.ability instanceof StandEntityAbility)
+			return !goesOff(payload, ability.conditionCheck) && !(payload.byArms && ability.ability instanceof StandEntityAbility)
 					&& StandCalledByPress.isRefusedForIt(ability.ability, ability.conditionCheck, power);
+		}
+
+		private static boolean goesOff(ClAbilityInputPacket payload, ConditionCheck check) {
+			return check.isPositive() || payload.inputEvent.inputMethod == InputMethod.HOLD && check.shouldContinueHold();
 		}
 
 		private static void containInputFailure(

@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import javax.annotation.Nullable;
 
@@ -634,6 +635,25 @@ public class StandPower extends Power<StandPower> implements PostNbtReadEntityDa
 		this.unsummonedByItsUser = byUser;
 	}
 	
+	/**
+	 * Puts a question to this power as if this Stand were out. Nobody hears of it: it is told only whose it is, and what was
+	 * out before, or nothing, is out again afterwards. The available moves are worked out anew before and after. Server side.
+	 */
+	@ApiStatus.Internal
+	public <T> T askAsIfOut(SummonedStand asker, Supplier<T> question) {
+		SummonedStand before = summonedStand;
+		asker.setUserAndPower(getUser(), this);
+		summonedStand = asker;
+		try {
+			recomputeAvailableMoves();
+			return question.get();
+		}
+		finally {
+			summonedStand = before;
+			recomputeAvailableMoves();
+		}
+	}
+
 	public void setSummonedStand(@Nullable SummonedStand summonedStand) {
 		this.summonedStand = summonedStand;
 		if (summonedStand != null) {
