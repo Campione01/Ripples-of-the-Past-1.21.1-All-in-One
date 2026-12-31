@@ -66,7 +66,8 @@ public class EntityLiquidWalkingMixin {
 				continue;
 			}
 			for (int i = 0; ; --i) {
-				BlockPos landingPos = BlockPos.containing(point.x, point.y + i + fluidStepHeight, point.z);
+				// Down from where the feet are now: from where the fall would end, a thin layer above that block is missed.
+				BlockPos landingPos = BlockPos.containing(point.x, entity.getY() + i + fluidStepHeight, point.z);
 				FluidState landingState = column.getFluidState(landingPos);
 				double distanceToFluidSurface = landingPos.getY() + landingState.getOwnHeight() - entity.getY();
 				double limitingVelocity = originalDisplacement.y;
