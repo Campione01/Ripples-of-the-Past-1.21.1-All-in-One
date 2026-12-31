@@ -298,7 +298,7 @@ public final class Origins {
 					spent[index] += part;
 					left -= part;
 					if (move.how() == How.DROP) {
-						staying.add(move.from().who());
+						staying.addAll(session.ledger.idsOf((UUID) move.from().who()));
 					}
 					else if (move.how() != How.BARTER) {
 						trace(move.from(), move.form(), part, index, at);

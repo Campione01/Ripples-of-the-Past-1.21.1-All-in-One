@@ -108,6 +108,17 @@ public final class EntityLedger {
 	/** In no other set here, and has left a level for another one that it joins next. Kept only by a session of a square. */
 	final Set<UUID> betweenLevels = new HashSet<>();
 
+	/** All ids one creature has had since the mark, with the one it had then; its own alone if it never turned. */
+	public Set<UUID> idsOf(UUID being) {
+		UUID atMark = turned.getOrDefault(being, being);
+		Set<UUID> ids = new HashSet<>();
+		ids.add(atMark);
+		turned.forEach((body, former) -> {
+			if (former.equals(atMark)) ids.add(body);
+		});
+		return ids;
+	}
+
 	public void clear() {
 		marked.clear();
 		created.clear();

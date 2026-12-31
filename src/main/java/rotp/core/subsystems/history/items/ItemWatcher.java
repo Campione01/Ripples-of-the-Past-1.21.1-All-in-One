@@ -589,6 +589,17 @@ public final class ItemWatcher {
 		});
 	}
 
+	/** The old body is about to go, and what the new one has came with it. Without this it would come out of nothing. */
+	public void turned(Entity from, Entity into) {
+		if (!moves.notesOrigins()) return;
+		Holder before = holderOf(from);
+		Holder after = holderOf(into);
+		HeldItems.of(into).forEach(stack -> ItemForm.forEach(stack, server.registryAccess(), (form, count) -> {
+			moves.born(before, after, form, count, How.TRANSFER);
+			observed(before, form, -count);
+		}));
+	}
+
 	/** One result per take, even when a quick move repeats the recipe. The grid still holds the ingredients. */
 	void crafted(ServerPlayer player, Container grid, ItemStack result) {
 		Map<ItemForm, Long> used = new HashMap<>();

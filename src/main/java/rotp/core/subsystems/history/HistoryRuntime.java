@@ -787,6 +787,7 @@ public final class HistoryRuntime implements SavedDataJournal.Listener {
 
 	public void turned(Entity from, Entity into) {
 		sampleAll(session -> session.turned(from, into));
+		items.turned(from, into);
 	}
 
 	public void chunkEntered(Entity entity) {
