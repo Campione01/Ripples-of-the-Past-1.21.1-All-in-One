@@ -81,15 +81,14 @@ public final class UndeadHamonBurn {
 	}
 
 	/**
-	 * The same for a body that breathes Hamon without holding it as a power any more, and whose power does not remember it as
-	 * a vampire's does.
+	 * The same for a move that breathes with a force of its own, whether the user holds Hamon or not.
 	 *
-	 * @param rememberedStrengthLevel the Strength level of the Hamon it once had: the wave of its burst is that strong. Not
-	 *        asked for while the user holds Hamon.
+	 * @param leastStrengthLevel the wave of the burst is as strong as that of a user with this Hamon Strength level, or as
+	 *        the user's own if that is higher
 	 */
-	public static void breathe(@Nullable LivingEntity user, int rememberedStrengthLevel) {
+	public static void breathe(@Nullable LivingEntity user, int leastStrengthLevel) {
 		if (body(user) != null) {
-			SunburstState.get(user).breathe(rememberedStrengthLevel);
+			SunburstState.get(user).breathe(leastStrengthLevel);
 		}
 	}
 

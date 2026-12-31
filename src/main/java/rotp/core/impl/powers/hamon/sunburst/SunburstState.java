@@ -83,7 +83,7 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 
 	private boolean ticking;
 	private boolean breathed;
-	private int rememberedStrengthLevel;
+	private int breathStrengthLevel;
 	private int breathTicks;
 	private float owedLoss;
 	private long lastBeatTime = Long.MIN_VALUE;
@@ -155,11 +155,11 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 		return flashLimb;
 	}
 
-	/** Server: the entity breathed Hamon in this tick; by a Hamon it only remembers, with that one's Strength level. */
-	public void breathe(int rememberedStrengthLevel) {
+	/** Server: the entity breathed Hamon in this tick, of at least this Strength level. */
+	public void breathe(int leastStrengthLevel) {
 		breathed = canBurn();
 		if (breathed) {
-			this.rememberedStrengthLevel = rememberedStrengthLevel;
+			breathStrengthLevel = leastStrengthLevel;
 		}
 		// an entity ticks the data made during its tick only from the next one on, which would be a breath for nothing
 		if (breathed && !ticking) {
@@ -358,9 +358,10 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 	}
 
 	private int hamonStrengthLevel() {
-		return PlayerPower.getPowerData(entity, ModPlayerPowers.HAMON).map(HamonData::getHamonStrengthLevel)
-				.orElseGet(() -> Math.max(rememberedStrengthLevel, PlayerPower.getPowerData(entity, ModPlayerPowers.VAMPIRISM)
-						.map(VampirismData::getHamonStrengthLevel).orElse(0)));
+		int own = PlayerPower.getPowerData(entity, ModPlayerPowers.HAMON).map(HamonData::getHamonStrengthLevel)
+				.or(() -> PlayerPower.getPowerData(entity, ModPlayerPowers.VAMPIRISM).map(VampirismData::getHamonStrengthLevel))
+				.orElse(0);
+		return Math.max(own, breathStrengthLevel);
 	}
 
 	/**
@@ -391,7 +392,7 @@ public final class SunburstState implements TickingEntityData, SynchronizablePla
 		owedLoss = 0.0F;
 		breathTicks = 0;
 		breathed = false;
-		rememberedStrengthLevel = 0;
+		breathStrengthLevel = 0;
 		flashTicks = FLASH_TICKS;
 		if (lockedTicks != NOT_LOCKED) {
 			lockedTicks = NOT_LOCKED;
