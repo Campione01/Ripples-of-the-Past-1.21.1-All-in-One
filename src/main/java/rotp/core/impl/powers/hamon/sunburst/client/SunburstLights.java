@@ -123,11 +123,13 @@ final class SunburstLights {
 	void draw(Beam beam, Ends ends) {
 		brush.beam(beam.from, beam.direction, beam.length, beam.startWidth, beam.endWidth, beam.look, beam.wedge, beam.strength, ends);
 		float until = ends.middle();
-		if (until < 0.75F) {
+		if (until < 0.75F && ends.surface() != null && !beam.wedge) {
 			// the light lying where the beam ends
 			float radius = Mth.lerp(until, beam.startWidth, beam.endWidth) * 3.2F;
 			float amount = (1.0F - until) * beam.strength * 0.85F;
-			brush.glow(Cell.GLARE, new Vector3f(beam.from).fma(beam.length * until * 0.98F, beam.direction), radius, amount, amount, amount, 0.05F);
+			Vector3f at = new Vector3f(beam.from).fma(beam.length * until * 0.98F, beam.direction);
+			float nearer = LightBrush.uncut(at, radius, ends.surface());
+			brush.glow(Cell.GLARE, at.mul(nearer), radius * nearer, amount, amount, amount, 0.05F);
 		}
 	}
 

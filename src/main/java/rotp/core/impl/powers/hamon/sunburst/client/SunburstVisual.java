@@ -69,8 +69,9 @@ public final class SunburstVisual {
 	private static final float USUAL_BREATH_TICKS = 40.0F;
 	/** From here on a few pieces fall off before the body bursts. */
 	private static final float FIRST_PIECES_FROM = 0.95F;
-	/** Half as wide at its end a beam's edges are looked after by themselves where it meets a block. */
+	/** Half as wide at its end a beam is looked after at five places of its width where it meets a block, and at nine. */
 	private static final float BROAD_BEAM_BLOCKS = 0.15F;
+	private static final float VERY_BROAD_BEAM_BLOCKS = 0.6F;
 	private static final double FAR_BLOCKS = 48.0;
 	private static final double COARSE_BLOCKS = 24.0;
 	/** No flash is that old. */
@@ -485,7 +486,7 @@ public final class SunburstVisual {
 		return ends;
 	}
 
-	/** Where each beam ends on a block; looked for once a tick. A broad one ends at each of its edges by itself. */
+	/** Where each beam ends on a block; looked for once a tick. A broad one ends at several places of its width by themselves. */
 	private void tickBeamEnds() {
 		if (!isOpen() || isBroken(0.0F) || isOwnView() && !isOwnBodyInView()) {
 			return;
@@ -493,27 +494,35 @@ public final class SunburstVisual {
 		Ends[] ends = freeBeams();
 		Vector3f eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().subtract(entity.position()).toVector3f();
 		new SunburstLights(plan(), limbs(Vec3.ZERO), null).beams(openness(1.0F), beam -> {
-			Vector3f middle = new Vector3f(beam.direction()).mul(beam.length());
-			float until = freeUntil(beam.from(), middle);
 			Vector3f fromEye = new Vector3f(beam.from()).sub(eye);
 			float width = LightBrush.drawnWidth(beam.endWidth(), fromEye, beam.direction());
-			if (!near || width < BROAD_BEAM_BLOCKS) {
-				ends[beam.id()] = new Ends(until, until, until);
-				return;
-			}
 			Vector3f aside = LightBrush.aside(fromEye, beam.direction());
-			ends[beam.id()] = new Ends(freeUntil(beam.from(), new Vector3f(middle).fma(-width, aside)), until,
-					freeUntil(beam.from(), new Vector3f(middle).fma(width, aside)));
+			Vector3f middle = new Vector3f(beam.direction()).mul(beam.length());
+			BlockHitResult middleHit = firstBlock(beam.from(), middle);
+			float[] across = new float[!near || width < BROAD_BEAM_BLOCKS ? 3 : width < VERY_BROAD_BEAM_BLOCKS ? 5 : 9];
+			Arrays.fill(across, freeShare(middleHit, beam.from(), middle));
+			Ends end = new Ends(across, middleHit.getType() == HitResult.Type.MISS ? null : middleHit.getDirection().step());
+			for (int place = 0; across.length > 3 && place < across.length; place++) {
+				if (place != across.length / 2) {
+					Vector3f way = new Vector3f(middle).fma(width * end.side(place), aside);
+					across[place] = freeShare(firstBlock(beam.from(), way), beam.from(), way);
+				}
+			}
+			ends[beam.id()] = end;
 		});
 		beamEnds = ends;
 	}
 
-	/** How much of that way is free of blocks, 1 for all of it; {@code from}: from the entity's place. */
-	private float freeUntil(Vector3f from, Vector3f way) {
+	/** {@code from}: from the entity's place. */
+	private BlockHitResult firstBlock(Vector3f from, Vector3f way) {
 		Vec3 start = entity.position().add(from.x, from.y, from.z);
-		BlockHitResult hit = entity.level().clip(new ClipContext(start, start.add(way.x, way.y, way.z), ClipContext.Block.VISUAL,
-				ClipContext.Fluid.NONE, entity));
-		return hit.getType() == HitResult.Type.MISS ? 1.0F : (float) hit.getLocation().distanceTo(start) / way.length();
+		return entity.level().clip(new ClipContext(start, start.add(way.x, way.y, way.z), ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, entity));
+	}
+
+	/** How much of that way is free of blocks, 1 for all of it. */
+	private float freeShare(BlockHitResult hit, Vector3f from, Vector3f way) {
+		return hit.getType() == HitResult.Type.MISS ? 1.0F
+				: (float) hit.getLocation().distanceTo(entity.position().add(from.x, from.y, from.z)) / way.length();
 	}
 
 	// ------------------------------------------------------------------------------------------------ the body as it was drawn
