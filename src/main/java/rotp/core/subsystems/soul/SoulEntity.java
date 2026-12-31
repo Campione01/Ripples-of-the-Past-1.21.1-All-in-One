@@ -1,21 +1,27 @@
 package rotp.core.subsystems.soul;
 
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import com.mojang.authlib.GameProfile;
+
 import rotp.core.api.soul.SoulResolveEligibilityProviders;
 import rotp.core.api.soul.SoulResolveQuery;
+import rotp.core.api.time.event.RewindAppliedEvent;
 import rotp.core.init.ModEntityTypes;
 import rotp.core.init.ModParticles;
 import rotp.core.powersystem.standpower.StandPower;
 import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.subsystems.soul.client.SoulPlayerForm;
 import rotp.core.subsystems.target.ActionTarget;
 import rotp.core.subsystems.target.HitResultUtil;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.protocol.game.ClientboundSetCameraPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -40,6 +46,10 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	private static final int LOOK_TICKS = 10;
 	/** How much of what a client's soul is younger or older than the server's it makes up for in a tick. */
 	private static final double KEEP_UP_SHARE = 0.1D;
+	/** Tells the clients that know the soul that it let its player go. */
+	private static final byte LET_GO_EVENT = 102;
+	/** In the spawn data, instead of the origin's id: the soul let its player go, and their figure follows. */
+	private static final int ORIGIN_LET_GO = -2;
 
 	@Nullable
 	private LivingEntity originEntity;
@@ -71,6 +81,16 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	private double keptUp;
 	// a client's origin named by the spawn data before the origin itself came to it, or -1
 	private int pendingOriginId = -1;
+	// its player went on without waiting for its end: originEntity is then only whose friends it knows, and on a client
+	// whose figure it has
+	private boolean letGo;
+	// on the server, of a soul that let its player go
+	@Nullable
+	private Figure figure;
+	private long roseAtGameTime;
+
+	/** What a client needs to draw the soul of a player whose body of then it does not have. */
+	private record Figure(GameProfile profile, float scale) {}
 
 	public SoulEntity(EntityType<? extends SoulEntity> type, Level level) {
 		super(type, level);
@@ -86,6 +106,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		this.lifeSpan = lifeSpan;
 		this.initialLifeSpan = lifeSpan;
 		this.resolveCanLvlUp = resolveCanLvlUp;
+		this.roseAtGameTime = level.getGameTime();
 		linkOrigin(originEntity);
 		if (originEntity != null) {
 			copyPosition(originEntity);
@@ -105,9 +126,65 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		this.originUUID = originEntity != null ? originEntity.getUUID() : null;
 	}
 
+	/** Whose soul this is, for all it does to them and they to it; null also once it let its player go ({@link #letGo}). */
 	@Nullable
 	public LivingEntity getOriginEntity() {
+		return letGo ? null : originEntity;
+	}
+
+	/** Whose figure the soul has: its origin's, also after it let them go (client only); null while the client has none. */
+	@Nullable
+	public LivingEntity getForm() {
 		return originEntity;
+	}
+
+	// by UUID: a player who lives again is another object, with the entity id of before
+	private boolean roseFrom(Entity entity) {
+		return entity.getUUID().equals(originUUID);
+	}
+
+	/**
+	 * Lets the soul's player go on before its end (server; {@link SoulRespawnHold#skip}). It rises on for everybody else,
+	 * to the end of its life, and gives them Resolve as before; but it is nobody's any more, so that nothing it does, or
+	 * that is done to it, reaches the player, who may live again beside it.
+	 */
+	void letGo(ServerPlayer player) {
+		letGo = true;
+		figure = new Figure(player.getGameProfile(), player.getScale());
+		// at once: the body may leave the clients within this tick, and their soul would end with it
+		level().broadcastEntityEvent(this, LET_GO_EVENT);
+	}
+
+	@Override
+	public void handleEntityEvent(byte id) {
+		if (id == LET_GO_EVENT) {
+			letGo = true;
+		}
+		else {
+			super.handleEntityEvent(id);
+		}
+	}
+
+	/**
+	 * What takes their death back also ends the souls that let their players go; any other ends with its player's return
+	 * to life ({@link #endedByOrigin}). Server.
+	 */
+	private static void endLetGo(ServerLevel level, Predicate<SoulEntity> which) {
+		level.getEntities(ModEntityTypes.SOUL.get(), soul -> soul.letGo && soul.isAlive() && which.test(soul))
+				.forEach(SoulEntity::discard);
+	}
+
+	/** The body's own soul comes down onto it: none of its souls still rises beside it. Server. */
+	public static void endLetGoOf(LivingEntity body) {
+		if (body.level() instanceof ServerLevel level) {
+			endLetGo(level, soul -> soul.roseFrom(body));
+		}
+	}
+
+	/** The deaths since the rewind's point in its region have not happened. Server. */
+	public static void endLetGoSince(RewindAppliedEvent rewind) {
+		endLetGo(rewind.getLevel(), soul -> soul.roseAtGameTime > rewind.getRewindPoint()
+				&& rewind.getRegion().contains(soul.getAnchor()) && !rewind.isExcluded(soul));
 	}
 
 	public int getLifeSpan() {
@@ -189,13 +266,13 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 			moveAlongPath(true);
 			return;
 		}
-		if (endedByOrigin(originEntity, tickCount, clientView)) {
+		if (!letGo && endedByOrigin(originEntity, tickCount, clientView)) {
 			restoreOriginCamera();
 			discard();
 			return;
 		}
 		if (clientView) {
-			if (looksWithOrigin(true, originEntity)) {
+			if (looksWithOrigin(true, getOriginEntity())) {
 				setRot(originEntity.getYRot(), originEntity.getXRot());
 			}
 			else {
@@ -215,7 +292,9 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 				return;
 			}
 		}
-		originEntity.deathTime = Math.min(originEntity.deathTime, SoulBodyHold.KEPT_DEATH_TIME);
+		if (!letGo) {
+			originEntity.deathTime = Math.min(originEntity.deathTime, SoulBodyHold.KEPT_DEATH_TIME);
+		}
 		moveAlongPath(clientView);
 	}
 
@@ -255,7 +334,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	@Override
 	public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) {
 		behind = SoulAscensionMotion.ageAt(y - getAnchorY(), initialLifeSpan) - age(true);
-		if (!looksWithOrigin(level().isClientSide(), originEntity)) {
+		if (!looksWithOrigin(level().isClientSide(), getOriginEntity())) {
 			lookYaw = yRot;
 			lookPitch = xRot;
 			lookTicks = LOOK_TICKS;
@@ -293,13 +372,13 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	// the camera's: a slow time field lets the soul tick, and take its player's look, only now and then
 	@Override
 	public float getViewYRot(float partialTick) {
-		return looksWithOrigin(level().isClientSide(), originEntity) ? originEntity.getViewYRot(partialTick)
+		return looksWithOrigin(level().isClientSide(), getOriginEntity()) ? originEntity.getViewYRot(partialTick)
 				: super.getViewYRot(partialTick);
 	}
 
 	@Override
 	public float getViewXRot(float partialTick) {
-		return looksWithOrigin(level().isClientSide(), originEntity) ? originEntity.getViewXRot(partialTick)
+		return looksWithOrigin(level().isClientSide(), getOriginEntity()) ? originEntity.getViewXRot(partialTick)
 				: super.getViewXRot(partialTick);
 	}
 
@@ -348,7 +427,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 		AABB area = new AABB(getBoundingBox().getCenter(), getBoundingBox().getCenter()).inflate(24.0D);
 		for (LivingEntity entity : level().getEntitiesOfClass(LivingEntity.class, area,
-				entity -> !entity.is(originEntity)
+				entity -> !roseFrom(entity)
 						&& originEntity.isAlliedTo(entity)
 						&& !(entity instanceof StandEntity))) {
 			StandPower stand = StandPower.get(entity);
@@ -380,7 +459,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		}
 		ActionTarget target = HitResultUtil.clip(getEyePosition(), getLookAngle(), 32.0D, 32.0D, level(),
 				entity -> entity instanceof LivingEntity living && !entity.isSpectator() && entity.isPickable()
-						&& !StandUtil.getStandUser(living).is(originEntity),
+						&& !roseFrom(StandUtil.getStandUser(living)),
 				this, 0.0D, false, 1.0D);
 		return target.getType() == ActionTarget.TargetType.ENTITY && target.getMainEntity() instanceof LivingEntity living
 				? living : null;
@@ -503,7 +582,7 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 	}
 
 	private void restoreOriginCamera() {
-		if (!level().isClientSide() && originEntity instanceof ServerPlayer serverPlayer) {
+		if (!level().isClientSide() && getOriginEntity() instanceof ServerPlayer serverPlayer) {
 			serverPlayer.connection.send(new ClientboundSetCameraPacket(serverPlayer));
 		}
 	}
@@ -563,13 +642,19 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		resolveOriginEntity();
 		buf.writeInt(this.lifeSpan);
 		buf.writeInt(this.initialLifeSpan);
-		buf.writeInt(this.originEntity != null ? this.originEntity.getId() : -1);
+		buf.writeInt(figure != null ? ORIGIN_LET_GO : this.originEntity != null ? this.originEntity.getId() : -1);
 		Vec3 ground = getAnchor();
 		buf.writeDouble(ground.x);
 		buf.writeDouble(ground.y);
 		buf.writeDouble(ground.z);
 		buf.writeFloat(this.ascendYaw);
 		buf.writeFloat(this.slant);
+		if (figure != null) {
+			// without the name, which no figure shows and vanilla's codec refuses over 16 characters (another mod's player)
+			buf.writeUUID(figure.profile().getId());
+			ByteBufCodecs.GAME_PROFILE_PROPERTIES.encode(buf, figure.profile().getProperties());
+			buf.writeFloat(figure.scale());
+		}
 	}
 
 	@Override
@@ -586,7 +671,16 @@ public class SoulEntity extends Entity implements IEntityWithComplexSpawn {
 		this.bodyYawO = bodyYaw;
 		setPos(pathPosition(true));
 		setOldPosAndRot();
-		if (originId >= 0) {
+		if (originId == ORIGIN_LET_GO) {
+			letGo = true;
+			GameProfile profile = new GameProfile(buf.readUUID(), "");
+			profile.getProperties().putAll(ByteBufCodecs.GAME_PROFILE_PROPERTIES.decode(buf));
+			float scale = buf.readFloat();
+			if (level().isClientSide()) {
+				linkOrigin(SoulPlayerForm.of(level(), profile, scale));
+			}
+		}
+		else if (originId >= 0) {
 			if (level().getEntity(originId) instanceof LivingEntity living) {
 				linkOrigin(living);
 			}

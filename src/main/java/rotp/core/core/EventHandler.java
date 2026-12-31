@@ -45,6 +45,7 @@ import rotp.core.powersystem.standpower.StandUtil;
 import rotp.core.powersystem.standpower.effect.UserStandEffects;
 import rotp.core.powersystem.standpower.entity.StandUserGuard;
 import rotp.core.powersystem.standpower.type.StandType;
+import rotp.core.subsystems.soul.SoulEntity;
 import rotp.core.subsystems.timestop.TimeStopState;
 import rotp.core.subsystems.scale.EntityBodyScaleApplier;
 import rotp.core.subsystems.timestop.TimeStopTravel;
@@ -1037,9 +1038,10 @@ public class EventHandler {
 		ProjectileHamonChargeState.get(event.getProjectile()).onTargetHit(event.getRayTraceResult());
 	}
 
-	// rule G1: a rewind ends the time stops that began after its point inside its region
+	// rule G1: a rewind ends the time stops that began after its point inside its region; and the souls of deaths since then
 	@SubscribeEvent
 	public static void onRewindApplied(RewindAppliedEvent event) {
+		SoulEntity.endLetGoSince(event);
 		var attachmentType = ModDataAttachmentTypes.TIME_STOP.get();
 		if (event.getLevel().hasData(attachmentType)) {
 			event.getLevel().getData(attachmentType).endStopsBegunAfter(event.getRewindPoint(), event.getRegion(),

@@ -55,8 +55,8 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 /**
  * A dead Stand user respawns only once their soul's ascension is over (owner, 12-22): the server refuses the request,
  * whoever's button sent it, tells the client that the soul still rises, and takes the next one after the soul's end.
- * The skip is gone. Whatever ends or stops a soul also lets its player respawn. Requests go through the vanilla
- * handler. Each test has a batch of its own: the scene clears a place wider than its cell.
+ * No skip unless the server allows it (SoulSkipGameTests). Whatever ends or stops a soul also lets its player respawn.
+ * Requests go through the vanilla handler. Each test has a batch of its own: the scene clears a place wider than its cell.
  */
 @GameTestHolder(JojoMod.MOD_ID)
 @PrefixGameTestTemplate(false)
@@ -97,7 +97,7 @@ public final class SoulRespawnGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40, batch = "soul_respawn_skip")
-	public static void theSkipPacketNoLongerEndsASoul(GameTestHelper helper) {
+	public static void theSkipPacketEndsNoSoul(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
 		scene.floor(2);
 		Dead dead = new Dead(scene, 1.5D, 1.5D);
@@ -455,7 +455,7 @@ public final class SoulRespawnGameTests {
 		return listener;
 	}
 
-	private static boolean noSoul(SoulSpawnPacket packet) {
+	static boolean noSoul(SoulSpawnPacket packet) {
 		return packet.failedSpawnPacket() && !packet.soulWillSpawnFlag();
 	}
 
@@ -463,7 +463,7 @@ public final class SoulRespawnGameTests {
 		return !packet.failedSpawnPacket() && packet.soulWillSpawnFlag();
 	}
 
-	private static IPayloadContext from(Player player) {
+	static IPayloadContext from(Player player) {
 		return (IPayloadContext) Proxy.newProxyInstance(IPayloadContext.class.getClassLoader(),
 				new Class<?>[] { IPayloadContext.class }, (proxy, method, args) -> {
 					if (method.getName().equals("player")) {
@@ -474,7 +474,7 @@ public final class SoulRespawnGameTests {
 	}
 
 	/** A player of the scene with a Stand whose Resolve level lets a soul rise at their death. */
-	private static final class Dead {
+	static final class Dead {
 		final WorldHistoryScene scene;
 		final StandPower power;
 		ServerPlayer player;
@@ -540,7 +540,7 @@ public final class SoulRespawnGameTests {
 					.count();
 		}
 
-		private static Stream<Packet<?>> unbundle(Packet<?> packet) {
+		static Stream<Packet<?>> unbundle(Packet<?> packet) {
 			return packet instanceof ClientboundBundlePacket bundle
 					? StreamSupport.stream(bundle.subPackets().spliterator(), false).flatMap(Dead::unbundle)
 					: Stream.of(packet);

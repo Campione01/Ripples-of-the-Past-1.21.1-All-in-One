@@ -269,7 +269,7 @@ public final class SoulAscensionFx {
 		Quads light = new Quads(buffers.getBuffer(SoulLightRenderType.of(ATLAS)), poseStack.last(), camera, true);
 		drawLight(light, scene);
 		if (!ownView) {
-			LivingEntity origin = soul.getOriginEntity();
+			LivingEntity origin = soul.getForm();
 			float middle = origin != null ? origin.getBbHeight() * 0.5F : 0.9F;
 			drawGlow(light, scene, middle, SoulAscensionLook.glowAlpha(
 					SoulEntity.fadeAlpha(left, soul.getInitialLifeSpan()), site));

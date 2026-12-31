@@ -2,8 +2,8 @@ package rotp.core.subsystems.soul;
 
 /**
  * The decisions of 1.16 ControllerSoul, without the client classes they act on: whether the client follows its player's
- * soul with the camera, whether it holds the vanilla death screen back and how long it keeps its dead player's body.
- * The ascension cannot be skipped (owner, 12-22). The client keeps one instance and calls it once a tick and whenever a
+ * soul with the camera, whether it holds the vanilla death screen back, whether the player may skip the ascension or asks
+ * to, and how long it keeps its dead player's body. The client keeps one instance and calls it once a tick and whenever a
  * death screen would open.
  */
 public final class SoulAscensionClientState {
@@ -25,6 +25,7 @@ public final class SoulAscensionClientState {
 	private int life = Integer.MAX_VALUE;
 	private int stalled;
 	private boolean gaveUp;
+	private boolean skipAsked;
 
 	public void reset() {
 		followingSoul = false;
@@ -68,6 +69,7 @@ public final class SoulAscensionClientState {
 		killSeen = false;
 		deathSeen = false;
 		soulCame = false;
+		skipAsked = false;
 		startCount();
 	}
 
@@ -134,6 +136,25 @@ public final class SoulAscensionClientState {
 		firstDeathFrame = false;
 		soulCame = false;
 		startCount();
+	}
+
+	/**
+	 * Whether the client now asks the server to let its player go on: once a death. 1.16 InputHandler read the jump key
+	 * every tick without a screen, so that a held jump skips as a press does.
+	 *
+	 * @param canSkip the server allows it, and the camera is on the player's live soul
+	 */
+	public boolean asksToSkip(boolean canSkip, boolean jumpDown, boolean screenOpen) {
+		if (!canSkip || skipAsked || !jumpDown || screenOpen) {
+			return false;
+		}
+		skipAsked = true;
+		return true;
+	}
+
+	/** As in 1.16 the line goes with the jump, before the server has answered. */
+	public boolean showsSkipLine(boolean canSkip) {
+		return canSkip && !skipAsked;
 	}
 
 	/** 1.16 kept the dead player's body for the whole death, behind the death screen too. */

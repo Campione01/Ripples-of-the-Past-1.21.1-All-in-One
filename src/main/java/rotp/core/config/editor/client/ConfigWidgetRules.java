@@ -125,7 +125,7 @@ public final class ConfigWidgetRules {
 	private static final List<SectionRule> SERVER_SECTIONS = List.of(
 			section("stand", "skipStandProgression", "standExpMultiplier", "resolveLvlPoints", "standPowerMultiplier",
 					"standResistanceMultiplier", "standStamina", "standBodyThroughWalls", "strictMeleeStandDistance",
-					"limitMeleeStandReach", "puppetOnPlayers", "soulAscension",
+					"limitMeleeStandReach", "puppetOnPlayers", "soulAscension", "soulAscensionSkip",
 					"rotp_nextalbum/Stand Settings.unyieldingForSoulUsers", "standOxygenTankTicks", "standAbilityFatigueOverrides",
 					"powerAbilityGuards"),
 			section("keep_on_death", "keepStandOnDeath", "keepVampirismOnDeath", "keepHamonOnDeath", "dropStandDisc",
