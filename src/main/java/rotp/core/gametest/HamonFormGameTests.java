@@ -64,7 +64,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @PrefixGameTestTemplate(false)
 public final class HamonFormGameTests {
 	private static final String RAISED = "jojo_ripples.hamon_form_test";
-	private static final float FACTOR = 100.0F;
+	private static final float FACTOR = 25.0F;
+	private static final float LEAST_INFUSION = 50.0F;
 	private static final int FULL_BAR_TICKS = 40;
 	private static final String STRUCK_BY_THE_USER = "hamon_form_test.struck";
 	private static final String STRUCK_FROM_AFAR = "hamon_form_test.struck_from_afar";
@@ -143,6 +144,11 @@ public final class HamonFormGameTests {
 			}
 
 			@Override
+			public float infusionDamage(float ordinary) {
+				return Math.max(ordinary, LEAST_INFUSION);
+			}
+
+			@Override
 			public int infusionTicks(int ordinary) {
 				return 802_183;
 			}
@@ -198,11 +204,11 @@ public final class HamonFormGameTests {
 			assertDamage(helper, f.user, living, 2.8F, "level 60, living");
 
 			f.setRaised(true);
-			assertDamage(helper, f.user, undead, 200.0F, "raised, undead");
+			assertDamage(helper, f.user, undead, 50.0F, "raised, undead");
 			TrHamonParticlesPacket spark = HamonAbilityHelpers.takeLastSparkEmitter();
 			helper.assertTrue(spark != null && spark.intensity() <= TrHamonParticlesPacket.MAX_INTENSITY,
 					"The sparks grew with the factor: " + spark);
-			assertDamage(helper, f.user, living, 40.0F, "raised, living");
+			assertDamage(helper, f.user, living, 10.0F, "raised, living");
 			helper.assertTrue(f.hamon.getStrengthLevelFactor() == HamonData.MAX_HAMON_STRENGTH_MULTIPLIER,
 					"The factor for how much is drawn follows the form: " + f.hamon.getStrengthLevelFactor());
 
@@ -307,6 +313,28 @@ public final class HamonFormGameTests {
 	}
 
 	@GameTest(template = "empty", timeoutTicks = 40)
+	public static void theFirstTechniqueOfARaisedBodyPicksItsCharacter(GameTestHelper helper) {
+		try (Fixture f = new Fixture(helper)) {
+			f.hamon.raiseToFull(f.user);
+			helper.assertTrue(!f.hamon.unlockSkill(f.power, "overdrive_barrage") && f.hamon.getCharacterTechnique() == null,
+					"An ordinary user learned a technique without a character");
+			f.setRaised(true);
+			helper.assertTrue(!f.hamon.unlockSkill(f.power, "no_such_technique") && f.hamon.getCharacterTechnique() == null,
+					"A name that is no technique picked a character");
+			helper.assertTrue(f.hamon.unlockSkill(f.power, "overdrive_barrage")
+					&& f.hamon.characterIs(ModHamonSkills.CHARACTER_JONATHAN.get())
+					&& f.hamon.isSkillUnlocked("overdrive_barrage"),
+					"The first technique did not pick Jonathan, but " + f.hamon.getCharacterTechniqueName());
+			helper.assertTrue(f.hamon.unlockSkill(f.power, "hamon_cutter")
+					&& f.hamon.characterIs(ModHamonSkills.CHARACTER_JONATHAN.get()), "The second technique changed the character");
+			f.setRaised(false);
+			helper.assertTrue(f.hamon.isSkillUnlocked("overdrive_barrage") && !f.hamon.isSkillUnlocked("hamon_cutter"),
+					"The picked character's own technique does not stay with the ordinary Hamon");
+		}
+		helper.succeed();
+	}
+
+	@GameTest(template = "empty", timeoutTicks = 40)
 	public static void theFormsAuraShowsAroundTheUseOfHamon(GameTestHelper helper) {
 		try (Fixture f = new Fixture(helper)) {
 			f.setRaised(true);
@@ -379,8 +407,7 @@ public final class HamonFormGameTests {
 			List<HamonBlockChargeEntity> charges = helper.getLevel().getEntitiesOfClass(HamonBlockChargeEntity.class, new AABB(pumpkin));
 			helper.assertTrue(charges.size() == 1, "The pumpkin holds " + charges.size() + " charges");
 			CompoundTag charge = charges.get(0).saveWithoutId(new CompoundTag()).getCompound("HamonCharge");
-			// a hand that has just struck gives a fifth of its strength, which is still far above level 60's 7
-			helper.assertTrue(charge.getInt("ChargeTicksInitial") == 802_183 && charge.getFloat("Charge") >= FACTOR * 0.2F
+			helper.assertTrue(charge.getInt("ChargeTicksInitial") == 802_183 && charge.getFloat("Charge") == LEAST_INFUSION
 					&& "jojo_ripples:hamon_spark_silver".equals(charge.getString("Spark"))
 					&& HamonCharge.fromNBT(charge).toNBT().equals(charge), "The charge does not keep the form's values: " + charge);
 			charges.get(0).discard();

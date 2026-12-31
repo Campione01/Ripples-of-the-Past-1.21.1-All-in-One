@@ -408,7 +408,7 @@ public final class HamonUtil {
 	/** 1.16 HamonUtil.hamonPerksOnDeath: keepHamonOnDeath skips the death perks unless the world is hardcore. */
 	public static boolean keepsHamonOnDeath(LivingEntity dead) {
 		return (rotp.core.JojoModConfig.getCommonConfigInstance(false).keepHamonOnDeath.get()
-				|| HamonData.formOf(dead).keepsHamonOnDeath()) && !dead.level().getLevelData().isHardcore();
+				|| HamonData.formOf(dead).keepsHamonOnDeath(dead)) && !dead.level().getLevelData().isHardcore();
 	}
 
 	/** 1.16 HamonSkillElementTechniquePerk.isVisible: Deep Pass / Crimson Bubble are hidden while Hamon is kept on death. */

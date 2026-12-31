@@ -398,13 +398,18 @@ public class HamonSkillsScreen extends PlaceholderScreen {
 		UnlockableSkill unlockable = selectedSkill != null ? data.getAllSkills().get(selectedSkill.name()) : null;
 		ConditionCheck canLearn = unlockable != null ? unlockable.canUnlockFromMenu(playerPower, data) : ConditionCheck.NEGATIVE;
 		boolean selectedLearned = selectedSkill != null && data.isSkillUnlocked(selectedSkill.name());
-		boolean needsTechniquePick = view == View.TECHNIQUE && data.getCharacterTechnique() == null;
+		boolean noTechnique = view == View.TECHNIQUE && data.getCharacterTechnique() == null;
+		// with the limit lifted a character's technique picks the character along
+		boolean picksAlong = noTechnique && selectedTechnique != null && data.isTechniqueLimitLifted()
+				&& selectedSkill != null && perkTechnique(selectedSkill) == null;
+		boolean needsTechniquePick = noTechnique && !picksAlong;
 		boolean automaticPerk = !creative && perkTechnique(selectedSkill) != null;
 		boolean techniqueLocked = view == View.TECHNIQUE && HamonTechnique.techniquesLocked(data);
 		learnSkillButton.visible = !techniqueLocked && selectedSkill != null && !selectedLearned && !needsTechniquePick && !automaticPerk;
 		learnSkillButton.active = unlockable != null && (creative || canLearn.isPositive());
 		Component warning = creative ? null : canLearn.getWarning();
-		learnSkillButton.setTooltip(warning != null ? Tooltip.create(warning.plainCopy().withStyle(ChatFormatting.RED)) : null);
+		learnSkillButton.setTooltip(warning != null ? Tooltip.create(warning.plainCopy().withStyle(ChatFormatting.RED))
+				: picksAlong ? Tooltip.create(pickTechniqueTooltip(selectedTechnique)) : null);
 
 		resetSkillsButton.visible = !techniqueLocked && selectedSkill == null && view.resetTab != null && HamonData.canResetTab(player, view.resetTab);
 		learnAllSkillsButton.visible = selectedSkill == null && creative;

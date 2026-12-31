@@ -47,6 +47,7 @@ import rotp.core.powersystem.playerpower.PlayerPower;
 import rotp.core.powersystem.playerpower.PlayerPowerData;
 import rotp.core.powersystem.playerpower.PlayerPowerType;
 import rotp.core.powersystem.standpower.entity.StandEntity;
+import rotp.core.powersystem.unlockableskill.UnlockableSkill;
 import rotp.core.subsystems.movement_input_sync.PlayerMovementInputData;
 import rotp.core.util.functions.JojoModUtil;
 import rotp.core.util.functions.MathUtil;
@@ -231,7 +232,7 @@ public class HamonData extends PlayerPowerData {
 	private HamonAuraColor auraColor = HamonAuraColor.ORANGE;
 	private String lastAuraAbility;
 	/** How long a form's own aura stays after the last technique. */
-	public static final int FORM_AURA_TICKS_AFTER_TECHNIQUE = 600;
+	public static final int FORM_AURA_TICKS_AFTER_TECHNIQUE = 240;
 	// asked of the body every tick, never saved
 	private HamonForm form = HamonForm.ORDINARY;
 	private int formAuraTicks;
@@ -1426,9 +1427,12 @@ public class HamonData extends PlayerPowerData {
 		return isTechniqueLimitLifted() || isWithinTechniqueLimit(skillName);
 	}
 
-	/** Techniques of every character and any number of them, once a character is picked: the form's gift while it lasts. */
+	/**
+	 * Techniques of every character and any number of them: the form's gift while it lasts. With no character picked yet
+	 * the first technique learned picks its own.
+	 */
 	public boolean isTechniqueLimitLifted() {
-		return form.liftsTechniqueLimit() && techniquesEnabled() && getCharacterTechnique() != null;
+		return form.liftsTechniqueLimit() && !HamonTechnique.techniquesLocked(this);
 	}
 
 	/** The ordinary rule: the picked character's own techniques, as many as there are slots of the reached level. */
@@ -1444,6 +1448,13 @@ public class HamonData extends PlayerPowerData {
 
 	@Override
 	public boolean unlockSkill(Power<?> userPower, String skillName) {
+		if (getCharacterTechnique() == null && isTechniqueLimitLifted() && !isSkillUnlocked(skillName)) {
+			HamonTechnique owner = ModHamonSkills.techniqueOf(skillName);
+			UnlockableSkill skill = getAllSkills().get(skillName);
+			if (owner != null && skill != null && skill.canUnlockFromMenu(userPower, this).isPositive()) {
+				pickHamonTechnique(userPower.getUser(), owner);
+			}
+		}
 		boolean beyondLimit = ModHamonSkills.isTechniqueSkill(skillName) && !isWithinTechniqueLimit(skillName);
 		if (!super.unlockSkill(userPower, skillName)) {
 			return false;

@@ -8,7 +8,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * What a user's body makes of its Hamon beyond the trained levels (the Ultimate Lifeform's hundredfold Hamon). A body
+ * What a user's body makes of its Hamon beyond the trained levels (the Ultimate Lifeform's rainbow Hamon). A body
  * hands its form in through {@link HamonForms}; Hamon asks it every tick on both sides and saves nothing of it, so the
  * form ends with the body. Each method is given the ordinary value and returns it unless the form changes it.
  */
@@ -33,13 +33,16 @@ public interface HamonForm {
 		return selfBreathingTicks() > 0;
 	}
 
-	/** Whether the techniques of every character can be learned, and any number of them, while the form lasts. */
+	/**
+	 * Whether the techniques of every character can be learned, and any number of them, while the form lasts. The first
+	 * one learned picks its character, if none has been picked.
+	 */
 	default boolean liftsTechniqueLimit() {
 		return false;
 	}
 
-	/** Whether Hamon outlives the user's death with this body, whatever keepHamonOnDeath says. */
-	default boolean keepsHamonOnDeath() {
+	/** Server: whether Hamon outlives this death with the body, whatever keepHamonOnDeath says. */
+	default boolean keepsHamonOnDeath(LivingEntity user) {
 		return false;
 	}
 
@@ -116,6 +119,15 @@ public interface HamonForm {
 	}
 
 	default int hypnosisTicks(int ordinary) {
+		return ordinary;
+	}
+
+	/**
+	 * The Hamon damage of an infused plant, animal or thing, before the size of the user's body counts.
+	 *
+	 * @param ordinary with {@link #strengthFactor} and the user's energy in it
+	 */
+	default float infusionDamage(float ordinary) {
 		return ordinary;
 	}
 

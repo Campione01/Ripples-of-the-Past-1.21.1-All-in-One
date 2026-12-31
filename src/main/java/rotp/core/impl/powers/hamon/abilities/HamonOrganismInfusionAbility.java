@@ -143,7 +143,7 @@ public class HamonOrganismInfusionAbility extends HamonActionRuntimeAbility {
 
 	// Stored charges can outlast the user and skip the source multiplier when they discharge.
 	static float chargeDamage(LivingEntity user, HamonData hamon, float efficiency) {
-		return hamon.getHamonDamageMultiplier() * efficiency * StandUserSize.power(user).statScale();
+		return hamon.getForm().infusionDamage(hamon.getHamonDamageMultiplier() * efficiency) * StandUserSize.power(user).statScale();
 	}
 
 	public static void chargeBlock(Level level, BlockPos blockPos, LivingEntity user, HamonData hamon, float efficiency, float energySpent) {
