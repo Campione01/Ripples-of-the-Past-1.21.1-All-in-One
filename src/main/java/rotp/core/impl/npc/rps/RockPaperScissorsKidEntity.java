@@ -50,7 +50,7 @@ public class RockPaperScissorsKidEntity extends PathfinderMob implements Npc {
 
 	private void ensureBoyIIManPower() {
 		StandPower standPower = PowerClass.STAND.attachGet(this);
-		// rule 1: a kid gets Boy II Man only while no player holds it
+		// a kid gets Boy II Man only while nobody holds it
 		if (standPower.getPowerType() != ModStands.BOY_II_MAN.get()
 				&& StandUniqueness.fixedStandMobMayGet(this, ModStands.BOY_II_MAN.get(), MobStandSource.SPAWN)) {
 			standPower.setStand(ModStands.BOY_II_MAN.get());

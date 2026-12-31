@@ -194,7 +194,6 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		String server = "net.minecraft.server.MinecraftServer";
 		String standId = "net.minecraft.resources.ResourceLocation";
 		String source = uniqueness + "$MobStandSource";
-		requirePublic(uniqueness, "isMultiplayer", server);
 		requirePublic(uniqueness, "identityOf", standId);
 		requirePublic(uniqueness, "canPlayerGain", serverPlayer, standId);
 		requirePublic(uniqueness, "refusal", serverPlayer, standId);
@@ -202,7 +201,6 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(uniqueness, "canGain", "net.minecraft.world.entity.LivingEntity", standId);
 		requirePublic(uniqueness, "registerOutsideHolder", standId, java.util.function.Function.class);
 		requirePublic(uniqueness, "canMobGain", server, standId, source);
-		requirePublic(uniqueness, "canFixedStandMobGain", server, standId, source);
 		requirePublic(uniqueness, "fixedStandMobPolicy");
 		requirePublic(uniqueness, "filterForMob", server, java.util.List.class, java.util.function.Function.class, source);
 		requirePublic(uniqueness, "reserve", serverPlayer, standId, String.class);
@@ -213,6 +211,7 @@ public final class AddonFeatureApiSurfaceSmokeTest {
 		requirePublic(appeared, "isListed", server, standId);
 		requirePublic(appeared, "neverAgain", server, standId);
 		requirePublic(appeared, "isNeverAgain", server, standId);
+		requirePublic(appeared, "isKeptFromArrows", server, standId);
 		check(RotpAddonApi.supportsFeature(RotpAddonApi.FEATURE_DAILY_CLOCK_V1),
 				"the daily clock is not advertised");
 		String clock = "rotp.core.api.time.DailyClock";

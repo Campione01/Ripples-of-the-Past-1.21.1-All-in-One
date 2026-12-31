@@ -9,11 +9,13 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import rotp.core.core.JojoMod;
 import rotp.core.subsystems.uniqueness.CreatureStandRegistry;
 import rotp.core.subsystems.uniqueness.CreatureStands;
+import rotp.core.subsystems.uniqueness.StandUniqueness;
 
 /**
- * The cells of a game test server stand for worlds of their own, and many of them bring a creature with the same Stand. So
- * there a creature's Stand is kept from nobody, as two players may share one in a world that is no multiplayer. The scenes of
- * that rule ask for it ({@link #counted}). Add-on game test servers load this mod and are covered too.
+ * The cells of a game test server stand for worlds of their own, and many of them bring a player or creature with the same
+ * Stand. So there no player's Stand is kept from other players and no creature's from anybody; that creatures get none that a
+ * player has holds there too. The scenes of those rules ask for them ({@link #playersCounted}, {@link #counted}). Add-on game
+ * test servers load this mod and are covered too.
  */
 @EventBusSubscriber(modid = JojoMod.MOD_ID)
 public final class GameTestStandUsers {
@@ -24,6 +26,7 @@ public final class GameTestStandUsers {
 	public static void onServerStarting(ServerStartingEvent event) {
 		if (event.getServer() instanceof GameTestServer) {
 			CreatureStands.setCountForTests(false);
+			StandUniqueness.setPlayersCountForTests(false);
 		}
 	}
 
@@ -31,7 +34,14 @@ public final class GameTestStandUsers {
 	public static void onServerStopped(ServerStoppedEvent event) {
 		if (event.getServer() instanceof GameTestServer) {
 			CreatureStands.setCountForTests(true);
+			StandUniqueness.setPlayersCountForTests(true);
 		}
+	}
+
+	/** No two players may share a Stand, as in the game, until this is closed. For a scene in a batch of its own. */
+	public static AutoCloseableScope playersCounted() {
+		StandUniqueness.setPlayersCountForTests(true);
+		return () -> StandUniqueness.setPlayersCountForTests(false);
 	}
 
 	/** Creatures count as in the game, from an empty record, until this is closed. For a scene in a batch of its own. */

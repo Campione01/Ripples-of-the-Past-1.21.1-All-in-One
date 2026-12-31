@@ -13,6 +13,7 @@ import java.util.stream.Stream;
 
 import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.JojoModConfig;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandArrowPoolOverrides;
 import rotp.core.api.stand.StandAwakeningOverrides;
 import rotp.core.api.stand.StandHearersSoundEvent;
@@ -90,18 +91,31 @@ public class StandUtil {
 				&& JojoModConfig.getCommonConfigInstance(clientSide).isStandBanned(standType.getId());
 	}
 	
-	/** The random roll's refusal when every Stand left is one other players hold (rule 2). */
+	/** The random roll's refusal when every Stand left has a user already or is kept from Arrows. */
 	public static final String ALL_STANDS_HELD = "jojo.arrow.all_stands_held";
 
-	/** Selects a Stand for a random player awakening, including registered overrides. */
+	private enum Draw {
+		/** By an operator's word: discs do not count. */
+		COMMAND,
+		/** Whatever else awakens a player. */
+		AWAKENING,
+		ARROW
+	}
+
+	/** Selects a Stand for a random player awakening that is no Arrow's, including registered overrides. */
 	public static Either<StandType, Component> randomStandOrError(Player player, RandomSource random) {
-		return rollAwakening(player, random).result();
+		return rollAwakening(player, random, Draw.AWAKENING).result();
 	}
 
 	public record AwakeningRoll(Either<StandType, Component> result, boolean claimed, @Nullable String refusalTranslationKey) {}
 
+	/** What an Arrow gives a player now: as {@link #randomStandOrError}, without {@link AppearedStands#isKeptFromArrows}. */
 	public static AwakeningRoll rollAwakening(Player player, RandomSource random) {
-		Either<StandType, Component> roll = selectRandomStand(player, random, true);
+		return rollAwakening(player, random, Draw.ARROW);
+	}
+
+	private static AwakeningRoll rollAwakening(Player player, RandomSource random, Draw draw) {
+		Either<StandType, Component> roll = selectRandomStand(player, random, draw);
 		StandAwakeningOverrides.Claim claim = StandAwakeningOverrides.findClaim(player, roll.left().orElse(null));
 		if (claim == null) {
 			return new AwakeningRoll(roll, false, null);
@@ -129,7 +143,8 @@ public class StandUtil {
 		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
 		List<StandType> candidates = new ArrayList<>();
 		if (mode != StandRandomPoolFilter.NONE) {
-			candidates.addAll(PlayerStandAssignmentConfig.limitToAssignedStands(player, standsForPlayerArrow().toList()));
+			candidates.addAll(StandUniqueness.filterForPlayer(player,
+					PlayerStandAssignmentConfig.limitToAssignedStands(player, standsForPlayerArrow().toList()), StandType::getId));
 		}
 		// The override can name a Stand outside the normal Arrow pool, but never one excluded by a disc.
 		candidates.add(registered);
@@ -144,10 +159,10 @@ public class StandUtil {
 
 	/** Selects from the ordinary random pool for administrative Stand and disc grants. */
 	public static Either<StandType, Component> unadjustedRandomStandOrError(Player player, RandomSource random) {
-		return selectRandomStand(player, random, false);
+		return selectRandomStand(player, random, Draw.COMMAND);
 	}
 
-	private static Either<StandType, Component> selectRandomStand(Player player, RandomSource random, boolean awakening) {
+	private static Either<StandType, Component> selectRandomStand(Player player, RandomSource random, Draw draw) {
 		if (player.level().isClientSide()) {
 			throw new IllegalStateException("Can only use this function to get a random Stand on server side");
 		}
@@ -160,16 +175,20 @@ public class StandUtil {
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable("jojo.arrow.assigned_banned", player.getName()));
 		}
-		// 1.16 standArrowMode: LEAST_TAKEN / NOT_TAKEN narrow the pool server-wide
-		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
-		stands = awakening ? limitStandPool(mode, player, stands) : limitByTakenCount(mode, player, stands);
-		if (stands.isEmpty()) {
-			return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
-		}
-		// rule 2: in multiplayer, never a Stand another player holds
+		// before the ranking by taken Stands: one that cannot be had could win it alone
 		stands = StandUniqueness.filterForPlayer(player, stands, StandType::getId);
+		if (draw == Draw.ARROW) {
+			MinecraftServer server = player.getServer();
+			stands = stands.stream().filter(stand -> !AppearedStands.isKeptFromArrows(server, stand.getId())).toList();
+		}
 		if (stands.isEmpty()) {
 			return Either.right(Component.translatable(ALL_STANDS_HELD));
+		}
+		// 1.16 standArrowMode: LEAST_TAKEN / NOT_TAKEN narrow the pool server-wide
+		StandRandomPoolFilter mode = JojoModConfig.getCommonConfigInstance(false).standArrowMode.get();
+		stands = draw == Draw.COMMAND ? limitByTakenCount(mode, player, stands) : limitStandPool(mode, player, stands);
+		if (stands.isEmpty()) {
+			return Either.right(Component.translatable("jojo.arrow.all_stands_taken"));
 		}
 		Optional<StandType> selected = randomWeightedStand(stands, random);
 		return selected.<Either<StandType, Component>>map(Either::left)

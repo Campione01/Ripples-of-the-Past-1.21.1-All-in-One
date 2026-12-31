@@ -598,7 +598,7 @@ public final class WorldHistoryItemGameTests {
 	@GameTest(template = "empty", timeoutTicks = 60, batch = BATCH + "square_strangers")
 	public static void whatOthersHaveGotTakesNobodysStand(GameTestHelper helper) {
 		WorldHistoryScene scene = new WorldHistoryScene(helper);
-		helper.assertTrue(!StandUniqueness.isMultiplayer(scene.server), "Fixture: several may have one Stand at a time");
+		helper.assertTrue(!StandUniqueness.isOneAtATime(ModStands.STAR_PLATINUM.getId()), "Fixture: several may have one Stand at a time");
 		scene.floor(2);
 		Supplier<List<String>> onRecord = newDiscsOnRecord(scene);
 		ChunkPos far = WorldHistorySquareGameTests.farChunk(scene);

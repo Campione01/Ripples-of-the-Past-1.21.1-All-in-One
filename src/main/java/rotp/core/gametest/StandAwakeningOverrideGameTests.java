@@ -15,7 +15,6 @@ import io.netty.channel.embedded.EmbeddedChannel;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.stand.StandAwakeningOverrides;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.command.configpack.PlayerStandAssignmentConfig;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.custom_effect.EntityCustomEffectsClass;
@@ -298,19 +297,16 @@ public final class StandAwakeningOverrideGameTests {
 		PlayerStandRegistry registry = PlayerStandRegistry.get(server);
 		CompoundTag registryBefore = registry.save(new CompoundTag(), helper.getLevel().registryAccess());
 		Map<UUID, ServerPlayer> players = playersByUuid(server.getPlayerList());
-		ModConfigSpec.ConfigValue<MultiplayerMode> multiplayer = uniquenessSetting("multiplayerMode");
 		ModConfigSpec.ConfigValue<Boolean> uniqueness = uniquenessSetting("uniquePlayerStands");
 		ModConfigSpec.ConfigValue<Boolean> offline = uniquenessSetting("offlinePlayersHold");
 		ModConfigSpec.ConfigValue<Boolean> refund = uniquenessSetting("refundArrowLevelsOnRefusal");
 		ModConfigSpec.ConfigValue<Integer> xpCost = standSetting("standXpCostInitial");
-		MultiplayerMode previousMode = multiplayer.get();
 		boolean previousUniqueness = uniqueness.get();
 		boolean previousOffline = offline.get();
 		boolean previousRefund = refund.get();
 		int previousCost = xpCost.get();
 		ArrowPlayer player = new ArrowPlayer(helper, "AwakeningHeld");
-		try (player) {
-			multiplayer.set(MultiplayerMode.ALWAYS);
+		try (player; var counted = GameTestStandUsers.playersCounted()) {
 			uniqueness.set(true);
 			offline.set(true);
 			refund.set(true);
@@ -349,7 +345,6 @@ public final class StandAwakeningOverrideGameTests {
 			StandAwakeningOverrides.unregisterForTests(CLAIM);
 			players.remove(player.getUUID(), player);
 			registry.readFrom(registryBefore);
-			multiplayer.set(previousMode);
 			uniqueness.set(previousUniqueness);
 			offline.set(previousOffline);
 			refund.set(previousRefund);

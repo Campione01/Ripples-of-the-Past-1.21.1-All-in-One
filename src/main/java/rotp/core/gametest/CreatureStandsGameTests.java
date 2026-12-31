@@ -36,7 +36,6 @@ import rotp.core.api.simulation.EntitySimulations;
 import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.core.JojoMod;
 import rotp.core.gametest.StandUniquenessGameTests.Fixture;
 import rotp.core.gametest.StandUniquenessGameTests.TestPlayer;
@@ -401,7 +400,7 @@ public final class CreatureStandsGameTests {
 		Scene(GameTestHelper helper) {
 			this.helper = helper;
 			level = helper.getLevel();
-			players = new Fixture(helper, MultiplayerMode.ALWAYS);
+			players = new Fixture(helper, StandUniquenessGameTests.ONE_PLAYER_EACH);
 			counted = GameTestStandUsers.counted(players.server);
 		}
 

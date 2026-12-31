@@ -63,7 +63,7 @@ public class ModStands {
 		StandOxygenTanks.register(THE_WORLD.getId(), StandOxygenTanks.THE_WORLD_GOLD);
 		PLAYER_CAN_GET_FROM_ARROW.add(GOLD_EXPERIENCE);
 		// R773 owner: the add-ons' player versions, obtained as they were (the arrow, Boy II Man at weight 1, Mr. President at
-		// the default 2); a kid or a turtle gets its Stand only while no player holds it (StandUniqueness rule 1)
+		// the default 2); a kid or a turtle gets its Stand only while nobody holds it (StandUniqueness)
 		PLAYER_CAN_GET_FROM_ARROW.add(BOY_II_MAN);
 		PLAYER_CAN_GET_FROM_ARROW.add(MR_PRESIDENT);
 	}

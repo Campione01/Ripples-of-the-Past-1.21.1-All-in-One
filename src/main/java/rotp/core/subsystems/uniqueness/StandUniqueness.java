@@ -19,16 +19,18 @@ import java.util.stream.Stream;
 
 import javax.annotation.Nullable;
 
+import org.jetbrains.annotations.ApiStatus;
+
 import com.mojang.authlib.GameProfile;
 import com.mojang.datafixers.util.Either;
 
 import rotp.core.JojoModConfig;
 import rotp.core.api.simulation.EntitySimulations;
+import rotp.core.api.stand.AppearedStands;
 import rotp.core.api.stand.StandPowerTransitions;
 import rotp.core.api.stand.StandPowerTransitions.MutationQuery;
 import rotp.core.api.stand.StandUniquenessApi;
 import rotp.core.api.stand.StandUniquenessApi.FixedStandMobPolicy;
-import rotp.core.api.stand.StandUniquenessApi.MobRuleScope;
 import rotp.core.api.stand.StandUniquenessApi.MobStandSource;
 import rotp.core.api.sinner.SinnerQuotas;
 import rotp.core.core.JojoMod;
@@ -78,9 +80,9 @@ import net.neoforged.neoforge.registries.NeoForgeRegistries;
 
 /**
  * The owner's uniqueness rules (R773; R778, room #860): never two true users of one Stand at the same time, by any means,
- * players or creatures. Between players that holds in multiplayer. Those who already share one keep it until one of them
- * changes; a Stand of their own family (a form, an act, an evolution) is never a new one. Which creatures count, and that
- * those nobody has met give way, is {@link CreatureStands}' part.
+ * players or creatures. Those who already share one keep it until one of them changes; a Stand of their own family (a form,
+ * an act, an evolution) is never a new one. Which creatures count, and that those nobody has met give way, is
+ * {@link CreatureStands}' part.
  */
 public final class StandUniqueness {
 	public static final ResourceLocation VETO_ID = JojoMod.resLoc("stand_uniqueness");
@@ -88,6 +90,7 @@ public final class StandUniqueness {
 	private static final ThreadLocal<int[]> OVERRIDES = ThreadLocal.withInitial(() -> new int[1]);
 	private static final Map<ResourceLocation, Function<MinecraftServer, UUID>> OUTSIDE_HOLDERS = new ConcurrentHashMap<>();
 	private static final long DAY_MILLIS = 24L * 60L * 60L * 1000L;
+	private static boolean playersCountInTests = true;
 
 	private StandUniqueness() {}
 
@@ -99,17 +102,20 @@ public final class StandUniqueness {
 		StandPowerTransitions.registerMutationVeto(VETO_ID, VETO);
 	}
 
-	public static boolean isMultiplayer(MinecraftServer server) {
-		return switch (config().multiplayerMode.get()) {
-			case ALWAYS -> true;
-			case NEVER -> false;
-			case AUTO -> server.isDedicatedServer() || server.isPublished();
-		};
+	/** Whether a player's Stand is kept from other players at all. */
+	private static boolean playersCount() {
+		return playersCountInTests && config().uniquePlayerStands.get();
 	}
 
-	/** Whether rule 2 lets only one player at a time have a Stand of this family, see {@link StandFamilies#identityOf}. */
-	public static boolean isOneAtATime(MinecraftServer server, ResourceLocation family) {
-		return config().uniquePlayerStands.get() && isMultiplayer(server) && StandFamilies.families().members()
+	/** Game tests share one world, where every cell brings a player with the Stand it needs. */
+	@ApiStatus.Internal
+	public static void setPlayersCountForTests(boolean count) {
+		playersCountInTests = count;
+	}
+
+	/** Whether only one player at a time may have a Stand of this family, see {@link StandFamilies#identityOf}. */
+	public static boolean isOneAtATime(ResourceLocation family) {
+		return playersCount() && StandFamilies.families().members()
 				.getOrDefault(family, List.of(family)).stream().noneMatch(StandFamilies::isExempt);
 	}
 
@@ -132,13 +138,12 @@ public final class StandUniqueness {
 		}
 		ResourceLocation identity = exact ? standId : StandFamilies.identityOf(standId);
 		Snapshot snapshot = PlayerStandRegistry.get(server).snapshot();
-		boolean reservations = config().reservationsCountAsHeld.get();
 		long now = System.currentTimeMillis();
 		for (Map.Entry<UUID, Holding> entry : snapshot.holdings().entrySet()) {
 			if (except.contains(entry.getKey()) || !blocks(entry.getKey(), entry.getValue(), snapshot, now)) {
 				continue;
 			}
-			if (entry.getValue().heldIds(reservations).anyMatch(id -> !StandFamilies.isExempt(id)
+			if (entry.getValue().heldIds(true).anyMatch(id -> !StandFamilies.isExempt(id)
 					&& identity.equals(exact ? id : StandFamilies.identityOf(id)))) {
 				return entry.getKey();
 			}
@@ -199,8 +204,7 @@ public final class StandUniqueness {
 		if (outside != null && !self.contains(outside)) {
 			return outside;
 		}
-		if (user instanceof ServerPlayer ? config().uniquePlayerStands.get() && isMultiplayer(server)
-				: config().mobsAvoidPlayerStands.get()) {
+		if (user instanceof ServerPlayer ? playersCount() : config().mobsAvoidPlayerStands.get()) {
 			UUID player = otherHolder(server, standId, self, exact);
 			if (player != null) {
 				return player;
@@ -255,38 +259,24 @@ public final class StandUniqueness {
 		return pool.stream().filter(entry -> canPlayerGain(serverPlayer, standId.apply(entry))).toList();
 	}
 
-	/** Whether a creature that has no Stand yet may get this one, in single player and multiplayer alike. */
+	/** Whether a creature that has no Stand yet may get this one. */
 	public static boolean canMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
-		JojoModConfig.Common config = config();
-		if (!inScope(config.mobRuleScope.get(), source) || StandFamilies.isExempt(standId)) {
+		if (source == MobStandSource.LIFEFORM_COPY || StandFamilies.isExempt(standId)) {
 			return true;
 		}
 		return outsideHolder(server, standId) == null
-				&& (!config.mobsAvoidPlayerStands.get() || otherHolder(server, standId, null) == null)
+				&& (!config().mobsAvoidPlayerStands.get() || otherHolder(server, standId, null) == null)
 				&& (!CreatureStands.count() || CreatureStands.holder(server, standId, Set.of(), false) == null);
-	}
-
-	static boolean inScope(MobRuleScope scope, MobStandSource source) {
-		return switch (source) {
-			case ARROW, SPAWN -> true;
-			case RANDOM_COMMAND -> scope != MobRuleScope.ARROW_AND_SPAWN;
-			case STAND_ABILITY -> scope == MobRuleScope.ALL_RANDOM;
-			case LIFEFORM_COPY -> false;
-		};
 	}
 
 	public static FixedStandMobPolicy fixedStandMobPolicy() {
 		return config().fixedStandMobsWhenBlocked.get();
 	}
 
-	public static boolean canFixedStandMobGain(MinecraftServer server, ResourceLocation standId, MobStandSource source) {
-		return fixedStandMobPolicy() == FixedStandMobPolicy.EXEMPT || canMobGain(server, standId, source);
-	}
-
 	/** A mob whose Stand is fixed: may it get it now. True off the server. */
 	public static boolean fixedStandMobMayGet(LivingEntity mob, StandType stand, MobStandSource source) {
 		MinecraftServer server = mob.getServer();
-		return server == null || mob.level().isClientSide() || canFixedStandMobGain(server, stand.getId(), source);
+		return server == null || mob.level().isClientSide() || canMobGain(server, stand.getId(), source);
 	}
 
 	public static <T> List<T> filterForMob(MinecraftServer server, List<T> pool, Function<T, ResourceLocation> standId,
@@ -306,16 +296,17 @@ public final class StandUniqueness {
 		if (entity.getServer() == null) {
 			return chosen;
 		}
-		if (isFixedStandMob(entity)) {
-			return canFixedStandMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW) ? chosen : null;
-		}
-		return !StandUniquenessApi.isOnExcludedDisc(entity.getServer(), chosen.getId())
+		return (isFixedStandMob(entity) || isStillDrawn(entity.getServer(), chosen.getId()))
 				&& canMobGain(entity.getServer(), chosen.getId(), MobStandSource.ARROW) ? chosen : null;
 	}
 
-	/** Another player or a disc can take the chosen Stand while the virus runs. */
+	private static boolean isStillDrawn(MinecraftServer server, ResourceLocation standId) {
+		return !StandUniquenessApi.isOnExcludedDisc(server, standId) && !AppearedStands.isKeptFromArrows(server, standId);
+	}
+
+	/** Somebody else or a disc can take the chosen Stand while the virus runs. */
 	public static AwakeningRoll playerStandAtArrowGrant(Player player, @Nullable StandType chosen) {
-		if (chosen != null && !StandUniquenessApi.isOnExcludedDisc(player.getServer(), chosen.getId())
+		if (chosen != null && isStillDrawn(player.getServer(), chosen.getId())
 				&& (!(player instanceof ServerPlayer serverPlayer) || canPlayerGain(serverPlayer, chosen.getId()))) {
 			return new AwakeningRoll(Either.left(chosen), false, null);
 		}
@@ -405,7 +396,7 @@ public final class StandUniqueness {
 		return row != null ? Component.translatable(Util.makeDescriptionId("entity", row.kind())) : Component.literal(holder.toString());
 	}
 
-	/** Lets the Stand changes made inside it skip rule 2: an operator's forced grant. */
+	/** Lets the Stand changes made inside it make a second user: an operator's forced grant. */
 	public static OverrideScope override() {
 		OVERRIDES.get()[0]++;
 		return new OverrideScope();
@@ -670,12 +661,11 @@ public final class StandUniqueness {
 		return PlayerStandRegistry.get(server).remove(player);
 	}
 
-	/** The families more than one player holds, with their holders: duplicates from before the rules, or from single player. */
+	/** The families more than one player holds, with their holders: duplicates from before the rules, or by an operator's word. */
 	public static Map<ResourceLocation, List<UUID>> duplicates(MinecraftServer server) {
-		boolean reservations = config().reservationsCountAsHeld.get();
 		Map<ResourceLocation, Set<UUID>> holders = new LinkedHashMap<>();
 		PlayerStandRegistry.get(server).snapshot().holdings().forEach((player, holding) ->
-				holding.heldIds(reservations).filter(id -> !StandFamilies.isExempt(id))
+				holding.heldIds(true).filter(id -> !StandFamilies.isExempt(id))
 						.forEach(id -> holders.computeIfAbsent(StandFamilies.identityOf(id), __ -> new LinkedHashSet<>()).add(player)));
 		Map<ResourceLocation, List<UUID>> shared = new LinkedHashMap<>();
 		holders.forEach((family, players) -> {

@@ -8,12 +8,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import rotp.core.JojoModConfig;
 import rotp.core.api.history.RewindRequest;
 import rotp.core.api.history.WholeWorldRequest;
 import rotp.core.api.history.WholeWorldSession;
 import rotp.core.api.stand.StandPowerTransitions;
-import rotp.core.api.stand.StandUniquenessApi.MultiplayerMode;
 import rotp.core.core.JojoMod;
 import rotp.core.init.ModDataAttachmentTypes;
 import rotp.core.init.ModItems;
@@ -79,7 +77,6 @@ import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -839,12 +836,8 @@ public final class WorldHistoryOriginsGameTests {
 	}
 
 	private void discs() {
-		ModConfigSpec.ConfigValue<MultiplayerMode> mode = JojoModConfig.COMMON_SPEC.getValues()
-				.get(List.of("Stand settings", "Stand uniqueness", "multiplayerMode"));
-		MultiplayerMode before = mode.get();
-		scene.afterTest(() -> mode.set(before));
-		mode.set(MultiplayerMode.ALWAYS);
-		helper.assertTrue(StandUniqueness.isOneAtATime(scene.server, ModStands.HIEROPHANT_GREEN.getId()),
+		scene.afterTest(GameTestStandUsers.playersCounted()::close);
+		helper.assertTrue(StandUniqueness.isOneAtATime(ModStands.HIEROPHANT_GREEN.getId()),
 				"the server must allow only one Stand of this family");
 		StandHolders holders = StandHolders.get(scene.server);
 		List<String> old = holders.discRecords();
