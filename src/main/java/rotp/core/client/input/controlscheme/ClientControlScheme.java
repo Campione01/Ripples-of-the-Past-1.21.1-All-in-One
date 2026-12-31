@@ -86,6 +86,13 @@ public class ClientControlScheme {
 			this.toggleHudKey = toggleHudKey;
 		}
 		
+		/** Whether the player has learned any of its moves, usable now or not: a Pillar Man has none of the other flows'. */
+		public boolean hasLearnedMove() {
+			return Stream.concat(binds.stream().map(bind -> bind.ability),
+					hotbars.stream().flatMap(hotbar -> hotbar.layout.stream()).flatMap(slot -> slot.binds.boundAbilities()))
+					.anyMatch(entry -> entry != null && entry.isLearned());
+		}
+
 		/* TODO cache the binds map
 		 *   only clear the cache when any key changes
 		 *   (*including* the vanilla keybinds, on KepMapping#setKey(InputConstants.Key))
@@ -197,6 +204,13 @@ public class ClientControlScheme {
 		public boolean isAvailable() {
 			AvailableAbilities allAbilities = this.powerClass != null ? ClientPowerCache.getAvailableAbilities(this.powerClass) : null;
 			return allAbilities != null && allAbilities.getContextVariationContainer(this.abilityName) != null;
+		}
+
+		/** The player has unlocked this move, whatever keeps it from being used now. */
+		public boolean isLearned() {
+			Power<?> power = this.powerClass != null ? ClientPowerCache.getPower(this.powerClass) : null;
+			Ability ability = power != null && power.getMoveset() != null ? power.getMoveset().getAbility(this.abilityName) : null;
+			return ability != null && ability.isAbilityUnlocked(power);
 		}
 
 		/** The player's power has this move at all, usable now or not. An entry that names no power counts as there. */
@@ -718,19 +732,22 @@ public class ClientControlScheme {
 		}
 	}
 
+	/** To the first group with a move the player has learned; the very first where there is none. */
 	public void resetToFirstGroup() {
-		setCurGroup(moveGroups.values().stream().findFirst().orElse(EMPTY));
+		setCurGroup(moveGroups.values().stream().filter(MoveGroup::hasLearnedMove).findFirst()
+				.orElseGet(() -> moveGroups.values().stream().findFirst().orElse(EMPTY)));
 	}
 
+	/** To the next group with a move the player has learned; false, with nothing changed, after the last one. */
 	public boolean selectNextGroup() {
 		MoveGroup current = getCurGroup();
-		boolean selectNext = false;
+		boolean pastCurrent = false;
 		for (MoveGroup group : moveGroups.values()) {
-			if (selectNext) {
+			if (pastCurrent && group.hasLearnedMove()) {
 				setCurGroup(group);
 				return true;
 			}
-			selectNext = group == current;
+			pastCurrent |= group == current;
 		}
 		return false;
 	}

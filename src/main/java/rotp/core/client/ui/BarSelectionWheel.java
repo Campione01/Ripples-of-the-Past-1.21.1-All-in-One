@@ -168,12 +168,13 @@ public final class BarSelectionWheel extends Screen implements ScreenLetsUseWASD
 		pointedAt = choices.get(entry);
 	}
 
-	/** Shows the bar that is lit and closes the wheel. */
+	/** Closes the wheel and shows the bar that is lit; nothing is chosen in the middle, where the open one is lit. */
 	public void takeLit() {
-		choices = SkillBarChoices.all();
-		Choice lit = choices.get(lit());
+		Choice chosen = pointedAt;
 		onClose();
-		SkillBarChoices.choose(lit);
+		if (chosen != null) {
+			SkillBarChoices.choose(chosen);
+		}
 	}
 
 	@Override

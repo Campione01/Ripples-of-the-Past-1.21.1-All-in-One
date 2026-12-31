@@ -12,6 +12,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.lwjgl.glfw.GLFW;
 
 import rotp.core.api.client.input.PowerKeyConflictContexts;
+import rotp.core.api.stand.ZeroingSpectatorAccess;
 import rotp.core.client.ClientPowerCache;
 import rotp.core.client.input.controlscheme.VariationKey;
 import rotp.core.client.input.controlscheme.VariationKeyName;
@@ -299,12 +300,23 @@ public class VanillaKeybinds {
 		return power != null && power.hasPower();
 	}
 
+	/**
+	 * The bars' key tapped: the bar of the power beside the Stand, its further groups of skills one after another, then what
+	 * was there without it, the Stand's bar while the Stand is out or none. For a player with a Stand alone its bar, open and
+	 * closed.
+	 */
 	public void cyclePlayerPowerHud() {
 		InputHandler inputHandler = InputHandler.getInstance();
-		if (inputHandler.curPowerClassToggle != PowerClass.PLAYER_POWER) {
-			if (!hasPower(PowerClass.PLAYER_POWER)) {
-				return;
+		if (ZeroingSpectatorAccess.isRestricted(Minecraft.getInstance().player)) {
+			return;
+		}
+		if (!hasPower(PowerClass.PLAYER_POWER)) {
+			if (hasPower(PowerClass.STAND)) {
+				inputHandler.setStandHud(NoSummonStandType.standHudAfterModeKey(inputHandler.getStandHud(), inputHandler.isOwnStandOut()));
 			}
+			return;
+		}
+		if (inputHandler.curPowerClassToggle != PowerClass.PLAYER_POWER) {
 			inputHandler.curPowerClassToggle = PowerClass.PLAYER_POWER;
 			var controlScheme = inputHandler.getActiveControlScheme();
 			if (controlScheme != null) {

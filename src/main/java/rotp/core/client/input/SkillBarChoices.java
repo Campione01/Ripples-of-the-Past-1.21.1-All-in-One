@@ -61,11 +61,12 @@ public final class SkillBarChoices {
 	}
 
 	/**
-	 * Shows this bar, from its first group of skills; the Stand stays where it is.
+	 * Shows this bar, from its first group of skills, or as it is when it is the open one; the Stand stays where it is.
 	 *
-	 * @return false, with nothing changed, for the bar that is shown already and for one the player no longer has
+	 * @return false, with no bar changed, for the bar that is open already and for one the player no longer has
 	 */
 	public static boolean choose(Choice choice) {
+		SkillBarHiding.show();
 		if (choice.equals(shown()) || !all().contains(choice)) {
 			return false;
 		}

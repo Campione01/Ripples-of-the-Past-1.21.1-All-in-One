@@ -40,7 +40,8 @@ public class NoSummonStandType extends StandType {
 
 	/**
 	 * The client's Stand HUD toggle after its user pressed the summon key. A Stand that never comes out shows its skill bar
-	 * only in the toggled Stand HUD, so for it the key opens and closes that, as the Stand HUD key does.
+	 * only in the toggled Stand HUD, so for it the key opens and closes that, as the Stand HUD key does. A Stand that is called
+	 * shows its bar where none is open; it does not take the place of another power's (owner 12-31, unlike 1.16's onStandSummon).
 	 */
 	@Nullable
 	public static PowerClass<?> hudToggleAfterSummonKey(@Nullable StandPower standPower, @Nullable PowerClass<?> toggle) {
@@ -48,7 +49,7 @@ public class NoSummonStandType extends StandType {
 			return toggle != PowerClass.STAND ? PowerClass.STAND : null;
 		}
 		if (standPower != null && standPower.hasPower() && !standPower.isSummoned()) {
-			return null;
+			return toggle == PowerClass.STAND ? null : toggle;
 		}
 		return toggle;
 	}

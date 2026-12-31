@@ -48,6 +48,7 @@ import rotp.core.client.input.controlscheme.VariationKey.InputModifier;
 import rotp.core.client.input.controlscheme.WheelPressRules;
 import rotp.core.client.input.controlscheme.ClientKey;
 import rotp.core.client.ui.AbilitySelectionWheel;
+import rotp.core.client.ui.BarSelectionWheel;
 import rotp.core.client.ui.ScreenLetsUseWASD;
 import rotp.core.client.ui.hud_power.PowerHud;
 import rotp.core.client.ui.screen_jojomenu.ControlSchemeEditorInput;
@@ -371,12 +372,7 @@ public class InputHandler {
 			keyCode = event.getKey();
 		}
 		ClientKey key = ClientKey.make(keyType, keyCode);
-		Key vanillaKey = key.getVanillaKey();
-		if (event.getAction() == InputConstants.PRESS
-				&& vanillaKey != null
-				&& vanillaKeybinds.playerPowerHUD.isActiveAndMatches(vanillaKey)
-				&& !isDebugCombination(key)) {
-			vanillaKeybinds.cyclePlayerPowerHud();
+		if (BarWheelKey.onInput(this, key, event.getAction())) {
 			event.setCanceled(true);
 			return;
 		}
@@ -443,6 +439,10 @@ public class InputHandler {
 		// lane MISHEAL (R772.1): misshapen arms swap the Stand's LMB and RMB rows, as 1.16's rebound keys did
 		ClientKey button = ClientKey.make(InputConstants.Type.MOUSE,
 				MisshapenControls.routeRawMouseButton(event.getButton(), event.getAction()));
+		if (BarWheelKey.onInput(this, button, event.getAction())) {
+			event.setCanceled(true);
+			return;
+		}
 		switch (event.getAction()) {
 			case InputConstants.PRESS -> rawMouseClicks.rawPress(button);
 			case InputConstants.RELEASE -> rawMouseClicks.rawRelease(button);
@@ -463,7 +463,7 @@ public class InputHandler {
 
 	// F3 with a key is a combination of the game's debug screen (G: the chunk borders), heard while no screen is open. Taken from
 	// the game, or answered with a screen (C: the ability wheel), it is lost, and F3 opens the debug screen as it is let go.
-	private boolean isDebugCombination(ClientKey key) {
+	boolean isDebugCombination(ClientKey key) {
 		return mc.screen == null && key.type == InputConstants.Type.KEYSYM && !key.equals(F3)
 				&& InputConstants.isKeyDown(mc.getWindow().getWindow(), GLFW.GLFW_KEY_F3);
 	}
@@ -1018,7 +1018,9 @@ public class InputHandler {
 		boolean cancelVanilla = false;
 		short keyId = key.keyId();
 		
-		if (shouldQueueInput() && (inputType != InputConstants.RELEASE || !TimeStopRestrictions.isHeldByAbsoluteStop(mc.player))) {
+		// under the wheel of the bars a skill still held ends as its key is let go, as under the skill wheel; no press reaches one
+		if (shouldQueueInput() && (inputType != InputConstants.RELEASE
+				|| !TimeStopRestrictions.isHeldByAbsoluteStop(mc.player) && !(mc.screen instanceof BarSelectionWheel))) {
 			if (inputType == InputConstants.RELEASE) {
 				keyReleaseEventQueue.add(new DelayedInput(key, inputType, modifiers));
 			}

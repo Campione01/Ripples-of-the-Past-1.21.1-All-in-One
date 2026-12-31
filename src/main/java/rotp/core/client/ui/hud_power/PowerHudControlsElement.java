@@ -26,6 +26,7 @@ import rotp.core.client.input.AbilityInputState;
 import rotp.core.client.input.ExtraRowControls;
 import rotp.core.client.input.HeldKeyTimer;
 import rotp.core.client.input.InputHandler;
+import rotp.core.client.input.SkillBarHiding;
 import rotp.core.client.input.TemporalSuspensionClientState;
 import rotp.core.client.input.StandVanillaClickInput;
 import rotp.core.client.input.controlscheme.ClientControlScheme;
@@ -188,8 +189,9 @@ public class PowerHudControlsElement extends HudElement {
 		if (shown.hudOpen()) this.updateWarnings(mc.player);
 		this.placeWarnings(font, guiGraphics.guiWidth());
 		// XXX (controls HUD) update size
-		// under a selection wheel only the drawing stops: the keys' state above and the bar's room in the layout stay
-		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen)) {
+		// under a selection wheel or hidden by the player only the drawing stops: the keys' state above and the bar's room in
+		// the layout stay
+		if (!ScreenLetsUseWASD.skillBarHiddenBy(mc.screen) && !SkillBarHiding.isHidden()) {
 			this.renderControls(this.getX(), this.getY(), mc, guiGraphics, deltaTracker, font, textColor, partialTick);
 			int alpha = InputHandler.inputsDisabled ? 0x40FFFFFF : BlitFloat.NO_TINT;
 			this.renderWarnings(guiGraphics, font, alpha);
@@ -204,6 +206,9 @@ public class PowerHudControlsElement extends HudElement {
 	
 	@Override
 	protected void checkTooltip(double mouseX, double mouseY, DeltaTracker deltaTracker) {
+		if (SkillBarHiding.isHidden()) {
+			return;
+		}
 		for (var abilitySlot : hoverableAbilities) {
 			BindUI slot = abilitySlot.getFirst();
 			ScreenRectangle rectangle = abilitySlot.getSecond();
