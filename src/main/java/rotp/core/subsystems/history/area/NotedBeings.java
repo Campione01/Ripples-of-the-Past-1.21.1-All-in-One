@@ -33,8 +33,11 @@ public final class NotedBeings extends SavedData {
 	private static volatile Set<UUID> watched = Set.of();
 
 	private final Set<UUID> gone = new HashSet<>();
-	/** By the id of what it was turned into, the id a note knows it by. */
-	private final Map<UUID, UUID> turned = new HashMap<>();
+	/**
+	 * By the id a note knows it by, the id of the body it has now or had last; none while that is the noted one. Two notes can
+	 * know one creature by two ids, if it was turned in between.
+	 */
+	private final Map<UUID, UUID> bodies = new HashMap<>();
 
 	/** Whether any creature or thing is watched; read by the event handlers before anything else. */
 	public static boolean any() {
@@ -49,7 +52,7 @@ public final class NotedBeings extends SavedData {
 		watched = Set.copyOf(beings);
 		NotedBeings known = existing(server);
 		// after a crash the world can hold somebody again whose death was saved already
-		if (known != null && (known.gone.retainAll(watched) | known.turned.values().retainAll(watched)
+		if (known != null && (known.gone.retainAll(watched) | known.bodies.keySet().retainAll(watched)
 				| known.gone.removeIf(uuid -> find(server, uuid) != null))) {
 			known.setDirty();
 		}
@@ -81,23 +84,34 @@ public final class NotedBeings extends SavedData {
 		return server.overworld().getDataStorage().computeIfAbsent(FACTORY, NAME);
 	}
 
-	/** The id a note knows this one by, or null if no note does. */
-	@Nullable
-	private static UUID notedId(MinecraftServer server, UUID uuid) {
-		return notedIds(server, uuid).stream().findFirst().orElse(null);
-	}
-
-	/** Its own first; another one besides, if one note has it as it is and another as the one a rewind has taken back since. */
-	private static List<UUID> notedIds(MinecraftServer server, UUID uuid) {
+	/** The ids by which notes know the one who has this body. */
+	private static List<UUID> notedIds(@Nullable NotedBeings known, UUID body) {
 		List<UUID> ids = new ArrayList<>();
-		if (watched.contains(uuid)) {
-			ids.add(uuid);
+		if (watched.contains(body) && (known == null || !known.bodies.containsKey(body))) {
+			ids.add(body);
 		}
-		NotedBeings known = existing(server);
-		if (known != null && known.turned.containsKey(uuid)) {
-			ids.add(known.turned.get(uuid));
+		if (known != null) {
+			known.bodies.forEach((noted, now) -> {
+				if (now.equals(body)) {
+					ids.add(noted);
+				}
+			});
 		}
 		return ids;
+	}
+
+	/** Every note that knows the one who had this body looks for them in the other from here on. */
+	private void goesOn(UUID former, UUID body) {
+		for (UUID noted : notedIds(this, former)) {
+			if (noted.equals(body)) {
+				bodies.remove(noted);
+			}
+			else {
+				bodies.put(noted, body);
+			}
+			gone.remove(noted);
+		}
+		setDirty();
 	}
 
 	/**
@@ -112,40 +126,35 @@ public final class NotedBeings extends SavedData {
 				|| entity instanceof LivingEntity && !takenOut)) {
 			return;
 		}
-		for (UUID noted : notedIds(server, entity.getUUID())) {
-			if (!goesOnAsAnother(server, noted, entity.getUUID())) {
-				NotedBeings beings = of(server);
-				beings.gone.add(noted);
-				beings.turned.remove(entity.getUUID());
-				beings.setDirty();
-			}
+		// a thing that was turned into something is discarded like one that was picked up, but no note looks for it there
+		List<UUID> noted = notedIds(existing(server), entity.getUUID());
+		if (!noted.isEmpty()) {
+			NotedBeings beings = of(server);
+			beings.gone.addAll(noted);
+			beings.setDirty();
 		}
 	}
 
-	// a thing that was turned into something is discarded like one that was picked up
-	private static boolean goesOnAsAnother(MinecraftServer server, UUID noted, UUID body) {
-		NotedBeings known = existing(server);
-		return known != null && known.turned.entrySet().stream()
-				.anyMatch(entry -> entry.getValue().equals(noted) && !entry.getKey().equals(body));
-	}
-
-	/** An entity is in a level: it came back, whoever brought it. */
+	/** An entity is in a level: it came back, whoever brought it, and with it whatever it was turned into before. */
 	public static void joined(MinecraftServer server, Entity entity) {
 		NotedBeings known = existing(server);
-		if (known != null && known.gone.remove(entity.getUUID())) {
+		if (known == null) {
+			return;
+		}
+		UUID uuid = entity.getUUID();
+		UUID last = known.bodies.get(uuid);
+		if (last != null) {
+			known.goesOn(last, uuid);
+		}
+		else if (known.gone.removeAll(notedIds(known, uuid))) {
 			known.setDirty();
 		}
 	}
 
 	/** A creature or thing was turned into another one, which has an id of its own, or a rewind has taken that back. */
 	public static void turned(MinecraftServer server, UUID from, UUID into) {
-		UUID noted = from.equals(into) ? null : notedId(server, from);
-		if (noted != null) {
-			NotedBeings beings = of(server);
-			beings.turned.remove(from);
-			beings.turned.put(into, noted);
-			beings.gone.remove(noted);
-			beings.setDirty();
+		if (!from.equals(into) && !notedIds(existing(server), from).isEmpty()) {
+			of(server).goesOn(from, into);
 		}
 	}
 
@@ -155,7 +164,7 @@ public final class NotedBeings extends SavedData {
 		ListTag turned = tag.getList("turned", Tag.TAG_COMPOUND);
 		for (int index = 0; index < turned.size(); index++) {
 			CompoundTag saved = turned.getCompound(index);
-			beings.turned.put(saved.getUUID("into"), saved.getUUID("from"));
+			beings.bodies.put(saved.getUUID("from"), saved.getUUID("into"));
 		}
 		return beings;
 	}
@@ -164,10 +173,10 @@ public final class NotedBeings extends SavedData {
 	public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
 		tag.put("gone", SavedBeings.saveIds(gone));
 		ListTag saved = new ListTag();
-		turned.forEach((into, from) -> {
+		bodies.forEach((noted, body) -> {
 			CompoundTag pair = new CompoundTag();
-			pair.putUUID("into", into);
-			pair.putUUID("from", from);
+			pair.putUUID("into", body);
+			pair.putUUID("from", noted);
 			saved.add(pair);
 		});
 		tag.put("turned", saved);
