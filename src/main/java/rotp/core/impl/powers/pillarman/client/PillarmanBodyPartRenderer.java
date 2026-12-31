@@ -3,6 +3,7 @@ package rotp.core.impl.powers.pillarman.client;
 import java.util.Collections;
 import java.util.EnumSet;
 
+import rotp.core.client.util.functions.ClientUtil;
 import rotp.core.core.JojoMod;
 import rotp.core.util.functions.MathUtil;
 import rotp.core.impl.powers.pillarman.PillarmanExtendingBodyPartEntity;
@@ -112,7 +113,7 @@ public class PillarmanBodyPartRenderer<T extends PillarmanExtendingBodyPartEntit
 	private void renderRepeatingBodyPart(T entity, float partialTick, PoseStack poseStack,
 			VertexConsumer vertexBuilder, int packedLight) {
 		Vec3 entityPos = entity.getPosition(partialTick);
-		Vec3 originPos = entity.getOriginPoint(partialTick);
+		Vec3 originPos = entity.getOriginPoint(ClientUtil.partialTickOfOther(entity.getOwner(), partialTick));
 		Vec3 extentVec = entityPos.subtract(originPos);
 		float length = (float) extentVec.length();
 		if (length <= 1.0E-5F) {

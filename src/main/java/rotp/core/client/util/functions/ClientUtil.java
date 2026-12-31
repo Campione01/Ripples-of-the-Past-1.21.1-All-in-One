@@ -6,6 +6,8 @@ import rotp.core.client.timeflow.ClientEntityTimeFlow;
 import rotp.core.client.ui.utils.BlitFloat;
 import com.mojang.blaze3d.vertex.PoseStack;
 
+import javax.annotation.Nullable;
+
 import org.joml.Matrix4f;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
@@ -70,6 +72,14 @@ public class ClientUtil {
 		boolean isEntityFrozen = entity.level().tickRateManager().isEntityFrozen(entity);
 		return ClientEntityTimeFlow.partialTick(entity, ClientTimeStopHandler.getConstantEntityPartialTick(entity,
 				deltaTracker.getGameTimeDeltaPartialTick(!isEntityFrozen)));
+	}
+
+	/**
+	 * For what is drawn with one entity and ends at another, as a string at its owner: the partial tick of that other one, as
+	 * only one of the two may be held. {@code partialTick}, the drawn entity's own, where there is no other. Client, render thread.
+	 */
+	public static float partialTickOfOther(@Nullable Entity other, float partialTick) {
+		return other != null ? partialTick(other) : partialTick;
 	}
 	
 	public static float getTime(boolean worksInPauseToo) {
