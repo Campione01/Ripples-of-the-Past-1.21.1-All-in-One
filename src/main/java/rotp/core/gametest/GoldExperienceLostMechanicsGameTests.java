@@ -68,8 +68,7 @@ public final class GoldExperienceLostMechanicsGameTests {
 	private static final float EPSILON = 1.0E-4F;
 	private static final List<String> SAINTS_CORPSE = List.of("saint_corpse_heart", "saint_corpse_ears",
 			"saint_corpse_left_eye", "saint_corpse_right_eye", "saint_corpse_head", "saint_corpse_left_arm",
-			"saint_corpse_right_arm", "saint_corpse_legs", "saint_corpse_thorax", "saint_corpse_spine",
-			"saint_corpse_eye_bundle", "complete_saint_corpse");
+			"saint_corpse_right_arm", "saint_corpse_thorax", "saint_corpse_spine");
 	// the D4C add-on's own list of the corpse, which the core's tag names
 	private static final String SAINTS_CORPSE_TAG = "rotp_d4c:saint_corpse_parts";
 
@@ -133,9 +132,9 @@ public final class GoldExperienceLostMechanicsGameTests {
 
 	/**
 	 * The owner: the Saint's Corpse never becomes life, for Gold Experience and Requiem alike (Requiem gives life through
-	 * Gold Experience's own Create). The core's tag names the optional D4C tag and the twelve optional item IDs:
-	 * the ten individual parts, the eye bundle and the complete corpse. A nautilus shell stands in for D4C's tag
-	 * so the game's tag loader can exercise that entry even with the add-on absent.
+	 * Gold Experience's own Create). The core's tag names the optional D4C tag, which has every part, and nine
+	 * of the parts by their optional item IDs as well. A nautilus shell stands in for D4C's tag so the game's tag loader
+	 * can exercise that entry even with the add-on absent.
 	 */
 	@GameTest(template = "empty", batch = BATCH)
 	public static void theSaintsCorpseIsNeverGivenLife(GameTestHelper helper) {
