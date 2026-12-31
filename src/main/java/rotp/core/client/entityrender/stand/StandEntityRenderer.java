@@ -140,6 +140,7 @@ public class StandEntityRenderer<
 		renderState.doScalingFromStandSkin = true;
 		renderState.armsPlace = armsPlace(entity, renderState, partialTick);
 		renderState.armsGlide = renderState.armsPlace != null ? entity.clientStuff.armsGlide : null;
+		renderState.armsBlow = renderState.armsPlace != null && entity.clientStuff.armsModePose.isBlow();
 		renderState.armsHaveStruck = renderState.armsPlace != null && entity.clientStuff.armsModePose.hasStruck();
 		renderState.leftArmNeedsLook = renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.LEFT);
 		renderState.rightArmNeedsLook = renderState.armsPlace != null && entity.clientStuff.armsModePose.needsLook(HumanoidArm.RIGHT);
@@ -167,7 +168,7 @@ public class StandEntityRenderer<
 		float own = ownModelScale();
 		return new ArmsModePlace(scale[0] * own, scale[1] * own, entity.offsetFromUser.armsOnlyIdleOffset,
 				(float) eyeHeight / entity.getScale(), user.getViewXRot(partialTick), entity.clientStuff.armsModePose.isGuard(),
-				ClassicStandObstruction.seenThroughItsUsersEyes(entity), guardStaysLow(), false);
+				ClassicStandObstruction.seenThroughItsUsersEyes(entity), guardStaysLow(), entity.clientStuff.armsModePose.isGuardWithoutLook());
 	}
 
 	/** What its user's settings leave of the Stand in the user's own first-person view. */
