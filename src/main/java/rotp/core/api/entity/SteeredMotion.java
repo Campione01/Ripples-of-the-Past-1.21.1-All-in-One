@@ -94,7 +94,8 @@ public final class SteeredMotion {
 			return false;
 		}
 		addTo(player, impulse, maxSpeed);
-		PacketDistributor.sendToPlayer(player, new MotionImpulsePayload(impulse.x, impulse.y, impulse.z, maxSpeed));
+		PacketDistributor.sendToPlayer(player, new MotionImpulsePayload(player.server.getTickCount(),
+				impulse.x, impulse.y, impulse.z, maxSpeed));
 		return true;
 	}
 

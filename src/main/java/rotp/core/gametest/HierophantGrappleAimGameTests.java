@@ -8,6 +8,8 @@ import net.minecraft.commands.arguments.EntityAnchorArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -39,6 +41,32 @@ public final class HierophantGrappleAimGameTests {
 	@GameTest(template = "empty", batch = "hierophant_grapple_aim")
 	public static void oneBlockOnASlantIsHit(GameTestHelper helper) {
 		assertHit(helper, new BlockPos(0, 14, 14));
+	}
+
+	/** The variation that catches a being: a pig is less than half a block to each side, the hand more than one beside. */
+	@GameTest(template = "empty", batch = "hierophant_grapple_aim")
+	public static void theBeingUnderTheCrosshairIsCaught(GameTestHelper helper) {
+		try (Scene scene = new Scene(helper)) {
+			HGGrappleEntity grapple = scene.start("grapple_entity");
+			Vec3 middle = Vec3.atCenterOf(lookAt(scene, new BlockPos(0, 0, 10)));
+			Pig pig = EntityType.PIG.create(scene.level);
+			helper.assertTrue(pig != null, "Fixture: no pig");
+			pig.setNoAi(true);
+			pig.setNoGravity(true);
+			pig.setPos(middle.subtract(0.0, pig.getBbHeight() / 2, 0.0));
+			helper.assertTrue(scene.level.addFreshEntity(pig), "Fixture: could not add the pig");
+			try {
+				for (int tick = 0; tick < MAX_FLIGHT_TICKS && grapple.isAlive() && !grapple.isAttachedToAnEntity(); tick++) {
+					scene.level.tickNonPassenger(grapple);
+				}
+				helper.assertTrue(grapple.getEntityAttachedTo() == pig,
+						"The string missed the pig under the crosshair at " + middle + ", " + describe(grapple));
+			}
+			finally {
+				pig.discard();
+			}
+		}
+		helper.succeed();
 	}
 
 	@GameTest(template = "empty", batch = "hierophant_grapple_aim")
