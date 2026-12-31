@@ -25,7 +25,8 @@ import net.minecraft.world.phys.Vec3;
  * @param guard the arms guard: they are not turned to the crosshair, which has to stay free
  * @param ownView the user sees them, in first person
  * @param staysLow a guard of this Stand keeps under the crosshair's height in its user's own view (StandEntityRenderer#guardStaysLow)
- * @param needsLook the clip leaves the arm level wherever the user looks, so it is turned up or down here
+ * @param needsLook the clip leaves the arm level wherever the user looks, so it is turned up or down here; for a guard, both
+ *        arms, which only {@link GuardInView#withTheLook} turns
  */
 public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, float eyeHeight, float lookXRot, boolean guard,
 		boolean ownView, boolean staysLow, boolean needsLook) {
@@ -73,6 +74,11 @@ public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, fl
 				: new ArmsModePlace(widthScale, heightScale, offset, eyeHeight, lookXRot, guard, ownView, staysLow, needsLook);
 	}
 
+	/** The same place while its user looks level. */
+	public ArmsModePlace lookingLevel() {
+		return new ArmsModePlace(widthScale, heightScale, offset, eyeHeight, 0, guard, ownView, staysLow, needsLook);
+	}
+
 	/** From the user's eye to a point of the model given in pixels, still in the model's axes. */
 	private Vector3f fromEye(Vector3f pixels, Vector3f dest) {
 		return dest.set(
@@ -97,6 +103,12 @@ public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, fl
 				(seen.x - (float) offset.x) * PIXELS / widthScale,
 				((down - eyeHeight) / heightScale + MODEL_FEET) * PIXELS,
 				(behind + (float) offset.z) * PIXELS / widthScale);
+	}
+
+	/** So many blocks to the left and up in the user's view, no nearer and no further, as a step of the model in pixels. */
+	public Vector3f leftAndUpInView(float left, float up, Vector3f dest) {
+		upInView(up, dest).x = left * PIXELS / widthScale;
+		return dest;
 	}
 
 	/** So many blocks up in the user's view, as a step of the model in pixels. */

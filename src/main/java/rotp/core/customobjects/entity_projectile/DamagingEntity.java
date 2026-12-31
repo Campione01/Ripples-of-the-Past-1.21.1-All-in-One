@@ -344,11 +344,10 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 			Entity target = TargetContacts.owner(contact);
 			LivingEntity owner = getOwner();
 			boolean entityHurt = hurtTarget(contact, owner);
-			int prevTargetFireTimer = target.getRemainingFireTicks();
-			if (ignitesTargetAfterHit()) {
-				target.igniteForSeconds(5);
-			}
 			if (entityHurt) {
+				if (ignitesTargetAfterHit()) {
+					target.igniteForSeconds(5);
+				}
 				if (owner instanceof StandEntity && target instanceof LivingEntity) {
 					LivingEntity standUser = ((StandEntity) owner).getUser();
 					if (standUser != null) {
@@ -360,9 +359,6 @@ public abstract class DamagingEntity extends Projectile implements IEntityWithCo
 						livingTarget.setLastHurtByMob(standUser);
 					}
 				}
-			}
-			else {
-				target.setRemainingFireTicks(prevTargetFireTimer);
 			}
 			afterEntityHit(target == contact ? entityRayTraceResult
 					: new EntityHitResult(target, entityRayTraceResult.getLocation()), entityHurt);

@@ -58,6 +58,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	@Nullable ArmsModePlace armsPlace;
 	@Nullable ArmsGlide armsGlide;
 	boolean armsRestFromBarrage;
+	/** {@link rotp.core.client.entityanim.ArmsModePose#isBlow}. */
+	boolean armsBlow;
 	/** {@link rotp.core.client.entityanim.ArmsModePose#hasStruck}. */
 	boolean armsHaveStruck;
 	/** {@link rotp.core.client.entityanim.ArmsModePose#needsLook}. */
