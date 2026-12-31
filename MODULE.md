@@ -187,6 +187,7 @@ Pitfalls:
 - `PlayerDataCarryOver`: keys in a player's persistent data that go over to the new player the game makes without a death (leaving the End for the first time). Each module names its own; an entity's UUID or a speed kept to be put back does not belong there.
 - `ServerPlayerLivingWrapper` and `RemoteClientPlayerLivingWrapper` borrow the body's attributes through `WrapperAttributeMap`. Each wrapper keeps its own player defaults for attributes the body lacks.
 - `SoulEntity`, `SoulDescents`: souls that rise and come down. `SoulRespawnHold`: a dead player waits for the end of their soul, or skips it unless `soulAscensionSkip` is off; the soul then rises on, `getOriginEntity()` is null and `getForm()` still has the look. `ItemTracker`: where a marked item is now.
+- `LivingComponentGrab` ("subsystems/entity_grab"): who holds whom, on both sides. `StandGrabFallbacks` ("api/stand"): what a Stand's grab reaches for with nothing before it. `HeldInPlace` ("api/entity"): a being that stays where it clings while it is held; the Stand then goes to it.
 - `TargetContacts`, `LimitBreakingHits`, `DefencePiercing`: hits on bodies of several parts, on bosses with a damage limit, and past a guard.
 
 Saved: "creature_orders", "creature_commander", "follower_settings", "creature_backpack", "creature_hiding" and "player_form" on the being, marked items in "jojo_ripples-server_data" (`ServerSavedData`).
