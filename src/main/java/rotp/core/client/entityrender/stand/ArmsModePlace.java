@@ -105,12 +105,6 @@ public record ArmsModePlace(float widthScale, float heightScale, Vec3 offset, fl
 				(behind + (float) offset.z) * PIXELS / widthScale);
 	}
 
-	/** So many blocks to the left and up in the user's view, no nearer and no further, as a step of the model in pixels. */
-	public Vector3f leftAndUpInView(float left, float up, Vector3f dest) {
-		upInView(up, dest).x = left * PIXELS / widthScale;
-		return dest;
-	}
-
 	/** So many blocks up in the user's view, as a step of the model in pixels. */
 	public Vector3f upInView(float blocks, Vector3f dest) {
 		float xRot = lookXRot * Mth.DEG_TO_RAD;
