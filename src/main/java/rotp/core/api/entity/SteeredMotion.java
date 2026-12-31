@@ -26,8 +26,13 @@ public final class SteeredMotion {
 
 	/** Has the server send the body's motion to the clients, unless a player's client moves it. Nothing on a client. */
 	public static void tellClients(Entity body) {
-		if (!body.level().isClientSide() && !(body instanceof Player) && !(body.getControllingPassenger() instanceof Player)) {
+		if (!body.level().isClientSide() && !isMovedByItsClient(body)) {
 			body.hurtMarked = true;
 		}
+	}
+
+	/** Whether the body is a player or steered by one. Either side. */
+	public static boolean isMovedByItsClient(Entity body) {
+		return body instanceof Player || body.getControllingPassenger() instanceof Player;
 	}
 }
