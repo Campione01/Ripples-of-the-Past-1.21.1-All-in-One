@@ -139,7 +139,6 @@ public class VanillaKeybinds {
 	}
 
 	public KeyMapping summonStand;
-	public KeyMapping standArmsOnlyHUD;
 	public KeyMapping playerPowerHUD;
 	public KeyMapping hamonBreath;
 	public KeyMapping grabChargedHeavy;
@@ -162,9 +161,6 @@ public class VanillaKeybinds {
 		VanillaKeybinds binds = new VanillaKeybinds();
 		event.register(binds.summonStand = new Jokerge(
 				JojoMod.MOD_ID + ".key.toggle_stand", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, MAIN_CATEGORY)
-				.inInitOrder().withDescTooltip());
-		event.register(binds.standArmsOnlyHUD = new Jokerge(
-				JojoMod.MOD_ID + ".key.stand_mode", KeyConflictContext.IN_GAME, KeyModifier.CONTROL, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_R, MAIN_CATEGORY)
 				.inInitOrder().withDescTooltip());
 		event.register(binds.playerPowerHUD = new Jokerge(
 				JojoMod.MOD_ID + ".key.non_stand_mode", KeyConflictContext.IN_GAME, InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, MAIN_CATEGORY)
@@ -237,21 +233,17 @@ public class VanillaKeybinds {
 
 	public void handleTick() {
 		InputHandler inputHandler = InputHandler.getInstance();
-		if (standArmsOnlyHUD.consumeClick()) {
-			// 1.16's setPowerMode opened no mode of a power the player did not have
-			if (hasPower(PowerClass.STAND)) {
-				inputHandler.setStandHud(NoSummonStandType.standHudAfterModeKey(inputHandler.getStandHud(), inputHandler.isOwnStandOut()));
-			}
-		}
-		
 		if (playerPowerHUD.consumeClick()) {
 			cyclePlayerPowerHud();
 		}
 //		
-		if (summonStand.consumeClick()) {
-			StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
-			inputHandler.setStandHud(NoSummonStandType.standHudAfterSummonKey(standPower, inputHandler.getStandHud()));
-			PacketDistributor.sendToServer(ClNoParamsPacket.of(PacketType.SUMMON_STAND));
+		boolean summonPressed = summonStand.consumeClick();
+		// another mod's mapping on the variation key and this one takes the click, not the press
+		if (inputHandler.takeSummonPressWithVariation()) {
+			onSummonKey(inputHandler, true);
+		}
+		else if (summonPressed) {
+			onSummonKey(inputHandler, false);
 		}
 		
 		if (ClientModSettings.getSettingsReadOnly().toggleDisableHotbars && disableHUDControls.consumeClick()
@@ -292,6 +284,20 @@ public class VanillaKeybinds {
 				PacketDistributor.sendToServer(ClNoParamsPacket.of(PacketType.STAND_CANCEL_ACTION));
 			}
 		}
+	}
+
+	private static void onSummonKey(InputHandler inputHandler, boolean withVariation) {
+		StandPower standPower = ClientPowerCache.getPower(PowerClass.STAND);
+		boolean hasBody = hasPower(PowerClass.STAND) && !(standPower.getPowerType() instanceof NoSummonStandType);
+		if (withVariation && hasBody) {
+			if (!inputHandler.switchArmsMode()) {
+				return;
+			}
+		}
+		else {
+			inputHandler.setStandHud(NoSummonStandType.standHudAfterSummonKey(standPower, inputHandler.getStandHud()));
+		}
+		PacketDistributor.sendToServer(ClNoParamsPacket.of(PacketType.SUMMON_STAND));
 	}
 
 	private static <P extends Power<P>> boolean hasPower(PowerClass<P> powerClass) {

@@ -440,6 +440,8 @@ public class PowerHudControlsElement extends HudElement {
 		public Map<InputMethod, AbilityBindUI> abilities = new EnumMap<>(InputMethod.class);
 		/** What the Stand's right click uses, when no ability is left on this button. */
 		public ItemStack standItem = ItemStack.EMPTY;
+		/** What colours the mouse beside a row of the arms' mode ({@link ArmsModeMouse}), null outside it. */
+		@Nullable SkillSprite armsMouse;
 
 		public int y;
 		public int keybindWidth;
@@ -612,6 +614,9 @@ public class PowerHudControlsElement extends HudElement {
 				bindUI.keybindWidth += 4;
 				
 				bindUI.width = bindUI.keybindWidth + bindUI.slotCount() * SLOT_WIDTH + 4;
+				bindUI.armsMouse = InputHandler.isMouseButton(key) && controlScheme.powerClassCosmetic == PowerClass.STAND
+						&& modInput.standArmsTakeMouseButtons()
+								? InputHandler.LMB.equals(key) ? SkillSprite.LEFT_CLICK_ARMS : SkillSprite.RIGHT_CLICK_ARMS : null;
 				this.binds.add(bindUI);
 			}
 		}
@@ -1009,8 +1014,11 @@ public class PowerHudControlsElement extends HudElement {
 		if (boundAbilities.isEmpty()) {
 			return null;
 		}
-		AbilityConditionCheck ability = ClientControlScheme.prioritizedAbility(boundAbilities,
+		InputHandler.BaseAndActiveAbility choice = new InputHandler.BaseAndActiveAbility();
+		ClientControlScheme.setPrioritizedAbility(choice, boundAbilities,
 				state -> AbilityInputState.showAbilityInHUD(state, forContainerMenu));
+		InputHandler.getInstance().keepWhatArmsDo(key, choice);
+		AbilityConditionCheck ability = choice.curActiveAbility;
 		AbilityBindUI bindUI = makeAbilityBindUI(key, KeyModifier.NONE,
 				inputMethod, ability,
 				abilitySprites, standSkin,
@@ -1060,7 +1068,13 @@ public class PowerHudControlsElement extends HudElement {
 	}
 
 
-	public void renderControls(int x, int y, Minecraft mc, GuiGraphics guiGraphics, 
+	/** The arms' mode, in either look: over the mouse drawn as text at (x, textY). */
+	private static void colorArmsMouse(GuiGraphics guiGraphics, SkillSprite grey, int x, int textY, int standColor, int alpha) {
+		SkillBarArt.draw(guiGraphics.pose(), grey, x + ArmsModeMouse.SPRITE_X, textY + ArmsModeMouse.SPRITE_Y,
+				ArmsModeMouse.tint(standColor) | alpha & 0xFF000000);
+	}
+
+	public void renderControls(int x, int y, Minecraft mc, GuiGraphics guiGraphics,
 			DeltaTracker deltaTracker, Font font, int textColor, float partialTick) {
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
@@ -1068,6 +1082,7 @@ public class PowerHudControlsElement extends HudElement {
 		InputHandler modInput = InputHandler.getInstance();
 		boolean controlsEnabled = !InputHandler.inputsDisabled;
 		int alpha = controlsEnabled ? BlitFloat.NO_TINT : 0x40FFFFFF;
+		int standColor = textColor;
 		textColor &= alpha;
 		boolean steel = !UiLook.classic();
 		RunningRims.prepare(this.binds, this.hotbars, mc, partialTick);
@@ -1081,9 +1096,13 @@ public class PowerHudControlsElement extends HudElement {
 				y += bind.y;
 				if (bind.modifierKey == null) {
 					int centered = (bind.keybindWidth - font.width(bind.fullKeybind)) / 2;
-					guiGraphics.drawString(font, bind.fullKeybind, 
-							x + centered, y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2, 
+					int textY = y + (SLOT_HEIGHT - font.lineHeight) / 2 + 2;
+					guiGraphics.drawString(font, bind.fullKeybind,
+							x + centered, textY,
 							textColor);
+					if (bind.armsMouse != null) {
+						colorArmsMouse(guiGraphics, bind.armsMouse, x + centered, textY, standColor, alpha);
+					}
 				}
 				else {
 					int centered = (bind.keybindWidth - font.width(bind.modifierKey)) / 2;

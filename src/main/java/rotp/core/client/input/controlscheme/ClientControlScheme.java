@@ -897,7 +897,7 @@ public class ClientControlScheme {
 			InputBindTemplate toggleHudKey = groupTemplate.toggleHudKey;
 			if (toggleHudKey == null) {
 				if (powerClass == PowerClass.STAND) {
-					toggleHudKey = new InputUseVanillaMapping(InputHandler.getInstance().vanillaKeybinds.standArmsOnlyHUD);
+					toggleHudKey = new InputUseVanillaMapping(InputHandler.getInstance().vanillaKeybinds.summonStand);
 				}
 				else {
 					toggleHudKey = new InputUseVanillaMapping(InputHandler.getInstance().vanillaKeybinds.playerPowerHUD);

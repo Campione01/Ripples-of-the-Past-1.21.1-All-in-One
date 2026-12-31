@@ -52,6 +52,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 	@Nullable private StandVisualContext beforeViewFade;
 	@Nullable private StandVisualContext inViewFade;
 	private float alphaBeforeViewFade = 1.0F;
+	/** How far the arms of the arms' mode are out ({@link StandEntity#getArmsExtent}), 1 otherwise. */
+	float armsExtent = 1.0F;
 	public boolean doScalingFromStandSkin;
 	public boolean silverChariotArmorVisible = true;
 	public boolean silverChariotRapierVisible = true;
@@ -75,7 +77,8 @@ public class StandEntityRenderState extends HumanoidRenderState {
 		reusedState.resetObstruction();
 		reusedState.tint = -1;
 		reusedState.visibleForSpectator = visibleForSpectator(entity);
-		float lifecycleAlpha = entity.clientStuff.getAlpha(entity, partialTick);
+		reusedState.armsExtent = entity.getArmsExtent(partialTick);
+		float lifecycleAlpha = entity.clientStuff.getAlpha(entity, partialTick) * reusedState.armsExtent;
 		StandVisualContext context = StandVisualContext.world(entity, lifecycleAlpha);
 		reusedState.visualContext = context;
 		reusedState.alpha = context.effectiveAlpha();

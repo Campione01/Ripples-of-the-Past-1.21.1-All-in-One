@@ -244,8 +244,6 @@
   "jojo_ripples.key.ability_hotbar": "Rueda de habilidades especiales",
   "jojo_ripples.key.ability_hotbar.desc": "Mantén presionado para elegir la habilidad especial con 1-9, la rueda del mouse o la rueda de habilidades; suelta para confirmar.",
   "jojo_ripples.key.hotbar_slot_10": "Elegir ranura de habilidad 10",
-  "jojo_ripples.key.stand_mode": "Modo de HUD: Stand",
-  "jojo_ripples.key.stand_mode.desc": "Con tu Stand sin invocar, alterna su HUD de controles.\n\nSus habilidades por tecla funcionan invocando solo los brazos. Los botones izquierdo y derecho del mouse mantienen su uso habitual hasta que el Stand salga.",
   "jojo_ripples.key.non_stand_mode": "Modo de HUD: Non-Stand Power",
   "jojo_ripples.key.non_stand_mode.desc": "Alterna el HUD de controles de tu poder distinto de un Stand (como Hamon o vampirismo).",
   "jojo_ripples.key.hamon_breath": "Respiración Hamon",

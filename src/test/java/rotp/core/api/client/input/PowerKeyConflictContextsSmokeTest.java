@@ -68,7 +68,7 @@ public final class PowerKeyConflictContextsSmokeTest {
 				"GRAB_RELEASE_KEY_MAPPING_NAME,standHudKey(whileBound(()->binds.grabRelease))" }) {
 			require(keybinds.contains(stand), "a grab key lost its Stand HUD scope: " + stand);
 		}
-		for (String inGame : new String[] { "\".key.toggle_stand\",KeyConflictContext.IN_GAME", "\".key.stand_mode\",KeyConflictContext.IN_GAME",
+		for (String inGame : new String[] { "\".key.toggle_stand\",KeyConflictContext.IN_GAME",
 				"\".key.non_stand_mode\",KeyConflictContext.IN_GAME", "\".key.hamon_breath\",KeyConflictContext.IN_GAME",
 				"SWAP_ITEMS_KEY_MAPPING_NAME,KeyConflictContext.IN_GAME", "\".key.use_special_ability\",KeyConflictContext.IN_GAME",
 				"VariationKey.mappingName(),KeyConflictContext.IN_GAME", "\".key.ability_hotbar\",KeyConflictContext.IN_GAME",

@@ -98,8 +98,6 @@
   "jojo_ripples.key.ability_hotbar": "Switch special ability",
   "jojo_ripples.key.ability_hotbar.desc": "A default key for changing the selected special ability.\n\nWhile holding this key, either press 1-9, use mouse wheel, or pick from the ability wheel (this can be disabled with the button to the left, or in the ROTP client settings).",
   "jojo_ripples.key.hotbar_slot_10": "Select ability slot 10",
-  "jojo_ripples.key.stand_mode": "HUD mode: Stand (no summon)",
-  "jojo_ripples.key.stand_mode.desc": "When your Stand is unsummoned, toggle the Stand controls HUD.\n\nThis way some of the Stand abilities can be used while summoning only the arms of your Stand.",
   "jojo_ripples.key.non_stand_mode": "HUD mode: Non-Stand power",
   "jojo_ripples.key.non_stand_mode.desc": "Toggle the controls HUD for your power other than a Stand (like Hamon or vampirism).",
   "jojo_ripples.key.hamon_breath": "Hamon Breath",

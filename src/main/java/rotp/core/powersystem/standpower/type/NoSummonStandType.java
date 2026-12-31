@@ -56,9 +56,16 @@ public class NoSummonStandType extends StandType {
 	/**
 	 * The client's Stand bar state: the HUD toggle, whether the player closed the bar his summoned Stand opened, and whether
 	 * the toggle was set while the Stand was out (1.16's mode opened with the Stand out ended with its recall).
+	 *
+	 * @param armsMode whether this is the arms' mode ({@link #standHudAfterArmsKey}): the Stand's arms take the mouse buttons
+	 *        then ({@link StandAwayMouseButtons})
 	 */
-	public record StandHud(@Nullable PowerClass<?> toggle, boolean closedWhileOut, boolean toggledWithStandOut) {
+	public record StandHud(@Nullable PowerClass<?> toggle, boolean closedWhileOut, boolean toggledWithStandOut, boolean armsMode) {
 		public static final StandHud NONE = new StandHud(null, false, false);
+
+		public StandHud(@Nullable PowerClass<?> toggle, boolean closedWhileOut, boolean toggledWithStandOut) {
+			this(toggle, closedWhileOut, toggledWithStandOut, false);
+		}
 	}
 
 	/** Whether the Stand bar is up, so the mouse buttons and the skill bar press the Stand's actions. */
@@ -66,7 +73,7 @@ public class NoSummonStandType extends StandType {
 		return hud.toggle() == PowerClass.STAND || hud.toggle() == null && standOut && !hud.closedWhileOut();
 	}
 
-	/** The Stand HUD key, as 1.16's switchMode: a Stand bar that is up closes, otherwise it opens. */
+	/** The Stand bar switched as 1.16's switchMode did: one that is up closes, otherwise it opens. It is no arms' mode. */
 	public static StandHud standHudAfterModeKey(StandHud hud, boolean standOut) {
 		if (standBarUp(hud, standOut)) {
 			return new StandHud(null, standOut, false);
@@ -74,8 +81,28 @@ public class NoSummonStandType extends StandType {
 		return new StandHud(PowerClass.STAND, false, standOut);
 	}
 
-	/** The summon key: {@link #hudToggleAfterSummonKey}, and a new summon shows its bar again. */
+	/**
+	 * The summon key with the variation key held: into the arms' mode, whether the Stand's bar is up or not, the whole Stand
+	 * being taken back by the same press; in the mode out of it, the bar closed.
+	 *
+	 * @param standOut the Stand is out, its arms alone too
+	 * @param wholeStandOut the Stand is out with its body
+	 */
+	public static StandHud standHudAfterArmsKey(StandHud hud, boolean standOut, boolean wholeStandOut) {
+		if (hud.armsMode() && !wholeStandOut) {
+			return new StandHud(null, standOut, false);
+		}
+		return new StandHud(PowerClass.STAND, false, false, true);
+	}
+
+	/**
+	 * The summon key: {@link #hudToggleAfterSummonKey}, and a new summon shows its bar again. In the arms' mode it calls the
+	 * whole Stand, arms that are out becoming it, and the bar is that Stand's from then on.
+	 */
 	public static StandHud standHudAfterSummonKey(@Nullable StandPower standPower, StandHud hud) {
+		if (hud.armsMode()) {
+			return StandHud.NONE;
+		}
 		PowerClass<?> toggle = hudToggleAfterSummonKey(standPower, hud.toggle());
 		if (standPower != null && standPower.hasPower() && !standPower.isSummoned()) {
 			return new StandHud(toggle, false, false);
@@ -85,13 +112,22 @@ public class NoSummonStandType extends StandType {
 
 	/**
 	 * The player's own Stand starts its full recall: as 1.16's StandEntityUnsummon.onTaskSet, the Stand mode it was shown in
-	 * ends; one the player chose while the Stand was away stays.
+	 * ends, and so does the arms' mode; a bar the player chose while the Stand was away stays.
 	 */
 	public static StandHud standHudAfterOwnRecall(StandHud hud) {
 		if (hud.toggle() == PowerClass.STAND && hud.toggledWithStandOut()) {
 			return StandHud.NONE;
 		}
 		return new StandHud(hud.toggle(), false, false);
+	}
+
+	/**
+	 * A respawn or another dimension: the Stand is left behind without its recall, which ends the bar opened with it out all
+	 * the same. One chosen while it was away stays as it was chosen, the arms' mode included.
+	 */
+	public static StandHud standHudAfterClone(StandHud hud) {
+		StandHud after = standHudAfterOwnRecall(hud);
+		return new StandHud(after.toggle(), after.closedWhileOut(), after.toggledWithStandOut(), hud.armsMode());
 	}
 
 	/** Taken away otherwise (a rule, a skill): 1.16 left the Stand mode as it was, so a bar that was up stays up. */
@@ -112,7 +148,7 @@ public class NoSummonStandType extends StandType {
 		if (lost == PowerClass.STAND) {
 			return new StandHud(toggle, false, false);
 		}
-		return new StandHud(toggle, hud.closedWhileOut(), hud.toggledWithStandOut());
+		return new StandHud(toggle, hud.closedWhileOut(), hud.toggledWithStandOut(), hud.armsMode());
 	}
 
 	/**

@@ -21,7 +21,8 @@ public class JojoControlsCommand {
 
     private static final Component[] TEXT_PAGES = {
             Component.translatable("jojo.chat.command.controls.overlay",
-                    keybind("jojo_ripples.key.stand_mode"),
+                    Component.empty().append(keybind("jojo_ripples.key.variation")).append(" + ")
+                            .append(keybind("jojo_ripples.key.toggle_stand")),
                     keybind("jojo_ripples.key.non_stand_mode")).withStyle(ChatFormatting.GRAY),
             Component.translatable("jojo.chat.command.controls.overlay.scroll",
                     keybind("jojo_ripples.key.ability_hotbar")).withStyle(ChatFormatting.GRAY),
