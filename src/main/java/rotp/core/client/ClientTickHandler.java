@@ -15,6 +15,7 @@ import rotp.core.client.ui.utils.FadeOut;
 import rotp.core.core.JojoMod;
 import rotp.core.entityattachment.custom_effect.ClientCustomEffectSyncQueue;
 import rotp.core.init.ModStatusEffects;
+import rotp.core.mechanics.standarrow.client.ClientArrowStandCount;
 import rotp.core.modcompat.ModInteractionUtil;
 import rotp.core.network.s2c.TrSetStandEntityPacket;
 import rotp.core.powersystem.PowerClass;
@@ -133,6 +134,7 @@ public class ClientTickHandler {
 		ClientFlightTransit.reset();
 		ClientProxy.clientTrackedItems.forgetAll();
 		PowerHud.resetHamonOutOfBreath();
+		ClientArrowStandCount.forget();
 	}
 
 	private static void disconnectEntityActionSync(
