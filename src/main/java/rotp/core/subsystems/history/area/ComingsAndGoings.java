@@ -180,6 +180,14 @@ final class ComingsAndGoings {
 		changes.add(new Change(tick, from.level().dimension(), from.getUUID(), into.getUUID(), 0L, null));
 	}
 
+	/** The turned body ended where it was, which may be another dimension than the one the old body is in again. */
+	void turnedBack(long tick, UUID former, Entity into) {
+		Set<ResourceKey<Level>> dimensions = new HashSet<>();
+		dimensions.add(into.level().dimension());
+		events.stream().filter(event -> event.uuid().equals(former)).forEach(event -> dimensions.add(event.dimension()));
+		dimensions.forEach(dimension -> changes.add(new Change(tick, dimension, former, into.getUUID(), 0L, null)));
+	}
+
 	void wentIntoHive(long tick, ResourceKey<Level> dimension, BlockPos hive, Entity bee, CustomData data) {
 		changes.add(new Change(tick, dimension, bee.getUUID(), null, hive.asLong(), data));
 	}
