@@ -58,6 +58,7 @@ public final class ClientConfigEditor {
 	private static final String EFFECTS = "effects";
 	private static final String HAMON = "hamonAura";
 	private static final String STAND_AURA = "standAura";
+	private static final String STAND_AURA_STYLE = "standAura.style";
 	private static final String BROADCAST = "broadcasted";
 	private static final String CLOTHES = "clothes";
 	private static final String HUD_LAYOUT = "hudLayout";
@@ -158,6 +159,12 @@ public final class ClientConfigEditor {
 			return ConfigEditResult.error(Status.UNKNOWN_GROUP, group);
 		}
 		return apply(store, group, resets);
+	}
+
+	/** What the setting holds once all of {@code keys} are reset: a number of the aura's look follows the look, when that goes back too. */
+	public static JsonElement afterReset(ConfigEntry entry, List<String> keys) {
+		Field field = BY_KEY.get(entry.key());
+		return field != null && field.defaults() != null && keys.contains(STAND_AURA_STYLE) ? field.getter().apply(DEFAULTS) : entry.defaultValue();
 	}
 
 	private static ConfigEditResult editAddon(Map<String, JsonElement> values) {
@@ -273,7 +280,7 @@ public final class ClientConfigEditor {
 				bool("standAura.enabled", STAND_AURA, DISPLAY_LABEL + "aura_enabled", s -> s.standAura.enabled, (s, v) -> s.standAura.enabled = v),
 				enumeration("standAura.mode", STAND_AURA, DISPLAY_LABEL + "aura_mode", StandAuraSettings.Mode.class,
 						s -> s.standAura.mode, (s, v) -> s.standAura.mode = v),
-				enumeration("standAura.style", STAND_AURA, DISPLAY_LABEL + "aura_style", StandAuraLook.class,
+				enumeration(STAND_AURA_STYLE, STAND_AURA, DISPLAY_LABEL + "aura_style", StandAuraLook.class,
 						s -> s.standAura.style, (s, v) -> s.standAura.choose(v)),
 				enumeration("standAura.target", STAND_AURA, DISPLAY_LABEL + "aura_target", StandAuraSettings.Target.class,
 						s -> s.standAura.target, (s, v) -> s.standAura.target = v),

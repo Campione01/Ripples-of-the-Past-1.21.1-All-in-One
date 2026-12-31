@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,7 +52,13 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.StringDecomposer;
 import rotp.core.config.client.ClientModSettings;
+import rotp.core.config.client.StandAuraLook;
 import rotp.core.config.client.StandAuraSettings;
+import rotp.core.config.client.screen.ModConfigScreen;
+import rotp.core.config.editor.ConfigEntry;
+import rotp.core.config.editor.client.ClientConfigStore;
+import rotp.core.config.editor.client.ConfigStore;
+import rotp.core.config.editor.client.ConfigWidgetRules;
 
 /**
  * The aura's paper pages, opened as a player opens them, in each language that has their words: every row is as wide as the
@@ -98,6 +105,7 @@ public final class StandAuraPageSmokeTest {
 					checkPages(locale, size, fonts, problems, longest);
 				}
 			}
+			theResetsSayWhatComes(problems);
 		}
 		finally {
 			Files.deleteIfExists(settings.toPath());
@@ -106,6 +114,35 @@ public final class StandAuraPageSmokeTest {
 		LOCALES.forEach(locale -> System.out.println("aura page, longest text of a row, " + locale + ": " + longest.get(locale)));
 		if (!problems.isEmpty()) {
 			throw new AssertionError("the aura's page: " + problems.size() + " problems\n" + String.join("\n", problems));
+		}
+	}
+
+	/** A number of the player's own, made from another look than the classic one: the settings screen's dialogs name the number that comes. */
+	private static void theResetsSayWhatComes(List<String> problems) throws ReflectiveOperationException {
+		String noise = "standAura.noiseScale";
+		StandAuraSettings.Parameter parameter = StandAuraSettings.PARAMETERS.stream().filter(one -> noise.endsWith("." + one.name()))
+				.findFirst().orElseThrow();
+		Method listed = ModConfigScreen.class.getDeclaredMethod("toDefaults", ConfigStore.class, List.class, boolean.class);
+		listed.setAccessible(true);
+		for (String reset : List.of("the whole page", "the section", "back to the look")) {
+			ClientModSettings.edit(settings -> {
+				settings.standAura = new StandAuraSettings();
+				settings.standAura.choose(StandAuraLook.ANIME_FLAME);
+				parameter.set(settings.standAura, 7.0F);
+			}, false);
+			ClientConfigStore store = new ClientConfigStore();
+			List<String> keys = store.entries().stream().filter(entry -> entry.key().startsWith("standAura.") && ConfigWidgetRules.isModified(entry))
+					.map(ConfigEntry::key).filter(key -> !reset.equals("back to the look") || key.equals(noise)).toList();
+			boolean wholePage = reset.equals("the whole page");
+			Object row = ((List<?>) listed.invoke(null, store, keys, wholePage)).getLast();
+			Method after = row.getClass().getDeclaredMethod("after");
+			after.setAccessible(true);
+			String said = ((Component) after.invoke(row)).getString();
+			boolean done = wholePage ? store.resetAll(entry -> true, null) : store.resetKeys(keys, null);
+			String came = ConfigWidgetRules.valueNumber(store.entry(noise), store.entry(noise).value());
+			if (!done || !said.equals(came)) {
+				problems.add("reset of " + reset + ": the dialog says " + said + ", " + came + " comes");
+			}
 		}
 	}
 
