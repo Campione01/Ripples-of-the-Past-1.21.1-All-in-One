@@ -271,44 +271,22 @@ public final class HamonPayloadContractSmokeTest {
 
 		String abandonPacket = readSource(Path.of(
 				"src/main/java/rotp/core/impl/powers/hamon/ClHamonAbandonButtonPacket.java"));
-		check(abandonPacket.contains("power.setPowerType(null);"),
-				"Hamon abandon must use the ordinary destructive transition");
+		check(abandonPacket.contains("power.takePower(ModPlayerPowers.HAMON.get())")
+						&& !abandonPacket.contains("setPowerType("),
+				"giving Hamon up must take Hamon and nothing else");
 
 		String playerPower = readSource(Path.of(
 				"src/main/java/rotp/core/powersystem/playerpower/PlayerPower.java"));
-		int setterStart = playerPower.indexOf("public void setPowerType(");
-		int setterEnd = playerPower.indexOf(
-				"public void applyTrackedPowerType(", setterStart);
-		check(setterStart >= 0 && setterEnd > setterStart,
-				"ordinary PlayerPower setter boundary is missing");
-		String setter = playerPower.substring(setterStart, setterEnd);
-		int freshGrant = setter.indexOf("discardStalePowerDataForGrant(");
-		int createData = setter.indexOf("onSetPowerType(old, type);");
+		String give = section(
+				playerPower,
+				"private void give(",
+				"private void announce(");
+		int freshGrant = give.indexOf("powerData.remove(type.getId());");
+		int createData = give.indexOf("dataOf(type)");
 		check(freshGrant >= 0 && createData > freshGrant,
 				"Hamon reacquisition can reuse inactive cached training data");
-		String deserialize = section(
-				playerPower,
-				"public void deserializeNBT(",
-				"public static PlayerPower get(");
-		check(deserialize.contains(
-						"nbt.contains(\"PowerType\", net.minecraft.nbt.Tag.TAG_STRING)")
-						&& deserialize.contains("this.curPowerType = Optional.empty();")
-						&& deserialize.contains("catch (RuntimeException error)"),
-				"legacy PlayerPower load does not tolerate missing or invalid IDs");
-
-		int beginStart = playerPower.indexOf(
-				"public boolean beginTemporaryTransition(");
-		int beginEnd = playerPower.indexOf(
-				"public boolean endTemporaryTransition()", beginStart);
-		check(beginStart >= 0 && beginEnd > beginStart,
-				"temporary PlayerPower begin boundary is missing");
-		String begin = playerPower.substring(beginStart, beginEnd);
-		int nonDelegatedGuard = begin.indexOf("if (!delegates)");
-		int suspensionCallback = begin.indexOf(
-				"previousData.onTemporaryPowerSuspended(");
-		check(nonDelegatedGuard >= 0
-						&& suspensionCallback > nonDelegatedGuard,
-				"delegated Hamon is incorrectly suspended");
+		check(!playerPower.contains("onTemporaryPowerSuspended("),
+				"a temporary power puts Hamon to sleep");
 	}
 
 	private static void testTrainingDayThresholds() {

@@ -109,11 +109,8 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 		if (targetPower == null) {
 			return ConditionCheck.createNegative("cant_become_vampire");
 		}
-		if (targetPower.getPowerType() == ModPlayerPowers.VAMPIRISM.get()) {
+		if (!targetPower.canGetPower(ModPlayerPowers.VAMPIRISM.get())) {
 			return ConditionCheck.createNegative("already_vampire");
-		}
-		if (targetPower.hasPower()) {
-			return ConditionCheck.createNegative("cant_become_vampire");
 		}
 		if (target.getHealth() > 6.0F) {
 			return ConditionCheck.createNegative("target_too_many_health");
@@ -205,7 +202,8 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 				return;
 			}
 			PlayerPower targetPower = PlayerPower.get(target);
-			if (targetPower == null || targetPower.hasPower() || target.getHealth() > 6.0F || refusesGift(user, target)) {
+			if (targetPower == null || !targetPower.canGetPower(ModPlayerPowers.VAMPIRISM.get())
+					|| target.getHealth() > 6.0F || refusesGift(user, target)) {
 				return;
 			}
 			// The recipient can die during the hold. Check before converting them or hurting the donor.
@@ -255,7 +253,7 @@ public class VampirismBloodGiftAbility extends VampirismActionAbility {
 			return false;
 		}
 		PlayerPower targetPower = PlayerPower.get(target);
-		return targetPower != null && !targetPower.hasPower();
+		return targetPower != null && targetPower.canGetPower(ModPlayerPowers.VAMPIRISM.get());
 	}
 
 	private static double giftRangeSq(LivingEntity user) {

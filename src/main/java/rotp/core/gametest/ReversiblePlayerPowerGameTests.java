@@ -265,10 +265,12 @@ public final class ReversiblePlayerPowerGameTests {
 		helper.assertTrue(PlayerPowerTransitions.exchangeFresh(power, hamon.getId(), hamon).isEmpty(),
 				"An exchange unexpectedly replaced the currently active type with fresh data of that type");
 
+		power.setPowerType(null);
 		power.setPowerType(zombie);
 		helper.assertTrue(PlayerPowerTransitions.exchangeFresh(power, hamon.getId(), pillar).isEmpty()
-				&& PlayerPowerTransitions.exchangeArchived(power, null, savedHamon).isEmpty()
-				&& power.getPowerType() == zombie, "A stale expectation overrode a native power change");
+				&& PlayerPowerTransitions.exchangeArchived(power, hamon.getId(), savedHamon).isEmpty()
+				&& power.getPowerType() == zombie && power.heldTypes().equals(List.of(zombie)),
+				"A stale expectation overrode a native power change");
 		helper.succeed();
 	}
 

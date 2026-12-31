@@ -145,7 +145,7 @@ public class Ability {
 	}
 	
 	public Power<?> getUserPower(LivingEntity user) {
-		return this.abilityId.powerClass().get(user);
+		return abilityId.userPower(user);
 	}
 	
 	public boolean addToControlSchemeEditing() {
