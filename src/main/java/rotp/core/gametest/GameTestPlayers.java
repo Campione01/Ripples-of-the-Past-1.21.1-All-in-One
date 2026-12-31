@@ -55,10 +55,9 @@ public final class GameTestPlayers {
 		ServerLevel level = helper.getLevel();
 		GameProfile profile = new GameProfile(UUID.randomUUID(), name);
 		ServerPlayer player = new ServerPlayer(level.getServer(), level, profile, ClientInformation.createDefault()) {
-			// as LocalPlayer
 			@Override
-			public boolean isEffectiveAi() {
-				return true;
+			public boolean isControlledByLocalInstance() {
+				return level().isClientSide() || super.isControlledByLocalInstance();
 			}
 		};
 		Connection connection = new Connection(PacketFlow.SERVERBOUND);
